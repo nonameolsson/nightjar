@@ -30,6 +30,50 @@ describe('nightjar --help', () => {
 	});
 });
 
+describe('nightjar COMMAND --help', () => {
+	const linux = { os: { platform: 'linux', kernel: '' } } as const;
+
+	it.each([
+		['ui', 'usage: nightjar ui [--port PORT]'],
+		['logbook', 'usage: nightjar logbook FEATURE'],
+		['sweep', 'usage: nightjar sweep ID [--go]'],
+		['build', 'usage: nightjar build <FEATURE | --watch | --once>'],
+		['doctor', 'usage: nightjar doctor [FEATURE]'],
+		['preflight', 'usage: nightjar preflight FEATURE'],
+		['retro', 'usage: nightjar retro [--create]'],
+		['explore', 'usage: nightjar explore ISSUE'],
+		['mcp', 'usage: nightjar mcp']
+	])('%s --help prints its own usage on stdout and exits 0', async (command, line) => {
+		const code = await runNightjar([command, '--help'], linux);
+		expect(code).toBe(0);
+		expect(out.join('\n')).toContain(line);
+		expect(err).toEqual([]);
+	});
+
+	it('answers -h and `help COMMAND` the same way', async () => {
+		expect(await runNightjar(['retro', '-h'], linux)).toBe(0);
+		expect(await runNightjar(['help', 'retro'], linux)).toBe(0);
+		expect(out).toHaveLength(2);
+		expect(out[0]).toBe(out[1]);
+		expect(out[0]).toContain('usage: nightjar retro');
+	});
+
+	it('prints the usage of the command a flag implies', async () => {
+		expect(await runNightjar(['--watch', '--help'], linux)).toBe(0);
+		expect(out[0]).toContain('usage: nightjar build');
+	});
+
+	it.each([
+		[['retro', '--bogus'], 'usage: nightjar retro'],
+		[['explore'], 'usage: nightjar explore ISSUE'],
+		[['preflight'], 'usage: nightjar preflight FEATURE']
+	])('%j names the command it was given after a bad argument', async (argv, line) => {
+		expect(await runNightjar(argv, linux)).toBe(2);
+		expect(err.join('\n')).toContain(line);
+		expect(err.join('\n')).not.toContain('usage: nightjar <command>');
+	});
+});
+
 describe('nightjar --version', () => {
 	it.each([['--version'], ['-v']])('%s prints the package version and exits 0', async (flag) => {
 		const pkg = z

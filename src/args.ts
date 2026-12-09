@@ -4,17 +4,17 @@ import { MAX_PARALLEL, MIN_POLL_SECONDS } from './person-config.js';
 
 export const USAGE = `nightjar builds your Features with nobody at the keyboard.
 
-usage: nightjar <build <FEATURE | --watch | --once> | doctor [FEATURE]> [options]
+usage: nightjar <command> [options]
        nightjar FEATURE        same as: nightjar build FEATURE
 
-BUILD
-  nightjar build FEATURE
-      Build one Feature now, by its id (42, #42, PROJ-123).
-  nightjar build --watch
-      Build the Features assigned to you with the Go, oldest first, and
-      look again every 2 minutes.
-  nightjar build --once
-      Build the oldest Feature assigned to you with the Go, then exit.
+START
+  nightjar init [--yes] [--dry-run] [--no-tour] [--check CMD] [--skills]
+      Write factory.json, create the Signal labels, check the logins, then
+      make your first Feature and build it once you give it the Go.
+      --yes         ask nothing
+      --dry-run     only show what it would do
+      --no-tour     skip the first Feature
+      --skills      only copy the nightjar plugin's skills into .claude/skills
   nightjar doctor [FEATURE]
       Check this machine and list the Features it would build; builds
       nothing (--dry-run is the old name). With FEATURE, check that
@@ -25,28 +25,7 @@ BUILD
       read-only Session that says buildable, questions or out of reach.
       Exits 1 unless buildable.
 
-  Options for build and doctor:
-    --poll SECONDS    With --watch: look again after this many seconds
-                      (at least 30). Over config.json's pollSeconds.
-    --parallel N      With --watch or --once: hold N Slots, so N Features
-                      build at once (1 to 8). Over config.json's parallel.
-    --model M         The model of every session, over a Ticket's own line
-                      and factory.json.
-    --effort LEVEL    The effort of every session, over a Ticket's own line
-                      and factory.json.
-    --use-api-key     Bill ANTHROPIC_API_KEY instead of your Claude plan.
-    --profile NAME    Run the sessions as the Claude login in ~/.claude-NAME
-                      (a path is the folder itself; default is ~/.claude).
-                      Over config.json's profile.
-
-SET UP
-  nightjar init [--yes] [--dry-run] [--no-tour] [--check CMD] [--skills]
-      Write factory.json, create the Signal labels, check the logins, then
-      make your first Feature and build it once you give it the Go.
-      --yes         ask nothing
-      --dry-run     only show what it would do
-      --no-tour     skip the first Feature
-      --skills      only copy the nightjar plugin's skills into .claude/skills
+QUEUE
   nightjar create [--dry-run] FILE
       Make a Feature and its Tickets on the Tracker from a Feature file.
   nightjar sweep ID [--go]
@@ -54,7 +33,30 @@ SET UP
       Never edits a Feature that exists.
       --go          also assign each new Feature to you and give it the Go
 
-WATCH
+BUILD
+  nightjar build FEATURE
+      Build one Feature now, by its id (42, #42, PROJ-123).
+  nightjar build --watch
+      Build the Features assigned to you with the Go, oldest first, and
+      look again every 2 minutes.
+  nightjar build --once
+      Build the oldest Feature assigned to you with the Go, then exit.
+
+  Options for build and doctor:
+    --poll SECONDS    With --watch: look again after this many seconds
+                      (at least 30). Over config.json's pollSeconds.
+    --parallel N      With --watch or --once: hold N Slots, so N Features
+                      build at once (1 to 8). Over config.json's parallel.
+    --model M         The model of every Session, over a Ticket's own line
+                      and factory.json.
+    --effort LEVEL    The effort of every Session, over a Ticket's own line
+                      and factory.json.
+    --use-api-key     Bill ANTHROPIC_API_KEY instead of your Claude plan.
+    --profile NAME    Run the Sessions as the Claude login in ~/.claude-NAME
+                      (a path is the folder itself; default is ~/.claude).
+                      Over config.json's profile.
+
+SEE WHAT HAPPENED
   nightjar ui [--port PORT] [--allow-host NAME]
       Serve a page about this repo's builds on http://127.0.0.1:4545
       (127.0.0.1 only), read from .factory/.
@@ -72,9 +74,6 @@ WATCH
       Nightjar knows, sized to paste into a conversation.
       --out FILE    write it to FILE
       --offline     make no Tracker or Code host call
-  nightjar mcp
-      Serve this repo's builds to an MCP client over stdio
-      (claude mcp add nightjar -- nightjar mcp).
 
 INVESTIGATE
   nightjar explore ISSUE
@@ -87,11 +86,16 @@ INVESTIGATE
       in .factory/plans/ (at most $3 and 10 minutes).
       --create      make it on the Tracker, with no Signal
 
-OTHER
+CONNECT
+  nightjar mcp
+      Serve this repo's builds to an MCP client over stdio
+      (claude mcp add nightjar -- nightjar mcp).
   nightjar intake [--port PORT] [--host HOST]
       Take the webhooks of factory.json's Sources on
       http://127.0.0.1:4546/sources/NAME and make each Feature on the
       Tracker. Builds nothing.
+
+MAINTAIN
   nightjar repair-ledger [--dry-run]
       Set each line of .factory/runs.jsonl that counted a resumed
       Session's earlier runs again to that round's own spend.
@@ -101,7 +105,52 @@ OTHER
       suites.
 
   --version, -v     Print the installed version.
-  --help, -h        Print this help.`;
+  --help, -h        Print this help; nightjar COMMAND --help prints one command's.`;
+
+// What `nightjar build`, `doctor`, `preflight`, `retro` and `explore` print for --help, and after a bad argument.
+export const BUILD_USAGE = `usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel N]
+                     [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
+
+  FEATURE     build that Feature now, by its id (42, #42, PROJ-123); "nightjar FEATURE" does the same
+  --watch     build the Features assigned to you with the Go, oldest first, and look again every 2 minutes
+  --once      build the oldest Feature assigned to you with the Go, then exit
+  --poll SECONDS  with --watch only: look again after this many seconds (at least 30), over config.json's pollSeconds
+  --parallel N    with --watch or --once only: hold N Slots, so N Features build at once (1 to 8), over config.json's parallel
+  --model M       the model of every Session, over a Ticket's own line and factory.json
+  --effort LEVEL  the effort of every Session, over a Ticket's own line and factory.json
+  --use-api-key   bill ANTHROPIC_API_KEY instead of your Claude plan
+  --profile NAME  run the Sessions as the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude), over config.json's profile`;
+
+export const DOCTOR_USAGE = `usage: nightjar doctor [FEATURE] [--use-api-key] [--profile NAME]
+
+  doctor          check this machine and list the Features it would build, building nothing (--dry-run is the old name)
+  doctor FEATURE  check that Feature's open Tickets against the Ticket contract, changing nothing; exits 1 when one fails
+  --use-api-key   check with ANTHROPIC_API_KEY instead of your Claude plan
+  --profile NAME  check the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude)`;
+
+export const PREFLIGHT_USAGE = `usage: nightjar preflight FEATURE [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
+
+  FEATURE  run that Feature's Preflight now, before its Go: setup in the worktree a build would use, then one read-only Session (preflight.usd and preflight.minutes, $1 and 10 by default) that says buildable, questions or out of reach; it changes no Signal and posts no comment, and exits 1 unless buildable`;
+
+export const RETRO_USAGE = `usage: nightjar retro [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
+
+  retro     read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/
+  --create  make it on the Tracker, with no Signal`;
+
+export const EXPLORE_USAGE = `usage: nightjar explore ISSUE [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
+
+  ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing`;
+
+// The usage of the command a bad argument came to, found as parseArgs finds it; the short form when no command was named.
+export function usageFor(argv: readonly string[]): string {
+	if (argv.includes('explore')) return EXPLORE_USAGE;
+	if (argv.includes('retro')) return RETRO_USAGE;
+	if (argv.includes('preflight')) return PREFLIGHT_USAGE;
+	if (argv.includes('doctor')) return DOCTOR_USAGE;
+	if (argv.includes('build') || argv.includes('--watch') || argv.includes('--once'))
+		return BUILD_USAGE;
+	return USAGE.split('\n').slice(2, 4).join('\n');
+}
 
 export const INTAKE_USAGE = `usage: nightjar intake [--port PORT] [--host HOST]
 
