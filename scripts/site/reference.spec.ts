@@ -3,10 +3,23 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
 import { VIEWS } from '../../src/ui.js';
 import { buildSite } from './build.js';
-import { COMMANDS, keysOf, referenceFiles, toNode } from './reference.js';
+import {
+	COMMANDS,
+	type Surface,
+	commandNames,
+	currentSurface,
+	keysOf,
+	readReleased,
+	referenceFiles,
+	toNode
+} from './reference.js';
 
 const files = referenceFiles();
 const text = (name: string) => files[`docs/articles/reference/${name}.md`] ?? '';
+// The lines marked Unreleased, besides the one that says what the mark means
+const marks = (body: string) =>
+	body.split('\n').filter((l) => l.includes('Unreleased') && !l.startsWith('An item marked'))
+		.length;
 
 describe('the reference Articles', () => {
 	it.each(Object.keys(files))(
@@ -61,6 +74,75 @@ describe('the reference Articles', () => {
 		for (const s of SIGNALS)
 			expect(body).toContain(`| \`${s}\` | \`${DEFAULT_SIGNAL_NAMES[s]}\` |`);
 		for (const name of RESERVED_NAMES) expect(body).toContain(`- \`${name}\``);
+	});
+
+	it('reads the surface of the code: keys, commands, Signals and views', () => {
+		const now = currentSurface();
+		expect(now.keys).toContain('tracker.repo');
+		expect(now.commands).toEqual(
+			expect.arrayContaining(['build', 'doctor', 'init', 'preflight', 'retro', 'repair-ledger'])
+		);
+		expect(now.commands).not.toContain('plugin');
+		expect(now.signals).toContain('factory-go');
+		expect(now.views).toContain('today');
+		expect(commandNames('`nightjar build` and `nightjar doctor`')).toEqual(['build', 'doctor']);
+		expect(commandNames('  --skills  copy the nightjar plugin into .claude')).toEqual([]);
+	});
+
+	it('marks nothing Unreleased while released.json holds the whole surface, and says what the mark means', () => {
+		for (const body of Object.values(files)) {
+			expect(marks(body)).toBe(0);
+			expect(body).toContain('An item marked Unreleased is on `main`');
+		}
+	});
+
+	describe('marks an item released.json lacks as Unreleased, and not one it holds', () => {
+		const now = currentSurface();
+		const without = (part: keyof Surface, item: string): Record<string, string> =>
+			referenceFiles({ ...now, [part]: now[part].filter((i) => i !== item) });
+		const article = (all: Record<string, string>, name: string) =>
+			all[`docs/articles/reference/${name}.md`] ?? '';
+
+		it('a factory.json key, after its heading', () => {
+			const body = article(without('keys', 'review.usd'), 'factory-json');
+			expect(body).toContain('### `review.usd` Unreleased\n');
+			expect(body).toContain('### `review.model`\n');
+			expect(marks(body)).toBe(1);
+		});
+
+		it('a command, after its heading', () => {
+			const body = article(without('commands', 'sweep'), 'cli');
+			expect(body).toContain('## `nightjar sweep` Unreleased\n');
+			expect(body).toContain('## `nightjar init`\n');
+			expect(marks(body)).toBe(1);
+		});
+
+		it('a command with no heading of its own, under the usage that names it', () => {
+			const body = article(without('commands', 'preflight'), 'cli');
+			expect(body).toContain('## `nightjar build` and `nightjar doctor`\n');
+			expect(body).toContain('Unreleased: `nightjar preflight`.');
+			expect(marks(body)).toBe(1);
+		});
+
+		it('a view of the page', () => {
+			const body = article(without('views', 'fleet'), 'cli');
+			expect(body).toContain('- Fleet: `/#fleet` Unreleased\n');
+			expect(body).toContain('- Board: `/#board`\n');
+		});
+
+		it('a Signal, by its default name', () => {
+			const body = article(without('signals', 'factory-go'), 'signals');
+			expect(body).toContain('| `go` Unreleased | `factory-go` |');
+			expect(body).toContain('| `ready` | `ready-for-agent` |');
+			expect(marks(body)).toBe(1);
+		});
+	});
+
+	it('reads released.json, and keeps no item there twice', () => {
+		const released = readReleased();
+		for (const list of [released.keys, released.commands, released.signals, released.views])
+			expect(new Set(list).size).toBe(list.length);
+		expect(released.keys.length).toBeGreaterThan(50);
 	});
 
 	it('is listed under Reference in the index, and the site builds', () => {

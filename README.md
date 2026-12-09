@@ -48,7 +48,11 @@ With [mise](https://mise.jdx.dev/), `mise.toml` pins Node 24: run `mise trust` a
 npm ci
 npm run check    # typecheck, lint, format check, every spec, then the build
 npm run site     # the docs site from docs/articles/, into site-dist/
+npm run reference              # the reference Articles in docs/articles/reference/, from the code
+npm run reference -- --released  # docs/articles/reference/released.json: the code's keys, commands, Signals and views
 ```
+
+The reference Articles mark each item `released.json` lacks as Unreleased. Nobody writes `released.json` by hand: on each release the release workflow writes it from the release's tag and rewrites the reference Articles, in its `Release X.Y.Z` commit on `main` ([RELEASING.md](RELEASING.md)).
 
 See [CLAUDE.md](CLAUDE.md) for the layout and [docs/adr/](docs/adr/) for the decisions.
 

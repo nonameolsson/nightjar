@@ -39,15 +39,22 @@ jobs:
           if [[ "$TAG" == *-* ]]; then npm publish --provenance --tag next; else npm publish --provenance; fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      # Record the released version on main (pushes with the RELEASE_DEPLOY_KEY deploy key, which the Main ruleset lets bypass).
+      # Record the released version on main (pushes with the RELEASE_DEPLOY_KEY deploy key, which the Main ruleset lets bypass),
+      # with the release's surface in docs/articles/reference/released.json, and the reference Articles marking what it lacks as Unreleased.
       - name: Bump package.json on main
         run: |
+          # The surface is the tag's, which is what was published: main may already hold what merged after the tag.
+          npm run reference -- --released
+          cp docs/articles/reference/released.json "$RUNNER_TEMP/released.json"
           git fetch origin main
           git checkout -f -B main origin/main
-          # Only the version changes: copying the tag's files over main would undo what merged after the tag (a dependency, say).
+          # Only the version and the surface change: copying the tag's other files over main would undo what merged after the tag (a dependency, say).
           npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          cp "$RUNNER_TEMP/released.json" docs/articles/reference/released.json
+          npm run reference
           if git diff --quiet; then echo "main already at ${TAG#v}"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/articles/reference/released.json docs/articles/reference/*.md
           git commit -am "Release ${TAG#v}"
           git push origin main

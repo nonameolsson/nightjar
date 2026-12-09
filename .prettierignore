@@ -7,3 +7,4 @@ site-dist/
 package-lock.json
 skills-lock.json
 schema/
+docs/articles/reference/released.json
