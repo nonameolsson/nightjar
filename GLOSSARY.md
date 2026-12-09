@@ -338,3 +338,7 @@ _Avoid_: retrospective, self-improvement, post-mortem, analysis
 **Adapter**:
 The piece that connects Nightjar to one Tracker or one Code host, either built in or a module the repo's config names.
 _Avoid_: plugin, provider, driver, integration
+
+**Article**:
+A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on the docs site. Its index, `docs/articles/README.md`, lists every Article under a group heading; `docs/ticket-contract.md` and `docs/custom-adapters.md` stay where they are and are read as Articles too.
+_Avoid_: guide page, doc page, post

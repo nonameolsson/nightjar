@@ -121,11 +121,11 @@ describe('the section keeps to the Ticket contract', () => {
 		expect(section).toContain('Lone issue');
 	});
 
-	it('links the Ticket contract and the guide page, which are in this repo', () => {
+	it('links the Ticket contract and the Article, which are in this repo', () => {
 		expect(section).toContain('/blob/main/docs/ticket-contract.md');
-		expect(section).toContain('/blob/main/docs/guide/write-a-feature.md');
+		expect(section).toContain('/blob/main/docs/articles/write-a-feature.md');
 		expect(contract.length).toBeGreaterThan(0);
-		expect(repoFile('docs', 'guide', 'write-a-feature.md').length).toBeGreaterThan(0);
+		expect(repoFile('docs', 'articles', 'write-a-feature.md').length).toBeGreaterThan(0);
 	});
 });
 

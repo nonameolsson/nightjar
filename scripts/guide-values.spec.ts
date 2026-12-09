@@ -14,7 +14,7 @@ import { RETRO_DAYS } from '../src/retro.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { UI_PORT } from '../src/ui.js';
 
-const GUIDE = 'docs/guide';
+const ARTICLES = 'docs/articles';
 
 // Runs of spaces and tabs read as one, so prettier re-padding a table row changes nothing.
 const squeeze = (text: string) => text.replace(/[ \t]+/g, ' ');
@@ -30,7 +30,7 @@ const caseFileKb = String(
 );
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
-// Each default a guide page quotes: the page, the constant, and the words the page quotes it in.
+// Each default an Article quotes: the Article, the constant, and the words it quotes it in.
 const QUOTED: readonly (readonly [string, string, string])[] = [
 	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
 	['joining.md', 'DEFAULT_DAILY_USD', `$${daily} a day`],
@@ -65,8 +65,8 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`]
 ];
 
-describe('docs/guide', () => {
+describe('docs/articles', () => {
 	it.each(QUOTED)('%s quotes %s as the code has it', (page, _constant, text) => {
-		expect(squeeze(readFileSync(join(GUIDE, page), 'utf8'))).toContain(squeeze(text));
+		expect(squeeze(readFileSync(join(ARTICLES, page), 'utf8'))).toContain(squeeze(text));
 	});
 });

@@ -732,7 +732,7 @@ describe('measuresTab', () => {
 		// the keys the buttons already name to a screen reader, shown to the eye; before the first Session there is no period to pick, so no hint either
 		const first = measuresTab(view({ entries: [], pullStates: null }));
 		expect(first).not.toContain('class="keys"');
-		expect(MEASURES_GUIDE).toMatch(/\/docs\/guide\/run\.md#see-how-the-factory-is-doing$/);
+		expect(MEASURES_GUIDE).toMatch(/\/docs\/articles\/run\.md#see-how-the-factory-is-doing$/);
 	});
 
 	it('lists what was lost, opening to the Feature behind it, with no code name on show', () => {

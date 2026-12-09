@@ -1,6 +1,7 @@
 .agents/
 .claude/
 dist/
+site-dist/
 .factory/
 *.md
 package-lock.json

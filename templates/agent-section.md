@@ -9,5 +9,5 @@
 - Never add Signals by hand. `{{ ready }}` and `{{ go }}` are Signals, shown as {{ marks }}: `nightjar create` puts `{{ ready }}` on each Ticket it makes, and `{{ go }}` is the person's.
 - Never give the Go yourself, and never assign a Feature to start its build: the person gives the Go, after reading the Feature.
 {{ tracker note }}
-Read [the Ticket contract](https://github.com/nonameolsson/nightjar/blob/main/docs/ticket-contract.md) for the full rules, and [Write a Feature](https://github.com/nonameolsson/nightjar/blob/main/docs/guide/write-a-feature.md) for the steps.
+Read [the Ticket contract](https://github.com/nonameolsson/nightjar/blob/main/docs/ticket-contract.md) for the full rules, and [Write a Feature](https://github.com/nonameolsson/nightjar/blob/main/docs/articles/write-a-feature.md) for the steps.
 <!-- nightjar:end -->
