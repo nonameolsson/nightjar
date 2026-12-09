@@ -78,6 +78,7 @@ import {
 } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import { CAUSES, causeWords, type Cause } from './cause.js';
+import type { Retrying } from './passing-retry.js';
 import type {
 	Doing,
 	FeaturePull,
@@ -781,6 +782,8 @@ interface FeatureCard {
 	readonly stoppedStages?: readonly BuildStage[];
 	// its Standing and the facts the card shows with it
 	readonly answer?: StandingAnswer;
+	// it waits for its next try after a passing fault, which Nightjar makes on its own (docs/adr/0038): the fault, the try that comes and when. Only a Feature in the Queue has it; it is not in Your move.
+	readonly retry?: Retrying;
 }
 // how many finished runs a Feature had in status.json's recent events, and the latest of them
 interface Earlier {
@@ -955,14 +958,27 @@ const PERSON_FIRST: readonly Standing[] = [
 	'merged'
 ];
 
-// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it. As text unless `html`, which marks a time up for the browser.
+// What a Feature waiting for its next try after a passing fault says, in the Board's Queue, the Table and Today's Running alike: its Cause's label, the fault's first line, and the try that comes with when it starts. As a countdown the browser counts when `marked`, else as the time of day.
+function retryHtml(retry: Retrying, marked: boolean): Html {
+	const first = retry.why;
+	const line = first.length > CAUSE_MAX ? `${first.slice(0, CAUSE_MAX - 1).trimEnd()}…` : first;
+	const reason = line === '' ? html`` : html`: ${escape(line)}`;
+	const when = marked
+		? html`in <time data-until="${escape(retry.until)}"></time>`
+		: html`at ${escape(clock(retry.until))}`;
+	return html`${escape(causeWords('passing').label)}${reason}; next try ${retry.attempt} of ${retry.of} ${when}`;
+}
+
+// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it; a Feature Nightjar retries says that instead of its failure. As text unless `html`, which marks a time up for the browser.
 function notesOf(card: FeatureCard, marked = false): Html[] {
 	const a = card.answer;
-	if (a === undefined) return [];
-	const notes: Html[] = [];
+	const retry = card.retry === undefined ? [] : [retryHtml(card.retry, marked)];
+	if (a === undefined) return retry;
+	const notes: Html[] = [...retry];
 	// a card that says so in its label says it once
 	const label = 'why' in card ? card.why : undefined;
-	if (a.failed !== undefined && label !== LAST_FAILED) notes.push(escape(LAST_FAILED));
+	if (a.failed !== undefined && label !== LAST_FAILED && card.retry === undefined)
+		notes.push(escape(LAST_FAILED));
 	if (a.paused !== undefined) {
 		const until = a.paused.until;
 		const when =
@@ -1317,10 +1333,12 @@ function features(
 	const queued = (q: Queued): QueuedCard => {
 		const progress = q.ticketCounts ? builtOf(q.ticketCounts, q.pull, 'built') : null;
 		const left = progress === null ? 0 : progress.total - progress.built;
+		const retry = view.retrying?.get(q.id);
 		return {
 			state: 'queue',
 			id: q.id,
 			title: q.title,
+			...(retry === undefined ? {} : { retry }),
 			waitingTickets: [],
 			ticketCounts: q.ticketCounts,
 			progress,
@@ -2009,7 +2027,7 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 	const est = card.estimateMs === null ? html`` : estimateHtml(card.estimateMs);
 	// a paused build says so in place of its place: it waits for the pause to end, not for its turn
 	const place =
-		card.place === undefined || card.answer?.paused !== undefined
+		card.place === undefined || card.answer?.paused !== undefined || card.retry !== undefined
 			? html``
 			: html`<p class="meta place">${escape(ordinal(card.place))} in line</p>`;
 	return nest(
@@ -2435,13 +2453,32 @@ function runSaid(view: FactoryView, builds: number): Html {
 function queueLine(all: Features, lists: Lists, links: Links): Html {
 	const mark = '<i class="sm" data-state="queue"></i>';
 	if (!lists.known || all.queue === undefined) return html``;
-	const [next] = all.queue;
+	// a Feature waiting for its next try is no one the run takes next
+	const [next] = all.queue.filter((c) => c.retry === undefined);
 	const n = all.queue.length;
-	const said =
+	const first =
 		next === undefined
+			? html``
+			: html`; next ${next.id === '' ? html`` : html`${idHtml(next.id, links)} `}${titleHtml(next)}`;
+	const said =
+		n === 0
 			? html`The Queue is empty.`
-			: html`${n} ${n === 1 ? 'Feature' : 'Features'} in the Queue; next ${next.id === '' ? html`` : html`${idHtml(next.id, links)} `}${titleHtml(next)}`;
+			: html`${n} ${n === 1 ? 'Feature' : 'Features'} in the Queue${first}`;
 	return html`<p class="queue">${mark}<span>${said}</span> <a class="open" href="#board">Board</a></p>`;
+}
+
+// The Features Nightjar retries after a passing fault, one line each beside the Queue, though each is in it: not Your move, as nothing waits on the person. Each says its Cause, the fault, the try that comes and a countdown to it, and its title opens the drawer.
+function retryLines(all: Features, links: Links): Html {
+	const mark = '<i class="sm" data-state="queue"></i>';
+	return joinHtml(
+		(all.queue ?? []).flatMap((c) =>
+			c.retry === undefined
+				? []
+				: [
+						html`<p class="queue retry" data-retry="${escape(c.id)}">${mark}<span>${c.id === '' ? html`` : html`${idHtml(c.id, links)} `}${titleHtml(c)}: ${retryHtml(c.retry, true)}</span></p>`
+					]
+		)
+	);
 }
 
 // Today's third band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
@@ -2453,6 +2490,7 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 		bandHead(html`running`, html`Running`, on ? all.building.length : null),
 		runSaid(view, all.building.length),
 		cards === '' ? html`` : html`<div class="lines">${cards}</div>`,
+		lists.known ? retryLines(all, links) : html``,
 		queueLine(all, lists, links),
 		html`</section>`
 	]);

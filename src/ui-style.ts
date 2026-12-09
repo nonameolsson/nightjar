@@ -1047,6 +1047,8 @@ header + .meta { margin: 2px 0 0; }
 .band .said:empty { display: none; }
 .band .queue { align-items: center; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 4px 8px; margin: 10px 2px 0; }
 .band .queue a.open { color: var(--muted); }
+.band .queue.retry { margin-top: 6px; }
+.band .queue.retry + .queue { margin-top: 6px; }
 .sm { display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm[data-state="queue"] { background: var(--purple); border-radius: 2px; }
 .band > .more { padding: 8px 2px 0; }

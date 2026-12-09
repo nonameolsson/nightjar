@@ -1,7 +1,7 @@
 // What follows a passing fault, read from the Feature's Logbook alone (docs/adr/0038). The queue's specs show what the Tracker is left with.
 import { describe, expect, it } from 'vitest';
 import type { Decision, LogbookEntry, Place } from './logbook.js';
-import { nextTryOf, passingNext, passingStreak } from './passing-retry.js';
+import { nextTryOf, passingNext, passingStreak, retryingOf } from './passing-retry.js';
 
 const START = new Date('2026-10-30T09:00:00.000Z');
 const at = (minutes: number) => new Date(START.getTime() + minutes * 60_000);
@@ -84,5 +84,39 @@ describe('nextTryOf', () => {
 
 	it('holds nothing with no retry', () => {
 		expect(nextTryOf([took(0)], at(1))).toBeNull();
+	});
+});
+
+describe('retryingOf', () => {
+	it('names the try that comes, the fault and the time, while the Feature waits for it', () => {
+		expect(retryingOf(retried(0, 1, 5), at(2))).toEqual({
+			why: 'read ECONNRESET',
+			attempt: 2,
+			of: 3,
+			until: at(5).toISOString()
+		});
+	});
+
+	it('says the fault by its first line only', () => {
+		const entries = [
+			took(0),
+			entry(0, {
+				kind: 'retry',
+				why: 'gh could not read issue #7\nsecond line',
+				attempt: 2,
+				of: 3,
+				until: at(15).toISOString()
+			})
+		];
+		expect(retryingOf(entries, at(1))).toMatchObject({
+			why: 'gh could not read issue #7',
+			attempt: 3
+		});
+	});
+
+	it('is nothing once the next try has come, or a run took the Feature since', () => {
+		expect(retryingOf(retried(0, 1, 5), at(5))).toBeNull();
+		expect(retryingOf([...retried(0, 1, 5), took(1)], at(2))).toBeNull();
+		expect(retryingOf([took(0)], at(1))).toBeNull();
 	});
 });

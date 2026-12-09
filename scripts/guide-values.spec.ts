@@ -42,6 +42,12 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
 	['words.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
 	['words.md', 'PASSING_TRIES', `After the ${lastTry} such stop in a row`],
+	['run.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
+	[
+		'troubleshooting.md',
+		'FIRST_WAIT_MS, WAIT_GROWTH',
+		`again on its own, ${retryWaits} minutes later`
+	],
 	['joining.md', 'DEFAULT_DAILY_USD', `$${daily} a day`],
 	['run.md', 'DEFAULT_DAILY_USD', `capped at $${daily}`],
 	['configure.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],

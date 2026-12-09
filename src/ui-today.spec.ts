@@ -353,6 +353,75 @@ describe('Today', () => {
 		expect(paused).toContain('Nothing is being built.');
 	});
 
+	describe('a Feature Nightjar retries after a passing fault', () => {
+		const minutesOn = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		// #5 has the Go back on, as the run puts it after a passing fault, and its Logbook holds the retry
+		const retrying = (attempt: number, why: string, until: string) =>
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '5',
+				kind: 'retry',
+				why,
+				attempt,
+				of: 3,
+				until
+			});
+
+		it('shows in Running beside the Queue with its Cause, the fault, the try that comes and a countdown, and not in Your move', async () => {
+			retrying(1, 'gh could not read issue #5: network is unreachable\nmore', minutesOn(5));
+			const html = await page();
+			const running = bandOf(html, 'running');
+			expect(running).toMatch(
+				/<p class="queue retry" data-retry="5">.*Saved filters.*: Passing fault: gh could not read issue #5: network is unreachable; next try 2 of 3 in <time data-until="[^"]+"><\/time>/
+			);
+			expect(running).toContain(`data-until="${minutesOn(5)}"`);
+			expect(running).not.toContain('more');
+			expect(ids(bandOf(html, 'yours'))).not.toContain('5');
+			// it is still in the Queue, though it is no one the run takes next
+			expect(running).toMatch(/1 Feature in the Queue<\/span>/);
+		});
+
+		it('shows in the Board’s Queue with the same line, and not in Waiting on you', async () => {
+			retrying(2, 'connect ECONNRESET', minutesOn(15));
+			const html = await page();
+			const board = html.split('<div class="board">')[1] ?? '';
+			const queue = board.split('data-state="queue"')[1]?.split('data-state="building"')[0] ?? '';
+			expect(queue).toMatch(
+				/Saved filters.*Passing fault: connect ECONNRESET; next try 3 of 3 in <time data-until=/s
+			);
+			expect(queue).not.toContain('in line');
+			expect(queue).not.toContain('last build failed');
+			expect(board.split('data-state="waiting"')[1]?.split('data-state="pull"')[0]).not.toContain(
+				'Saved filters'
+			);
+		});
+
+		it('shows nothing once the next try has come', async () => {
+			retrying(1, 'connect ECONNRESET', minutesOn(-1));
+			const html = await page();
+			expect(html).not.toContain('data-retry');
+			expect(html).not.toContain('Passing fault');
+		});
+
+		it('puts a Feature whose tries ran out in Your move under Passing fault, with no retry shown', async () => {
+			const t = tracker();
+			t.add({ id: '6', title: 'Billing', assignees: ['ann'], signals: ['needsInfo'] });
+			status().happened({
+				kind: 'needs-info',
+				feature: '6',
+				ticket: null,
+				why: 'read ECONNRESET',
+				cause: 'passing'
+			});
+			const html = await page(undefined, t, ['1', '2', '3', '4', '5', '6']);
+			expect(groupsOf(bandOf(html, 'yours')).find((g) => g.cause === 'passing')).toMatchObject({
+				heading: ['Passing fault', '1'],
+				ids: ['6']
+			});
+			expect(html).not.toContain('data-retry');
+		});
+	});
+
 	describe('the run’s banner, above Your move', () => {
 		const usage = {
 			limit: 'usage',

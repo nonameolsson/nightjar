@@ -6126,6 +6126,32 @@ describe('nightjar ui Logbook page', () => {
 		);
 	});
 
+	it("lists each try of a passing fault's Retry, with its fault, on the Feature's Logbook page", () => {
+		note(0, { kind: 'signal', signal: 'working', on: true });
+		note(1, {
+			kind: 'retry',
+			why: 'gh could not read issue #266: network is unreachable',
+			attempt: 1,
+			of: 3,
+			until: minute(6)
+		});
+		note(7, { kind: 'signal', signal: 'working', on: true });
+		note(8, {
+			kind: 'retry',
+			why: 'read ECONNRESET',
+			attempt: 2,
+			of: 3,
+			until: minute(23)
+		});
+		const page = drawn();
+		expect(page).toMatch(
+			/<li class="decision retry"><p>.*Passing fault on try 1 of 3: the Go is back on, and the run tries it again at .*: gh could not read issue #266: network is unreachable<\/p>/
+		);
+		expect(page).toMatch(
+			/<li class="decision retry"><p>.*Passing fault on try 2 of 3: .*: read ECONNRESET<\/p>/
+		);
+	});
+
 	it('marks an entry that failed, and leaves the rest plain', () => {
 		note(0, { kind: 'ticketStarted', ticket: '266' });
 		note(1, { kind: 'thrownAway', branch: null, why: 'the commit failed', ticket: '266' });

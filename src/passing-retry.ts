@@ -58,3 +58,24 @@ export function nextTryOf(entries: readonly LogbookEntry[], now: Date): string |
 	if (last === null || last.takes > 0) return null;
 	return Date.parse(last.entry.until) > now.getTime() ? last.entry.until : null;
 }
+
+// A Feature waiting for its next try, as the page shows it: the passing fault's first line, the try that comes (`attempt` of `of`) and when it starts, an ISO date.
+export interface Retrying {
+	readonly why: string;
+	readonly attempt: number;
+	readonly of: number;
+	readonly until: string;
+}
+
+// The Feature's wait for its next try after a passing fault, from its Logbook: the retry that holds the run off it, as `nextTryOf` finds it. The try is the one that comes, after the one that stopped. Null when nothing holds the Feature back.
+export function retryingOf(entries: readonly LogbookEntry[], now: Date): Retrying | null {
+	const until = nextTryOf(entries, now);
+	const entry = entries.findLast((e) => e.kind === 'retry');
+	if (until === null || entry?.kind !== 'retry') return null;
+	return {
+		why: entry.why.trim().split('\n')[0] ?? '',
+		attempt: entry.attempt + 1,
+		of: entry.of,
+		until
+	};
+}

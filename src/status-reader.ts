@@ -28,6 +28,7 @@ import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
 import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
+import { retryingOf, type Retrying } from './passing-retry.js';
 import { stepsEndedIn, type StepEnded } from './step-standing.js';
 import { renderSession } from './session-render.js';
 import { draftsOf, type Draft } from './standing.js';
@@ -92,6 +93,8 @@ export interface FactoryView {
 	readonly featureCostUsd: number;
 	// how each stage went on the latest run of a Feature the Preflight stopped, which ends in no pull request and no failure and so is in no `completed` run; a Feature stands here until a later Session of it is recorded; absent when none is, and in a hand-made view
 	readonly preflightStopped?: ReadonlyMap<ItemId, readonly BuildStage[]>;
+	// the Features that wait for their next try after a passing fault (docs/adr/0038), each with the fault's first line, the try that comes and when: the page shows them beside the Queue, not in Your move. Absent when none waits, and in a hand-made view
+	readonly retrying?: ReadonlyMap<ItemId, Retrying>;
 	// the same cost by stage and by model; absent when nothing is building, and in a hand-made view
 	readonly featureCost?: BuildCost;
 	// how each stage of the current build is going; absent as the split is
@@ -280,10 +283,16 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const unended = unendedIn(books, spent, status, alive);
 	const stopped = status !== null && !alive(status.pid);
 	const folded = foldedOf(books, spent, status, stopped);
+	const retrying = new Map<ItemId, Retrying>();
+	for (const [feature, entries] of books) {
+		const waits = retryingOf(entries, now);
+		if (waits !== null) retrying.set(feature, waits);
+	}
 	return {
 		status,
 		builds,
 		...(loginPause === null ? {} : { loginPause }),
+		...(retrying.size === 0 ? {} : { retrying }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		latest: latestBuilds(folded),
 		drafts: new Map([...books].map(([feature, entries]) => [feature, draftsOf(entries)])),
