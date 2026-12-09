@@ -5608,7 +5608,6 @@ function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
 		: `${cause}:\n\n${review.summary}`;
 }
 
-// What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.
 // A branch that moved on the Code host, in status.json as every hand-back is, so the page shows its Cause and not an older one; the Logbook's note is pushBranch's.
 function branchMovedHappened(
 	deps: Pick<Deps, 'status'>,
@@ -5627,6 +5626,7 @@ function branchMovedHappened(
 	});
 }
 
+// What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.
 export function branchMovedComment(n: SignalNames, branch: string, side: string): string {
 	return withNext(
 		`Nightjar could not push to \`${branch}\`: the branch moved on the Code host while Nightjar worked, so a person has pushed to it. Nightjar set its own work aside on the local branch \`${side}\`, put \`${branch}\` back at the Code host's head, and will not push to it again on its own.`,
