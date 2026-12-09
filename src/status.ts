@@ -392,6 +392,7 @@ export class StatusFile implements StatusReport {
 				why: event.why,
 				...(event.next === undefined ? {} : { next: event.next }),
 				...(event.kind === 'needs-info' ? handedReviewOf(event) : {}),
+				...(event.cause === undefined ? {} : { cause: event.cause }),
 				at
 			};
 			const others = this.handedBack.filter((h) => !sameItem(h, handBack));

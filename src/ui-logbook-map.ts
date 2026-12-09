@@ -124,6 +124,8 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'review':
 		case 'reviewSkipped':
 			return 'review';
+		case 'reviewRound':
+			return 'reviewRounds';
 		case 'pullOpened':
 			return 'pull';
 		case 'feedbackRound':
@@ -208,6 +210,11 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 			return e.verdict === 'approve'
 				? { state: 'done', said: 'approved' }
 				: { state: 'neutral', said: 'asked for changes' };
+		case 'reviewRound':
+			if (e.end === 'fixed') return { state: 'done', said: 'fixed' };
+			return e.end === 'thrownAway'
+				? { state: 'failed', said: 'thrown away' }
+				: { state: 'neutral', said: e.end };
 		case 'pullOpened':
 			return { state: 'done', said: e.created ? 'opened' : 'updated' };
 		case 'feedbackRound':

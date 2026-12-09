@@ -4,14 +4,22 @@ import { DEFAULT_EFFORT } from './session.js';
 import type { SessionWhere } from './session-where.js';
 import { buildAnchor } from './ui-fleet.js';
 import { EXTERNAL, featureHref, safeUrl, type Links } from './ui-links.js';
+import type { View } from './ui-views.js';
 import { ordinal } from './view-text.js';
 
+// The Feature's Logbook as a whole, in the repo the Session ran in; `from` is the view the person came from, which the Logbook keeps
+export const sessionFeatureLink = (
+	feature: string,
+	where: SessionWhere | null,
+	from?: View
+): Html =>
+	where === null || where.home || where.repo === null
+		? featureHref(feature, undefined, from)
+		: featureHref(feature, where.repo, from);
+
 // The Feature's Logbook, at the Build the Session belongs to where the Logbook names one. `where` null is a Session read with no Builds: the Logbook as a whole.
-export function sessionLogbookLink(feature: string, where: SessionWhere | null): Html {
-	const page =
-		where === null || where.home || where.repo === null
-			? featureHref(feature)
-			: featureHref(feature, where.repo);
+export function sessionLogbookLink(feature: string, where: SessionWhere | null, from?: View): Html {
+	const page = sessionFeatureLink(feature, where, from);
 	const build = where?.build ?? null;
 	return build === null ? page : html`${page}#${buildAnchor(build)}`;
 }

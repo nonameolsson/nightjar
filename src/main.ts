@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { parseArgs, platformProblem, USAGE, type Args } from './args.js';
+import { INTAKE_USAGE, parseArgs, platformProblem, usageFor, USAGE, type Args } from './args.js';
 import {
 	buildFeature,
 	fixConflicts,
@@ -23,12 +23,12 @@ import type { Ask } from './ask.js';
 import type { Prompter } from './prompter.js';
 import { runDoctor } from './doctor.js';
 import { runFeatureDoctor } from './doctor-feature.js';
-import { runInitCommand, type TourBuild } from './init.js';
-import { runContractCommand } from './contract/command.js';
-import { runCreateCommand } from './create.js';
+import { INIT_USAGE, runInitCommand, type TourBuild } from './init.js';
+import { CONTRACT_USAGE, runContractCommand } from './contract/command.js';
+import { CREATE_USAGE, runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
-import { runMcpCommand } from './mcp-command.js';
-import { runSweepCommand } from './sweep.js';
+import { MCP_USAGE, runMcpCommand } from './mcp-command.js';
+import { runSweepCommand, SWEEP_USAGE } from './sweep.js';
 import { ConfigError, serveReadyMs } from './config.js';
 import type { Env } from './git.js';
 import type { OpenPull } from './code-host.js';
@@ -70,13 +70,13 @@ import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
 import { reservedSession } from './reserve.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
-import { runLogbookCommand } from './logbook-command.js';
-import { runDiagnoseCommand } from './diagnose-command.js';
-import { runRepairLedgerCommand } from './repair-ledger-command.js';
+import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
+import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
+import { REPAIR_LEDGER_USAGE, runRepairLedgerCommand } from './repair-ledger-command.js';
 import { runRetroCommand } from './retro.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
-import { runUiCommand } from './ui-command.js';
+import { runUiCommand, UI_USAGE } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
@@ -168,6 +168,40 @@ export interface Host {
 	readonly followPoll?: () => Promise<void>;
 }
 
+// What each command prints for `nightjar COMMAND --help`.
+const COMMAND_USAGE: Readonly<Record<string, string>> = {
+	init: INIT_USAGE,
+	create: CREATE_USAGE,
+	sweep: SWEEP_USAGE,
+	ui: UI_USAGE,
+	logbook: LOGBOOK_USAGE,
+	diagnose: DIAGNOSE_USAGE,
+	mcp: MCP_USAGE,
+	intake: INTAKE_USAGE,
+	'repair-ledger': REPAIR_LEDGER_USAGE,
+	contract: CONTRACT_USAGE
+};
+
+// The help a person asked for, in `nightjar --help`, `nightjar help`, `nightjar COMMAND --help` and `nightjar help COMMAND`; null when none was asked.
+function helpFor(argv: readonly string[]): string | null {
+	const [first, second] = argv;
+	if (argv.length === 1 && (first === '--help' || first === '-h' || first === 'help')) return USAGE;
+	if (first === 'help' && argv.length === 2 && second !== undefined)
+		return usageOfCommand(second) ?? null;
+	if (argv.includes('--help') || argv.includes('-h'))
+		return usageOfCommand(first ?? '') ?? usageFor(argv);
+	return null;
+}
+
+function usageOfCommand(name: string): string | undefined {
+	return (
+		COMMAND_USAGE[name] ??
+		(['build', 'doctor', 'preflight', 'retro', 'explore'].includes(name)
+			? usageFor([name])
+			: undefined)
+	);
+}
+
 export async function runNightjar(
 	argv: readonly string[],
 	given: Partial<Host> & Pick<Host, 'os'>
@@ -182,8 +216,9 @@ export async function runNightjar(
 		console.error(`nightjar: ${unsupported}`);
 		return 2;
 	}
-	if (argv.length === 1 && ['--help', '-h', 'help'].includes(argv[0] ?? '')) {
-		console.log(USAGE);
+	const help = helpFor(argv);
+	if (help !== null) {
+		console.log(help);
 		return 0;
 	}
 	if (argv.length === 1 && ['--version', '-v'].includes(argv[0] ?? '')) {
@@ -210,7 +245,9 @@ export async function runNightjar(
 	if (argv[0] === 'repair-ledger') return runRepairLedgerCommand(argv.slice(1), host);
 	const args = parseArgs(argv);
 	if (typeof args === 'string') {
-		console.error(`nightjar: ${args}\n\n${USAGE}`);
+		console.error(
+			`nightjar: ${args}\n\n${usageFor(argv)}\n\nRun \`nightjar --help\` for every command.`
+		);
 		return 2;
 	}
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };

@@ -166,7 +166,7 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		expect(page).toMatch(
-			/data-view="board">Board<\/a><a href="#table" data-view="table">Table<\/a><a href="#overview" data-view="overview">Overview<\/a><a href="#fleet" data-view="fleet">Fleet<\/a><a href="#measures" data-view="measures">Measures<\/a>/
+			/data-view="board">Board<\/a><\/li><li><a href="#table" data-view="table">Table<\/a><\/li><li><a href="#overview" data-view="overview">Overview<\/a><\/li><li><a href="#fleet" data-view="fleet">Fleet<span data-count="fleet">.*?<\/span><\/a><\/li><li><a href="#measures" data-view="measures">Measures<\/a>/
 		);
 		expect(page).toContain(
 			'const VIEWS = ["today","board","table","overview","fleet","measures"];'
@@ -196,12 +196,12 @@ describe('the Fleet', () => {
 			'draftOpened'
 		]);
 		expect(run).toContain(
-			'href="/features/1#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened"'
+			'href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened"'
 		);
 		expect(run.split('data-last').length - 1).toBe(1);
 		// each mark sits in a link the size of a fingertip, the mark itself hidden from a screen reader
 		expect(run).toContain(
-			'<a class="bhit" data-last href="/features/1#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened" title="2nd Build, the latest, Pull-check fix: Draft opened"><i class="bmark" data-bstate="draftOpened" aria-hidden="true"></i></a>'
+			'<a class="bhit" data-last href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened" title="2nd Build, the latest, Pull-check fix: Draft opened"><i class="bmark" data-bstate="draftOpened" aria-hidden="true"></i></a>'
 		);
 		// a Feature with one Build draws no run: its one mark would repeat the state beside it
 		expect(lineOf(page, '5')).toContain('<td class="col-run"></td>');
@@ -453,12 +453,12 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		const fix = rowOf(page, '1', 2);
-		expect(fix).toContain('href="/features/1#build-2"');
+		expect(fix).toContain('href="/features/1?from=fleet#build-2"');
 		expect(fix).toContain('href="https://github.com/o/app/pull/9"');
 		// a Build that ended has no compare view
 		expect(fix).not.toContain('/compare/');
 		const live = rowOf(page, '5', 1);
-		expect(live).toContain('href="/features/5#build-1"');
+		expect(live).toContain('href="/features/5?from=fleet#build-1"');
 		expect(live).toContain('href="https://github.com/o/app/compare/main...factory/5"');
 		expect(live).not.toContain('pull request</a>');
 	});

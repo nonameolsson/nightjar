@@ -88,13 +88,13 @@ spacing:
   lg: "16px"
   xl: "24px"
 components:
-  view-tab:
+  nav-entry:
     backgroundColor: "transparent"
     textColor: "{colors.light.muted}"
     rounded: "{rounded.md}"
     padding: "0 10px"
     height: "28px"
-  view-tab-active:
+  nav-entry-active:
     backgroundColor: "color-mix(in oklab, {colors.light.accent} 20%, transparent)"
     textColor: "{colors.light.ink}"
   chip:
@@ -169,14 +169,16 @@ Don't:
 - Don't use uppercase or tracked labels.
 - Don't shadow a card, a Mat or a box; only the modal drawer is lifted.
 - Don't rely on colour alone for state.
-- Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.
+- Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else. The sidebar has no collapse button and stores nothing; only the window's width changes it.
 - Don't add a hue outside the set of the five states plus Focus Blue.
 Do:
 - Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).
 - Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
 - Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - Do give a new Standing or mover a mark that differs in shape from every other.
+- Do draw one sidebar on every page (a 176px column from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero.
 - Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
+- Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.
 - (+4 more)
 Map: src/next-step.ts
 Map: factory.json

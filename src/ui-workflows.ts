@@ -1020,7 +1020,7 @@ function peopleCard(map: WorkflowMap): Html {
 export async function workflowMain(
 	root: string,
 	anchor: string
-): Promise<{ title: string; main: Html } | null> {
+): Promise<{ title: string; main: Html; name?: string } | null> {
 	const got = await mapsOf(root);
 	if ('fault' in got) return { title: 'Workflows', main: joinHtml([HEADER, faultHtml(got.fault)]) };
 	const map = got.maps.find((m) => m.anchor === anchor);
@@ -1028,6 +1028,8 @@ export async function workflowMain(
 	const name = escape(nameOf(map));
 	return {
 		title: nameOf(map),
+		// the name the page's trail ends at; a page that shows no Workflow has none
+		name: nameOf(map),
 		main: joinHtml([
 			switcherHtml(got.maps, map),
 			html`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span></header>`,

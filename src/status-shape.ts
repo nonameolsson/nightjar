@@ -2,6 +2,21 @@
 
 import type { LimitWarning, PauseData } from './limit.js';
 
+// Why a Feature was handed to a person (GLOSSARY.md: Cause); `cause.ts` holds the list and each one's words.
+export type Cause =
+	| 'question'
+	| 'outOfReach'
+	| 'review'
+	| 'check'
+	| 'pullChecks'
+	| 'conflict'
+	| 'changes'
+	| 'note'
+	| 'machine'
+	| 'passing'
+	| 'stranded'
+	| 'unknown';
+
 // A Feature or Ticket as a view names it.
 export interface Named {
 	readonly id: string;
@@ -156,6 +171,8 @@ export type Happened =
 			readonly why: string;
 			// the Next step lines of the Tracker comment; older files lack it
 			readonly next?: readonly string[];
+			// why the build handed it back (cause.ts); older files lack it, and a reader takes that as unknown
+			readonly cause?: Cause;
 	  } & HandedReview)
 	| {
 			readonly kind: 'failed';
@@ -167,6 +184,8 @@ export type Happened =
 			readonly next?: readonly string[];
 			// when the Feature's build began; older files and a fault outside a build lack it
 			readonly startedAt?: string;
+			// the fault's Cause (cause.ts): a passing fault, a machine problem, or unknown; older files lack it
+			readonly cause?: Cause;
 	  }
 	| {
 			readonly kind: 'pull';
@@ -191,6 +210,8 @@ export interface HandBack extends HandedReview {
 	readonly why: string;
 	// absent when the comment gave none
 	readonly next?: readonly string[];
+	// why it was handed back (cause.ts); absent in older files and notes, which a reader takes as unknown
+	readonly cause?: Cause;
 	readonly at: string;
 }
 
