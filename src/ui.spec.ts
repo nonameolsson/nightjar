@@ -6244,7 +6244,7 @@ describe('nightjar ui Logbook page', () => {
 		const banner = () => {
 			const page = drawn();
 			const from = page.search(/<(div|p) class="lb-standing/);
-			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
 		};
 
 		it('lists the Open issues the hand-back recorded, and the Review rounds used, in the banner', () => {
@@ -6342,7 +6342,7 @@ describe('nightjar ui Logbook page', () => {
 					code
 				);
 				const from = page.search(/<(div|p) class="lb-standing/);
-				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
 			};
 			const recorded = {
 				open: [{ axis: 'spec' as const, text: 'It escapes twice.', fix: 'agent' as const }],
