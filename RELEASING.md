@@ -37,6 +37,6 @@ Before the first release, check `npm pack --dry-run` lists `dist/`, `schema/`, `
 
 ## Other workflows
 
-- `check`: on every pull request and push to `main`, runs `npm run check` (typecheck, lint, Prettier, specs, build, leak check, pack check) and, in a second job, `npm audit` on the production dependencies plus a signature check.
+- `check`: on every pull request and push to `main`, runs `npm run check` (typecheck, lint, Prettier, specs, build, leak check, pack check, docs check) and, in a second job, `npm audit` on the production dependencies plus a signature check.
 - `codeql`: CodeQL security scan on pull requests, `main` and weekly.
 - Dependabot opens weekly update pull requests for npm and GitHub Actions.

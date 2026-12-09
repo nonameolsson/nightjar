@@ -20,12 +20,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # the docs check diffs the branch from its merge base with origin/main
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      # typecheck, lint, prettier, specs, build, leak check, pack check
+      # typecheck, lint, prettier, specs, build, leak check, pack check, docs check
       - run: npm run check
 
   # the docs site, built as the deploy builds it (site.yml) and driven in a browser, which npm run check leaves out
