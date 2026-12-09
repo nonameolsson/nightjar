@@ -18,19 +18,19 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .side { background: var(--bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; grid-area: side; min-height: 0; overflow-y: auto; padding: 12px 8px; }
 .mark { align-items: center; display: flex; font-size: 13px; font-weight: 600; height: 28px; margin: 0; padding: 0 10px; }
 .side-in { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.side-h { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 10px 4px; }
-.side-in > .side-h:first-child { margin-top: 0; }
+.side-h { color: var(--muted); font-size: 12px; font-weight: 500; margin: 16px 10px 4px; }
 .side ul { display: flex; flex-direction: column; gap: 2px; margin: 0; }
-.side a { align-items: center; border-radius: 6px; color: var(--muted); display: flex; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; white-space: nowrap; }
-.side a:hover { background: var(--surface-2); color: var(--ink); }
+.side a { align-items: center; border-radius: 6px; color: var(--ink); display: flex; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; white-space: nowrap; }
+.side a:hover { background: var(--surface-2); }
 .side a[aria-current="page"] { background: var(--accent-bg); color: var(--ink); font-weight: 500; }
 /* a count beside an entry, at its right: its state's mark (Waiting on you's amber diamond, Failed's red ring and cross) and its figure in Ink, so the hue is never all that says it; its slot has nothing in it at zero, so it takes no room and no gap */
 .side [data-count]:empty { display: none; }
 .side [data-count] { margin-left: auto; }
 .cnt { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 600; gap: 6px; }
 .cnt .held-mark, .cnt .bmark { margin: 0; }
-.side-foot { margin-top: auto; padding-top: 12px; }
-/* the Repos: a long list scrolls inside its own section, which gives up height before Views and Pages do, so both stay in reach with twenty repos; a repo's name is what follows the last slash, the project it shares with the rest left to its title; the select is for the compact bar */
+.side .side-pages { margin-top: 16px; }
+.side-foot { border-top: 1px solid var(--line); margin-top: auto; padding-top: 12px; }
+/* the Repos: a long list scrolls inside its own section, which gives up height before the views and Workflows do, so both stay in reach with twenty repos; a repo's name is what follows the last slash, the project it shares with the rest left to its title; the select is for the compact bar */
 .side-repos { flex: 0 1 auto; min-height: 58px; overflow-y: auto; scrollbar-width: thin; }
 .side-repos a:focus-visible { outline-offset: -2px; }
 .side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -69,7 +69,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 	.side a { flex: none; }
 	.side-pages { margin-left: auto; }
-	.side-foot { margin-top: 0; padding-top: 0; }
+	.side .side-pages { margin-top: 0; }
+	.side-foot { border-top: 0; margin-top: 0; padding-top: 0; }
 	/* a row that runs on past an edge fades there, so the cut-off entry reads as more to scroll to: a mask, not a shadow or a hue */
 	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }

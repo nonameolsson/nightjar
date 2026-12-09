@@ -178,8 +178,8 @@ describe('the Repos section on a page of its own', () => {
 			])
 		);
 		const nav = side(html);
-		expect(html.indexOf('id="side-views"')).toBeLessThan(html.indexOf('id="side-repos"'));
-		expect(html.indexOf('id="side-repos"')).toBeLessThan(html.indexOf('id="side-pages"'));
+		expect(html.indexOf('id="views"')).toBeLessThan(html.indexOf('id="side-repos"'));
+		expect(html.indexOf('id="side-repos"')).toBeLessThan(html.indexOf('class="side-pages"'));
 		const links = [...nav.querySelectorAll('.side-repos a')];
 		expect(links.map((a) => a.getAttribute('href'))).toEqual([
 			`/?repo=${encodeURIComponent(HOME)}#fleet`,

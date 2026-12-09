@@ -207,8 +207,8 @@ describe('the Repos section of the sidebar', () => {
 		expect(entries(page).map((e) => e.repo)).toEqual([HOME, WEB, BILLING, CACHE, API]);
 		// between Views and Pages
 		const side = nav(page);
-		expect(side.indexOf('id="side-views"')).toBeLessThan(side.indexOf('id="side-repos"'));
-		expect(side.indexOf('id="side-repos"')).toBeLessThan(side.indexOf('id="side-pages"'));
+		expect(side.indexOf('id="views"')).toBeLessThan(side.indexOf('id="side-repos"'));
+		expect(side.indexOf('id="side-repos"')).toBeLessThan(side.indexOf('class="side-pages"'));
 	});
 
 	it('shows each repo’s need-you count, which adds up to the health strip’s, with the amber diamond and words for a screen reader, and nothing at zero', async () => {
