@@ -6,6 +6,7 @@ import {
 	handedEnd,
 	handedOver,
 	letGo,
+	mirrorQueued,
 	noteTickets,
 	pauseDetail,
 	payOwedWrites,
@@ -1322,6 +1323,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 		return true;
 	};
+	// the Features whose Standing this run wrote as Queue, when `issueStatus` is on, so a poll does not write it again
+	const queuedMirrored = new Set<ItemId>();
 	// the Queue last read, less the Features in a Slot
 	let queued: Named[] = [];
 
@@ -1368,6 +1371,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
 			(f) => !busy.has(f.id)
 		);
+		// each Feature listed in the Queue gets its Standing written once for the run, before any build claims it (docs/adr/0042); a Rate limit is thrown, so it is written after the pause
+		for (const f of features) {
+			if (queuedMirrored.has(f.id)) continue;
+			await mirrorQueued(deps, f.id, noteOf(deps, f.id));
+			queuedMirrored.add(f.id);
+		}
 		// a Feature waiting for its next try after a passing fault keeps its place in the Queue, and is not taken before then
 		const next = exploring === null ? features.find((f) => !waitsForTry(f)) : undefined;
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build

@@ -1886,8 +1886,74 @@ describe('buildFeature', () => {
 			const world = makeWorld();
 			const got = await buildFeature(on(world), setup(world), '1');
 			expect(got).toMatchObject({ kind: 'pull' });
-			// each Ticket's Building note says the same Standing, so it is written once
-			expect(written(world)).toEqual(['1 building', '1 pull']);
+			// each Ticket's Building note says the same Standing, so it is written once; the Tickets' own calls are the ones the Ticket moments make
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 pull']);
+		});
+
+		it("writes each Ticket's Standing: building as its Session starts, pull once the draft opens", async () => {
+			const world = makeWorld();
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world)).toEqual([
+				'1 building',
+				'2 building',
+				'3 building',
+				'2 pull',
+				'3 pull',
+				'1 pull'
+			]);
+		});
+
+		it('writes building to a Ticket before its Session starts', async () => {
+			const world = makeWorld();
+			const seen: string[] = [];
+			world.settle = (req) => {
+				if (req.kind === 'build') seen.push(`${req.ticket.id}: ${written(world).join(', ')}`);
+				return undefined;
+			};
+			await buildFeature(on(world), setup(world), '1');
+			expect(seen).toEqual(['2: 1 building, 2 building', '3: 1 building, 2 building, 3 building']);
+		});
+
+		it('writes queue to a Ticket it hands back, and pull to the ones built', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world)).toEqual([
+				'1 building',
+				'2 building',
+				'3 building',
+				'3 queue',
+				'2 pull',
+				'1 waiting'
+			]);
+		});
+
+		it('writes the Feature’s calls alone for a Lone issue, one for each moment', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			const got = await buildFeature(on(world), setup(world), '9');
+			expect(got).toMatchObject({ kind: 'pull', built: ['9'] });
+			expect(written(world)).toEqual(['9 building', '9 pull']);
+		});
+
+		it('writes queue once to a Lone issue it hands back, with the Feature’s waiting', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			world.acts['9'] = 'ask';
+			await buildFeature(on(world), setup(world), '9');
+			expect(written(world)).toEqual(['9 building', '9 waiting']);
 		});
 
 		it('writes building again when the Feature is built again, as the claim is a change', async () => {
@@ -1895,14 +1961,19 @@ describe('buildFeature', () => {
 			await buildFeature(on(world), setup(world), '1');
 			await world.tracker.addSignal('1', 'go');
 			await buildFeature(on(world), setup(world), '1');
-			expect(written(world)).toEqual(['1 building', '1 pull', '1 building', '1 pull']);
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual([
+				'1 building',
+				'1 pull',
+				'1 building',
+				'1 pull'
+			]);
 		});
 
 		it('writes waiting when the build hands the Feature back', async () => {
 			const world = makeWorld();
 			world.acts['3'] = 'ask';
 			await buildFeature(on(world), setup(world), '1');
-			expect(written(world)).toEqual(['1 building', '1 waiting']);
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 waiting']);
 		});
 
 		it('writes queue when the build pauses', async () => {
@@ -1913,7 +1984,7 @@ describe('buildFeature', () => {
 					: undefined;
 			const got = await buildFeature(on(world), setup(world), '1');
 			expect(got.kind).toBe('paused');
-			expect(written(world)).toEqual(['1 building', '1 queue']);
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 queue']);
 		});
 
 		it('writes waiting when a person stops the build', async () => {
@@ -1922,7 +1993,7 @@ describe('buildFeature', () => {
 				req.kind === 'build' ? { kind: 'aborted', sessionId: 'session-x', costUsd: 1 } : undefined;
 			const got = await buildFeature(on(world), setup(world), '1');
 			expect(got.kind).toBe('stopped');
-			expect(written(world)).toEqual(['1 building', '1 waiting']);
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 waiting']);
 		});
 
 		it('writes nothing with issueStatus off, and the build is as before', async () => {
@@ -1973,8 +2044,13 @@ describe('buildFeature', () => {
 			);
 			expect(world.logbook.all().filter((e) => e.kind === 'mirrorFailed')).toMatchObject([
 				{ feature: '1', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '2', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '3', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '3', standing: 'queue', why: 'Not Found' },
+				{ feature: '1', ticket: '2', standing: 'pull', why: 'Not Found' },
 				{ feature: '1', standing: 'waiting', why: 'Not Found' }
 			]);
+			expect(said).toContain('#3: could not write its status, Queue, to the Tracker: Not Found');
 			// it is no owed write: nothing in the Logbook says the run owes it
 			expect(world.logbook.all().filter((e) => e.kind === 'owed')).toEqual([]);
 		});

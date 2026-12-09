@@ -75,6 +75,20 @@ Which Signal each item carries, and when it changes, under the default names:
 
 The pass counts a pull request's rounds from the `Factory-Pull-Fix` trailers on its branch, so neither a new run nor taking `ready-for-human` off resets them. Once it hands a Feature to a person it marks the pull request's body, and leaves the pull request alone from then on; the Go runs a normal build on the branch, which writes the body afresh.
 
+With `issueStatus` on, the Tracker's own status is written at these moments too, as a mirror for people (the Signals above stay the only input). A repo with it off sees none of this.
+
+| When | The Feature's status | Each Ticket's status |
+| --- | --- | --- |
+| The run first lists the Feature in its Queue (once for each run, `--once` or `--watch`; no build runs when a person gives the Go) | Todo | no change |
+| Nightjar claims it | In progress | no change |
+| A Ticket is being built (written just before `agent-working` goes on) | no change | In progress |
+| The run opens or updates the draft pull request | In review | In review, for each Ticket whose commit the draft holds |
+| A Ticket is handed back | no change | Todo |
+| The Feature is handed back or stopped | In progress (Waiting on you) | no change |
+| The run pauses | Todo | no change |
+
+A Lone issue is its own Ticket: it gets the Feature's writes alone, never two of each. A status the Tracker refuses is said and recorded in the Feature's Logbook, and the build goes on.
+
 Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field, bar closing a Feature it made itself as done ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)). With `factory.json`'s `issueStatus` on, it also writes each Feature's Standing to the issue's own status as the Standing changes (Todo, In progress, In review), as a mirror for people: it never reads that status to decide anything, and never writes one that closes the issue ([`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue), [docs/adr/0042](adr/0042-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 Every comment Nightjar leaves for a person ends with a **Next step**: first the person's task, worded from what was handed back (for example "Answer the questions above"), then, as its last step, "Then hand it back: …", which names the Signal to take off and put on and the Go to give again, by the names `factory.json` sets (`src/next-step.ts`).

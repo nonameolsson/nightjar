@@ -1327,28 +1327,53 @@ async function mirrorStanding(
 		return null;
 	const standing = MIRRORED[state];
 	if (standing === null) return null;
+	return mirrorTo(deps, feature, standing, note, o);
+}
+
+// The Standing of an item (a Feature, or one of its Tickets), written as `mirrorStanding` above does: the same on/off, the same once for each change, the same refusal said and recorded. A Rate limit that is thrown leaves the Standing untried, so it is written after the pause.
+async function mirrorTo(
+	deps: Pick<Deps, 'tracker' | 'say' | 'issueStatus'>,
+	item: ItemId,
+	standing: MirroredStanding,
+	note?: Note,
+	o: LetGoOptions = {}
+): Promise<string | null> {
+	const { tracker } = deps;
+	if (deps.issueStatus !== true || tracker.mirrorStanding === undefined) return null;
 	const last = mirrored.get(tracker) ?? new Map<ItemId, MirroredStanding>();
 	mirrored.set(tracker, last);
-	if (last.get(feature) === standing) return null;
+	if (last.get(item) === standing) return null;
 	// kept tried, not written: a refused Standing is tried again at the next change, not at each note that says it again
-	last.set(feature, standing);
+	last.set(item, standing);
 	try {
-		await tracker.mirrorStanding(feature, standing);
+		await tracker.mirrorStanding(item, standing);
 		return null;
 	} catch (fault) {
 		const limit = fault instanceof RateLimit;
-		if (limit && o.owesRateLimit !== true) throw fault;
+		if (limit && o.owesRateLimit !== true) {
+			last.delete(item);
+			throw fault;
+		}
 		const reason = why(fault);
 		deps.say(
-			`${hash(feature)}: could not write its status, ${STATE_WORDS[standing]}, to the Tracker: ${reason}`
+			`${hash(item)}: could not write its status, ${STATE_WORDS[standing]}, to the Tracker: ${reason}`
 		);
 		try {
 			note?.({ kind: 'mirrorFailed', standing, why: reason });
 		} catch (error) {
-			deps.say(`${hash(feature)}: could not record the refused status: ${why(error)}`);
+			deps.say(`${hash(item)}: could not record the refused status: ${why(error)}`);
 		}
 		return limit ? reason : null;
 	}
+}
+
+// The Standing of a Feature, written when the run first lists it in its Queue (docs/adr/0042): no build runs when a person gives the Go, so nothing else says it. A Tracker with no `mirrorStanding`, or `issueStatus` off, makes no call. A refusal is said and recorded, and the run goes on; a Rate limit is thrown, so the run pauses and the Standing is written after it. The caller keeps which Features it has written for: the queue holds that to once for each run.
+export async function mirrorQueued(
+	deps: Pick<Deps, 'tracker' | 'say' | 'issueStatus'>,
+	feature: ItemId,
+	note?: Note
+): Promise<void> {
+	await mirrorTo(deps, feature, 'queue', note);
 }
 
 // What a Status note is written with: the Logbook line names `session`, and the history and time are the write's own.
@@ -2074,6 +2099,7 @@ class FeatureRun {
 		if (link !== undefined) this.handBackLinks.set(ticket.id, link);
 		await this.signals.off('ready', ticket.id);
 		await this.signals.on(signal, ticket.id);
+		await this.mirrorTicket(ticket.id, 'queue');
 		const i = this.tickets.indexOf(ticket);
 		this.tickets[i] = {
 			...ticket,
@@ -2134,6 +2160,14 @@ class FeatureRun {
 		);
 	}
 
+	// A Ticket's Standing, written to the Tracker's own status when `issueStatus` is on: building as its Session starts, pull once the draft holding its commit opens, queue when it is handed back (docs/adr/0042). A Lone issue is its own Ticket, so it gets the Feature's calls alone. A refusal is said and recorded under the Ticket, and the build goes on.
+	private async mirrorTicket(ticket: ItemId, standing: MirroredStanding): Promise<void> {
+		if (ticket === this.feature.id) return;
+		await mirrorTo(this.deps, ticket, standing, (entry) => {
+			this.note({ ...entry, ticket });
+		});
+	}
+
 	// The Ticket carries the working Signal from just before its build Session starts until it ends any way: built, handed back, paused or stopped.
 	private async buildTicket(ticket: Ticket): Promise<Step> {
 		this.place = { kind: 'ticket', ticket: ticket.id };
@@ -2144,7 +2178,12 @@ class FeatureRun {
 		if (takes !== null) this.take = { ticket: ticket.id, k: 1, of: takesCount(takes.takes) };
 		// a Ticket that fails its contract starts no Session, so it is not shown as building
 		if (faults.length === 0) await this.noteBuilding(ticket);
-		if (faults.length === 0) await this.signals.on('working', ticket.id);
+		if (faults.length === 0) {
+			// each build of the Ticket is a change of its Standing, so it is written whatever was mirrored before; a Lone issue's is the Feature's, whose claim did so
+			if (ticket.id !== this.feature.id) mirrored.get(this.deps.tracker)?.delete(ticket.id);
+			await this.mirrorTicket(ticket.id, 'building');
+			await this.signals.on('working', ticket.id);
+		}
 		let limited = false;
 		try {
 			return await this.buildWorking(ticket, before, faults, takes);
@@ -3405,6 +3444,8 @@ class FeatureRun {
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
+		// the Tickets whose commits the draft holds are in review; a refusal goes on to the next
+		for (const t of done) await this.mirrorTicket(t.id, 'pull');
 		const noted = await noteConflicts(this.deps, this.setup, pull, written);
 		const standing = await this.attachToDraft(pull, noted, captured, attached);
 		// a lone issue is its own Ticket, so it is named once
