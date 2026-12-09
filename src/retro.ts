@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Args } from './args.js';
-import { LIMITS, limitsOf, type Limits } from './build.js';
+import { limitsOf } from './build.js';
 import type { Ready } from './checks.js';
 import type { CodeHost } from './code-host.js';
 import { codingAgent, logsPath, type CodingAgent, type RetroOutcome } from './coding-agent.js';
@@ -48,8 +48,11 @@ import { renderSession } from './session-render.js';
 import { sessionEndOf, type Entry, type LogEntry, type Spend } from './spend.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
-// One Session, capped at the review's limits: factory.json's review.usd and review.minutes, else their defaults.
 export const RETRO_DAYS = MEASURE_DAYS;
+
+// The Retro's one Session is capped at these: constants, not factory.json settings.
+export const RETRO_USD = 5;
+export const RETRO_MINUTES = 15;
 
 // The heading the For Nightjar text goes under in the Feature file's body.
 export const FOR_NIGHTJAR_HEADING = '## For Nightjar';
@@ -251,8 +254,6 @@ export interface RetroDeps {
 	// the ledger: what the Retro reads, where its Session's cost is recorded, and the day's spend
 	readonly spend: Spend;
 	readonly dailyUsd: number;
-	// the review's caps, which the Retro's Session runs on; LIMITS' when left out
-	readonly limits?: Pick<Limits, 'reviewUsd' | 'reviewMinutes'>;
 	readonly now: () => Date;
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
@@ -343,8 +344,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		);
 		return 1;
 	}
-	const { reviewUsd, reviewMinutes } = d.limits ?? LIMITS;
-	const budgetUsd = Math.min(reviewUsd, left.usd);
+	const budgetUsd = Math.min(RETRO_USD, left.usd);
 	let correctionsNote = pulls.note;
 	// the Session diffs each merge on the base, which only this checkout's fetch brings
 	const unfetched = await d.fetchBase();
@@ -374,7 +374,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 			.map((c, i) => ({ ref: `C${String(i + 1)}`, ...c }))
 	};
 	d.say(
-		`reading ${many(failed.length, 'failed or handed-back Session')}, ${many(issues.length, 'Review issue')}, ${many(preflights.length, 'Preflight answer')} and ${many(corrections.length, 'Correction')} of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(reviewMinutes)} minutes`
+		`reading ${many(failed.length, 'failed or handed-back Session')}, ${many(issues.length, 'Review issue')}, ${many(preflights.length, 'Preflight answer')} and ${many(corrections.length, 'Correction')} of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
 	);
 	if (last !== null) {
 		d.say(
@@ -387,7 +387,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		sessionId,
 		folder: d.root,
 		budgetUsd,
-		minutes: reviewMinutes,
+		minutes: RETRO_MINUTES,
 		days: RETRO_DAYS,
 		...listed,
 		more: failed.length - listed.failures.length,
@@ -540,7 +540,6 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 		return await runRetro({
 			root,
 			repo: adapters.repo,
-			limits: limitsOf(config),
 			agent,
 			spend: fileSpend(ledgerPath(root)),
 			dailyUsd: ready.person.dailyUsd,

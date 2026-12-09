@@ -242,7 +242,7 @@ describe('nightjar retro', () => {
 		expect(spend.entries()).toHaveLength(1);
 	});
 
-	it('hands one Session each failure with its ref and the end of its Transcript, at $3 and 10 minutes', async () => {
+	it('hands one Session each failure with its ref and the end of its Transcript, at $5 and 15 minutes', async () => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const text = { type: 'text', text: 'No check.' };
 		const said = { type: 'assistant', message: { content: [text] } };
@@ -254,8 +254,8 @@ describe('nightjar retro', () => {
 			kind: 'retro',
 			sessionId: 's-retro',
 			folder: root,
-			budgetUsd: 3,
-			minutes: 10,
+			budgetUsd: 5,
+			minutes: 15,
 			days: 30,
 			more: 0
 		});
@@ -328,109 +328,6 @@ describe('nightjar retro', () => {
 		mkdirSync(join(root, '.factory', 'retros'), { recursive: true });
 		writeFileSync(join(root, '.factory', 'retros', 'retro-2026-11-26-2.json'), '{}');
 		expect(retroName(root, NOW)).toBe('retro-2026-11-26-3');
-	});
-
-	it('records a second Retro of the day as -2, after one that proposed nothing', async () => {
-		expect(await retro([entry()], nothing).run()).toBe(0);
-		const { run, said } = retro([entry()]);
-		expect(await run()).toBe(0);
-		expect(recordOf('retro-2026-11-26').outcome).toBe('nothing');
-		expect(recordOf('retro-2026-11-26-2')).toMatchObject({
-			outcome: 'proposed',
-			plan: '.factory/plans/retro-2026-11-26-2.md'
-		});
-		expect(said).toContain('recorded what it found in .factory/retros/retro-2026-11-26-2.json');
-		expect(existsSync(join(root, '.factory', 'plans', 'retro-2026-11-26-2.md'))).toBe(true);
-		expect(existsSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'))).toBe(false);
-	});
-
-	it('records each ref with its Session id, time and the category the answer gave it', async () => {
-		const a = entry({ session: 'a', at: ago(2 * DAY_MS) });
-		const b = entry({ session: 'b' });
-		const findings: RetroFindings = {
-			evidence: [
-				{ ref: 'F1', category: 'ticket gaps' },
-				{ ref: 'F2', category: 'none' },
-				{ ref: 'F9', category: 'navigation' }
-			],
-			proposals: [
-				{
-					title: 'Name the check',
-					category: 'navigation',
-					severity: 'high',
-					evidence: ['F1', 'F9']
-				}
-			],
-			forNightjar: ''
-		};
-		const { run } = retro([a, b], { ...proposed, findings });
-		expect(await run()).toBe(0);
-		expect(readRetroRecord(root, 'retro-2026-11-26')).toEqual({
-			at: NOW.toISOString(),
-			session: 's-retro',
-			window: { from: ago(30 * DAY_MS), to: NOW.toISOString(), days: 30 },
-			outcome: 'proposed',
-			summary: 'Name the check.',
-			evidence: [
-				{ ref: 'F1', source: 'failure', id: 'a', at: a.at, category: 'ticket gaps' },
-				{ ref: 'F2', source: 'failure', id: 'b', at: b.at, category: 'none' }
-			],
-			// a ref the prompt never gave is no evidence
-			proposals: [
-				{ title: 'Name the check', category: 'navigation', severity: 'high', evidence: ['F1'] }
-			],
-			forNightjar: '',
-			plan: '.factory/plans/retro-2026-11-26.md'
-		});
-	});
-
-	it('records a ref the answer left unlabelled with no category', async () => {
-		const { run } = retro([entry()], nothing);
-		await run();
-		expect(recordOf('retro-2026-11-26').evidence).toEqual([
-			{ ref: 'F1', source: 'failure', id: 's-1', at: entry().at, category: null }
-		]);
-	});
-
-	it('warns, naming each ref, when the answer leaves a listed ref without a label', async () => {
-		const { run, said } = retro([entry()], nothing);
-		await run();
-		expect(said).toContain(
-			'the Session gave no category to F1, so the record keeps it unlabelled and the "Did the last Retro help?" counts leave it out'
-		);
-	});
-
-	it('says nothing of labels when every listed ref has one', async () => {
-		const { run, said } = retro([entry()], {
-			...nothing,
-			findings: { ...noFindings, evidence: [{ ref: 'F1', category: 'none' }] }
-		});
-		await run();
-		expect(said.some((line) => line.includes('gave no category'))).toBe(false);
-	});
-
-	it("puts the For Nightjar text in the Feature file's body, under its own heading", async () => {
-		const forNightjar = 'The skill never asks for a criterion on errors (F1).';
-		const { run } = retro([entry()], {
-			...proposed,
-			findings: { ...noFindings, forNightjar }
-		});
-		expect(await run()).toBe(0);
-		const text = readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8');
-		const plan = readFeatureFile(text);
-		expect(plan.feature.body).toBe(
-			`The Sessions could not find the check.\n\n## For Nightjar\n\n${forNightjar}\n\n<!-- nightjar:retro=retro-2026-11-26 -->`
-		);
-		expect(plan.tickets.map((t) => t.title)).toEqual(['Name the check in CLAUDE.md']);
-		expect(recordOf('retro-2026-11-26').forNightjar).toBe(forNightjar);
-	});
-
-	it('records the For Nightjar text of a Retro that proposes nothing, and writes no Feature file', async () => {
-		const forNightjar = 'The Ticket contract names no criterion for errors.';
-		const { run } = retro([entry()], { ...nothing, findings: { ...noFindings, forNightjar } });
-		expect(await run()).toBe(0);
-		expect(recordOf('retro-2026-11-26')).toMatchObject({ outcome: 'nothing', forNightjar });
-		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
 	});
 
 	it('records a second Retro of the day as -2, after one that proposed nothing', async () => {
@@ -677,7 +574,7 @@ describe("the Review's issues a Retro reads", () => {
 		const { run, asked, said } = retro([]);
 		expect(await run()).toBe(0);
 		expect(said[0]).toBe(
-			'reading 0 failed or handed-back Sessions, 5 Review issues, 0 Preflight answers and 0 Corrections of the last 30 days in one read-only Session, at most $3.00 and 10 minutes'
+			'reading 0 failed or handed-back Sessions, 5 Review issues, 0 Preflight answers and 0 Corrections of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
 		);
 		expect(asked).toHaveLength(1);
 		const listed = asked[0]?.issues ?? [];
@@ -966,7 +863,7 @@ describe('the Corrections a Retro reads', () => {
 		const { run, asked, said, fetched } = retro([], proposed, { codeHost: host });
 		expect(await run()).toBe(0);
 		expect(said[0]).toBe(
-			'reading 0 failed or handed-back Sessions, 0 Review issues, 0 Preflight answers and 1 Correction of the last 30 days in one read-only Session, at most $3.00 and 10 minutes'
+			'reading 0 failed or handed-back Sessions, 0 Review issues, 0 Preflight answers and 1 Correction of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
 		);
 		expect(host.stateReads.get(one.pull.id)).toBe(1);
 		expect(fetched).toEqual([{ beforeSession: true }]);
