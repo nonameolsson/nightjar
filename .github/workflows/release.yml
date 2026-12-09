@@ -50,6 +50,8 @@ jobs:
           git checkout -f -B main origin/main
           # Only the version and the surface change: copying the tag's other files over main would undo what merged after the tag (a dependency, say).
           npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          # main may import a dependency the tag lacks, so its reference is written with main's own install.
+          npm ci
           cp "$RUNNER_TEMP/released.json" docs/articles/reference/released.json
           npm run reference
           if git diff --quiet; then echo "main already at ${TAG#v}"; exit 0; fi
