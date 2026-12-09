@@ -1090,7 +1090,23 @@ header + .meta { margin: 2px 0 0; }
 .band[data-band="yours"] .tab::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .band[data-band="running"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .band[data-band="done"] .tab::before { content: none; }
-.band[data-band="done"] .lines { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+/* Done: one ledger on Paper, as Your move is, not a grid of cards: a row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's mark and words, when and its pull request's facts on a second line in Muted, its pull request link, time and cost at the row's end. Each row keeps its own Standing's hue as a 2px edge at its start, as the card kept it on its edge. A row the window hides takes no room; the first row's Hairline is clipped by the ledger's edge */
+.band[data-band="done"] .lines { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; display: block; margin-top: 6px; overflow: hidden; padding: 0; }
+.band[data-band="done"] .lines > .empty { padding: 8px 14px; }
+.band[data-band="done"] .entry, .band[data-band="done"] .entry:has(> .under) { align-items: center; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--h); gap: 2px 16px; grid-template-areas: "who clock" "now clock"; grid-template-columns: minmax(0, 1fr) auto; margin-top: -1px; padding: 7px 14px; }
+.band[data-band="done"] .entry:hover { background: var(--surface-2); border-color: var(--line); }
+.band[data-band="done"] .entry > .who { column-gap: 6px; }
+.band[data-band="done"] .entry > .who > b { display: inline; flex-basis: auto; padding-right: 0; }
+.band[data-band="done"] .now { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 10px; height: auto; margin: 0; }
+.band[data-band="done"] .now p { margin: 0; }
+.band[data-band="done"] .now .label { font-size: 12px; }
+.band[data-band="done"] .entry .now .mover { order: 9; position: static; }
+.band[data-band="done"] .clock { align-items: center; display: flex; gap: 12px; padding-right: 0; }
+.band[data-band="done"] .clock a.act { margin-left: 0; }
+.band[data-band="done"] .clock > span { white-space: nowrap; }
+/* a Merged row's pull request is a plain link in its line, not a button: its row is done, so nothing on it asks to be pressed; 24px tall, so it stays a target */
+.band[data-band="done"] .now .merged-pr a.act { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: 24px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.band[data-band="done"] .now .merged-pr a.act:hover { background: none; text-decoration-color: currentColor; }
 /* a Today card reads top to bottom, as on the wide Board: its clock or action under its title, the mover's room on the id line, and a waiting card's Answer after its reason and Next step */
 .band .lines { align-items: start; }
 .band .entry { --h: var(--blue); grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
@@ -1102,6 +1118,8 @@ header + .meta { margin: 2px 0 0; }
 .band .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
 .band .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
 .band .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
+/* a Done row says who moves next in its second line, so its id keeps no room for the mover */
+.band[data-band="done"] .entry:has(.now > .mover) .who > b { padding-right: 0; }
 .band .entry.waiting { --h: var(--ask); }
 .band .entry.pull { --h: var(--built); }
 .band .entry.merged { --h: var(--ink); }
@@ -1403,6 +1421,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); }
 	.yrow .act { flex-wrap: wrap; margin-top: 4px; }
+	.band[data-band="done"] .entry, .band[data-band="done"] .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
+	.band[data-band="done"] .clock { flex-wrap: wrap; margin-top: 4px; }
 	#cards, #measures-line .stats { gap: 2px 14px; }
 	/* the compact bar: the mark, then the views, the pages and the links elsewhere in one row that scrolls sideways, never wrapping */
 	.side { gap: 12px; }
