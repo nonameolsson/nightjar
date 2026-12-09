@@ -126,9 +126,15 @@ export const takeOutcomeText = (outcome: TakeOutcome, why?: string): string =>
 // The model a Take ran on, in a line.
 export const takeModelText = (model: string | null): string => model ?? 'the default model';
 
+// Where a Ticket's Takes came from, after a Take's model in the Logbook: its Workflow's `takes`, by the Workflow's name; nothing when its own `**Takes:**` line gave them.
+export const takesFrom = (workflow: string | undefined): string =>
+	workflow === undefined ? '' : ` (Takes from Workflow ${workflow})`;
+
 // What the run kept of one Ticket's Takes, for the pull request.
 export interface TicketTakes {
 	readonly ticket: ItemId;
+	// the Workflow whose `takes` gave the Ticket its Takes; left out when its own `**Takes:**` line did
+	readonly workflow?: string;
 	readonly takes: readonly TakeRun[];
 	// the winner and how it was picked; null when no Take built, so the Ticket was handed back
 	readonly picked: Picked | null;
@@ -159,7 +165,11 @@ export function takesSection(
 			b.picked === null
 				? 'No Take built, so the Ticket was handed back.'
 				: `Take ${String(b.picked.k)} won: ${wonText(b.picked)}.`;
-		return `### ${ref(b.ticket)}${title === undefined ? '' : ` ${title}`}\n\n${lines}\n\n${won}`;
+		const from =
+			b.workflow === undefined
+				? ''
+				: `The Ticket has no **Takes:** line, so its Takes came from the Workflow \`${b.workflow}\`.\n\n`;
+		return `### ${ref(b.ticket)}${title === undefined ? '' : ` ${title}`}\n\n${from}${lines}\n\n${won}`;
 	});
 	return `## Takes\n\nNightjar built ${blocks.length === 1 ? 'this Ticket' : 'these Tickets'} more than once from the same commit and kept the best Take.\n\n${parts.join('\n\n')}`;
 }

@@ -159,6 +159,10 @@ export interface MergedPull {
 	readonly mergeCommit: string;
 }
 
+// One screenshot `attachEvidence` was given, by its file: the link a person opens it by on the Code host, or why the Code host could not attach it.
+export type EvidenceLink =
+	{ readonly file: string; readonly url: string } | { readonly file: string; readonly why: string };
+
 export interface CodeHost {
 	// pushes the worktree's HEAD in `folder` to `branch` on the host
 	push(folder: string, branch: string): Promise<void>;
@@ -172,6 +176,8 @@ export interface CodeHost {
 	comment(pull: Pull, body: string): Promise<void>;
 	// optional, so a Code host module written before it still loads: the open draft pull requests whose head branch starts with Nightjar's branch prefix, oldest first, and those Nightjar published itself, whose body carries the mark `markPublished` writes (a pull request a person marked ready is left out); a Code host without it gets no Pull-check pass and never publishes
 	nightjarDrafts?(listing?: DraftsListing): Promise<NightjarDraft[]>;
+	// optional: the branch prefixes whose branches are Nightjar's, from factory.json's branchPrefix (worktree.ts's branchPrefixesOf); left out, `factory/` alone
+	readonly branchPrefixes?: readonly string[];
 	// Optional, both or neither. Every page of each list; whatever ends with the footer is left out, whoever wrote it.
 	feedback?(pull: Pull): Promise<Feedback[]>;
 	// A line comment is answered in its thread, anything else in the conversation quoting its start; the body ends with the footer.
@@ -194,4 +200,20 @@ export interface CodeHost {
 	mergedPulls?(branch: string): Promise<MergedPull[]>;
 	// optional, so a Code host module written before it still loads: what the Code host's own checks say of `commit`, read now (`CommitCheckState`), as the report of a red base asks it to tell a failure only this machine has from one the base has everywhere. Read-only. A caller treats a Code host without it, and a read that rejects, as "can't tell".
 	commitChecks?(commit: string): Promise<CommitCheckState>;
+	// optional, so a Code host module written before it still loads: puts the Evidence's screenshots `files`, PNGs inside the worktree `folder`, where a person reading the draft pull request of `branch` sees them, and gives one `{ file, url }` per file it could attach, and `{ file, why }` for one it could not. It never touches the Feature's branch, its index or its working tree (docs/adr/0025), and a failure it gives as `why` rather than throws: the Evidence is advisory. A Code host without it leaves the draft naming each screenshot by its file.
+	attachEvidence?(
+		folder: string,
+		branch: string,
+		files: readonly string[]
+	): Promise<EvidenceLink[]>;
+}
+
+// The open pull requests on Nightjar's branches, under each of the Code host's branch prefixes (`factory/` when it names none): one prefix's as the Code host lists them, several's oldest first.
+export async function nightjarPulls(
+	host: Pick<CodeHost, 'branchPrefixes'> & { openPulls(prefix: string): Promise<OpenPull[]> }
+): Promise<OpenPull[]> {
+	const prefixes = host.branchPrefixes ?? ['factory/'];
+	const found: OpenPull[] = [];
+	for (const prefix of prefixes) found.push(...(await host.openPulls(prefix)));
+	return prefixes.length === 1 ? found : found.sort((a, b) => a.pull.id - b.pull.id);
 }

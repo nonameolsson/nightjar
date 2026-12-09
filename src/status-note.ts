@@ -1,6 +1,7 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
 import { FOOTER } from './footer.js';
 import { plain } from './gate.js';
+import { localStamp } from './limit.js';
 import { nextStepText, type NextStep } from './next-step.js';
 import type { TicketProgress } from './status-shape.js';
 import { STATUS_MARKER, type ItemId } from './tracker.js';
@@ -60,12 +61,17 @@ export interface StatusNote {
 	readonly at?: string;
 }
 
-// A time as a teammate anywhere reads it: the date, the hour and minute, in UTC.
-export const untilText = (at: string): string => `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
+// When a paused run goes on, in the person's local time with its weekday and date ("Tue 1 Dec 00:00"), as every Pause says it; the date is always there, as the note is read later than it was written. `zone` is an IANA name, the machine's by default.
+export const untilText = (at: string, zone?: string): string => localStamp(new Date(at), zone);
 
 // The state word and the sentence, the line the note opens with and the pull request body will too; a pause says until when, as "**Paused** until <time>: <why>".
-export const headline = (state: NoteState, sentence: string, until?: string): string =>
-	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until)}`}: ${sentence}`;
+export const headline = (
+	state: NoteState,
+	sentence: string,
+	until?: string,
+	zone?: string
+): string =>
+	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until, zone)}`}: ${sentence}`;
 
 // The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the Try when a Passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
 export function buildingSentence(at: {
@@ -203,10 +209,13 @@ const earlierLine = (r: EarlierRun) =>
 const earlierSection = (earlier: readonly EarlierRun[]) =>
 	`**Earlier runs**\n\n${earlier.map(earlierLine).join('\n')}`;
 
-export function statusNoteText(note: StatusNote): string {
+// `zone`: the IANA time zone the headline's "until" is said in, the machine's by default.
+export function statusNoteText(note: StatusNote, zone?: string): string {
 	const written = note.at === undefined ? '' : `\n${atLine(note.at)}`;
 	const top =
-		note.state === undefined ? note.sentence : headline(note.state, note.sentence, note.until);
+		note.state === undefined
+			? note.sentence
+			: headline(note.state, note.sentence, note.until, zone);
 	const parts = [`${STATUS_MARKER}\n${top}${written}`];
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
@@ -228,10 +237,16 @@ export interface NoteRead {
 	readonly earlier: EarlierRun[];
 }
 
-const WORDS = Object.entries(STATE_WORDS) as [NoteState, string][];
-const stateOf = (word: string): NoteState | undefined => WORDS.find(([, w]) => w === word)?.[0];
+// STATE_WORDS's own keys, which are the states and nothing else
+const NOTE_STATES = Object.keys(STATE_WORDS).filter((s): s is NoteState =>
+	Object.hasOwn(STATE_WORDS, s)
+);
+const stateOf = (word: string): NoteState | undefined =>
+	NOTE_STATES.find((s) => STATE_WORDS[s] === word);
 
-const HEADLINE = /^\*\*([^*]+)\*\*(?: until \d{4}-\d\d-\d\d \d\d:\d\d UTC)?: (.*)$/;
+// a paused headline's time is local ("Tue 1 Dec 00:00"); a note written before said it in UTC ("2026-12-01 00:00 UTC"), and still reads
+const HEADLINE =
+	/^\*\*([^*]+)\*\*(?: until (?:\d{4}-\d\d-\d\d \d\d:\d\d UTC|\p{L}+ \d{1,2} \p{L}+ \d\d:\d\d))?: (.*)$/u;
 const EARLIER_LINE = /^- (\d{4}-\d\d-\d\d) · (?:\*\*([^*]+)\*\*: )?(.*)$/;
 const EARLIER_SECTION = /\*\*Earlier runs\*\*\n\n- [^\n]*(?:\n- [^\n]*)*/;
 

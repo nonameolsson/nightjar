@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
@@ -73,7 +74,9 @@ const TRACKERS: [string, () => Subject][] = [
 				tracker: new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES),
 				signalsOf: async (id) => {
 					const got = await github.gh(['api', `repos/o/r/issues/${id}`]);
-					const issue = JSON.parse(got.out) as { labels: { name: string }[] };
+					const issue = z
+						.object({ labels: z.array(z.object({ name: z.string() })) })
+						.parse(JSON.parse(got.out));
 					return fromNames(issue.labels.map((l) => l.name));
 				}
 			};
@@ -178,9 +181,16 @@ describe('runCreateCommand --dry-run', () => {
 			2
 		);
 		expect(err.join('\n')).toContain(
-			"line 9: Ticket 1's **Takes:** line must be a number from 2 to 4 or 2 to 4 model names"
+			"line 9: Ticket 1's **Takes:** line must be a number from 1 to 4 or 2 to 4 model names"
 		);
 		expect(out).toEqual([]);
+	});
+
+	it('says nothing of Takes for a Ticket whose Takes line is 1, which builds once', async () => {
+		expect(await dryRun(FILE.replace('**Effort:** high', '**Effort:** high\n**Takes:** 1'))).toBe(
+			0
+		);
+		expect(out.join('\n')).not.toContain('take');
 	});
 });
 

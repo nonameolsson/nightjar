@@ -1,5 +1,5 @@
 // The Preflight (GLOSSARY.md): one reading Session before a Feature's first Ticket is built, which says whether the Feature's Sessions can build it in the sandbox. It fails open: a Preflight that gives no answer lets the build go on, and the pull request says why.
-import { resetOf, type CodingAgent, type PreflightOutcome } from './coding-agent.js';
+import { pauseFacts, type CodingAgent, type PreflightOutcome } from './coding-agent.js';
 import { DEFAULT_PREFLIGHT } from './config.js';
 import type { Note } from './logbook.js';
 import type { PreflightAnswer } from './prompt.js';
@@ -69,14 +69,14 @@ export interface PreflightContext {
 const wordedOf = (got: PreflightOutcome): Worded | null => {
 	switch (got.kind) {
 		case 'paused':
-			return `paused: ${got.why}`;
+			return { outcome: `paused: ${got.why}`, end: 'paused' };
 		case 'aborted':
-			return 'stopped by a person';
+			return { outcome: 'stopped by a person', end: 'stopped' };
 		case 'failed':
-			return `failed: ${got.why}`;
+			return { outcome: `failed: ${got.why}`, end: 'failed' };
 		case 'answered': {
 			const { answer } = got.answer;
-			return { outcome: answer, answer };
+			return { outcome: answer, end: 'done', answer };
 		}
 	}
 };
@@ -153,7 +153,7 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 	};
 	switch (got.kind) {
 		case 'paused':
-			return { kind: 'paused', why: got.why, ...resetOf(got) };
+			return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 		case 'aborted':
 			return { kind: 'aborted' };
 		case 'failed': {

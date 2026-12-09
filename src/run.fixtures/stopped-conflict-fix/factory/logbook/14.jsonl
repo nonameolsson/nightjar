@@ -1,0 +1,5 @@
+{"at":"2026-11-30T09:00:00.000Z","feature":"14","kind":"buildStarted","by":"go","branch":"factory/14-search","base":"main","workflow":null}
+{"at":"2026-11-30T09:30:00.000Z","feature":"14","kind":"pullOpened","url":"https://github.com/o/app/pull/14","created":true}
+{"at":"2026-11-30T10:40:30.000Z","feature":"14","kind":"thrownAway","branch":"factory/14-search-attempt-conflicts","why":"stopped by a person","session":"m14"}
+{"at":"2026-11-30T10:40:30.000Z","feature":"14","kind":"stopped"}
+{"at":"2026-11-30T10:40:31.000Z","feature":"14","kind":"conflictFix","round":1,"rounds":2,"conflicting":["src/search.ts"],"end":"stopped","session":"m14"}

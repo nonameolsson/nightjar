@@ -73,6 +73,34 @@ const READ_GIT = [
 	'Bash(git show *)'
 ];
 
+// Why a refused tool call stays refused whatever factory.json's allowedCommands lists: a git command DENY holds (`git`), one that reaches the network (`network`: gh, curl, WebFetch and the like), or a tool that is not a command at all (`tool`), which allowedCommands cannot name.
+export type StaysDenied = 'git' | 'network' | 'tool';
+
+// The commands DENY holds, as the words they begin with (`git push`, `curl`).
+const DENIED_COMMANDS = DENY.flatMap((rule) => {
+	const found = /^Bash\((.+) \*\)$/.exec(rule);
+	return found?.[1] === undefined ? [] : [found[1]];
+});
+
+// Why a refused call, one line as the ledger keeps it (`Bash: git push`, `WebFetch: https://…`), stays refused whatever allowedCommands lists; null for a command listing it there would allow. A command chained with `&&`, `||`, `;` or `|` stays refused when any of its parts does.
+export function staysDenied(call: string): StaysDenied | null {
+	const at = call.indexOf(': ');
+	const tool = at === -1 ? call : call.slice(0, at);
+	if (tool !== 'Bash') return DENY.includes(tool) ? 'network' : 'tool';
+	const parts = call
+		.slice(at + 2)
+		.split(/&&|\|\||;|\|/)
+		.map((part) => part.trim());
+	let found: StaysDenied | null = null;
+	for (const part of parts) {
+		const words = DENIED_COMMANDS.find((c) => part === c || part.startsWith(`${c} `));
+		if (words === undefined) continue;
+		if (!words.startsWith('git ')) return 'network';
+		found = 'git';
+	}
+	return found;
+}
+
 // What a Workflow adds for its Steps; the deny rules stay as they are.
 export interface StepExtras {
 	readonly allowedCommands?: readonly string[];
@@ -88,7 +116,7 @@ const SANDBOX = {
 	// else Claude Code may retry a failed command outside the sandbox
 	allowUnsandboxedCommands: false,
 	autoAllowBashIfSandboxed: false,
-	network: { allowedDomains: [] as string[] },
+	network: { allowedDomains: new Array<string>() },
 	// No allowWrite: Claude Code lets a sandboxed command write the worktree and the temp folder, and nothing else.
 	filesystem: { denyRead: CREDENTIAL_PATHS }
 };

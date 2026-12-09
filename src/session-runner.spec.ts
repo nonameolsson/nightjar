@@ -108,8 +108,8 @@ function bench(
 					answer.kind === over.refused
 						? null
 						: answer.kind === 'failed'
-							? `failed${retried ? ', tried again' : ''}: ${answer.why}`
-							: answer.kind,
+							? { outcome: `failed${retried ? ', tried again' : ''}: ${answer.why}`, end: 'failed' }
+							: { outcome: answer.kind, end: answer.kind === 'aborted' ? 'stopped' : 'done' },
 				log: (entry) => lines.push(entry),
 				retrying: (attempt) => {
 					retrying.push(attempt);
@@ -219,7 +219,7 @@ describe('runSession', () => {
 		expect([...untouched.reverts, ...untouched.restores]).toEqual([]);
 	});
 
-	it('writes one ledger line per Try, with its Session facts, and failure: passing on a failed Try', async () => {
+	it('writes one ledger line per Try, with its Session facts and how it ended, and failure: passing on a failed Try', async () => {
 		const b = bench([failed('passing', 'overloaded', 0.5), done]);
 		await b.run();
 		expect(b.lines).toEqual([
@@ -229,9 +229,18 @@ describe('runSession', () => {
 				session: 's-1',
 				costUsd: 0.5,
 				outcome: 'failed, tried again: overloaded',
+				end: 'failed',
 				failure: 'passing'
 			},
-			{ step: 'build', ticket: '2', session: 's-2', costUsd: 2, models: MODELS, outcome: 'done' }
+			{
+				step: 'build',
+				ticket: '2',
+				session: 's-2',
+				costUsd: 2,
+				models: MODELS,
+				outcome: 'done',
+				end: 'done'
+			}
 		]);
 	});
 
@@ -297,7 +306,13 @@ describe('ledgerWriter', () => {
 			{ now: () => new Date(clock), record: (e) => entries.push(e) },
 			{ repo: 'o/app', feature: '1', branch: 'factory/1-x' }
 		);
-		const line = { step: 'pullChecks', ticket: null, session: 's-1', costUsd: 1 } as const;
+		const line = {
+			step: 'pullChecks',
+			ticket: null,
+			session: 's-1',
+			costUsd: 1,
+			end: 'done'
+		} as const;
 		clock += 60_000;
 		ledger.started();
 		clock += 90_000;

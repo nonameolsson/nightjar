@@ -18,7 +18,8 @@ export class AzureDevOpsFailure extends Error {
 export interface AzureDevOpsCall {
 	readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 	readonly headers: Readonly<Record<string, string>>;
-	readonly body?: string;
+	// JSON as text, or a file's bytes, such as a screenshot an attachment uploads
+	readonly body?: string | Uint8Array;
 }
 
 export interface AzureDevOpsReply {
@@ -57,6 +58,8 @@ export interface Sending {
 	readonly url: string;
 	// sent as JSON
 	readonly body?: unknown;
+	// sent as they are, in place of `body`, as application/octet-stream unless `contentType` names another
+	readonly bytes?: Uint8Array;
 	// JSON unless named, such as application/json-patch+json for a work item's fields
 	readonly contentType?: string;
 }
@@ -64,8 +67,11 @@ export interface Sending {
 // what Azure DevOps answers a call it refuses with, as far as a message goes
 const said = (text: string): string => {
 	try {
-		const value = JSON.parse(text) as { message?: unknown } | null;
-		if (typeof value?.message === 'string') return value.message;
+		const value: unknown = JSON.parse(text);
+		if (typeof value === 'object' && value !== null && 'message' in value) {
+			const { message } = value;
+			if (typeof message === 'string') return message;
+		}
 	} catch {
 		// not JSON: its first line says as much as anything
 	}
@@ -96,7 +102,8 @@ export class AzureDevOpsApi {
 		const text = await this.text(what, sending);
 		if (text.trim() === '') return null;
 		try {
-			return JSON.parse(text) as unknown;
+			const answer: unknown = JSON.parse(text);
+			return answer;
 		} catch {
 			throw new AzureDevOpsFailure(`Azure DevOps answered no JSON when asked to ${what}.`);
 		}
@@ -142,14 +149,18 @@ export class AzureDevOpsApi {
 			Authorization: await this.signIn.authorization(),
 			Accept: 'application/json'
 		};
-		if (sending.body !== undefined) {
+		const body =
+			sending.bytes ?? (sending.body === undefined ? undefined : JSON.stringify(sending.body));
+		if (sending.bytes !== undefined) {
+			headers['Content-Type'] = sending.contentType ?? 'application/octet-stream';
+		} else if (sending.body !== undefined) {
 			headers['Content-Type'] = sending.contentType ?? 'application/json';
 		}
 		try {
 			return await this.request(sending.url, {
 				method: sending.method,
 				headers,
-				...(sending.body === undefined ? {} : { body: JSON.stringify(sending.body) })
+				...(body === undefined ? {} : { body })
 			});
 		} catch (fault) {
 			const reason = why(fault);

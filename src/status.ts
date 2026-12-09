@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { needsAPerson } from './plan.js';
+import { overageStands, readingStands, type LimitReading, type LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
 import type {
 	Building,
@@ -11,6 +12,7 @@ import type {
 	HandBack,
 	Happened,
 	Named,
+	PauseState,
 	Queued,
 	RunState,
 	Status,
@@ -27,6 +29,8 @@ export type {
 	HandBack,
 	Happened,
 	Named,
+	PauseDetail,
+	PauseState,
 	Queued,
 	Status,
 	TicketCounts,
@@ -91,14 +95,176 @@ const KEEP_HANDED_BACK = 50;
 type Item = Pick<HandBack, 'feature' | 'ticket'>;
 const sameItem = (a: Item, b: Item) => a.feature === b.feature && a.ticket === b.ticket;
 
-const StatusSchema = z.looseObject({
-	recent: z.array(z.looseObject({ seq: z.int() }))
+// The schema of .factory/status.json, held to src/status-shape.ts by its type. The file is read as it has always been: a field an older file lacks, or one edited by hand into something else, reads as absent, and an item of a list that is not one is left out, so one bad entry costs only itself.
+const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+const known = <T extends z.ZodType>(item: T) =>
+	z.array(z.unknown()).transform((items) =>
+		items.flatMap((value) => {
+			const read = item.safeParse(value);
+			return read.success ? [read.data] : [];
+		})
+	);
+
+const Window = z.enum(['fiveHour', 'weekly']);
+// a warning as an older file wrote it may lack its window and fill
+const Warning = z.looseObject({
+	window: Window.nullable().catch(null),
+	fill: z.number().nullable().catch(null),
+	resetsAt: z.number().nullable(),
+	readAt: z.string()
+});
+const Pause = z.looseObject({
+	why: z.string(),
+	until: z.string().nullable(),
+	limit: optional(z.enum(['daily', 'usage', 'reserve', 'overage'])),
+	window: optional(Window.nullable()),
+	fill: optional(z.number().nullable()),
+	reset: optional(z.string().nullable()),
+	work: optional(
+		z
+			.looseObject({ feature: z.string(), ticket: z.string().nullable(), kept: z.boolean() })
+			.nullable()
+	),
+	usd: optional(z.number().nullable()),
+	reserve: optional(z.number().nullable()),
+	overageUsedUp: optional(z.boolean().nullable())
+});
+const BuildingSchema = z.looseObject({
+	kind: z.literal('building'),
+	feature: z.string(),
+	title: optional(z.string()),
+	ticket: z.string().nullable(),
+	step: z.enum([
+		'setup',
+		'build',
+		'quick',
+		'rerun',
+		'fix',
+		'review',
+		'step',
+		'pullChecks',
+		'conflicts',
+		'feedback',
+		'reviewRound',
+		'preflight'
+	]),
+	round: z.number().nullable(),
+	rounds: z.number().nullable(),
+	session: z.string().nullable(),
+	retry: optional(z.looseObject({ attempt: z.number(), of: z.number() })),
+	startedAt: z.string(),
+	featureStartedAt: optional(z.string()),
+	tickets: optional(
+		known(
+			z.looseObject({
+				id: z.string(),
+				title: z.string(),
+				state: z.enum(['built', 'building', 'waiting']),
+				why: optional(z.string())
+			})
+		)
+	)
+});
+const next = optional(z.array(z.string()));
+const EventSchema = z.discriminatedUnion('kind', [
+	z.looseObject({ kind: z.literal('built'), feature: z.string(), ticket: z.string() }),
+	z.looseObject({
+		kind: z.literal('needs-info'),
+		feature: z.string(),
+		ticket: z.string().nullable(),
+		why: z.string(),
+		next
+	}),
+	z.looseObject({
+		kind: z.literal('failed'),
+		feature: z.string(),
+		title: optional(z.string()),
+		why: z.string(),
+		next,
+		startedAt: optional(z.string())
+	}),
+	z.looseObject({
+		kind: z.literal('pull'),
+		feature: z.string(),
+		title: optional(z.string()),
+		url: z.string(),
+		startedAt: optional(z.string()),
+		tickets: optional(z.looseObject({ built: z.number(), total: z.number() }))
+	}),
+	z.looseObject({ kind: z.literal('stale'), commit: z.string() })
+]);
+const Seq = z.looseObject({ seq: z.int(), at: z.string() });
+const HandBackSchema = z.looseObject({
+	feature: z.string(),
+	ticket: z.string().nullable(),
+	why: z.string(),
+	next,
+	at: z.string()
+});
+const Counts = optional(z.looseObject({ total: z.number(), closed: z.number() }).nullable());
+const Pull = optional(
+	z.looseObject({ id: z.number(), url: z.string(), built: z.array(z.string()) })
+);
+const StatusSchema: z.ZodType<Status> = z.looseObject({
+	format: optional(z.number()),
+	trackerAccount: optional(z.looseObject({ name: z.string(), id: z.string().nullable() })),
+	at: z.string(),
+	pid: z.number(),
+	spentTodayUsd: z.number(),
+	dailyUsd: z.number(),
+	usageReserve: optional(z.number()),
+	useOverage: optional(z.boolean()),
+	spendingOverage: optional(Warning),
+	slots: optional(z.number()),
+	doing: z.union([
+		z.looseObject({ kind: z.literal('idle'), nextPollAt: z.string() }),
+		BuildingSchema,
+		z.intersection(z.looseObject({ kind: z.literal('paused') }), Pause),
+		z.looseObject({ kind: z.literal('off') })
+	]),
+	run: optional(z.enum(['idle', 'paused', 'building', 'off'])),
+	builds: optional(known(BuildingSchema)),
+	pause: optional(Pause),
+	warnings: optional(known(Warning)),
+	recent: known(z.intersection(EventSchema, Seq)),
+	handedBack: optional(known(HandBackSchema)),
+	watching: optional(z.boolean()),
+	codeMoved: optional(z.string().nullable()),
+	queue: optional(
+		known(
+			z.looseObject({
+				id: z.string(),
+				title: z.string(),
+				ticketCounts: Counts,
+				pull: Pull,
+				repo: optional(z.string())
+			})
+		)
+	),
+	waitingOnYou: optional(
+		z.looseObject({
+			items: known(
+				z.looseObject({
+					id: z.string(),
+					title: z.string(),
+					kind: z.enum(['feature', 'ticket']),
+					why: z.string(),
+					ticketCounts: Counts,
+					feature: optional(z.string()),
+					pull: Pull,
+					note: optional(HandBackSchema)
+				})
+			),
+			trackerCannotList: z.boolean()
+		})
+	),
+	refreshedAt: optional(z.string())
 });
 
 export function readStatus(path: string): Status | null {
 	try {
-		const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
-		return StatusSchema.safeParse(value).success ? (value as Status) : null;
+		const read = StatusSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+		return read.success ? read.data : null;
 	} catch {
 		return null;
 	}
@@ -110,7 +276,11 @@ export class StatusFile implements StatusReport {
 	// what the run does with no build to show
 	private rest: Extract<Doing, { kind: 'idle' | 'off' }> = { kind: 'off' };
 	// the pause the run is under, which running builds do not end
-	private paused: { readonly why: string; readonly until: string | null } | null = null;
+	private paused: PauseState | null = null;
+	// the latest warning reading of each usage window, until that window resets
+	private warnings: LimitWarning[];
+	// the latest reading that said the run spends past the plan, while it still does
+	private overage: LimitWarning | null;
 	private moved: string | null = null;
 	private recent: Event[];
 	private handedBack: HandBack[];
@@ -123,6 +293,10 @@ export class StatusFile implements StatusReport {
 			readonly now: () => Date;
 			readonly pid: number;
 			readonly dailyUsd: number;
+			// the person's Usage reserve in percent, from `usageReserve`; left out when none is kept
+			readonly usageReserve?: number;
+			// whether the person's `useOverage` lets the run spend past the plan; left out when it does not
+			readonly useOverage?: boolean;
 			// the run's number of Slots, from `parallel`
 			readonly slots?: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
@@ -135,7 +309,23 @@ export class StatusFile implements StatusReport {
 		// the events go on from the last run's, so a reader that saw them does not toast them again
 		this.recent = last?.recent ?? [];
 		this.handedBack = last?.handedBack ?? [];
+		// the read leaves out a warning edited by hand into something else
+		this.warnings = last?.warnings ?? [];
+		this.overage = this.o.useOverage === true ? (last?.spendingOverage ?? null) : null;
 	}
+
+	// A Session read that the run spends past the plan into paid overage, as `useOverage` allows: it stands, with the time it was read, until the window resets.
+	readonly overageRead = (reading: LimitReading) => {
+		this.overage = { ...reading, readAt: this.o.now().toISOString() };
+		this.write();
+	};
+
+	// A Session read a warning of a usage window: it stands as that window's latest reading, with the time it was read, until the window resets.
+	readonly limitRead = (reading: LimitReading) => {
+		const warning: LimitWarning = { ...reading, readAt: this.o.now().toISOString() };
+		this.warnings = [...this.warnings.filter((w) => w.window !== reading.window), warning];
+		this.write();
+	};
 
 	readonly doing = (doing: Doing) => {
 		switch (doing.kind) {
@@ -159,7 +349,10 @@ export class StatusFile implements StatusReport {
 				// A Feature's own pause names no time; the run's, which the queue sets, says when every Slot goes on. A Feature that pauses inside the run's pause keeps that time, so the pause still ends.
 				const until = this.paused?.until ?? null;
 				const held = until !== null && Date.parse(until) > this.o.now().getTime();
-				if (doing.until !== null || !held) this.paused = { why: doing.why, until: doing.until };
+				if (doing.until !== null || !held) {
+					const { kind: _kind, ...state } = doing;
+					this.paused = state;
+				}
 				break;
 			}
 			case 'idle':
@@ -226,6 +419,9 @@ export class StatusFile implements StatusReport {
 		// a pause whose time has passed no longer holds the run, even if a build still runs
 		const until = this.paused?.until ?? null;
 		if (until !== null && Date.parse(until) <= now.getTime()) this.paused = null;
+		// a window that has reset no longer has a reading to warn by, nor one read five hours ago that gave no reset
+		this.warnings = this.warnings.filter((w) => readingStands(w, now));
+		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
 		const builds = [...this.builds.values()];
 		const oldest = builds[0];
 		let run: RunState = this.rest.kind;
@@ -239,12 +435,16 @@ export class StatusFile implements StatusReport {
 			pid: this.o.pid,
 			spentTodayUsd: this.o.spend.today(now),
 			dailyUsd: this.o.dailyUsd,
+			...(this.o.usageReserve === undefined ? {} : { usageReserve: this.o.usageReserve }),
+			...(this.o.useOverage === true ? { useOverage: true } : {}),
+			...(this.overage === null ? {} : { spendingOverage: this.overage }),
 			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,
 			run,
 			builds,
 			...(this.paused === null ? {} : { pause: this.paused }),
+			...(this.warnings.length === 0 ? {} : { warnings: this.warnings }),
 			...(this.o.watching === true ? { watching: true } : {}),
 			recent: this.recent,
 			...(this.handedBack.length === 0 ? {} : { handedBack: this.handedBack }),

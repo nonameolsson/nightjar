@@ -1,8 +1,8 @@
 // The GitHub adapters against the contract suites, over a fake GitHub: no spec here reaches the network.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { run } from '../git.js';
 import {
 	DEFAULT_SIGNAL_NAMES,
@@ -11,12 +11,15 @@ import {
 	assignContract,
 	botPullsContract,
 	codeHostContract,
+	explorationsContract,
 	commitChecksContract,
+	evidenceContract,
 	featureWriterContract,
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	referencedContract,
 	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
@@ -41,7 +44,8 @@ const CONFIGURED: SignalNames = {
 	ready: 'agent-may-build',
 	working: 'agent-on-it',
 	needsInfo: 'agent-asks',
-	human: 'for-a-person'
+	human: 'for-a-person',
+	explore: 'look-into-it'
 };
 
 // With a trusted list every author gets write access, so only the list can make the world's trust.
@@ -143,8 +147,8 @@ async function gitHubCodeHost() {
 
 	const github = new FakeGitHub('o/r', 'ann');
 	// GitHub learns of each push, so a pull request's head commit and commits follow its branch
-	const pushing = async (args: readonly string[], cwd: string) => {
-		const got = await run('git', args, cwd, env);
+	const pushing = async (args: readonly string[], cwd: string, input?: string) => {
+		const got = await run('git', args, cwd, env, input === undefined ? {} : { input });
 		const ref = /^HEAD:refs\/heads\/(.+)$/.exec(args.at(-1) ?? '');
 		if (got.ok && args[0] === 'push' && ref) {
 			github.pushed(ref[1] ?? '', await git(['rev-parse', 'HEAD'], cwd), await ownCommits(cwd));
@@ -178,6 +182,30 @@ async function gitHubCodeHost() {
 			thread: (_pull: Pull, id: string) => Promise.resolve(github.thread(numberOf(id)))
 		},
 		reviews: gitHubReviews(github),
+		evidence: {
+			// a link GitHub serves a file of a commit by, read from origin
+			open: async (url: string) => {
+				const at =
+					/^https:\/\/github\.com\/o\/r\/blob\/([0-9a-f]{40,64})\/([^/?]+)\?raw=true$/.exec(url);
+				if (at === null) return null;
+				const name = decodeURIComponent(at[2] ?? '');
+				const got = await run('git', ['show', `${at[1] ?? ''}:${name}`], origin, env);
+				return got.ok ? got.out : null;
+			},
+			worktree: async (folder: string) =>
+				[
+					await git(['symbolic-ref', 'HEAD'], folder),
+					await git(['rev-parse', 'HEAD'], folder),
+					await git(['ls-files', '--stage'], folder),
+					await git(['status', '--porcelain=v1', '--untracked-files=all'], folder),
+					await git(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'], folder)
+				].join('\n')
+		},
+		// the bare repo the pushes go to, which the GitHub evidence cases read
+		origin: {
+			git: (args: readonly string[]) => git(args, origin),
+			path: origin
+		},
 		close: () => rm(base, { recursive: true, force: true })
 	};
 }
@@ -307,6 +335,27 @@ describe('GitHubTracker meets the statusNote contract', () => {
 	}
 });
 
+describe('GitHubTracker meets the referenced contract', () => {
+	for (const trust of ['write access', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of referencedContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('GitHubTracker meets the explorations contract', () => {
+	for (const [label, names, trust] of [
+		['default', DEFAULT_SIGNAL_NAMES, 'write access'],
+		['configured', CONFIGURED, 'trusted list']
+	] as const) {
+		describe(`with the ${label} Signal names`, () => {
+			const harness = gitHubTracker(names, trust);
+			for (const c of explorationsContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
 describe('GitHubTracker meets the closeFeature contract', () => {
 	for (const trust of ['write access', 'trusted list'] as const) {
 		describe(`with ${trust} as trust`, () => {
@@ -350,4 +399,100 @@ describe('GitHubCodeHost meets the reviewThreads contract', () => {
 
 describe('GitHubCodeHost meets the commitChecks contract', () => {
 	for (const c of commitChecksContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the attachEvidence contract', () => {
+	for (const c of evidenceContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost puts the Evidence on a ref of its own (docs/adr/0025)', () => {
+	// two screenshots in the worktree's .factory/evidence, and factory/1-a pushed
+	async function attached() {
+		const subject = await gitHubCodeHost();
+		const { folder } = await subject.commit();
+		await subject.codeHost.push(folder, 'factory/1-a');
+		const dir = join(folder, '.factory', 'evidence');
+		await mkdir(dir, { recursive: true });
+		const files = [join(dir, '1-desktop.png'), join(dir, '1-phone.png')];
+		await writeFile(files[0] ?? '', '\x89PNG desktop');
+		await writeFile(files[1] ?? '', '\x89PNG phone');
+		return { ...subject, folder, files };
+	}
+
+	it('pushes one commit with no parent, holding only the PNGs, to factory-evidence/ and the branch name, and links each by that commit', async () => {
+		const subject = await attached();
+		try {
+			const links = await subject.codeHost.attachEvidence(
+				subject.folder,
+				'factory/1-a',
+				subject.files
+			);
+			const commit = await subject.branch('factory-evidence/1-a');
+			expect(commit).toMatch(/^[0-9a-f]{40}$/);
+			expect(await subject.origin.git(['rev-list', '--parents', '-n', '1', commit ?? ''])).toBe(
+				commit
+			);
+			expect(await subject.origin.git(['ls-tree', '--name-only', commit ?? ''])).toBe(
+				'1-desktop.png\n1-phone.png'
+			);
+			expect(links).toEqual([
+				{
+					file: subject.files[0],
+					url: `https://github.com/o/r/blob/${commit ?? ''}/1-desktop.png?raw=true`
+				},
+				{
+					file: subject.files[1],
+					url: `https://github.com/o/r/blob/${commit ?? ''}/1-phone.png?raw=true`
+				}
+			]);
+		} finally {
+			await subject.close();
+		}
+	});
+
+	it('force-pushes the ref on each build, over a commit it does not descend from', async () => {
+		const subject = await attached();
+		try {
+			const { codeHost, folder, files } = subject;
+			await codeHost.attachEvidence(folder, 'factory/1-a', files);
+			const first = await subject.branch('factory-evidence/1-a');
+			await writeFile(files[0] ?? '', '\x89PNG desktop, later');
+			const links = await codeHost.attachEvidence(folder, 'factory/1-a', files);
+			const second = await subject.branch('factory-evidence/1-a');
+			expect(second).not.toBe(first);
+			expect(links.every((l) => 'url' in l && l.url.includes(second ?? ''))).toBe(true);
+			expect(
+				await subject.evidence.open(
+					`https://github.com/o/r/blob/${second ?? ''}/1-desktop.png?raw=true`
+				)
+			).toBe('\x89PNG desktop, later');
+		} finally {
+			await subject.close();
+		}
+	});
+
+	it('gives each screenshot why, and throws nothing, when the push fails', async () => {
+		const subject = await attached();
+		try {
+			const { codeHost, origin, folder, files } = subject;
+			// origin refuses every ref it is pushed
+			await writeFile(
+				join(origin.path, 'hooks', 'update'),
+				'#!/bin/sh\necho "refusing $1" >&2\nexit 1\n',
+				{ mode: 0o755 }
+			);
+			const head = await subject.branch('factory/1-a');
+			const links = await codeHost.attachEvidence(folder, 'factory/1-a', files);
+			expect(links.map((l) => l.file)).toEqual(files);
+			for (const link of links) {
+				expect('why' in link ? link.why : link.url).toMatch(
+					/^git could not push factory-evidence\/1-a: .*(hook declined|refusing)/
+				);
+			}
+			expect(await subject.branch('factory-evidence/1-a')).toBeNull();
+			expect(await subject.branch('factory/1-a')).toBe(head);
+		} finally {
+			await subject.close();
+		}
+	});
 });

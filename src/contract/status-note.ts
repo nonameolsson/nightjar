@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { FOOTER } from '../footer.js';
 import { STATUS_MARKER, statusNoteOf, type ItemId, type Tracker } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
 
 // the signed-in person, whose name `me` gives
@@ -24,8 +24,8 @@ function noteCase(
 			const subject = await harness({ person: ANN, trusted: [ANN], items });
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.statusNote !== undefined, 'the Tracker has statusNote');
-				await check({ ...subject, tracker: tracker as Noting['tracker'] });
+				assert.ok(has(tracker, 'statusNote'), 'the Tracker has statusNote');
+				await check({ ...subject, tracker: tracker });
 			} finally {
 				await subject.close?.();
 			}

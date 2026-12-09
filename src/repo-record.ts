@@ -17,8 +17,10 @@ export const cloneFolder = (home: string, name: string) =>
 const isRepo = (value: unknown): value is RecordedRepo =>
 	typeof value === 'object' &&
 	value !== null &&
-	typeof (value as { name?: unknown }).name === 'string' &&
-	typeof (value as { root?: unknown }).root === 'string';
+	'name' in value &&
+	typeof value.name === 'string' &&
+	'root' in value &&
+	typeof value.root === 'string';
 
 // The repos recorded under `home`, in the order they were first built in; none when there is no record, or it cannot be read.
 export function recordedRepos(home: string): RecordedRepo[] {
@@ -28,7 +30,8 @@ export function recordedRepos(home: string): RecordedRepo[] {
 	} catch {
 		return [];
 	}
-	const repos = (value as { repos?: unknown } | null)?.repos;
+	const repos =
+		typeof value === 'object' && value !== null && 'repos' in value ? value.repos : undefined;
 	return Array.isArray(repos) ? repos.filter(isRepo).map(({ name, root }) => ({ name, root })) : [];
 }
 

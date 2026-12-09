@@ -76,9 +76,11 @@ export function lookup(payload: unknown, path: string): unknown {
 	let at = payload;
 	for (const step of path.split('.')) {
 		if (Array.isArray(at)) {
-			at = /^\d+$/.test(step) ? (at[Number(step)] as unknown) : undefined;
+			const items: readonly unknown[] = at;
+			at = /^\d+$/.test(step) ? items[Number(step)] : undefined;
 		} else if (typeof at === 'object' && at !== null && Object.hasOwn(at, step)) {
-			at = (at as Record<string, unknown>)[step];
+			const value: unknown = Reflect.get(at, step);
+			at = value;
 		} else return undefined;
 	}
 	return at;
@@ -115,9 +117,12 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const today = (now: Date) =>
 	`${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 
+// JSON.stringify, as it runs: undefined, which JSON has no text for, gives none
+const pretty = (value: unknown): string | undefined => JSON.stringify(value, null, 2);
+
 // The payload as pretty JSON of at most PAYLOAD_LIMIT bytes, with no `<` that could write a marker or a tag.
 function payloadText(payload: unknown): { readonly text: string; readonly cut: boolean } {
-	const whole = (JSON.stringify(payload, null, 2) as string | undefined) ?? 'null';
+	const whole = pretty(payload) ?? 'null';
 	const json = whole.replace(/</g, '\\u003c');
 	const bytes = Buffer.from(json, 'utf8');
 	if (bytes.length <= PAYLOAD_LIMIT) return { text: json, cut: false };

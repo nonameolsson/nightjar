@@ -1,7 +1,8 @@
 // `nightjar ui`'s own read of the Tracker (docs/adr/0009): the Queue, Waiting on you and the Shelf, read-only, so all are known while Nightjar is off; and one Feature for its detail panel.
 import { makeAdapters, type Seams } from './adapters.js';
 import { featureOfBody } from './build.js';
-import type { CodeHost, OpenPull } from './code-host.js';
+import type { Remote } from './case-file-remote.js';
+import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
@@ -23,7 +24,7 @@ import {
 	type Tracker,
 	type WaitingFeature
 } from './tracker.js';
-import { BRANCH_PREFIX, TICKET_TRAILER, trailersOf } from './worktree.js';
+import { TICKET_TRAILER, trailersOf } from './worktree.js';
 
 // how often the page reads the Tracker again; a change under .factory/ never reads it
 export const TRACKER_EVERY_MS = 60_000;
@@ -41,12 +42,15 @@ export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal'>;
 
 // The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; and whether a pull request merged, for Merged and the Measures.
-export type PullReader = Pick<CodeHost, 'openPulls' | 'pullState' | 'nightjarDrafts'>;
+export type PullReader = Pick<
+	CodeHost,
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes'
+>;
 
 // The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0023).
 export type SweepCodeHost = Pick<
 	CodeHost,
-	'openPulls' | 'pullState' | 'nightjarDrafts' | 'releaseState'
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'releaseState' | 'branchPrefixes'
 >;
 
 // What the Fleet's Sweep grids read, through the Tracker and a Code host for each repo (docs/adr/0023).
@@ -98,6 +102,8 @@ export interface PageTracker<T = ReadingTracker> {
 	readonly sweeps?: SweepAccess;
 	// the Code host of another repo the person's run builds in, by its name, for its Features' Pull request and Merged Standings on the Fleet; left out, or undefined for a repo, the page knows those pull requests only from the repo's Logbook
 	readonly codeHostOf?: (repo: string) => PullReader | undefined;
+	// the Tracker and the Code host whole, which a Feature's Case file reads (src/case-file.ts) through calls the narrower views above leave out; it only reads. Left out, the Case file says the page holds neither.
+	readonly hosts?: { readonly tracker: Tracker; readonly codeHost: CodeHost };
 }
 
 // What one read of the Tracker gave.
@@ -309,7 +315,7 @@ async function pullsOf(codeHost: PullReader | undefined): Promise<Map<ItemId, Fe
 	if (list === undefined) return found;
 	let pulls: OpenPull[];
 	try {
-		pulls = await list(BRANCH_PREFIX);
+		pulls = await nightjarPulls({ branchPrefixes: codeHost?.branchPrefixes, openPulls: list });
 	} catch {
 		return found;
 	}
@@ -343,6 +349,19 @@ export function listsFrom(
 	now: () => Date = () => new Date()
 ): (candidates?: readonly ItemId[]) => Promise<Upcoming> {
 	return async (candidates) => readUpcoming(await page(), now, candidates);
+}
+
+// The Tracker and the Code host a Feature's Case file reads, through the Tracker `page` gives, the one the lists read; a page that holds neither says so as a read that failed. A fault that opens the Tracker passes on to the Case file, which says it could not read.
+export function remoteFrom(
+	page: () => Promise<Pick<PageTracker<unknown>, 'hosts'>>
+): () => Promise<Remote> {
+	return async () => {
+		const { hosts } = await page();
+		if (hosts === undefined) {
+			return { kind: 'failed', reason: 'this page holds no Tracker or Code host' };
+		}
+		return { kind: 'hosts', ...hosts };
+	};
 }
 
 // A Feature as its detail panel shows it.
@@ -404,6 +423,7 @@ export async function openPageTracker(
 	return {
 		tracker,
 		codeHost: shared,
+		hosts: { tracker, codeHost },
 		writer: tracker,
 		person,
 		workflows: Object.keys(config.workflows ?? {}),
@@ -425,7 +445,7 @@ export async function openPageTracker(
 function sweepCodeHosts(
 	home: string,
 	own: SweepCodeHost,
-	sibling: ((repo: string) => { readonly codeHost: CodeHost }) | undefined
+	sibling: ((repo: string) => { readonly codeHost: () => CodeHost }) | undefined
 ): (repo: string) => SweepCodeHost | undefined {
 	const made = new Map<string, SweepCodeHost | undefined>();
 	return (repo) => {
@@ -434,7 +454,8 @@ function sweepCodeHosts(
 		if (full === null || sibling === undefined) return undefined;
 		const key = full.toLowerCase();
 		if (!made.has(key)) {
-			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost;
+			// its open list and release state only, which no trusted check bears on, so its factory.json is not read
+			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost();
 			made.set(key, {
 				...shareOpenPulls(codeHost),
 				...(codeHost.releaseState === undefined

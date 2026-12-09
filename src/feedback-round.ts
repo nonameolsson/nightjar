@@ -1,6 +1,8 @@
 // A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered. The Session runs through the Session runner, so a Passing fault gets another Try.
 import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
 import type { CodingAgent, FeedbackOutcome } from './coding-agent.js';
+import { keepsWork, type CutState } from './cut.js';
+import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
 import { TRIES, type RunRound, type Stopped } from './session-runner.js';
 import type { WaitingComment } from './status-note.js';
@@ -69,6 +71,10 @@ export interface FeedbackRoundContext {
 	) => Promise<void>;
 	// the id of the request for changes that started a round with no Go, which its commit names
 	readonly asked?: string;
+	// the round's Session a run before kept when the usage limit cut it off, taken as the round starts it: it goes on in place of a new one; null for none
+	readonly resume?: () => Promise<CutState | null>;
+	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
+	readonly keep?: (state: CutState) => Promise<void>;
 }
 
 const NONE: FeedbackRoundEnd = { kind: 'none' };
@@ -93,10 +99,11 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const todo = await unanswered(codeHost, tree, pull);
 	if (todo.length === 0) return NONE;
 	const day = ctx.dailyPause();
-	if (day !== null) return { kind: 'paused', why: day };
+	if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 
 	const cap = setup.limits.ticketUsd;
 	const before = await tree.head();
+	const resumed = (await ctx.resume?.()) ?? null;
 	const name = `#${feature.id} Feedback round`;
 	const round = { pull: pull.id, replies: todo.length };
 	await ctx.started(round);
@@ -106,15 +113,22 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		new Map(answer.kind === 'answered' ? answer.items.map((i) => [i.id, i]) : []);
 	const answeredIn = (answer: FeedbackOutcome | Stopped) =>
 		todo.filter((f) => saidIn(answer).get(f.id)?.answered === true);
-	// each Try, from the commit before the round, on a Ticket's money and minutes
+	if (resumed !== null)
+		ctx.say(
+			`${name}: ${String(todo.length)} unanswered on ${pull.url}, resuming session ${resumed.session}`
+		);
+	// each Try, from the commit before the round, on a Ticket's money and minutes; a Session the usage limit cut off is resumed in each Try on the work it left, which no Try puts back
 	const ran = await ctx.session<FeedbackOutcome>({
 		name,
-		start: {
-			kind: 'fresh',
-			said: (id) => `${name}: ${String(todo.length)} unanswered on ${pull.url}, session ${id}`
-		},
-		reset: { to: 'commit', commit: before },
-		usd: cap,
+		start:
+			resumed === null
+				? {
+						kind: 'fresh',
+						said: (id) => `${name}: ${String(todo.length)} unanswered on ${pull.url}, session ${id}`
+					}
+				: { kind: 'resume', sessionId: resumed.session },
+		reset: resumed === null ? { to: 'commit', commit: before } : { to: 'nothing' },
+		usd: resumed === null ? cap : ctx.allowance(cap, resumed.spent).usd,
 		deadline: ctx.now().getTime() + setup.limits.ticketMinutes * 60_000,
 		line: { step: 'feedback', ticket: null },
 		request: (t) =>
@@ -125,27 +139,32 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 				feature,
 				feedback: todo,
 				diff,
+				...(resumed === null ? {} : { cut: resumed.session }),
 				budgetUsd: t.budgetUsd,
 				...(t.minutes === undefined ? {} : { minutes: t.minutes })
 			}),
 		outcome: (answer) => {
 			switch (answer.kind) {
 				case 'aborted':
-					return 'stopped by a person';
+					return { outcome: 'stopped by a person', end: 'stopped' };
 				case 'paused':
-					return `paused: ${answer.why}`;
+					return { outcome: `paused: ${answer.why}`, end: 'paused' };
 				case 'failed':
-					return `failed: ${answer.why}`;
+					return { outcome: `failed: ${answer.why}`, end: 'failed' };
 				case 'blocked':
-					return 'blocked';
+					return { outcome: 'blocked', end: 'gaveUp' };
 				case 'answered':
-					return `answered ${String(answeredIn(answer).length)} of ${String(todo.length)}`;
+					return {
+						outcome: `answered ${String(answeredIn(answer).length)} of ${String(todo.length)}`,
+						end: 'done'
+					};
 			}
 		},
 		retrying: (attempt) => ctx.started(round, { attempt, of: TRIES })
 	});
 	// the last Try's answer; its Session id is the one the round's commit, Logbook entry and fix rounds name
 	const got = ran.answer;
+	const earlier = resumed?.summaries ?? [];
 
 	const said = saidIn(got);
 	const isAnswered = (f: Feedback) => said.get(f.id)?.answered === true;
@@ -184,10 +203,16 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		record('thrownAway', { left, why });
 		return { kind: 'failed', pull, why, left, side };
 	};
-	const halted = async (halt: Halt): Promise<FeedbackRoundEnd> => {
-		const side = await tree.discard(before, 'feedback');
+	// `state` is what the round keeps when the usage limit cut its Session off: the work stays for the next build to resume, work a cut kept through any Pause. `ran` is true once the round's Session ran, so a Usage reserve that refuses its fix round keeps its work too.
+	const halted = async (halt: Halt, state?: CutState, ran = false): Promise<FeedbackRoundEnd> => {
 		const why = halt.kind === 'paused' ? `paused: ${halt.why}` : 'stopped by a person';
-		if (side !== null) ctx.note({ kind: 'thrownAway', branch: side, why, session: got.sessionId });
+		if (state !== undefined && ctx.keep !== undefined && keepsWork(halt, resumed !== null, ran)) {
+			await ctx.keep(state);
+		} else {
+			const side = await tree.discard(before, 'feedback');
+			if (side !== null)
+				ctx.note({ kind: 'thrownAway', branch: side, why, session: got.sessionId });
+		}
 		record(halt.kind === 'paused' ? 'paused' : 'stopped', {
 			left: todo.map((f) => ({ feedback: f, why })),
 			why
@@ -195,7 +220,15 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		return halt;
 	};
 
-	if (got.kind === 'paused' || got.kind === 'aborted') return halted(got);
+	if (got.kind === 'paused')
+		return halted(got, {
+			session: got.sessionId,
+			spent: (resumed?.spent ?? 0) + ran.usd,
+			rounds: resumed?.rounds ?? 0,
+			quickRounds: resumed?.quickRounds ?? 0,
+			summaries: earlier
+		});
+	if (got.kind === 'aborted') return halted(got);
 	if (got.kind === 'failed') return failed(got.why);
 	if (got.kind === 'blocked') return failed(`it reports itself blocked: ${got.blocker}`);
 	const yes = todo.filter(isAnswered);
@@ -207,10 +240,26 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		name,
 		sessionId: got.sessionId,
 		cap,
-		spent: ran.usd,
-		of: { kind: 'feedback' }
+		spent: (resumed?.spent ?? 0) + ran.usd,
+		of: { kind: 'feedback' },
+		...(resumed === null
+			? {}
+			: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
 	});
-	if (fixed.halt !== undefined) return halted(fixed.halt);
+	const summaries = [...earlier, got.summary, ...fixed.summaries];
+	if (fixed.halt !== undefined) {
+		return halted(
+			fixed.halt,
+			{
+				session: got.sessionId,
+				spent: fixed.spent,
+				rounds: fixed.rounds ?? 0,
+				quickRounds: fixed.quickRounds ?? 0,
+				summaries
+			},
+			true
+		);
+	}
 	if (!fixed.check.ok) {
 		return failed(
 			ctx.allowance(cap, fixed.spent).enough
@@ -218,7 +267,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 				: `it reached its cap of $${cap.toFixed(2)}`
 		);
 	}
-	const summary = [got.summary, ...fixed.summaries].join('\n\n');
+	const summary = summaries.join('\n\n');
 	const ids = yes.map((f) => f.id);
 	const commit = await tree.commitFeedback(ids, summary, got.sessionId, ctx.asked);
 	if (commit === null) return failed('it said it answered feedback but changed no file');

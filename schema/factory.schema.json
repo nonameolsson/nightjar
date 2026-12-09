@@ -219,7 +219,7 @@
 			"description": "The shell command that checks the work in the worktree, run after each Ticket; it fails with a non-zero exit"
 		},
 		"quickCheck": {
-			"description": "A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after 2 Quick rounds the check runs anyway. Left out, the check runs alone.",
+			"description": "A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (2 when left out) the check runs anyway. Left out, the check runs alone.",
 			"type": "string",
 			"pattern": "\\S"
 		},
@@ -315,6 +315,57 @@
 					"type": "integer",
 					"minimum": 0,
 					"maximum": 5
+				},
+				"usd": {
+					"description": "The most the review may cost in dollars, and the Retro and the judge of a Ticket's Takes too; 3 when left out. A Review round spends as a Ticket does",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"minutes": {
+					"description": "The most minutes the review may run, and the Retro and the judge of a Ticket's Takes too; 10 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				}
+			},
+			"additionalProperties": false
+		},
+		"limits": {
+			"description": "What a Ticket's work may spend and run, and how many rounds of each kind Nightjar gives it before a person looks. Each key left out keeps its default",
+			"type": "object",
+			"properties": {
+				"ticketUsd": {
+					"description": "The most one Ticket's build may cost in dollars, its fix rounds and Quick rounds too (each of its Takes has its own); also the cap of each Review round, Feedback round and Step with no budgetUsd. 15 when left out. Your own dailyUsd still bounds the day",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"ticketMinutes": {
+					"description": "The most minutes one Ticket's build may run, its fix rounds too; also each Review round's and Feedback round's. 60 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"fixRounds": {
+					"description": "How many fix rounds a red check gets after a build Session, a Review round, a Feedback round or a Step; 3 when left out. 0 hands a red check to a person at once",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10
+				},
+				"questionRounds": {
+					"description": "How many times a Ticket may be handed back with questions and built again before it goes to a person; 2 when left out",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10
+				},
+				"quickRounds": {
+					"description": "How many Quick rounds one piece of work gets while quickCheck is red, before the check runs anyway; 2 when left out",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10
+				},
+				"feedbackRounds": {
+					"description": "How many automatic Feedback rounds requests for changes may start on one pull request, after which only a Go starts another; 5 when left out",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 50
 				}
 			},
 			"additionalProperties": false
@@ -344,6 +395,28 @@
 				},
 				"effort": {
 					"description": "The Preflight session's own effort; else the default effort",
+					"type": "string",
+					"pattern": "\\S"
+				}
+			},
+			"additionalProperties": false
+		},
+		"explore": {
+			"description": "An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing",
+			"type": "object",
+			"properties": {
+				"usd": {
+					"description": "The most an Exploration may cost in dollars; 3 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"minutes": {
+					"description": "The most minutes an Exploration may run; 20 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"serve": {
+					"description": "A command started in the background in an Exploration's worktree before its Session and stopped after it, such as a dev server, which the Session may then reach on localhost. It reads its port from the variables of ports.env, so it needs ports.",
 					"type": "string",
 					"pattern": "\\S"
 				}
@@ -382,6 +455,12 @@
 				"human": {
 					"default": "ready-for-human",
 					"description": "A person has to take it from here",
+					"type": "string",
+					"pattern": "\\S"
+				},
+				"explore": {
+					"default": "factory-explore",
+					"description": "The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building",
 					"type": "string",
 					"pattern": "\\S"
 				}
@@ -423,6 +502,11 @@
 									"type": "string",
 									"pattern": "\\S",
 									"description": "What the agent is told to do, such as \"/some-skill critique\"; it may name any skill. Starting with @, it is a path from the repo's root to a Markdown file that holds the prompt, such as \"@factory/steps/design-review.md\", read from the Feature's worktree when the Step runs; the path must stay inside the repo. Nightjar adds the rule that nobody is at the keyboard."
+								},
+								"description": {
+									"description": "What the Step does, in plain words for a person; nightjar ui shows it on the Step's box. The agent is never given it",
+									"type": "string",
+									"pattern": "\\S"
 								},
 								"point": {
 									"type": "string",
@@ -491,6 +575,95 @@
 					"localNetwork": {
 						"description": "true lets the Workflow's Steps reach localhost, and nothing else on the network",
 						"type": "boolean"
+					},
+					"takes": {
+						"description": "Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\".",
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": 2,
+								"maximum": 4
+							},
+							{
+								"minItems": 2,
+								"maxItems": 4,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^(?!\\d+$)[^\\s,]+$"
+								}
+							}
+						]
+					},
+					"capture": {
+						"type": "object",
+						"properties": {
+							"paths": {
+								"default": [],
+								"description": "Paths on the served app to capture on every build, such as \"/\" or \"/settings\"; each Ticket's Session may name more",
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^\\/(?!\\/)\\S*$"
+								}
+							},
+							"viewports": {
+								"default": [
+									{
+										"name": "desktop",
+										"width": 1280,
+										"height": 800
+									},
+									{
+										"name": "phone",
+										"width": 390,
+										"height": 844
+									}
+								],
+								"description": "The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out",
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"name": {
+											"type": "string",
+											"pattern": "^[a-z0-9-]+$",
+											"description": "The viewport's name, in each screenshot's file name, such as phone"
+										},
+										"width": {
+											"type": "integer",
+											"minimum": 200,
+											"maximum": 4000,
+											"description": "Its width in pixels"
+										},
+										"height": {
+											"type": "integer",
+											"minimum": 200,
+											"maximum": 4000,
+											"description": "Its height in pixels"
+										}
+									},
+									"required": [
+										"name",
+										"width",
+										"height"
+									],
+									"additionalProperties": false
+								}
+							},
+							"changed": {
+								"description": "Globs relative to the repo's root, such as [\"src/ui/**\", \"src/**/*.css\"], naming the files of the app's UI: Nightjar captures only when the Feature changes one. Left out, every build captures.",
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "\\S"
+								}
+							}
+						},
+						"additionalProperties": false,
+						"description": "Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve."
 					}
 				},
 				"additionalProperties": false,
@@ -583,6 +756,16 @@
 				"pattern": "\\S"
 			}
 		},
+		"branchPrefix": {
+			"description": "What every branch Nightjar builds on starts with, ending in a slash, such as \"nightjar/\"; \"factory/\" when left out. Branches under factory/ stay Nightjar's after a change, so a draft opened before it is still found and its Feature built on",
+			"type": "string",
+			"pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\\/$"
+		},
+		"serveReadySeconds": {
+			"description": "How long a Workflow's or explore's serve command may take to answer on its port before the Step or Exploration fails; 60 when left out",
+			"type": "number",
+			"exclusiveMinimum": 0
+		},
 		"setup": {
 			"description": "The shell command run once in each new worktree, before the first session, such as one that installs dependencies. When it fails, the Feature stops with a comment saying why. Left out, nothing is run.",
 			"type": "string",
@@ -669,8 +852,27 @@
 			"additionalProperties": false
 		},
 		"publish": {
-			"description": "true has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.",
-			"type": "boolean"
+			"description": "true (or { \"enabled\": true }) has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.",
+			"anyOf": [
+				{
+					"type": "boolean"
+				},
+				{
+					"type": "object",
+					"properties": {
+						"enabled": {
+							"description": "true switches Publish on, as publish: true does; off by default",
+							"type": "boolean"
+						},
+						"noChecksMinutes": {
+							"description": "How long after a draft opened a head commit with no Pull checks counts as green, for a Code host that registers its checks late; 10 when left out",
+							"type": "number",
+							"exclusiveMinimum": 0
+						}
+					},
+					"additionalProperties": false
+				}
+			]
 		}
 	},
 	"required": [

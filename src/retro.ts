@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Args } from './args.js';
-import { LIMITS } from './build.js';
+import { LIMITS, limitsOf, type Limits } from './build.js';
 import type { Ready } from './checks.js';
 import { codingAgent, logsPath, type CodingAgent, type RetroOutcome } from './coding-agent.js';
 import { makeFeature } from './create.js';
@@ -15,13 +15,11 @@ import type { RetroFailure } from './prompt.js';
 import { say, why } from './say.js';
 import { runSession as runCodingSession } from './session.js';
 import { renderSession } from './session-render.js';
-import { ledgerWriter, runSession, sleepFor } from './session-runner.js';
-import type { Entry, Spend } from './spend.js';
+import { ledgerWriter, runSession, sleepFor, type Worded } from './session-runner.js';
+import { sessionEndOf, type Entry, type Spend } from './spend.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
-// One Session, capped at the review's limits.
-export const RETRO_USD = LIMITS.reviewUsd;
-export const RETRO_MINUTES = LIMITS.reviewMinutes;
+// One Session, capped at the review's limits: factory.json's review.usd and review.minutes, else their defaults.
 export const RETRO_DAYS = MEASURE_DAYS;
 
 // The most failed Sessions the prompt lists, the latest; the Session finds the others in the ledger.
@@ -37,9 +35,9 @@ export const plansPath = (root: string) => join(root, '.factory', 'plans');
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
 // A pause and a person's stop are neither, and a Retro never reads another Retro.
 export function isFailure(e: Entry): boolean {
-	if (e.step === 'retro' || e.outcome.includes('stopped by a person')) return false;
-	if (e.failure !== undefined) return true;
-	return /\bfailed\b|\bgave up\b|\bblocked\b|^questions\b/.test(e.outcome);
+	if (e.step === 'retro') return false;
+	const end = sessionEndOf(e);
+	return end === 'failed' || end === 'gaveUp' || end === 'questions';
 }
 
 // The failed and handed-back Sessions of the RETRO_DAYS up to `now`, oldest first.
@@ -91,18 +89,18 @@ export function retroFile(root: string, now: Date): string {
 }
 
 // How the Session ended, in the ledger's words; the Session runner adds a failure's kind.
-function ledgerLine(got: RetroOutcome): string {
+function ledgerLine(got: RetroOutcome): Worded {
 	switch (got.kind) {
 		case 'proposed':
-			return 'proposed';
+			return { outcome: 'proposed', end: 'done' };
 		case 'nothing':
-			return 'nothing to propose';
+			return { outcome: 'nothing to propose', end: 'done' };
 		case 'failed':
-			return `failed: ${got.why}`;
+			return { outcome: `failed: ${got.why}`, end: 'failed' };
 		case 'paused':
-			return `paused: ${got.why}`;
+			return { outcome: `paused: ${got.why}`, end: 'paused' };
 		case 'aborted':
-			return 'stopped by a person';
+			return { outcome: 'stopped by a person', end: 'stopped' };
 	}
 }
 
@@ -113,6 +111,8 @@ export interface RetroDeps {
 	// the ledger: what the Retro reads, where its Session's cost is recorded, and the day's spend
 	readonly spend: Spend;
 	readonly dailyUsd: number;
+	// the review's caps, which the Retro's Session runs on; LIMITS' when left out
+	readonly limits?: Pick<Limits, 'reviewUsd' | 'reviewMinutes'>;
 	readonly now: () => Date;
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
@@ -146,10 +146,11 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		);
 		return 1;
 	}
-	const budgetUsd = Math.min(RETRO_USD, left.usd);
+	const { reviewUsd, reviewMinutes } = d.limits ?? LIMITS;
+	const budgetUsd = Math.min(reviewUsd, left.usd);
 	const listed = failed.slice(-MAX_FAILURES);
 	d.say(
-		`reading ${String(failed.length)} failed or handed-back Sessions of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
+		`reading ${String(failed.length)} failed or handed-back Sessions of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(reviewMinutes)} minutes`
 	);
 	const failures = listed.map((e) => failureOf(d.root, e));
 	const ledger = ledgerWriter(
@@ -172,7 +173,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 			start: { kind: 'fresh' },
 			reset: { to: 'nothing' },
 			usd: budgetUsd,
-			deadline: now.getTime() + RETRO_MINUTES * 60_000,
+			deadline: now.getTime() + reviewMinutes * 60_000,
 			line: { step: 'retro', ticket: null },
 			request: (t) =>
 				d.agent.retro({
@@ -180,7 +181,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 					sessionId: t.sessionId,
 					folder: d.root,
 					budgetUsd: t.budgetUsd,
-					minutes: t.minutes ?? RETRO_MINUTES,
+					minutes: t.minutes ?? reviewMinutes,
 					days: RETRO_DAYS,
 					failures,
 					more: failed.length - listed.length
@@ -269,11 +270,12 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			check: config.check,
 			allowedCommands: config.allowedCommands,
 			allowApiKey: args.useApiKey,
+			...(ready.person.useOverage === true ? { useOverage: true } : {}),
 			env: ready.env,
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),
 			defaults: { model: config.model, effort: config.effort },
-			limits: LIMITS,
+			limits: limitsOf(config),
 			signal: stop.signal
 		},
 		(req) => runCodingSession(req)
@@ -282,6 +284,7 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 		return await runRetro({
 			root,
 			repo: adapters.repo,
+			limits: limitsOf(config),
 			agent,
 			spend: fileSpend(ledgerPath(root)),
 			dailyUsd: ready.person.dailyUsd,

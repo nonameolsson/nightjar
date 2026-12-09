@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-04T06:21:14Z",
+	"generatedAt": "2026-12-08T15:18:50Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -241,11 +241,11 @@
 			},
 			"body": {
 				"displayName": "Body",
-				"purpose": "Everything else, with tabular figures."
+				"purpose": "Everything else, with tabular figures; the Measures tab sets a 14px body, as it is read rather than glanced at."
 			},
 			"label": {
 				"displayName": "Label",
-				"purpose": "Mat names, section heads, column heads and meter captions (11.5px), the next mover's word; sentence case, never uppercase or tracked."
+				"purpose": "Mat names, section heads, column heads and meter captions (11.5px), the next mover's word, a building card's stage names (11.5px); sentence case, never uppercase or tracked."
 			},
 			"code": {
 				"displayName": "Code",
@@ -508,7 +508,7 @@
 			"White ground in the light scheme and near-black (#191919) in the dark one, with warm grey surfaces, one hairline colour for every rule",
 			"Six Mats, one per Standing, side by side on a wide Board and stacked with what needs the person first on a narrow one",
 			"Each Standing owns its hue across its region (a washed Mat, edged cards, a filled count); a mark of its own shape and its words go with it",
-			"The platform sans at 13px with tabular figures; monospace only for code, commands and transcripts",
+			"The platform sans at 13px with tabular figures; monospace only for code, commands and Transcripts",
 			"A 6px radius on controls, 8px on cards and boxes, pills for chips and the state tag",
 			"Flat: depth is a hairline border, with one shadow only under the modal drawer"
 		],
@@ -530,7 +530,7 @@
 			},
 			{
 				"name": "The Mono Means Code Rule",
-				"body": "Monospace marks what is typed or logged: a Signal's name, a command, a tool call, a log. Names, counts, times and costs stay in the sans with tabular figures.",
+				"body": "Monospace marks what is typed or logged: a Signal's name, a command, a Tool call, a Transcript. Names, counts, times and costs stay in the sans with tabular figures.",
 				"section": "typography"
 			},
 			{
@@ -546,12 +546,12 @@
 			"Do give a new Standing or mover a mark that differs in shape from every other.",
 			"Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.",
 			"Do keep every text and state mark at WCAG AA contrast in the light scheme and the dark one.",
-			"Do set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px) and keep tabular figures.",
-			"Do make every control at least 24px tall, 44px under `pointer: coarse`, and show Focus Blue's 2px ring on keyboard focus.",
-			"Do honour `prefers-reduced-motion`: the live blip, a card's landing, a count's pulse, the ring's sweep, the drawer's slide, the ring's running arc (hidden), a running Step's shuttle, the ring round a Logbook's part in flight, a map detail's entrance, a fold's height and a chevron's turn all stop; colour changes stay. The reduced-motion rules are the stylesheet's last line, so they outrank every rule that moves."
+			"Do set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px, and 20 and 32px for the Measures figures) and keep tabular figures.",
+			"Do make every control at least 24px tall, 44px under `pointer: coarse`, and show Focus Blue's 2px ring on keyboard focus. An issue or pull request link in a card's head or a table cell reaches 24px tall on touch and below 760px through padding cancelled by a negative margin (upward only on a card's id, which sits over its title), so the line does not move; a link inside a sentence keeps its own height.",
+			"Do honour `prefers-reduced-motion`: the Measures' bars drawn on a period's pick, and its folds' ease, the live blip, a card's landing, a count's pulse, the ring's sweep, the drawer's slide, the ring's running arc (hidden), a running Step's shuttle, the ring round a Logbook's part in flight, a map detail's entrance, a fold's height and a chevron's turn all stop; colour changes stay. The reduced-motion rules are the stylesheet's last line, so they outrank every rule that moves."
 		],
 		"donts": [
-			"Don't add a banner, a glow, corner brackets, a grid texture or any HUD framing; that look is removed.",
+			"Don't add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)",
 			"Don't fill a card with a hue (it stays on Paper inside its washed Mat), set body text in a light hue, or draw a coloured left edge.",
 			"Don't use uppercase or tracked labels.",
 			"Don't shadow a card, a Mat or a box; only the modal drawer is lifted.",

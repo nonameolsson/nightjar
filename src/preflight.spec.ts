@@ -102,6 +102,7 @@ describe('the Preflight', () => {
 				session: 's-1',
 				costUsd: 0.4,
 				outcome: 'buildable',
+				end: 'done',
 				answer: 'buildable'
 			}
 		]);

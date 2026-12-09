@@ -114,6 +114,13 @@ describe('readyToPublish', () => {
 		expect(readyToPublish(none, at(NO_CHECKS_WAIT_MS / 60_000))).toBe(true);
 	});
 
+	it("waits as long as factory.json's publish.noChecksMinutes says instead", () => {
+		const none = draft({ checkCount: 0 });
+		const wait = { noChecksMs: 30 * 60_000 };
+		expect(readyToPublish(none, at(29), wait)).toBe(false);
+		expect(readyToPublish(none, at(30), wait)).toBe(true);
+	});
+
 	it('waits on a draft the Code host says conflicts while the Conflict fix is on, and only then', () => {
 		const on = { conflicts: true };
 		expect(readyToPublish(draft({ conflicts: 'yes' }), at(1), on)).toBe(false);

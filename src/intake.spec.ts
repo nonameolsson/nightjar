@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { INTAKE_HOST, INTAKE_PORT, parseIntakeArgs, USAGE } from './args.js';
 import {
 	SENTRY_CLIENT_SECRET,
@@ -141,7 +142,7 @@ async function post(
 		body
 	});
 	const text = await res.text();
-	return { status: res.status, json: text === '' ? null : (JSON.parse(text) as unknown) };
+	return { status: res.status, json: text === '' ? null : JSON.parse(text) };
 }
 
 const features = () => [...tracker.items.values()].filter((i) => i.children.length > 0);
@@ -155,7 +156,7 @@ const later = (minutes: number) => {
 
 const logLines = () => {
 	const text = readFileSync(logPath(), 'utf8').trim();
-	return text.split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+	return text.split('\n').map((l) => z.record(z.string(), z.unknown()).parse(JSON.parse(l)));
 };
 
 describe('intake', () => {
@@ -292,7 +293,7 @@ describe('intake', () => {
 	});
 
 	it('comments "happened again" at most once a day on a Tracker without a Status note', async () => {
-		(tracker as { statusNote?: unknown }).statusNote = undefined;
+		Object.assign(tracker, { statusNote: undefined });
 		await start();
 		expect((await post(event('k-1'))).status).toBe(201);
 		const [made] = features();
@@ -373,7 +374,7 @@ describe('intake', () => {
 	});
 
 	it('writes "happened again" to the Logbook only when it commented, on a Tracker without a Status note', async () => {
-		(tracker as { statusNote?: unknown }).statusNote = undefined;
+		Object.assign(tracker, { statusNote: undefined });
 		await start();
 		await post(event('k-1'));
 		const id = features()[0]?.id ?? '';
@@ -875,7 +876,7 @@ describe('intake over a Sentry Source', () => {
 		expect((await deliver(resolved, sentryHeaders(resolved))).status).toBe(200);
 		expect(features()).toEqual([]);
 		// a delivery with no resource header is no event_alert
-		const bare = { ...sentryHeaders(body) } as Record<string, string>;
+		const bare: Record<string, string> = { ...sentryHeaders(body) };
 		delete bare['sentry-hook-resource'];
 		expect((await deliver(body, bare)).status).toBe(200);
 		expect(features()).toEqual([]);
@@ -884,7 +885,7 @@ describe('intake over a Sentry Source', () => {
 	it('answers 401 to a wrong or missing Sentry-Hook-Signature, whatever the resource', async () => {
 		await startSentry();
 		const wrong = sentryHeaders(body, 'event_alert', 'another secret');
-		const missing = { ...sentryHeaders(body) } as Record<string, string>;
+		const missing: Record<string, string> = { ...sentryHeaders(body) };
 		delete missing['sentry-hook-signature'];
 		for (const headers of [
 			wrong,

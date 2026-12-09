@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps, type FakeProcess } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
@@ -278,7 +279,8 @@ describe('nightjar init on GitHub', () => {
 			'ready-for-agent',
 			'agent-working',
 			'needs-info',
-			'ready-for-human'
+			'ready-for-human',
+			'factory-explore'
 		]) {
 			expect(github.repoLabelNames()).toContain(name);
 			expect(out).toContain(`nightjar: created the label ${name}`);
@@ -748,7 +750,7 @@ describe('nightjar init shows what it will do, and asks before it writes', () =>
 		expect(shown).toContain('    \t"check": "make check",');
 		expect(shown).toContain('    \t\t"repo": "acme/widgets"');
 		expect(shown).toContain(
-			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human'
+			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore'
 		);
 		expect(shown).toContain('    GitHub CLI for the Tracker, on acme/widgets');
 		expect(shown).toContain('    GitHub CLI for the Code host, on o/r');
@@ -1067,7 +1069,7 @@ describe('nightjar init --dry-run', () => {
 			'      \t\t"make check"',
 			'      \t]',
 			'      }',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',
@@ -1229,11 +1231,19 @@ describe('nightjar init on a terminal', () => {
 			offered.push([message, initial]);
 			return left.shift();
 		};
+		// a pick of the kind the prompt asks for, or the spec fails naming the prompt
+		const wrong = (message: string, pick: unknown) =>
+			new Error(`the pick for ${message} is the wrong kind: ${JSON.stringify(pick)}`);
+		const nextText = (message: string, initial: unknown): string | null => {
+			const pick = next(message, initial);
+			if (typeof pick === 'string' || pick === null) return pick;
+			throw wrong(message, pick);
+		};
 		return {
 			// like a terminal, a refused answer is shown and asked again
 			text: (message, fallback, accept) => {
 				for (;;) {
-					const got = (next(message, fallback) as string) || (fallback ?? '');
+					const got = nextText(message, fallback) || (fallback ?? '');
 					const printed = out.length;
 					const problem = accept(got);
 					// a line printed while a prompt is drawn garbles it
@@ -1242,11 +1252,17 @@ describe('nightjar init on a terminal', () => {
 					transcript.push(problem);
 				}
 			},
-			select: (message, _choices, initial) => Promise.resolve(next(message, initial) as string),
+			select: (message, _choices, initial) => {
+				const pick = nextText(message, initial);
+				if (pick === null) throw wrong(message, pick);
+				return Promise.resolve(pick);
+			},
 			multiselect: (message, choices, initial) => {
 				transcript.push(`${message} [${choices.map((c) => c.value).join(' | ')}]`);
 				offered.push([message, initial]);
-				return Promise.resolve(left.shift() as string[]);
+				const pick = left.shift();
+				if (!Array.isArray(pick)) throw wrong(message, pick);
+				return Promise.resolve(pick);
 			},
 			confirm: (message, initial) => {
 				if (message.startsWith('Copy the Nightjar skills')) {
@@ -1257,7 +1273,9 @@ describe('nightjar init on a terminal', () => {
 					sections.push([message, initial, existsSync(written())]);
 					return Promise.resolve(sectionAnswer);
 				}
-				return Promise.resolve(next(message, initial) as boolean | null);
+				const pick = next(message, initial);
+				if (typeof pick !== 'boolean' && pick !== null) throw wrong(message, pick);
+				return Promise.resolve(pick);
 			},
 			note: (text) => void transcript.push(text)
 		};
@@ -1419,14 +1437,15 @@ describe('nightjar init on a terminal', () => {
 			makefile('check');
 		});
 
-		it('asks once in the tour, and on a yes installs both skills as --skills does', async () => {
+		it('asks once in the tour, and on a yes installs the three skills as --skills does', async () => {
 			skillsAnswer = true;
 			expect(await tourUi([true, '', true])).toBe(0);
 			expect(skillOffers).toEqual(SKILLS_ASKED);
-			for (const name of ['nightjar-setup', 'nightjar-feature'])
+			for (const name of ['nightjar-setup', 'nightjar-feature', 'nightjar-diagnose'])
 				expect(readFileSync(skillFile(name), 'utf8')).toMatch(
 					new RegExp(`^---\\nname: ${name}\\n`)
 				);
+			expect(out).toContain('nightjar: installed the skill nightjar-diagnose in .claude/skills');
 			expect(out).toContain('nightjar: installed the skill nightjar-setup in .claude/skills');
 			expect(out).toContain('nightjar: installed the skill nightjar-feature in .claude/skills');
 			// the tour goes on to the first Feature
@@ -1476,7 +1495,7 @@ describe('nightjar init on a terminal', () => {
 		});
 
 		const WOULD_OFFER =
-			'nightjar: the tour would offer to copy the skills nightjar-setup and nightjar-feature into .claude/skills, keeping one that is there already';
+			'nightjar: the tour would offer to copy the skills nightjar-setup, nightjar-feature and nightjar-diagnose into .claude/skills, keeping one that is there already';
 
 		it('names the skills it would offer under --dry-run at a terminal', async () => {
 			expect(await tourUi([], ['init', '--dry-run'])).toBe(0);
@@ -1523,7 +1542,7 @@ describe('nightjar init on a terminal', () => {
 			'  write:',
 			'    factory.json',
 			'    .gitignore, adding the line .factory/',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',
@@ -2128,13 +2147,12 @@ describe('nightjar init on a terminal', () => {
 			const logbook = readFileSync(join(factory, 'logbook', '1.jsonl'), 'utf8')
 				.trim()
 				.split('\n')
-				.map((l) => (JSON.parse(l) as { kind: string }).kind);
+				.map((l) => z.object({ kind: z.string() }).parse(JSON.parse(l)).kind);
 			expect(logbook[0]).toBe('buildStarted');
 			expect(logbook).toContain('pullOpened');
-			const status = JSON.parse(readFileSync(join(factory, 'status.json'), 'utf8')) as {
-				doing: unknown;
-				recent: unknown[];
-			};
+			const status = z
+				.object({ doing: z.unknown(), recent: z.array(z.unknown()) })
+				.parse(JSON.parse(readFileSync(join(factory, 'status.json'), 'utf8')));
 			expect(status.doing).toEqual({ kind: 'off' });
 			expect(status.recent).toMatchObject([
 				{ kind: 'built', feature: '1', ticket: '2' },
@@ -2514,10 +2532,15 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 describe('nightjar init --skills', () => {
 	const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
 
-	it('copies the two shipped skills into .claude/skills and stops before the interview', async () => {
+	it('copies the three shipped skills into .claude/skills and stops before the interview', async () => {
 		expect(await init([], {}, ['init', '--skills'])).toBe(0);
 		expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
 		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
+		expect(existsSync(skillFile('nightjar-diagnose'))).toBe(true);
+		expect(readFileSync(skillFile('nightjar-diagnose'), 'utf8')).toMatch(
+			/^---\nname: nightjar-diagnose\n/
+		);
+		expect(out.join('\n')).toContain('installed the skill nightjar-diagnose');
 		// the nightjar plugin's skills, each renamed as the folder it is copied to
 		expect(readFileSync(skillFile('nightjar-setup'), 'utf8')).toMatch(
 			/^---\nname: nightjar-setup\n/

@@ -8,14 +8,22 @@ import { OUTPUT_LIMIT } from './git.js';
 import {
 	assumptionsOf,
 	BASE_WORKTREE,
+	BRANCH_PREFIX,
 	branchFor,
+	branchPrefixesOf,
+	folderFor,
+	isFeatureBranch,
+	exploreFolder,
+	openScratch,
 	branchPushed,
+	evidenceBranchFor,
 	openBaseWorktree,
 	openWorktree,
+	pagesOn,
 	ticketAssumptionsOf,
-	ticketCommitMessage,
 	trailersOf,
 	takeBranch,
+	ticketCommitMessage,
 	worktreesFor,
 	type OpenWorktree,
 	type Worktree
@@ -102,6 +110,49 @@ describe('worktreesFor', () => {
 	});
 });
 
+describe('ticketCommitMessage and pagesOn', () => {
+	it('writes one Factory-Page trailer per page on one line, and reads them back by Ticket', () => {
+		const message = ticketCommitMessage(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[{ path: '/share', shows: 'a\nb  ' }]
+		);
+		expect(message.split('\n').at(-1)).toBe('Factory-Page: /share a b');
+		expect(pagesOn([{ message }])).toEqual([{ ticket: '2', path: '/share', shows: 'a b' }]);
+	});
+
+	it("leaves out a trailer that is no page the capture may open, and a commit that is no Ticket's", () => {
+		const ticket = `Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Page: http://evil.example/ x\nFactory-Page: //evil.example x\nFactory-Page: /ok fine`;
+		const step = `w: lint\n\nok\n\nFactory-Step: w/lint\nFactory-Page: /step x`;
+		expect(pagesOn([{ message: ticket }, { message: step }])).toEqual([
+			{ ticket: '2', path: '/ok', shows: 'fine' }
+		]);
+	});
+});
+
+describe('a branch prefix of factory.json', () => {
+	it("starts a Feature branch with it, and keeps the default factory/ one Nightjar's too", () => {
+		expect(branchFor('12', 'Dark mode', 'nightjar/')).toBe('nightjar/12-dark-mode');
+		expect(branchPrefixesOf(undefined)).toEqual(['factory/']);
+		expect(branchPrefixesOf('factory/')).toEqual(['factory/']);
+		expect(branchPrefixesOf('nightjar/')).toEqual(['nightjar/', 'factory/']);
+		const both = branchPrefixesOf('nightjar/');
+		expect(isFeatureBranch('factory/12-dark-mode', '12', 'Dark mode', both)).toBe(true);
+		expect(isFeatureBranch('nightjar/12-dark-mode', '12', 'Dark mode', both)).toBe(true);
+		expect(isFeatureBranch('other/12-dark-mode', '12', 'Dark mode', both)).toBe(false);
+		expect(isFeatureBranch('nightjar/12-dark-mode', '12', 'Dark mode', ['factory/'])).toBe(false);
+	});
+
+	it("keeps a factory/ branch in its folder as before, and gives another prefix's its whole name", () => {
+		expect(folderFor('/w', 'factory/12-dark-mode')).toBe(join('/w', '12-dark-mode'));
+		expect(folderFor('/w', 'team/nj/12-dark-mode')).toBe(join('/w', 'team-nj-12-dark-mode'));
+	});
+});
+
 describe('branchFor', () => {
 	it('names the branch by the Feature and a short slug of its title', () => {
 		expect(branchFor('12', 'Add a "dark" mode — at last!')).toBe(
@@ -113,6 +164,14 @@ describe('branchFor', () => {
 	it('keeps a key such as PROJ-123 as it is, and turns what a branch name cannot hold into a dash', () => {
 		expect(branchFor('PROJ-123', 'Escape')).toBe('factory/PROJ-123-escape');
 		expect(branchFor('team/a b:1', 'Escape')).toBe('factory/team-a-b-1-escape');
+	});
+});
+
+describe('evidenceBranchFor', () => {
+	it("names the branch's evidence branch by its name after factory/, outside BRANCH_PREFIX, so no listing of Nightjar's branches reads it as a Feature's", () => {
+		const branch = branchFor('12', 'Dark mode');
+		expect(evidenceBranchFor(branch)).toBe('factory-evidence/12-dark-mode');
+		expect(evidenceBranchFor(branch).startsWith(BRANCH_PREFIX)).toBe(false);
 	});
 });
 
@@ -164,7 +223,8 @@ beforeAll(() => {
 	sh('-C', join(repo, 'app'), 'commit', '-q', '-m', 'first');
 	sh('-C', join(repo, 'app'), 'push', '-q', 'origin', 'main');
 });
-afterAll(() => rmSync(repo, { recursive: true, force: true }));
+// removing the many temp repos can pass the default 10s hook timeout when the whole suite runs under load
+afterAll(() => rmSync(repo, { recursive: true, force: true }), 60_000);
 
 const inTree = (tree: Worktree, ...args: string[]) => sh('-C', tree.at.folder, ...args);
 
@@ -289,6 +349,49 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.ahead()).toBe(1);
 		expect(world.left(tree)).toEqual([]);
 		expect(world.has(tree, 'a.txt')).toBe(true);
+	});
+
+	it("writes each page a Session named as a Factory-Page trailer on its Ticket's commit, which a reopened worktree reads back in Build order", async () => {
+		const { world, branch, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[
+				{ path: '/share', shows: 'the share button \n  copies a link  ' },
+				{ path: '/', shows: 'the home page' }
+			]
+		);
+		world.write(tree, 'b.txt');
+		await tree.commitStep({
+			workflow: 'w',
+			step: 'lint',
+			key: 'w/lint',
+			after: '2',
+			summary: 'ok',
+			session: 's'
+		});
+		world.write(tree, 'c.txt');
+		await tree.commitTicket(
+			'3',
+			'Use it',
+			'Done.',
+			's2',
+			undefined,
+			[],
+			[{ path: '/use', shows: 'it is used' }]
+		);
+		expect(await tree.built()).toEqual(new Set(['2', '3']));
+		const reopened = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await reopened.pages()).toEqual([
+			{ ticket: '2', path: '/share', shows: 'the share button copies a link' },
+			{ ticket: '2', path: '/', shows: 'the home page' },
+			{ ticket: '3', path: '/use', shows: 'it is used' }
+		]);
 	});
 
 	it('writes a Ticket’s Assumptions between its summary and its trailers, and reads them back', async () => {
@@ -698,6 +801,19 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await again.built()).toEqual(new Set(['2']));
 	});
 
+	it('lists the files the branch edits that its base had, not those it adds or the base wrote since', async () => {
+		const { world, reopen, moveBase } = await forked();
+		const tree = await reopen();
+		world.write(tree, 'seed.txt');
+		await tree.commitTicket('3', 'Change the seed', 'Done.', 's2');
+		moveBase('later.txt', 'from the base\n');
+		const merging = await reopen();
+		await merging.mergeBase();
+		await merging.commitConflictFix(1, 'Took it.', 's5');
+
+		expect(await merging.branchEdits()).toEqual(['seed.txt']);
+	});
+
 	it('keeps a thrown-away Conflict fix on the -attempt-conflicts side branch, and the merge is gone', async () => {
 		const { world, branch, reopen, moveBase } = await forked();
 		moveBase('base.txt', 'from the base\n');
@@ -813,6 +929,21 @@ describe('the git worktree setup', () => {
 		mkdirSync(join(tree.at.folder, dir), { recursive: true });
 		writeFileSync(join(tree.at.folder, dir, 'pkg'), 'x\n');
 	};
+
+	it('opens a worktree that keeps a cut Session as it stands, and cleans it again once the note is gone', async () => {
+		const { open, tree } = await opened();
+		writeFileSync(join(tree.at.folder, 'half-done.txt'), 'work\n');
+		await tree.writeCutNote('{"session":"s1"}\n');
+
+		const kept = await open();
+		expect(await kept.cutNote()).toBe('{"session":"s1"}\n');
+		expect(await kept.changed()).toEqual(['half-done.txt']);
+
+		await kept.writeCutNote(null);
+		const cleaned = await open();
+		expect(await cleaned.cutNote()).toBeNull();
+		expect(await cleaned.changed()).toEqual([]);
+	});
 
 	it('says the setup is lost when a folder it left is gone from a reused worktree, and done again once it is back', async () => {
 		const { open, tree } = await opened();
@@ -1262,6 +1393,45 @@ describe('the git worktree against its remote', () => {
 			expect(inTree(tree, 'rev-parse', `${branch}-attempt-push`)).toBe(mine);
 			expect(await tree.head()).toBe(theirs);
 		});
+	});
+});
+
+describe('openScratch, the throwaway worktree of an Exploration', () => {
+	const app = () => join(repo, 'app');
+	const branches = () => sh('-C', app(), 'branch', '--list', '--all', '--format=%(refname:short)');
+
+	it('is made at the base branch on no branch, and is gone with what was left in it once removed', async () => {
+		const before = branches();
+		const folder = exploreFolder(join(repo, 'scratch'), '42');
+		const scratch = await openScratch(app(), folder, 'main', env);
+		expect(scratch.folder).toBe(folder);
+		expect(scratch.base).toBe('origin/main');
+		expect(existsSync(join(folder, 'README.md'))).toBe(true);
+		expect(sh('-C', folder, 'rev-parse', 'HEAD')).toBe(sh('-C', app(), 'rev-parse', 'origin/main'));
+		expect(sh('-C', folder, 'branch', '--show-current')).toBe('');
+		expect(branches()).toBe(before);
+
+		writeFileSync(join(folder, 'repro.spec.ts'), 'a failing test\n');
+		mkdirSync(join(folder, 'node_modules'));
+		await scratch.remove();
+		expect(existsSync(folder)).toBe(false);
+		expect(sh('-C', app(), 'worktree', 'list')).not.toContain(folder);
+		await scratch.remove();
+	});
+
+	it('removes the one a run that died left, and makes it again', async () => {
+		const folder = exploreFolder(join(repo, 'scratch'), '43');
+		await openScratch(app(), folder, 'main', env);
+		writeFileSync(join(folder, 'left.txt'), 'left by a run that died\n');
+		const again = await openScratch(app(), folder, 'main', env);
+		expect(existsSync(join(folder, 'left.txt'))).toBe(false);
+		expect(existsSync(join(folder, 'README.md'))).toBe(true);
+		await again.remove();
+	});
+
+	it('keeps its folder apart from every Feature branch folder', () => {
+		expect(exploreFolder('/w', '42')).toBe('/w/explore-42');
+		expect(exploreFolder('/w', 'team/a b')).toBe('/w/explore-team-a-b');
 	});
 });
 

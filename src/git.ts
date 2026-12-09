@@ -18,6 +18,8 @@ export const OUTPUT_LIMIT = 16 * 1024 * 1024;
 export interface RunOptions {
 	// more output than `OUTPUT_LIMIT`, for a command whose output grows with the repo, such as a list of its files
 	readonly maxBuffer?: number;
+	// what the command reads on stdin, for one that reads its input there, such as `git mktree`
+	readonly input?: string;
 }
 
 export function run(
@@ -29,12 +31,17 @@ export function run(
 ): Promise<Run> {
 	const maxBuffer = options.maxBuffer ?? OUTPUT_LIMIT;
 	return new Promise((done) => {
-		execFile(command, args, { cwd, env, maxBuffer }, (fault, out, err) => {
-			const missing = (fault as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+		const child = execFile(command, args, { cwd, env, maxBuffer }, (fault, out, err) => {
+			const missing = fault?.code === 'ENOENT';
 			const said =
 				fault === null || missing || err.trim() !== '' ? err : silentFault(fault, maxBuffer);
 			done({ ok: fault === null, out, err: said, missing });
 		});
+		if (options.input !== undefined) {
+			// a command that ends before it reads all of it closes the pipe, which the callback reports
+			child.stdin?.on('error', () => undefined);
+			child.stdin?.end(options.input);
+		}
 	});
 }
 

@@ -1,13 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { fileSpend, record } from './ledger.js';
-import { fileLogbook } from './logbook.js';
-import { readFactory } from './status-reader.js';
+import { type Decision, fileLogbook, type LogbookEntry, type Place } from './logbook.js';
+import type { Entry } from './spend.js';
+import { faultsNoLogbookHolds, readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
+import { statusFile } from './fakes/status.js';
 
+// the machine's own Claude login and its Pause never reach a read
+ownLogin();
 let root: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'nightjar-reader-'));
@@ -48,17 +53,32 @@ const log = (session: string, lines: readonly unknown[]) =>
 
 const assistant = (...content: unknown[]) => ({ type: 'assistant', message: { content } });
 
-const ledger = (feature: string | number, costUsd: number, when = at) =>
-	record(join(root, '.factory', 'runs.jsonl'), {
-		at: when.toISOString(),
-		repo: 'o/r',
-		feature: feature as string,
-		ticket: null,
+const runs = () => join(root, '.factory', 'runs.jsonl');
+
+const entry = (feature: string, costUsd: number, when = at): Entry => ({
+	at: when.toISOString(),
+	repo: 'o/r',
+	feature,
+	ticket: null,
+	branch: 'b',
+	step: 'build',
+	session: 's',
+	costUsd,
+	outcome: 'built'
+});
+
+const ledger = (feature: string, costUsd: number, when = at) =>
+	record(runs(), entry(feature, costUsd, when));
+
+// a build from the Go began on a Feature
+const began = (feature: string, when: Date) =>
+	fileLogbook(root).write({
+		kind: 'buildStarted',
+		by: 'go',
 		branch: 'b',
-		step: 'build',
-		session: 's',
-		costUsd,
-		outcome: 'built'
+		workflow: null,
+		feature,
+		at: when.toISOString()
 	});
 
 describe('readFactory', () => {
@@ -69,7 +89,8 @@ describe('readFactory', () => {
 			tail: [],
 			completed: [],
 			builds: [],
-			marks: new Map(),
+			latest: new Map(),
+			drafts: new Map(),
 			featureCostUsd: 0,
 			builtToday: 0,
 			week: { completed: 0, failed: 0, handed: 0, spentUsd: 0 },
@@ -103,21 +124,82 @@ describe('readFactory', () => {
 				pid: 1,
 				dailyUsd: 8
 			});
-		statusAt(new Date(2026, 9, 22, 12)).happened({ kind: 'pull', feature: '7', url: 'u' });
-		statusAt(new Date(2026, 9, 26, 12)).happened({ kind: 'pull', feature: '8', url: 'u' });
-		statusAt(new Date(2026, 9, 27, 12)).happened({ kind: 'failed', feature: '9', why: 'red' });
-		statusAt(new Date(2026, 9, 28, 12)).happened({
-			kind: 'needs-info',
-			feature: '10',
-			ticket: '11',
-			why: 'needs info'
+		const logbook = fileLogbook(root);
+		const built = (feature: string, when: Date, end: Decision & Place) => {
+			began(feature, when);
+			logbook.write({ ...end, feature, at: when.toISOString() });
+		};
+		// a draft before the week, a draft in it, and a Ticket handed to a person
+		built('7', new Date(2026, 9, 22, 12), { kind: 'pullOpened', url: 'u', created: true });
+		built('8', new Date(2026, 9, 26, 12), { kind: 'pullOpened', url: 'u', created: true });
+		built('10', new Date(2026, 9, 28, 12), {
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'needs info',
+			ticket: '11'
 		});
+		// a fault that stopped the run before the Feature's Logbook could say so: only status.json has it
+		statusAt(new Date(2026, 9, 27, 12)).happened({ kind: 'failed', feature: '9', why: 'red' });
 		expect(readFactory(root, { alive: live, now: () => now }).week).toEqual({
 			completed: 1,
 			failed: 1,
 			handed: 1,
 			spentUsd: 3
 		});
+	});
+
+	it('leaves a Build that a person stopped or a Pause ended out of the week', () => {
+		const now = new Date(2026, 9, 30, 9, 0);
+		const logbook = fileLogbook(root);
+		const when = new Date(2026, 9, 27, 12);
+		for (const [feature, end] of [
+			['1', { kind: 'stopped' }],
+			['2', { kind: 'paused', why: 'the usage reserve' }]
+		] as const) {
+			began(feature, when);
+			logbook.write({ ...end, feature, at: when.toISOString() });
+		}
+		expect(readFactory(root, { alive: live, now: () => now }).week).toEqual({
+			completed: 0,
+			failed: 0,
+			handed: 0,
+			spentUsd: 0
+		});
+	});
+
+	it('takes a fault from status.json only when its Feature has no Logbook fault for it', () => {
+		const entry = (feature: string, minute: number, rest: Decision): LogbookEntry => ({
+			at: new Date(2026, 9, 27, 12, minute).toISOString(),
+			feature,
+			...rest
+		});
+		const started = (feature: string, minute: number) =>
+			entry(feature, minute, { kind: 'buildStarted', by: 'go', branch: 'b', workflow: null });
+		const fault = (feature: string, minute: number) =>
+			entry(feature, minute, { kind: 'fault', place: 'in the Review', why: 'x', passing: false });
+		const event = (feature: string, minute: number) =>
+			({
+				kind: 'failed',
+				seq: minute,
+				feature,
+				why: 'x',
+				at: new Date(2026, 9, 27, 12, minute).toISOString()
+			}) as const;
+		const books = new Map<string, readonly LogbookEntry[]>([
+			// the Logbook has the fault, written just before the event
+			['1', [started('1', 0), fault('1', 5)]],
+			// the Logbook's fault is of an earlier Build: this Build's fault only status.json has
+			['2', [started('2', 0), fault('2', 5), started('2', 10)]],
+			// no Logbook at all
+			['3', []]
+		]);
+		const held = faultsNoLogbookHolds(books, [
+			event('1', 6),
+			event('2', 15),
+			event('3', 6),
+			event('4', 6)
+		]);
+		expect(held.map((f) => f.feature)).toEqual(['2', '3', '4']);
 	});
 
 	it('counts every Feature that ended in the week, past the ten events status.json keeps', () => {
@@ -141,6 +223,7 @@ describe('readFactory', () => {
 			for (const ticket of ['1', '2', '3', '4'])
 				statusAt(at(day)).happened({ kind: 'built', feature, ticket });
 			statusAt(at(day)).happened({ kind: 'pull', feature, url: `https://x.test/${feature}` });
+			began(feature, at(day));
 			logbook.write({
 				kind: 'pullOpened',
 				url: `https://x.test/${feature}`,
@@ -150,6 +233,8 @@ describe('readFactory', () => {
 			});
 		}
 		// a Feature that failed and one handed to a person, early in the week, with their events long gone from status.json
+		began('10', at(24));
+		began('11', at(24));
 		logbook.write({
 			kind: 'fault',
 			place: 'in the Review',
@@ -206,10 +291,14 @@ describe('readFactory', () => {
 
 	it('reads the one build of an older file, which has no builds, as one entry', () => {
 		log('old', [assistant({ type: 'text', text: 'from old' })]);
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({ pid: 42, recent: [], doing: building('old') })
-		);
+		statusFile(root, {
+			at: '2026-01-01T10:00:00.000Z',
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: 42,
+			recent: [],
+			doing: building('old')
+		});
 		const view = readFactory(root, { alive: live, now: () => at });
 		expect(view.builds?.map((b) => b.tail)).toEqual([['from old']]);
 	});
@@ -237,16 +326,85 @@ describe('readFactory', () => {
 	it('asks the machine whether the pid is alive when not told', () => {
 		// a pid that has just exited, so no machine has it alive
 		const exited = spawnSync(process.execPath, ['-e', '']).pid;
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({ pid: exited, recent: [], doing: { kind: 'off' } })
-		);
+		statusFile(root, {
+			at: '2026-01-01T10:00:00.000Z',
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: exited,
+			recent: [],
+			doing: { kind: 'off' }
+		});
 		expect(readFactory(root).stopped).toBe(true);
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({ pid: process.pid, recent: [], doing: { kind: 'off' } })
-		);
+		statusFile(root, {
+			at: '2026-01-01T10:00:00.000Z',
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: process.pid,
+			recent: [],
+			doing: { kind: 'off' }
+		});
 		expect(readFactory(root).stopped).toBe(false);
+	});
+
+	describe("each Feature's latest Build, by the fold", () => {
+		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		const write = (feature: string, m: number, entry: Decision) =>
+			fileLogbook(root).write({ at: minute(m), feature, ...entry });
+		const started = (feature: string, m: number) =>
+			write(feature, m, {
+				kind: 'buildStarted',
+				by: 'go',
+				branch: `nightjar/${feature}`,
+				workflow: null
+			});
+		const opened = (feature: string, m: number) =>
+			write(feature, m, {
+				kind: 'pullOpened',
+				url: `https://code.example/pull/${feature}`,
+				created: true
+			});
+
+		it('reads a stopped Conflict fix as a stopped Pull-check fix, and a Pause as Paused', () => {
+			const fixes: readonly (readonly [string, Decision])[] = [
+				['1', { kind: 'conflictFix', round: 1, rounds: 2, end: 'stopped', conflicting: ['a.ts'] }],
+				['2', { kind: 'pullFix', round: 1, rounds: 2, end: 'stopped', failing: [] }]
+			];
+			for (const [feature, fix] of fixes) {
+				started(feature, 1);
+				opened(feature, 2);
+				write(feature, 5, fix);
+			}
+			started('3', 1);
+			write('3', 3, { kind: 'paused', why: 'the limit' });
+			const latest = readFactory(root, { alive: dead }).latest;
+			expect(latest?.get('1')).toMatchObject({ kind: 'conflictFix', state: 'stopped' });
+			expect(latest?.get('2')).toMatchObject({ kind: 'pullCheckFix', state: 'stopped' });
+			expect(latest?.get('3')).toMatchObject({
+				kind: 'build',
+				state: 'paused',
+				reason: 'the limit'
+			});
+		});
+
+		it('reads a Build no entry ended as Building while a live process holds it, else as Failed', () => {
+			started('1', 1);
+			status().doing(building(null));
+			expect(readFactory(root, { alive: live }).latest?.get('1')).toMatchObject({
+				state: 'building'
+			});
+			expect(readFactory(root, { alive: dead }).latest?.get('1')).toMatchObject({
+				state: 'failed',
+				reason: 'the run that took it ended without an outcome'
+			});
+		});
+
+		it("keeps the drafts a Feature's Logbook opened", () => {
+			started('1', 1);
+			opened('1', 2);
+			expect(readFactory(root, { alive: dead }).drafts?.get('1')).toEqual([
+				{ at: minute(2), url: 'https://code.example/pull/1', created: true }
+			]);
+		});
 	});
 
 	describe('the runs that started and never ended', () => {
@@ -279,7 +437,6 @@ describe('readFactory', () => {
 			const run = readFactory(root, { alive: dead }).unended?.get('1');
 			expect(run).toMatchObject({
 				startedAt: minute(1),
-				endedAt: null,
 				pid: 4242,
 				branch: 'nightjar/1'
 			});
@@ -309,17 +466,14 @@ describe('readFactory', () => {
 	});
 
 	it('reads an old status.json that lacks the newer fields', () => {
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({
-				at: at.toISOString(),
-				pid: 42,
-				spentTodayUsd: 1,
-				dailyUsd: 8,
-				doing: building('s1'),
-				recent: [{ seq: 1, at: at.toISOString(), kind: 'stale', commit: 'abc' }]
-			})
-		);
+		statusFile(root, {
+			at: at.toISOString(),
+			pid: 42,
+			spentTodayUsd: 1,
+			dailyUsd: 8,
+			doing: building('s1'),
+			recent: [{ seq: 1, at: at.toISOString(), kind: 'stale', commit: 'abc' }]
+		});
 		const view = readFactory(root, { alive: live });
 		expect(view.status?.queue).toBeUndefined();
 		expect(view.status?.waitingOnYou).toBeUndefined();
@@ -340,14 +494,13 @@ describe('readFactory', () => {
 		ledger('7', 4);
 		log('s1', [assistant({ type: 'text', text: 'from doing' })]);
 		log('s7', [assistant({ type: 'text', text: 'from the newer build' })]);
-		const path = join(root, '.factory', 'status.json');
-		writeFileSync(path, JSON.stringify(old));
+		statusFile(root, old);
 		let view = readFactory(root, { alive: live, now: () => at });
 		expect(view.tail).toEqual(['from doing']);
 		expect(view.featureCostUsd).toBe(1.5);
 		// a newer file: `builds` is read, whatever `doing` says
 		const other = { ...building('s7'), feature: '7' };
-		writeFileSync(path, JSON.stringify({ ...old, doing: building(null), builds: [other] }));
+		statusFile(root, { ...old, doing: building(null), builds: [other] });
 		view = readFactory(root, { alive: live, now: () => at });
 		expect(view.tail).toEqual(['from the newer build']);
 		expect(view.featureCostUsd).toBe(4);
@@ -402,8 +555,8 @@ describe('readFactory', () => {
 		ledger('1', 1.5);
 		ledger('1', 0.5);
 		ledger('2', 3);
-		// a line written before ids were strings
-		ledger(4, 0.25);
+		// a line written before ids were strings, which `record` no longer writes
+		appendFileSync(runs(), `${JSON.stringify({ ...entry('4', 0.25), feature: 4 })}\n`);
 		const file = status();
 		file.happened({ kind: 'built', feature: '1', ticket: '9' });
 		file.happened({ kind: 'pull', feature: '1', url: 'https://pr/1' });

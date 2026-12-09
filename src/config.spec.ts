@@ -8,7 +8,10 @@ import {
 	ConfigError,
 	configJsonSchemaText,
 	loadConfig,
-	loadRules
+	loadRules,
+	noChecksWaitMs,
+	publishOn,
+	serveReadyMs
 } from './config.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { packageVersion } from './version.js';
@@ -118,6 +121,30 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/prompt/);
 	});
 
+	it("loads an Exploration's caps and serve, and leaves them out when not set", () => {
+		const explore = { usd: 8, minutes: 45, serve: 'npm run dev' };
+		const ports = { count: 1, env: ['PORT'] };
+		write({ ...VALID, ports, explore });
+		expect(loadConfig(root)).toMatchObject({ explore });
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('explore');
+	});
+
+	it('refuses an Exploration setting it does not know, caps not above 0, and serve without ports', () => {
+		write({ ...VALID, explore: { usd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.usd: /m);
+		write({ ...VALID, explore: { minutes: -1 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.minutes: /m);
+		write({ ...VALID, explore: { serve: ' ' } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.serve: serve is empty/m);
+		write({ ...VALID, explore: { serve: 'npm run dev' } });
+		expect(refusal()).toMatch(
+			/^factory\.json: explore\.serve: serve needs ports, to reserve its port/m
+		);
+		write({ ...VALID, explore: { allowedCommands: ['curl *'] } });
+		expect(refusal()).toMatch(/allowedCommands/);
+	});
+
 	it('lets no Workflow switch the Preflight on or off', () => {
 		write({ ...VALID, workflows: { w: { prompt: 'p', preflight: { enabled: true } } } });
 		expect(refusal()).toMatch(/preflight/);
@@ -151,6 +178,54 @@ describe('loadConfig', () => {
 	it('refuses a publish that is not true or false', () => {
 		write({ ...VALID, publish: 'yes' });
 		expect(refusal()).toMatch(/^factory\.json: publish: /m);
+	});
+
+	it('loads a branchPrefix, a serveReadySeconds and a publish block, and refuses a bad prefix', () => {
+		write({
+			...VALID,
+			branchPrefix: 'team/nightjar/',
+			serveReadySeconds: 180,
+			publish: { enabled: true, noChecksMinutes: 20 }
+		});
+		const config = loadConfig(root);
+		expect(config).toMatchObject({ branchPrefix: 'team/nightjar/', serveReadySeconds: 180 });
+		expect(publishOn(config.publish)).toBe(true);
+		expect(noChecksWaitMs(config.publish)).toBe(20 * 60_000);
+		expect(serveReadyMs(config)).toBe(180_000);
+		expect(publishOn(true)).toBe(true);
+		expect(publishOn({ enabled: false })).toBe(false);
+		expect(noChecksWaitMs(true)).toBe(10 * 60_000);
+		expect(serveReadyMs({})).toBe(60_000);
+		for (const bad of ['nightjar', '/nightjar/', 'a b/', 'x//', 'a../', '../x/', 'x./']) {
+			write({ ...VALID, branchPrefix: bad });
+			expect(refusal(), bad).toMatch(/^factory\.json: branchPrefix: /m);
+		}
+		write({ ...VALID, publish: { noChecksMinutes: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: publish/m);
+	});
+
+	it("loads a Ticket's limits and the review's caps", () => {
+		const limits = {
+			ticketUsd: 25,
+			ticketMinutes: 90,
+			fixRounds: 5,
+			questionRounds: 0,
+			quickRounds: 3,
+			feedbackRounds: 8
+		};
+		write({ ...VALID, limits, review: { usd: 4, minutes: 15 } });
+		expect(loadConfig(root)).toMatchObject({ limits, review: { usd: 4, minutes: 15 } });
+	});
+
+	it('refuses limits out of range or not ones it knows', () => {
+		write({ ...VALID, limits: { ticketUsd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: limits\.ticketUsd: /m);
+		write({ ...VALID, limits: { fixRounds: 1.5 } });
+		expect(refusal()).toMatch(/^factory\.json: limits\.fixRounds: /m);
+		write({ ...VALID, limits: { dailyUsd: 100 } });
+		expect(refusal()).toMatch(/^factory\.json: limits: /m);
+		write({ ...VALID, review: { usd: -1 } });
+		expect(refusal()).toMatch(/^factory\.json: review\.usd: /m);
 	});
 
 	it("loads the Pull-check pass's round, dollar and minute limits", () => {
@@ -468,8 +543,18 @@ describe('Signal names in factory.json', () => {
 			ready: 'ready-for-agent',
 			working: 'agent-working',
 			needsInfo: 'needs-info',
-			human: 'ready-for-human'
+			human: 'ready-for-human',
+			explore: 'factory-explore'
 		});
+	});
+
+	it('renames the explore Signal, and refuses it a name another Signal has', () => {
+		write({ ...VALID, signals: { explore: 'look-into-it' } });
+		expect(loadConfig(root).signals.explore).toBe('look-into-it');
+		write({ ...VALID, signals: { explore: 'factory-go' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*another Signal/m);
+		write({ ...VALID, signals: { explore: 'wontfix' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*never reads or sets/m);
 	});
 
 	it('renames one Signal and leaves the rest at their defaults', () => {
@@ -875,6 +960,77 @@ describe('workflows', () => {
 		expect(refusal()).toContain(said);
 	});
 
+	describe('capture', () => {
+		const served = (capture: unknown, more: object = {}) => ({
+			...VALID,
+			ports: { count: 1, env: ['WEB_PORT'] },
+			workflows: { ui: { steps: [step], serve: 'npm run dev', capture, ...more } }
+		});
+
+		it('loads capture with its defaults, and no changed', () => {
+			write(served({}));
+			expect(loadConfig(root).workflows?.ui?.capture).toEqual({
+				paths: [],
+				viewports: [
+					{ name: 'desktop', width: 1280, height: 800 },
+					{ name: 'phone', width: 390, height: 844 }
+				]
+			});
+		});
+
+		it('loads the paths, viewports and changed globs it names', () => {
+			const capture = {
+				paths: ['/', '/settings?tab=a'],
+				viewports: [{ name: 'tablet-2', width: 820, height: 1180 }],
+				changed: ['src/ui/**', 'src/**/*.css']
+			};
+			write(served(capture));
+			expect(loadConfig(root).workflows?.ui?.capture).toEqual(capture);
+		});
+
+		it.each([
+			[{ paths: ['settings'] }, 'paths.0: a page is a path'],
+			[{ paths: ['//evil.example'] }, 'paths.0: a page is a path'],
+			[{ paths: ['/a b'] }, 'paths.0: a page is a path'],
+			[{ paths: ['/a\tb'] }, 'paths.0: a page is a path'],
+			[{ changed: [] }, 'changed: list a glob at least'],
+			[{ changed: [' '] }, 'changed.0: a glob is empty'],
+			[{ changed: ['/src/**'] }, "changed.0: a glob is relative to the repo's root"],
+			[{ viewports: [] }, 'viewports: list a viewport at least'],
+			[{ viewports: [{ name: 'Phone', width: 390, height: 844 }] }, 'viewports.0.name: '],
+			[{ viewports: [{ name: 'p', width: 199, height: 844 }] }, 'viewports.0.width: '],
+			[{ viewports: [{ name: 'p', width: 390, height: 4001 }] }, 'viewports.0.height: '],
+			[{ viewports: [{ name: 'p', width: 390.5, height: 844 }] }, 'viewports.0.width: '],
+			[
+				{
+					viewports: [
+						{ name: 'p', width: 390, height: 844 },
+						{ name: 'p', width: 400, height: 844 }
+					]
+				},
+				'viewports: a viewport name is used twice'
+			],
+			[{ video: true }, ': Unrecognized key: "video"']
+		])('refuses capture %j, naming the field', (capture, said) => {
+			write(served(capture));
+			expect(refusal()).toContain(
+				`factory.json: workflows.ui.capture${said.startsWith(':') ? '' : '.'}${said}`
+			);
+		});
+
+		it('refuses capture without serve, naming the Workflow', () => {
+			write({ ...VALID, workflows: { ui: { steps: [step], capture: {} } } });
+			expect(refusal()).toContain('factory.json: workflows.ui.capture: capture needs serve');
+		});
+
+		it('refuses capture on a note Workflow, naming the Workflow', () => {
+			write(served({}, { steps: [], prompt: 'p', output: 'note' }));
+			expect(refusal()).toContain(
+				'factory.json: workflows.ui.capture: a Workflow with output "note" builds no app'
+			);
+		});
+	});
+
 	it('loads a Step whose prompt is an @file inside the repo', () => {
 		write({
 			...VALID,
@@ -939,6 +1095,44 @@ describe('workflows', () => {
 		expect(loadConfig(root).workflows?.['design-review']).not.toHaveProperty('output');
 		write({ ...VALID, workflows: { w: { prompt: 'p', output: 'code' } } });
 		expect(refusal()).toContain('output: output can only be "note"');
+	});
+
+	it('loads a Workflow’s takes as a count from 2 to 4 or a list of 2 to 4 models, and leaves it out when none', () => {
+		write({
+			...VALID,
+			workflows: {
+				count: { prompt: 'p', takes: 3 },
+				models: { prompt: 'p', takes: ['opus', 'sonnet'] },
+				none: { prompt: 'p' }
+			}
+		});
+		const { workflows } = loadConfig(root);
+		expect(workflows?.count?.takes).toBe(3);
+		expect(workflows?.models?.takes).toEqual(['opus', 'sonnet']);
+		expect(workflows?.none).not.toHaveProperty('takes');
+	});
+
+	it.each([
+		['a count of one', 1],
+		['a count of five', 5],
+		['a fractional count', 2.5],
+		['one model', ['opus']],
+		['five models', ['a', 'b', 'c', 'd', 'e']],
+		['a model of two words', ['opus 4', 'sonnet']],
+		['a number as a model', ['opus', '3']],
+		['a comma inside a model', ['opus,sonnet', 'haiku']],
+		['an empty model', ['opus', '']],
+		['a string', 'opus, sonnet'],
+		['a bool', true]
+	])('refuses a Workflow’s takes of %s, as a Takes line would', (_what, takes) => {
+		write({ ...VALID, workflows: { w: { prompt: 'p', takes } } });
+		expect(refusal()).toContain('workflows.w.takes');
+	});
+
+	it('refuses takes on a Workflow with output "note", which writes no code', () => {
+		write({ ...VALID, workflows: { w: { prompt: 'p', output: 'note', takes: 2 } } });
+		expect(refusal()).toContain('takes');
+		expect(refusal()).toContain('output "note"');
 	});
 
 	it('accepts the exploration Workflow Nightjar ships: a note of findings, sources and a recommendation, no code', () => {

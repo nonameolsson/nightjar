@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -19,6 +20,8 @@ import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 import { elapsed } from './view-text.js';
 
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 let root: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'nightjar-next-'));
@@ -333,7 +336,9 @@ describe('what each Standing adds to its card', () => {
 		});
 		const html = page(await read(t));
 		const card = cardOf(html, 'building', 'Sixteen');
-		expect(card).toContain('Ticket #3 (3 of 3), Review round, round 1 of 2');
+		// the Ticket leads alone, and what is done to it follows its title, a round named once
+		expect(card).toContain('<span class="tk">Ticket #3 (3 of 3)</span>');
+		expect(card).toContain('<p class="ticket-now">Now: Review round 1 of 2</p>');
 		expect(card).toContain(`data-since="${minutesAgo(90)}"`);
 	});
 

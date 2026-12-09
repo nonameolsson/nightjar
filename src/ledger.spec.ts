@@ -153,6 +153,21 @@ describe('fileSpend', () => {
 		expect(unknown?.costUsd).toBe(0.5);
 	});
 
+	it('reads back how a line ended, each of the six kinds, and counts an older line without one and one with an end it does not know', () => {
+		const path = join(dir, 'runs.jsonl');
+		const base = entry(new Date(2026, 9, 30, 8, 0), 0.5);
+		const ends = ['done', 'failed', 'paused', 'stopped', 'questions', 'gaveUp'] as const;
+		for (const end of ends) record(path, { ...base, end });
+		record(path, base);
+		appendFileSync(path, `${JSON.stringify({ ...base, end: 'over' })}\n`);
+		const read = fileSpend(path).entries();
+		expect(read.slice(0, ends.length).map((e) => e.end)).toEqual(ends);
+		expect(read).toHaveLength(ends.length + 2);
+		expect(read.at(-2)?.end).toBeUndefined();
+		expect(read.at(-1)?.end).toBeUndefined();
+		expect(read.at(-1)?.costUsd).toBe(0.5);
+	});
+
 	it('still counts a line whose models are not in the shape', () => {
 		const path = join(dir, 'runs.jsonl');
 		const morning = new Date(2026, 9, 30, 8, 0);
@@ -177,6 +192,18 @@ describe('fileSpend', () => {
 		expect(malformed?.refused).toBeUndefined();
 		expect(malformed?.costUsd).toBe(0.5);
 		expect(fileSpend(path).today(morning)).toBe(3.5);
+	});
+
+	it('reads back a line with its effort, and one whose effort is not a string as one without', () => {
+		const path = join(dir, 'runs.jsonl');
+		const morning = new Date(2026, 9, 30, 8, 0);
+		const high: Entry = { ...entry(morning, 2), effort: 'high' };
+		record(path, high);
+		appendFileSync(path, `${JSON.stringify({ ...entry(morning, 1), effort: 3 })}\n`);
+		const [withEffort, malformed] = readEntries(path);
+		expect(withEffort).toEqual(high);
+		expect(malformed?.effort).toBeUndefined();
+		expect(malformed?.costUsd).toBe(1);
 	});
 
 	it('counts a line written when ids were numbers', () => {

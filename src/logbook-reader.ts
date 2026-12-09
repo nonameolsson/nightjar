@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { ledgerPath, readEntries } from './ledger.js';
-import { fileLogbook, logbookFolder, type LogbookEntry } from './logbook.js';
+import { fileLogbook, logbookFolder, readLogbookCounted, type LogbookEntry } from './logbook.js';
 import { REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import { renderSession, type SessionLine } from './session-render.js';
 import type { Entry } from './spend.js';
@@ -27,8 +27,12 @@ export interface LoggedSession {
 	readonly axis?: ReviewAxis;
 	// how a Session that failed failed, as the ledger line says; absent for one that did not fail, and in an older line
 	readonly failure?: Entry['failure'];
+	// the models it ran on, as the ledger line names them; absent in an older line and for a Session that reported none
+	readonly models?: readonly string[];
 	// each tool call the Session's settings refused, as one line (`Bash: npm test`); absent when none was, and in an older line
 	readonly refused?: readonly string[];
+	// the effort it was started with, `default` where none was named; absent in an older line
+	readonly effort?: string;
 }
 
 // One axis of one Review: its Sessions (a Session retried after a Passing fault comes before the one that counts), and what Nightjar logged of it.
@@ -70,6 +74,8 @@ export interface LogbookView {
 	readonly recorded: boolean;
 	// the Sessions and the decisions, in the order they happened
 	readonly items: readonly LogbookItem[];
+	// how many lines of the Logbook file could not be read; absent when none
+	readonly unreadable?: number;
 }
 
 const sessionOf = (root: string, e: Entry): LoggedSession => ({
@@ -83,7 +89,11 @@ const sessionOf = (root: string, e: Entry): LoggedSession => ({
 	transcript: join(logsPath(root), `${e.session}.jsonl`),
 	...(e.axis === undefined ? {} : { axis: e.axis }),
 	...(e.failure === undefined ? {} : { failure: e.failure }),
-	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused })
+	...(e.models === undefined || e.models.length === 0
+		? {}
+		: { models: e.models.map((m) => m.model) }),
+	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused }),
+	...(e.effort === undefined ? {} : { effort: e.effort })
 });
 
 // Both lists are oldest first. At the same moment a decision comes before a Session, unless it is about that Session, as a Review's verdict or a red check after it is.
@@ -205,21 +215,24 @@ export interface SessionView {
 	readonly runs: readonly SessionRun[];
 	// the Coding agent's text, each Tool call, and each tool result
 	readonly lines: readonly SessionLine[];
+	// the Transcript's lines as written, which the page reads as Passages
+	readonly transcript: readonly string[];
 }
 
-// A Session from what was read of it: the ledger's entries (of any Session; the Session's own are kept) and its Transcript's rendered lines.
+// A Session from what was read of it: the ledger's entries (of any Session; the Session's own are kept) and its Transcript's lines as written.
 export function sessionFromReads(
 	root: string,
 	id: string,
 	entries: readonly Entry[],
-	lines: readonly SessionLine[]
+	transcript: readonly string[]
 ): SessionView {
 	return {
 		id,
 		runs: entries
 			.filter((e) => e.session === id)
 			.map((e) => ({ ...sessionOf(root, e), feature: e.feature })),
-		lines
+		lines: renderSession(transcript, 'full'),
+		transcript
 	};
 }
 
@@ -233,19 +246,20 @@ export function readSession(root: string, id: string): SessionView | null {
 	} catch {
 		return null;
 	}
-	return sessionFromReads(root, id, entries, renderSession(text.split('\n'), 'full'));
+	return sessionFromReads(root, id, entries, text.split('\n'));
 }
 
 // A Feature's Logbook, read from the repo root's .factory/ and nothing else.
 export function readLogbook(root: string, feature: ItemId): LogbookView {
-	const decisions = fileLogbook(root).read(feature);
+	const read = readLogbookCounted(root, feature);
 	const sessions = readEntries(ledgerPath(root))
 		.filter((e) => e.feature === feature)
 		.map((e) => sessionOf(root, e));
 	return {
 		feature,
-		recorded: decisions !== null,
-		items: groupReviews(merge(decisions ?? [], sessions))
+		recorded: read !== null,
+		items: groupReviews(merge(read?.entries ?? [], sessions)),
+		...(read !== null && read.unreadable > 0 ? { unreadable: read.unreadable } : {})
 	};
 }
 

@@ -44,6 +44,7 @@ export interface Stopped {
 	readonly kind: 'aborted';
 	readonly sessionId: string;
 	readonly costUsd: 0;
+	readonly models?: readonly ModelUsage[];
 }
 
 // How each Try's Session starts: a new Session with an id of its own each Try, said on the terminal when `said` words it, the first Try's being `first` when the work already named one; or the Session `sessionId` resumed, the same one each Try.
@@ -69,8 +70,8 @@ export interface Try {
 	readonly attempt: number;
 }
 
-// A ledger line's outcome, and the Preflight's answer where it gave one.
-export type Worded = string | Pick<LogEntry, 'outcome' | 'answer'>;
+// A ledger line's outcome and how the Session ended, and the Preflight's answer where it gave one.
+export type Worded = Pick<LogEntry, 'outcome' | 'end'> & Partial<Pick<LogEntry, 'answer'>>;
 
 // What a kind of work hands the runner.
 export interface SessionWork<R extends Tried> {
@@ -80,6 +81,8 @@ export interface SessionWork<R extends Tried> {
 	readonly reset: Reset;
 	// the most every Try together may spend; a retry it leaves no room for is not started
 	readonly usd: number;
+	// the least another Try needs of what is left of `usd`; the Spend's floor for any Session when left out
+	readonly floorUsd?: number;
 	// when the work's minutes run out, in epoch milliseconds; a retry the wait would leave no minutes for is not started
 	readonly deadline?: number;
 	// the ledger line's fixed parts
@@ -88,8 +91,8 @@ export interface SessionWork<R extends Tried> {
 	readonly request: (t: Try) => Promise<R>;
 	// marks the work building, as Try `attempt`
 	readonly building: (sessionId: string, attempt: number) => void;
-	// the ledger outcome of an answer; `retried` when it is a Passing fault another Try follows. Null writes no line, for an answer no Session ran for.
-	readonly outcome: (answer: R, retried: boolean) => Worded | null;
+	// the ledger outcome of an answer, or of a Stop during the wait before a Try; `retried` when it is a Passing fault another Try follows. Null writes no line, for an answer no Session ran for.
+	readonly outcome: (answer: R | Stopped, retried: boolean) => Worded | null;
 	// where the work's ledger lines go
 	readonly log: (entry: LogEntry) => void;
 	// says on the Status note that Try `attempt` is about to start, for work that has a Status note of its own
@@ -123,8 +126,15 @@ export interface Ran<R extends Tried> {
 	readonly usd: number;
 }
 
-const passing = <R extends Tried>(r: R): r is R & Failed =>
-	r.kind === 'failed' && (r as Partial<Failed>).failure === 'passing';
+// The kind of a failed answer's failure, read from the answer itself: a Coding agent answer's kinds are a union the runner does not know
+const failureOf = (a: Tried | Stopped): Failure | undefined =>
+	a.kind === 'failed' &&
+	'failure' in a &&
+	(a.failure === 'passing' || a.failure === 'budget' || a.failure === 'lasting')
+		? a.failure
+		: undefined;
+
+const passing = <R extends Tried>(r: R): r is R & Failed => failureOf(r) === 'passing';
 
 // What is left of the minutes before `deadline`, at `at`; nothing for work without one.
 const minutesLeft = (at: number, deadline: number | undefined) =>
@@ -137,23 +147,26 @@ export async function runSession<R extends Tried>(
 ): Promise<Ran<R>> {
 	const whys: string[] = [];
 	let usd = 0;
-	const write = (sessionId: string, answer: R, retried: boolean) => {
+	const write = (sessionId: string, answer: R | Stopped, retried: boolean) => {
 		const worded = work.outcome(answer, retried);
 		if (worded === null) return;
-		const { failure } = answer as Partial<Failed>;
+		const failure = failureOf(answer);
 		work.log({
 			...work.line,
 			session: sessionId,
 			costUsd: answer.costUsd,
 			...sessionFactsOf(answer),
-			...(typeof worded === 'string' ? { outcome: worded } : worded),
-			...(answer.kind === 'failed' && failure !== undefined ? { failure } : {})
+			...worded,
+			...(failure === undefined ? {} : { failure })
 		});
 	};
 	// whether the work still has the money and, after `wait`, the minutes for another Session
 	const room = (wait: number) => {
 		const minutes = minutesLeft(runner.now().getTime() + wait, work.deadline);
-		return runner.allowance(work.usd - usd, 0).enough && (minutes === undefined || minutes > 0);
+		const left = work.usd - usd;
+		const enough =
+			work.floorUsd === undefined ? runner.allowance(left, 0).enough : left >= work.floorUsd;
+		return enough && (minutes === undefined || minutes > 0);
 	};
 	const reset = async () => {
 		if (work.reset.to === 'commit') await runner.tree.revert(work.reset.commit);
@@ -199,8 +212,8 @@ export async function runSession<R extends Tried>(
 		await runner.sleep(wait, runner.signal);
 		if (runner.signal?.aborted === true) {
 			const stopped: Stopped = { kind: 'aborted', sessionId, costUsd: 0 };
-			// the Stop gets its own line, at no cost, worded as the work words a Stop during a Session: every Coding agent answer has this `aborted` shape
-			write(sessionId, stopped as unknown as R, false);
+			// the Stop gets its own line, at no cost, worded as the work words a Stop during a Session
+			write(sessionId, stopped, false);
 			return { answer: stopped, sessionId, usd };
 		}
 	}

@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { liveUsd, usdOf } from './live-cost.js';
+import { forgetLogsExcept, liveUsd, usdOf } from './live-cost.js';
 
 let dir: string;
 beforeEach(() => {
@@ -39,6 +39,11 @@ describe('usdOf', () => {
 
 	it('reads a model named with a context suffix as the model', () => {
 		expect(usdOf('claude-opus-5-5[1m]', { output_tokens: M })).toBeCloseTo(20);
+	});
+
+	it('reads a model named with a trailing date as the undated model', () => {
+		expect(usdOf('claude-haiku-4-5-20251001', { output_tokens: M })).toBeCloseTo(5);
+		expect(usdOf('claude-opus-5-5-20260101[1m]', { output_tokens: M })).toBeCloseTo(20);
 	});
 
 	it('is null for a model it has no price for', () => {
@@ -82,6 +87,48 @@ describe('liveUsd', () => {
 				assistant('m2', 'claude-opus-5-5', { output_tokens: M })
 			].join('\n')
 		);
+		expect(liveUsd(log)).toBeCloseTo(20);
+	});
+
+	it('drops a log from the cache once it is not kept, and only logs in its folder', () => {
+		const log = join(dir, 's.jsonl');
+		const other = mkdtempSync(join(tmpdir(), 'live-cost-other-'));
+		const elsewhere = join(other, 's.jsonl');
+		// same size, different cost: a cached read gives the old cost, a fresh one the new
+		const cheap = assistant('m1', 'claude-opus-5-5', { output_tokens: M });
+		const dear = assistant('m1', 'claude-opus-5-5', { output_tokens: 2 * M });
+		expect(cheap.length).toBe(dear.length);
+		writeFileSync(log, cheap);
+		writeFileSync(elsewhere, cheap);
+		expect(liveUsd(log)).toBeCloseTo(20);
+		expect(liveUsd(elsewhere)).toBeCloseTo(20);
+		writeFileSync(log, dear);
+		writeFileSync(elsewhere, dear);
+		forgetLogsExcept(dir, new Set());
+		expect(liveUsd(log)).toBeCloseTo(40);
+		expect(liveUsd(elsewhere)).toBeCloseTo(20);
+		rmSync(other, { recursive: true, force: true });
+	});
+
+	it('keeps a log in the cache that is kept', () => {
+		const log = join(dir, 's.jsonl');
+		writeFileSync(log, assistant('m1', 'claude-opus-5-5', { output_tokens: M }));
+		expect(liveUsd(log)).toBeCloseTo(20);
+		writeFileSync(log, assistant('m1', 'claude-opus-5-5', { output_tokens: 2 * M }));
+		forgetLogsExcept(dir, new Set([log]));
+		expect(liveUsd(log)).toBeCloseTo(20);
+	});
+
+	// a Quick round or a fix round resumes a Session, adding to its Transcript; the runs before it are in the ledger
+	it('counts only the run in flight, after the last result line of the Transcript', () => {
+		const log = join(dir, 's.jsonl');
+		const result = JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 20 });
+		writeFileSync(
+			log,
+			[assistant('m1', 'claude-opus-5-5', { output_tokens: M }), result, ''].join('\n')
+		);
+		expect(liveUsd(log)).toBe(0);
+		appendFileSync(log, assistant('m2', 'claude-opus-5-5', { output_tokens: M }) + '\n');
 		expect(liveUsd(log)).toBeCloseTo(20);
 	});
 

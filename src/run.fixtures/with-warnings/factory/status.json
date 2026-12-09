@@ -1,0 +1,29 @@
+{
+	"format": 1,
+	"at": "2026-11-30T11:50:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 3,
+	"dailyUsd": 60,
+	"slots": 1,
+	"doing": { "kind": "idle", "nextPollAt": "2026-11-30T12:00:00.000Z" },
+	"run": "idle",
+	"builds": [],
+	"warnings": [
+		{
+			"window": "fiveHour",
+			"fill": 87,
+			"resetsAt": 1796050800,
+			"readAt": "2026-11-30T11:45:00.000Z"
+		},
+		{
+			"window": "weekly",
+			"fill": 91,
+			"resetsAt": 1796374800,
+			"readAt": "2026-11-30T11:40:00.000Z"
+		},
+		{ "window": "weekly", "readAt": 17 },
+		"not a reading"
+	],
+	"recent": [],
+	"codeMoved": null
+}

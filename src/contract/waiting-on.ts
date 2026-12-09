@@ -1,7 +1,7 @@
 // The waitingOn contract (docs/custom-adapters.md): run over a Tracker that has the optional method.
 import assert from 'node:assert/strict';
 import type { Tracker, WaitingFeature } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
 
 const ANN = 'ann';
@@ -21,8 +21,8 @@ function waitingCase(
 			const subject = await harness({ person: ANN, trusted: [ANN], items });
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.waitingOn !== undefined, 'the Tracker has waitingOn');
-				await check({ ...subject, tracker: tracker as Listing['tracker'] });
+				assert.ok(has(tracker, 'waitingOn'), 'the Tracker has waitingOn');
+				await check({ ...subject, tracker: tracker });
 			} finally {
 				await subject.close?.();
 			}
