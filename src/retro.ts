@@ -418,6 +418,21 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		d.error("the retro's Session was stopped");
 		return 1;
 	}
+	// a ref with no label is kept unlabelled, which the help counts leave out, so say so
+	const labelled = new Set(got.findings.evidence.map((e) => e.ref));
+	const unlabelled = [
+		...listed.failures,
+		...listed.issues,
+		...listed.preflights,
+		...listed.corrections
+	]
+		.map((e) => e.ref)
+		.filter((ref) => !labelled.has(ref));
+	if (unlabelled.length > 0) {
+		d.say(
+			`the Session gave no category to ${unlabelled.join(', ')}, so the record keeps ${unlabelled.length === 1 ? 'it' : 'them'} unlabelled and the "Did the last Retro help?" counts leave ${unlabelled.length === 1 ? 'it' : 'them'} out`
+		);
+	}
 	const name = retroName(d.root, now);
 	const found = {
 		session: got.sessionId,
