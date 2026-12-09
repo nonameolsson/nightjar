@@ -5604,7 +5604,9 @@ describe('the limits of the Pull-check pass', () => {
 			await redDraft(world);
 			const from = world.logbook.all().length;
 			await watch(world);
-			expect(loggedOf(world, 'pullFix')).toEqual([
+			const pushed = loggedOf(world, 'pullFix');
+			expect(pushed[0]?.commit).toMatch(/./);
+			expect(pushed).toEqual([
 				{
 					at: new Date(2026, 9, 30, 9).toISOString(),
 					feature: '1',
@@ -5613,6 +5615,8 @@ describe('the limits of the Pull-check pass', () => {
 					rounds: 2,
 					failing,
 					end: 'pushed',
+					// the commit the round pushed, which the Retro reads as Nightjar's
+					commit: pushed[0]?.commit,
 					session: 'session-2'
 				}
 			]);
@@ -6503,7 +6507,9 @@ describe('the Conflict fix in --watch', () => {
 			const from = world.logbook.all().length;
 			await queue(watch(world), false);
 			const [session] = askedOf(world, 'conflicts').map((r) => r.sessionId);
-			expect(loggedOf(world, 'conflictFix')).toEqual([
+			const resolved = loggedOf(world, 'conflictFix');
+			expect(resolved[0]?.commit).toMatch(/./);
+			expect(resolved).toEqual([
 				{
 					at: new Date(2026, 9, 30, 9).toISOString(),
 					feature: '1',
@@ -6512,6 +6518,7 @@ describe('the Conflict fix in --watch', () => {
 					rounds: LIMITS.conflictFixRounds,
 					conflicting: ['ticket-2.txt'],
 					end: 'pushed',
+					commit: resolved[0]?.commit,
 					session
 				}
 			]);
@@ -7396,10 +7403,61 @@ describe('a Feedback round on the draft pull request', () => {
 					end: 'answered',
 					commit: 'c0ffee3',
 					answered: [line],
+					feedback: [{ id: line, author: 'ann', text: 'Name it escapeHtml.' }],
 					left: [{ id: talk, why: 'Which API is a decision for a person.' }],
 					session: req?.sessionId
 				}
 			]);
+		});
+
+		it('keeps the text of an answered comment and an answered review, each cut to 500 characters, and none of a piece it left', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const comment = lineComment(world, pull, { body: 'x'.repeat(600) });
+			const review = world.host.give(pull, {
+				kind: 'review',
+				author: 'bob',
+				trusted: true,
+				body: 'Prefer the shared helper.'
+			});
+			const left = world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				trusted: true,
+				body: 'Use the other API.'
+			});
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: comment, answered: true, note: 'Done.' },
+					{ id: review, answered: true, note: 'Used it.' },
+					{ id: left, answered: false, note: 'A decision for a person.' }
+				]
+			});
+
+			await again();
+			const [entry] = loggedOf(world, 'feedbackRound');
+			expect(entry).toMatchObject({
+				answered: [comment, review],
+				feedback: [
+					{ id: comment, author: 'ann', text: 'x'.repeat(500) },
+					{ id: review, author: 'bob', text: 'Prefer the shared helper.' }
+				],
+				left: [{ id: left, why: 'A decision for a person.' }]
+			});
+			expect(JSON.stringify(entry)).not.toContain('Use the other API.');
+		});
+
+		it('keeps no text for a round that failed', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			world.checkOk = false;
+
+			await again();
+			const [entry] = loggedOf(world, 'feedbackRound');
+			expect(entry).toMatchObject({ end: 'thrownAway', answered: [] });
+			expect(entry).not.toHaveProperty('feedback');
 		});
 
 		it('leaves out the untrusted Feedback the Coding agent never saw', async () => {
@@ -8970,6 +9028,79 @@ describe('a Review round', () => {
 			expect(body(world).indexOf('### Issues declined')).toBeGreaterThan(
 				body(world).indexOf('## Review')
 			);
+		});
+
+		const roundEntries = (world: World) =>
+			world.logbook.all().flatMap((e) => (e.kind === 'reviewRound' ? [e] : []));
+
+		it('logs the issues a round declined, with the round’s reasons, in the Logbook', async () => {
+			const world = makeWorld();
+			changesFor(world, 1, [ISSUE, OTHER]);
+			world.reviewRoundAgent = (req) => decline(req, 1);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toEqual([
+				{
+					at: new Date(2026, 9, 30, 9).toISOString(),
+					feature: '1',
+					kind: 'reviewRound',
+					round: 1,
+					end: 'fixed',
+					// the round's commit, the branch's third: two Tickets', then its own
+					commit: '3',
+					declined: [
+						{ file: 'README.md', problem: OTHER.problem, axis: 'spec', reason: 'Reason 1.' }
+					],
+					session: 'session-5'
+				}
+			]);
+		});
+
+		it('logs a round that declines nothing with an empty list', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([{ round: 1, end: 'fixed', declined: [] }]);
+		});
+
+		it('logs a round that declines every issue and changes no file', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+			world.reviewRoundWrites = false;
+			world.reviewRoundAgent = (req) => decline(req, 0);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([
+				{
+					round: 1,
+					end: 'fixed',
+					declined: [{ file: 'src/marks.ts', line: 3, reason: 'Reason 0.' }]
+				}
+			]);
+			// it made no commit, so it logs none
+			expect(roundEntries(world)[0]).not.toHaveProperty('commit');
+		});
+
+		it('logs a round that is thrown away, with why and no declined issues', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			world.reviewRoundAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'The Review is wrong.',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([
+				{
+					round: 1,
+					end: 'thrownAway',
+					why: 'it reports itself blocked: The Review is wrong.',
+					declined: []
+				}
+			]);
 		});
 
 		it('lists none on a pull request where nothing was declined', async () => {

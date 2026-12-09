@@ -175,6 +175,7 @@ Do:
 - Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - Do give a new Standing or mover a mark that differs in shape from every other.
 - Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
+- Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.
 - (+4 more)
 Map: src/next-step.ts
 Map: factory.json

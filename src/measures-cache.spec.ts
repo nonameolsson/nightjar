@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { Pull } from './code-host.js';
@@ -12,6 +12,11 @@ import {
 	readPullStates,
 	refreshPullStates
 } from './measures-cache.js';
+
+// The fields of .factory/measures.json the mergedAt spec reads, as written on disk
+const MergedAtFile = z.object({
+	states: z.record(z.string(), z.object({ mergedAt: z.string().optional() }))
+});
 
 let root: string;
 beforeEach(() => {
@@ -87,6 +92,55 @@ describe('refreshPullStates', () => {
 		expect(readPullStates(measuresPath(root))?.states[one.url]?.mergedAt).toBe(
 			'2026-10-29T15:00:00.000Z'
 		);
+	});
+
+	it('keeps mergedAt of a merged pull request when a later read copies it from the file', async () => {
+		const host = new FakeCodeHost();
+		const { one, two } = await twoPulls(host);
+		host.merge(one, '2026-10-29T15:00:00.000Z');
+		const refresh = (now: Date) =>
+			refreshPullStates({
+				path: measuresPath(root),
+				codeHost: host,
+				urls: [one.url, two.url],
+				now
+			});
+		await refresh(at);
+		// the merged one is not asked again: its state is copied from the file
+		expect(await refresh(later(PULL_STATES_EVERY_MS))).toBe(true);
+		expect(host.stateReads.get(one.id)).toBe(1);
+		const file = MergedAtFile.parse(JSON.parse(readFileSync(measuresPath(root), 'utf8')));
+		expect(file.states[one.url]?.mergedAt).toBe('2026-10-29T15:00:00.000Z');
+		expect(readPullStates(measuresPath(root))?.states[one.url]?.mergedAt).toBe(
+			'2026-10-29T15:00:00.000Z'
+		);
+	});
+
+	it('reads an older file whose merged state has no mergedAt, and keeps it as it was', async () => {
+		const host = new FakeCodeHost();
+		const { one } = await twoPulls(host);
+		mkdirSync(dirname(measuresPath(root)), { recursive: true });
+		writeFileSync(
+			measuresPath(root),
+			JSON.stringify({
+				readAt: at.toISOString(),
+				states: {
+					[one.url]: { merged: true, commits: [{ message: 'Build', at: at.toISOString() }] }
+				}
+			})
+		);
+		const old = readPullStates(measuresPath(root));
+		expect(old?.states[one.url]?.merged).toBe(true);
+		expect(old?.states[one.url]?.mergedAt).toBeUndefined();
+		await refreshPullStates({
+			path: measuresPath(root),
+			codeHost: host,
+			urls: [one.url],
+			now: later(PULL_STATES_EVERY_MS)
+		});
+		const kept = readPullStates(measuresPath(root))?.states[one.url];
+		expect(kept?.merged).toBe(true);
+		expect(kept?.mergedAt).toBeUndefined();
 	});
 
 	it('asks the Code host at most once an hour, and never again about a merged pull request', async () => {

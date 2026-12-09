@@ -3240,6 +3240,7 @@ class FeatureRun {
 				allowance: allowanceOf(deps),
 				fix: (work) => this.fixReviewRound(work, { round, rounds }),
 				log: (entry) => this.log(entry),
+				note: this.note,
 				building: (session) => this.building(null, 'reviewRound', session, { round, rounds }),
 				...(resumed === undefined ? {} : { resumed }),
 				keep: (state) =>
@@ -4193,6 +4194,7 @@ async function fixRedDraft(
 		rounds: setup.limits.pullFixRounds,
 		failing: draft.checks.failed.map((f) => ({ check: f.check, job: f.job, step: f.step })),
 		...revisitEnd(got),
+		...(got.kind === 'fixed' ? { commit: await tree.head() } : {}),
 		session: session.id
 	});
 	// a push that faulted ends the round as any fault does: in the Logbook with its stack, naming the round for the hand-back
@@ -4841,6 +4843,7 @@ async function conflictFixRound(
 		rounds: setup.limits.conflictFixRounds,
 		conflicting: [...conflicting],
 		...revisitEnd(got),
+		...(got.kind === 'fixed' ? { commit: await o.tree.head() } : {}),
 		session: o.session
 	});
 	return got;

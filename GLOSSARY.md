@@ -324,7 +324,7 @@ A Build that is Building and whose running work has spent more than a set share 
 _Avoid_: expensive, over budget
 
 **Logbook**:
-Every Session Nightjar spent on a Feature, and each decision it made between them, in order. A Review's two axes show as one Review with a line for each axis (its outcome, cost and Session); a skipped axis is logged as skipped, as it has no Session. It stays on the person's machine.
+Every Session Nightjar spent on a Feature, and each decision it made between them, in order. A Review's two axes show as one Review with a line for each axis (its outcome, cost and Session); a skipped axis is logged as skipped, as it has no Session; each Review round is logged with how it ended and the issues it declined, each with its reason. It stays on the person's machine.
 _Avoid_: log, run log, build log, history, timeline, attach, tail
 
 **Case file**:
@@ -332,8 +332,12 @@ Everything Nightjar knows about one Feature, as one Markdown document in fixed s
 _Avoid_: report, dump, bundle, diagnostics, debug info
 
 **Retro**:
-One Session, started by a person, that only reads: it reads the Sessions of the last 30 days that failed or handed their work back, and proposes changes to the repo's own guidance (its standards, its CLAUDE.md, a skill, a check, `factory.json`) as a Feature file. Nightjar writes that file; a person reads it, makes the Feature, and gives the Go. A Retro works on no Feature and changes nothing.
+One Session, started by a person, that only reads: it reads four sources of the last 30 days, the Sessions that failed or handed their work back, the issues the Review raised and how each ended, the Preflight's questions and out-of-reach reasons, and the Corrections, labels each piece of that evidence with a category (Ticket gaps among them, for what a Feature or its Tickets lacked), and proposes changes to the repo's own guidance (its standards, its CLAUDE.md, a skill, a check, `factory.json`) as a Feature file. Gaps only Nightjar could close go in that file's For Nightjar section, never in a Ticket. Nightjar writes that file, opening it with whether the last Retro whose Feature merged helped (its categories counted before the merge and after), and records what the Retro found in `.factory/retros/`, whether it proposed a change or not; a person reads the file, makes the Feature, and gives the Go. A Retro works on no Feature and changes nothing.
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
+
+**Correction**:
+A person's commit on a draft pull request Nightjar opened, or trusted Feedback a Feedback round answered on one, once the pull request merged; what the Retro reads beside the failures. A picked Choice is a decision, not a Correction.
+_Avoid_: fix-up, human edit, rework
 
 **Adapter**:
 The piece that connects Nightjar to one Tracker or one Code host, either built in or a module the repo's config names.

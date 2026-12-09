@@ -171,11 +171,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		skipped: z.boolean().optional(),
 		why: z.string().optional()
 	}),
-	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on
+	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on. `questions` (each cut to 500 characters) are the questions of a `questions` answer, and `reason` is the reason of an `out of reach` one; entries logged before the Logbook kept them lack both.
 	z.object({
 		kind: z.literal('preflight'),
 		answer: z.enum(PREFLIGHT_ANSWERS).nullable(),
-		why: z.string().optional()
+		why: z.string().optional(),
+		questions: z.array(z.string()).optional(),
+		reason: z.string().optional()
 	}),
 	// one axis of the Review: its verdict, which Nightjar decides from its issues, and the issues; a null verdict is an axis that did not finish. An entry logged before the Review had axes has no axis.
 	z.object({
@@ -184,6 +186,24 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		verdict: z.enum(['approve', 'changes']).nullable(),
 		summary: z.string().nullable(),
 		issues: z.array(Issue)
+	}),
+	// a Review round `round` of the build, in the Session of the entry: how it ended, `why` for one thrown away, paused or stopped, and the issues it `declined`, each with the round's reason (empty when it declined none, or ended before it said). The issues it fixed are not listed: one missing from the next Review was fixed.
+	z.object({
+		kind: z.literal('reviewRound'),
+		round: z.number(),
+		end: z.enum(['fixed', 'thrownAway', 'paused', 'stopped']),
+		// the round's commit, on a `fixed` end that changed a file; left out of a round that declined every issue, and of entries logged before it was kept
+		commit: z.string().optional(),
+		why: z.string().optional(),
+		declined: z.array(
+			z.object({
+				file: z.string(),
+				line: z.number().optional(),
+				problem: z.string(),
+				axis: z.enum(REVIEW_AXES).optional(),
+				reason: z.string()
+			})
+		)
 	}),
 	// an axis of the Review that ran no Session: Standards, when the base branch has none of the files it reviews against. It has no ledger line, so this entry is all the views have of it.
 	z.object({ kind: z.literal('reviewSkipped'), axis: z.enum(REVIEW_AXES) }),
@@ -209,6 +229,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// why the round was thrown away, paused or stopped
 		why: z.string().optional(),
 		answered: z.array(z.string()),
+		// what each answered piece said, so a person and the Retro can read it after the pull request is gone: its id, author and text cut to 500 characters; left out of an entry logged before it was kept, and of a round that answered nothing
+		feedback: z
+			.array(z.object({ id: z.string(), author: z.string(), text: z.string() }))
+			.optional(),
 		left: z.array(z.object({ id: z.string(), why: z.string() }))
 	}),
 	// a Pull-check fix round `round` of `rounds` on the draft pull request, started by the Pull checks `failing`; `why` is what stopped it short of a push, for `diverged` where its fix was set aside because a person pushed first, or for `faulted` the fault its push failed on
@@ -218,7 +242,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number(),
 		failing: z.array(z.object({ check: z.string(), job: z.string(), step: z.string() })),
 		end: z.enum(['pushed', 'gaveUp', 'paused', 'stopped', 'diverged', 'faulted']),
-		why: z.string().optional()
+		why: z.string().optional(),
+		// the commit a `pushed` round pushed, so the Retro counts it as Nightjar's; left out of an entry logged before it was kept
+		commit: z.string().optional()
 	}),
 	// Conflict fix `round` of `rounds` on the draft pull request, its merge stopped on the files `conflicting` (none for a merge with no conflict), ending as a Pull-check fix round does
 	z.object({
@@ -227,7 +253,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number(),
 		conflicting: z.array(z.string()),
 		end: z.enum(['pushed', 'gaveUp', 'paused', 'stopped', 'diverged', 'faulted']),
-		why: z.string().optional()
+		why: z.string().optional(),
+		// the merge commit a `pushed` round pushed, as a Pull-check fix round's
+		commit: z.string().optional()
 	}),
 	// the Feature was made by the Source `source` through `nightjar intake`; `key` is what the Source calls the event, when it has one
 	z.object({ kind: z.literal('madeBySource'), source: z.string(), key: z.string().optional() }),
