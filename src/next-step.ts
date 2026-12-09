@@ -160,6 +160,11 @@ export const pushRejectedStep = (n: SignalNames, side: string): NextStep => [
 	`${HAND_BACK} to have Nightjar build on top of your commits, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Or carry on by hand.`
 ];
 
+// A Feature whose pull request a person merged (docs/adr/0042): its work is on the base, so nothing is left for anyone.
+export const mergedStep = (): NextStep => [
+	'Nothing left to do: the pull request is merged, and Nightjar leaves this Feature alone.'
+];
+
 // A run that paused for a reason of the machine or the plan: the Go stays on the Feature, so the person has nothing to do. `retries` when the run tries the Feature again on its own, at the time the Status note gives.
 export const pausedStep = (retries: boolean): NextStep => [
 	retries

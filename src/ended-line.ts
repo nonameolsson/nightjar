@@ -1,4 +1,4 @@
-// The line a draft pull request body opens with (docs/adr/0041): why Nightjar's work on it ended, in the past tense and at the commit it ended on, so the line stays true once a person moves the branch or merges the pull request. The Feature's state is its Status note's to say, never the body's.
+// The line a draft pull request body opens with (docs/adr/0043): why Nightjar's work on it ended, in the past tense and at the commit it ended on, so the line stays true once a person moves the branch or merges the pull request. The Feature's state is its Status note's to say, never the body's.
 import { isHeadline } from './status-note.js';
 
 const LINE = /^Nightjar's build ended at `[^`]+`: /;

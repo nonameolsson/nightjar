@@ -45,6 +45,7 @@ import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
+import { lookForMerges, mergesMemory, type MergesPass } from './merges.js';
 import { markPublished, readyToPublish } from './publish.js';
 import { noChecksWaitMs, publishOn, type Config } from './config.js';
 import {
@@ -171,6 +172,8 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
+	// the merges each look reads, which end their Features' wait (docs/adr/0042), when the Code host can list Nightjar's merged pull requests; left out, a merged Feature's Status note and Signals stay as they were
+	readonly merges?: MergesPass;
 	// the Claude login's Pause (docs/adr/0019), shared by every run on the login: a Pause on a limit that is the login's is stored here when a Session reaches it, and a run that finds one still ahead takes no work until it passes
 	readonly login?: LoginPauses;
 	// --watch only: one Exploration of the issue `id` (docs/adr/0033), on the block of ports its Slot claimed; left out, --watch takes none. The issues to explore come from the Tracker's `explorations`, so a Tracker without it has none.
@@ -1529,6 +1532,21 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	// what this run remembers of its looks for merges
+	const merged = mergesMemory();
+	// Ends the wait of each Feature whose pull request merged since the last look, before any Slot takes work, so a Feature merged with the Go still on is not built. A Rate limit pauses --watch, which looks again once the pause ends; --once says it and goes on.
+	const mergesTick = async () => {
+		const pass = deps.merges;
+		if (pass === undefined || run.pausing !== null || run.fault !== null) return;
+		if (stop?.aborted === true) return;
+		try {
+			await lookForMerges(deps, pass, merged, new Set(running.keys()));
+		} catch (error) {
+			if (error instanceof RateLimit && !once) pauseAll(rateLimitPause(error));
+			else deps.say(`could not look for merged pull requests: ${why(error)}`);
+		}
+	};
+
 	// whether the Stranded Features are still to be taken in: once, before any Slot takes work
 	let strandedLeft = true;
 	// Takes in the Stranded Features. A Rate limit pauses --watch, which takes them in once the pause ends; --once says it and goes on, as does a fault of any other kind.
@@ -1671,6 +1689,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	for (;;) {
 		await strandedTick();
 		await payTick();
+		await mergesTick();
 		// this poll reads the Tracker afresh, so a wake that came before it is spent; one taken during it still ends the next sleep
 		deps.wake?.clear();
 		await fill();

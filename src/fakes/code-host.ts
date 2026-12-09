@@ -10,6 +10,7 @@ import type {
 	DraftsListing,
 	EvidenceLink,
 	Feedback,
+	MergedNightjarPull,
 	MergedPull,
 	NightjarDraft,
 	OpenPull,
@@ -86,6 +87,8 @@ export interface FakePull extends Pull, DraftRequest {
 	readonly merged?: boolean;
 	// when it merged; a spec sets it through `merge`
 	readonly mergedAt?: string;
+	// when it merged by the fake's own clock, which dates a merge whose spec gave no `mergedAt`
+	readonly closedAt?: string;
 	// once merged, the commit its branch was at and the commit the merge made on the base, as a squash merge makes it
 	readonly mergedAs?: MergedPull;
 }
@@ -370,10 +373,14 @@ export class FakeCodeHost implements CodeHost {
 
 	// a person merges it, which closes it, at `at` when a spec says when
 	merge(pull: Pull, at?: string): void {
+		// a clock of its own, so a merge moves no feedback id
+		this.merges += 1;
+		const closedAt = new Date(Date.UTC(2026, 9, 31, 12, this.merges)).toISOString();
 		this.change(pull.id, (p) => ({
 			open: false,
 			merged: true,
 			...(at === undefined ? {} : { mergedAt: at }),
+			closedAt,
 			mergedAs: { head: this.heads.get(p.head) ?? '', mergeCommit: `merge-of-${String(p.id)}` }
 		}));
 	}
@@ -385,6 +392,23 @@ export class FakeCodeHost implements CodeHost {
 				.reverse()
 				.flatMap((p) => (p.mergedAs === undefined ? [] : [p.mergedAs]))
 		);
+
+	private merges = 0;
+
+	// the `since` of each read of the merged pull requests, in the order asked
+	readonly mergedReads: string[] = [];
+
+	// newest merge first; one from a fork, or on a branch outside `factory/`, is left out
+	mergedNightjarPulls = (since: string): Promise<MergedNightjarPull[]> => {
+		this.mergedReads.push(since);
+		const listed = this.pulls.flatMap((p): MergedNightjarPull[] => {
+			const at = p.mergedAt ?? p.closedAt;
+			if (p.merged !== true || at === undefined || Date.parse(at) < Date.parse(since)) return [];
+			if (p.fromFork === true || !p.head.startsWith(BRANCH_PREFIX)) return [];
+			return [{ pull: { id: p.id, url: p.url }, branch: p.head, body: p.body, mergedAt: at }];
+		});
+		return Promise.resolve(listed.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt)));
+	};
 
 	// its head branch moves to a fork, as a pull request opened from a fork has it
 	fork(pull: Pull): void {

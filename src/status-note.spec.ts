@@ -13,6 +13,7 @@ import {
 	readStatusNote,
 	statusNoteText,
 	strandedSentence,
+	ticketsOfNote,
 	withEarlier,
 	untilText,
 	waitingCommentText,
@@ -617,5 +618,30 @@ describe('reading a Status note back', () => {
 			expect(readAgain({ at, state: 'stopped', sentence: againSentence(2, 'x') })).toBeNull();
 			expect(readAgain({ at, sentence: 'Something else.' })).toBeNull();
 		});
+	});
+});
+
+describe('ticketsOfNote', () => {
+	it('reads back the Tickets a note lists, each with its state, reason and link, so a note written over it keeps them', () => {
+		const tickets = [
+			{ id: '12', title: 'Parse the config: strictly', state: 'built' as const },
+			{ id: '13', title: 'Wire it, in', state: 'building' as const },
+			{
+				id: '14',
+				title: 'Ask about it',
+				state: 'waiting' as const,
+				why: 'needs info',
+				handBack: 'https://example.com/issues/14#comment-1'
+			},
+			{ id: '15', title: 'Plain wait', state: 'waiting' as const, why: 'blocked by #14' }
+		];
+		const body = statusNoteText({ ...BARE, tickets });
+		expect(ticketsOfNote(body)).toEqual(tickets);
+		expect(ticketsOfNote(body.replaceAll('\n', '\r\n'))).toEqual(tickets);
+	});
+
+	it('reads none from a note that lists none, as a Lone issue’s', () => {
+		expect(ticketsOfNote(statusNoteText(BARE))).toEqual([]);
+		expect(ticketsOfNote('')).toEqual([]);
 	});
 });

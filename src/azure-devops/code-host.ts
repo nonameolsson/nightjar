@@ -13,6 +13,7 @@ import type {
 	EvidenceLink,
 	FailedCheck,
 	Feedback,
+	MergedNightjarPull,
 	NightjarDraft,
 	OpenPull,
 	PostedReview,
@@ -111,6 +112,18 @@ const ListedSchema = z.looseObject({
 			isDraft: z.boolean().nullish(),
 			sourceRefName: z.string(),
 			// set when the source branch is in a fork
+			forkSource: z.unknown().optional()
+		})
+	)
+});
+
+// a completed or abandoned pull request as the list of them gives it, with when it closed
+const ClosedListedSchema = z.looseObject({
+	value: z.array(
+		z.looseObject({
+			pullRequestId: z.int(),
+			sourceRefName: z.string(),
+			closedDate: z.string().nullish(),
 			forkSource: z.unknown().optional()
 		})
 	)
@@ -843,6 +856,38 @@ export class AzureReposCodeHost implements CodeHost {
 			if (page.value.length < LISTED) break;
 		}
 		return found.sort((a, b) => a.id - b.id);
+	}
+
+	// Azure Repos calls a merged pull request completed, and lists those closed at or after a time by itself; only one from this repo's own Nightjar branches is read again for its whole description, which the list cuts short.
+	async mergedNightjarPulls(since: string): Promise<MergedNightjarPull[]> {
+		const found: MergedNightjarPull[] = [];
+		for (let skip = 0; ; skip += LISTED) {
+			const query = new URLSearchParams({
+				'searchCriteria.status': 'completed',
+				'searchCriteria.queryTimeRangeType': 'closed',
+				'searchCriteria.minTime': since,
+				$top: String(LISTED),
+				$skip: String(skip)
+			});
+			const page = await this.api.parse(
+				"list Nightjar's merged pull requests",
+				{ method: 'GET', url: this.at(`pullrequests?${query.toString()}&${API}`) },
+				ClosedListedSchema
+			);
+			for (const p of page.value) {
+				const branch = p.sourceRefName.replace(/^refs\/heads\//, '');
+				if (p.forkSource != null || branch === p.sourceRefName) continue;
+				if (!this.branchPrefixes.some((prefix) => branch.startsWith(prefix))) continue;
+				const pull: Pull = { id: p.pullRequestId, url: this.pullUrl(p.pullRequestId) };
+				if (p.closedDate != null && Date.parse(p.closedDate) < Date.parse(since)) continue;
+				const { description, closedDate } = await this.read(pull);
+				const at = closedDate ?? p.closedDate;
+				if (at == null) continue;
+				found.push({ pull, branch, body: description ?? '', mergedAt: at });
+			}
+			if (page.value.length < LISTED) break;
+		}
+		return found.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
 	}
 
 	// Open draft pull requests from this repo's own Nightjar branches, oldest first, and those Nightjar published itself.

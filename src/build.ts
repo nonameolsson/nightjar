@@ -135,6 +135,7 @@ import {
 	featureAfterRunStep,
 	featureStopStep,
 	feedbackStep,
+	mergedStep,
 	nextStepText,
 	noteStep,
 	pausedStep,
@@ -194,6 +195,7 @@ import { dollars, tokensText } from './view-text.js';
 import {
 	buildingSentence,
 	feedbackAnsweredSentence,
+	mergedSentence,
 	NOT_BUILT,
 	quotedOutput,
 	readStatusNote,
@@ -1293,6 +1295,27 @@ export async function writeStatusNote(
 	const refused = await tryStatusNote(deps, feature, note);
 	if (refused !== null)
 		deps.say(`${hash(feature.id)}: could not write its Status note: ${refused}`);
+}
+
+// The Merged Status note of a Feature whose pull request a person merged (docs/adr/0042): it links the pull request, keeps `tickets`, and says nothing is left to do; the headline it replaces moves under Earlier runs, as a new run's does. Null once written, or on a Tracker that keeps no note; else why the Tracker refused it. A Rate limit is thrown.
+export function writeMergedNote(
+	deps: Pick<Deps, 'tracker' | 'now' | 'zone'>,
+	feature: Pick<Feature, 'id'>,
+	merged: {
+		readonly url: string;
+		readonly mergedAt: string;
+		readonly tickets: readonly NoteTicket[];
+	}
+): Promise<string | null> {
+	beginRun(deps.tracker, feature.id);
+	return tryStatusNote(deps, feature, {
+		state: 'merged',
+		sentence: mergedSentence(merged.mergedAt),
+		tickets: merged.tickets,
+		pull: { url: merged.url },
+		next: mergedStep(),
+		session: null
+	});
 }
 
 // The Status note written, or why the Tracker refused it; null too on a Tracker that keeps none. A Rate limit is thrown: the run pauses on it, and writes the note once the limit lifts.
@@ -3521,7 +3544,7 @@ class FeatureRun {
 		return `Nightjar built ${what} into a draft pull request${redOnBase}.`;
 	}
 
-	// Why the build ended, as the pull request body's first line says it after the commit (docs/adr/0041): in the past tense, so it stays true once the branch moves or the pull request merges. It follows the order `finish` chooses what the run ends in, as the Status note's headline does, and never says the Feature's state.
+	// Why the build ended, as the pull request body's first line says it after the commit (docs/adr/0043): in the past tense, so it stays true once the branch moves or the pull request merges. It follows the order `finish` chooses what the run ends in, as the Status note's headline does, and never says the Feature's state.
 	private endedClause(
 		// what hands the Feature to a person, in the past tense; null when nothing does
 		handedFor: string | null,
@@ -5617,7 +5640,7 @@ async function reviewAxis(o: {
 }
 
 // The sentences a Feature with a draft pull request is handed to a person in, said by both the new comment and the Status note's headline. Each names the cause, and where the build stopped when that is known, on one line: the Board reads the Status note's sentence back as its reason.
-// Each is said `now`, as the comment and the note say the Feature's state, or `then`: in the past tense, after "Nightjar's build ended at <commit>:" in the pull request body, which stays true once the branch moves (docs/adr/0041).
+// Each is said `now`, as the comment and the note say the Feature's state, or `then`: in the past tense, after "Nightjar's build ended at <commit>:" in the pull request body, which stays true once the branch moves (docs/adr/0043).
 type Tense = 'now' | 'then';
 
 // A reason as the end of a sentence: on one line, since the Status note's headline is one, and with no full stop of its own.
@@ -5753,7 +5776,7 @@ function pullBody(p: {
 	assumptions: readonly TicketAssumptions[];
 	// the tests and check files the branch changed that no Ticket names
 	unasked: readonly Unasked[];
-	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0041)
+	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0043)
 	ended: string;
 	tracker: Tracker;
 	feature: Feature;

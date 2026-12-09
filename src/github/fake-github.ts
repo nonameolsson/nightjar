@@ -679,7 +679,7 @@ export class FakeGitHub {
 		return ok(this.renderPull(this.get(number)));
 	}
 
-	// GitHub's filters: state open by default, head as owner:branch, newest first unless asked otherwise.
+	// GitHub's filters: state open by default, head as owner:branch, by creation or, with sort=updated, by last change, newest first unless asked otherwise.
 	private pulls(query: URLSearchParams) {
 		const state = query.get('state') ?? 'open';
 		const head = query.get('head');
@@ -690,6 +690,12 @@ export class FakeGitHub {
 				(state === 'all' || i.state === state) &&
 				(head === null || head === `${owner}:${i.pull.head}`)
 		);
+		if (query.get('sort') === 'updated') {
+			found.sort(
+				(a, b) =>
+					this.updatedAt(a.number).localeCompare(this.updatedAt(b.number)) || a.number - b.number
+			);
+		}
 		if (query.get('direction') !== 'asc') found.reverse();
 		// as GitHub has it, the list leaves `mergeable` out; only a single pull request says it
 		return page(found, query).map((i) => {

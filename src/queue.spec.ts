@@ -25,6 +25,7 @@ import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
 import { BuildFault } from './fault.js';
 import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
+import { mergesPass, type MergesPass } from './merges.js';
 import { faultStep, nextStepText, pausedStep, strandedStep } from './next-step.js';
 import type { Waiting } from './plan.js';
 import {
@@ -1085,6 +1086,63 @@ function withConflicts(w: ReturnType<typeof world>) {
 		}
 	};
 }
+
+describe('a merged pull request in the Queue (docs/adr/0042)', () => {
+	// Feature #2's pull request, merged by a person while it still holds the Go
+	async function mergedWorld() {
+		const w = world();
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Older',
+			head: 'factory/2-older',
+			base: 'main',
+			body: `What was built.\n\n${featureMarker('2')}`
+		});
+		host.merge(pull);
+		const merges = mergesPass(host);
+		if (merges === null) throw new Error('the fake Code host lists its merges');
+		return { ...w, host, pull, merges };
+	}
+
+	it('makes the Feature Merged and takes its Go off before any Slot takes work, so --once does not build it', async () => {
+		const w = await mergedWorld();
+		expect(await queue({ ...w.deps, merges: w.merges }, true)).toBe(0);
+		expect(w.built).toEqual(['4']);
+		expect(w.tracker.signalsOf('2')).toEqual([]);
+		expect(w.tracker.note('2')).toContain('**Merged**: Its pull request was merged on');
+		expect(w.tracker.note('2')).toContain(`**Pull request**: ${w.pull.url}`);
+	});
+
+	it('looks on each --watch poll, and writes nothing more for the same merge', async () => {
+		const w = await mergedWorld();
+		await w.tracker.removeSignal('4', 'go');
+		await queue({ ...w.deps, merges: w.merges }, false);
+		expect(w.host.mergedReads.length).toBeGreaterThan(1);
+		expect(w.lines.filter((l) => l.includes('was merged'))).toHaveLength(1);
+		expect(w.built).toEqual([]);
+	});
+
+	it('pauses --watch on a Rate limit while it looks, and looks again once the pause ends', async () => {
+		const w = await mergedWorld();
+		let refused = 1;
+		const merges: MergesPass = {
+			merged: (since) =>
+				refused-- > 0
+					? Promise.reject(new RateLimit('GitHub’s rate limit'))
+					: w.merges.merged(since)
+		};
+		await queue({ ...w.deps, merges }, false);
+		expect(w.doing[0]).toMatchObject({ kind: 'paused' });
+		expect(w.tracker.signalsOf('2')).toEqual([]);
+	});
+
+	it('leaves the Feature as it is with no pass, as for a Code host that cannot list its merges', async () => {
+		const w = await mergedWorld();
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.built).toEqual(['2']);
+		expect(w.tracker.note('2') ?? '').not.toContain('**Merged**');
+	});
+});
 
 describe('queue --watch with the Conflict fix pass', () => {
 	it('resolves the oldest conflicting draft before any red draft, both before Publish and the next Feature', async () => {

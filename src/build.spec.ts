@@ -11446,7 +11446,7 @@ describe('the Status note', () => {
 		expect(all(world, '9')).toEqual([note]);
 	});
 
-	// the body is a record of the build, so it stays true once a person moves the branch or merges it; the Feature's state is the note's alone (docs/adr/0041)
+	// the body is a record of the build, so it stays true once a person moves the branch or merges it; the Feature's state is the note's alone (docs/adr/0043)
 	describe('the pull request body says why the build ended, at its commit, and never the state the note says', () => {
 		const firstLine = (text: string | undefined) => text?.split('\n')[0] ?? '';
 		const noteHeadline = (world: World, id: string) => world.tracker.note(id)?.split('\n')[1];

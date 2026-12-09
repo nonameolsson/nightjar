@@ -1,4 +1,4 @@
-// The Conflicts section of a draft pull request body: one block per Conflict fix that ran, added to it every fix. It never says whether the draft conflicts now: the Code host's own page shows that, and stays current when the body does not (docs/adr/0041).
+// The Conflicts section of a draft pull request body: one block per Conflict fix that ran, added to it every fix. It never says whether the draft conflicts now: the Code host's own page shows that, and stays current when the body does not (docs/adr/0043).
 
 // What one Conflict fix did, as the section tells it.
 export interface ConflictFix {
