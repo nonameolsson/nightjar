@@ -314,6 +314,16 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			part.said = standing.said;
 			settled.set(key, at);
 		}
+		// a Feature handed back for its Review: the Review that asked for changes says how many Open issues it left, where the Feedback round before it stays answered
+		const left = e.kind === 'handed' ? (e.open?.length ?? 0) : 0;
+		const review = parts.get('review');
+		if (
+			left > 0 &&
+			review !== undefined &&
+			(review.said === 'asked for changes' || key === 'review')
+		) {
+			review.said = `changes: ${String(left)} Open issue${left === 1 ? '' : 's'}`;
+		}
 	}
 	for (const part of parts.values()) {
 		if (part.said !== '') continue;

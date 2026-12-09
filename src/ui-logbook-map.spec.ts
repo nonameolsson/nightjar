@@ -218,6 +218,38 @@ describe('the parts of a build on its Logbook page', () => {
 		]);
 	});
 
+	it('keeps a Feedback round answered, and says what the Review after it found when the Build is handed back', () => {
+		const parts = shape(
+			book(
+				decision({ kind: 'feedbackRound', end: 'answered', answered: [], left: [] }),
+				decision({ kind: 'review', verdict: 'changes', summary: null, issues: [] }),
+				decision({
+					kind: 'handed',
+					to: 'needsInfo',
+					why: 'its Review still asks for changes',
+					open: [
+						{ axis: 'spec', text: 'It escapes twice.', path: 'src/a.ts', line: 3, fix: 'agent' },
+						{ text: 'Name it.', fix: 'person' }
+					]
+				})
+			)
+		);
+		expect(parts.map((p) => [p.name, p.said])).toEqual([
+			['Feedback round', 'answered'],
+			['Review', 'changes: 2 Open issues']
+		]);
+	});
+
+	it('keeps asked for changes where the hand-back recorded no Open issues', () => {
+		const parts = shape(
+			book(
+				decision({ kind: 'review', verdict: 'changes', summary: null, issues: [] }),
+				decision({ kind: 'handed', to: 'needsInfo', why: 'x' })
+			)
+		);
+		expect(parts.map((p) => p.said)).toEqual(['with a person']);
+	});
+
 	it('marks the part building now, and adds it when the Logbook has nothing for it yet', () => {
 		const live = fromPartial<Building>({ kind: 'building', ticket: '2', step: 'build' });
 		const started = book(decision({ kind: 'ticketStarted', ticket: '1' }), session());

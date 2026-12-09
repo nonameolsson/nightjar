@@ -359,6 +359,18 @@ describe('decisionText', () => {
 			],
 			[
 				{
+					kind: 'handed',
+					to: 'needsInfo',
+					why: 'its Review still asks for changes',
+					open: [
+						{ axis: 'spec', text: 'It escapes twice.', path: 'src/a.ts', line: 3, fix: 'agent' },
+						{ text: 'Name it.', fix: 'person' }
+					]
+				},
+				'Handed back with `needs-info`: its Review still asks for changes. 2 Open issues: Spec: It escapes twice. (src/a.ts:3); Name it.'
+			],
+			[
+				{
 					kind: 'fault',
 					place: 'in the Review',
 					why: 'the disk is full',
