@@ -178,17 +178,15 @@ describe('every card says who moves next', () => {
 		);
 	});
 
-	it("leaves the word beside a card's mover room in its corner: the clock, and the id line on the wide Board, step aside", () => {
+	it("leaves the word beside a Today card's mover room in its corner, and ends a Board row's line with it", () => {
 		expect(STYLE).toMatch(/\.mover \.mw \{[^}]*color: var\(--muted\);[^}]*font-size: 12px/);
+		expect(STYLE).toContain('.band .entry:has(.now > .mover.you) .clock { padding-right: 40px; }');
 		expect(STYLE).toContain(
-			':is(.mat, .band) .entry:has(.now > .mover.you) .clock { padding-right: 40px; }'
+			'.band .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }'
 		);
-		expect(STYLE).toContain(
-			':is(.mat, .band) .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }'
-		);
-		expect(STYLE).toMatch(
-			/@container board \(min-width: 1200px\) \{[^@]*\.mat \.entry:has\(\.now > \.mover\.nightjar\) \.who > b \{ padding-right: 70px; \}/
-		);
+		// a Board row says who moves next at the end of its second line, in flow, so nothing needs room kept for it
+		expect(STYLE).toContain('.mat .now .mover { order: 9; }');
+		expect(STYLE).not.toMatch(/\.mat[^{]*\.mover[^{]*\{[^}]*position: absolute/);
 	});
 
 	it('draws the two marks in different shapes, not by hue alone', () => {
