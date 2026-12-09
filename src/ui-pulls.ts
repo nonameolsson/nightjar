@@ -276,7 +276,8 @@ export function pullFacts(
 	const asOpen = (p: OpenFact): PullFact => ({
 		state: 'open',
 		url: p.url,
-		...(p.openedAt === undefined ? {} : { at: p.openedAt })
+		...(p.openedAt === undefined ? {} : { at: p.openedAt }),
+		...(p.draft === undefined ? {} : { draft: p.draft })
 	});
 	// the oldest open pull request of a Feature, should it have two; the repo lists every Nightjar user's, so only the person's own count
 	// one without a date comes last

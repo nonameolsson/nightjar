@@ -946,6 +946,14 @@ button.fclear { background: none; border: 0; color: var(--accent); cursor: point
 button.fclear[hidden] { display: none; }
 button.fclear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet tr.fline .trouble { margin-left: 6px; }
+/* the Standing's word, then why it stands there; on a narrow screen the phrase wraps under the word, never cut off */
+.fleet tr.fline td.col-state { min-width: 9rem; white-space: normal; }
+.fleet td.col-state .sword { white-space: nowrap; }
+.fleet td.col-state .sreason { color: var(--muted); font-size: 12px; text-wrap: pretty; }
+/* a Feature on no Mat has no Standing's hue to show */
+.fleet td.col-state[data-off]::before { content: none; }
+.fleet td.col-state[data-off] .sword { color: var(--muted); }
+.fleetaxes { max-width: 60rem; }
 button.fopen { align-items: center; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; height: 24px; justify-content: center; padding: 0; width: 24px; }
 button.fopen::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; transform: rotate(-45deg); width: 6px; }
 button.fopen[aria-expanded="true"]::after { transform: translateY(-2px) rotate(45deg); }

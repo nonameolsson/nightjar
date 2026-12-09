@@ -289,7 +289,10 @@ describe('the Fleet over several repos', () => {
 		const page = await get();
 		expect(rowOf(page, API, '12')).toContain('Draft opened');
 		const line = page.split(`<tr class="fline" data-fline="${API} 12"`)[1]?.split('</tr>')[0] ?? '';
-		expect(line).toContain('<td class="col-state">Merged</td>');
+		// the other repo's own answer says why: its pull request merged, on that repo's Code host
+		expect(line).toContain(
+			'<td class="col-state"><span class="sword">Merged</span> <span class="sreason"><span aria-hidden="true">· </span>its pull request merged on <time'
+		);
 		// the Home repo is read through `codeHost`, never by name
 		expect(asked).not.toContain(HOME);
 	});

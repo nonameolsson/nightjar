@@ -143,15 +143,19 @@ import { STATE_TEXT, stoppedAt, type BuildStage } from './build-stages.js';
 import {
 	historyOf,
 	NO_HISTORY,
+	offBoardOf,
 	STANDINGS,
 	standingOf,
 	type History,
 	type Mark,
 	type Mover,
+	type OffBoard,
 	type PullFact,
 	type Standing,
-	type StandingAnswer
+	type StandingAnswer,
+	type StandingInput
 } from './standing.js';
+import type { Placement, WaitingSignal } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
 	aboutCard,
@@ -1049,7 +1053,22 @@ interface Features {
 	readonly shelfCannotList: boolean;
 	// every Feature's Standing, which the Fleet shows beside its Builds
 	readonly standings: ReadonlyMap<string, StandingAnswer>;
+	// why each Feature the rule placed nowhere is off the Board, and why one the page knows nothing of is
+	readonly offBoard: ReadonlyMap<string, OffBoard>;
+	readonly unseen: OffBoard;
+	// the Signal each Feature in Waiting on you carries, where the Tracker's list of who waits names it
+	readonly carries: ReadonlyMap<string, WaitingSignal>;
 }
+
+// Where a Feature is, by the one list of Features: on the Board with its answer, else off it and why
+const placementIn =
+	(all: Features) =>
+	(feature: string): Placement => {
+		const on = all.standings.get(feature);
+		if (on === undefined) return { off: all.offBoard.get(feature) ?? all.unseen };
+		const carries = all.carries.get(feature);
+		return carries === undefined ? { on } : { on, carries };
+	};
 
 // Each Feature's History: its marks from its Logbook and the ledger, and the pull and failed events of status.json, which keep a fault that stopped a run before its Logbook could say so.
 function historiesOf(view: FactoryView): Map<string, History> {
@@ -1282,6 +1301,7 @@ function features(
 		);
 	};
 	const answers = new Map<string, StandingAnswer>();
+	const offBoard = new Map<string, OffBoard>();
 	const ids = new Set([
 		...held.keys(),
 		...stranded.keys(),
@@ -1292,7 +1312,7 @@ function features(
 	]);
 	for (const id of ids) {
 		const strandedHere = stranded.get(id);
-		const answer = standingOf({
+		const input: StandingInput = {
 			held: held.get(id) ?? null,
 			signal: signals.get(id) ?? null,
 			listed: signals.has(id) || shelfIds.has(id) ? true : whole ? false : undefined,
@@ -1302,9 +1322,16 @@ function features(
 			pullWork: pullWork(facts.get(id)),
 			...(code === undefined ? {} : { now: code.now.toISOString() }),
 			...(strandedHere === undefined ? {} : { stranded: strandedHere })
-		});
+		};
+		const answer = standingOf(input);
 		if (answer !== null) answers.set(id, answer);
+		const off = answer === null ? offBoardOf(input) : null;
+		if (off !== null) offBoard.set(id, off);
 	}
+	// the Signal a Feature in Waiting on you carries, where its card names one
+	const carries = new Map<string, WaitingSignal>();
+	for (const w of waiting)
+		if (w.why === NEEDS_INFO || w.why === NEEDS_A_PERSON) carries.set(w.id, w.why);
 	function standsIn(standing: Standing): (card: FeatureCard) => boolean {
 		return (card) => answers.get(card.id)?.standing === standing;
 	}
@@ -1453,7 +1480,11 @@ function features(
 		shelfTotal: total - moved,
 		shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
 		shelfCannotList: shelved === null,
-		standings: answers
+		standings: answers,
+		offBoard,
+		// a Feature the page has no fact of: the whole lists hold it nowhere, else the page cannot tell
+		unseen: whole ? { because: 'unlisted' } : { because: 'unknown' },
+		carries
 	};
 }
 
@@ -2461,7 +2492,7 @@ function fleetRepos(
 		const key = full.toLowerCase();
 		unfetched.set(key, { name: full, queue: [...(unfetched.get(key)?.queue ?? []), q] });
 	}
-	const standingOf = (f: string) => all.standings.get(f)?.standing ?? null;
+	const standingOf = placementIn(all);
 	const queueOnly = (
 		name: string,
 		at: string | null,
@@ -2519,7 +2550,7 @@ function fleetRepos(
 					capOf: capsOf(k.root)
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf: (f) => placed.standings.get(f)?.standing ?? null
+				standingOf: placementIn(placed)
 			};
 		} catch {
 			return queueOnly(k.name, k.root, 'unreadable', queue);

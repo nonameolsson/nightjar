@@ -5,6 +5,7 @@ import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { requestStop } from './stop-request.js';
 import type { ItemId } from './tracker.js';
+import { placedStanding, type Placement } from './ui-reasons.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { buildViews, running } from './view-text.js';
 
@@ -92,7 +93,7 @@ export const NOT_OFFERED =
 // One repo the Fleet lists, as much of it as the check of a press reads
 export interface ActionRepo {
 	readonly builds: readonly Build[];
-	readonly standingOf: (feature: ItemId) => string | null;
+	readonly standingOf: (feature: ItemId) => Placement;
 }
 
 // Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it; a Feature with no Build offers none.
@@ -122,7 +123,7 @@ export function stillOffered(
 			build.feature === feature &&
 			offeredActions(build, context, {
 				latest: true,
-				merged: repo.standingOf(feature) === 'merged'
+				merged: placedStanding(repo.standingOf(feature)) === 'merged'
 			}).includes(action)
 	);
 }

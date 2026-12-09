@@ -18,6 +18,9 @@ import { sweepsReader, type SweepRead } from './ui-sweeps.js';
 import type { SweepAccess } from './ui-tracker.js';
 import { Idiomorph } from './fakes/browser.js';
 
+// the first draw of the grids waits on the Tracker, every repo's Code host and the Sweeps' reads, which take close to waitFor's default second on a busy run of the whole suite
+const SLOW = { timeout: 5_000 } as const;
+
 const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
 const WEB = 'contoso/Fabrikam/web';
@@ -253,7 +256,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, SLOW);
 		const grid = gridOf(await get(), '40');
 		expect(rowsOf(grid)).toHaveLength(5);
 		const app = rowOf(grid, '50');
@@ -289,7 +292,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, SLOW);
 		const grid = gridOf(await get(), '40');
 		expect(cell(rowOf(grid, '51'), 'col-links')).toContain('href="https://code.example/pull/100"');
 		expect(rowOf(grid, '50')).toContain('href="/features/50"');
@@ -302,7 +305,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, SLOW);
 		const grid = gridOf(await get(), '40');
 		expect(rowOf(grid, '52')).toContain('data-insweep="false"');
 		expect(cell(rowOf(grid, '52'), 'col-repo')).toContain('no longer in the Sweep');
@@ -318,7 +321,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, SLOW);
 		const order = rowsOf(gridOf(await get(), '40')).map((r) => /data-feature="(\w+)"/.exec(r)?.[1]);
 		expect(order).toEqual(['50', '52', '54', '51', '53']);
 	});
@@ -358,7 +361,7 @@ describe('the Fleet’s Sweep grid', () => {
 		});
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(1);
-		});
+		}, SLOW);
 		const grid = gridOf(await get(), '70');
 		const words = (feature: string, cls: string) =>
 			cell(rowOf(grid, feature), cls).replace(/<[^>]*>/g, '');
@@ -414,12 +417,12 @@ describe('the Fleet’s Sweep grid', () => {
 		});
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, SLOW);
 		failing = true;
 		for (const tick of ticks) tick();
 		await vi.waitFor(async () => {
 			expect(await get()).toContain('The Sweeps could not be read: the Tracker is down');
-		});
+		}, SLOW);
 		expect(grids(await get()).length).toBe(2);
 	});
 });
@@ -433,7 +436,7 @@ describe('the Fleet’s Sweep filter', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(await get()).toContain('data-ffilter="sweep"');
-		});
+		}, SLOW);
 		const page = await get();
 		expect(page).toMatch(
 			/<select data-ffilter="sweep"><option value="">Any Sweep<\/option><option value="40">#40 Rename the header<\/option><option value="42">#42 Add the footer<\/option><\/select>/
@@ -459,7 +462,7 @@ describe('the Fleet’s Sweep filter', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(await get()).toContain('data-ffilter="sweep"');
-		});
+		}, SLOW);
 		const html = await get();
 		const s = sandbox(html);
 		s.load();

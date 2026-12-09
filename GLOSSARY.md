@@ -135,7 +135,7 @@ The view of `nightjar ui`, beside the Board, the Table and the Overview, that li
 _Avoid_: fleet view, control room, dashboard, runs view
 
 **Standing**:
-Where a Feature stands in its life, as the page works it out from its Signals, its run and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat.
+Where a Feature stands in its life, as the page works it out by one rule from its latest Build, its Signals and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. The Fleet says which part of the rule chose it, after the Standing's word ("Merged · its pull request merged on Dec 2"), where the latest Build's state does not plainly say so; a Feature the rule puts on no Mat reads "Not on the Board", with why.
 _Avoid_: status, stage, phase, column, state
 
 **Mat**:

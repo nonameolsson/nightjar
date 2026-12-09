@@ -6,7 +6,8 @@ import { html, joinHtml, type Html } from './html.js';
 import { escapeHtml as escape } from './markdown.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { sameRepo } from './repo-line.js';
-import type { Standing } from './standing.js';
+import type { Standing, StandingBecause } from './standing.js';
+import { OFF_BOARD_WORD, placedStanding, reasonHtml, type Placement } from './ui-reasons.js';
 import type { ChecksWord, DraftWord, SweepRead, SweepRow, SweepsKnown } from './ui-sweeps.js';
 import {
 	ACTION_PATH,
@@ -72,8 +73,8 @@ export interface FleetRepo {
 	readonly builds: readonly Build[];
 	// what its Sessions cost on the local day of the Fleet's `now`
 	readonly spentTodayUsd: number;
-	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
-	readonly standingOf: (feature: string) => Standing | null;
+	// where each of its Features is, as every view reads it: its Standing and the rule that put it there, or why it is on no Mat
+	readonly standingOf: (feature: string) => Placement;
 }
 
 // The person's two limits (their own config, beside `parallel`): how long a Building Build may write nothing before it is Stuck, and what share of its cap its running work may pass before it is Costly.
@@ -316,6 +317,24 @@ function runHtml(s: Shelved): Html {
 	return html`<span class="buildrun">${earlier === 0 ? html`` : html`<small>${earlier} earlier</small>`}${joinHtml(marks)}</span>`;
 }
 
+// The rule each Build state plainly leads to, so a line whose Standing that rule placed needs no phrase: Queued in the Queue by the Go, Building held by a Slot, Handed back in Waiting on you by its Signal, Draft opened in Pull request on an open draft
+const PLAIN: Readonly<Partial<Record<BuildState, StandingBecause>>> = {
+	queued: 'go',
+	building: 'held',
+	handedBack: 'signal',
+	draftOpened: 'draftOpen'
+};
+
+// A Feature's Standing on its line: the Standing's word, then after a middle dot why it stands there, where its latest Build's state does not plainly say so; a Feature on no Mat says so and why, never a blank cell
+function standingCell(b: Build, place: Placement, input: FleetInput): Html {
+	const why = html`<span class="sreason"><span aria-hidden="true">· </span>${reasonHtml(place)}</span>`;
+	if ('off' in place)
+		return html`<td class="col-state" data-off><span class="sword">${OFF_BOARD_WORD}</span> ${why}</td>`;
+	const word = html`<span class="sword">${escape(input.standingWords[place.on.standing])}</span>`;
+	const plain = PLAIN[b.state] === place.on.because;
+	return html`<td class="col-state">${plain ? word : html`${word} ${why}`}</td>`;
+}
+
 // One Feature's line on its repo's shelf: its latest Build's state with the button that opens its history, its id and title, the run of its Builds' marks, its Standing, when its latest Build ended or how long it runs, what all its Builds cost, and the actions on it; its history follows as a hidden row the page script opens.
 function featureLines(
 	s: Shelved,
@@ -326,7 +345,8 @@ function featureLines(
 	width: number
 ): Html {
 	const { repo, build: b, troubles } = s.latest;
-	const standing = repo.standingOf(b.feature);
+	const place = repo.standingOf(b.feature);
+	const standing = placedStanding(place);
 	const title = titleOf(b.feature, b.title, input);
 	const book = logbookHref(repo, b.feature);
 	const name =
@@ -375,7 +395,7 @@ function featureLines(
 		html`<td>${idHtml(b.feature, input.links)}</td>`,
 		html`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span>${subtitle}</div></td>`,
 		html`<td class="col-run">${runHtml(s)}</td>`,
-		html`<td${standing === null ? '' : ' class="col-state"'}>${standing === null ? html`` : escape(input.standingWords[standing])}</td>`,
+		standingCell(b, place, input),
 		html`<td class="col-time">${time}</td>`,
 		html`<td class="cost" title="What its ${count} cost">${escape(dollars(spent))}</td>`,
 		context === null
@@ -386,24 +406,25 @@ function featureLines(
 	]);
 }
 
-const COLUMNS = [
-	['', 'Latest Build'],
+type Column = readonly ['' | 'col-time' | 'col-cost' | 'col-act', string, string?];
+
+// Each column's class, its name and, for the two kinds of state side by side, what it is
+const COLUMNS: readonly Column[] = [
+	['', 'Latest Build', "How Nightjar's last piece of work on this Feature ended"],
 	['', 'Id'],
 	['', 'Feature'],
 	['', 'Its Builds'],
-	['', 'Standing'],
+	['', 'Standing', 'Where the Feature is now: its Mat on the Board'],
 	['col-time', 'Ended'],
 	['col-cost', 'Cost']
-] as const;
+];
 
 // the columns, with Actions last where the page offers them
-const columnsOf = (
-	input: FleetInput
-): readonly (readonly ['' | 'col-time' | 'col-cost' | 'col-act', string])[] =>
+const columnsOf = (input: FleetInput): readonly Column[] =>
 	input.actions === undefined ? COLUMNS : [...COLUMNS, ['col-act', 'Actions']];
 
-// The Key holds only the trouble marks: the state chips already name each state beside its mark
-const STATE_KEY = html`<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
+// The Key says how a Build and a Standing differ, then holds only the trouble marks: the state chips already name each state beside its mark
+const STATE_KEY = html`<p class="legend fleetaxes">A Build says how Nightjar's last piece of work on a Feature ended. The Standing says where the Feature is now, and is its Mat on the Board.</p><p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
 	(Object.keys(TROUBLE_WORDS) as Trouble[]).map(
 		(t) =>
 			html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
@@ -523,7 +544,7 @@ function filters(lines: readonly Line[], input: FleetInput): Html {
 				);
 	return joinHtml([
 		html`<div class="filters fleetfilters">`,
-		html`<div class="chips" role="group" aria-label="Latest Build's state">${states}</div>`,
+		html`<div class="chips" role="group" aria-labelledby="fleet-latest"><span class="chips-label" id="fleet-latest">Latest Build:</span>${states}</div>`,
 		html`<div class="chips">${ranges}${menu(
 			html`repo`,
 			html`Repo`,
@@ -575,7 +596,8 @@ function gridRow(
 ): Html {
 	const { links } = input;
 	const b = latest?.build;
-	const standing = (latest?.repo ?? repo)?.standingOf(row.feature) ?? null;
+	const place = (latest?.repo ?? repo)?.standingOf(row.feature);
+	const standing = place === undefined ? null : placedStanding(place);
 	const book = logbookHref(latest?.repo ?? repo, row.feature);
 	const text = titleOf(row.feature, row.title, input);
 	const name =
@@ -672,7 +694,8 @@ function shelf(
 	const columns = columnsOf(input);
 	const head = joinHtml(
 		columns.map(
-			([cls, name]) => html`<th${cls === '' ? html`` : html` class="${cls}"`}>${escape(name)}</th>`
+			([cls, name, what]) =>
+				html`<th${cls === '' ? html`` : html` class="${cls}"`}${what === undefined ? html`` : html` title="${escape(what)}"`}>${escape(name)}</th>`
 		)
 	);
 	const builds = shelved.reduce((sum, s) => sum + s.lines.length, 0);

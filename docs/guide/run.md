@@ -104,6 +104,17 @@ nightjar logbook 42
 
 prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript.
 
+## See every Build on the Fleet
+
+The **Fleet** tab of `nightjar ui` (`/#fleet`) lists one line per Feature, across every repo your runs build in, those that need a look first. Each line shows two kinds of state:
+
+- **Latest Build**: how Nightjar's last piece of work on the Feature ended, such as Draft opened or Failed. The chips under "Latest Build:" filter by it.
+- **Standing**: where the Feature is now, its Mat on the Board, such as Pull request or Merged.
+
+When the two do not plainly agree, the Standing says why after a dot. A Draft opened Build whose pull request you merged reads "Merged · its pull request merged on Dec 2"; one you handed to a person reads "Waiting on you · it carries needs a person". A Queued Build in the Queue, a Building one, a Handed back one waiting on its Signal and a Draft opened one whose draft is open say nothing more.
+
+A Feature on no Mat reads **Not on the Board**, with why: its pull request merged more than 7 days ago, the Tracker lists it nowhere (it is closed, not yours, or carries a Signal the Shelf skips), or the page has not read the Tracker yet.
+
 ## See how the factory is doing
 
 The **Measures** tab of `nightjar ui` (`/#measures`) shows the last 7, 30 or 90 days beside the days before them; the period stays in the URL, so `/#measures/90` opens the last 90 days and can be bookmarked, and on the tab the keys 7, 3 and 9 switch between them. Each window opens on what it lost or reworked: the dollars spent on Builds that did not land and on work done again, their share of everything spent, how much of it is yours to fix (all but the Builds that were stopped or failed on a passing fault, such as an overloaded model), and the change from the days before. Beside it, or under it on a narrow window, **Change first** links the one or two rows with the most to fix; each opens its row, which says what to change. Then how many pull requests merged, how many of those needed no commit of yours (Autonomy), the median cost per pull request and the spend per merged pull request (all the spend, failed work included, over the merges), how long a draft takes, and how long a draft then waits on your review to merge; open a figure's name for what it counts. A figure that rests on fewer than three merges or drafts, in either period, gets no arrow: it says "1 merge, too few to compare" instead. Under them, **Lost or reworked** lists, the costliest first, the money spent on Builds that did not land and on work done again, and the frictions behind it, such as tool calls the sandbox refused, with the commands you can allow ready to copy into `allowedCommands`. Open a row to see what is behind it, such as the Builds that did not land grouped by why they ended, each with its Features, and what to change, or that there is nothing to change, or open them all at once; **Flow** follows the Builds that began in the period, how many of them opened a draft and how many merged. The Overview keeps the same total with its share of that month's spend ("$38.77, 52% of $73.88"), with the merges and both costs, under its Last seven days. The tab's "How these are counted" link opens this section. More detail: [README: Run](../../README.md#run).

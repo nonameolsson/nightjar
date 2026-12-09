@@ -111,6 +111,12 @@ const lineOf = (html: string, feature: string): string =>
 		.slice(1)
 		.map((row) => row.split('</tr>')[0] ?? '')
 		.find((row) => row.includes(`data-feature="${feature}"`)) ?? '';
+// the words of a Feature's Standing cell on its line, as a person reads them
+const standingText = (html: string, feature: string): string =>
+	(/<td class="col-state"[^>]*>(.*?)<\/td>/.exec(lineOf(html, feature))?.[1] ?? '').replace(
+		/<[^>]+>/g,
+		''
+	);
 
 // a repo with a Build of each state and each kind
 function world() {
@@ -377,17 +383,52 @@ describe('the Fleet', () => {
 		expect(filters).not.toContain('data-fall');
 	});
 
-	it('shows each Feature’s Standing beside its latest Build’s state', async () => {
+	it('shows each Feature’s Standing beside its latest Build’s state, and why where the two do not plainly agree', async () => {
 		world();
 		await open();
 		const page = await get();
-		const standing = (feature: string) =>
-			/<td class="col-state">([^<]*)<\/td>/.exec(lineOf(page, feature))?.[1];
-		expect(standing('1')).toBe('Pull request');
-		expect(standing('2')).toBe('Waiting on you');
+		const standing = (feature: string) => standingText(page, feature);
+		expect(standing('1')).toBe("Pull request · its draft's state is not read yet");
+		expect(standing('2')).toBe('Waiting on you · its last Build failed and it has no Go');
+		// Building with Building and Queued with Queue say nothing more
 		expect(standing('5')).toBe('Building');
 		expect(standing('6')).toBe('Queue');
 		expect(rowOf(page, '2', 1)).toContain('data-standing="waiting"');
+		// the phrase is meta text after a middle dot a screen reader skips
+		expect(lineOf(page, '2')).toContain(
+			'<td class="col-state"><span class="sword">Waiting on you</span> <span class="sreason"><span aria-hidden="true">· </span>its last Build failed and it has no Go</span></td>'
+		);
+	});
+
+	it('says "Not on the Board" and why for a Feature with no Standing, never a blank cell', async () => {
+		world();
+		await open();
+		const page = await get();
+		// the page has not read the Tracker, so it cannot tell where a handed-back or stopped Feature is
+		for (const feature of ['3', '4']) {
+			expect(standingText(page, feature)).toBe('Not on the Board · the Tracker is not read yet');
+			expect(lineOf(page, feature)).toContain('<td class="col-state" data-off>');
+			expect(lineOf(page, feature)).not.toContain('data-standing=');
+		}
+	});
+
+	it('names the two kinds of state: the chips’ lead-in, each column header’s title, and the Key', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toContain(
+			'<div class="chips" role="group" aria-labelledby="fleet-latest"><span class="chips-label" id="fleet-latest">Latest Build:</span>'
+		);
+		expect(page).toContain(
+			'<th title="How Nightjar&#39;s last piece of work on this Feature ended">Latest Build</th>'
+		);
+		expect(page).toContain(
+			'<th title="Where the Feature is now: its Mat on the Board">Standing</th>'
+		);
+		const fleet = page.split('<div class="fleet">')[1] ?? '';
+		expect(fleet).toContain(
+			`<details class="key" data-key="key"><summary>Key</summary><p class="legend fleetaxes">A Build says how Nightjar's last piece of work on a Feature ended. The Standing says where the Feature is now, and is its Mat on the Board.</p>`
+		);
 	});
 
 	it('reads a merged draft as Merged by its Standing, though its Build’s state is Draft opened', async () => {
@@ -412,7 +453,84 @@ describe('the Fleet', () => {
 		});
 		const row = rowOf(await get(), '12', 1);
 		expect(row).toContain('Draft opened');
-		expect(lineOf(await get(), '12')).toContain('<td class="col-state">Merged</td>');
+		const day = new Date(at.getTime() - 24 * 60 * 60_000).toLocaleDateString([], {
+			month: 'short',
+			day: 'numeric'
+		});
+		expect(standingText(await get(), '12')).toBe(`Merged · its pull request merged on ${day}`);
+	});
+
+	it('reads a draft merged more than 7 days ago as off the Board, with the day it merged', async () => {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		started('12', 0);
+		log('12', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		const merged = new Date(at.getTime() - 9 * 24 * 60 * 60_000);
+		host.merge(pull, merged.toISOString());
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
+		await open({
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		const day = merged.toLocaleDateString([], { month: 'short', day: 'numeric' });
+		await vi.waitFor(async () => {
+			expect(standingText(await get(), '12')).toBe(
+				`Not on the Board · its pull request merged on ${day}`
+			);
+		});
+	});
+
+	it('names the Signal a Feature waits on: needs a person after a draft, needs info after a failure', async () => {
+		started('13', 0);
+		log('13', 20, {
+			kind: 'pullOpened',
+			url: 'https://github.com/o/app/pull/13',
+			created: true
+		});
+		started('14', 0);
+		log('14', 12, { kind: 'fault', place: 'while building', why: 'no', passing: false });
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '13', title: 'Thirteen', assignees: ['ann'], signals: ['human'] });
+		mine.add({ id: '14', title: 'Fourteen', assignees: ['ann'], signals: ['needsInfo'] });
+		await open({ tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at) });
+		await vi.waitFor(async () => {
+			expect(standingText(await get(), '13')).toBe('Waiting on you · it carries needs a person');
+		});
+		const page = await get();
+		expect(lineOf(page, '13')).toContain('data-lstate="draftOpened"');
+		expect(lineOf(page, '14')).toContain('data-lstate="failed"');
+		expect(standingText(page, '14')).toBe('Waiting on you · it carries needs info');
+	});
+
+	it('says nothing more where the two plainly agree: Handed back on a Signal, and Draft opened on an open draft', async () => {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Feature 15',
+			head: 'factory/15-x',
+			base: 'main',
+			body: `Nightjar built #15.\n\n${featureMarker('15')}`
+		});
+		started('15', 0);
+		log('15', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		started('16', 0);
+		log('16', 5, { kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' });
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '15', title: 'Fifteen', assignees: ['ann'] });
+		mine.add({ id: '16', title: 'Sixteen', assignees: ['ann'], signals: ['needsInfo'] });
+		await open({
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		await vi.waitFor(async () => {
+			expect(standingText(await get(), '15')).toBe('Pull request');
+		});
+		expect(standingText(await get(), '16')).toBe('Waiting on you');
 	});
 
 	it('opens the Feature’s Logbook at the Build, links its draft, and while it builds its branch’s compare view', async () => {
