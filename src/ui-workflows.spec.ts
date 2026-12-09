@@ -652,7 +652,7 @@ describe('nightjar ui Workflows page', () => {
 		}
 		// the defaults, in words
 		expect(capsOf(design, 'Lint')[0]?.text).toBe('up to 3');
-		expect(capsOf(design, 'Review rounds')[0]?.text).toBe('up to 2');
+		expect(capsOf(design, 'Review rounds')[0]?.text).toBe('up to 3');
 		expect(capsOf(design, 'Feedback round')[0]?.text).toBe(
 			'up to 5 per pull request, then only a Go starts another'
 		);

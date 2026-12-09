@@ -135,7 +135,7 @@ export const noChecksWaitMs = (
 		: DEFAULT_NO_CHECKS_MINUTES) * 60_000;
 
 // How many Review rounds a build gets when factory.json names none.
-export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
+export const DEFAULT_REVIEW_FIX_ROUNDS = 3;
 
 // The Preflight's caps when factory.json names none.
 export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
