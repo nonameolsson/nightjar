@@ -52,4 +52,4 @@ See your Fleet, and give the Go, from your phone.
 
 `nightjar ui` says what it also answers when it starts. More: [README: Run](../../README.md#run) and ADR 0031.
 
-Next: [Configure](configure.md)
+Next: [Configure `factory.json`](configure.md)

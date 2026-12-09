@@ -25,22 +25,22 @@ Reads the last 30 days of failed or handed-back Sessions and proposes changes to
 ## Tune the review
 
 Every build ends with a review of the whole change, from two angles: does it follow your coding standards, and does it do what the Feature asked? Give it a stronger model than the build, or switch it off.
-[README: `review`](../../README.md#review-model)
+[`factory.json`: `review`](configure.md#review)
 
 ## Let Nightjar fix its own red pull requests: `pullChecks`
 
 With `pullChecks` on, `--watch` fixes the failed CI checks on its own draft pull requests, until a person starts reviewing.
-[README: Configure](../../README.md#configure-factoryjson)
+[`factory.json`: every key](configure.md#every-key)
 
 ## Take ready pull requests out of draft: `publish`
 
 With `publish` on, `--watch` marks a pull request ready for review once every Ticket is built, the review approved and CI is green. It never merges.
-[README: Configure](../../README.md#configure-factoryjson)
+[`factory.json`: every key](configure.md#every-key)
 
 ## Build several Features at once
 
 Set `parallel` in your own settings, or pass `--parallel 3`, to build up to 8 Features side by side.
-[README: Your own settings](../../README.md#your-own-settings-confignightjarconfigjson)
+[Your own settings](settings.md)
 
 ## Many repos (Azure DevOps)
 
@@ -50,7 +50,7 @@ On Azure Repos, one run can build in every repo of a project: a Feature names it
 ## See the hierarchy in a GitHub Project
 
 GitHub's issue list is flat. A GitHub Project with three views shows each Feature with its Tickets and what is waiting on you.
-[README: See your Features in a GitHub Project](../../README.md#see-your-features-in-a-github-project)
+[See your Features in a GitHub Project](github-project.md)
 
 ## Nightjar in your Claude Code status line
 
@@ -60,4 +60,4 @@ The `nightjar-status` plugin shows what Nightjar is building and the day's spend
 ## Another Tracker or Code host
 
 Using something other than GitHub or Azure DevOps? Write your own adapter as a module and test it with `nightjar contract`.
-[README: Another Tracker or Code host](../../README.md#another-tracker-or-code-host) and [docs/custom-adapters.md](../custom-adapters.md)
+[Another Tracker or Code host](another-tracker.md) and [Custom Adapter modules](../custom-adapters.md)

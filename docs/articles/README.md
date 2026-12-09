@@ -2,7 +2,7 @@
 
 Nightjar builds your repo's Features while nobody is at the keyboard. You write what you want on your Tracker (GitHub Issues or Azure DevOps Boards), say "go", and Nightjar has Claude Code build it and opens a draft pull request for you to review.
 
-This guide is the short path. The [README](../../README.md) is the full reference, with every flag and key.
+This guide is the short path, and its Configure pages hold every key of `factory.json` and your own settings. The [README](../../README.md) is the full reference for the rest, with every command and flag.
 
 How it works:
 
@@ -35,9 +35,12 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 ## Configure
 
-- [Configure](configure.md): you want to change what `factory.json` says
+- [`factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
+- [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
 - [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro
-- [Custom Adapter modules](../custom-adapters.md): your Tracker or Code host is neither GitHub nor Azure DevOps
+- [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
+- [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub
+- [Custom Adapter modules](../custom-adapters.md): you are writing that Adapter module
 
 ## Help
 

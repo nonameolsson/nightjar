@@ -86,7 +86,7 @@ A Feature may carry a **`**Workflow:**`** line anywhere in its body, on a line o
 **Workflow:** design-review
 ```
 
-The rest of the line is the Workflow's name. Without the line the Feature gets the repo's `defaultWorkflow`, if it has one; a name no Workflow has marks the Feature as needing info. See the README's Workflows section.
+The rest of the line is the Workflow's name. Without the line the Feature gets the repo's `defaultWorkflow`, if it has one; a name no Workflow has marks the Feature as needing info. See [Workflows](articles/workflows.md).
 
 ## A Feature's base branch
 

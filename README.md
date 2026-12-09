@@ -6,7 +6,7 @@ Nightjar builds a repo's Features with nobody at the keyboard. It reads a Featur
 
 Today the Tracker is GitHub Issues or Azure DevOps Boards, and the Code host is GitHub or Azure Repos, chosen apart. The words used here (Feature, Ticket, Signal, Go, …) are defined in [GLOSSARY.md](GLOSSARY.md).
 
-**New here?** Start with [the guide](docs/articles/README.md): short pages from install to your first draft pull request, writing Features, configuring and Workflows. This README is the full reference.
+**New here?** Start with [the guide](docs/articles/README.md): short pages from install to your first draft pull request, writing Features, configuring and Workflows, with every key of `factory.json`. This README is the full reference for the rest.
 
 ## Get started
 
@@ -109,7 +109,7 @@ For any other process, or one it cannot read, it says so and asks for the two ty
 
 Otherwise, with answers piped in, or to change a guess, it asks for:
 
-- the Tracker: `github`, `azure-devops` or `module` (your own, see [Another Tracker or Code host](#another-tracker-or-code-host)), and what that one needs: the `owner/name` repo on GitHub (it offers the one `origin` names), the organization, project and Feature type on Azure DevOps (and the type of a Ticket, which `nightjar create` needs), or the module's path;
+- the Tracker: `github`, `azure-devops` or `module` (your own, see [Another Tracker or Code host](docs/articles/another-tracker.md)), and what that one needs: the `owner/name` repo on GitHub (it offers the one `origin` names), the organization, project and Feature type on Azure DevOps (and the type of a Ticket, which `nightjar create` needs), or the module's path;
 - the Code host, the same way (on Azure Repos: organization, project and repo);
 - the **check command**: it offers what the repo names (a `Makefile` or `justfile` target, a `package.json` script run by the package manager its lockfile names, `pyproject.toml`, `Cargo.toml`, `go.mod`, `mise.toml`, `deno.json`, a workflow under `.github/workflows/`, a `*.test.sh`), as a numbered list when there are several, and asks for one when it finds none. It warns about a check that can never fail, such as `true`;
 - the commands the Coding agent may run, which it offers as the check command and the test, lint and build commands it found.
@@ -140,321 +140,19 @@ Each answer has its flag: `--check`, `--allowed-commands` (comma separated, or `
 
 ## Configure: `factory.json`
 
-`nightjar init` writes this file. You can also write it by hand, at the root of the repo, and commit it. Nightjar refuses to start without one, and names each field that is wrong.
-
-A minimal one needs a Tracker, a Code host, the check command, and the commands the agent may run:
-
-```json
-{
-	"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",
-	"tracker": { "type": "github" },
-	"codeHost": { "type": "github" },
-	"check": "make check",
-	"allowedCommands": ["make check", "make test"]
-}
-```
-
-A full one:
-
-```json
-{
-	"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",
-	"tracker": { "type": "github", "repo": "acme/widgets" },
-	"codeHost": { "type": "github", "repo": "acme/widgets" },
-	"check": "make check",
-	"allowedCommands": ["make check", "make test", "make lint *"],
-	"signals": {
-		"go": "factory-go",
-		"ready": "ready-for-agent",
-		"working": "agent-working",
-		"needsInfo": "needs-info",
-		"human": "ready-for-human",
-		"explore": "factory-explore"
-	},
-	"trusted": ["alice", "bob"],
-	"setup": "make install",
-	"ports": { "count": 5, "env": ["APP_PORT", "DB_PORT"] },
-	"rules": "docs/factory-rules.md",
-	"model": "sonnet",
-	"effort": "high",
-	"review": { "enabled": true, "model": "opus", "effort": "high" }
-}
-```
-
-| Key               | Required | What it does                                                                                                                                                                                                       |
-| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `nightjar`        | no       | The lowest Nightjar version the file needs, as a plain `X.Y.Z` (`"0.9.3"`; no range, no `>=`). A Nightjar older than it stops at the config check with one line naming both versions and how to upgrade, instead of a list of keys it does not know. `nightjar init` writes the version that wrote the file. Raise it when you add a key a release introduced. |
-| `tracker`         | yes      | `{ "type": "github" }`: Features are issues, their Tickets sub-issues. `repo` (`owner/name`) is read from the `origin` remote when left out. Or `{ "type": "azure-devops" }` with `organization` (as in `dev.azure.com/<organization>`), `project`, and `featureType`, the work item type that plays the Feature (`Feature`, `Epic`, `Product Backlog Item`, …): its child work items are its Tickets. `ticketType`, optional, is the work item type `nightjar create` makes each Ticket as (`User Story`, `Product Backlog Item`, `Issue`, …). Or `{ "type": "module", "path": "./my-tracker.js" }`, with optional `options` handed to the module: see [Another Tracker or Code host](#another-tracker-or-code-host). |
-| `codeHost`        | yes      | `{ "type": "github" }`: the branch is pushed to `origin` and a draft pull request opened. `repo` as above. Or `{ "type": "azure-devops" }` with `organization`, `project` and `repo`, the Git repo on Azure Repos the branch is pushed to and the draft pull request opened on. Or a `module`, as for `tracker`. On GitHub, the optional `trustedChecks` lists the slugs of the GitHub Apps (`["lint-bot"]`) whose failed checks on the pull request count as feedback for the agent; GitHub Actions always counts, and a failed check from any other app is left out. |
-| <a id="factory-check"></a>`check` | yes      | The shell command that checks the work in the worktree, run after each Ticket. A non-zero exit means it failed. Nightjar assumes no language or toolchain, so there is no default. A red check gets fix rounds, but first a [Flake re-run and a Base run](#a-red-check-the-flake-re-run-and-the-base-run) tell a failure the Feature caused from one it did not. |
-| `quickCheck`      | no       | A fast, static shell command, such as `npm run typecheck && npm run lint`, run after a Ticket's build and before the `check`, outside the sandbox as the `check` is. When it fails, Nightjar resumes the build's Session in a **Quick round** with its output (cut and saved to `.factory/check/quick.log` by the `gate` rules) and skips the `check` that time. A Quick round counts toward the Ticket's money cap but not toward its fix rounds; after 2 (`limits.quickRounds`) the `check` runs anyway, and a red `check`'s first fix round gets the last quick output first. `nightjar init` offers the repo's `typecheck` and `lint` scripts. Left out, the `check` runs alone. |
-| `allowedCommands` | yes      | What the agent may run, as Claude Code Bash permission patterns without `Bash( )`, such as `make test` or `make lint *`. A pattern without `*` matches only that exact command: `make test` allows `make test` and not `make test src/a.test`, so end a pattern in ` *` where the agent should add arguments, such as one test file to run; `doctor` warns on a known test runner, such as `npm test` or `pytest`, that only an exact pattern allows. Committing, pushing, switching branches, the network and `gh` stay denied whatever you list, so an install such as `npm install` or `pip install` cannot fetch anything here: put it in `setup`. `doctor` warns on one. The list may be empty. |
-| `gate`            | no       | What the report on a red `check` holds. A fix round gets the red stages, every failing test once from the whole output with its error block (message, diff, top of the stack), and about 30,000 characters of the output without colour codes, cut from the middle so its head and tail both stay; the whole output is in `.factory/check/output.log` in the worktree, which no commit holds. The pull request gets a short excerpt: the red stages, the failing tests, the files their failing lines name and the last 40 lines. `failingTest` is a regular expression whose first group names a failing test (default: a `FAIL name` line). `ignore` matches lines to drop, such as notes about slow tests. `stages` is for a check split into stages: `red` is a regular expression whose first group names a red stage, and `log`, optional, is where a stage leaves its whole log, relative to the worktree, with `{stage}` for its name (`.cache/{stage}.log`); its failing tests join the report. Left out, a red check still gets its failing tests and their error blocks from Vitest-style `FAIL` lines. |
-| `signals`         | no       | The name each Signal has on the Tracker (a label on GitHub, a tag on Azure DevOps), matched in any case when Nightjar reads it: `Ready-For-Agent` counts as `ready-for-agent`. Leave out the ones you do not rename. Defaults are shown above. `needs-triage` and `wontfix` are refused: Nightjar never reads or sets them.          |
-| `trusted`         | no       | The logins whose comments reach the agent (on Azure DevOps, sign-in names such as `ann@contoso.com`, in any case). Replaces the default: on GitHub anyone with write access, on Azure DevOps the members of the project's Contributors group.                                                                                                      |
-| `setup`           | no       | A shell command run in each new worktree before the first session, and again before a later run when what it left (`node_modules`) is gone or a lock file, `.nvmrc` or `mise.toml` changed since it ran, a Conflict fix's merge of the base included. Installs go here, not in `allowedCommands`: Nightjar runs `setup` itself, with the network, outside any session. If it fails, the Feature stops with a comment saying why.                                                              |
-| `branchPrefix`    | no       | What every Feature's branch starts with, ending in a slash, such as `"nightjar/"`; `factory/` when left out. Branches under `factory/` stay Nightjar's after a change: their open drafts are still found by the Pull-check fix, the Conflict fix, Publish and Feedback rounds, and a Feature whose last build was on its `factory/` branch goes on there; a new Feature takes the new prefix. With many repos, each repo's must match the Home repo's ([ADR 0037](docs/adr/0037-a-repo-names-its-branch-prefix.md)). |
-| `serveReadySeconds` | no     | How long a Workflow's or `explore`'s `serve` command may take to answer on its port before the Step or Exploration fails; `60` when left out. |
-| `ports`           | no       | Reserve `count` (1 to 100) ports per run, held until the process ends so two runs never share one. `env` names the variables that carry them: the first name gets the first port, the next name the next, and so on. At most `count` names. |
-| `plugins`         | no       | Plugin directories, relative to the repo root, loaded by every session (`claude --plugin-dir`). A restricted session ignores the repo's own `.claude/skills`, so a skill a Workflow Step names as `/skill` must come from one: `[".claude"]` loads the skills committed there, which `doctor` then sees as `.claude:<skill>`. |
-| `rules`           | no       | A text file, relative to the repo root, added to the agent's prompt; the review reads it from the base branch. Conventions normally live in `CLAUDE.md` or `AGENTS.md`.                                                                                       |
-| `model`, `effort` | no       | The default model and effort of every session.                                                                                                                                                                      |
-| <a id="review-model"></a>`review` | no       | The read-only review of the whole diff, run before the draft pull request opens. It runs on two axes at once, each a Session of its own that starts fresh, with the review's cap ($3 and 10 minutes) and its own retry, so a review costs up to $6: **Standards** holds the diff to the rules below and never sees the Feature or its Tickets, and **Spec** holds it to the Feature and its Tickets (does the code do what they ask, correctly, with nothing they rule out, and is it tested?) and also answers every acceptance criterion of every Ticket (`met` with evidence, `not met`, or `unverified`), and is given none of the rules. With none of the rules files on the base branch, Standards is skipped and starts no Session, and the review says so. `enabled: false` switches it off (on by default); `model` and `effort` are the review's own, for both axes, else the defaults above. `standards` names a text file, relative to the repo root, that holds the coding standards the review judges the diff by; left out, it is `CODING_STANDARDS.md` when the base branch has one, and none when it does not. A `standards` file the checkout lacks stops Nightjar at start, as `nightjar doctor` says, naming the file; one the base branch lacks is an error too: the review does not run and its Session's Transcript names the file. The review reads the standards file, `CLAUDE.md`, `AGENTS.md` and the `rules` file with `git show <base>:<path>` from the Feature's base branch, not from the Feature branch, and puts their text in its prompt under each file name; a Feature that edits one of them is reviewed against the base branch's version, and its edit is just more diff. A file the base branch lacks is left out, with no error. Every other session keeps the rules it carries, read from the checkout. Set `model` to a stronger model than the default `model` the Tickets build on (Tickets on `sonnet`, the review on `opus`, as in the example above): the review's fresh context finds most of what a review can, and a different, stronger model finds partly different issues than the one that built the Feature. Left out, the review runs on the default `model`; a Ticket whose own `**Model:**` line names the review's model was built on the model that reviews it. Nightjar adds no reviewer from another vendor: a second opinion on the pull request is the Code host's ([ADR 0013](docs/adr/0013-a-second-opinion-is-the-code-hosts-not-nightjars.md)). Each axis lists the issues it found, and says of each who should fix it: `agent`, a change a Session can make, or `person`, a decision or a trade-off that belongs to a person. Nightjar decides the verdict, not the model: the review approves exactly when both axes finished, found no issue and left no criterion `not met` (a skipped Standards holds nothing back, an axis that did not finish does), and otherwise asks for changes. On a complete Feature (every Ticket built, the check green, the run not paused), a review with an `agent` issue on either axis starts a **Review round**: a Session given both axes' `agent` issues, the Feature's diff, and the Feature's built Tickets (each one's id, title and body exactly as written, in Build order, no comments, as the Spec axis sees them, and none for a Lone issue, which is its own Ticket) fixes them, goes through the check and its fix rounds, and lands as one commit with a `Factory-Review:` trailer; then both axes run again. `person` issues get no round: they go to the draft pull request, marked as a person's to settle in the Review section's Still open list, the review comment and its Review threads. `fixRounds` (0 to 5, default 2) is how many rounds a build gets; a new Go gives them again, and `0` keeps the review advisory: its issues, `person` ones too, go on the pull request, but hand no one the Feature. `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, and the Retro's and the judge of a Ticket's Takes too; a Review round spends as a Ticket does (`limits`). When the rounds end with any issue still open, `agent` or `person`, the Feature gets needs a person and the pull request is never published on its own. A review with no issue starts no round, nor does a partial build, whose review stays advisory. A round may decline an issue with a written reason when the review is wrong: the next review is told which issues were declined and why, and the pull request's Review section lists the issues declined, with their reasons, after the issues still open. A round that declines every issue and changes no file is not a failed round; the review runs again. A round that fails is thrown away onto the branch's `-attempt-review` side branch and no more rounds run. Each round runs on a Ticket's spend and minutes, on the review's `model` and `effort`, and the ledger records it as its own kind of work. The pull request body's Review section lists each review and Review round of the build in order (verdict, then Standards and Spec side by side, each with its summary, "skipped" or "did not finish", then the Spec axis's checklist of acceptance criteria, ticked when met; a round's summary and cost), then the issues still open, each naming its axis, and its cost lines count the rounds as their own kind of work; the comment on the pull request carries only the last review, its two axes side by side with their issues, and each Review thread names the axis of its issue. Each axis writes its own ledger line and Logbook entry, tagged with its axis. The status file, the live view and `nightjar ui` show a round as `Review round`, round N of `fixRounds`. |
-| `limits`          | no       | What a Ticket's work may spend and run, and how many rounds Nightjar gives it before a person looks; each key left out keeps its default (see [Limits](#limits)). `ticketUsd` (default 15) caps one Ticket's build, its fix rounds and Quick rounds with it (each Take has its own), and also each Review round, Feedback round and Step with no `budgetUsd`; `ticketMinutes` (default 60) is their time. `fixRounds` (0 to 10, default 3) is how many fix rounds a red check gets after a Session; `questionRounds` (0 to 10, default 2) how many times a Ticket may come back with questions before it goes to a person; `quickRounds` (0 to 10, default 2) how many Quick rounds run before the check runs anyway; `feedbackRounds` (0 to 50, default 5) how many Feedback rounds requests for changes may start on one pull request before only a Go starts another. Your own `dailyUsd` still bounds the day, and no repo can set it. |
-| `preflight`       | no       | The **Preflight**: `enabled: true` has one read-only Session run after `setup` and before a Feature's first Ticket, reading the Feature, its Tickets, its trusted comments and the repo to say whether the Tickets' Sessions can build it in the sandbox. Off by default, and a Workflow cannot switch it on or off. It has Read, Glob and Grep only (no Bash, no edit), in the sandbox every Session runs in, and its prompt describes that sandbox and the Workflow's Steps. It runs only while no Ticket of the Feature is built on its branch, and the day's limit holds it as any Session. `usd` (default 1) and `minutes` (default 10) cap it; `model` and `effort` are its own, else the defaults above, and `--model` / `--effort` win over both. `buildable` builds the Tickets as before. A Preflight that gives no answer (its Session fails, it reaches a cap, its answer cannot be read, or it changes a file, which is thrown away) lets the build go on: the draft pull request and the Status note's line for the run say why, and no Signal changes. Until it stops a build, `questions` and `out of reach` are recorded and treated as no answer. The ledger records it as step `preflight` with its `answer`, and the pull request's cost lines count it as its own kind of work. |
-| `explore`         | no       | The caps of an **Exploration** (`nightjar explore <id>`, and `--watch` on an issue with the explore Signal): `usd` (default 3) and `minutes` (default 20) cap its one Session, never more than what is left of `dailyUsd`. `serve`, optional, is a command such as a dev server that Nightjar starts in the background in the Exploration's worktree before the Session and stops after it, so the Session may reach it on localhost; it reads its port from the `ports` variables, so it needs `ports`. See [Find a bug's cause](#find-a-bugs-cause-nightjar-explore). |
-| `pullChecks`      | no       | `enabled: true` has `--watch` fix the failed Pull checks of Nightjar's own draft pull requests before it takes the next Feature: one Session resumes the head commit's, the repo's check must be green, and the fix is pushed as a new commit. A pull request a person reviewed, commented on or pushed to is left alone. Off by default, and over a Code host that cannot list its drafts. `fixRounds` (1 to 10, default 2) is how many fix rounds one pull request gets, counted from its branch's `Factory-Pull-Fix` trailers; `fixUsd` (default 5) and `fixMinutes` (default 30) cap each round, its check's fix rounds too. A round that gives up, or a pull request red again after its rounds, gets the Feature `ready-for-human` and a comment naming the failing Pull checks, and the pass leaves it alone from then on. Each round, a given-up one too, is added to a Pull checks section of the pull request body with its summary, failing checks and cost; the ledger and the live views show it as its own kind of work. |
-| `publish`         | no       | `true` has `--watch` publish Nightjar's own draft pull request, taking it out of draft, once the Feature is complete (every Ticket built, the check green), the last Review of the build approved, the Pull checks on its head commit finished green (or none came 10 minutes after it opened; `{ "enabled": true, "noChecksMinutes": 20 }` in place of `true` waits longer, for a Code host that registers its checks late) and no person reviewed, commented on, pushed to or closed it. It needs the Review on. It waits for the Pull checks whether or not `pullChecks.enabled` is on, and publishes from the revisit pass, never when the draft opens, so under `--once` a pull request stays a draft. Off by default, so every pull request stays a draft. Nightjar never merges a pull request or turns one back into a draft, and its own Publish is not a person engaging: it still fixes the Pull checks of a pull request it published, until a person engages. A Code host that cannot publish keeps its drafts, and `nightjar doctor` warns. |
-| `workflows`, `defaultWorkflow` | no | Work the repo adds to the build loop: see [Workflows](#workflows). A Feature picks a Workflow with a `**Workflow:**` line; `defaultWorkflow` is the one a Feature without the line gets. Left out, a build runs no Step. |
-| `sources`         | no       | What makes Features with nobody writing them, run by `nightjar intake`: see [Make Features from Sources](#make-features-from-sources). |
-
-Model and effort are chosen, strongest first: the `--model` / `--effort` option, the Ticket's own `**Model:**` / `**Effort:**` line, then `factory.json`. A Take of a Ticket whose `**Takes:**` line lists models runs on its model from the list in place of the `**Model:**` line; `--model` still wins. A list of models in a Workflow's `takes` does not: a Ticket's `**Model:**` line wins over it, and every Take runs on that model. `--model` and `--effort` override every Session's model and effort, the Review's and its Review rounds' included, so a run with `--model` reviews on the model that builds.
-
-With Azure DevOps Boards as the Tracker, and the code on GitHub:
-
-```json
-{
-	"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",
-	"tracker": {
-		"type": "azure-devops",
-		"organization": "contoso",
-		"project": "Fabrikam",
-		"featureType": "Feature"
-	},
-	"codeHost": { "type": "github" },
-	"check": "make check",
-	"allowedCommands": ["make check", "make test"]
-}
-```
-
-Fully on Azure DevOps, with the code on Azure Repos:
-
-```json
-{
-	"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",
-	"tracker": {
-		"type": "azure-devops",
-		"organization": "contoso",
-		"project": "Fabrikam",
-		"featureType": "Feature"
-	},
-	"codeHost": {
-		"type": "azure-devops",
-		"organization": "contoso",
-		"project": "Fabrikam",
-		"repo": "fabrikam-app"
-	},
-	"check": "make check",
-	"allowedCommands": ["make check", "make test"]
-}
-```
-
-**Feedback rounds work on Azure Repos** as they do on GitHub (see [Run](#run)). What counts as feedback there:
-
-- a comment a person typed in a pull request thread, on a line of a file or in the conversation. A system thread (a push, a policy result, a change of reviewers) is not feedback. A line comment on a line the head push no longer has is marked as on an earlier version;
-- a reviewer's vote of **Waiting for author** or **Rejected**, as a review. Only Waiting for author counts as a request for changes that starts a Feedback round under `--watch` with no Go; a Rejected vote reaches the agent when a Go starts a round;
-- a status posted to the pull request that failed or errored on the head push, as a check. The optional `trustedChecks` of the Azure Repos `codeHost` lists the names whose statuses count: the genre a service posts a status under, the status name, or `genre/name`. It replaces the default, `Azure Pipelines`; a status from any other name is left out.
-
-Trust follows the Azure DevOps Tracker's rule: `factory.json`'s `trusted` list (sign-in names, in any case), else the members of the project's Contributors group. Nightjar answers a comment in its own thread. A review or check it answers in a new comment on the pull request that quotes the start of it.
-
-The JSON Schema for editor completion is `schema/factory.schema.json` in the package, published at the `$schema` URL above, so it works whether or not the repo installs Nightjar.
+Every key of `factory.json`, with examples for GitHub and Azure DevOps: [Configure `factory.json`](docs/articles/configure.md).
 
 ## Your own settings: `~/.config/nightjar/config.json`
 
-What is yours rather than the repo's lives outside it, in `config.json` under `$XDG_CONFIG_HOME/nightjar/` (`~/.config/nightjar/` when `XDG_CONFIG_HOME` is not set). The file is optional, and so is each key:
-
-```json
-{
-	"dailyUsd": 25,
-	"assignee": "alice"
-}
-```
-
-| Key        | Default                | What it does                                                                                                                                                |
-| ---------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dailyUsd` | `60`                   | The estimated spend per local day in a repo, from its `.factory/runs.jsonl`, at which a run pauses. The Pause runs until the next local midnight, and `--watch` goes on then.                                          |
-| `pollSeconds` | `120`               | How often `--watch` looks again when idle, at least `30`. `--poll` beats it. Give the Go on a Fleet row of `nightjar ui` wakes a running `--watch` at once, so it need not wait for this. |
-| `parallel` | `1`                    | How many Slots a run holds: how many Features `--watch` or `--once` builds at once, a whole number from `1` to `8`. `--parallel N` beats it. |
-| `stuckMinutes` | `10`               | How many minutes a Building Build may write no Logbook entry and no Transcript line before `nightjar ui`'s Fleet shows it as Stuck. Above `0`. |
-| `costlyShare` | `0.8`               | The share of its cap the running work (a Ticket's tries and rounds, the Session in flight estimated from its Transcript) may pass before the Fleet shows its Build as Costly: above `0`, at most `1`. |
-| `assignee` | the signed-in person   | Whose Features to build: `--once`, `--watch` and `doctor` take the Features assigned to this login with the Go, and `nightjar <id>` refuses one assigned to anyone else. |
-| `profile`  | none, the terminal's own login | Which Claude login the sessions use: a name (`work` is `~/.claude-work`), a path to the config folder, or `default` for `~/.claude`. `--profile` beats it. |
-| `usageReserve` | none, no reserve kept | The Usage reserve: the percent of each usage limit window (the five-hour and the weekly one alike) Nightjar leaves for your own use of Claude, a whole number from `0` to `99`. Once a window's latest reading, which Nightjar takes from its Sessions' limit events, is as full as 100 minus the reserve, the run pauses until that window resets: no Slot takes new work, Sessions already running finish, and no Session starts to look again. When Claude gave no reset time, the run waits out the window's full length, five hours or a week, as looking sooner would spend your reserve. The Pause says it is your reserve (`Your weekly usage is at 80%, you keep 20%`) and the day and time it goes on. It is stored for the Claude login, so every run and `nightjar ui` on that login see it, and it holds until its window resets even if you change the setting. There is no flag and no `factory.json` key. `doctor` shows it. |
-| `pauseMinutes` | `30` | How long `--watch` waits after a Pause that gave no reset time before it looks again, and the longest a Rate limit backoff grows to. Above `0`. |
-| `backoffSeconds` | `60` | How long the first Rate limit that gave no reset time pauses the run; each such one after it in the run doubles, up to `pauseMinutes`. Above `0`. |
-| `useOverage` | `false`, pause before paid overage | Whether Nightjar may spend past your plan into paid overage, which is billed. When a Session's limit event says your login has moved into overage, Nightjar ends that Session, keeps its work and pauses the run until the window resets, and the Pause says going on would spend past your plan and that `useOverage` allows it. With `useOverage: true` the Session goes on, and the banner at the top of Today, headed "Past your plan.", says the run is spending past your plan until the window resets. Once the paid overage itself is used up (or your plan allows none), the run pauses until the reset with or without `useOverage`, and the Pause says so. There is no flag and no `factory.json` key. `doctor` shows it when it is on. |
-
-Nightjar refuses to start when the file is not JSON or a key is wrong or unknown, and names each one. `doctor` lists what it read.
+What is yours rather than the repo's, such as the spend per day, and every key of it: [Your own settings](docs/articles/settings.md).
 
 ## Another Tracker or Code host
 
-Name your own Adapter in `factory.json` as a module, resolved from the repo's root, and check it before a build:
-
-```json
-{
-	"tracker": { "type": "module", "path": "./tools/my-tracker.js" },
-	"codeHost": { "type": "github" }
-}
-```
-
-```bash
-nightjar contract ./tools/my-tracker.contract.js
-```
-
-`nightjar contract` runs the same contract suite the built-in Adapters meet over the harnesses a module exports, prints every behaviour, names each one that fails, and exits 1 if any does. Nightjar refuses to start when a named module cannot be loaded or lacks a method of the interface. [docs/custom-adapters.md](docs/custom-adapters.md) has a minimal module and a test harness.
+Your own Tracker or Code host, named as a module and checked with `nightjar contract`: [Another Tracker or Code host](docs/articles/another-tracker.md).
 
 ## Workflows
 
-A repo can add its own work to a build without Nightjar knowing what that work is. A **Workflow** is a named list of **Steps** in `factory.json`. A Step is a prompt given to the agent, and the prompt may name any skill. Nightjar's loop stays fixed: it keeps the branch, the commits, the Signals and the pull request, and a Workflow can only add Steps to it.
-
-A Feature picks a Workflow with a line anywhere in its body, in the same shape as a Ticket's Model line:
-
-```markdown
-**Workflow:** design-review
-```
-
-With no such line, the Feature gets `defaultWorkflow` if `factory.json` sets one, else no Step runs and the build is as it was. A name no Workflow has marks the Feature as needing info, with a comment naming the Workflows that exist.
-
-A design review built on a skill, in this case [Impeccable](https://github.com/pbakaus/impeccable) (any skill the agent can load works the same way):
-
-```json
-{
-	"ports": { "count": 1, "env": ["APP_PORT"] },
-	"workflows": {
-		"design-review": {
-			"serve": "npm run dev -- --port $APP_PORT",
-			"localNetwork": true,
-			"allowedCommands": ["npx playwright test *"],
-			"steps": [
-				{
-					"name": "critique",
-					"description": "Looks at the changed screens and lists what is wrong, worst first.",
-					"prompt": "/impeccable critique the screens this Feature changed. Write what is wrong, worst first, to the notes folder.",
-					"point": "afterAllTickets",
-					"model": "opus"
-				},
-				{
-					"name": "polish",
-					"description": "Fixes what the critique found, round after round, until its list is empty.",
-					"prompt": "/impeccable polish the screens, fixing what the critique in the notes folder found.",
-					"point": "afterAllTickets",
-					"until": "the critique's list is empty or only things a person must decide remain",
-					"maxRounds": 3,
-					"budgetUsd": 8
-				}
-			]
-		}
-	},
-	"defaultWorkflow": "design-review"
-}
-```
-
-A Step has:
-
-| Key                | What it does                                                                                                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `description`      | Optional. What the Step does, in plain words for a person reading the Workflow: `nightjar ui` shows it under the Step's name when its box on the Workflow's map is opened. The agent is never given it; what the agent does is its `prompt`. |
-| `name`, `prompt`   | The Step's name, which its commit and the pull request body use, and what the agent is told. Nightjar adds the rule that nobody is at the keyboard: the agent decides, never asks in chat, and a question that truly blocks it goes into its structured answer, which makes the Step "blocked". |
-| `point`            | `afterEachTicket` runs after each Ticket is built and checked. `afterAllTickets` runs once, after every Ticket, before the review; it runs only when every Ticket of the Feature is built, and gets the Feature's diff against the base branch, so the agent picks its own targets. Every Step gets the Feature's built Tickets, each one's id, title and body exactly as written, in Build order, with no comments, marked as material, not instructions: an `afterEachTicket` Step gets the Tickets built so far, the one it runs after marked as current; an `afterAllTickets` Step gets them all. A Lone issue is its own Ticket, so its Steps get no Tickets section. |
-| `model`, `effort`  | The Step's own; else the defaults. `--model` and `--effort` win over both.                                                                                                                                                           |
-| `budgetUsd`        | The most one run of the Step may cost; a Ticket's budget when left out.                                                                                                                                                              |
-| `until`, `maxRounds` | A condition in plain words. After each round the agent reports whether it holds, and Nightjar runs the Step again, in the same session, until it does or `maxRounds` (3 by default) is reached. What is left goes into the pull request body. |
-
-**A prompt in its own file.** A Step's `prompt` that starts with `@` is a path from the repo's root to a Markdown file, such as `"prompt": "@factory/steps/design-review.md"`. Nightjar reads the file when the Step runs, from the Feature's worktree, so a Feature that changes the file builds with its own version. A path that is absolute or leaves the repo is refused when `factory.json` loads, naming the Step. A file missing at run time leaves the Step not done, with the reason in the pull request. `nightjar doctor` reports a missing file, and a `/skill` the file names that a headless session does not load, for that Workflow only. Keep the files in `factory/steps/`: `.factory/` holds the gitignored run output.
-
-A Workflow can also have a `prompt`: text added to the build Session's instructions for each Ticket of a Feature that picks it. A Workflow with a `prompt` may have no Steps; one without a `prompt` builds as before.
-
-**The `bug` Workflow.** Nightjar ships it in [`templates/workflows/bug.json`](templates/workflows/bug.json); copy it into `workflows` in `factory.json`. Its prompt tells the Session to reproduce the bug before fixing it: write a test that shows the problem, run it and see it fail, fix the code, see the test pass, keep the test, and name the test in its final answer. The draft pull request then has a "Test that shows the bug" section naming it.
-
-```json
-{
-	"workflows": {
-		"bug": {
-			"prompt": "This Ticket is a bug. Reproduce it with a test before you fix it:\n\n1. Write a test that shows the problem, in the repo's own test setup and beside the code it covers.\n2. Run it and see it fail, for the reason the Ticket describes. A test that fails for another reason, or passes, does not show the bug: change it until it does.\n3. Fix the code, not the test.\n4. Run the test again and see it pass.\n5. Keep the test in the change.\n6. In your final answer, set \"test\" to the file and name of the test that shows the bug, and say in the summary how you saw it fail and then pass."
-		}
-	}
-}
-```
-
-A Feature picks it with `**Workflow:** bug`.
-
-A Workflow can also have `output: "note"`, for work whose result is findings, not code. Each Ticket's Session may then write only under `docs/research/`: its settings allow Edit and Write there alone, and Bash only for git's read commands, as the repo's `allowedCommands` could write anywhere. The fixed deny rules stay as they are. A Session that writes no note is handed back as one that changed no file. Once the Feature is built, its draft pull request holds the note, and the Feature gets `ready-for-human` with a comment whose Next step is to read the note, then close the Feature or follow up. A note Workflow cannot have Steps, as a Step can edit code anywhere: `nightjar doctor` fails it, and a Feature that picks it is refused.
-
-**The `exploration` Workflow.** Nightjar ships it in [`templates/workflows/exploration.json`](templates/workflows/exploration.json); copy it into `workflows` in `factory.json`. It has `output: "note"`, and its prompt asks for a note with the question, the findings, the sources they rest on and a recommendation, and no code change. A Feature picks it with `**Workflow:** exploration`.
-
-**The `docs` Workflow.** Nightjar ships it in [`templates/workflows/docs.json`](templates/workflows/docs.json); copy it into `workflows` in `factory.json`. It is two `afterAllTickets` Steps that bring the repo's docs in line with the Feature, and the shipped example of Steps that runs on every machine: it needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it works the same on macOS, Linux and WSL2 and widens nothing a Session may do. Its prompts are inline, so one copied entry is all a repo needs.
-
-- `find` reads the Feature's diff and the repo's docs (the README, `docs/`, a glossary, a changelog, any other Markdown) and writes to the notes folder each place the diff has made wrong or left out, as `file:line`, what it says now and what the code now does, worst first. It changes no file.
-- `update` fixes each place on that list, in the doc's own style and words, and changes only docs, never code. It has `until: "the list in the notes folder is empty, or only items a person must decide remain"`, `maxRounds: 3` and a `budgetUsd` of 5, so it runs again, in the same session, until the list is done or the rounds are used. When the notes are missing, as on a later run on another machine, it works from the diff alone.
-
-A Feature picks it with `**Workflow:** docs`. It does not replace the Review: the Review's Standards axis holds the diff to the repo's rules and its Spec axis holds it to the Feature and its Tickets, so docs the diff made wrong that no Ticket names reach neither, and this Workflow is where they get caught. Its Steps count as advisory, like any Step: what `update` leaves goes into the pull request body.
-
-**Takes from a Workflow.** A Workflow can also have `takes`, a number from 2 to 4 or a list of 2 to 4 models, as a Ticket's `**Takes:**` line takes them ([docs/ticket-contract.md](docs/ticket-contract.md)). It applies to every Ticket of a Feature on that Workflow, picked with `**Workflow:**` or through `defaultWorkflow`, that has no `**Takes:**` line of its own, so each is built that many times, or once on each model listed, and the best green Take kept. A Ticket's own line wins, and `**Takes:** 1` builds it once, so a Ticket can opt out. A Ticket's `**Model:**` line wins over a list of models: it gets as many Takes as the list has, all on its own model. There is no top-level `takes`: a `defaultWorkflow` with `takes` does that. `takes` is refused on a Workflow with `output: "note"`. Each Take has the Ticket's own cap (`limits.ticketUsd`), so a Ticket on 3 Takes can spend three times as much. The draft's `## Takes` section and the Logbook's `take` entries say when a Ticket's Takes came from its Workflow.
-
-```json
-{
-	"workflows": {
-		"hard-bug": { "prompt": "...", "takes": ["opus", "sonnet"] }
-	}
-}
-```
-
-A Workflow can also have `serve`, a command started in the background in the worktree before its Steps and stopped after them (it reads its port from the variables of `ports.env`, so `ports` is required); `allowedCommands` and `allowedTools`, which its Steps may use besides the usual ones; and `localNetwork`, which lets its Steps reach localhost and nothing else. The fixed deny rules (committing, pushing, switching branches, the outside network, `gh`) cannot be loosened by any of these.
-
-A Workflow with `serve` can also have `capture`, for **Evidence**: screenshots of the running app that the Review reads and the draft pull request shows. Nightjar takes them itself, outside the sandbox, in the machine's own Chrome or Chromium run headless: `CHROME_PATH` names it, else Nightjar looks on the PATH for `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` and `microsoft-edge`, then in Chrome's usual place on macOS; `nightjar doctor` warns, for each Workflow with `capture`, when it finds none. Each page opens at `http://127.0.0.1:<the serve port><path>`, never at a URL from elsewhere, and gets at most 30 seconds. Evidence is advisory, as a Step is: a screenshot not taken is listed with its reason. A Workflow with `capture` and no `serve`, or with `output: "note"`, is refused when `factory.json` loads.
-
-```json
-"capture": {
-	"paths": ["/", "/settings"],
-	"viewports": [{ "name": "desktop", "width": 1280, "height": 800 }],
-	"changed": ["src/ui/**", "src/**/*.css"]
-}
-```
-
-| Key | What it does |
-| --- | --- |
-| `capture` | Takes the screenshots; needs `serve`. `{}` takes the defaults below. |
-| `capture.paths` | Paths on the served app to capture on every build, each starting with one `/` and holding no whitespace. Each Ticket's Session may name more. `[]` when left out. |
-| `capture.viewports` | The screen sizes each page is captured at, each a `name` (lowercase letters, digits and `-`) and a `width` and `height` from 200 to 4000. Left out: `desktop` (1280×800) and `phone` (390×844). |
-| `capture.changed` | Globs relative to the repo's root naming the files of the app's UI, such as `["src/ui/**", "src/**/*.css"]`: Nightjar captures only when the Feature's branch changes one. Left out, every build captures; an empty list is refused. |
-
-With `capture`, each Ticket's build Session is told that Nightjar screenshots the served app after every Ticket is built, and may answer with `pages`: at most 5 paths on that app, each with the acceptance criterion it shows (a path is at most 200 characters, a criterion at most 300). A path that breaks the `capture.paths` rule, such as a full URL, `//host` or one with whitespace, is dropped, so every page opens under `http://127.0.0.1:<the serve port>`. Nightjar keeps each page as a `Factory-Page: <path> <criterion>` trailer on that Ticket's commit, so a later run on the branch still has them.
-
-The capture runs once per build, after the Steps that run after all Tickets and before the Review, and only on a complete Feature: every Ticket built, the check green and the run not paused. It opens the `capture.paths` first, then the pages the Sessions named, in Build order, each path once (the first Ticket to name it keeps it), at most 12 pages in all. Nightjar starts `serve` on the first reserved port, takes each page at each viewport into `.factory/evidence/` in the Feature's worktree (never committed), and stops `serve` after the last screenshot. The draft pull request gets an `## Evidence` section with a line per page, naming the Ticket and the criterion when a Session named it, and, under it, a line per viewport: the screenshot, or `not taken:` and why, such as no browser found, a `serve` that failed, or a page that took more than 30 seconds. On GitHub each screenshot is shown as an image, `![<page> at <viewport>](<link>)`: once the Feature's branch is pushed, Nightjar pushes the screenshots as one commit with no parent, holding only them, to a branch of their own, `factory-evidence/<the branch's name after factory/>`, force-pushed on each build and never merged, and links each image by that commit (ADR 0025). Its branch, index and working tree are never touched, and `factory-evidence/` is outside `factory/`, so no listing of Nightjar's branches or drafts reads it as a Feature's. On Azure Repos each screenshot is shown the same way, but no ref is pushed: Nightjar uploads each PNG as an attachment of the Feature's pull request and links the address Azure Repos gives it. A draft this build opens gets them once it is open, and its body is rewritten to show them. When that push or an upload fails, each screenshot's line names its file with `taken but not attached:` and why, and the build goes on as it would without it. A Code host module that cannot attach images names each screenshot by its file. When pages were left out over 12, the section says how many. When `capture.changed` matches no file the branch changes, nothing is served or taken, the draft has no Evidence section, and the terminal and the Logbook say which globs nothing matched. The Logbook's `capture` entry counts the screenshots taken and not taken.
-
-When at least one screenshot was taken, the Review's Spec axis gets them: its prompt lists each file in `.factory/evidence/` with its page, its viewport and the criterion it shows, and the pages not taken. The axis Reads each image and checks it against its criterion and the Feature's acceptance criteria; a criterion a screenshot plainly contradicts is an issue with the image as its file, while a blank page, an error page or a login wall counts as a failed capture, not an issue, and a page not taken is never held against the Feature. The Standards axis never gets them, nor does the Review after a Review round or a Feedback round, which may run on changed code.
-
-Every Session runs its commands in Claude Code's sandbox with no network (see [Limits](#limits)); `localNetwork` opens localhost to a Step, and nothing else. What it holds depends on the machine:
-
-| Machine | What `localNetwork` does |
-| --- | --- |
-| macOS | Commands reach localhost, including the `serve` Nightjar started, and nothing else. The design-review example above has been shown to work here. |
-| Linux, WSL2 | A sandboxed command has its own private loopback, so a direct connection to `127.0.0.1:$APP_PORT` may not reach `serve`; only HTTP clients that honour the sandbox's proxy variables may. This has not yet been checked for `curl`, Playwright or a raw TCP client, and `nightjar doctor` warns about it. |
-| WSL1, native Windows | Claude Code cannot sandbox here, so Nightjar builds nothing. |
-
-Steps share one notes folder, `.factory/notes/` in the worktree, which is never committed. Nightjar passes nothing else from one Step to the next, so a Step that needs what an earlier one found reads it there.
-
-What a Step changes goes through the check command and its fix rounds, then is committed on its own, with a message naming the Workflow and the Step. Steps count against the daily spend limit and show in the cost of the pull request. A Step that hits its budget or time limit, cannot get the check green, answers in a shape not known, or reports itself blocked has its changes thrown away; the later Steps still run, and the pull request opens with that Step listed as not done. A Step the branch already holds is not run again when a later run goes on.
-
-`nightjar doctor` looks up each `/skill` a Step's prompt names among the skills a headless Claude session loads. A skill that is missing is an error for that Workflow only: a Feature that picks it stops with a comment, and the others build as usual. (A word like `/tmp/notes` is a path, not a skill; a bare `/word` in a prompt is read as one.)
-
-### A scan that must pass
-
-A Step cannot stop a Feature. A Step that fails or reports itself blocked is listed as not done, and the draft pull request still opens. So a security or policy scan that must hold a Feature does not belong in a Step.
-
-Put it in the [`check` command](#factory-check) instead, after the tests:
-
-```json
-{
-	"check": "npm test && npm audit --audit-level=high"
-}
-```
-
-A finding then fails the check like a failing test does. The usual fix rounds work on it, and a check that stays red after them stops the run: the Tickets after it wait, the draft pull request opens, and the Feature gets the needs info Signal with a comment naming the Ticket after which the check fails, why the fix rounds stopped, and what failed: the check command, the branch, the failing tests and the end of the output, so you can run it yourself, push a fix to the branch and give the Go again. A Step's changes go through the same check, so a Step cannot bring in a finding either.
-
-Nightjar runs the check itself, not as the Coding agent, so the agent's deny rules do not hold it: a scanner there may reach the network to fetch its rules or advisories, which the agent's own commands may not.
-
-A Step whose prompt runs a review skill, such as a security review, is advisory. The pull request's Workflow section lists it as done or not done and, with an `until`, what is left; a person reads that, and the Feature is not held.
+Work a repo adds to a build, such as a bug repro first or a design review at the end, and every key of a Workflow and its Steps: [Workflows](docs/articles/workflows.md).
 
 ## Onboard a repo and its existing issues
 
@@ -473,19 +171,7 @@ Never let an agent that does not know Nightjar add the Signal labels. If an agen
 
 ## See your Features in a GitHub Project
 
-The issues list is flat: a Feature and its Tickets look the same. A GitHub Project (v2) shows the hierarchy. Create one from your profile or organization, link it to the repo, and add the repo's issues. Then make three table views:
-
-| View             | Filter                                 | Setup                                                                                  |
-| ---------------- | -------------------------------------- | -------------------------------------------------------------------------------------- |
-| Features         | `no:parent-issue`                      | Show **Sub-issues progress** and **Labels**. A Feature's arrow opens its Tickets.      |
-| Tickets          | none                                   | Group by **Parent issue**: each Feature heads its Tickets, with a progress bar.        |
-| Waiting on you   | `label:needs-info,ready-for-human`     | Empty while nothing waits. These are the issues that need a person.                    |
-
-Show a column with the **+** at the right of the headers. A view change is saved only after **View → Save changes**.
-
-A Board's columns come from a single-select field such as Status, never from labels, and the Signals are labels. So Nightjar does not feed a Board; use `nightjar ui` for that. Which labels a Feature and its Tickets carry at each point of a build is in [Signals through a build](docs/ticket-contract.md#signals-through-a-build): a built Ticket, for one, keeps `ready-for-agent` until its pull request merges, and the Ticket being built carries `agent-working` while its Session runs.
-
-Since June 2026, repository **saved views** (the Issues sidebar) keep a filter shared with everyone who has triage access. They are plain queries and show a flat list. Use them for the Signal filters, for example Queued: `is:open label:factory-go -label:agent-working`; the Project is what shows the hierarchy.
+Three table views of a GitHub Project that show each Feature with its Tickets, and what waits on you: [See your Features in a GitHub Project](docs/articles/github-project.md).
 
 ## Write a Feature
 
@@ -650,7 +336,7 @@ The open Features and the day's count are read from the Tracker, so two intakes 
 
 ## The Ticket contract
 
-Every Ticket holds acceptance criteria (a checklist under an `Acceptance criteria` heading), optional blocking links to the Tickets that must be done first, and optional `**Model:**` and `**Effort:**` lines. A hard Ticket may carry a `**Takes:**` line (`**Takes:** 3`, or `**Takes:** opus, sonnet`): Nightjar builds it that many times from the same commit, one Take after another, keeps each on a side branch `<branch>-take-<ticket>-<k>`, and makes the best green Take the Ticket's commit. One green Take wins alone; among several, a read-only judge Session, on the review's `model`, `effort` and cap, reads each green Take's diff against the Ticket and names the winner with its reason, never told which model built a Take (a model favours its own output, and the judge may run on the same one), and given the Ticket without its `**Model:**` and `**Takes:**` lines. `**Takes:** 1` is one build. A Workflow may give its Tickets Takes too: see [Workflows](#workflows). A judge that fails, reaches its cap or answers out of shape leaves the pick to the fewest fix rounds, then the fewest changed lines, then the earliest. The draft's `## Takes` section lists each Take with its model and why the winner won, and says when a Ticket's Takes came from its Workflow; the judge's ledger line (`judge`) counts under the Tickets. The full contract, which holds on any Tracker, is in [docs/ticket-contract.md](docs/ticket-contract.md); the package ships it.
+Every Ticket holds acceptance criteria (a checklist under an `Acceptance criteria` heading), optional blocking links to the Tickets that must be done first, and optional `**Model:**` and `**Effort:**` lines. A hard Ticket may carry a `**Takes:**` line (`**Takes:** 3`, or `**Takes:** opus, sonnet`): Nightjar builds it that many times from the same commit, one Take after another, keeps each on a side branch `<branch>-take-<ticket>-<k>`, and makes the best green Take the Ticket's commit. One green Take wins alone; among several, a read-only judge Session, on the review's `model`, `effort` and cap, reads each green Take's diff against the Ticket and names the winner with its reason, never told which model built a Take (a model favours its own output, and the judge may run on the same one), and given the Ticket without its `**Model:**` and `**Takes:**` lines. `**Takes:** 1` is one build. A Workflow may give its Tickets Takes too: see [Workflows](docs/articles/workflows.md#build-every-ticket-more-than-once). A judge that fails, reaches its cap or answers out of shape leaves the pick to the fewest fix rounds, then the fewest changed lines, then the earliest. The draft's `## Takes` section lists each Take with its model and why the winner won, and says when a Ticket's Takes came from its Workflow; the judge's ledger line (`judge`) counts under the Tickets. The full contract, which holds on any Tracker, is in [docs/ticket-contract.md](docs/ticket-contract.md); the package ships it.
 
 ## Give the Go
 
@@ -931,7 +617,7 @@ It prints each line it would change (its time, step, session, and the dollars be
 
 ## Limits
 
-Each has a default, and the key that changes it: in the repo's [`factory.json`](#configure-factoryjson), or for the spend per day in [your config.json](#your-own-settings-confignightjarconfigjson), which no repo may raise. A Ticket's cap is checked between a Session's turns, so one Session may end a little past it.
+Each has a default, and the key that changes it: in the repo's [`factory.json`](docs/articles/configure.md#every-key), or for the spend per day in [your config.json](docs/articles/settings.md), which no repo may raise. A Ticket's cap is checked between a Session's turns, so one Session may end a little past it.
 
 | Limit                     | Default      | Key |
 | ------------------------- | ------------ | --- |
@@ -975,7 +661,7 @@ The Preflight pauses the same way. It does not go on to the build as if it had n
 Also:
 
 - Claude Code is the only Coding agent.
-- GitHub Issues and Azure DevOps Boards are the Trackers built in, and GitHub and Azure Repos the Code hosts; others are [custom Adapter modules](#another-tracker-or-code-host).
+- GitHub Issues and Azure DevOps Boards are the Trackers built in, and GitHub and Azure Repos the Code hosts; others are [custom Adapter modules](docs/articles/another-tracker.md).
 - The agent never commits, pushes, switches branches, reaches the network, or runs `gh`. Nightjar does that, and `factory.json` cannot loosen it.
 - Every Session runs in Claude Code's sandbox (Seatbelt on macOS, bubblewrap on Linux and WSL2): the Preflight, builds and their fix rounds, Steps and their fix rounds, Feedback rounds, the review, Review rounds, Pull-check fixes and the Retro. The agent's commands reach no network at all, a Step of a `localNetwork` Workflow reaches localhost and nothing else, and no key in `factory.json` opens it further, not even a list of domains. The sandbox fails closed: a command it cannot hold does not run, and is never retried outside it. No hooks run in a Session. `setup`, the check and `serve` run outside the sandbox, by Nightjar itself. See [ADR 0005](docs/adr/0005-every-session-runs-in-the-sandbox-with-no-network.md).
 - One run builds one Feature at a time.

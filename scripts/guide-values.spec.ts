@@ -35,13 +35,30 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
 	['joining.md', 'DEFAULT_DAILY_USD', `$${daily} a day`],
 	['run.md', 'DEFAULT_DAILY_USD', `capped at $${daily}`],
-	['configure.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
-	['configure.md', 'DEFAULT_PARALLEL', `| \`parallel\` | \`${String(DEFAULT_PARALLEL)}\` |`],
-	['configure.md', 'MAX_PARALLEL', `from 1 to ${maxParallel}`],
+	['settings.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
+	['settings.md', 'DEFAULT_PARALLEL', `| \`parallel\` | \`${String(DEFAULT_PARALLEL)}\` |`],
+	['settings.md', 'MAX_PARALLEL', `from \`1\` to \`${maxParallel}\``],
 	['going-further.md', 'MAX_PARALLEL', `up to ${maxParallel} Features`],
-	['configure.md', 'DEFAULT_POLL_SECONDS', `| \`pollSeconds\` | \`${poll}\` |`],
+	['settings.md', 'DEFAULT_POLL_SECONDS', `| \`pollSeconds\` | \`${poll}\` |`],
 	['run.md', 'DEFAULT_POLL_SECONDS', `every ${String(DEFAULT_POLL_SECONDS / 60)} minutes`],
 	['run.md', 'LIMITS.ticketUsd, LIMITS.ticketMinutes', `up to ${ticket}`],
+	['configure.md', 'LIMITS.ticketUsd', `\`ticketUsd\` (default ${String(LIMITS.ticketUsd)})`],
+	[
+		'configure.md',
+		'LIMITS.ticketMinutes',
+		`\`ticketMinutes\` (default ${String(LIMITS.ticketMinutes)})`
+	],
+	['configure.md', 'LIMITS.fixRounds', `(0 to 10, default ${String(LIMITS.fixRounds)})`],
+	[
+		'configure.md',
+		'LIMITS.reviewUsd, LIMITS.reviewMinutes',
+		`\`usd\` (default ${String(LIMITS.reviewUsd)}) and \`minutes\` (default ${String(LIMITS.reviewMinutes)}) cap the review's Sessions`
+	],
+	[
+		'configure.md',
+		'DEFAULT_PREFLIGHT',
+		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
+	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['going-further.md', 'DEFAULT_PREFLIGHT.usd', `at most $${String(DEFAULT_PREFLIGHT.usd)}.`],
 	['going-further.md', 'RETRO_DAYS', `last ${String(RETRO_DAYS)} days`],
