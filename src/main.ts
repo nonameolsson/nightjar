@@ -74,6 +74,7 @@ import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
 import { REPAIR_LEDGER_USAGE, runRepairLedgerCommand } from './repair-ledger-command.js';
 import { runRetroCommand } from './retro.js';
+import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand, UI_USAGE } from './ui-command.js';
@@ -93,6 +94,7 @@ import {
 	worktreesFor
 } from './worktree.js';
 import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
+import { baseTurns } from './base-turns.js';
 import { gitBaseBranch, reportBaseRuns, type BaseReport } from './base-report.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
@@ -196,7 +198,7 @@ function helpFor(argv: readonly string[]): string | null {
 function usageOfCommand(name: string): string | undefined {
 	return (
 		COMMAND_USAGE[name] ??
-		(['build', 'doctor', 'preflight', 'retro', 'explore'].includes(name)
+		(['build', 'doctor', 'preflight', 'retro', 'survey', 'explore'].includes(name)
 			? usageFor([name])
 			: undefined)
 	);
@@ -294,6 +296,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
@@ -388,7 +391,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
-		const based = baseRuns(baseRunsPath(parts.root));
+		// the base worktree's turns, which the Base runs and the Proof runs share
+		const turns = baseTurns();
+		const based = baseRuns(baseRunsPath(parts.root), turns);
 		bases.push(based);
 		reports.push(
 			reportBaseRuns(based, {
@@ -422,6 +427,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			review: own.review,
 			preflight: own.preflight,
 			...(own.setup === undefined ? {} : { setupCommand: own.setup }),
+			...(own.tests === undefined ? {} : { tests: own.tests }),
+			...(own.gate?.loadFailure === undefined ? {} : { loadFailure: own.gate.loadFailure }),
 			...(own.workflows === undefined ? {} : { workflows: own.workflows }),
 			...(own.defaultWorkflow === undefined ? {} : { defaultWorkflow: own.defaultWorkflow }),
 			brokenWorkflows: parts.workflowProblems,
@@ -446,6 +453,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
 			runQuick: (command, cwd, env) =>
 				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: QUICK_OUTPUT }),
+			// a Proof run's command runs as the check does, in the base worktree, and keeps a green run's output for a Proof round
+			runProof: (command, cwd, env) =>
+				runCheck(command, cwd, env, { gate: own.gate ?? {}, green: true }),
 			runSetup: runCheck,
 			serve: (command, cwd, env, port) => startServe(command, cwd, env, port, serveReadyMs(own)),
 			capture,
@@ -455,6 +465,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			openWorktree,
 			openBaseWorktree,
 			baseRuns: based,
+			baseTurns: turns,
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),

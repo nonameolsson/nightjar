@@ -46,7 +46,7 @@ BUILD
   nightjar build --once [--parallel N]
       Build the oldest Feature assigned to you with the Go, then exit.
 
-  Options for build, preflight, retro and explore:
+  Options for build, preflight, retro, survey and explore:
     --model M         The model of every Session, over a Ticket's own line
                       and factory.json.
     --effort LEVEL    The effort of every Session, over a Ticket's own line
@@ -87,6 +87,12 @@ INVESTIGATE
       back, and propose changes to this repo's guidance as a Feature file
       in .factory/plans/ (at most $3 and 10 minutes).
       --create      make it on the Tracker, with no Signal
+  nightjar survey [PATH] [--create]
+      Measure this repo from git and propose one refactor of code that is
+      hard to change as a Feature file in .factory/plans/ (at most $3 and
+      10 minutes).
+      PATH          narrow it to a folder or file
+      --create      make it on the Tracker, with no Signal
 
 CONNECT
   nightjar mcp
@@ -124,7 +130,7 @@ Exit codes: 0 done, 1 a build that did not end well or a check that failed,
 2 bad arguments or a machine that cannot run it.
 More: docs/guide/ and README.md in the repo.`;
 
-// What `nightjar build`, `doctor`, `preflight`, `retro` and `explore` print for --help, and after a bad argument.
+// What `nightjar build`, `doctor`, `preflight`, `retro`, `survey` and `explore` print for --help, and after a bad argument.
 export const BUILD_USAGE = `usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel N]
                      [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
@@ -154,6 +160,12 @@ export const RETRO_USAGE = `usage: nightjar retro [--create] [--model M] [--effo
   retro     read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/
   --create  make it on the Tracker, with no Signal`;
 
+export const SURVEY_USAGE = `usage: nightjar survey [PATH] [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
+
+  survey    measure this repo from git (the largest files, the most changed of the last 90 days, the pairs that change together, the source files no test names), and have one read-only Session (at most $3 and 10 minutes) propose one refactor of code that is hard to change as a Feature file in .factory/plans/
+  PATH      narrow it to a folder or file
+  --create  make it on the Tracker, with no Signal`;
+
 export const EXPLORE_USAGE = `usage: nightjar explore ISSUE [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
   ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing`;
@@ -162,6 +174,7 @@ export const EXPLORE_USAGE = `usage: nightjar explore ISSUE [--model M] [--effor
 export function usageFor(argv: readonly string[]): string {
 	if (argv.includes('explore')) return EXPLORE_USAGE;
 	if (argv.includes('retro')) return RETRO_USAGE;
+	if (argv.includes('survey')) return SURVEY_USAGE;
 	if (argv.includes('preflight')) return PREFLIGHT_USAGE;
 	if (argv.includes('doctor')) return DOCTOR_USAGE;
 	if (argv.includes('build') || argv.includes('--watch') || argv.includes('--once'))
@@ -204,10 +217,13 @@ export function parseIntakeArgs(argv: readonly string[]): IntakeArgs | string {
 }
 
 export interface Args {
-	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'preflight' | 'explore';
+	readonly mode:
+		'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'survey' | 'preflight' | 'explore';
 	// the Feature to build or check, or with explore, the issue to explore
 	readonly feature?: string;
-	// with retro only: make the Feature it proposes on the Tracker
+	// with survey only: the folder or file to survey, as given
+	readonly path?: string;
+	// with retro or survey only: make the Feature it proposes on the Tracker
 	readonly create?: boolean;
 	readonly useApiKey: boolean;
 	readonly profile?: string;
@@ -233,6 +249,9 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	let effort: string | undefined;
 	let poll: number | undefined;
 	let retro = false;
+	let survey = false;
+	// with survey, what follows it that is no option is its PATH
+	const paths: string[] = [];
 	let explore = false;
 	let build = false;
 	let create = false;
@@ -259,6 +278,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		else if (a === '--once') fault = pick('once');
 		else if (a === 'doctor' || a === '--dry-run') fault = pick('doctor');
 		else if (a === 'retro') retro = true;
+		else if (a === 'survey' && !survey) survey = true;
 		else if (a === 'explore' && !explore) explore = true;
 		// the verb of a build: `build 42`, `build --once`, `build --watch`; the bare forms still work
 		else if (a === 'build') build = true;
@@ -286,7 +306,8 @@ export function parseArgs(argv: readonly string[]): Args | string {
 				return `--parallel needs a whole number from 1 to ${String(MAX_PARALLEL)}`;
 			parallel = Number(value);
 			i += 1;
-		} else if (/^#?[A-Za-z0-9][\w.-]*$/.test(a)) {
+		} else if (survey && !a.startsWith('-') && a !== '') paths.push(a);
+		else if (/^#?[A-Za-z0-9][\w.-]*$/.test(a)) {
 			// a Feature's id has a digit (42, PROJ-123), so a bare word without one is a mistyped command, not something to build
 			if (!/\d/.test(a)) return `unknown command ${a}`;
 			if (preflight) {
@@ -298,7 +319,24 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		} else return `unknown argument ${a}`;
 		if (fault) return fault;
 	}
-	if (create && !retro) return '--create goes with retro only';
+	if (create && !retro && !survey) return '--create goes with retro or survey only';
+	if (survey) {
+		if (retro || explore || build || preflight || chosen.mode !== null || chosen.doctor)
+			return 'survey goes alone, with no --watch, --once, Feature, doctor, retro, explore or preflight';
+		if (paths.length > 1) return 'survey takes one PATH at most';
+		if (poll !== undefined) return '--poll goes with --watch only';
+		if (parallel !== undefined) return '--parallel goes with --watch and --once only';
+		const [path] = paths;
+		return {
+			mode: 'survey',
+			useApiKey,
+			...(path === undefined ? {} : { path }),
+			...(create ? { create } : {}),
+			...(profile === undefined ? {} : { profile }),
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		};
+	}
 	if (explore) {
 		if (
 			retro ||

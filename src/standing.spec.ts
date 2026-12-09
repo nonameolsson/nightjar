@@ -198,11 +198,29 @@ describe('standingOf with what the Code host says of the pull request', () => {
 		expect(stands({ history: draft, listed: false })).toBeNull();
 	});
 
-	it('puts a Slot, a Signal and the Go ahead of an open pull request', () => {
+	it('puts a Slot, the Go and a failed build with no Signal ahead of an open pull request', () => {
 		expect(stands({ pull: open, held: at(30) })).toBe('building');
-		expect(stands({ pull: open, signal: 'waiting' })).toBe('waiting');
 		expect(stands({ pull: open, signal: 'go' })).toBe('queue');
 		expect(stands({ pull: open, history: failed })).toBe('waiting');
+	});
+
+	it('puts a Feature with needs info or needs a person in Pull request while the Code host says its pull request is open, waiting on the person', () => {
+		expect(standingOf(input({ pull: open, signal: 'waiting', now }))).toEqual({
+			standing: 'pull',
+			next: 'you',
+			since: at(10),
+			waitsOnYou: true,
+			pull: { url, at: at(10), state: 'open' }
+		});
+		// Nightjar builds nothing on a Feature that waits on the person, so the work left on its pull request does not make it Nightjar's move
+		expect(standingOf(input({ pull: open, signal: 'waiting', pullWork: true }))?.next).toBe('you');
+		// a Logbook's draft, which the Code host has not said is open, may be merged or closed by now
+		expect(stands({ history: draft, signal: 'waiting' })).toBe('waiting');
+		expect(stands({ pull: merged(3), signal: 'waiting' })).toBe('waiting');
+		expect(stands({ pull: closed, signal: 'waiting' })).toBe('waiting');
+		// a Stranded Feature stays in Waiting on you
+		const stranded = { startedAt: at(40), reason: 'killed' };
+		expect(stands({ pull: open, signal: 'waiting', stranded })).toBe('waiting');
 	});
 
 	it('puts a pull request merged in the last 7 days in Merged, since it merged', () => {

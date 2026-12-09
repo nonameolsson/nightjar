@@ -94,7 +94,32 @@ describe('parseArgs', () => {
 		expect(parseArgs(['retro', '42'])).toBe(alone);
 		expect(parseArgs(['doctor', 'retro'])).toBe(alone);
 		expect(parseArgs(['retro', '--poll', '60'])).toBe('--poll goes with --watch only');
-		expect(parseArgs(['--once', '--create'])).toBe('--create goes with retro only');
+		expect(parseArgs(['--once', '--create'])).toBe('--create goes with retro or survey only');
+	});
+
+	it('reads survey, with one PATH, --create and the flags a Session takes, and nothing that builds', () => {
+		expect(parseArgs(['survey'])).toEqual({ mode: 'survey', useApiKey: false });
+		expect(parseArgs(['survey', 'src/', '--create', '--model', 'opus'])).toEqual({
+			mode: 'survey',
+			useApiKey: false,
+			path: 'src/',
+			create: true,
+			model: 'opus'
+		});
+		expect(parseArgs(['--effort', 'high', 'survey', './docs/adr'])).toEqual({
+			mode: 'survey',
+			useApiKey: false,
+			path: './docs/adr',
+			effort: 'high'
+		});
+		expect(parseArgs(['survey', 'src', 'docs'])).toBe('survey takes one PATH at most');
+		const alone =
+			'survey goes alone, with no --watch, --once, Feature, doctor, retro, explore or preflight';
+		expect(parseArgs(['survey', '--once'])).toBe(alone);
+		expect(parseArgs(['42', 'survey'])).toBe(alone);
+		expect(parseArgs(['survey', 'retro'])).toBe(alone);
+		expect(parseArgs(['doctor', 'survey'])).toBe(alone);
+		expect(parseArgs(['survey', '--poll', '60'])).toBe('--poll goes with --watch only');
 	});
 
 	it('reads explore with one issue and the flags a Session takes, and nothing that builds', () => {

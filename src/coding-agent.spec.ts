@@ -16,7 +16,8 @@ import {
 	type RetroRequest,
 	type ReviewRequest,
 	type ReviewRoundRequest,
-	type StepRequest
+	type StepRequest,
+	type SurveyRequest
 } from './coding-agent.js';
 import {
 	sessionArgs,
@@ -28,12 +29,16 @@ import {
 import { pauseWords } from './limit.js';
 import {
 	AXIS_NAMES,
+	BUILD_SCHEMA,
 	CUT_PROMPT,
 	EXPLORE_SCHEMA,
+	PROOF_SCHEMA,
+	TESTS_SCHEMA,
 	JUDGE_SCHEMA,
 	RETRO_CATEGORIES,
 	RETRO_SCHEMA,
 	REVIEW_AXES,
+	SURVEY_SCHEMA,
 	type ReviewAxis
 } from './prompt.js';
 import {
@@ -229,6 +234,23 @@ describe('a build', () => {
 		});
 		expect(sent[0]?.prompt).toContain('Name your Assumptions in the `assumptions` list');
 		expect(sent[0]?.schema).toHaveProperty('properties.assumptions');
+	});
+
+	it('asks a build for the tests it writes with their criteria only when the request says the repo has `tests`, and reads them', async () => {
+		const tests = [{ file: 'src/a.spec.ts', criterion: 'it escapes' }];
+		const answer = done({ outcome: 'built', summary: 'Built it', tests });
+		const asked = fakeSession(answer);
+		const got = await codingAgent(SETUP, asked.session).build({ ...buildRequest(), tests: true });
+		expect(got).toMatchObject({ kind: 'built', tests });
+		expect(asked.sent[0]?.schema).toBe(TESTS_SCHEMA);
+		expect(asked.sent[0]?.prompt).toContain('in the `tests` list of your answer');
+
+		// a repo without `tests` is not asked, and drops a list it gives anyway
+		const unasked = fakeSession(answer);
+		const plain = await codingAgent(SETUP, unasked.session).build(buildRequest());
+		expect(plain).not.toHaveProperty('tests');
+		expect(unasked.sent[0]?.schema).toBe(BUILD_SCHEMA);
+		expect(unasked.sent[0]?.prompt).not.toContain('`tests` list');
 	});
 
 	it("puts the Workflow's prompt in the Session's instructions, and the test it names in the outcome", async () => {
@@ -508,6 +530,26 @@ describe('a fix round', () => {
 		);
 		await codingAgent(SETUP, step.session).fix(fixRequest({ kind: 'step', step: looks, extras }));
 		expect(step.sent[0]?.prompt).not.toContain('Assumption');
+	});
+
+	it('asks a Proof round with its own prompt and the Proof answer, resuming the Session, and reads why a file cannot fail on the base', async () => {
+		const notProven = [{ file: 'e2e/a.e2e.ts', reason: 'The base has it too.' }];
+		const { sent, session } = fakeSession(
+			done({ outcome: 'built', summary: 'Kept it.', notProven })
+		);
+		const got = await codingAgent(SETUP, session).fix({
+			...fixRequest(),
+			tail: '## `e2e a` on the base',
+			proof: { files: ['e2e/a.e2e.ts'] }
+		});
+		expect(sent[0]?.schema).toBe(PROOF_SCHEMA);
+		expect(sent[0]?.resume).toBe(fixRequest().resume);
+		expect(sent[0]?.prompt).toContain('This is your one Proof round');
+		expect(got).toMatchObject({ kind: 'fixed', summary: 'Kept it.', notProven });
+		// any other round is not asked for it, and drops it
+		const fix = fakeSession(done({ outcome: 'built', summary: 'Fixed it', notProven }));
+		expect(await codingAgent(SETUP, fix.session).fix(fixRequest())).not.toHaveProperty('notProven');
+		expect(fix.sent[0]?.schema).toBe(BUILD_SCHEMA);
 	});
 
 	it('reads a build fix that turned to questions as giving up', async () => {
@@ -1681,6 +1723,103 @@ describe('the Retro', () => {
 	});
 });
 
+const MEASURES = '## Largest files\n\n| File | Lines |\n| --- | --- |\n| `src/big.ts` | 4000 |';
+
+const surveyRequest = (over: Partial<SurveyRequest> = {}): SurveyRequest => ({
+	kind: 'survey',
+	sessionId: 's-19',
+	folder: '/repo',
+	budgetUsd: 3,
+	minutes: 10,
+	measures: MEASURES,
+	path: null,
+	...over
+});
+
+describe('the Survey', () => {
+	it("starts a new Session in the main checkout that only reads, on the review's tools and settings", async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent({ ...SETUP, plugins: ['plugins/x'] }, session).survey(surveyRequest());
+		const req = defined(sent[0], 'request');
+		expect(req.cwd).toBe('/repo');
+		expect(req.sessionId).toBe('s-19');
+		expect(req.resume).toBeUndefined();
+		expect(req.tools).toEqual(REVIEW_TOOLS);
+		expect(req.settings).toEqual(reviewSettings());
+		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Edit', 'Write']));
+		expect(req.schema).toEqual(SURVEY_SCHEMA);
+		expect(req.budgetUsd).toBe(3);
+		expect(req.minutes).toBe(10);
+		expect(req.plugins).toEqual([]);
+		expect(req.log).toBe('/repo/.factory/logs/s-19.jsonl');
+	});
+
+	it('hands it the measures and asks for one behaviour-preserving refactor, the rest ranked', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).survey(surveyRequest());
+		const { prompt } = defined(sent[0], 'request');
+		expect(prompt).toContain(`# The measures\n\n${MEASURES}`);
+		expect(prompt).toContain('change no file, and run nothing but git status, diff, log and show');
+		expect(prompt).toContain('`CODING_STANDARDS.md`, and `CLAUDE.md` or `AGENTS.md`');
+		expect(prompt).toContain('A shallow module');
+		expect(prompt).toContain('Propose the top candidate only, as one Feature');
+		expect(prompt).toContain('then the other candidates under a heading, ranked, one line each');
+		expect(prompt).toContain("each keep the repo's check green and change no behaviour");
+		expect(prompt).toContain('the first Ticket writes a characterising test');
+		expect(prompt).toContain(
+			'Never propose undoing a decision recorded in `docs/adr/` without naming the ADR and saying why it no longer holds.'
+		);
+		expect(prompt).toContain("Nightjar's deny rules and sandbox are not the repo's to change");
+		expect(prompt).toContain('outcome "nothing"');
+		expect(prompt).not.toContain('This Survey looks at');
+	});
+
+	it("shares the Retro's Feature file shape and rules", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const agent = codingAgent(SETUP, session);
+		await agent.retro(retroRequest());
+		await agent.survey(surveyRequest());
+		for (const { prompt } of sent) {
+			expect(prompt).toContain("```text\n# Name the check's stages in CLAUDE.md");
+			expect(prompt).toContain('"**Blocked by:** 1, 2" names the Tickets above it');
+			expect(prompt).toContain('Write for a competent colleague who has not read this today.');
+		}
+	});
+
+	it('keeps to the PATH it was given', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).survey(surveyRequest({ path: 'src/ui' }));
+		expect(defined(sent[0], 'request').prompt).toContain('This Survey looks at `src/ui` only');
+	});
+
+	it('reads a proposed Feature file, and an answer that proposes nothing', async () => {
+		const proposed = { outcome: 'proposed', summary: 'Split it.', featureFile: FEATURE_FILE };
+		expect(
+			await codingAgent(SETUP, fakeSession(done(proposed)).session).survey(surveyRequest())
+		).toEqual({
+			kind: 'proposed',
+			summary: 'Split it.',
+			featureFile: FEATURE_FILE,
+			sessionId: 's-19',
+			costUsd: 2.5
+		});
+		const nothing = { outcome: 'nothing', summary: 'Sound.', featureFile: '' };
+		expect(
+			await codingAgent(SETUP, fakeSession(done(nothing)).session).survey(surveyRequest())
+		).toMatchObject({ kind: 'nothing', summary: 'Sound.' });
+	});
+
+	it("runs on the CLI flag's model, else the repo's defaults", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const defaults = { model: 'haiku', effort: 'low' };
+		await codingAgent({ ...SETUP, defaults }, session).survey(surveyRequest());
+		await codingAgent({ ...SETUP, defaults, effort: 'max' }, session).survey(surveyRequest());
+		const [first, second] = [defined(sent[0], 'request'), defined(sent[1], 'request')];
+		expect([first.model, first.effort]).toEqual(['haiku', 'low']);
+		expect([second.model, second.effort]).toEqual(['haiku', 'max']);
+	});
+});
+
 const exploreRequest = (over: Partial<ExploreRequest> = {}): ExploreRequest => ({
 	kind: 'explore',
 	sessionId: 's-17',
@@ -2027,6 +2166,7 @@ const sandboxed: [string, Call, object][] = [
 	['a Pull-check fix', (agent) => agent.fix(pullChecksFix(false)), SEALED],
 	['a fresh Pull-check fix', (agent) => agent.fix(pullChecksFix(true)), SEALED],
 	['the Retro', (agent) => agent.retro(retroRequest()), SEALED],
+	['the Survey', (agent) => agent.survey(surveyRequest()), SEALED],
 	[
 		'a Step round of a Workflow without localNetwork',
 		(agent) => agent.step(stepRequest({ extras: { ...extras, localNetwork: false } })),

@@ -6,6 +6,8 @@ export interface Gate {
 	readonly failingTest?: string;
 	// a line that says nothing about why the check is red, dropped from the output
 	readonly ignore?: string;
+	// a failing-test name that is a file failing to load, not a test failing; its first group is the file (read by the Proof run)
+	readonly loadFailure?: string;
 	readonly stages?: {
 		// a line naming a red stage; its first group is the stage
 		readonly red: string;
@@ -16,6 +18,9 @@ export interface Gate {
 
 // matches a FAIL line such as ` FAIL  src/a.spec.ts > a > works`
 const DEFAULT_FAILING_TEST = '^\\s*FAIL\\s+(.+?)\\s*$';
+
+// Vitest's `x.spec.ts [ x.spec.ts ]`, also with a project: `|unit| x.spec.ts [ x.spec.ts ]`
+export const DEFAULT_LOAD_FAILURE = '^(?:.*\\s)?(\\S+)\\s+\\[\\s*\\1\\s*\\]$';
 
 // The most characters of a command's output a fix round's report holds, cut from the middle so its head and its tail both stay.
 export const OUTPUT_CHARS = 30_000;

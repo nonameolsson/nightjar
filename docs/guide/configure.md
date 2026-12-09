@@ -46,6 +46,23 @@ The agent has no network, so `npm install` in `allowedCommands` can't fetch anyt
 "setup": "npm ci"
 ```
 
+### `tests`: do the new tests prove anything?
+
+A test that passes without the change shows nothing. List your test files and how to run some of them, and Nightjar runs each Ticket's new and changed test files on the base commit, outside the sandbox, once its check is green:
+
+```json
+"tests": [
+  { "files": ["src/**/*.spec.ts"], "run": "npx vitest run {files}" },
+  { "files": ["e2e/**/*.test.ts"], "run": "npx playwright test {files}", "support": ["e2e/fixtures/**"] }
+]
+```
+
+- `{files}` gets only the files to run. A `run` without it is refused.
+- Each file comes out **proven** (it fails on the base), **not proven** (it passes there) or **not run** (it could not be judged). A file not proven gets one Proof round from its Session.
+- A runner whose failing tests the default `gate` does not read needs a `gate.failingTest` that names them with their file.
+
+Proof changes no Signal and no verdict. The full rules are in [Proof](../../README.md#proof-a-tickets-tests-run-on-the-base).
+
 ### `model` and `effort`: how hard the agent works
 
 The defaults for every Session:

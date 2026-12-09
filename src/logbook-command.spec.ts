@@ -305,6 +305,19 @@ describe('nightjar logbook --session ID', () => {
 		]);
 	});
 
+	it('names no Feature for a Survey, which works on none', async () => {
+		transcript('survey-1', [assistant({ type: 'text', text: 'Reading the measures' })]);
+		const survey = { feature: '', ticket: null, branch: '', step: 'survey' as const };
+		record(ledgerPath(dir), ran(4, { ...survey, session: 'survey-1', outcome: 'proposed' }));
+		expect(await runNightjar(['logbook', '--session', 'survey-1'], host(dir))).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session survey-1',
+			'<time>  Survey, proposed, $3.00, 1m 02s',
+			'',
+			'Reading the measures'
+		]);
+	});
+
 	it('adds each tool result with --full', async () => {
 		build();
 		expect(await runNightjar(['logbook', '--session', 'session-1', '--full'], host(dir))).toBe(0);

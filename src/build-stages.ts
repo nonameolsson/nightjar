@@ -63,6 +63,8 @@ export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, '
 		// the check run again before a fix round belongs to the work it checks
 		rerun: resumed,
 		fix: resumed,
+		// a Proof round resumes a Ticket's Session, as a Quick round does
+		proof: resumed,
 		step: 'steps',
 		review: 'review',
 		reviewRound: 'reviewRounds',

@@ -284,6 +284,37 @@ describe('Today', () => {
 			expect(yours).not.toContain('data-id="14"');
 		});
 
+		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request and the Answer, and its drawer says the hand-back’s move', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '15', title: 'Sidebar', assignees: ['ann'], signals: ['human'] });
+			const h = new FakeCodeHost();
+			const pull = await drafted(h, '15', 2);
+			// red checks would put a plain pull request under Pull checks red: the hand-back says why it waits
+			h.setChecks(pull, RED);
+			status().happened({
+				kind: 'needs-info',
+				feature: '15',
+				ticket: null,
+				why: 'its Review left 1 issue for a person to settle',
+				next: ['Settle the issue on the pull request.'],
+				cause: 'review'
+			});
+			const html = await page(h, t, ['15'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours)).toEqual([
+				{ cause: 'review', heading: ['Review not satisfied', '1'], ids: ['15'] }
+			]);
+			const row = yours.split('<article class="yrow" data-id="15">')[1] ?? '';
+			expect(row.indexOf('>Open pull request</a>')).toBeGreaterThan(-1);
+			expect(row.indexOf('>Open pull request</a>')).toBeLessThan(row.indexOf('>Answer</a>'));
+			expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
+			const drawer = html.split('<div data-drawer="15">')[1]?.split('<div data-drawer=')[0] ?? '';
+			expect(drawer).not.toContain('Review the pull request, then merge it.');
+			expect(drawer).toContain('its Review left 1 issue for a person to settle');
+			expect(drawer).toContain('Settle the issue on the pull request.');
+			expect(drawer).toContain('>Open pull request</a>');
+		});
+
 		it('keeps the band’s “Nothing needs you” state and its count when no row is left', async () => {
 			const t = new FakeTracker('ann', () => at);
 			t.add({ id: '1', title: 'Reports', assignees: ['ann'] });

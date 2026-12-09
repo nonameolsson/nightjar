@@ -18,6 +18,7 @@ const EntrySchema = z.looseObject({
 		'build',
 		'quick',
 		'fix',
+		'proof',
 		'judge',
 		'review',
 		'step',
@@ -27,6 +28,7 @@ const EntrySchema = z.looseObject({
 		'reviewRound',
 		'preflight',
 		'retro',
+		'survey',
 		'explore'
 	]),
 	session: z.string(),

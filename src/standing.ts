@@ -100,6 +100,8 @@ export interface StandingAnswer {
 	readonly paused?: { readonly until: string | null };
 	// a person stopped its last build
 	readonly stopped?: true;
+	// in Pull request, it carries needs info or needs a person, so it waits on the person as one in Waiting on you does
+	readonly waitsOnYou?: true;
 	// the run that took it ended without an outcome; the next run repairs it, or the Go again sends it on
 	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 	// its pull request, and when it opened (merged: when it merged). Its state is `unknown` while the page knows it only from a Logbook, which says a draft opened and nothing after; `closed` on the Shelf, where a closed pull request sends a Feature back
@@ -138,7 +140,8 @@ export function moverOf(standing: Standing, pullWork: boolean): Mover | null {
 export function standingOf(i: StandingInput): StandingAnswer | null {
 	const found = standingIn(i);
 	if (found === null) return null;
-	const next = moverOf(found.standing, i.pullWork === true);
+	// Nightjar builds nothing on a Feature that waits on the person, whatever is left on its pull request
+	const next = moverOf(found.standing, i.pullWork === true && found.waitsOnYou !== true);
 	return next === null ? found : { ...found, next };
 }
 
@@ -176,6 +179,9 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 		// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
 		return recentMerge ? merged : null;
 	}
+	// needs info or needs a person on a Feature whose pull request the Code host says is open: the pull request is where the person acts (docs/adr/0039)
+	if (i.signal === 'waiting' && pull?.state === 'open')
+		return { standing: 'pull', since: pull.at, waitsOnYou: true, ...notes, ...pr };
 	if (i.signal === 'waiting' || (i.signal === null && last?.state === 'failed'))
 		return { standing: 'waiting', ...notes, ...pr };
 	if (i.signal === 'go') return { standing: 'queue', ...notes, ...pr };
