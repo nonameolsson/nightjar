@@ -80,13 +80,13 @@ spacing:
   lg: "16px"
   xl: "24px"
 components:
-  view-tab:
+  nav-entry:
     backgroundColor: "transparent"
     textColor: "{colors.light.muted}"
     rounded: "{rounded.md}"
     padding: "0 10px"
     height: "28px"
-  view-tab-active:
+  nav-entry-active:
     backgroundColor: "color-mix(in oklab, {colors.light.accent} 20%, transparent)"
     textColor: "{colors.light.ink}"
   chip:
