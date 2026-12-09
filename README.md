@@ -699,8 +699,6 @@ From anywhere inside the repo:
 nightjar doctor
 ```
 
-`nightjar --help` lists every command by job; `nightjar COMMAND --help` (for example `nightjar logbook --help`) prints that command's own usage.
-
 | Command                | What it does                                                                                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
 | `init`                 | Asks for the Tracker and Code host, writes `factory.json`, creates the Signal labels, checks the logins. See [Set up](#set-up-nightjar-init). |
@@ -902,7 +900,7 @@ Nightjar, not the Session, ends the Feature file's body with a hidden marker, `<
 
 That link is how a Retro learns whether the last one helped. Before the session, Nightjar picks the newest record in `.factory/retros/` whose Feature's pull request merged after that Retro ran (the record's `feature`, the pull request its Logbook opened, and the merge time in `.factory/measures.json`), and gives the session that record and its merge: the session may then propose removing or rewriting guidance that did not help, not only adding more. After the session, Nightjar opens the Feature file, right under its title, with a **Did the last Retro help?** section, and keeps the same counts in the new record as `help`: for each category the last Retro proposed in, the evidence its record labelled with it (before the merge, over its 30 days) and the evidence this Retro labelled with it dated after the merge (from the merge, or from the start of this Retro's 30 days when the merge is older), with the builds started in each window. The counts are Nightjar's, from the two records, never the session's. With no earlier Retro whose Feature merged, or a Code host that cannot say what merged, there is no section. Without running a model, the **Retros** section of `nightjar ui`'s Measures tab compares, for every Retro whose Feature merged, the Builds of the 30 days before the merge with those after it ([Run](#run)).
 
-With no failed session, no Review issue, no Preflight that asked or said out of reach and no Correction in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $3 and 10 minutes, the review's limits. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
+With no failed session, no Review issue, no Preflight that asked or said out of reach and no Correction in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $5 and 15 minutes, fixed, not settings. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
 
 ## Find a bug's cause: `nightjar explore`
 
@@ -960,7 +958,8 @@ Each has a default, and the key that changes it: in the repo's [`factory.json`](
 | Review rounds per build   | 2            | `review.fixRounds` |
 | Spend per review          | $3           | `review.usd` |
 | Minutes per review        | 10           | `review.minutes` |
-| Spend and minutes per Retro, and per judge of a Ticket's Takes | as per review: $3, 10 | `review.usd`, `review.minutes` |
+| Spend and minutes per judge of a Ticket's Takes | as per review: $3, 10 | `review.usd`, `review.minutes` |
+| Spend and minutes per Retro | $5, 15 | none: fixed |
 | Spend and minutes per Preflight | $1, 10 | `preflight.usd`, `preflight.minutes` |
 | Spend and minutes per Exploration | $3, 20 | `explore.usd`, `explore.minutes` |
 | Spend, minutes and rounds per Pull-check fix | $5, 30, 2 | `pullChecks.fixUsd`, `fixMinutes`, `fixRounds` |
