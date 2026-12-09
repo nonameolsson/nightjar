@@ -26,14 +26,11 @@ export function sinceText(since: number, now: number): string {
 	return `since ${then.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
 }
 
-// What Done counts, in words: the pull requests opened and those merged; nothing when neither. `yours` of the opened ones sit in Your move, not in Done's cards, and the count says so, so the cards and the count agree.
-export function doneText(opened: number, merged: number, yours = 0): string {
+// What Done counts, in words: the pull requests opened and those merged, among its own cards; nothing when neither. A pull request in Your move is not counted here, as Done shows no card for it; its own line names it.
+export function doneText(opened: number, merged: number): string {
 	const parts: string[] = [];
-	const where = yours > 0 ? ` (${String(yours)} in Your move)` : '';
 	if (opened > 0)
-		parts.push(
-			`${String(opened)} ${opened === 1 ? 'pull request' : 'pull requests'} opened${where}`
-		);
+		parts.push(`${String(opened)} ${opened === 1 ? 'pull request' : 'pull requests'} opened`);
 	if (merged > 0) parts.push(`${String(merged)} merged`);
 	return parts.join(', ');
 }

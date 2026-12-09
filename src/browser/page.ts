@@ -457,7 +457,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'fold',
 			'mat'
 		].find((k) => data[k]) ||
-		['fall', 'fneed'].find((k) => data[k] !== undefined) ||
+		['fall', 'flook'].find((k) => data[k] !== undefined) ||
 		(was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? (was as HTMLElement).getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus

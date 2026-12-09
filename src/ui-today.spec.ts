@@ -156,14 +156,20 @@ describe('Today', () => {
 		expect(done).toContain('data-done-none hidden>Nothing finished <span data-since>today</span>.');
 	});
 
-	it('shows a Feature in one band only: a pull request in Your move has no card in Done, which still counts it', async () => {
+	it('shows a Feature in one band only: Done counts only its own cards, and names a pull request in Your move by its id, linked to its card there', async () => {
 		const html = await page();
-		expect(ids(bandOf(html, 'yours'))).toContain('2');
+		const yours = bandOf(html, 'yours');
+		expect(ids(yours)).toContain('2');
+		expect(yours).toContain('<article id="yours-2" class="entry pull"');
 		const done = bandOf(html, 'done');
 		expect(done).not.toContain('data-id="2"');
-		// what the page script counts, and says sits in Your move
-		expect(done).toContain(`<i data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden></i>`);
-		expect(done).toContain('<i class="tally" data-done-count>3</i>');
+		// the count equals the cards it shows
+		expect(done).toContain('<i class="tally" data-done-count>2</i>');
+		expect(ids(done)).toHaveLength(2);
+		// the page script shows the line while the opening is inside the window
+		expect(done).toContain(
+			`<p class="meta" data-at="${hoursAgo(3)}" data-yours hidden><a href="#yours-2">#2</a> is in Your move</p>`
+		);
 	});
 
 	it('says in Done that Merged is not known from a Code host that cannot say which pull requests merged', async () => {
@@ -298,20 +304,19 @@ describe("Today's window, in the browser", () => {
 		expect(JSON.parse(store['nightjar-left:o/app'] ?? '{}')).toEqual({ since: left, seen: now });
 	});
 
-	it('counts a pull request that sits in Your move, says so, and shows no card for it', async () => {
+	it('leaves a pull request that sits in Your move out of the count, and shows the line that names it while it is inside the window', async () => {
 		const html = await served();
 		const now = at.getTime();
 		const cards = [
 			card(hoursAgo(1), 'merged'),
 			card(hoursAgo(1.5), 'opened', ''),
-			card(hoursAgo(1.8), 'opened')
+			card(hoursAgo(1.8), 'opened'),
+			card(hoursAgo(5), 'opened', '')
 		];
 		const { parts } = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, cards);
-		expect(cards.map((c) => c.hidden)).toEqual([false, true, false]);
-		expect(parts['[data-done-count]'].textContent).toBe('3');
-		expect(parts['[data-done-said]'].textContent).toBe(
-			'2 pull requests opened (1 in Your move), 1 merged'
-		);
+		expect(cards.map((c) => c.hidden)).toEqual([false, false, false, true]);
+		expect(parts['[data-done-count]'].textContent).toBe('2');
+		expect(parts['[data-done-said]'].textContent).toBe('1 pull request opened, 1 merged');
 		expect(parts['[data-done-more]'].hidden).toBe(true);
 	});
 

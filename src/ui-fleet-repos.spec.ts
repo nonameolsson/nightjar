@@ -422,8 +422,8 @@ describe('the Fleet over several repos', () => {
 		const page = await get();
 		expect(stat(page, 'failed')).toBe('0');
 		expect(page).not.toContain('data-stat="failed" data-hot');
-		// an old failure still needs the person: its line stays washed until a new Build runs
-		expect(stat(page, 'needyou')).toBe('1');
+		// an old failure is still one to look at: its line stays washed until a new Build runs
+		expect(stat(page, 'tolook')).toBe('1');
 	});
 
 	it('sums the spend of today across repos, and opens into each repo’s', async () => {

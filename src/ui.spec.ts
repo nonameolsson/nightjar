@@ -21,6 +21,9 @@ import { copyCommand } from './session-copy.js';
 import { folderFor, worktreesFor } from './worktree.js';
 import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { FakeCodeHost } from './fakes/code-host.js';
+import { featureMarker } from './build.js';
+import { pullsView, watchPulls } from './ui-pulls.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
 import { statusNoteText } from './status-note.js';
@@ -32,6 +35,7 @@ import { STYLE } from './ui-style.js';
 import {
 	detailFrom,
 	listsFrom,
+	readUpcoming,
 	TRACKER_EVERY_MS,
 	type ReadingTracker,
 	type Upcoming
@@ -3566,11 +3570,11 @@ describe('nightjar ui audit fixes', () => {
 		});
 		const opener = button({ fopen: 'o/app 1' });
 		const all = button({ fall: '' });
-		const need = button({ fneed: '' });
+		const look = button({ flook: '' });
 		for (const [was, sel] of [
 			[opener, '[data-fopen]'],
 			[all, '[data-fall]'],
-			[need, '[data-fneed]']
+			[look, '[data-flook]']
 		] as const) {
 			const doc = {
 				activeElement: was,
@@ -3595,7 +3599,7 @@ describe('nightjar ui audit fixes', () => {
 			});
 			message?.({ data: JSON.stringify('') });
 		}
-		for (const b of [opener, all, need]) expect(b.focus).toHaveBeenCalledOnce();
+		for (const b of [opener, all, look]) expect(b.focus).toHaveBeenCalledOnce();
 	});
 
 	it('takes the page region out of the tab order when the whole page scrolls', async () => {
@@ -3813,6 +3817,79 @@ describe('nightjar ui guidance and links', () => {
 		const page = (await get('/')).text;
 		expect(page).toMatch(/your move<\/span> <b data-moves="0">0<\/b>/);
 		expect(page).not.toContain('id="yours"');
+	});
+
+	it('says after "your move" what it is made of where it differs from Waiting on you', async () => {
+		// #1 and #2 need info, #3's draft has a conflict, #4's draft only waits for review
+		const t = new FakeTracker('ann', () => at);
+		t.add({ id: '1', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] })
+			.add({ id: '2', title: 'Webhooks', assignees: ['ann'], signals: ['needsInfo'] })
+			.add({ id: '3', title: 'Alerts', assignees: ['ann'] })
+			.add({ id: '4', title: 'Reports', assignees: ['ann'] });
+		const h = new FakeCodeHost();
+		for (const feature of ['3', '4']) {
+			const pull = await h.createDraft({
+				title: `Feature ${feature}`,
+				head: `factory/${feature}-x`,
+				base: 'main',
+				body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+			});
+			h.pulls = h.pulls.map((p) =>
+				p.id === pull.id
+					? {
+							...p,
+							conflict: feature === '3' ? ('yes' as const) : p.conflict,
+							openedAt: at.toISOString()
+						}
+					: p
+			);
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature,
+				kind: 'pullOpened',
+				url: pull.url,
+				created: true
+			});
+		}
+		const render = async (host: FakeCodeHost) => {
+			const watch = watchPulls({
+				root,
+				codeHost: () => Promise.resolve(host),
+				onLists: () => new Set(['1', '2', '3', '4']),
+				changed: () => {},
+				every: () => () => {},
+				now: () => at
+			});
+			await watch.looking();
+			watch.stop();
+			const lists = {
+				last: await readUpcoming({ tracker: t, person: 'ann' }, () => at),
+				fault: null
+			};
+			const view = readFactory(root, { now: () => at, alive: () => true });
+			const page = renderPanels(
+				root,
+				view,
+				NO_LINKS,
+				lists,
+				false,
+				undefined,
+				pullsView(root, watch.known(), at)
+			);
+			return page.split('<section id="cards">')[1]?.split('</section>')[0] ?? '';
+		};
+
+		const asks = await render(h);
+		expect(asks).toContain(
+			'<span>your move</span> <b data-moves="3">3</b> <small data-moves-of><span aria-hidden="true">· </span><span class="sr">: </span>2 waiting, 1 pull request</small>'
+		);
+		expect(asks).toMatch(/<div class="stat" title="[^"]*\(2 waiting, 1 pull request\)">/);
+
+		// with the conflict gone, every move is a Feature in Waiting on you, so the count stands alone
+		h.pulls = h.pulls.map((p) => ({ ...p, conflict: 'no' as const }));
+		const plain = await render(h);
+		expect(plain).toContain('<span>your move</span> <b data-moves="2">2</b></div>');
+		expect(plain).not.toContain('data-moves-of');
 	});
 
 	it('keeps the run state and the view switcher outside the scrolling content', async () => {

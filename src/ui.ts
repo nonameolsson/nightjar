@@ -422,6 +422,28 @@ function yourMoveCount(all: Features, lists: Lists): number | undefined {
 	return (lists.known && all.waitingRead) || count > 0 ? count : undefined;
 }
 
+// What the count is made of, where it differs from Waiting on you's: "2 waiting, 1 pull request"; nothing where every move is a Feature in Waiting on you
+function yourMoveParts(waiting: number, pulls: number): string {
+	if (pulls === 0) return '';
+	return `${String(waiting)} waiting, ${String(pulls)} ${pulls === 1 ? 'pull request' : 'pull requests'}`;
+}
+
+// The run header's "your move": the count, then what it is made of where it differs from Waiting on you, said the same in its title and to a screen reader
+function yourMoveStat(all: Features, lists: Lists): Html {
+	const moves = yourMoveCount(all, lists);
+	const parts =
+		moves === undefined ? '' : yourMoveParts(all.waiting.length, all.pull.filter(asksOfYou).length);
+	const title =
+		moves === undefined
+			? 'What waits on you: not read yet'
+			: `What waits on you: each Feature in Waiting on you, and each pull request that asks more of you than a review${parts === '' ? '' : ` (${parts})`}`;
+	const made =
+		parts === ''
+			? html``
+			: html` <small data-moves-of><span aria-hidden="true">· </span><span class="sr">: </span>${escape(parts)}</small>`;
+	return html`<div class="stat" title="${escape(title)}"><span>your move</span> <b data-moves="${moves ?? 0}">${moves === undefined ? '-' : moves}</b>${made}</div>`;
+}
+
 function cards(view: FactoryView, all: Features, lists: Lists): Html {
 	const status = view.status;
 	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at" the Daily limit; the pause itself is the header's to say
@@ -432,8 +454,7 @@ function cards(view: FactoryView, all: Features, lists: Lists): Html {
 			: limit
 				? html`<i class="over-mark" aria-hidden="true"></i><b>${escape(dollars(status.spentTodayUsd))}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${escape(dollars(status.dailyUsd))}`
 				: html`${escape(dollars(status.spentTodayUsd))} of ${escape(dollars(status.dailyUsd))}`;
-	const moves = yourMoveCount(all, lists);
-	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${view.builtToday}</b></div><div class="stat"><span>your move</span> <b data-moves="${moves ?? 0}">${moves === undefined ? '-' : moves}</b></div></section>`;
+	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${view.builtToday}</b></div>${yourMoveStat(all, lists)}</section>`;
 }
 
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
@@ -2152,7 +2173,7 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 	const asks = all.pull.filter(asksOfYou);
 	const cards = joinHtml([
 		joinHtml(all.waiting.map((c) => waitingCard(c, links, 'today-'))),
-		joinHtml(asks.map((c) => pullRequestCard(c, links)))
+		joinHtml(asks.map((c) => anchored(pullRequestCard(c, links), c.id)))
 	]);
 	let note: Html | '' = '';
 	if (!lists.known) note = lists.empty;
@@ -2171,22 +2192,32 @@ const doneCard = (card: Html, at: string, done: 'opened' | 'merged'): Html =>
 		)
 	);
 
-// A pull request in Your move that opened, by when: no card in Done, as a Feature shows in one band only, but Done still counts it and says where it sits
-const doneInYours = (at: string) =>
-	html`<i data-at="${escape(at)}" data-done="opened" data-yours hidden></i>`;
+// Where a pull request's card sits in Your move, so Done can link to it
+const yoursAnchor = (id: string): Html => escape(`yours-${id.replace(/[^\w-]/g, '-')}`);
+
+// A Your move card with that anchor on it
+const anchored = (card: Html, id: string): Html =>
+	id === ''
+		? card
+		: trusted(
+				card.replace('<article class="entry ', html`<article id="${yoursAnchor(id)}" class="entry `)
+			);
+
+// A pull request in Your move that opened, by when: no card in Done and not in its count, as a Feature shows in one band only, but Done names it by its id, linked to its card there; the page script shows the line while the opening is inside the window
+const doneInYours = (card: PullCard) =>
+	html`<p class="meta" data-at="${escape(card.since)}" data-yours hidden><a href="#${yoursAnchor(card.id)}">${escape(idText(card.id))}</a> is in Your move</p>`;
 
 // Today's second band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts them and says the window. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
 function todayDone(all: Features, links: Links): Html {
 	const merged = typeof all.merged === 'string' ? [] : all.merged;
+	const dated = all.pull.filter((c) => c.since !== '');
+	const yours = dated
+		.filter(asksOfYou)
+		.sort((a, b) => (Date.parse(b.since) || 0) - (Date.parse(a.since) || 0));
 	const items = [
-		...all.pull
-			.filter((c) => c.since !== '')
-			.map((c) => ({
-				at: c.since,
-				html: asksOfYou(c)
-					? doneInYours(c.since)
-					: doneCard(pullRequestCard(c, links), c.since, 'opened')
-			})),
+		...dated
+			.filter((c) => !asksOfYou(c))
+			.map((c) => ({ at: c.since, html: doneCard(pullRequestCard(c, links), c.since, 'opened') })),
 		...merged.map((c) => ({ at: c.at, html: doneCard(mergedCard(c, links), c.at, 'merged') }))
 	].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
 	// Merged is known only from a Code host that says which pull requests merged
@@ -2204,7 +2235,7 @@ function todayDone(all: Features, links: Links): Html {
 			items.length,
 			html` data-done-count`
 		),
-		html`<p class="meta said" data-done-said></p>${unknown}`,
+		html`<p class="meta said" data-done-said></p>${joinHtml(yours.map(doneInYours))}${unknown}`,
 		html`<div class="lines">${joinHtml(items.map((i) => i.html))}<p class="empty" data-done-none hidden>Nothing finished <span data-since>today</span>.</p></div>`,
 		html`<p class="more" data-done-more hidden><a class="count" href="#table" data-goto="completed"></a></p>`,
 		html`</section>`

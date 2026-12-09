@@ -392,7 +392,7 @@ function featureLines(
 		)
 	);
 	return joinHtml([
-		html`<tr class="fline" data-fline="${escape(s.key)}" data-lstate="${b.state}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${needsYou(s.latest) ? ' data-need' : ''}${standing === null ? html`` : html` data-standing="${standing}"`}${bases.length === 0 ? html`` : html` data-bases="${escape(bases.join(' '))}"`}${b.startedAt === null ? html`` : html` data-started="${escape(b.startedAt)}"`}${sweep === null ? html`` : html` data-sweep="${escape(sweep)}"`}>`,
+		html`<tr class="fline" data-fline="${escape(s.key)}" data-lstate="${b.state}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${toLookAt(s.latest) ? ' data-look' : ''}${standing === null ? html`` : html` data-standing="${standing}"`}${bases.length === 0 ? html`` : html` data-bases="${escape(bases.join(' '))}"`}${b.startedAt === null ? html`` : html` data-started="${escape(b.startedAt)}"`}${sweep === null ? html`` : html` data-sweep="${escape(sweep)}"`}>`,
 		html`<td class="col-bstate"${b.reason === null || b.state === 'building' ? html`` : html` title="${escape(b.reason)}"`}><div class="cell">${toggle}<span>${stateHtml(b, troubles, input)}</span></div></td>`,
 		html`<td>${idHtml(b.feature, input.links)}</td>`,
 		html`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span>${subtitle}</div></td>`,
@@ -461,16 +461,16 @@ const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => Html>> = 
 	unfetched: () => html`is not fetched yet: the run fetches it when it builds there`
 };
 
-// A Feature whose latest Build waits on the person or should be looked at now: its line is washed
-const needsYou = (l: Line): boolean =>
+// A Feature whose latest Build should be looked at now: it Failed, was Handed back, or is Stuck or Costly. Not the person's move (the run header's "your move" counts that, by Standing): its line is washed
+const toLookAt = (l: Line): boolean =>
 	l.build.state === 'failed' || l.build.state === 'handedBack' || l.troubles.length > 0;
 
-// The health of the Fleet, counted in Features by their latest Build: building now, Queued, Failed in the last 24 hours, needing the person, and the spend today across repos, which opens into each repo's. Building, Queued and need you are switches that show only those Features. A repo that cannot be listed has its note beneath.
+// The health of the Fleet, counted in Features by their latest Build: building now, Queued, Failed in the last 24 hours, to look at, and the spend today across repos, which opens into each repo's. Building, Queued and to look at are switches that show only those Features. A repo that cannot be listed has its note beneath.
 function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 	const latest = shelved.map((s) => s.latest);
 	const count = (state: BuildState) => latest.filter((l) => l.build.state === state).length;
 	const failed = latest.filter((l) => failedLately(l.build, input.now)).length;
-	const needYou = latest.filter(needsYou).length;
+	const look = latest.filter(toLookAt).length;
 	const toggle = (state: BuildState, words: Html) =>
 		html`<button type="button" class="stat" data-stat="${state}" data-fchip="${state}" aria-pressed="false"><span>${words}</span> <b>${count(state)}</b></button>`;
 	const total = input.repos.reduce((sum, r) => sum + r.spentTodayUsd, 0);
@@ -497,7 +497,7 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 		toggle('building', html`building now`),
 		toggle('queued', html`queued`),
 		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed}</b></div>`,
-		html`<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false"${needYou > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>need you</span> <b>${needYou}</b></button>`,
+		html`<button type="button" class="stat" data-stat="tolook" data-flook aria-pressed="false"${look > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>to look at</span> <b>${look}</b></button>`,
 		html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>`,
 		html`</div>${noted}</section>`
 	]);

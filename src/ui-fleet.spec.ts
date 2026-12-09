@@ -275,8 +275,8 @@ describe('the Fleet', () => {
 		expect(new Set(glyphs).size).toBe(states.length);
 		for (const s of states) expect(page).toContain(`.bmark[data-bstate="${s}"] { --bh: var(--`);
 		expect(page).not.toMatch(/\.bmark[^{]*\{[^}]*(conic-gradient|clip-path)/);
-		// the Handed back Build counts in the health strip as one that needs the person
-		expect(page).toMatch(/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
+		// the Handed back Build counts in the health strip as one to look at
+		expect(page).toMatch(/data-stat="tolook"[^>]* data-ask[^>]*><span>to look at<\/span> <b>[1-9]/);
 	});
 
 	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {
@@ -322,16 +322,19 @@ describe('the Fleet', () => {
 		);
 	});
 
-	it('counts as needing the person each Feature whose line is washed: Failed, Handed back, Stuck or Costly', async () => {
+	it('counts as to look at each Feature whose line is washed: Failed, Handed back, Stuck or Costly, and its title says so', async () => {
 		world();
 		await open();
 		const page = await get();
-		expect(page).toMatch(/data-stat="needyou"[^>]*><span>need you<\/span> <b>2<\/b>/);
-		for (const f of ['2', '3']) expect(lineOf(page, f)).toContain(' data-need ');
-		for (const f of ['1', '4', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-need');
+		expect(page).toContain(
+			'title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>to look at</span> <b>2</b>'
+		);
+		expect(page).not.toContain('<span>need you</span>');
+		for (const f of ['2', '3']) expect(lineOf(page, f)).toContain(' data-look ');
+		for (const f of ['1', '4', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-look');
 	});
 
-	it('makes the strip’s Building, Queued and need you counts into switches that show only those Features', async () => {
+	it('makes the strip’s Building, Queued and to look at counts into switches that show only those Features', async () => {
 		world();
 		await open();
 		const page = await get();
@@ -342,7 +345,7 @@ describe('the Fleet', () => {
 			'<button type="button" class="stat" data-stat="queued" data-fchip="queued" aria-pressed="false">'
 		);
 		expect(page).toMatch(
-			/<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false" data-ask title="[^"]+">/
+			/<button type="button" class="stat" data-stat="tolook" data-flook aria-pressed="false" data-ask title="[^"]+">/
 		);
 	});
 

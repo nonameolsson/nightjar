@@ -21,7 +21,7 @@ declare const FEATURE_PATH: string;
 // the glance's (src/ui-glance.ts)
 declare function windowStart(kept: unknown, now: number): number;
 declare function sinceText(since: number, now: number): string;
-declare function doneText(opened: number, merged: number, yours?: number): string;
+declare function doneText(opened: number, merged: number): string;
 declare function tabTitle(waiting: number, repo: string): string;
 declare function tabIcon(ink: string, paper: string, ask: string, waiting: boolean): string;
 declare const DONE_SHOWN: number;

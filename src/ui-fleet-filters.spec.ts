@@ -301,9 +301,9 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		);
 	const chips = button('fchip');
 	const alls = button('fall');
-	const needs = [
-		...fleet.matchAll(/<button type="button" class="stat" data-stat="needyou" data-fneed/g)
-	].map((): { dataset: Record<string, string> } => ({ dataset: { fneed: '' } }));
+	const looks = [
+		...fleet.matchAll(/<button type="button" class="stat" data-stat="tolook" data-flook/g)
+	].map((): { dataset: Record<string, string> } => ({ dataset: { flook: '' } }));
 	const menus = [...fleet.matchAll(/<select data-ffilter="(\w+)">(.*?)<\/select>/g)].map((m) => ({
 		dataset: { ffilter: m[1] ?? '' },
 		options: [...(m[2] ?? '').matchAll(/<option value="([^"]*)"/g)].map((o) => ({
@@ -333,7 +333,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 						'button[data-fopen]': dom.openers,
 						'button[data-fchip]': chips,
 						'button[data-fall]': alls,
-						'button[data-fneed]': needs,
+						'button[data-flook]': looks,
 						'select[data-ffilter]': menus,
 						'[data-fshown]': [shown],
 						'button[data-fclear]': [clear]
@@ -357,7 +357,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	};
 	const press = (
 		item: { dataset: Record<string, string> },
-		attr: 'fchip' | 'fall' | 'fopen' | 'fneed' | 'fclear'
+		attr: 'fchip' | 'fall' | 'fopen' | 'flook' | 'fclear'
 	) =>
 		panels.onclick?.({
 			target: { closest: (sel: string) => (sel === `[data-${attr}]` ? item : null) }
@@ -371,7 +371,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	// a live swap draws the panels again as the server drew them: every line shown, every history hidden, every control unset
 	const swap = () => {
 		dom = drawn();
-		for (const c of [...chips, ...alls, ...needs]) c.dataset['on'] = 'false';
+		for (const c of [...chips, ...alls, ...looks]) c.dataset['on'] = 'false';
 		for (const m of menus) m.value = '';
 		shown.textContent = '';
 		message?.({ data: JSON.stringify('') });
@@ -388,7 +388,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		swap,
 		chips,
 		alls,
-		needs,
+		looks,
 		clear,
 		menus,
 		shown,
@@ -405,7 +405,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 			[
 				...chips.map((c) => [c, c.dataset['fchip']] as const),
 				...alls.map((c) => [c, 'all'] as const),
-				...needs.map((c) => [c, 'need'] as const)
+				...looks.map((c) => [c, 'look'] as const)
 			]
 				.filter(([c]) => c.dataset['on'] === 'true')
 				.map(([, name]) => name ?? '')
@@ -478,7 +478,7 @@ describe('the Fleet’s filters', () => {
 		s.load();
 		expect(s.clear.hidden).toBe(true);
 		s.press(chip(s, 'failed'), 'fchip');
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.looks[0], 'to look at switch'), 'flook');
 		s.choose(menu(s, 'repo'), API);
 		range(s, 'day');
 		expect(s.clear.hidden).toBe(false);
@@ -491,15 +491,15 @@ describe('the Fleet’s filters', () => {
 		expect(s.clear.hidden).toBe(true);
 	});
 
-	it('shows only the Features that need the person when need you is pressed in the health strip', async () => {
+	it('shows only the Features to look at when to look at is pressed in the health strip', async () => {
 		const s = sandbox(await served(), {});
 		s.load();
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.looks[0], 'to look at switch'), 'flook');
 		// 11 and 21 failed, 12 was handed back; 22 opened a draft and 31 builds
 		expect(s.features()).toEqual(['11', '12', '21']);
 		expect(s.shown.textContent).toBe('Showing 3 of 5 Features');
-		expect(s.pressed()).toEqual(['need']);
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		expect(s.pressed()).toEqual(['look']);
+		s.press(must(s.looks[0], 'to look at switch'), 'flook');
 		expect(s.features()).toEqual(ALL);
 	});
 

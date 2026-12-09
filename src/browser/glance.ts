@@ -96,24 +96,26 @@ function applyToday() {
 	const words = sinceText(since, Date.now());
 	let opened = 0;
 	let merged = 0;
-	// the opened pull requests that sit in Your move: counted, with no card here
-	let yours = 0;
 	let cards = 0;
 	for (const card of band.querySelectorAll<HTMLElement>('[data-at]')) {
 		const inside = !(Date.parse(card.dataset.at as string) < since);
-		if (card.dataset.yours === undefined) card.hidden = !inside || cards >= DONE_SHOWN;
+		// an opened pull request that sits in Your move: not counted here, but named, by its own line, while inside the window
+		if (card.dataset.yours !== undefined) {
+			card.hidden = !inside;
+			continue;
+		}
+		card.hidden = !inside || cards >= DONE_SHOWN;
 		if (!inside) continue;
 		if (card.dataset.done === 'merged') merged += 1;
 		else opened += 1;
-		if (card.dataset.yours === undefined) cards += 1;
-		else yours += 1;
+		cards += 1;
 	}
 	const count = opened + merged;
 	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
 	const tally = band.querySelector('[data-done-count]');
 	if (tally) tally.textContent = String(count);
 	const said = band.querySelector('[data-done-said]');
-	if (said) said.textContent = doneText(opened, merged, yours);
+	if (said) said.textContent = doneText(opened, merged);
 	const none = band.querySelector<HTMLElement>('[data-done-none]');
 	if (none) none.hidden = count > 0;
 	const more = band.querySelector<HTMLElement>('[data-done-more]');
