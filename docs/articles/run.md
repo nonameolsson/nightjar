@@ -28,7 +28,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
    ![Today in nightjar ui while a Feature builds](https://nonameolsson.github.io/nightjar/pictures/today.png)
 
-   The Board shows each Feature as a card, by where it stands:
+   The Board shows each Feature as one row in the column of where it stands:
 
    ![The Board in nightjar ui while a Feature builds](https://nonameolsson.github.io/nightjar/pictures/board.png)
 

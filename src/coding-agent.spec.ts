@@ -1786,6 +1786,19 @@ describe('the Survey', () => {
 		}
 	});
 
+	it("asks both for each Ticket's model and effort, and a Workflow when one fits", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const agent = codingAgent(SETUP, session);
+		await agent.retro(retroRequest());
+		await agent.survey(surveyRequest());
+		for (const { prompt } of sent) {
+			expect(prompt).toContain('**Model:** sonnet\n**Effort:** medium');
+			expect(prompt).toContain('give every Ticket both');
+			expect(prompt).toContain('"**Workflow:** name" in the Feature\'s body');
+			expect(prompt).toContain("`factory.json`'s `workflows`");
+		}
+	});
+
 	it('keeps to the PATH it was given', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).survey(surveyRequest({ path: 'src/ui' }));

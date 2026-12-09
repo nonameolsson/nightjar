@@ -9406,9 +9406,12 @@ describe('a Review round', () => {
 			'reviewRound',
 			'review',
 			'reviewRound',
+			'review',
+			'reviewRound',
 			'review'
 		]);
-		expect(subjects(world).slice(0, 2)).toEqual([
+		expect(subjects(world).slice(0, 3)).toEqual([
+			'Answer the Review, round 3',
 			'Answer the Review, round 2',
 			'Answer the Review, round 1'
 		]);
@@ -9603,9 +9606,11 @@ describe('a Review round', () => {
 		await buildFeature(deps(world), setup(world), '1');
 		expect(askedOf(world, 'reviewRound').map((r) => r.budgetUsd)).toEqual([
 			LIMITS.ticketUsd,
+			LIMITS.ticketUsd,
 			LIMITS.ticketUsd
 		]);
 		expect(askedOf(world, 'review').map((r) => r.budgetUsd)).toEqual([
+			LIMITS.reviewUsd,
 			LIMITS.reviewUsd,
 			LIMITS.reviewUsd,
 			LIMITS.reviewUsd
@@ -9821,7 +9826,7 @@ describe('a Review round', () => {
 				ticket: null,
 				step: 'reviewRound',
 				round: 1,
-				rounds: 2,
+				rounds: 3,
 				session: 'session-5'
 			})
 		);
@@ -10045,6 +10050,8 @@ describe('a Review round', () => {
 				'### Review 2: Changes asked',
 				'### Review round 2: fixed, $2.00',
 				'### Review 3: Changes asked',
+				'### Review round 3: fixed, $2.00',
+				'### Review 4: Changes asked',
 				'### Still open'
 			]);
 		});
@@ -10076,7 +10083,7 @@ describe('a Review round', () => {
 
 			await buildFeature(deps(world), setup(world), '1');
 			// the Reviews are $0.50 each, the rounds $2 each
-			expect(body(world)).toContain('- Review: $1.50\n- Review rounds: $4.00');
+			expect(body(world)).toContain('- Review: $2.00\n- Review rounds: $6.00');
 		});
 
 		it('leaves the cost line out when no round ran', async () => {
@@ -10149,8 +10156,12 @@ describe('a Review round', () => {
 
 			await buildFeature(deps(world), setup(world), '1');
 			const reviews = askedOf(world, 'review');
-			expect(reviews.map((r) => r.declined.length)).toEqual([0, 1, 2]);
-			expect(reviews[2]?.declined.map((d) => d.reason)).toEqual(['Reason 0.', 'Reason 0.']);
+			expect(reviews.map((r) => r.declined.length)).toEqual([0, 1, 2, 3]);
+			expect(reviews[3]?.declined.map((d) => d.reason)).toEqual([
+				'Reason 0.',
+				'Reason 0.',
+				'Reason 0.'
+			]);
 		});
 
 		it('gives each later Review round every issue declined before it, with its reason', async () => {
@@ -10400,14 +10411,14 @@ describe('a Review round', () => {
 			changesFor(world, 9);
 
 			await buildFeature(deps(world), setup(world), '1');
-			expect(askedOf(world, 'reviewRound')).toHaveLength(2);
+			expect(askedOf(world, 'reviewRound')).toHaveLength(3);
 			expect(world.tracker.signalsOf('1')).toContain('human');
 			expect(world.tracker.signalsOf('1')).not.toContain('working');
 			const [comment, ...more] = said(world);
 			expect(more).toEqual([]);
 			// the headline of the comment, the note and the pull request body says the rounds ran out, and how many ran
 			const headline =
-				'**Waiting on you**: Its Review still asks for changes after 2 Review rounds.';
+				'**Waiting on you**: Its Review still asks for changes after 3 Review rounds.';
 			expect(comment?.split('\n')[0]).toBe(headline);
 			expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 			expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
@@ -10425,14 +10436,14 @@ describe('a Review round', () => {
 			changesFor(world, 9, [ISSUE, CALL]);
 
 			await buildFeature(deps(world), setup(world), '1');
-			// the Review ran three times at $0.50 and two Review rounds at $2
+			// the Review ran four times at $0.50 and three Review rounds at $2
 			const recorded = {
 				open: [
 					{ text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
 					{ text: 'Pick a cache size.', path: 'src/cache.ts', line: 1, fix: 'person' }
 				],
-				rounds: { used: 2, limit: 2 },
-				reviewUsd: 5.5
+				rounds: { used: 3, limit: 3 },
+				reviewUsd: 8
 			};
 			const event = world.happened.find((e) => e.kind === 'needs-info');
 			expect(event).toMatchObject(recorded);
@@ -10456,7 +10467,7 @@ describe('a Review round', () => {
 			await buildFeature(deps(world), setup(world), '1');
 			expect(world.happened.find((e) => e.kind === 'needs-info')).toMatchObject({
 				open: [{ text: 'It escapes twice.', fix: 'agent' }],
-				rounds: { used: 1, limit: 2 }
+				rounds: { used: 1, limit: 3 }
 			});
 		});
 
@@ -10467,7 +10478,7 @@ describe('a Review round', () => {
 			await buildFeature(deps(world), setup(world), '1');
 			expect(world.happened.find((e) => e.kind === 'needs-info')).toMatchObject({
 				open: [{ text: 'Pick a cache size.', fix: 'person' }],
-				rounds: { used: 0, limit: 2 }
+				rounds: { used: 0, limit: 3 }
 			});
 		});
 
