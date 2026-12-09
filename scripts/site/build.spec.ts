@@ -119,6 +119,39 @@ describe('buildSite', () => {
 		expect(run).toContain('https://github.com/nonameolsson/nightjar/tree/main/docs"');
 	});
 
+	it('shows a listed picture as a <picture> of this deploy, its dark file for a dark scheme', () => {
+		const at = 'https://nonameolsson.github.io/nightjar/pictures/';
+		const pages = buildSite(
+			repo({
+				...docs(`# Run it\n\n## The page\n\n![The Board](${at}board.png)\n`),
+				'docs/articles/README.md': INDEX.replace(
+					'Read [Install](install.md).',
+					`Read [Install](install.md).\n\n![Today](${at}today.png)`
+				)
+			})
+		);
+		expect(pageAt(pages, 'run/index.html')).toContain(
+			'<p><picture><source srcset="../pictures/board-dark.png" media="(prefers-color-scheme: dark)"><img src="../pictures/board.png" alt="The Board" width="1280" height="800"></picture></p>'
+		);
+		expect(pageAt(pages, 'index.html')).toContain(
+			'<source srcset="pictures/today-dark.png" media="(prefers-color-scheme: dark)"><img src="pictures/today.png"'
+		);
+	});
+
+	it('fails a picture the list lacks, with its file and line', () => {
+		expect(() =>
+			buildSite(
+				repo(
+					docs(
+						'# Run it\n\n## The page\n\n![x](https://nonameolsson.github.io/nightjar/pictures/nope.png)\n'
+					)
+				)
+			)
+		).toThrow(
+			'docs/articles/run.md:5: a picture nope.png that scripts/site/pictures.ts does not list'
+		);
+	});
+
 	it('fails a link to an Article or file that does not exist, with its file and line', () => {
 		expect(() =>
 			buildSite(repo(docs('# Run it\n\n## The page\n\nSee [gone](gone.md).\n')))

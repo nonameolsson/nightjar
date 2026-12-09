@@ -221,6 +221,32 @@ describe('readArticle', () => {
 		]);
 	});
 
+	it('reads an image of a listed nightjar ui picture as that picture', () => {
+		const src = 'https://nonameolsson.github.io/nightjar/pictures/board.png';
+		const article = readArticle('a.md', `# T\n\n![The Board](${src})\n`);
+		expect(article.blocks).toEqual([
+			{
+				kind: 'picture',
+				line: 3,
+				alt: 'The Board',
+				src,
+				picture: { name: 'board', scenario: 'building', route: '/#board' }
+			}
+		]);
+	});
+
+	it('fails a picture name the list lacks, as an image or a link, with its file and line', () => {
+		const at = 'https://nonameolsson.github.io/nightjar/pictures/';
+		expect(() =>
+			readArticle('docs/articles/run.md', `# T\n\nText\n\n![x](${at}gone.png)\n`)
+		).toThrow(
+			/^docs\/articles\/run\.md:5: a picture gone\.png that scripts\/site\/pictures\.ts does not list/
+		);
+		expect(() => readArticle('a.md', `# T\n\nSee [the Board](${at}bord.png).\n`)).toThrow(
+			/^a\.md:3: a picture bord\.png/
+		);
+	});
+
 	it('fails a raw HTML block with its file and line', () => {
 		expect(() => readArticle('docs/articles/a.md', '# T\n\nText\n\n<details>\n')).toThrow(
 			new ArticleError('docs/articles/a.md', 5, 'raw HTML: write it in Markdown')

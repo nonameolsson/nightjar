@@ -2,6 +2,14 @@
 
 A Feature's **Logbook** is every session Nightjar spent on it and each decision it made between them, in order: each red check with the gate report its fix round was handed, a flake and a Base run's verdict on each failing test, work thrown away and why, each Step's verdict, the Review's issues, each Feedback round, the Signals it put on or took off, the draft pull request, a pause or a hand-over to a person, a `stopped` entry when a person stops a Build (with Ctrl-C as from the Fleet), and a fault that stopped the build with where it happened, as the sentence its comment says and as a `where` (the kind of work and its round), and its stack trace. It stays on your machine: nothing of it is posted to the pull request or the Tracker. `nightjar ui` shows it at `/features/<id>`, from each Feature's card on the Board and from the list of all Logbooks.
 
+Here a Feature's Review, on two axes, asked for changes, and its Review round is running:
+
+![The Logbook of a Feature in nightjar ui, with a Review that asked for changes and the Review round in flight](https://nonameolsson.github.io/nightjar/pictures/review-round.png)
+
+And here its draft pull request has a conflict with its base branch, and a Conflict fix is running:
+
+![The Logbook of a Feature in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
+
 ## On a terminal: `nightjar logbook`
 
 From anywhere inside the repo, with no login (it reads `.factory/` and calls neither the Tracker nor the Code host):

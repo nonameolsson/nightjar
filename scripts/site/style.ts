@@ -62,7 +62,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 th, td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); font-weight: 600; font-size: 13px; }
 blockquote { margin: 16px 0; padding: 0 16px; border-left: 1px solid var(--line); color: var(--muted); }
-img { max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); }
+img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 li.task { list-style: none; margin-left: -20px; }
 .foot { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); }
 .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

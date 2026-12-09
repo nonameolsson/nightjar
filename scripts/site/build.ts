@@ -1,4 +1,4 @@
-// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (scripts/site/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line.
+// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (scripts/site/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths.
 import {
 	existsSync,
 	mkdirSync,
@@ -13,6 +13,7 @@ import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
+import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import type { SearchEntry } from './search.js';
 import {
 	ArticleError,
@@ -124,6 +125,8 @@ function resolver(
 ): Resolve {
 	const home = folder === '' ? '' : '../';
 	return (href, line) => {
+		// a `nightjar ui` picture is served from this deploy (the reader checked its name)
+		if (href.startsWith(PICTURES_URL)) return `${home}pictures/${href.slice(PICTURES_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
 		const fail = (why: string) => new ArticleError(article.file, line, why);
 		const hash = href.indexOf('#');
@@ -331,6 +334,13 @@ function block(b: Block, resolve: Resolve): Html {
 			return html`<blockquote>${blocks(b.blocks, resolve)}</blockquote>`;
 		case 'image':
 			return html`<p><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}"></p>`;
+		case 'picture': {
+			// the same deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads
+			const files = pictureFiles(b.picture.name);
+			const { width, height } = b.picture.viewport ?? VIEWPORT;
+			const dark = resolve(`${PICTURES_URL}${files.dark}`, b.line);
+			return html`<p><picture><source srcset="${escape(dark)}" media="(prefers-color-scheme: dark)"><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}" width="${width}" height="${height}"></picture></p>`;
+		}
 		case 'table': {
 			const row = (cells: readonly (readonly Inline[])[], tag: 'th' | 'td') =>
 				html`<tr>${cells.map((c, k) => html`<${tag}${cellStyle(b.align[k] ?? null)}>${inline(c, resolve)}</${tag}>`)}</tr>`;

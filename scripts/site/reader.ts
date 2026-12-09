@@ -1,4 +1,5 @@
-// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0038-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis. Any other block, such as raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way.
+// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0038-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis. Any other block, such as raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way. An image or link to a `nightjar ui` picture on the site must name one scripts/site/pictures.ts lists, or it fails the same way.
+import { pictureAt, type Picture } from './pictures.js';
 
 export class ArticleError extends Error {
 	constructor(
@@ -61,6 +62,14 @@ export type Block =
 			readonly line: number;
 			readonly alt: string;
 			readonly src: string;
+	  }
+	// an image of a `nightjar ui` picture the site shoots (scripts/site/pictures.ts), by its name in that list
+	| {
+			readonly kind: 'picture';
+			readonly line: number;
+			readonly alt: string;
+			readonly src: string;
+			readonly picture: Picture;
 	  };
 
 export interface Article {
@@ -120,6 +129,14 @@ interface Context {
 }
 
 const fail = (ctx: Context, line: number, why: string) => new ArticleError(ctx.file, line, why);
+
+// The `nightjar ui` picture an image or a link points at, or null for any other address; a name the pictures' list lacks fails.
+function pictureOf(ctx: Context, line: number, href: string): Picture | null {
+	const at = pictureAt(href);
+	if (at === null) return null;
+	if ('unlisted' in at) throw fail(ctx, line, at.unlisted);
+	return at.picture;
+}
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$/;
 const CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
@@ -332,6 +349,7 @@ function inlines(
 		if (c === '[') {
 			const link = readLink(text, i);
 			if (link !== null) {
+				pictureOf(ctx, lineAt(base + i), link.href);
 				flush();
 				out.push({
 					kind: 'link',
@@ -483,10 +501,17 @@ function readBlocks(ctx: Context, lines: readonly Line[], top: boolean): Block[]
 			paragraph.push(next);
 		}
 		const image = IMAGE.exec(paragraph.map((l) => l.text.trim()).join(' '));
+		if (image === null) {
+			out.push({ kind: 'paragraph', line, text: paragraphText(ctx, paragraph) });
+			continue;
+		}
+		const alt = image[1] ?? '';
+		const src = image[2] ?? '';
+		const picture = pictureOf(ctx, line, src);
 		out.push(
-			image === null
-				? { kind: 'paragraph', line, text: paragraphText(ctx, paragraph) }
-				: { kind: 'image', line, alt: image[1] ?? '', src: image[2] ?? '' }
+			picture === null
+				? { kind: 'image', line, alt, src }
+				: { kind: 'picture', line, alt, src, picture }
 		);
 	}
 	return out;
@@ -629,7 +654,7 @@ export function links(blocks: readonly Block[]): { href: string; line: number }[
 	};
 	for (const b of blocks) {
 		if (b.kind === 'heading' || b.kind === 'paragraph') inline(b.text);
-		else if (b.kind === 'image') out.push({ href: b.src, line: b.line });
+		else if (b.kind === 'image' || b.kind === 'picture') out.push({ href: b.src, line: b.line });
 		else if (b.kind === 'quote') out.push(...links(b.blocks));
 		else if (b.kind === 'list') for (const item of b.items) out.push(...links(item.blocks));
 		else if (b.kind === 'table') for (const row of [b.head, ...b.rows]) row.forEach(inline);

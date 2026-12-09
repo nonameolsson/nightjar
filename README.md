@@ -48,6 +48,7 @@ With [mise](https://mise.jdx.dev/), `mise.toml` pins Node 24: run `mise trust` a
 npm ci
 npm run check    # typecheck, lint, format check, every spec, then the build
 npm run site     # the docs site from docs/articles/, into site-dist/
+npm run pictures -- --out site-dist/pictures  # the nightjar ui pictures the Articles show (needs a Playwright browser)
 npm run reference              # the reference Articles in docs/articles/reference/, from the code
 npm run reference -- --released  # docs/articles/reference/released.json: the code's keys, commands, Signals and views
 ```

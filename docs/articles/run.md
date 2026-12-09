@@ -26,6 +26,16 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
    This opens a page at <http://127.0.0.1:4545>. It shows what is building, your Queue, what is **waiting on you**, and your Shelf. It reads your Tracker itself, so it works even when Nightjar is not running. See [`nightjar ui`](ui.md), and to open it on your phone, [Phone](phone.md).
 
+   ![Today in nightjar ui while a Feature builds](https://nonameolsson.github.io/nightjar/pictures/today.png)
+
+   The Board shows each Feature as a card, by where it stands:
+
+   ![The Board in nightjar ui while a Feature builds](https://nonameolsson.github.io/nightjar/pictures/board.png)
+
+   A Feature's title opens its detail panel, with its spec and its Tickets read from your Tracker:
+
+   ![The detail panel of a building Feature in nightjar ui, over the Board](https://nonameolsson.github.io/nightjar/pictures/drawer.png)
+
 4. **Review the draft pull request** when it opens.
 
 ## What Nightjar does

@@ -31,6 +31,10 @@ With `publish` on, `--watch` marks a pull request ready for review once every Ti
 Set `parallel` in your own settings, or pass `--parallel 3`, to build up to 8 Features side by side.
 [Your own settings](settings.md)
 
+The Fleet tab of `nightjar ui` lists each Feature as one line, its Builds drawn as a run of marks, with Stop, Give the Go and Take over ([the Fleet](ui.md#the-fleet-stop-give-the-go-take-over)):
+
+![The Fleet in nightjar ui](https://nonameolsson.github.io/nightjar/pictures/fleet.png)
+
 ## Many repos (Azure DevOps)
 
 On Azure Repos, one run can build in every repo of a project: a Feature names its repo with a `**Repo:**` line. A **Sweep** makes the same change in many repos, one Feature per repo, with `nightjar sweep`.

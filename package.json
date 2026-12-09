@@ -68,6 +68,7 @@
 		"ui:dev": "tsx scripts/ui-dev.ts",
 		"reference": "tsx scripts/site/reference.ts",
 		"site": "tsx scripts/site/build.ts",
+		"pictures": "tsx scripts/site/pictures.ts",
 		"self": "npm run build && node dist/cli.js",
 		"leaks": "tsx scripts/leak-check.ts",
 		"pack:check": "tsx scripts/pack-install.ts",

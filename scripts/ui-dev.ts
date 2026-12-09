@@ -1,5 +1,6 @@
 // `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir kept per scenario, and a fake Tracker, to work on the page without a run.
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
+// `NIGHTJAR_UI_NOW=2026-11-02T09:30:00Z` holds the page's clock, and the made-up history it measures back from, at that instant.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,6 +26,7 @@ import { startUi, UI_PORT } from '../src/ui.js';
 import { sweepsReader } from '../src/ui-sweeps.js';
 import { detailFrom, listsFrom, remoteFrom } from '../src/ui-tracker.js';
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
+import { uiDevClock } from './ui-dev-clock.js';
 
 const SCENARIOS = [
 	'building',
@@ -130,7 +132,9 @@ writeFileSync(
 	})
 );
 
-const now = new Date();
+// the machine's clock, or the instant NIGHTJAR_UI_NOW names, which holds the page and its made-up history still for the docs' pictures
+const clock = uiDevClock();
+const now = clock();
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
 const ledger = join(root, '.factory', 'runs.jsonl');
 // what a Session on two models records: most of its dollars on the stronger one
@@ -747,7 +751,7 @@ entry('269', 4 * 60, {
 const file = new StatusFile({
 	path: join(root, '.factory', 'status.json'),
 	spend: fileSpend(ledger),
-	now: () => new Date(),
+	now: clock,
 	// a pid that is alive, except in `stopped`
 	pid: scenario === 'stopped' ? 2 ** 22 : process.pid,
 	dailyUsd: 8,
@@ -1184,7 +1188,7 @@ if (scenario === 'many-repos' || scenario === 'sweep') {
 	new StatusFile({
 		path: join(apiDir, '.factory', 'status.json'),
 		spend: fileSpend(join(apiDir, '.factory', 'runs.jsonl')),
-		now: () => new Date(),
+		now: clock,
 		pid: process.pid,
 		dailyUsd: 8
 	}).doing({
@@ -1553,6 +1557,7 @@ const page = () =>
 	});
 const ui = await startUi({
 	root,
+	now: clock,
 	// a one-shot read takes any free port, beside a dev server on its own
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
@@ -1581,6 +1586,8 @@ if (get !== undefined) {
 	await stop(res.status === 200 ? 0 : 1);
 }
 
+// the address is printed once the page has read the fake Tracker, so a script that waits for it (scripts/site/pictures.ts) opens a page that holds it
+await ui.trackerRead();
 console.log(`${scenario}: http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);
 process.once('SIGINT', () => void stop(0));
