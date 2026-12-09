@@ -42,9 +42,10 @@ describe('buildSite', () => {
 			'index.html',
 			'install/index.html',
 			'run/index.html',
-			'ticket-contract/index.html'
+			'ticket-contract/index.html',
+			'404.html'
 		]);
-		expect(pageAt(pages, 'run/index.html')).toContain('<h2 id="the-page">The page</h2>');
+		expect(pageAt(pages, 'run/index.html')).toContain('<h2 id="the-page">The page');
 		expect(pageAt(pages, 'run/index.html')).toContain('<a href="../">');
 		expect(pageAt(pages, 'index.html')).toContain('<a href="install/">Install</a>');
 	});
@@ -118,6 +119,70 @@ describe('buildSite', () => {
 	});
 });
 
+describe('the layout', () => {
+	const run = '# Run it\n\n## The page\n\n### A part\n\nText.\n';
+	const pages = buildSite(repo(docs(run)), (file) =>
+		file === 'docs/articles/run.md' ? '2026-12-01' : null
+	);
+	const page = pageAt(pages, 'run/index.html');
+
+	it('holds the sidebar: every group, the open Article marked with its headings', () => {
+		expect(page).toContain('<p class="group">Get started</p>');
+		expect(page).toContain('<p class="group">Write work</p>');
+		expect(page).toContain(
+			'<a href="../run/" aria-current="page">Run it</a><ul><li><a href="#the-page">The page</a></li></ul>'
+		);
+		expect(page).toContain('<a href="../install/">Install</a>');
+		expect(page.match(/aria-current="page"/g)).toHaveLength(2);
+	});
+
+	it('lists the on-page headings, and the previous and next Articles', () => {
+		expect(page).toContain(
+			'<nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#the-page">The page</a></li><li class="sub"><a href="#a-part">A part</a></li></ul></nav>'
+		);
+		expect(page).toContain('<a class="prev" href="../install/" rel="prev">');
+		expect(page).toContain('<a class="next" href="../ticket-contract/" rel="next">');
+		expect(pageAt(pages, 'install/index.html')).not.toContain('class="prev"');
+	});
+
+	it('gives each ## and ### its GitHub anchor and a link button that names it', () => {
+		expect(page).toContain(
+			'<h2 id="the-page">The page<a class="anchor" href="#the-page" aria-label="Link to The page">#</a></h2>'
+		);
+		expect(page).toContain(
+			'<h3 id="a-part">A part<a class="anchor" href="#a-part" aria-label="Link to A part">#</a></h3>'
+		);
+	});
+
+	it('links Edit on GitHub, and shows Updated only where git gives a date', () => {
+		expect(page).toContain(
+			'<a href="https://github.com/nonameolsson/nightjar/blob/main/docs/articles/run.md">Edit on GitHub</a>'
+		);
+		expect(page).toContain('Updated <time datetime="2026-12-01">2026-12-01</time>');
+		expect(pageAt(pages, 'install/index.html')).not.toContain('Updated');
+	});
+
+	it('gives a narrow screen a Contents <details> holding the sidebar list', () => {
+		const side = /<aside class="sidebar">(.*?)<\/aside>/s.exec(page)?.[1] ?? 'none';
+		expect(page).toContain(
+			`<details class="contents"><summary>Contents</summary>${side}</details>`
+		);
+	});
+
+	it('writes a 404 page that links to the index', () => {
+		expect(pageAt(pages, '404.html')).toContain('Page not found');
+		expect(pageAt(pages, '404.html')).toContain('<a href="/nightjar/">');
+	});
+
+	it('loads nothing from another origin', () => {
+		for (const p of pages) {
+			expect(p.html).not.toMatch(/<script/i);
+			expect(p.html).not.toMatch(/<link/i);
+			expect(p.html).not.toMatch(/\ssrc="(?:https?:)?\/\//);
+		}
+	});
+});
+
 describe('writeSite', () => {
 	it('writes each page under the folder, emptied first', () => {
 		const out = join(repo({ 'site-dist/stale/index.html': 'old' }), 'site-dist');
@@ -138,7 +203,7 @@ describe('docs/articles', () => {
 			readFileSync('docs/articles/README.md', 'utf8')
 		);
 		const listed = index.groups.flatMap((g) => g.articles).length;
-		expect(pages).toHaveLength(listed + 1);
+		expect(pages).toHaveLength(listed + 2);
 		expect(pages.map((p) => p.path)).toEqual(
 			expect.arrayContaining([
 				'index.html',

@@ -49,6 +49,10 @@ export const escape = (text: Text): Html =>
 export const scriptElement = (js: Script): Html =>
 	markup(`<script>${js.source.replace(/<\/(script)/gi, '<\\/$1')}</script>`);
 
+// A stylesheet as the page inlines it, in an element of its own; a `</style` in it is written `<\/style`, so nothing in it can end the element early.
+export const styleElement = (css: string): Html =>
+	markup(`<style>${css.replace(/<\/(style)/gi, '<\\/$1')}</style>`);
+
 // Markup pieces joined with markup between them.
 export const joinHtml = (parts: readonly Html[], separator: Html | '' = ''): Html =>
 	markup(parts.join(separator));
