@@ -1734,6 +1734,9 @@ What the failures show, with each ref and Session id as evidence.
 
 ## Ticket 1: Add a lint rule for the shared escape
 
+**Model:** sonnet
+**Effort:** medium
+
 What to change, and where.
 
 ### Acceptance criteria
@@ -1743,6 +1746,8 @@ What to change, and where.
 ## Ticket 2: Point CLAUDE.md at the check's stages
 
 **Blocked by:** 1
+**Model:** haiku
+**Effort:** low
 
 What to change, and where.
 
@@ -1893,6 +1898,8 @@ ${fenced(RETRO_EXAMPLE)}
 - The first line is "# " and the Feature's title. Everything up to the first Ticket is the Feature's body: ${body}
 - Each Ticket starts with "## Ticket N: Title", numbered 1, 2, 3 in the order they are to be built. ${ticket}, and has an "### Acceptance criteria" heading with "- [ ]" items under it.
 - "**Blocked by:** 1, 2" names the Tickets above it that it waits for; leave the line out for none.
+- "**Model:**" and "**Effort:**" lines name the model and effort a Ticket is built on: give every Ticket both, a lighter one for a small mechanical change and a stronger one for a hard change. ${code('factory.json')}'s ${code('model')} and ${code('effort')} are the repo's default.
+- "**Workflow:** name" in the Feature's body adds the Steps of one of ${code('factory.json')}'s ${code('workflows')} to the build. Name one only when its Steps fit the Feature, and leave the line out otherwise.
 - ${PLAIN}`;
 
 export interface SurveyContext {
