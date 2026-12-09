@@ -1,0 +1,20 @@
+{
+	"steps": [
+		{
+			"name": "review",
+			"description": "Reads the whole Feature's diff as one change, on a different model from the build, and lists what a reviewer would raise, worst first. Changes no file.",
+			"point": "afterAllTickets",
+			"model": "opus",
+			"prompt": "Review this Feature's diff as one change, as a careful reviewer would before anyone else reads it, and list what you find. Change no file.\n\n1. Read the Feature's whole diff against the base branch, and the code it calls and that calls it. The Tickets were built one at a time; read their changes together, as one change.\n2. Read the repo's own contribution guide: CONTRIBUTING.md, CLAUDE.md or AGENTS.md, CODING_STANDARDS.md, a style guide, whichever the repo keeps.\n3. Look for: inconsistencies between the Tickets' changes, such as two names for one thing, two helpers that do the same job, or a pattern one change follows and another does not; leftover debug output, commented-out code, and a TODO the diff adds with no issue named; error handling that swallows an error, loses its cause, or reports success on failure; edge cases at the boundaries: empty, missing or null input, overflow, concurrent calls, time zones; a public interface, name or comment that does not say what the code does; anything the contribution guide asks for that the diff misses.\n4. For each finding, write one item: the code (as file:line), what is wrong, a suggested fix, and whether a Session can fix it in the code or a person must decide, such as a trade-off, a public API or a name the repo uses elsewhere. Leave out pure taste, anything a formatter or linter the repo runs already enforces, and a finding you cannot tie to a line of the diff.\n5. Put the items in one Markdown file in the notes folder, worst first: what is wrong before what is unclear. Write an empty list, with a line saying nothing was found, when nothing was.\n6. Change no file outside the notes folder. Fixing is the next Step's work."
+		},
+		{
+			"name": "address",
+			"description": "Fixes each item a Session can fix, with the smallest change in the repo's style, and leaves the ones a person must decide on the list.",
+			"point": "afterAllTickets",
+			"prompt": "Fix what the review Step found, using the list in the notes folder.\n\n1. Read the list in the notes folder. When it is missing, as on a later run on another machine, work from the Feature's diff alone: read the whole diff as one change, and the repo's contribution guide, and find what a careful reviewer would raise yourself.\n2. Fix each item a Session can fix in the code, with the smallest change that closes it, in the repo's own style: pick one name and use it everywhere, fold the duplicate helper into the one the repo already had, remove the debug output and the commented-out code, keep or rethrow the error with its cause, handle the boundary case.\n3. Add a test for each fix that changes behaviour, beside the code's other tests. Keep every public name and signature unless the item is about it.\n4. Leave an item that needs a person's decision on the list, marked as needing a decision, and say why. Never add a dependency to fix an item: leave it on the list.\n5. Take an item off the list once it is fixed. In your final answer, say which items you fixed and which are left.",
+			"until": "the list in the notes folder is empty, or only items a person must decide remain",
+			"maxRounds": 2,
+			"budgetUsd": 5
+		}
+	]
+}
