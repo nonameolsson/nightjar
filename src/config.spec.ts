@@ -1160,6 +1160,44 @@ describe('workflows', () => {
 		expect(prompt).toMatch(/final answer/);
 	});
 
+	it('accepts the refactor Workflow Nightjar ships: tests pin the behaviour, then verify reads the whole diff for a change, on any machine', () => {
+		const refactor: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/refactor.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { refactor } });
+		const flow = loadConfig(root).workflows?.refactor;
+		expect(flow).not.toHaveProperty('output');
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		const prompt = flow?.prompt ?? '';
+		expect(prompt).toMatch(/refactor, and nothing else/);
+		expect(prompt).toMatch(/characterisation tests/);
+		expect(prompt).toMatch(/see them pass on the code as it is/);
+		expect(prompt).toMatch(/small steps, and run the tests after each/);
+		expect(prompt).toMatch(/Change no existing test's assertions/);
+		expect(prompt).toMatch(/public interface, outputs, errors/);
+		expect(prompt).toMatch(/Add no feature and fix no bug/);
+		expect(prompt).toMatch(/final answer/);
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([['verify', 'afterAllTickets']]);
+		const [verify] = flow?.steps ?? [];
+		expect(verify?.description).toBeTruthy();
+		// inline: a repo copies one file; and no skill, which a headless Session may not load
+		for (const text of [prompt, verify?.prompt ?? '']) {
+			expect(text).not.toMatch(/^@/);
+			expect(text).not.toMatch(/(^|\s)\/[a-z]/);
+		}
+		expect(verify?.prompt).toMatch(/notes folder/);
+		expect(verify?.prompt).toMatch(/file:line/);
+		expect(verify?.prompt).toMatch(/worst first/);
+		expect(verify?.prompt).toMatch(/assertion changed/);
+		expect(verify?.prompt).toMatch(/When it is missing/);
+		expect(verify?.prompt).toMatch(/Feature's diff alone/);
+		expect(verify?.until).toMatch(/person must decide/);
+		expect(verify?.maxRounds).toBe(2);
+		expect(verify?.budgetUsd).toBeGreaterThan(0);
+	});
+
 	it('takes an output of "note" and nothing else, and leaves it out of a Workflow that names none', () => {
 		write({ ...VALID, workflows: { explore: { prompt: 'p', output: 'note' } } });
 		expect(loadConfig(root).workflows?.explore?.output).toBe('note');

@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships ten, in [`templates/workflows/`](../../templates/workflows/): the three below, and seven more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships eleven, in [`templates/workflows/`](../../templates/workflows/): the four below, and seven more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -38,6 +38,16 @@ Copy the `bug` entry from [`templates/workflows/bug.json`](../../templates/workf
 ```
 
 Then write `**Workflow:** bug` in the Feature.
+
+### `refactor`: change the structure, prove nothing else changed
+
+For a Feature that is a refactor, such as the one [`nightjar survey`](survey.md) proposes, or one you write. Its `prompt` tells each Ticket's Session the Ticket is a refactor and nothing else: first make sure tests pin what the code does through its public interface, writing characterisation tests and seeing them pass on the code as it is where none do; then change the structure in small steps, running the tests after each; change no existing test's assertions, only follow a rename or a move, as the tests passing unchanged is the proof; keep the interface, outputs, errors and side effects unless the Ticket says otherwise; add no feature and fix no bug, but name a bug it finds in its final answer for a person; and say there which tests pin the behaviour and which it added.
+
+Each Ticket sees only its own change, so one `afterAllTickets` Step, `verify`, reads the whole Feature's diff and lists in the notes folder each change of behaviour, as `file:line`, worst first: a public signature, a default, an error, ordering or output, a side effect, a test assertion changed rather than moved. It puts back what was plainly not meant, keeps the new structure, and leaves a change a Ticket asks for, or one it cannot judge, for a person. It has `until`, `maxRounds: 2` and a `budgetUsd` of 5, and works from the diff alone when the notes are missing. Like `docs`, it needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on every machine.
+
+It differs from the [`simplify`](#more-recipes-a-bot-for-each-feature) recipe, an add-on Step that tidies what any Feature's diff touched: `refactor` is the Workflow a Feature picks for its whole build, when the refactor is the Feature. With `nightjar survey`, the Survey proposes the refactor and you add `**Workflow:** refactor` to its Feature.
+
+Copy it from [`templates/workflows/refactor.json`](../../templates/workflows/refactor.json), and pick it with `**Workflow:** refactor`.
 
 ### `exploration`: answer a question, change no code
 
@@ -129,6 +139,8 @@ A Feature picks one Workflow, so to run several recipes on every Feature, copy t
 5. `scan` and `harden`, from `security.json`, then `audit` and `trim`, from `deps.json`;
 6. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
 
+`refactor` is not one of these: its `prompt` is for a Feature that is a refactor, so it is no `defaultWorkflow`. To run recipes on a refactor too, copy their Steps after `verify` into its entry.
+
 Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
 
 ### Bots that start work, not finish it
@@ -143,7 +155,7 @@ Some bots other factories run are not about one Feature's diff. Nightjar does th
 | Turning alerts into issues | A `sentry` or `webhook` Source ([Sources](sources.md)) |
 | A CI doctor that fixes failed checks | `pullChecks`, on Nightjar's own drafts ([Going further](going-further.md#let-nightjar-fix-its-own-red-pull-requests-pullchecks)) |
 | Issue triage: is this ready to build? | `nightjar preflight` ([Check a Feature before the Go](preflight.md)) |
-| A refactor or duplicate-code finder over the whole repo | `nightjar survey` ([Find code that is hard to change](survey.md)) |
+| A refactor or duplicate-code finder over the whole repo | `nightjar survey` ([Find code that is hard to change](survey.md)), whose Feature can pick the [`refactor`](#refactor-change-the-structure-prove-nothing-else-changed) Workflow |
 | Learning from failed runs | `nightjar retro` ([Learn from failures](retro.md)) |
 
 A job you want on a schedule over the whole repo, such as a weekly test-coverage pass, is a `schedule` Source whose template is a Feature asking for it, picking a recipe with its `**Workflow:**` line.
