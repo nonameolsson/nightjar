@@ -21,6 +21,8 @@ import {
 	openWorktree,
 	pagesOn,
 	ticketAssumptionsOf,
+	ticketTestsOf,
+	testsShownOf,
 	trailersOf,
 	takeBranch,
 	ticketCommitMessage,
@@ -63,6 +65,47 @@ describe('ticketCommitMessage', () => {
 				['Factory-Session', 's1']
 			])
 		);
+	});
+});
+
+describe('testsShownOf', () => {
+	it('reads each `Factory-Test` trailer of the last paragraph, and splits at the first separator', () => {
+		const message = ticketCommitMessage(
+			'2',
+			'T',
+			'Done.',
+			's',
+			{ k: 1, of: 2 },
+			[],
+			[],
+			[
+				{ file: 'src/a.spec.ts', criterion: 'a :: b' },
+				{ file: 'src/b.spec.ts', criterion: 'c' }
+			]
+		);
+		expect(testsShownOf(message)).toEqual([
+			{ file: 'src/a.spec.ts', criterion: 'a :: b' },
+			{ file: 'src/b.spec.ts', criterion: 'c' }
+		]);
+		expect(trailersOf(message).get('Factory-Take')).toBe('1/2');
+	});
+
+	it('reads none from a message without such trailers, one in the summary, or one without a criterion', () => {
+		expect(testsShownOf(ticketCommitMessage('2', 'T', 'Done.', 's'))).toEqual([]);
+		expect(
+			testsShownOf('T (#2)\n\nFactory-Test: src/a.spec.ts :: in the summary\n\nFactory-Ticket: #2')
+		).toEqual([]);
+		expect(testsShownOf('T (#2)\n\nFactory-Test: src/a.spec.ts\nFactory-Test:  :: x')).toEqual([]);
+	});
+
+	it('gives the Tickets a list of commit messages built with their tests, and skips a commit that is no Ticket’s', () => {
+		const shown = [{ file: 'src/a.spec.ts', criterion: 'a' }];
+		expect(
+			ticketTestsOf([
+				ticketCommitMessage('2', 'T', 'Done.', 's', undefined, [], [], shown),
+				'Answer the Review\n\nFactory-Review: 1\nFactory-Test: src/z.spec.ts :: z'
+			])
+		).toEqual([{ ticket: '2', file: 'src/a.spec.ts', criterion: 'a' }]);
 	});
 });
 
@@ -428,6 +471,86 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 				assumptions: ['Used the older helper.', 'Put it in src/a.ts, as the others are.']
 			}
 		]);
+	});
+
+	it('writes the test files a Ticket names with the criterion each shows as trailers, and reads them back with each Ticket from the branch’s own commits', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			['Used the older helper.'],
+			[],
+			[
+				{ file: 'src/a.spec.ts', criterion: 'one module\n exports   escapeHtml' },
+				{ file: 'e2e/a.e2e.ts', criterion: 'the page shows it: with a colon' }
+			]
+		);
+		expect(world.message(tree)).toBe(
+			[
+				'Share it (#2)',
+				'',
+				'Done.',
+				'',
+				'Assumptions:',
+				'- Used the older helper.',
+				'',
+				'Factory-Ticket: #2',
+				'Factory-Session: s1',
+				'Factory-Test: src/a.spec.ts :: one module exports escapeHtml',
+				'Factory-Test: e2e/a.e2e.ts :: the page shows it: with a colon'
+			].join('\n')
+		);
+		world.write(tree, 'b.txt');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		world.write(tree, 'c.txt');
+		await tree.commitTicket(
+			'4',
+			'More',
+			'Done.',
+			's3',
+			undefined,
+			[],
+			[],
+			[{ file: 'src/c.spec.ts', criterion: 'it is used' }]
+		);
+
+		// the trailers do not hide the Assumptions or the other trailers
+		expect((await tree.assumptions()).slice(0, 2)).toEqual([
+			{ ticket: '2', assumptions: ['Used the older helper.'] },
+			{ ticket: '3', assumptions: [] }
+		]);
+		expect(await tree.built()).toEqual(new Set(['2', '3', '4']));
+		expect(await tree.testsShown()).toEqual([
+			{ ticket: '2', file: 'src/a.spec.ts', criterion: 'one module exports escapeHtml' },
+			{ ticket: '2', file: 'e2e/a.e2e.ts', criterion: 'the page shows it: with a colon' },
+			{ ticket: '4', file: 'src/c.spec.ts', criterion: 'it is used' }
+		]);
+	});
+
+	it('names no test in a commit when none is given, or only blank ones', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[],
+			[
+				{ file: ' ', criterion: 'x' },
+				{ file: 'src/a.spec.ts', criterion: '  ' }
+			]
+		);
+		expect(world.message(tree)).toBe(
+			'Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Session: s1'
+		);
+		expect(await tree.testsShown()).toEqual([]);
 	});
 
 	it('writes no Assumptions paragraph for a Ticket that named none', async () => {

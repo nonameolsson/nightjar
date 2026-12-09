@@ -18,6 +18,7 @@ import {
 	stepCommitMessage,
 	ticketAssumptionsOf,
 	ticketCommitMessage,
+	ticketTestsOf,
 	trailersOf,
 	type CatchUp,
 	type FeatureBranch,
@@ -28,6 +29,7 @@ import {
 	type SetupStatus,
 	type StepCommit,
 	type TakeOf,
+	type TestShown,
 	type Worktree
 } from '../worktree.js';
 import { join } from 'node:path';
@@ -150,6 +152,18 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		return Promise.resolve(new MemoryWorktree(at, folder, sides, kept, remote, base));
 	};
 
+	// A file of the worktree at `folder` as it stands, committed or not; undefined when it has none.
+	const fileOf = (folder: string, file: string): string | undefined => {
+		const got = state(folder);
+		return (
+			got.dirty.get(file) ??
+			[...got.commits]
+				.reverse()
+				.find((c) => c.files.has(file))
+				?.files.get(file)
+		);
+	};
+
 	const openBase: OpenBaseWorktree = (_root, worktrees) => {
 		const at = { folder: join(worktrees, BASE_WORKTREE) };
 		const folder = state(at.folder);
@@ -159,6 +173,21 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 			setupStatus: () => Promise.resolve(folder.setUp === 'none' ? 'fresh' : folder.setUp),
 			markSetUp: () => {
 				folder.setUp = 'done';
+				return Promise.resolve();
+			},
+			// what is copied in is written and not committed, as `left` shows
+			copyIn: (from, files) => {
+				const copied: string[] = [];
+				for (const file of files) {
+					const text = fileOf(from, file);
+					if (text === undefined) continue;
+					folder.dirty.set(file, text);
+					copied.push(file);
+				}
+				return Promise.resolve(copied);
+			},
+			putBack: () => {
+				folder.dirty.clear();
 				return Promise.resolve();
 			}
 		});
@@ -288,6 +317,8 @@ class MemoryWorktree implements Worktree {
 	assumptions = () =>
 		Promise.resolve(ticketAssumptionsOf(this.folder.commits.map((c) => c.message)));
 
+	testsShown = () => Promise.resolve(ticketTestsOf(this.folder.commits.map((c) => c.message)));
+
 	commitTicket(
 		id: string,
 		title: string,
@@ -295,9 +326,19 @@ class MemoryWorktree implements Worktree {
 		session: string,
 		take?: TakeOf,
 		assumptions: readonly string[] = [],
-		pages?: readonly Page[]
+		pages?: readonly Page[],
+		shown: readonly TestShown[] = []
 	) {
-		const message = ticketCommitMessage(id, title, summary, session, take, assumptions, pages);
+		const message = ticketCommitMessage(
+			id,
+			title,
+			summary,
+			session,
+			take,
+			assumptions,
+			pages,
+			shown
+		);
 		return Promise.resolve(this.commit({ message, ticket: id }));
 	}
 
@@ -526,6 +567,16 @@ class MemoryWorktree implements Worktree {
 			[
 				...new Set([
 					...this.folder.commits.flatMap((c) => [...c.files.keys()]),
+					...this.folder.dirty.keys()
+				])
+			].sort()
+		);
+
+	filesSince = (before: string) =>
+		Promise.resolve(
+			[
+				...new Set([
+					...this.folder.commits.slice(Number(before)).flatMap((c) => [...c.files.keys()]),
 					...this.folder.dirty.keys()
 				])
 			].sort()

@@ -6,6 +6,7 @@ import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
 import { handedReviewShape } from './handed-review.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
+import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
 import { PICK_RULES, TAKE_OUTCOMES } from './takes.js';
@@ -147,6 +148,21 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		tests: z.array(z.string()),
 		verdicts: z.array(z.object({ test: z.string(), on: z.enum(['base', 'feature']) })),
 		shared: z.boolean()
+	}),
+	// the entry's Ticket's Proof run on the base commit `base`: how many of its test files were proven, not proven and not run, and each file's verdict, with why one was not run
+	z.object({
+		kind: z.literal('proof'),
+		base: z.string(),
+		proven: z.number(),
+		notProven: z.number(),
+		notRun: z.number(),
+		files: z.array(
+			z.object({
+				file: z.string(),
+				verdict: z.enum(PROOF_VERDICTS),
+				reason: z.string().optional()
+			})
+		)
 	}),
 	// the fix rounds ended with the check still red: `cause` is the limit that ended them, after `rounds` of the `limit` rounds, with `spent` of the `cap` dollars
 	z.object({

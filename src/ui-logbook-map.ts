@@ -57,7 +57,7 @@ export interface Part {
 
 // The live build's step, as the part it works in.
 function liveKey(doing: Building): string {
-	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix'].includes(doing.step)) {
+	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix', 'proof'].includes(doing.step)) {
 		return `ticket:${doing.ticket}`;
 	}
 	const own: Readonly<Record<string, string>> = {
@@ -117,6 +117,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'checkRed':
 		case 'flaky':
 		case 'baseRun':
+		case 'proof':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
@@ -450,15 +451,23 @@ function noteText(part: Part, sessions: readonly LoggedSession[]): Html {
 // How many text lines a part's box holds: its name, how it stands, what came of a failure the build got past, and its Sessions.
 const boxLines = (part: Part) => nameLines(part.name).length + (part.then === null ? 2 : 3);
 
-// The rounds a part went round, as its loop says them: a Ticket's Quick rounds and fix rounds, another part's Sessions past its first, or else its visits.
+// The rounds a part went round, as its loop says them: a Ticket's Quick rounds, fix rounds and Proof round, another part's Sessions past its first, or else its visits. The fix rounds after a Proof round are logged under it, and its own line says `proof round`.
 function roundsText(part: Part): string | null {
 	const sessions = sessionsIn(part);
 	if (part.kind === 'ticket') {
-		const count = (kind: LoggedSession['kind'], word: string) => {
-			const n = sessions.filter((s) => s.kind === kind).length;
+		const count = (
+			kind: LoggedSession['kind'],
+			word: string,
+			own = (_s: LoggedSession) => true
+		) => {
+			const n = sessions.filter((s) => s.kind === kind && own(s)).length;
 			return n === 0 ? [] : [`${String(n)} ${word}${n === 1 ? '' : 's'}`];
 		};
-		const rounds = [...count('quick', 'Quick round'), ...count('fix', 'fix round')];
+		const rounds = [
+			...count('quick', 'Quick round'),
+			...count('fix', 'fix round'),
+			...count('proof', 'Proof round', (s) => s.outcome.startsWith('proof round'))
+		];
 		if (rounds.length > 0) return rounds.join(', ');
 	} else if (roundsIn(part) > 1) {
 		return html`${roundsIn(part)} rounds`;

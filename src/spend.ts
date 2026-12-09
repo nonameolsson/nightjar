@@ -2,11 +2,12 @@
 
 import type { PreflightAnswer, ReviewAxis } from './prompt.js';
 
-// The kinds of a build's work: 'quick' is a Quick round, which like a fix round resumes the Session of the work; 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket; 'judge' is the judge that picks among a Ticket's green Takes (docs/adr/0027).
+// The kinds of a build's work: 'quick' is a Quick round, which like a fix round resumes the Session of the work; 'proof' is a Ticket's Proof round, which resumes its Session too, with the fix rounds after it; 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket; 'judge' is the judge that picks among a Ticket's green Takes (docs/adr/0027).
 type BuildStep =
 	| 'build'
 	| 'quick'
 	| 'fix'
+	| 'proof'
 	| 'judge'
 	| 'review'
 	| 'step'

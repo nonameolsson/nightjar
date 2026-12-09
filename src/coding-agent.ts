@@ -13,11 +13,13 @@ import {
 	FEEDBACK_SCHEMA,
 	JUDGE_SCHEMA,
 	PREFLIGHT_SCHEMA,
+	PROOF_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	TESTS_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
 	explorePrompt,
@@ -27,6 +29,7 @@ import {
 	freshPullChecksPrompt,
 	judgePrompt,
 	preflightPrompt,
+	proofPrompt,
 	pullChecksPrompt,
 	quickPrompt,
 	readBuildAnswer,
@@ -49,10 +52,12 @@ import {
 	type ExploreAnswer,
 	type FeedbackItem,
 	type JudgedTake,
+	type NotProven,
 	type OnBase,
 	type Page,
 	type RetroContext,
 	type RetroFindings,
+	type TestNamed,
 	type Question,
 	type Declined,
 	type PreflightAnswer,
@@ -60,6 +65,7 @@ import {
 	type ReviewAxis,
 	type ReviewEvidence
 } from './prompt.js';
+import type { ProofResult } from './proof.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
 import {
 	BUILD_TOOLS,
@@ -157,6 +163,8 @@ export interface BuildRequest extends Work {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Feature's Workflow has `output: "note"`, so the Session may write only a note under docs/research/
 	readonly output?: 'note';
+	// factory.json has `tests`: the Session is asked to name each test file it writes with the acceptance criterion it shows (`tests` of its answer)
+	readonly tests?: true;
 	// the Feature's Workflow has `capture`, so the prompt asks the Session for the pages that show its work
 	readonly capture?: true;
 	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
@@ -191,6 +199,8 @@ export interface FixRequest extends Work {
 	readonly tail: string;
 	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
+	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
+	readonly proof?: { readonly files: readonly string[] };
 	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
 	readonly outside?: readonly string[];
 	// what the Base run said, when one answered: the base passes `outside`, and `red` are the Base failures; left out with no answer
@@ -266,6 +276,8 @@ export interface ReviewRequest extends Work {
 	readonly tickets: readonly Ticket[];
 	// the issues of this axis a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
+	// the build's per-file Proof results, given to the Spec axis only; the Standards axis is never given them
+	readonly proofs?: readonly ProofResult[];
 	// the Spec axis only, on the build's first Review: the screenshots the capture took, and the pages it did not; never on the Standards axis or after a Review round
 	readonly evidence?: ReviewEvidence;
 }
@@ -365,12 +377,14 @@ type Outcome<T> = (T | Ended) & {
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
 	// `assumptions`: the Assumptions the Session named; left out when it named none
+	// `tests`: the test files the Session says show an acceptance criterion, each with it, when it was asked and named any
 	// `pages`: the pages it says show its work, when its Workflow captures them
 	| {
 			readonly kind: 'built';
 			readonly summary: string;
 			readonly test?: string;
 			readonly assumptions?: readonly string[];
+			readonly tests?: readonly TestNamed[];
 			readonly pages?: readonly Page[];
 	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
@@ -378,7 +392,13 @@ export type BuildOutcome = Outcome<
 
 export type FixOutcome = Outcome<
 	// `assumptions`: the Assumptions a build's fix or Quick round named; left out when it named none
-	| { readonly kind: 'fixed'; readonly summary: string; readonly assumptions?: readonly string[] }
+	// `notProven`: in a Proof round, each test file the Session says cannot fail on the base, with why; left out when it named none
+	| {
+			readonly kind: 'fixed';
+			readonly summary: string;
+			readonly assumptions?: readonly string[];
+			readonly notProven?: readonly NotProven[];
+	  }
 	| { readonly kind: 'gaveUp' }
 >;
 
@@ -606,8 +626,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					rules: setup.rules,
 					...(req.workflow === undefined ? {} : { workflow: req.workflow }),
 					...(req.output === undefined ? {} : { output: req.output }),
+					...(req.tests === true ? { tests: true as const } : {}),
 					...(req.capture === true ? { capture: true as const } : {})
 				}),
+				...(req.tests === true ? { schema: TESTS_SCHEMA } : {}),
 				...noting(req.output),
 				sessionId: req.sessionId,
 				...pick({
@@ -624,6 +646,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 							summary: answer.summary,
 							...(answer.test === undefined ? {} : { test: answer.test }),
 							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions }),
+							// only a Session that was asked names its tests
+							...(req.tests !== true || answer.tests === undefined ? {} : { tests: answer.tests }),
 							...(answer.pages === undefined ? {} : { pages: answer.pages })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
@@ -643,6 +667,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	const fix = (req: FixRequest) => {
 		const fresh = req.of.kind === 'pullChecks' ? req.of.fresh : undefined;
 		const prompt = (): string => {
+			if (req.proof !== undefined) {
+				return proofPrompt(req.proof.files, setup.check, req.tail, setup.quickCheck);
+			}
 			if (req.quick !== undefined) {
 				return quickPrompt(
 					req.round,
@@ -690,7 +717,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...(req.of.kind === 'reviewRound'
 					? { schema: REVIEW_ROUND_SCHEMA, ...pick(setup.review) }
 					: {}),
-				...(req.of.kind === 'build' || req.of.kind === 'reviewRound' ? noting(req.of.output) : {})
+				...(req.of.kind === 'build' || req.of.kind === 'reviewRound' ? noting(req.of.output) : {}),
+				// a Proof round's answer is the build answer, which may say why a test cannot fail on the base
+				...(req.proof === undefined ? {} : { schema: PROOF_SCHEMA })
 			}),
 			(output) => {
 				if (req.of.kind === 'reviewRound') {
@@ -724,7 +753,11 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 								// only a build's own rounds are told to name them
 								...(req.of.kind !== 'build' || answer.assumptions.length === 0
 									? {}
-									: { assumptions: answer.assumptions })
+									: { assumptions: answer.assumptions }),
+								// only a Proof round is asked why a test cannot fail on the base
+								...(req.proof === undefined || answer.notProven === undefined
+									? {}
+									: { notProven: answer.notProven })
 							}
 						: { kind: 'gaveUp' as const };
 				}
@@ -1039,7 +1072,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
 				return ask(
-					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.evidence),
+					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.evidence, req.proofs),
 					true
 				);
 			}

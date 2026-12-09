@@ -163,6 +163,33 @@ describe('decisionText', () => {
 				'Base run on abc1234, shared, gave no answer: it named no failing test, so the fix rounds go on'
 			],
 			[
+				{
+					kind: 'proof',
+					base: 'abc1234def',
+					proven: 1,
+					notProven: 1,
+					notRun: 1,
+					files: [
+						{ file: 'src/marks.spec.ts', verdict: 'proven' },
+						{ file: 'e2e/marks.e2e.ts', verdict: 'not proven', reason: 'the base has it' },
+						{ file: 'src/escape.spec.ts', verdict: 'not run', reason: 'it did not load' }
+					]
+				},
+				'Proof run on abc1234: 1 proven, 1 not proven, 1 not run',
+				'Test files: src/marks.spec.ts: proven\ne2e/marks.e2e.ts: not proven: the base has it\nsrc/escape.spec.ts: not run: it did not load'
+			],
+			[
+				{
+					kind: 'proof',
+					base: 'abc1234def',
+					proven: 0,
+					notProven: 0,
+					notRun: 0,
+					files: []
+				},
+				'Proof run on abc1234: 0 proven, 0 not proven, 0 not run'
+			],
+			[
 				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
 				'The money cap ($14.00 of $15.00) was reached after 1 of 3 fix rounds'
 			],

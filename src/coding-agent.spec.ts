@@ -28,8 +28,11 @@ import {
 import { pauseWords } from './limit.js';
 import {
 	AXIS_NAMES,
+	BUILD_SCHEMA,
 	CUT_PROMPT,
 	EXPLORE_SCHEMA,
+	PROOF_SCHEMA,
+	TESTS_SCHEMA,
 	JUDGE_SCHEMA,
 	RETRO_CATEGORIES,
 	RETRO_SCHEMA,
@@ -229,6 +232,23 @@ describe('a build', () => {
 		});
 		expect(sent[0]?.prompt).toContain('Name your Assumptions in the `assumptions` list');
 		expect(sent[0]?.schema).toHaveProperty('properties.assumptions');
+	});
+
+	it('asks a build for the tests it writes with their criteria only when the request says the repo has `tests`, and reads them', async () => {
+		const tests = [{ file: 'src/a.spec.ts', criterion: 'it escapes' }];
+		const answer = done({ outcome: 'built', summary: 'Built it', tests });
+		const asked = fakeSession(answer);
+		const got = await codingAgent(SETUP, asked.session).build({ ...buildRequest(), tests: true });
+		expect(got).toMatchObject({ kind: 'built', tests });
+		expect(asked.sent[0]?.schema).toBe(TESTS_SCHEMA);
+		expect(asked.sent[0]?.prompt).toContain('in the `tests` list of your answer');
+
+		// a repo without `tests` is not asked, and drops a list it gives anyway
+		const unasked = fakeSession(answer);
+		const plain = await codingAgent(SETUP, unasked.session).build(buildRequest());
+		expect(plain).not.toHaveProperty('tests');
+		expect(unasked.sent[0]?.schema).toBe(BUILD_SCHEMA);
+		expect(unasked.sent[0]?.prompt).not.toContain('`tests` list');
 	});
 
 	it("puts the Workflow's prompt in the Session's instructions, and the test it names in the outcome", async () => {
@@ -508,6 +528,26 @@ describe('a fix round', () => {
 		);
 		await codingAgent(SETUP, step.session).fix(fixRequest({ kind: 'step', step: looks, extras }));
 		expect(step.sent[0]?.prompt).not.toContain('Assumption');
+	});
+
+	it('asks a Proof round with its own prompt and the Proof answer, resuming the Session, and reads why a file cannot fail on the base', async () => {
+		const notProven = [{ file: 'e2e/a.e2e.ts', reason: 'The base has it too.' }];
+		const { sent, session } = fakeSession(
+			done({ outcome: 'built', summary: 'Kept it.', notProven })
+		);
+		const got = await codingAgent(SETUP, session).fix({
+			...fixRequest(),
+			tail: '## `e2e a` on the base',
+			proof: { files: ['e2e/a.e2e.ts'] }
+		});
+		expect(sent[0]?.schema).toBe(PROOF_SCHEMA);
+		expect(sent[0]?.resume).toBe(fixRequest().resume);
+		expect(sent[0]?.prompt).toContain('This is your one Proof round');
+		expect(got).toMatchObject({ kind: 'fixed', summary: 'Kept it.', notProven });
+		// any other round is not asked for it, and drops it
+		const fix = fakeSession(done({ outcome: 'built', summary: 'Fixed it', notProven }));
+		expect(await codingAgent(SETUP, fix.session).fix(fixRequest())).not.toHaveProperty('notProven');
+		expect(fix.sent[0]?.schema).toBe(BUILD_SCHEMA);
 	});
 
 	it('reads a build fix that turned to questions as giving up', async () => {
