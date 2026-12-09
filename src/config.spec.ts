@@ -1232,6 +1232,38 @@ describe('workflows', () => {
 		expect(update?.budgetUsd).toBeGreaterThan(0);
 	});
 
+	it.each([
+		['tests', ['gaps', 'cover']],
+		['simplify', ['simplify']],
+		['security', ['scan', 'harden']],
+		['changelog', ['changelog']]
+	])(
+		'accepts the %s recipe Nightjar ships, as Steps after all Tickets that run on any machine',
+		(name, steps) => {
+			const recipe: unknown = JSON.parse(
+				readFileSync(new URL(`../templates/workflows/${name}.json`, import.meta.url), 'utf8')
+			);
+			write({ ...VALID, workflows: { [name]: recipe } });
+			const flow = loadConfig(root).workflows?.[name];
+			expect(flow).not.toHaveProperty('prompt');
+			expect(flow).not.toHaveProperty('output');
+			for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+				expect(flow).not.toHaveProperty(key);
+			}
+			expect(flow?.steps.map((s) => s.name)).toEqual(steps);
+			for (const step of flow?.steps ?? []) {
+				expect(step.point).toBe('afterAllTickets');
+				expect(step.description).toBeTruthy();
+				// inline: a repo copies one file
+				expect(step.prompt).not.toMatch(/^@/);
+				// no skill, which a headless Session may not load
+				expect(step.prompt).not.toMatch(/(^|\s)\/[a-z]/);
+				// a list a later Step reads, or a later run on another machine works without
+				if (step.until) expect(step.prompt).toMatch(/When it is missing/);
+			}
+		}
+	);
+
 	it('refuses a default that names no Workflow', () => {
 		write({ ...VALID, workflows: WORKFLOWS, defaultWorkflow: 'nope' });
 		expect(refusal()).toContain('defaultWorkflow: names no Workflow of workflows');

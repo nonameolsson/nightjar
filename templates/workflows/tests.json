@@ -1,0 +1,19 @@
+{
+	"steps": [
+		{
+			"name": "gaps",
+			"description": "Lists the behaviour the Feature added or changed that no test covers, worst first. Changes no file.",
+			"point": "afterAllTickets",
+			"prompt": "Find the behaviour this Feature's diff added or changed that no test covers. Change no file.\n\n1. Read the Feature's diff, then the tests beside the code it touches, in the repo's own test setup.\n2. For each behaviour the diff adds or changes that no test would catch breaking, write one item: the code (as file:line), the behaviour in one sentence, and the case a test should hold, such as an empty input, an error path, a boundary or a branch no test reaches. Skip code that only moves, renames or reformats.\n3. Put the items in one Markdown file in the notes folder, worst first: a branch that loses or corrupts data, or that a user meets, before a rare edge. Write an empty list, with a line saying the diff is covered, when it is.\n4. Change no file outside the notes folder: no code, no tests, no config. Writing the tests is the next Step's work."
+		},
+		{
+			"name": "cover",
+			"description": "Writes a test for each gap on the list, round after round, and changes no code but tests.",
+			"point": "afterAllTickets",
+			"prompt": "Write the tests the gaps Step listed, using the list in the notes folder.\n\n1. Read the list in the notes folder. When it is missing, as on a later run on another machine, work from the Feature's diff alone: read the diff and its tests, and find the behaviour no test covers yourself.\n2. For each item, write a test in the repo's own test setup, beside the tests that are already there, in their style. Test behaviour through the code's public interface, not its internals.\n3. Run each new test and see it pass. Then break the code it covers on purpose, see the test fail, and put the code back: a test that passes either way proves nothing, so change it until it fails.\n4. Change only tests: no code, no config. When a test shows the code is wrong, leave the code as it is, leave the item on the list marked as a bug, and say what the test shows.\n5. Take an item off the list once its test is in. In your final answer, say which tests you added and which items are left.",
+			"until": "the list in the notes folder is empty, or only bugs a person must look at remain",
+			"maxRounds": 3,
+			"budgetUsd": 5
+		}
+	]
+}

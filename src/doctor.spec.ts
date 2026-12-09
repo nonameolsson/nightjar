@@ -933,6 +933,24 @@ describe('nightjar doctor over Workflows', () => {
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
 
+	it('finds nothing wrong with the recipes Nightjar ships, copied in together', async () => {
+		m = machine();
+		const recipes = Object.fromEntries(
+			['tests', 'simplify', 'security', 'changelog'].map((name) => {
+				const recipe: unknown = JSON.parse(
+					readFileSync(new URL(`../templates/workflows/${name}.json`, import.meta.url), 'utf8')
+				);
+				return [name, recipe];
+			})
+		);
+		m.writeConfig({ ...GITHUB, workflows: recipes });
+		expect(await start()).toBe(0);
+		expect(out).toContain('  ok    Workflow tests: 2 Steps');
+		expect(out).toContain('  ok    Workflow security: 2 Steps');
+		expect(err.join('\n')).not.toMatch(/Workflow (tests|simplify|security|changelog)/);
+		expect(m.calls('claude')).not.toMatch(/^-p /m);
+	});
+
 	it('does not start a claude session when no Step names a skill', async () => {
 		m = machine();
 		m.writeConfig({ ...GITHUB, workflows: { quick: WORKFLOWS.quick } });

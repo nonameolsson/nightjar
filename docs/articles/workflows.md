@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships three. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships seven, in [`templates/workflows/`](../../templates/workflows/): the three below, and four more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -52,11 +52,55 @@ Two `afterAllTickets` Steps bring the repo's docs in line with the Feature:
 - `find` reads the Feature's diff and the repo's docs (the README, `docs/`, a glossary, a changelog, any other Markdown) and writes to the notes folder each place the diff has made wrong or left out, as `file:line`, what it says now and what the code now does, worst first. It changes no file.
 - `update` fixes each place on that list, in the doc's own style and words, and changes only docs, never code. It has `until: "the list in the notes folder is empty, or only items a person must decide remain"`, `maxRounds: 3` and a `budgetUsd` of 5, so it runs again, in the same session, until the list is done or the rounds are used. When the notes are missing, as on a later run on another machine, it works from the diff alone.
 
-It is the shipped example of Steps that runs on every machine: it needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it works the same on macOS, Linux and WSL2 and widens nothing a Session may do. Its prompts are inline, so one copied entry is all a repo needs.
+It is a shipped example of Steps that run on every machine, as are the [recipes](#more-recipes-a-bot-for-each-feature) below: it needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it works the same on macOS, Linux and WSL2 and widens nothing a Session may do. Its prompts are inline, so one copied entry is all a repo needs.
 
 It does not replace the review: the review's Standards axis holds the diff to the repo's rules and its Spec axis holds it to the Feature and its Tickets, so docs the diff made wrong that no Ticket names reach neither, and this Workflow is where they get caught. Its Steps count as advisory, like any Step: what `update` leaves goes into the pull request body.
 
 Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.json), and pick it with `**Workflow:** docs`.
+
+## More recipes: a bot for each Feature
+
+Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that scans for security holes, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets, needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do. Like every Step, each is advisory: what it leaves goes into the pull request body.
+
+| Recipe | Steps | What it does |
+| --- | --- | --- |
+| [`tests`](../../templates/workflows/tests.json) | `gaps`, then `cover` | `gaps` lists, in the notes folder, the behaviour the diff added or changed that no test covers, as `file:line`, worst first, and changes no file. `cover` writes a test for each, in the repo's own setup, breaks the code on purpose to see each new test fail, and changes only tests. A test that shows the code is wrong stays on the list, marked as a bug, for a person. Up to 3 rounds and $5. |
+| [`simplify`](../../templates/workflows/simplify.json) | `simplify` | Makes the code the diff added or changed simpler without changing what it does: a copy of an existing function, dead code, a wrapper with one caller, deep nesting. It keeps every public name and signature and changes no test, so the tests passing as they are shows nothing changed. Up to $5. |
+| [`security`](../../templates/workflows/security.json) | `scan`, then `harden` | `scan` reads the diff as an attacker would (unchecked input reaching a shell, query, path or deserializer; a missing permission check; a secret in the code; a new dependency or install script; code that does more than its Ticket asks) and lists each finding with its line, worst first. `harden` fixes the ones a Session can, each with a test, and leaves trade-offs and dependency changes for a person. Up to 2 rounds and $5. It holds nothing back: for a scan that must pass, see [below](#a-scan-that-must-pass-doesnt-go-in-a-step). |
+| [`changelog`](../../templates/workflows/changelog.json) | `changelog` | Adds the Feature to `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) under the unreleased section, in the changelog's own headings and tense. A repo with no changelog, or one a release tool writes, gets no change. Up to $2. |
+
+Copy the file's contents in as one entry of `workflows`, as with `docs`, and pick it with its name:
+
+```markdown
+**Workflow:** tests
+```
+
+### Put several in one Workflow
+
+A Feature picks one Workflow, so to run several recipes on every Feature, copy their Steps into one Workflow's `steps`, in the order they should run, and make it your `defaultWorkflow`. Steps after all Tickets run in the order they are listed, all before the review. One order that works:
+
+1. `gaps` and `cover`, from `tests.json`, so what follows runs under the new tests;
+2. `simplify`, from `simplify.json`;
+3. `scan` and `harden`, from `security.json`;
+4. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
+
+Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
+
+### Bots that start work, not finish it
+
+Some bots other factories run are not about one Feature's diff. Nightjar does those jobs outside Workflows:
+
+| The bot | In Nightjar |
+| --- | --- |
+| Dependency updates on a schedule | A `schedule` Source with the `weekly-deps` template ([Sources](sources.md#shipped-templates)) |
+| Fixing a dependency bot's red pull request | A `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)) |
+| Turning alerts into issues | A `sentry` or `webhook` Source ([Sources](sources.md)) |
+| A CI doctor that fixes failed checks | `pullChecks`, on Nightjar's own drafts ([Going further](going-further.md#let-nightjar-fix-its-own-red-pull-requests-pullchecks)) |
+| Issue triage: is this ready to build? | `nightjar preflight` ([Check a Feature before the Go](preflight.md)) |
+| A refactor or duplicate-code finder over the whole repo | `nightjar survey` ([Find code that is hard to change](survey.md)) |
+| Learning from failed runs | `nightjar retro` ([Learn from failures](retro.md)) |
+
+A job you want on a schedule over the whole repo, such as a weekly test-coverage pass, is a `schedule` Source whose template is a Feature asking for it, picking a recipe with its `**Workflow:**` line.
 
 ## Write your own
 
