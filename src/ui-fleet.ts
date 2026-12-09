@@ -181,11 +181,13 @@ function stateHtml(b: Build, troubles: readonly Trouble[], input: FleetInput): H
 	return html`<span class="bmark" data-bstate="${b.state}" aria-hidden="true"></span>${BUILD_STATE_WORDS[b.state]}${trouble}`;
 }
 
-// A Feature's Logbook page in its own repo: the Home repo's at `/features/<id>`, another's with that repo named, which the page reads from its recorded root. None for a repo whose .factory/ the page cannot read.
+// A Feature's Logbook page in its own repo: the Home repo's at `/features/<id>`, another's with that repo named, which the page reads from its recorded root. None for a repo whose .factory/ the page cannot read. The link is the Fleet's, so it names the Fleet for the Logbook's trail.
 export function logbookHref(repo: FleetRepo | undefined, feature: string): Html | null {
 	if (repo === undefined) return null;
-	if (repo.home) return featureHref(feature);
-	return repo.root === null || repo.problem !== null ? null : featureHref(feature, repo.name);
+	if (repo.home) return featureHref(feature, undefined, 'fleet');
+	return repo.root === null || repo.problem !== null
+		? null
+		: featureHref(feature, repo.name, 'fleet');
 }
 
 const outLink = (href: string, text: Html, title: string) =>

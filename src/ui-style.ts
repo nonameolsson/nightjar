@@ -37,9 +37,18 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .side-org { display: none; }
 .side-pick { display: none; }
 #top { background: var(--bg); border-bottom: 1px solid var(--line); grid-area: top; padding: 0 var(--gut); }
-/* what a page of its own does for the person (its Case file), over the content and outside what a live page redraws */
-.pagebar { align-items: center; border-bottom: 1px solid var(--line); display: flex; gap: 6px; grid-area: top; justify-content: flex-end; min-height: 40px; padding: 6px var(--gut); }
+/* the head of a page of its own, over the content and outside what a live page redraws: the trail back to where the person came from at its left, what the page does for the person (its Case file) at its right */
+.pagebar { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 12px; grid-area: top; justify-content: space-between; min-height: 40px; padding: 6px var(--gut); }
+.pagebar-do { align-items: center; display: flex; gap: 6px; margin-left: auto; }
 .pagebar button.copy { margin-left: 0; }
+/* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
+.trail { min-width: 0; }
+.trail ol { align-items: center; display: flex; flex-wrap: wrap; gap: 0 6px; margin: 0; }
+.trail li { align-items: center; color: var(--muted); display: inline-flex; gap: 6px; min-width: 0; }
+.trail li + li::before { content: "›"; content: "›" / ""; color: var(--muted); }
+.trail a { align-items: center; color: var(--muted); display: inline-flex; max-width: 24rem; min-height: 24px; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.trail a:hover { color: var(--ink); text-decoration: underline; }
+.trail [aria-current="page"] { color: var(--ink); font-weight: 500; }
 #scroll { grid-area: main; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-width: 1099px) {
@@ -1315,7 +1324,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-follow button, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .trail a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-follow button, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }

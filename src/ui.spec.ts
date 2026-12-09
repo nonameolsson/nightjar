@@ -6183,13 +6183,15 @@ describe('nightjar ui Logbook page', () => {
 		const page = (await get('/')).text;
 		const [board = '', rest = ''] = atTable(page);
 		const table = rest.split('<div class="overview">')[0] ?? '';
-		const link = (id: string) =>
-			`<a class="open book-link" href="/features/${id}" aria-label="Logbook of #${id}">Logbook</a>`;
+		const link = (id: string, from: string) =>
+			`<a class="open book-link" href="/features/${id}?from=${from}" aria-label="Logbook of #${id}">Logbook</a>`;
 		const cards = board.split('<article').slice(1);
 		expect(cards).toHaveLength(4);
 		for (const id of ['132', '275', '262', '261']) {
-			expect(cards.find((c) => c.includes(`#${id}`))).toContain(link(id));
-			expect(table.split('<tr ').find((r) => r.includes(`data-id="${id}"`))).toContain(link(id));
+			expect(cards.find((c) => c.includes(`#${id}`))).toContain(link(id, 'board'));
+			expect(table.split('<tr ').find((r) => r.includes(`data-id="${id}"`))).toContain(
+				link(id, 'table')
+			);
 		}
 		const panel = (page.split('<aside class="detail"')[1] ?? '').split('</aside>')[0] ?? '';
 		expect(panel).toContain('<a class="open" href="/features/261">Open its Logbook</a>');
@@ -6208,9 +6210,9 @@ describe('nightjar ui Logbook page', () => {
 		status().happened({ kind: 'failed', feature: '270', title: 'Saved <filters>', why: 'x' });
 		const overview = (await get('/')).text.split('<section id="logbooks">')[1] ?? '';
 		const list = overview.split('</section>')[0] ?? '';
-		const ids = [...list.matchAll(/href="\/features\/(\d+)"/g)].map((m) => m[1]);
+		const ids = [...list.matchAll(/href="\/features\/(\d+)\?from=overview"/g)].map((m) => m[1]);
 		expect(ids).toEqual(['270', '132', '268']);
-		expect(list).toContain('href="/features/270">#270 Saved &#60;filters&#62;</a>');
+		expect(list).toContain('href="/features/270?from=overview">#270 Saved &#60;filters&#62;</a>');
 		expect(list).toContain('<small>2 Sessions, $3.50, last <time');
 		expect(list).toContain('<small>0 Sessions, $0.00, last <time');
 	});

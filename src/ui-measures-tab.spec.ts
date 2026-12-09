@@ -598,7 +598,7 @@ describe('measuresTab', () => {
 		});
 		const win = windowOf(html, 7);
 		expect(win).toContain(
-			'<li class="reason"><span class="why">Failed: git commit failed: the index is locked <span class="said">2 Builds</span></span><b>$4.00</b><ul class="builds"><li><a class="open" href="/features/5">#5 Feature 5</a> <small>$3.00</small></li><li><a class="open" href="/features/6">#6 Feature 6</a> <small>$1.00</small></li></ul></li>'
+			'<li class="reason"><span class="why">Failed: git commit failed: the index is locked <span class="said">2 Builds</span></span><b>$4.00</b><ul class="builds"><li><a class="open" href="/features/5?from=measures">#5 Feature 5</a> <small>$3.00</small></li><li><a class="open" href="/features/6?from=measures">#6 Feature 6</a> <small>$1.00</small></li></ul></li>'
 		);
 		expect(win).toContain(
 			'<span class="why">Handed back: no reason recorded <span class="said">1 Build</span></span><b>$2.00</b>'
@@ -632,10 +632,10 @@ describe('measuresTab', () => {
 		});
 		const win = windowOf(html, 30);
 		expect(win).toContain(
-			'<a class="open" href="/features/3">#3 Saved views</a> <small>$4.00</small>'
+			'<a class="open" href="/features/3?from=measures">#3 Saved views</a> <small>$4.00</small>'
 		);
 		expect(win).toContain(
-			'<code>npm ci</code> <span class="said">failed 1 time</span> <a class="open" href="/features/3">#3 Saved views</a>'
+			'<code>npm ci</code> <span class="said">failed 1 time</span> <a class="open" href="/features/3?from=measures">#3 Saved views</a>'
 		);
 	});
 
@@ -749,7 +749,7 @@ describe('measuresTab', () => {
 		expect(html).toContain('data-key="lost-30-refused"');
 		// each refused call's link says to a screen reader which call it is for, so five read as five
 		expect(html).toContain(
-			`<code>Bash: curl https://x</code> <span class="said">1 time, stays denied: network</span> <a class="open" href="/sessions/${encodeURIComponent(`s-3-${ago(6, 10)}`)}">last Session<span class="sr"> for Bash: curl https://x</span></a>`
+			`<code>Bash: curl https://x</code> <span class="said">1 time, stays denied: network</span> <a class="open" href="/sessions/${encodeURIComponent(`s-3-${ago(6, 10)}`)}?from=measures">last Session<span class="sr"> for Bash: curl https://x</span></a>`
 		);
 		expect(html).not.toMatch(/>last Session<\/a>/);
 		expect(html).toContain('/features/3');

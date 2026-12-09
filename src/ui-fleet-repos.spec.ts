@@ -204,9 +204,9 @@ describe('the Fleet over several repos', () => {
 			{ name: API, root: api }
 		]);
 		const page = await get();
-		expect(rowOf(page, HOME, '1')).toContain('href="/features/1#build-1"');
+		expect(rowOf(page, HOME, '1')).toContain('href="/features/1?from=fleet#build-1"');
 		const href = '/features/2?repo=contoso%2FFabrikam%2Fapi';
-		expect(rowOf(page, API, '2')).toContain(`href="${href}#build-1"`);
+		expect(rowOf(page, API, '2')).toContain(`href="${href}&#38;from=fleet#build-1"`);
 
 		// the page reads the api repo's Logbook, which the Home repo does not hold, and follows it live there
 		const book = await get(href);

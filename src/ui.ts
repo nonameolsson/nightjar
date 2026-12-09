@@ -42,11 +42,16 @@ import {
 	EXTERNAL,
 	featureHref,
 	idHtml,
+	inView,
 	linksFor,
 	NO_LINKS,
+	queryOf,
 	safeUrl,
+	sessionHref,
 	type Links
 } from './ui-links.js';
+import { logbookTrail, sessionTrail, workflowTrail } from './ui-trail.js';
+import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
 import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
 import { capsOf } from './session-cap.js';
 import {
@@ -1706,7 +1711,7 @@ function nest(
 	steps: Html | '' = ''
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}${steps}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id, links)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}${steps}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -1947,21 +1952,23 @@ function drawers(all: Features, links: Links): Html {
 
 // A link to a Session's own page; nothing for a build that has no Session yet
 // `apart`: it opens in a tab of its own, as from the Feature detail panel, which a click on a link would otherwise leave
+// `from`: the view the link is in, which the Session's page keeps for its trail
 function sessionLink(
 	session: string | null,
 	text: Html = html`Open this Session`,
-	apart = false
+	apart = false,
+	from?: View
 ): Html {
 	if (session === null || !isSessionId(session)) return html``;
 	const tab = apart ? ' target="_blank" rel="noopener"' : '';
-	return html`<a class="open" href="/sessions/${escape(session)}"${tab}>${text}</a>`;
+	return html`<a class="open" href="${sessionHref(session, from)}"${tab}>${text}</a>`;
 }
 
-// The link to a Feature's Logbook on its card and its row; none for a card that names no Feature
-const logbookLink = (id: string) =>
+// The link to a Feature's Logbook on its card and its row, naming the view the card is in; none for a card that names no Feature
+const logbookLink = (id: string, links: Links) =>
 	id === ''
 		? html``
-		: html` <a class="open book-link" href="${featureHref(id)}" aria-label="Logbook of ${escape(idText(id))}">Logbook</a>`;
+		: html` <a class="open book-link" href="${featureHref(id, undefined, links.from)}" aria-label="Logbook of ${escape(idText(id))}">Logbook</a>`;
 
 // A fold's key: its place on the page and its Feature's build, so a live swap keeps it open and the same Feature in another view keeps its own
 const foldKey = (place: string, id: string, at: string) => escape(`${place}:${id}:${at}`);
@@ -2630,7 +2637,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		rows.map((r, i) =>
 			joinHtml([
 				html`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id, links)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 			])
 		)
 	);
@@ -2647,11 +2654,15 @@ function table(all: Features, lists: Lists, links: Links): Html {
 const sessionsText = (n: number) => (n === 1 ? html`1 Session` : html`${n} Sessions`);
 
 // Every Feature with a Logbook or ledger lines, the one touched last first, so a Feature off the Board stays reachable.
-function allLogbooks(found: readonly LogbookListing[], titles: ReadonlyMap<string, string>): Html {
+function allLogbooks(
+	found: readonly LogbookListing[],
+	titles: ReadonlyMap<string, string>,
+	links: Links
+): Html {
 	const items = joinHtml(
 		found.map((f) => {
 			const title = titles.get(f.feature);
-			return html`<li class="book-item"><a class="open" href="${featureHref(f.feature)}">${escape(idText(f.feature))}${title === undefined ? html`` : html` ${escape(title)}`}</a> <small>${sessionsText(f.sessions)}, ${escape(dollars(f.costUsd))}, last ${stampHtml(f.lastAt)}</small></li>`;
+			return html`<li class="book-item"><a class="open" href="${featureHref(f.feature, undefined, links.from)}">${escape(idText(f.feature))}${title === undefined ? html`` : html` ${escape(title)}`}</a> <small>${sessionsText(f.sessions)}, ${escape(dollars(f.costUsd))}, last ${stampHtml(f.lastAt)}</small></li>`;
 		})
 	);
 	return html`<section id="logbooks"><h2>All Logbooks</h2>${items === '' ? html`<p class="empty">no Logbook yet</p>` : html`<ul>${items}</ul>`}</section>`;
@@ -2838,19 +2849,21 @@ function drawPanels(
 	fleet: FleetOptions
 ): { panels: Html; counts: SideCounts } {
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
+	// each view's links to a Logbook or a Session name that view, so the page they open leads back to it
+	const overviewLinks = inView(links, 'overview');
 	const overview = joinHtml(
 		[
 			week(view),
 			// the Measures' line sits under the week's counts, the two the Overview's own figures
 			...(measures === undefined ? [] : [measuresLine(measures)]),
 			// what needs the person first, as the stacked Board (PERSON_FIRST)
-			overviewWaiting(all, lists, links),
-			current(view, links),
-			overviewPull(all, links),
-			overviewQueue(all, lists, links),
-			overviewShelf(all, lists, links),
-			overviewMerged(all, links),
-			allLogbooks(listLogbooks(root), titlesOf(view))
+			overviewWaiting(all, lists, overviewLinks),
+			current(view, overviewLinks),
+			overviewPull(all, overviewLinks),
+			overviewQueue(all, lists, overviewLinks),
+			overviewShelf(all, lists, overviewLinks),
+			overviewMerged(all, overviewLinks),
+			allLogbooks(listLogbooks(root), titlesOf(view), overviewLinks)
 		],
 		html`
 `
@@ -2865,9 +2878,9 @@ function drawPanels(
 			SIDE,
 			sideCountsPart(counts),
 			MAIN,
-			today(view, all, lists, links, bannersOf(view, fleet.now)),
-			board(view, all, lists, links),
-			table(all, lists, links),
+			today(view, all, lists, inView(links, 'today'), bannersOf(view, fleet.now)),
+			board(view, all, lists, inView(links, 'board')),
+			table(all, lists, inView(links, 'table')),
 			html`<div class="overview">${overview}</div>`,
 			fleetPanel({
 				repos,
@@ -2905,18 +2918,6 @@ function sideCountsNow(
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	return sideCountsOf(all, lists, fleetRepos(root, view, all, links, tracker, fleet), fleet);
 }
-
-// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
-const VIEWS = [
-	['today', 'Today'],
-	['board', 'Board'],
-	['table', 'Table'],
-	['overview', 'Overview'],
-	['fleet', 'Fleet'],
-	['measures', 'Measures']
-] as const;
-type View = (typeof VIEWS)[number][0];
-const FIRST_VIEW: View = 'today';
 
 // Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); or a page of one Feature or Session (`none`), which marks no entry
 type Place = 'views' | 'workflows' | 'none';
@@ -3141,6 +3142,7 @@ function shell(
 		scripts = events === null ? [] : [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT],
 		place = 'none',
 		actions = '',
+		trail = '',
 		counts = NO_SIDE_COUNTS
 	}: {
 		events?: Html | null;
@@ -3150,8 +3152,14 @@ function shell(
 		counts?: SideCounts;
 		// what the page does for the person, apart from the links that move between pages: in a strip of their own over the content, which a live page never redraws
 		actions?: Html | '';
+		// the way back to where the person came from (src/ui-trail.ts), at the left of the same strip, which is the page's head
+		trail?: Html | '';
 	} = {}
 ): Html {
+	const bar =
+		trail === '' && actions === ''
+			? html``
+			: html`<div class="pagebar">${trail}${actions === '' ? '' : html`<div class="pagebar-do" role="group" aria-label="Case file">${actions}</div>`}</div>`;
 	return html`<!doctype html>
 <html lang="en">
 <head>
@@ -3163,7 +3171,7 @@ ${APP_HEAD}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-${sidebar(links, place, counts)}${actions === '' ? '' : html`<div class="pagebar" role="group" aria-label="Case file">${actions}</div>`}
+${sidebar(links, place, counts)}${bar}
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
 ${scriptElement(SHELL_SCRIPT)}
 ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
@@ -3178,8 +3186,9 @@ const sessionShell = (
 	main: Html,
 	links: Links,
 	scripts: readonly Script[] = [],
-	counts: SideCounts = NO_SIDE_COUNTS
-) => shell(title, html`Session`, main, links, { scripts, counts });
+	counts: SideCounts = NO_SIDE_COUNTS,
+	trail: Html | '' = ''
+) => shell(title, html`Session`, main, links, { scripts, counts, trail });
 
 const headField = (name: Html, value: Html) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
 
@@ -3215,7 +3224,7 @@ function sessionRun(
 	if (run.kind !== 'retro') {
 		const ticket = run.ticket === null ? html`the whole Feature` : idHtml(run.ticket, links);
 		about = html`${headField(html`Feature`, idHtml(run.feature, links))}${headField(html`Ticket`, ticket)}`;
-		book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
+		book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
 	}
 	return joinHtml([
 		html`<section class="run"><dl>${about}`,
@@ -3362,6 +3371,8 @@ export interface SessionPageOptions {
 	readonly actions?: readonly FleetAction[];
 	// what the sidebar counts as of the request; left out, it counts nothing
 	readonly counts?: SideCounts;
+	// the Feature's title, for the trail through its Logbook; left out, the trail names the Feature by its id
+	readonly title?: string;
 }
 
 // The Session's context, its Transcript (the timeline and the pane) and the results tab: what a running Session's page draws again on each push.
@@ -3387,9 +3398,12 @@ export function sessionPage(
 		book = [],
 		tries = [],
 		actions,
-		counts = NO_SIDE_COUNTS
+		counts = NO_SIDE_COUNTS,
+		title: featureTitle
 	}: SessionPageOptions = {}
 ): Html {
+	// the trail starts at the view the link named, which `links` carries; its Logbook link keeps it
+	const trail = sessionTrail(where, featureTitle, links.from);
 	const open = html`${copy === null ? '' : html`<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`}${compareHtml(session.id, tries)}`;
 	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions);
 	const view = sessionView(session, passages, book);
@@ -3403,7 +3417,8 @@ export function sessionPage(
 			html`${head}${said}${open}${view}`,
 			links,
 			[TRANSCRIPT_SCRIPT, ...acts],
-			counts
+			counts,
+			trail
 		);
 	return shell(
 		title,
@@ -3413,7 +3428,8 @@ export function sessionPage(
 		{
 			events: escape(`/sessions/${session.id}/events`),
 			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, MORPH_SCRIPT, ...acts],
-			counts
+			counts,
+			trail
 		}
 	);
 }
@@ -3525,7 +3541,8 @@ function logbookSession(
 	const open = sessionLink(
 		session.id,
 		html`Open the ${axis === '' ? kind : axis} Session`,
-		summary === null
+		summary === null,
+		links.from
 	);
 	let shown: Html | '' = '';
 	if (summary !== null) {
@@ -3643,10 +3660,10 @@ function liveBuild(view: FactoryView, feature: string): Building | null {
 const entriesText = (count: number) => (count === 1 ? html`1 entry` : html`${count} entries`);
 
 // The build of the Feature in flight, at the end of its Logbook, as the ledger has no line for its Session yet
-function buildingNow(view: FactoryView, feature: string): Html {
+function buildingNow(view: FactoryView, feature: string, from?: View): Html {
 	const doing = liveBuild(view, feature);
 	if (doing === null) return html``;
-	return html`<li class="live"><p><span class="label">Building now</span> ${stepLine(doing)} ${sessionLink(doing.session)}</p></li>`;
+	return html`<li class="live"><p><span class="label">Building now</span> ${stepLine(doing)} ${sessionLink(doing.session, undefined, false, from)}</p></li>`;
 }
 
 // What the Logbook page shows, which each event brings again while the Feature builds.
@@ -3682,7 +3699,7 @@ export function logbookMain(
 	};
 	const items = joinHtml(book.items.map((item, i) => itemHtml(item, html`i${i}`, true)));
 	const doing = liveBuild(view, book.feature);
-	const live = buildingNow(view, book.feature);
+	const live = buildingNow(view, book.feature, links.from);
 	let note: Html | '' = '';
 	if (book.items.length === 0 && live === '') {
 		note = html`<p class="empty">Nightjar has recorded nothing for this Feature yet.</p>`;
@@ -3713,7 +3730,9 @@ export function logbookMain(
 	const standing = standingLine(
 		parts,
 		view.latest?.get(book.feature) ?? null,
-		doing === null ? null : html`${stepLine(doing)} ${sessionLink(doing.session)}`,
+		doing === null
+			? null
+			: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
 		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
 		answerOf(book.feature, view, links, tracker),
 		strandedLine(book.feature, view, tracker)
@@ -3801,8 +3820,9 @@ export function logbookPage(
 	// what the sidebar counts as of the request; the page's events bring no new ones
 	counts: SideCounts = NO_SIDE_COUNTS
 ): Html {
+	// the events bring the page's content again, whose links to a Session name the same view as the page's own
 	const events = escape(
-		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
+		`/features/${encodeURIComponent(book.feature)}/events${queryOf(repo, links.from)}`
 	);
 	// the Case file is made of what Nightjar recorded or is building, so a Feature with neither has none to copy
 	const hasCaseFile = book.items.length > 0 || liveBuild(view, book.feature) !== null;
@@ -3811,7 +3831,17 @@ export function logbookPage(
 		html`Logbook`,
 		logbookMain(book, view, links, summaryOf, tracker),
 		links,
-		{ events, actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '', counts }
+		{
+			events,
+			actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '',
+			trail: logbookTrail(
+				book.feature,
+				titlesOf(view, tracker?.last ?? null).get(book.feature),
+				links.from,
+				repo
+			),
+			counts
+		}
 	);
 }
 
@@ -3854,7 +3884,8 @@ export async function workflowPage(
 	}
 	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, {
 		place: 'workflows',
-		counts
+		counts,
+		trail: got.name === undefined ? '' : workflowTrail(got.name)
 	});
 	return { status: 200, page };
 }
@@ -4056,17 +4087,26 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow(),
 			fleetOptions()
 		);
-	const logbookNow = (feature: string) =>
+	// links that name the view a page was opened from, for the Session links of its content; none when the address named none
+	const fromView = (links: Links, from: View | null): Links =>
+		from === null ? links : inView(links, from);
+	const logbookNow = (feature: string, from: View | null) =>
 		logbookMain(
 			readLogbook(o.root, feature),
 			factoryNow(),
-			linksFor(o.root, origin),
+			fromView(linksFor(o.root, origin), from),
 			undefined,
 			tracker?.lists()
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
-	const otherLogbookNow = (feature: string, at: string) =>
-		logbookMain(readLogbook(at, feature), factoryAt(at), linksOf(at), undefined, tracker?.lists());
+	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
+		logbookMain(
+			readLogbook(at, feature),
+			factoryAt(at),
+			fromView(linksOf(at), from),
+			undefined,
+			tracker?.lists()
+		);
 	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
 	const caseFileNow = async (feature: string, at: string | null): Promise<string | null> => {
 		let remote: Remote;
@@ -4182,7 +4222,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		const repo = repos.find((r) => r.root === at);
 		return repo === undefined ? [] : buildActions(where.feature, where.build, repo, repos, goes);
 	};
-	const streamSession = (res: ServerResponse, id: string, at = o.root) => {
+	const streamSession = (
+		res: ServerResponse,
+		id: string,
+		at = o.root,
+		from: View | null = null
+	) => {
 		// the step's start is fixed by the first read that finds a build naming the Session
 		let cursor: FollowCursor | null = null;
 		let previous = '';
@@ -4194,7 +4239,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const where = followed === null ? null : whereOf(at, followed);
 			const update = sessionUpdate(
 				followed,
-				linksAt(at),
+				fromView(linksAt(at), from),
 				passages,
 				where,
 				where === null ? [] : bookOf(at, where),
@@ -4397,6 +4442,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// `?repo=<name>`: the Logbook of a Build in another repo the run builds in, read from that repo's recorded root
 			const repo = searchOf(req.url).get('repo');
 			const at = repo === null ? null : otherRoot(repo);
+			// `?from=<view>`: the view the link was in, where the page's trail starts; none, or one the page does not have, starts it at the Board
+			const from = viewOf(searchOf(req.url).get('from'));
 			if (more.length > 0 || (events !== undefined && events !== 'events' && !wantsCaseFile)) {
 				res.writeHead(404).end();
 			} else if (id === null) {
@@ -4428,13 +4475,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				);
 			} else if (repo !== null && at !== null) {
 				if (events !== undefined) {
-					listen(res, `/features/${id}?repo=${repo}`, () => otherLogbookNow(id, at));
+					listen(res, `/features/${id}?repo=${repo}&from=${from ?? ''}`, () =>
+						otherLogbookNow(id, at, from)
+					);
 				} else {
 					htmlHead(res, 200, true);
 					const page = logbookPage(
 						readLogbook(at, id),
 						factoryAt(at),
-						linksOf(at),
+						fromView(linksOf(at), from),
 						undefined,
 						tracker?.lists(),
 						repo,
@@ -4443,10 +4492,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					res.end(req.method === 'HEAD' ? undefined : page);
 				}
 			} else if (events !== undefined) {
-				listen(res, `/features/${id}`, () => logbookNow(id));
+				listen(res, `/features/${id}?from=${from ?? ''}`, () => logbookNow(id, from));
 			} else {
 				htmlHead(res, 200, true);
-				const links = linksFor(o.root, origin);
+				const links = fromView(linksFor(o.root, origin), from);
 				const page = logbookPage(
 					readLogbook(o.root, id),
 					factoryNow(),
@@ -4481,12 +4530,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				at = r.root;
 				break;
 			}
+			// `?from=<view>`: the view the link was in, where the page's trail starts, and which its link to the Logbook keeps
+			const from = viewOf(searchOf(req.url).get('from'));
 			if (events !== undefined) {
 				if (followed === null) res.writeHead(404).end();
-				else streamSession(res, id, at);
+				else streamSession(res, id, at, from);
 				return;
 			}
-			const links = linksAt(at);
+			const links = fromView(linksAt(at), from);
 			// the sidebar is the Home repo's, whichever repo the Session ran in
 			const counts = sideNow();
 			const live = followed?.state === 'going';
@@ -4533,6 +4584,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								book: bookOf(at, where),
 								tries: triesOf(readEntries(ledgerPath(at)), followed.session),
 								counts,
+								// the Feature's title for the trail, from the Tracker's last read where the ledger has none
+								...(where.feature === null
+									? {}
+									: {
+											title: titlesOf(
+												at === o.root ? factoryNow() : factoryAt(at),
+												tracker?.lists().last ?? null
+											).get(where.feature)
+										}),
 								...(actions === undefined ? {} : { actions })
 							})
 						: comparePage(
