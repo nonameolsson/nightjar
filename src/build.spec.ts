@@ -5839,6 +5839,10 @@ describe('the limits of the Pull-check pass', () => {
 		expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
 		expect(world.tracker.note('1')).toContain('**Cause**: Pull checks red');
 		expect(handedCauses(world).at(-1)).toBe('pullChecks');
+		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+			feature: '1',
+			cause: 'pullChecks'
+		});
 		// the body keeps what Nightjar wrote and tells the round, with the hidden mark at its end
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body).toContain('Nightjar built all of #1 One escape.');
@@ -6847,6 +6851,9 @@ describe('the Conflict fix in --watch', () => {
 			expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
 			expect(world.tracker.note('1')).toContain('**Cause**: Merge conflict');
 			expect(handedCauses(world).at(-1)).toBe('conflict');
+			expect(
+				world.happened.findLast((e) => e.kind === 'needs-info' && e.feature === '1')
+			).toMatchObject({ cause: 'conflict' });
 			expect(body(world)).toContain('Nightjar built all of #1 One escape.');
 			expect(conflictsHandedOver(body(world))).toBe(true);
 			// the mark is the Conflict fix's own: the Pull-check pass still takes the draft
@@ -7946,6 +7953,12 @@ describe('a push of the build that a person beat', () => {
 		expect(thrown?.why).toBe(`${BRANCH} moved on the Code host`);
 		const handed = loggedOf(world, 'handed').find((e) => e.to === 'human');
 		expect(handed?.why).toBe(`${BRANCH} moved on the Code host`);
+		// status.json carries the Cause too, so the page groups it as a merge conflict
+		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+			feature: '1',
+			why: `${BRANCH} moved on the Code host`,
+			cause: 'conflict'
+		});
 		expect(loggedOf(world, 'signal')).toContainEqual(
 			expect.objectContaining({ signal: 'human', on: true })
 		);

@@ -4,8 +4,12 @@ import type { LogbookEntry } from './logbook.js';
 // How many tries a build gets in a row when each stops on a passing fault: the one a person's Go started, and the retries after it. The last one's passing fault hands the Feature back with needs info.
 export const PASSING_TRIES = 3;
 
-// How long the run waits after the first passing fault before it tries again; each wait after it is three times the one before (5, 15 minutes).
+// How long the run waits after the first passing fault before it tries again; each wait after it is WAIT_GROWTH times the one before (5, 15 minutes).
 export const FIRST_WAIT_MS = 5 * 60_000;
+export const WAIT_GROWTH = 3;
+
+// The wait before the next try, after try `attempt` stopped on a passing fault.
+export const waitAfter = (attempt: number): number => FIRST_WAIT_MS * WAIT_GROWTH ** (attempt - 1);
 
 // What follows a passing fault: another try, try `attempt` of `of` was the one that stopped and the next starts no sooner than `until` (an ISO date); or, on the last try, the tries ran out.
 export type PassingNext =
@@ -39,7 +43,7 @@ export function passingStreak(entries: readonly LogbookEntry[]): number {
 export function passingNext(entries: readonly LogbookEntry[], now: Date): PassingNext {
 	const attempt = passingStreak(entries) + 1;
 	if (attempt >= PASSING_TRIES) return { kind: 'ranOut', of: PASSING_TRIES };
-	const wait = FIRST_WAIT_MS * 3 ** (attempt - 1);
+	const wait = waitAfter(attempt);
 	return {
 		kind: 'retry',
 		attempt,
