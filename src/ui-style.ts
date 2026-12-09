@@ -1098,6 +1098,42 @@ header + .meta { margin: 2px 0 0; }
 .lb-all summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; transform: translateY(-2px) rotate(-45deg); width: 6px; }
 .lb-all details[open] > summary::before { transform: translateY(-4px) rotate(45deg); }
 .lb-all summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The Logbook page has no boxes: its sections split by a Hairline, the map's boxes and the Standing's box the only washed regions. The open part's name and state share a line, its facts one Muted line under it; This build's facts a label and a value a line. The Workflows pages keep their own rules (.wf-plan) */
+.lb-body { gap: 0; margin-top: 12px; }
+.lb-body .wf-card { border: 0; border-radius: 0; padding: 0; }
+.lb-body > .wf-main { gap: 0; }
+.lb-body > .wf-main > .wf-loop { padding: 8px 0 4px; }
+/* the map runs into the gutter at its start and half the gap at its end, so its fade falls outside the column */
+.lb-body .wf-map { margin-inline: calc(-1 * var(--gut)) -12px; padding-inline: var(--gut) 12px; }
+.lb-body .wf-boxes { margin-top: 12px; padding-top: 12px; }
+.lb-body .wf-box:not([hidden]) { align-items: baseline; column-gap: 12px; display: flex; flex-wrap: wrap; }
+.lb-body .wf-box > :not(h3, .wf-box-who) { flex-basis: 100%; min-width: 0; }
+.lb-body .wf-box h3 { font-size: 14px; }
+.lb-body .wf-box-who { margin: 0; }
+.lb-body .wf-facts { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 2px 16px; margin: 4px 0 0; }
+.lb-body .wf-facts > div { display: flex; gap: 4px; }
+.lb-body .wf-facts dt { font-size: inherit; font-weight: 400; margin: 0; }
+.lb-body .wf-facts dd { color: var(--ink); }
+.lb-body .wf-box > .book { margin-top: 8px; }
+.lb-body .lb-all { border-top: 1px solid var(--line); margin-top: 12px; padding: 8px 0 0; }
+.lb-body > .wf-side { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.lb-body .wf-side > .wf-card > h2 + * { margin-top: 8px; }
+.lb-body .wf-side .wf-card h3 { margin-top: 14px; }
+.lb-body .wf-sum { display: block; }
+.lb-body .wf-sum > div { align-items: baseline; display: grid; gap: 12px; grid-template-columns: 5.5rem minmax(0, 1fr); padding: 2px 0; }
+.lb-body .wf-sum dt { margin: 0; }
+@media (min-width: 1100px) {
+	.lb-body { gap: 0 24px; }
+	.lb-body > .wf-side { align-self: stretch; border-left: 1px solid var(--line); border-top: 0; margin-top: 0; padding: 8px 0 0 24px; }
+}
+@media (max-width: 1099px) {
+	/* one column: the map runs out to the gutters, so more of the build shows */
+	.lb-body .wf-map { margin-inline: calc(-1 * var(--gut)); padding-inline: var(--gut); }
+}
+@media (min-width: 761px) {
+	.lb-body .lb-table tbody tr { height: 32px; }
+	.lb-body .lb-table :is(th, td) { padding: 4px 8px; }
+}
 .lb-all .book { margin-top: 12px; }
 .wf-box .book { margin-top: 12px; }
 .wm-line { color: var(--muted); font-size: 12.5px; margin: 8px 0; }
@@ -1652,6 +1688,17 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.lostbar[data-small], .meter i[data-small] { display: none; }
 	/* where the dates would crowd, every other one goes */
 	.ticks span[data-minor] { display: none; }
+	/* the parts' table on a phone: a part a block, its name and state on a line, its Sessions, cost, time and rounds in Muted under it, so nothing scrolls sideways */
+	.lb-body .lb-table { overflow: visible; }
+	.lb-body .lb-table thead { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.lb-body .lb-table :is(table, tbody) { display: block; min-width: 0; }
+	.lb-body .lb-table tbody tr { border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 12px; height: auto; padding: 6px 8px; }
+	.lb-body .lb-table td { border: 0; padding: 0; white-space: normal; }
+	.lb-body .lb-table tbody tr::after { content: ""; flex-basis: 100%; order: 1; }
+	.lb-body .lb-table td:nth-child(n + 3) { color: var(--muted); font-size: 12.5px; order: 2; }
+	.lb-body .lb-table td:nth-child(3)::before { content: "Sessions "; }
+	.lb-body .lb-table td:nth-child(4)::before { content: "Cost "; }
+	.lb-body .lb-table td:empty { display: none; }
 }
 /* last, so it outranks every rule that moves */
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .yrow.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }

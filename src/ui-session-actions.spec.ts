@@ -668,7 +668,8 @@ describe('the Feature page’s Give the Go', () => {
 		return mine;
 	};
 	const bannerOf = (page: string) =>
-		(page.split('<div class="lb-standing')[1] ?? '').split('<div class="wf-body">')[0] ?? '';
+		(page.split('<div class="lb-standing')[1] ?? '').split('<div class="wf-body lb-body">')[0] ??
+		'';
 
 	it('makes Give the Go the banner’s one button, with the reply first for a person’s issue, last run’s cost, and the script that posts it', async () => {
 		await open(withReview(['needsInfo', 'human']));
