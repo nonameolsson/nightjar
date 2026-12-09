@@ -139,8 +139,8 @@ describe('the Azure DevOps API', () => {
 		const fault = await api
 			.call('read', { method: 'GET', url: api.at('_apis/x') })
 			.catch((e: unknown) => e);
-		expect(fault).toBeInstanceOf(RateLimit);
-		const limit = fault as RateLimit;
+		if (!(fault instanceof RateLimit)) throw fault;
+		const limit = fault;
 		expect(limit.why).toBe("Azure DevOps's rate limit");
 		expect(limit.resetsAt).toBe(1_030_000);
 	});
@@ -151,9 +151,9 @@ describe('the Azure DevOps API', () => {
 		const fault = await api
 			.call('read', { method: 'GET', url: api.at('_apis/x') })
 			.catch((e: unknown) => e);
-		expect(fault).toBeInstanceOf(RateLimit);
-		expect((fault as RateLimit).why).toBe("Azure DevOps's rate limit");
-		expect((fault as RateLimit).resetsAt).toBeUndefined();
+		if (!(fault instanceof RateLimit)) throw fault;
+		expect(fault.why).toBe("Azure DevOps's rate limit");
+		expect(fault.resetsAt).toBeUndefined();
 	});
 
 	it('is a failure when Azure DevOps cannot be reached or answers no JSON', async () => {

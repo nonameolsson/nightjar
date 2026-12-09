@@ -29,7 +29,7 @@ export { runBanners } from './run-banner.js';
 export type { RunBanner, RunLife, RunPause } from './run-banner.js';
 export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from './limit.js';
 export type { RecordedRepo } from './repo-record.js';
-// the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, `draftOpened` with the draft pull request pushed or updated. Whether the draft merged is the Feature's Standing, which no file here holds.
+// the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, or a person pushed to its branch first, `draftOpened` with the draft pull request pushed or updated, `stopped` by a person and nothing else, `paused` by a Pause. Whether the draft merged is the Feature's Standing, which no file here holds.
 export type { BuildKind, BuildState } from './builds.js';
 
 // The formats of .factory/ this reader knows. A status.json that names none is format 1, the first. Format 2 is the first a run writes with the Builds in this view; a reader that knows only format 1 reads it as unsupported.
@@ -152,7 +152,7 @@ export interface RepoBuild {
 	readonly branch: string | null;
 	// while Building: the running Session's latest Tool call, else the Feature's latest Logbook entry
 	readonly lastStep: string | null;
-	// why it Failed, was Handed back or was Stopped, in one line
+	// why it Failed, was Handed back, Stopped or Paused, in one line
 	readonly reason: string | null;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
@@ -284,7 +284,8 @@ function headerOf(root: string): { format: number; trackerAccount: TrackerAccoun
 // A written account is a name and an id that is a string or null; anything else is none, never a fault.
 function accountOf(value: unknown): TrackerAccount | null {
 	if (typeof value !== 'object' || value === null) return null;
-	const { name, id } = value as { name?: unknown; id?: unknown };
+	const name: unknown = 'name' in value ? value.name : undefined;
+	const id: unknown = 'id' in value ? value.id : undefined;
 	if (typeof name !== 'string' || name === '') return null;
 	return { name, id: typeof id === 'string' ? id : null };
 }

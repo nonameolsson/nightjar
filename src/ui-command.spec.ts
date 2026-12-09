@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE } from './args.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { runNightjar } from './main.js';
+import { statusFile } from './fakes/status.js';
 
 let dir: string;
 let out: string[];
@@ -48,20 +49,17 @@ describe('nightjar ui', () => {
 
 	it('serves the .factory/ of the repo root of the current directory, until it is told to stop', async () => {
 		mkdirSync(join(dir, '.factory'));
-		writeFileSync(
-			join(dir, '.factory', 'status.json'),
-			JSON.stringify({
-				at: '2026-10-30T08:00:00.000Z',
-				// the page lists what completed whether or not this pid is alive
-				pid: 42,
-				spentTodayUsd: 0,
-				dailyUsd: 8,
-				doing: { kind: 'idle', nextPollAt: '2026-10-30T08:02:00.000Z' },
-				recent: [
-					{ seq: 1, at: '2026-10-30T07:50:00.000Z', kind: 'failed', feature: '77', why: 'nope' }
-				]
-			})
-		);
+		statusFile(dir, {
+			at: '2026-10-30T08:00:00.000Z',
+			// the page lists what completed whether or not this pid is alive
+			pid: 42,
+			spentTodayUsd: 0,
+			dailyUsd: 8,
+			doing: { kind: 'idle', nextPollAt: '2026-10-30T08:02:00.000Z' },
+			recent: [
+				{ seq: 1, at: '2026-10-30T07:50:00.000Z', kind: 'failed', feature: '77', why: 'nope' }
+			]
+		});
 		const sub = join(dir, 'packages', 'app');
 		mkdirSync(sub, { recursive: true });
 		const stop = new AbortController();
@@ -145,7 +143,10 @@ describe('nightjar ui', () => {
 	it('says the port is taken, and exits 2', async () => {
 		held = createServer();
 		await new Promise<void>((ready) => held?.listen(0, '127.0.0.1', ready));
-		const taken = (held.address() as { port: number }).port;
+		const where = held.address();
+		if (where === null || typeof where === 'string')
+			throw new Error('the held port has no address');
+		const taken = where.port;
 		const code = await runNightjar(['ui', '--port', String(taken)], host(dir));
 		expect(code).toBe(2);
 		expect(err.join('\n')).toContain(`port ${String(taken)} is taken`);

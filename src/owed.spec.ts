@@ -78,4 +78,21 @@ describe('owedOf', () => {
 		).toMatchObject({ whats: ['signal'] });
 		expect(owedOf(log(started, { kind: 'owed', what: 'working', why: 'a' }, started))).toBeNull();
 	});
+
+	it('finds a write owed in a Conflict fix Build, which is written after the fix’s own entry', () => {
+		const fix: Decision = {
+			kind: 'conflictFix',
+			round: 1,
+			rounds: 2,
+			conflicting: ['a.ts'],
+			end: 'pushed'
+		};
+		const owed: Decision = { kind: 'owed', what: 'signal', why: 'HTTP 502', signal: 'human' };
+		expect(owedOf(log(started, { kind: 'owed', what: 'working', why: 'a' }, fix, owed))).toEqual({
+			whats: ['signal'],
+			signal: 'human'
+		});
+		// what the build before it owed is forgotten, as when a build begins
+		expect(owedOf(log(started, owed, fix))).toBeNull();
+	});
 });

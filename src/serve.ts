@@ -1,6 +1,7 @@
 // A Workflow's serve command: started in the background for its Steps, stopped after them.
 import { spawn } from 'node:child_process';
 import { connect } from 'node:net';
+import { DEFAULT_SERVE_READY_SECONDS } from './config.js';
 import type { Env } from './git.js';
 
 export type Served =
@@ -15,7 +16,7 @@ export type Serve = (
 ) => Promise<Served>;
 
 const TAIL = 2000;
-const READY_MS = 60_000;
+const READY_MS = DEFAULT_SERVE_READY_SECONDS * 1000;
 // how long a stopped command gets to end before it is killed
 const STOP_MS = 5000;
 
@@ -31,7 +32,14 @@ const listening = (port: number) =>
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export const startServe: Serve = async (command, cwd, env, port) => {
+// `readyMs`: how long the command may take to answer on `port` (factory.json's serveReadySeconds), else READY_MS.
+export const startServe = async (
+	command: string,
+	cwd: string,
+	env: Env,
+	port: number | null,
+	readyMs: number = READY_MS
+): Promise<Served> => {
 	// its own process group, so stopping it also ends what it started
 	const child = spawn('sh', ['-c', command], {
 		cwd,
@@ -81,14 +89,14 @@ export const startServe: Serve = async (command, cwd, env, port) => {
 			await pause(50);
 		}
 	};
-	const deadline = Date.now() + READY_MS;
+	const deadline = Date.now() + readyMs;
 	while (port !== null && !(await listening(port))) {
 		if (failed !== '' || exited !== undefined || Date.now() > deadline) {
 			await stop();
 			const why =
 				failed ||
 				(exited === undefined
-					? `nothing listened on port ${String(port)} in time`
+					? `nothing listened on port ${String(port)} in ${String(readyMs / 1000)}s (serveReadySeconds)`
 					: `it exited with code ${String(exited)}`);
 			return { ok: false, tail: `${why}${output.trim() ? `\n${output.trim()}` : ''}` };
 		}

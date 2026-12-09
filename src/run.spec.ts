@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
 	readRun,
 	runBanners,
@@ -204,6 +205,62 @@ describe('readRun', () => {
 				lastStep: null,
 				reason: null,
 				pullUrl: null
+			}
+		]);
+	});
+
+	it('reads a Build a Pause ended as paused, with why, never as stopped', () => {
+		const read = supported(readRun(fixture('paused-build'), { alive: live, now }));
+		expect(read.format).toBe(2);
+		expect(read.builds).toEqual([
+			{
+				feature: { id: '12', title: null },
+				kind: 'build',
+				state: 'paused',
+				nth: 1,
+				startedAt: '2026-11-30T10:00:00.000Z',
+				durationMs: 1_200_000,
+				costUsd: 1.25,
+				base: 'main',
+				branch: 'factory/12-billing',
+				lastStep: null,
+				reason: "today's spend reached the daily limit",
+				pullUrl: null
+			}
+		]);
+	});
+
+	it('reads a Conflict fix a person stopped as stopped, and leaves the build that opened the draft as it ended', () => {
+		const read = supported(readRun(fixture('stopped-conflict-fix'), { alive: live, now }));
+		expect(read.format).toBe(2);
+		expect(read.builds).toEqual([
+			{
+				feature: { id: '14', title: null },
+				kind: 'build',
+				state: 'draftOpened',
+				nth: 1,
+				startedAt: '2026-11-30T09:00:00.000Z',
+				durationMs: 1_800_000,
+				costUsd: 2,
+				base: 'main',
+				branch: 'factory/14-search',
+				lastStep: null,
+				reason: null,
+				pullUrl: 'https://github.com/o/app/pull/14'
+			},
+			{
+				feature: { id: '14', title: null },
+				kind: 'conflictFix',
+				state: 'stopped',
+				nth: 2,
+				startedAt: '2026-11-30T10:30:00.000Z',
+				durationMs: 600_000,
+				costUsd: 0.75,
+				base: 'main',
+				branch: 'factory/14-search',
+				lastStep: null,
+				reason: 'stopped by a person',
+				pullUrl: 'https://github.com/o/app/pull/14'
 			}
 		]);
 	});
@@ -810,7 +867,9 @@ describe('watchRun', () => {
 
 	const statusOf = (root: string) => join(root, '.factory', 'status.json');
 	const changeStatus = (root: string, change: Record<string, unknown>) => {
-		const status = JSON.parse(readFileSync(statusOf(root), 'utf8')) as Record<string, unknown>;
+		const status = z
+			.record(z.string(), z.unknown())
+			.parse(JSON.parse(readFileSync(statusOf(root), 'utf8')));
 		writeFileSync(statusOf(root), `${JSON.stringify({ ...status, ...change })}\n`);
 	};
 	const spentOf = (read: RunRead | undefined) => (read?.supported ? read.spend.todayUsd : null);
@@ -918,13 +977,13 @@ describe('the package surface of @nonameolsson/nightjar/run', () => {
 	const PACKAGE = join(import.meta.dirname, '..');
 
 	it('exports ./run with its types and default entries, built from src/run.ts', () => {
-		const pkg = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as {
-			exports: Record<string, unknown>;
-		};
+		const pkg = z
+			.object({ exports: z.record(z.string(), z.unknown()) })
+			.parse(JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')));
 		expect(pkg.exports['./run']).toEqual({ types: './dist/run.d.ts', default: './dist/run.js' });
-		const build = JSON.parse(readFileSync(join(PACKAGE, 'tsconfig.build.json'), 'utf8')) as {
-			compilerOptions: { rootDir: string; outDir: string };
-		};
+		const build = z
+			.object({ compilerOptions: z.object({ rootDir: z.string(), outDir: z.string() }) })
+			.parse(JSON.parse(readFileSync(join(PACKAGE, 'tsconfig.build.json'), 'utf8')));
 		expect(build.compilerOptions).toMatchObject({ rootDir: 'src', outDir: 'dist' });
 		expect(existsSync(join(PACKAGE, 'src', 'run.ts'))).toBe(true);
 	});

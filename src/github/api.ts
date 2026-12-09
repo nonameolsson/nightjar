@@ -91,7 +91,8 @@ export class GitHubApi {
 		if (!got.ok) throw new GitHubFailure(`gh could not ${what}: ${firstLine(got.err)}`);
 		if (got.out.trim() === '') return null;
 		try {
-			return JSON.parse(got.out) as unknown;
+			const answer: unknown = JSON.parse(got.out);
+			return answer;
 		} catch {
 			throw new GitHubFailure(`gh printed no JSON when asked to ${what}.`);
 		}

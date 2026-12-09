@@ -49,9 +49,13 @@ export const loadedSkills: LoadedSkills = (cwd, env, plugins) =>
 		const timer = setTimeout(() => end(null), WAIT_MS);
 		createInterface({ input: child.stdout }).on('line', (text) => {
 			try {
-				const line = JSON.parse(text) as Record<string, unknown>;
-				if (line.type === 'system' && line.subtype === 'init') {
-					end([...new Set([...strings(line.skills), ...strings(line.slash_commands)])]);
+				const parsed: unknown = JSON.parse(text);
+				if (typeof parsed !== 'object' || parsed === null) return;
+				const line: ReadonlyMap<string, unknown> = new Map(Object.entries(parsed));
+				if (line.get('type') === 'system' && line.get('subtype') === 'init') {
+					end([
+						...new Set([...strings(line.get('skills')), ...strings(line.get('slash_commands'))])
+					]);
 				}
 			} catch {
 				// not a JSON line

@@ -1,5 +1,5 @@
 // The Fleet's own actions on a Session's Build, in the Session page's header (docs/adr/0021): Stop, Give the Go and Take over, offered on the Builds the Fleet's line offers them on (`buildActions`, src/ui-fleet-actions.ts) and posted to the same write the Fleet's lines post to, `POST /fleet/<action>?feature=<id>`, which checks each press again and refuses one from another site. The page adds no write of its own.
-import { browserScript, serverValues } from './browser-script.js';
+import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { ACTION_PATH, ACTION_WORDS, FLEET_ACTIONS, type FleetAction } from './ui-fleet-actions.js';
 import { idText } from './view-text.js';
@@ -19,10 +19,12 @@ export function sessionActionsHtml(feature: string, actions: readonly FleetActio
 export const SESSION_ACTION_RESULT = html`<p class="fresult sresult" data-sresult role="status" hidden></p>`;
 
 // The page script's half, src/browser/session-actions.ts, with the words of each action and where a press posts written ahead of it.
-export const SESSION_ACTIONS_SCRIPT =
+export const SESSION_ACTIONS_SCRIPT = joinScripts(
 	serverValues({
 		SACT_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
 		SACT_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
 		SACT_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
 		ACTION_PATH
-	}) + browserScript('session-actions');
+	}),
+	browserScript('session-actions')
+);

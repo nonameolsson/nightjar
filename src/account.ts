@@ -61,16 +61,16 @@ export function parseAccount(json: string): Account | null {
 		return null;
 	}
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-	const f = value as Record<string, unknown>;
+	const f: ReadonlyMap<string, unknown> = new Map(Object.entries(value));
 	const fields = {
-		email: text(f.email) ?? text(f.emailAddress),
-		organization: text(f.orgName) ?? text(f.organizationName),
-		plan: text(f.subscriptionType),
-		method: text(f.authMethod),
-		folder: text(f.configDirectory)
+		email: text(f.get('email')) ?? text(f.get('emailAddress')),
+		organization: text(f.get('orgName')) ?? text(f.get('organizationName')),
+		plan: text(f.get('subscriptionType')),
+		method: text(f.get('authMethod')),
+		folder: text(f.get('configDirectory'))
 	};
 	return {
-		loggedIn: f.loggedIn === true,
+		loggedIn: f.get('loggedIn') === true,
 		...Object.fromEntries(Object.entries(fields).filter((e) => e[1] !== undefined))
 	};
 }

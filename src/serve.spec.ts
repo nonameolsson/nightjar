@@ -1,4 +1,4 @@
-import { connect, createServer, type AddressInfo } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { startServe } from './serve.js';
 
@@ -20,7 +20,9 @@ describe('startServe', () => {
 		const port = await new Promise<number>((done) => {
 			const probe = createServer();
 			probe.listen(0, '127.0.0.1', () => {
-				const { port: got } = probe.address() as AddressInfo;
+				const address = probe.address();
+				if (address === null || typeof address === 'string') throw new Error('no port');
+				const { port: got } = address;
 				probe.close(() => done(got));
 			});
 		});

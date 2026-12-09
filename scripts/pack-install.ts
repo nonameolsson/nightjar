@@ -3,15 +3,16 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 
 const run = (cwd: string, cmd: string, args: string[]) =>
 	execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 
 const work = mkdtempSync(join(tmpdir(), 'nightjar-pack-'));
 try {
-	const packed = JSON.parse(
-		run(process.cwd(), 'npm', ['pack', '--json', '--pack-destination', work])
-	) as { filename: string }[];
+	const packed = z
+		.array(z.object({ filename: z.string() }))
+		.parse(JSON.parse(run(process.cwd(), 'npm', ['pack', '--json', '--pack-destination', work])));
 	const tarball = join(work, packed[0]?.filename ?? '');
 	const project = join(work, 'project');
 	run(work, 'mkdir', [project]);

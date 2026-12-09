@@ -1,8 +1,9 @@
 // The Workflows page of `nightjar ui`: one Workflow map per Workflow in the checkout's factory.json (GLOSSARY.md), each the fixed build loop in the order a build reaches it with that Workflow's Steps at their points. It reads factory.json on every request and shows no live state.
-import { conflictFixLimits, LIMITS, pullFixLimits } from './build.js';
+import { conflictFixLimits, limitsOf, pullFixLimits } from './build.js';
 import { STAGE_TEXT, type Stage } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
 import {
+	publishOn,
 	DEFAULT_PREFLIGHT,
 	DEFAULT_REVIEW_FIX_ROUNDS,
 	DEFAULT_ROUNDS,
@@ -10,8 +11,7 @@ import {
 	promptFileOf,
 	type Config
 } from './config.js';
-import { AUTOMATIC_ROUNDS } from './feedback-round.js';
-import { escape, html, joinHtml, trusted, type Html } from './html.js';
+import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
 import { why } from './say.js';
 import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
@@ -43,8 +43,9 @@ export interface Fact {
 	readonly missing?: true;
 }
 
-// What a box opens to.
+// What a box opens to: what the box does, in a sentence (a Step's own `description`, null when it has none), then its facts.
 export interface BoxDetail {
+	readonly about: string | null;
 	readonly facts: readonly Fact[];
 }
 
@@ -102,10 +103,12 @@ export interface MapBox {
 	readonly caps: readonly Cap[];
 	// what the box opens to under the map
 	readonly detail: BoxDetail;
+	// a Step's `@file` prompt the checkout does not hold, as its path; null when it has it, or is no `@file`
+	readonly promptMissing: string | null;
 }
 
 // A box before its who, its state, its caps and its detail from the config are known; a Step's own cap is already on it.
-type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly' | 'caps' | 'detail'> & {
+type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly' | 'caps' | 'detail' | 'promptMissing'> & {
 	readonly caps?: readonly BareCap[];
 };
 
@@ -191,14 +194,15 @@ const OFF: Readonly<Record<BoxKind, (config: Config, never: ReadonlySet<Stage>) 
 	preflight: (config) => config.preflight?.enabled !== true,
 	tickets: () => false,
 	step: () => false,
-	noSteps: (_, never) => never.has('steps'),
+	// a map with no Steps has nothing turned off: its box only says the build goes straight on
+	noSteps: () => false,
 	feedback: () => false,
 	review: (_, never) => never.has('review'),
 	reviewRounds: (_, never) => never.has('reviewRounds'),
 	pull: () => false,
 	conflictFix: (config) => config.conflicts?.enabled !== true,
 	pullCheckFix: (_, never) => never.has('pullChecks'),
-	publish: (config) => config.publish !== true
+	publish: (config) => !publishOn(config.publish)
 };
 
 const cap = (
@@ -236,14 +240,16 @@ const RUNS_CHECK: ReadonlySet<BoxKind> = new Set([
 ]);
 
 // The check's fix rounds on a box, from the build loop's own limit, and spent within the Session's budget.
-const checkCap = (on: BoxKind): BareCap =>
-	cap(
+const checkCap = (on: BoxKind, config: Config): BareCap => {
+	const { fixRounds } = limitsOf(config);
+	return cap(
 		'check',
-		LIMITS.fixRounds,
+		fixRounds,
 		'Fix rounds on a red check',
 		on,
-		html`up to ${LIMITS.fixRounds}, within the budget`
+		html`up to ${fixRounds}, within the budget`
 	);
+};
 
 // A box's own round besides the check's, each cap read where the build loop reads it: the config, else its default. A Step's own is on its box already.
 const CAP_OF: Readonly<Record<BoxKind, (config: Config) => BareCap[]>> = {
@@ -260,13 +266,13 @@ const CAP_OF: Readonly<Record<BoxKind, (config: Config) => BareCap[]>> = {
 	tickets: () => [],
 	step: () => [],
 	noSteps: () => [],
-	feedback: () => [
+	feedback: (config) => [
 		cap(
 			'feedback',
-			AUTOMATIC_ROUNDS,
+			limitsOf(config).feedbackRounds,
 			'Automatic rounds',
 			'feedback',
-			html`up to ${AUTOMATIC_ROUNDS} per pull request, then only a Go starts another`
+			html`up to ${limitsOf(config).feedbackRounds} per pull request, then only a Go starts another`
 		)
 	],
 	review: () => [],
@@ -326,8 +332,8 @@ interface Spend {
 
 // A Session that runs on the defaults a build runs on: the config's own model and effort, and what a Ticket may spend.
 const ticketSpend = (config: Config): Spend => ({
-	usd: LIMITS.ticketUsd,
-	minutes: LIMITS.ticketMinutes,
+	usd: limitsOf(config).ticketUsd,
+	minutes: limitsOf(config).ticketMinutes,
 	model: config.model,
 	effort: config.effort
 });
@@ -351,8 +357,8 @@ const SPEND: Readonly<Record<BoxKind, (config: Config) => Spend | null>> = {
 	noSteps: () => null,
 	feedback: ticketSpend,
 	review: (config) => ({
-		usd: LIMITS.reviewUsd,
-		minutes: LIMITS.reviewMinutes,
+		usd: limitsOf(config).reviewUsd,
+		minutes: limitsOf(config).reviewMinutes,
 		...reviewOwn(config)
 	}),
 	reviewRounds: (config) => ({ ...ticketSpend(config), ...reviewOwn(config) }),
@@ -376,26 +382,28 @@ const usdText = (usd: number) => html`$${usd}`;
 const minutesText = (minutes: number) => html`${minutes} minute${minutes === 1 ? '' : 's'}`;
 const DEFAULT_TEXT = "the Coding agent's own default";
 
-// A box's dollars, minutes, model and effort; a box that starts no Session says so.
+// A box's budget, time limit, model and effort; a box that starts no Session has none. A model and an effort both left to the Coding agent are one fact.
 function spendFacts(spend: Spend | null): Fact[] {
-	if (spend === null) {
-		return [
-			{ label: 'Dollars', value: 'none, no Session' },
-			{ label: 'Minutes', value: 'none, no Session' },
-			{ label: 'Model', value: 'none, no Coding agent' },
-			{ label: 'Effort', value: 'none, no Coding agent' }
-		];
-	}
+	if (spend === null) return [];
 	return [
-		{ label: 'Dollars', value: usdText(spend.usd) },
-		{ label: 'Minutes', value: minutesText(spend.minutes) },
-		{ label: 'Model', value: spend.model ?? DEFAULT_TEXT },
-		{ label: 'Effort', value: spend.effort ?? DEFAULT_TEXT }
+		{ label: 'Budget', value: usdText(spend.usd) },
+		{ label: 'Time limit', value: minutesText(spend.minutes) },
+		...modelFacts(spend.model, spend.effort)
+	];
+}
+
+// The model and effort a Session runs on: one fact when both are the Coding agent's own defaults, else each.
+function modelFacts(model: string | undefined, effort: string | undefined): Fact[] {
+	if (model === undefined && effort === undefined)
+		return [{ label: 'Model and effort', value: "the Coding agent's defaults" }];
+	return [
+		{ label: 'Model', value: model ?? DEFAULT_TEXT },
+		{ label: 'Effort', value: effort ?? DEFAULT_TEXT }
 	];
 }
 
 // A Step's detail: when it runs, its prompt (an `@file` as its path, never the file's text, and "missing" when the checkout has none), its `until`, its rounds, its dollars and the skills its prompt names.
-async function stepFacts(s: Step, read: ReadFile): Promise<Fact[]> {
+async function stepFacts(s: Step, config: Config, read: ReadFile): Promise<Fact[]> {
 	const prompt = await promptOf(s.prompt, read);
 	const named = 'missing' in prompt ? [] : skillsNamed(prompt.text);
 	return [
@@ -403,7 +411,11 @@ async function stepFacts(s: Step, read: ReadFile): Promise<Fact[]> {
 		promptFact(s.prompt, prompt),
 		{ label: 'Until', value: s.until ?? 'none, one round' },
 		{ label: 'Max rounds', value: roundsText(s) },
-		{ label: 'Budget', value: budgetText(s) },
+		{ label: 'Budget', value: budgetText(s, config) },
+		{
+			label: 'Time limit',
+			value: html`${minutesText(limitsOf(config).ticketMinutes)}, a Ticket's`
+		},
 		{ label: 'Skills', value: named.length === 0 ? 'none' : named.map((k) => `/${k}`).join(', ') }
 	];
 }
@@ -422,10 +434,30 @@ function roundsText(s: Step): string {
 }
 
 // What a Step's run may cost: its own `budgetUsd`, else a Ticket's.
-function budgetText(s: Step): Html {
-	if (s.budgetUsd === undefined) return html`${usdText(LIMITS.ticketUsd)}, a Ticket's`;
+function budgetText(s: Step, config: Config): Html {
+	if (s.budgetUsd === undefined) return html`${usdText(limitsOf(config).ticketUsd)}, a Ticket's`;
 	return usdText(s.budgetUsd);
 }
+
+// What each box of Nightjar's own loop does, as its detail says it. A Step's comes from its `description` in factory.json.
+const ABOUT: Readonly<Record<Exclude<BoxKind, 'step'>, string>> = {
+	preflight:
+		'Reads the Feature, its Tickets and the repo before the first Ticket, changes no file, and says whether the Feature can be built here: buildable, questions, or out of reach.',
+	tickets: 'A Session builds each Ticket of the Feature in turn, and the check runs on its work.',
+	noSteps: 'This Workflow adds no Steps, so the build goes straight on.',
+	feedback:
+		'On a later Go, or after a trusted request for changes, answers the unanswered trusted Feedback on the draft pull request in one commit, and replies to each piece with it.',
+	review:
+		"Reads the Feature's whole diff on two axes, Standards and Spec, and changes no file. Nightjar gives the verdict: approve, or changes.",
+	reviewRounds:
+		'Fixes the issues the Review left for a Session, before the draft pull request opens; then the Review runs again.',
+	pull: "Nightjar pushes the branch and opens the Feature's draft pull request.",
+	conflictFix:
+		'Resolves the merge conflicts between the draft pull request and its base, after Nightjar merges the base in, as one merge commit.',
+	pullCheckFix: 'Fixes the failed Pull checks on the draft pull request, as one commit.',
+	publish:
+		'Nightjar takes the draft pull request out of draft once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged.'
+};
 
 // What a box opens to: a Step its own settings; the Tickets box, the Workflow's prompt too; every other box what its Session may spend.
 async function detailOf(
@@ -435,10 +467,18 @@ async function detailOf(
 	read: ReadFile
 ): Promise<BoxDetail> {
 	const step = b.kind === 'step' ? flow?.steps.find((s) => s.name === b.name) : undefined;
-	if (step !== undefined) return { facts: await stepFacts(step, read) };
+	if (step !== undefined)
+		return { about: step.description ?? null, facts: await stepFacts(step, config, read) };
 	const text = b.kind === 'tickets' ? flow?.prompt : undefined;
-	const prompt: Fact[] = text === undefined ? [] : [{ label: 'Workflow prompt', value: text }];
-	return { facts: [...spendFacts(SPEND[b.kind](config)), ...prompt] };
+	const prompt: Fact[] =
+		text === undefined ? [] : [{ label: 'Prompt for each Ticket', value: text }];
+	const about =
+		b.kind === 'step'
+			? null
+			: b.kind === 'noSteps' && flow === undefined
+				? 'No Workflow adds Steps here, so the build goes straight on.'
+				: ABOUT[b.kind];
+	return { about, facts: [...spendFacts(SPEND[b.kind](config)), ...prompt] };
 }
 
 // One map's boxes: the loop's stages in time order, the draft pull request where it opens, and Publish last. `name` is the map's Workflow, null for the "No Workflow" map.
@@ -455,8 +495,10 @@ function boxesOf(config: Config, name: string | null, read: ReadFile): Promise<M
 			const caps = [
 				...(b.caps ?? []),
 				...CAP_OF[b.kind](config),
-				...(RUNS_CHECK.has(b.kind) ? [checkCap(b.kind)] : [])
+				...(RUNS_CHECK.has(b.kind) ? [checkCap(b.kind, config)] : [])
 			];
+			const detail = await detailOf(b, config, flow, read);
+			const missing = detail.facts.find((f) => f.missing === true);
 			return {
 				...b,
 				who: WHO[b.kind],
@@ -464,7 +506,8 @@ function boxesOf(config: Config, name: string | null, read: ReadFile): Promise<M
 				watchOnly: WATCH_ONLY.has(b.kind),
 				// a cap on a box that is off is off too
 				caps: caps.map((c) => ({ ...c, off })),
-				detail: await detailOf(b, config, flow, read)
+				detail,
+				promptMissing: missing === undefined ? null : missing.value.replace(/^@/, '')
 			};
 		})
 	);
@@ -651,19 +694,31 @@ function loopText(c: Cap): string {
 
 // The lines of a box under its name: who does it (with its mark), a Step's point, and the states it is in.
 interface BoxLine {
-	readonly cls: 'wm-name' | 'wm-who' | 'wm-note' | 'wm-state';
+	readonly cls: 'wm-name' | 'wm-who' | 'wm-note' | 'wm-state' | 'wm-miss';
 	readonly text: string;
 }
 
+// A box that is off says only that: whether it would run under `--watch` is its panel's to say. The No Steps box runs nothing, so it names no one.
 function linesOf(b: MapBox): BoxLine[] {
+	const state: BoxLine[] = b.off
+		? [{ cls: 'wm-state', text: 'off in factory.json' }]
+		: b.watchOnly
+			? [{ cls: 'wm-state', text: 'under --watch only' }]
+			: [];
 	return [
 		...nameLines(b.name).map((text): BoxLine => ({ cls: 'wm-name', text })),
-		{ cls: 'wm-who', text: WHO_SHORT[b.who] },
+		...(hasWho(b) ? [{ cls: 'wm-who', text: WHO_SHORT[b.who] } as const] : []),
 		...(b.point === undefined ? [] : [{ cls: 'wm-note', text: POINT_TEXT[b.point] } as const]),
-		...(b.off ? [{ cls: 'wm-state', text: 'off in factory.json' } as const] : []),
-		...(b.watchOnly ? [{ cls: 'wm-state', text: 'under --watch only' } as const] : [])
+		...state,
+		...(b.promptMissing === null ? [] : [{ cls: 'wm-miss', text: MISSING_TEXT } as const])
 	];
 }
+
+// Whether a box names who does it: every box but No Steps, which runs nothing.
+const hasWho = (b: MapBox) => b.kind !== 'noSteps';
+
+// What a Step whose prompt file the checkout lacks says on its box, its side card line and its ledger line: a cross and the words, so the Fault Red is never alone.
+const MISSING_TEXT = '✕ prompt file missing';
 
 // One box, as a link to its detail: its outline, then a `<tspan>` per line, each but the last ending in a space so the words read and search as one text. Its group's `wm-by-` class washes it in the hue of who runs it; a box the repo turns off is also `wm-off`, a Step of this Workflow `wm-own`.
 function boxSvg(b: MapBox, x: number, height: number, id: string): Html {
@@ -677,11 +732,12 @@ function boxSvg(b: MapBox, x: number, height: number, id: string): Html {
 		})
 	);
 	const who = lines.findIndex((l) => l.cls === 'wm-who');
+	const mark = who === -1 ? html`` : markAt(b.who, x + PAD + 5, base(who) - 4);
 	const group = html` class="wm-by-${b.who}${b.off ? ' wm-off' : b.kind === 'step' ? ' wm-own' : ''}"`;
 	return joinHtml([
-		html`<g${group}><a href="#${escape(id)}" data-box="${escape(id)}"><title>${escape(b.name)}</title>`,
+		html`<g${group}><a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}"><title>${escape(b.name)}</title>`,
 		html`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(TOP + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>`,
-		markAt(b.who, x + PAD + 5, base(who) - 4),
+		mark,
 		html`<text>${spans}</text></a></g>`
 	]);
 }
@@ -765,13 +821,14 @@ function legendHtml(map: WorkflowMap): Html {
 				map.workflow === null ? html`` : item(swatch(html`wf-swatch-own`), 'Step of this Workflow'),
 				item(swatch(html`wf-swatch-off`), 'Off in factory.json'),
 				item(html`<span class="wf-loop-key" aria-hidden="true"></span>`, 'Goes round again'),
-				html`</ul>`,
-				check === undefined
-					? html``
-					: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`
+				html`</ul>`
 			])
 		),
-		html`</div>`
+		html`</div>`,
+		// said once for the map and the table alike, so neither repeats it on every box
+		check === undefined
+			? html``
+			: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`
 	]);
 }
 
@@ -781,6 +838,7 @@ function stateHtml(b: MapBox): Html {
 		...(b.off ? ['off in factory.json'] : []),
 		...(b.watchOnly ? ['under --watch only'] : [])
 	];
+	if (!hasWho(b)) return html``;
 	const words = [WHO_TEXT[b.who], ...(b.point === undefined ? [] : [POINT_TEXT[b.point]])];
 	const pills = joinHtml(states.map((s) => html` <span class="wf-pill">${escape(s)}</span>`));
 	return html`<p class="wf-box-who">${markIcon(b.who)}${escape(words.join(', '))}${pills}</p>`;
@@ -820,26 +878,54 @@ function boxPanel(b: MapBox, id: string, open: boolean): Html {
 				]);
 	return joinHtml([
 		html`<section class="wf-box" id="${escape(id)}" aria-label="${escape(b.name)}"${open ? '' : ' hidden'}>`,
-		html`<h3>${escape(b.name)}</h3>${stateHtml(b)}${rounds}`,
-		html`<dl class="wf-facts">${joinHtml(wideLast(b.detail.facts.filter(said)).map(factHtml))}</dl></section>`
+		html`<h3>${escape(b.name)}</h3>${stateHtml(b)}`,
+		aboutHtml(b),
+		rounds,
+		html`<dl class="wf-facts">${joinHtml(wideLast(b.detail.facts.filter(said)).map(factHtml))}</dl>`,
+		b.promptMissing === null
+			? html``
+			: html`<p class="wf-fix">Add <code>${escape(b.promptMissing)}</code> to the repo, or change this Step's <code>prompt</code> in factory.json: until then the Step fails when it runs.</p>`,
+		html`</section>`
 	]);
+}
+
+// What a box does, under its name. A box that is off says so first, so its sentence never reads as if it runs; a Step with no description says how to give it one.
+function aboutHtml(b: MapBox): Html {
+	if (b.detail.about === null) {
+		return b.kind === 'step'
+			? html`<p class="wf-about wf-none">No description. Give this Step a <code>description</code> in factory.json to say what it does.</p>`
+			: html``;
+	}
+	const off = b.off
+		? html`<strong>Off in factory.json, so a build skips it.</strong> When on: `
+		: html``;
+	return html`<p class="wf-about">${off}${escape(b.detail.about)}</p>`;
 }
 
 // The loop as a table, a row per box, for a narrow page or a reader who wants it in rows.
 function tableHtml(map: WorkflowMap): Html {
 	const rows = joinHtml(
 		map.boxes.map((b, i) => {
-			const rounds = b.caps.map((c) => `${c.label}: ${c.text}`).join('; ');
-			const state = [...(b.off ? ['off'] : []), ...(b.watchOnly ? ['under --watch only'] : [])];
+			// the check's fix rounds are said once, under the table, not on every row
+			const rounds = b.caps
+				.filter((c) => c.kind !== 'check')
+				.map((c) => `${c.label}: ${c.text}`)
+				.join('; ');
+			const state = [
+				...(b.off ? ['off'] : []),
+				...(b.watchOnly ? ['under --watch only'] : []),
+				...(b.promptMissing === null ? [] : [MISSING_TEXT])
+			];
+			const id = boxId(map, i);
 			return joinHtml([
-				html`<tr${b.off ? ' class="wf-row-off"' : ''}><td>${b.stage === null ? html`` : escape(STAGE_TEXT[b.stage])}</td>`,
-				html`<td><a href="#${escape(boxId(map, i))}" data-box="${escape(boxId(map, i))}">${escape(b.name)}</a></td>`,
-				html`<td>${escape(WHO_TEXT[b.who])}</td><td>${escape(rounds)}</td><td>${escape(state.join(', '))}</td></tr>`
+				html`<tr${b.off ? ' class="wf-row-off"' : ''}><td data-label="Stage">${b.stage === null ? html`` : escape(STAGE_TEXT[b.stage])}</td>`,
+				html`<td data-label="Box"><a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}">${escape(b.name)}</a></td>`,
+				html`<td data-label="Who">${hasWho(b) ? escape(WHO_TEXT[b.who]) : html``}</td><td data-label="Rounds">${escape(rounds)}</td><td data-label="State">${escape(state.join(', '))}</td></tr>`
 			]);
 		})
 	);
 	return joinHtml([
-		html`<div class="scroll wf-table"><table><thead><tr><th>Stage</th><th>Box</th><th>Who</th><th>Rounds</th><th>State</th></tr></thead>`,
+		html`<div class="scroll wf-table wf-stack"><table><thead><tr><th>Stage</th><th>Box</th><th>Who</th><th>Rounds</th><th>State</th></tr></thead>`,
 		html`<tbody>${rows}</tbody></table></div>`
 	]);
 }
@@ -861,7 +947,7 @@ function loopHtml(map: WorkflowMap): Html {
 		mapRegion(mapSvg(map)),
 		tableHtml(map),
 		legendHtml(map),
-		html`<div class="wf-boxes">${panels}</div></section>`
+		html`<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p>${panels}</div></section>`
 	]);
 }
 
@@ -870,7 +956,7 @@ function ownCard(map: WorkflowMap): Html {
 	const steps = map.boxes.flatMap((b, i) =>
 		b.kind === 'step'
 			? [
-					html`<li><a href="#${escape(boxId(map, i))}" data-box="${escape(boxId(map, i))}">${escape(b.name)}</a> <span>${b.point === undefined ? '' : POINT_TEXT[b.point]}</span></li>`
+					html`<li><a href="#${escape(boxId(map, i))}" data-box="${escape(boxId(map, i))}" aria-controls="${escape(boxId(map, i))}">${escape(b.name)}</a> <span>${b.point === undefined ? '' : POINT_TEXT[b.point]}</span>${missingHtml(b)}</li>`
 				]
 			: []
 	);
@@ -949,7 +1035,7 @@ export async function workflowMain(
 			loopHtml(map),
 			html`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>`,
 			html`</div>`,
-			html`<script>${trusted(MAP_SCRIPT)}</script>`
+			scriptElement(MAP_SCRIPT)
 		])
 	};
 }
@@ -973,6 +1059,10 @@ const field = (label: Html, value: Html, cls: '' | 'wf-wide' = '') =>
 
 const NONE = html`<span class="wf-none">nothing</span>`;
 
+// A Step's line in a list says when its prompt file is missing, as its box does.
+const missingHtml = (b: MapBox) =>
+	b.promptMissing === null ? html`` : html` <strong class="wm-fault">${MISSING_TEXT}</strong>`;
+
 // What a Workflow adds to the sandbox, as a field's words.
 const addsHtml = (map: WorkflowMap) =>
 	map.adds.length === 0
@@ -987,7 +1077,7 @@ function stepsHtml(map: WorkflowMap): Html {
 	const steps = map.boxes.filter((b) => b.kind === 'step');
 	if (steps.length === 0) return html`<span class="wf-none">No Steps</span>`;
 	const item = (b: MapBox) =>
-		html`<li>${escape(b.name)} <span>${b.point === undefined ? '' : POINT_TEXT[b.point]}</span></li>`;
+		html`<li>${escape(b.name)} <span>${b.point === undefined ? '' : POINT_TEXT[b.point]}</span>${missingHtml(b)}</li>`;
 	return html`<ol class="wf-steps">${joinHtml(steps.map(item))}</ol>`;
 }
 

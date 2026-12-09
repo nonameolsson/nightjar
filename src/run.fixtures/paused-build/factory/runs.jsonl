@@ -1,0 +1,1 @@
+{"at":"2026-11-30T10:18:00.000Z","repo":"o/app","feature":"12","ticket":"121","branch":"factory/12-billing","step":"build","session":"s12","costUsd":1.25,"outcome":"paused: today's spend reached the daily limit","end":"paused","durationMs":1020000}

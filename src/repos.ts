@@ -6,6 +6,8 @@ import type { Deps, Setup } from './build.js';
 import type { CodeHost, NightjarDraft } from './code-host.js';
 import { CONFIG_FILE, ConfigError, loadConfig, loadRules, type Config } from './config.js';
 import { firstLine, run, type Env } from './git.js';
+import { SIGNALS } from './signals.js';
+import { BRANCH_PREFIX } from './worktree.js';
 import { ledgerPath, readEntries, record } from './ledger.js';
 import { inProject, namesRepo, otherRepo, type RepoReach } from './repo-line.js';
 import { cloneFolder, recordedRepos, recordRepo } from './repo-record.js';
@@ -48,7 +50,14 @@ export interface RunReposOptions {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-// Why a repo's own factory.json cannot be built under the Home repo's: the run takes its Tracker and Signal names from the Home repo, and the repo's Code host must be the repo itself. Null when they agree.
+// A `trusted` list as it is read: without regard to case or order, and left out apart from any list, even an empty one.
+const loginsOf = (trusted: readonly string[] | undefined) =>
+	trusted === undefined ? null : [...new Set(trusted.map((t) => t.toLowerCase()))].sort();
+
+const listed = (trusted: readonly string[] | undefined) =>
+	trusted === undefined ? 'no `trusted`' : `\`trusted\` ${JSON.stringify(trusted)}`;
+
+// Why a repo's own factory.json cannot be built under the Home repo's: the run takes its Tracker, featureType, trusted logins and Signal names from the Home repo, and the repo's Code host must be the repo itself. Its codeHost.trustedChecks is its own, so it may differ. Null when they agree.
 export function disagreement(home: Config, own: Config, name: string): string | null {
 	const theirs = `the Home repo's names`;
 	const ht = home.tracker;
@@ -63,12 +72,23 @@ export function disagreement(home: Config, own: Config, name: string): string | 
 		if (!same(ot.project, ht.project)) {
 			return `its factory.json names the project \`${ot.project}\`, and ${theirs} \`${ht.project}\``;
 		}
+		// Azure DevOps keeps a work item type's name without regard to case, as the Tracker reads it
+		if (!same(ot.featureType, ht.featureType)) {
+			return `its factory.json names the featureType \`${ot.featureType}\`, and ${theirs} \`${ht.featureType}\``;
+		}
 	}
-	for (const [signal, named] of Object.entries(home.signals)) {
-		const mine = own.signals[signal as keyof Config['signals']];
+	if (JSON.stringify(loginsOf(own.trusted)) !== JSON.stringify(loginsOf(home.trusted))) {
+		return `its factory.json has ${listed(own.trusted)}, and the Home repo's has ${listed(home.trusted)}`;
+	}
+	for (const signal of SIGNALS) {
+		const named = home.signals[signal];
+		const mine = own.signals[signal];
 		if (mine !== named) {
 			return `its factory.json names the ${signal} Signal \`${mine}\`, and ${theirs} \`${named}\``;
 		}
+	}
+	if ((own.branchPrefix ?? BRANCH_PREFIX) !== (home.branchPrefix ?? BRANCH_PREFIX)) {
+		return `its factory.json names the branchPrefix \`${own.branchPrefix ?? BRANCH_PREFIX}\`, and ${theirs} \`${home.branchPrefix ?? BRANCH_PREFIX}\``;
 	}
 	const host = own.codeHost;
 	if (host.type !== 'azure-devops') {
@@ -162,14 +182,15 @@ export class RunRepos {
 		const differs = disagreement(this.o.home.config, config, repo.repoName);
 		if (differs !== null) {
 			return refused(
-				`its repo \`${repo.repoName}\` does not agree with the Home repo \`${this.o.home.name}\`: ${differs}. A run takes its Tracker and Signal names from its Home repo, so every repo it builds in must name the same`
+				`its repo \`${repo.repoName}\` does not agree with the Home repo \`${this.o.home.name}\`: ${differs}. A run takes its Tracker, featureType, trusted logins and Signal names from its Home repo, so every repo it builds in must name the same`
 			);
 		}
 		recordRepo(this.o.homeDir, { name: repo.repoName, root });
 		const parts: RepoParts = {
 			root,
 			config,
-			codeHost: repo.codeHost,
+			// the checks it trusts are the repo's own, as its factory.json names them
+			codeHost: repo.codeHost(config),
 			repo: repo.repo,
 			baseBranch: (await defaultBranch(root, this.o.env)) ?? 'main',
 			rules,

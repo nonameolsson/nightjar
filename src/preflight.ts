@@ -3,7 +3,7 @@ import { pauseFacts, type CodingAgent } from './coding-agent.js';
 import { DEFAULT_PREFLIGHT } from './config.js';
 import type { Note } from './logbook.js';
 import type { PreflightAnswer } from './prompt.js';
-import { sessionFactsOf, type Entry, type LogEntry } from './spend.js';
+import { sessionFactsOf, type Entry, type LogEntry, type SessionEnd } from './spend.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
 import type { Halt, WorkflowConfig } from './workflow.js';
 import type { Worktree } from './worktree.js';
@@ -93,7 +93,7 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 			session: got.sessionId
 		});
 	}
-	const log = (outcome: string, extra: Partial<LogEntry> = {}) =>
+	const log = (outcome: string, end: SessionEnd, extra: Partial<LogEntry> = {}) =>
 		ctx.log({
 			ticket: null,
 			step: 'preflight',
@@ -101,6 +101,7 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 			costUsd: got.costUsd,
 			...sessionFactsOf(got),
 			outcome,
+			end,
 			...extra
 		});
 	const none = (why: string): PreflightEnd => {
@@ -110,13 +111,13 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 	};
 	switch (got.kind) {
 		case 'paused':
-			log(`paused: ${got.why}`);
+			log(`paused: ${got.why}`, 'paused');
 			return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 		case 'aborted':
-			log('stopped by a person');
+			log('stopped by a person', 'stopped');
 			return { kind: 'aborted' };
 		case 'failed': {
-			log(`failed: ${got.why}`, { failure: got.failure });
+			log(`failed: ${got.why}`, 'failed', { failure: got.failure });
 			// a reason of more than one line is a command's output; its first line says it
 			const [first = ''] = got.why.split('\n');
 			return none(first.trim());
@@ -124,11 +125,11 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 		case 'answered': {
 			if (changed) {
 				const why = 'it changed a file, which was thrown away';
-				log(`failed: ${why}`, { failure: 'lasting' });
+				log(`failed: ${why}`, 'failed', { failure: 'lasting' });
 				return none(why);
 			}
 			const { answer } = got.answer;
-			log(answer, { answer });
+			log(answer, 'done', { answer });
 			ctx.note({
 				kind: 'preflight',
 				answer,
