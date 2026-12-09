@@ -327,6 +327,31 @@ describe('makeAdapters and creating Features', () => {
 		);
 	});
 
+	it('loads a Code host module without attachEvidence, and one with it, and refuses one whose attachEvidence is no function', async () => {
+		moduleFile('old.mjs', `export const createCodeHost = () => (${HOST_BODY});`);
+		moduleFile(
+			'attaches.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', attachEvidence: async () => [] }')});`
+		);
+		for (const path of ['./old.mjs', './attaches.mjs']) {
+			const { codeHost } = await makeAdapters(
+				config({ codeHost: { type: 'module', path } }),
+				dir,
+				env()
+			);
+			expect(typeof codeHost.attachEvidence).toBe(path === './old.mjs' ? 'undefined' : 'function');
+		}
+		moduleFile(
+			'odd-evidence.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', attachEvidence: [] }')});`
+		);
+		expect(
+			await refusal(config({ codeHost: { type: 'module', path: './odd-evidence.mjs' } }))
+		).toBe(
+			'factory.json: codeHost: createCodeHost in ./odd-evidence.mjs returned a Code host whose attachEvidence is not a function'
+		);
+	});
+
 	it('refuses a Code host module with only one of feedback and reply, or one that is no function', async () => {
 		moduleFile(
 			'half.mjs',
@@ -476,6 +501,57 @@ describe('makeAdapters pairs each Tracker with Azure Repos as the Code host', ()
 		if (typeof adapters.writer === 'string') throw new Error(adapters.writer);
 		const feature = await adapters.writer.createFeature({ title: 'A', body: 'The spec.' });
 		expect((await adapters.tracker.feature(feature)).title).toBe('A');
+	});
+});
+
+describe('makeAdapters and another repo of the project', () => {
+	// the failed checks on a draft in the repo `other`, each with whether it is trusted, by the Code host `sibling` makes from that repo's factory.json `own`
+	async function checksOn(home: Config, own?: Config) {
+		signedInAz();
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+		ado.repository('app');
+		ado.repository('other');
+		const adapters = await makeAdapters(home, dir, env(), { request: ado.request });
+		if (adapters.sibling === undefined) throw new Error('Azure Repos reaches no other repo');
+		const host = adapters.sibling('other').codeHost(own);
+		ado.pushed('factory/1-a', 'a'.repeat(40));
+		const pull = await host.createDraft({
+			title: 'A',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'Built.'
+		});
+		ado.status(pull.id, { name: 'ci', genre: 'Azure Pipelines', state: 'failed' });
+		ado.status(pull.id, { name: 'lint', genre: 'lint-bot', state: 'failed' });
+		ado.status(pull.id, { name: 'quality', genre: 'sonar', state: 'failed' });
+		if (host.feedback === undefined) throw new Error('Azure Repos reads no feedback');
+		return (await host.feedback(pull)).map((f) => `${f.author} ${String(f.trusted)}`);
+	}
+
+	const home = config({
+		tracker: boards('contoso'),
+		codeHost: { ...repos, trustedChecks: ['lint-bot'] }
+	});
+
+	it("trusts the checks the repo's own factory.json names, not the Home repo's", async () => {
+		const own = config({
+			tracker: boards('contoso'),
+			codeHost: { ...repos, repo: 'other', trustedChecks: ['sonar'] }
+		});
+		expect(await checksOn(home, own)).toEqual([
+			'Azure Pipelines false',
+			'lint-bot false',
+			'sonar true'
+		]);
+	});
+
+	it("trusts Azure Pipelines alone where the repo's own factory.json names no trusted checks", async () => {
+		const own = config({ tracker: boards('contoso'), codeHost: { ...repos, repo: 'other' } });
+		expect(await checksOn(home, own)).toEqual([
+			'Azure Pipelines true',
+			'lint-bot false',
+			'sonar false'
+		]);
 	});
 });
 

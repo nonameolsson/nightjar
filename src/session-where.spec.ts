@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { defined } from './fakes/defined.js';
 import { readBuilds, type Build } from './builds.js';
 import { fileSpend, ledgerPath, readEntries, record } from './ledger.js';
 import { readSession, type SessionView } from './logbook-reader.js';
@@ -307,7 +308,7 @@ describe('where a Session sits', () => {
 			expect(where({ entries: retried }).attempt).toBe(3);
 			expect(
 				sessionWhere({
-					session: { ...viewOf(retried), runs: [run(retried[1] as Entry)] },
+					session: { ...viewOf(retried), runs: [run(defined(retried[1], 'line'))] },
 					entries: retried,
 					builds: () => [build(1, 0)],
 					book: () => [],

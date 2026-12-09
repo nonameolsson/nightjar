@@ -21,6 +21,7 @@ import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
 import { GitHubTracker } from './github/tracker.js';
+import { branchPrefixesOf } from './worktree.js';
 import {
 	canCreate,
 	canSweep,
@@ -58,7 +59,8 @@ export interface Adapters {
 
 // Another repo of the Home repo's project on its Code host.
 export interface SiblingRepo {
-	readonly codeHost: CodeHost;
+	// the repo's Code host, trusting the checks the repo's own factory.json `own` names in codeHost.trustedChecks; left out, the Code host's default ones
+	readonly codeHost: (own?: Config) => CodeHost;
 	// what the ledger names the repo by
 	readonly repo: string;
 	// the repo as a Feature's `**Repo:**` line names it in full
@@ -238,10 +240,16 @@ const CODE_HOSTS: {
 	github: async (spec, m) => {
 		const repo = spec.repo ?? (await m.fromOrigin('codeHost.repo'));
 		return {
-			codeHost: new GitHubCodeHost(repo, m.gh, (args, cwd) => run('git', args, cwd, m.env), {
-				trusted: m.config.trusted,
-				trustedChecks: spec.trustedChecks
-			}),
+			codeHost: new GitHubCodeHost(
+				repo,
+				m.gh,
+				(args, cwd, input) => run('git', args, cwd, m.env, input === undefined ? {} : { input }),
+				{
+					trusted: m.config.trusted,
+					trustedChecks: spec.trustedChecks,
+					branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
+				}
+			),
 			repo,
 			repoName: repo,
 			// the branch is pushed and the pull request opened as the person gh is signed in as
@@ -258,7 +266,8 @@ const CODE_HOSTS: {
 		const linked = t.organization !== undefined && sameName(t.organization, organization);
 		const referencesAs: ReferencesAs = linked ? 'work items' : 'text';
 		const api = m.azureDevOps(organization);
-		const hostOf = (name: string) =>
+		// trustedChecks is each repo's own; trusted agrees across them, as the Tracker they share reads it (docs/adr/0022)
+		const hostOf = (name: string, trustedChecks: readonly string[] | undefined) =>
 			new AzureReposCodeHost(
 				api,
 				{
@@ -266,11 +275,12 @@ const CODE_HOSTS: {
 					repo: name,
 					referencesAs,
 					trusted: m.config.trusted,
-					trustedChecks: spec.trustedChecks
+					trustedChecks,
+					branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
 				},
 				(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
 			);
-		const codeHost = hostOf(repo);
+		const codeHost = hostOf(repo, spec.trustedChecks);
 		// Azure Repos reads #N as a work item of its own organization, so any other Ticket is named by its page
 		const page = t.page;
 		const fit = linked
@@ -279,7 +289,10 @@ const CODE_HOSTS: {
 				? null
 				: (r: TicketReference) => ({ ...r, text: page(r.id) });
 		const sibling = (name: string): SiblingRepo => ({
-			codeHost: hostOf(name),
+			codeHost: (own) => {
+				const theirs = own?.codeHost;
+				return hostOf(name, theirs?.type === 'azure-devops' ? theirs.trustedChecks : undefined);
+			},
 			repo: `${organization}/${project}/${name}`,
 			repoName: `${organization}/${project}/${name}`,
 			// in the form origin is in, so the login that fetches the Home repo fetches this one; else where the Code host pushes
@@ -304,18 +317,17 @@ const CODE_HOSTS: {
 	}
 };
 
-// Calls the bundle maker of `spec`'s own kind; TypeScript cannot pair a union's member with its key.
-const trackerFor = (spec: Config['tracker'], m: Machine) =>
-	(TRACKERS[spec.type] as (s: Config['tracker'], m: Machine) => Promise<TrackerBundle>)(spec, m);
+// Calls the bundle maker of `spec`'s own kind: the kind is passed apart from the spec, so TypeScript pairs the maker with its spec through `K`.
+function trackerFor<K extends TrackerKind>(kind: K, spec: TrackerSpec<K>, m: Machine) {
+	const make: (spec: TrackerSpec<K>, m: Machine) => Promise<TrackerBundle> = TRACKERS[kind];
+	return make(spec, m);
+}
 
-const codeHostFor = (spec: Config['codeHost'], m: Machine, t: TrackerBundle) =>
-	(
-		CODE_HOSTS[spec.type] as (
-			s: Config['codeHost'],
-			m: Machine,
-			t: TrackerBundle
-		) => Promise<HostBundle>
-	)(spec, m, t);
+function codeHostFor<K extends HostKind>(kind: K, spec: HostSpec<K>, m: Machine, t: TrackerBundle) {
+	const make: (spec: HostSpec<K>, m: Machine, t: TrackerBundle) => Promise<HostBundle> =
+		CODE_HOSTS[kind];
+	return make(spec, m, t);
+}
 
 // What reaches outside this process: `request` answers every Azure DevOps call and `gh` every GitHub call.
 export interface Seams {
@@ -366,7 +378,7 @@ export async function makeAdapters(
 		}
 	};
 
-	const t = await trackerFor(config.tracker, machine);
+	const t = await trackerFor(config.tracker.type, config.tracker, machine);
 	// taken before any wrapping for the Code host, which keeps only the Tracker's own methods
 	const writer =
 		t.cannotCreate === null && canCreate(t.tracker)
@@ -377,7 +389,7 @@ export async function makeAdapters(
 			? writer
 			: (t.cannotSweep ??
 				(canSweep(writer) ? writer : `${CONFIG_FILE}: tracker: this Tracker reads no Sweeps`));
-	const host = await codeHostFor(config.codeHost, machine, t);
+	const host = await codeHostFor(config.codeHost.type, config.codeHost, machine, t);
 	return {
 		tracker: host.fit === null ? t.tracker : referencing(t.tracker, host.fit),
 		codeHost: host.codeHost,

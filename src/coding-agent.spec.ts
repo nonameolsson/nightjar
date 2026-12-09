@@ -1,5 +1,7 @@
 // The Coding agent module over a fake Session: the request each kind of work sends, and how each Session's end reads.
 import { describe, expect, it } from 'vitest';
+import { defined } from './fakes/defined.js';
+import { z } from 'zod';
 import type { BaseReader } from './base-rules.js';
 import {
 	codingAgent,
@@ -63,7 +65,7 @@ const SETUP: AgentSetup = {
 	allowApiKey: false,
 	env: { PATH: '/bin' },
 	portEnv: { WEB_PORT: '4500' },
-	limits: { ticketMinutes: 60, reviewMinutes: 10, fixRounds: 3 }
+	limits: { ticketMinutes: 60, reviewMinutes: 10, fixRounds: 3, quickRounds: 2 }
 };
 
 // A Session that answers every request with `settled`, keeping each request it was sent.
@@ -88,8 +90,11 @@ const SEALED = {
 	network: { allowedDomains: [] }
 };
 
+const Permitted = z.object({
+	permissions: z.object({ allow: z.array(z.string()), deny: z.array(z.string()) })
+});
 const permissions = (req: SessionRequest | undefined) =>
-	(req?.settings as { permissions: Record<string, string[]> }).permissions;
+	Permitted.parse(defined(req, 'request').settings).permissions;
 
 const buildRequest = (over: Partial<{ ticket: Ticket; model: string }> = {}) => ({
 	kind: 'build' as const,
@@ -155,7 +160,7 @@ describe('a build', () => {
 		expect(req?.log).toBe('/repo/.factory/logs/cut-1.jsonl');
 		expect(req?.tools).toEqual(BUILD_TOOLS);
 		expect(req?.budgetUsd).toBe(15);
-		expect(sessionArgs(req as SessionRequest)).toContain('--resume');
+		expect(sessionArgs(defined(req, 'request'))).toContain('--resume');
 		expect(got).toMatchObject({ kind: 'built', summary: 'Built it', sessionId: 'cut-1' });
 	});
 
@@ -236,6 +241,24 @@ describe('a build', () => {
 		expect(sent[0]?.prompt).toContain('# Workflow `bug`');
 		expect(sent[0]?.prompt).toContain('Write the failing test first.');
 		expect(got).toMatchObject({ kind: 'built', test: 'src/a.spec.ts: x' });
+	});
+
+	it('asks for the pages only when the Workflow has capture, and carries the valid ones in the outcome', async () => {
+		const pages = [
+			{ path: '/settings', shows: 'saved filters list' },
+			{ path: 'http://evil.example/', shows: 'dropped' }
+		];
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it', pages }));
+		const got = await codingAgent(SETUP, session).build({ ...buildRequest(), capture: true });
+		expect(sent[0]?.prompt).toContain('# Pages to capture');
+		expect(got).toMatchObject({
+			kind: 'built',
+			pages: [{ path: '/settings', shows: 'saved filters list' }]
+		});
+
+		const plain = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
+		await codingAgent(SETUP, plain.session).build(buildRequest());
+		expect(plain.sent[0]?.prompt).not.toContain('# Pages to capture');
 	});
 
 	it("runs a note Workflow's Session on the note settings, told to write only under docs/research/ and given no repo command", async () => {
@@ -566,6 +589,20 @@ describe('a Step round', () => {
 		expect([req?.budgetUsd, req?.minutes]).toEqual([4, 60]);
 	});
 
+	it('gives the Step the built Tickets with the one it runs after marked current, and a Lone issue none', async () => {
+		const withTickets = fakeSession(done(stepDone));
+		await codingAgent(SETUP, withTickets.session).step(
+			stepRequest({ ticket: plain, tickets: [ticket, plain] })
+		);
+		const prompt = withTickets.sent[0]?.prompt ?? '';
+		expect(prompt).toContain(`- #2 Share the function\n\n${ticket.body}`);
+		expect(prompt).toContain('- #3 Share the function (current)\n\nUse it.');
+
+		const lone = fakeSession(done(stepDone));
+		await codingAgent(SETUP, lone.session).step(stepRequest());
+		expect(lone.sent[0]?.prompt).not.toContain('# Its Tickets built on this branch');
+	});
+
 	it('keeps the deny rules and opens only localhost to a Workflow that asks for its network', async () => {
 		const { sent, session } = fakeSession(done(stepDone));
 		await codingAgent(SETUP, session).step(stepRequest());
@@ -700,6 +737,19 @@ describe('the review', () => {
 		expect(prompt).toContain('is the behaviour they ask for tested?');
 		expect(prompt).not.toContain('# Rules of this repo');
 		expect(prompt).not.toContain('Tabs.');
+	});
+
+	it("puts the request's screenshots in the Spec axis's prompt", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review({
+			...reviewRequest('spec'),
+			evidence: {
+				taken: [{ file: '.factory/evidence/1-desktop.png', page: '/', viewport: 'desktop' }],
+				notTaken: []
+			}
+		});
+		expect(sent[0]?.prompt).toContain('# Screenshots of the running app');
+		expect(sent[0]?.prompt).toContain('- `.factory/evidence/1-desktop.png`: `/` at desktop');
 	});
 
 	it('gives the Standards axis the rules, and neither the Feature nor its Tickets', async () => {
@@ -1166,6 +1216,20 @@ describe('a Review round', () => {
 		);
 		expect(sent[0]?.prompt).toContain('- `src/flag.ts`: The flag is unused.');
 		expect(sent[0]?.prompt).toContain('Reason: Tests read it.');
+	});
+
+	it("gives the round the Feature's built Tickets as written, and a Lone issue none", async () => {
+		const withTickets = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, withTickets.session).reviewRound(
+			reviewRoundRequest({ tickets: [ticket, plain] })
+		);
+		const prompt = withTickets.sent[0]?.prompt ?? '';
+		expect(prompt).toContain(`- #2 Share the function\n\n${ticket.body}`);
+		expect(prompt).toContain('- #3 Share the function\n\nUse it.');
+
+		const lone = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, lone.session).reviewRound(reviewRoundRequest());
+		expect(lone.sent[0]?.prompt).not.toContain('# Its Tickets built on this branch');
 	});
 
 	it('names no declined issues when there are none', async () => {
@@ -1914,9 +1978,10 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 		// a token beside a config folder wins over it, so the token is what was refused
 		const both = { ...SETUP, env: { ...profile.env, CLAUDE_CODE_OAUTH_TOKEN: 't' } };
+		const refused: unknown = expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused');
 		expect(await ended({ kind: 'signed-out' }, both)).toMatchObject({
 			kind: 'paused',
-			why: expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused') as unknown
+			why: refused
 		});
 	});
 
@@ -2080,14 +2145,12 @@ const judgeRequest = (): JudgeRequest => ({
 	takes: [
 		{
 			k: 1,
-			model: 'opus',
 			rounds: 1,
 			lines: 12,
 			diff: { text: '+++ b/one.ts\n+first', truncated: false }
 		},
 		{
 			k: 3,
-			model: null,
 			rounds: 0,
 			lines: 40,
 			diff: { text: '+++ b/three.ts\n+third', truncated: true }
@@ -2130,15 +2193,15 @@ describe('the judge of the Takes', () => {
 		expect(prompt).toContain('# The Feature: #1 One escape\n\nEscape once.');
 		expect(prompt).toContain('# The Ticket: #2 Share the function\n\nMove it.');
 		expect(prompt).toContain(
-			'## Take 1\n\nOn opus; 1 fix round; 12 changed lines.\n\n```diff\n+++ b/one.ts\n+first\n```'
+			'## Take 1\n\n1 fix round; 12 changed lines.\n\n```diff\n+++ b/one.ts\n+first\n```'
 		);
 		expect(prompt).toContain(
-			'## Take 3\n\nOn the default model; 0 fix rounds; 40 changed lines. The diff is cut here, and the rest is not shown.\n\n```diff\n+++ b/three.ts\n+third\n```'
+			'## Take 3\n\n0 fix rounds; 40 changed lines. The diff is cut here, and the rest is not shown.\n\n```diff\n+++ b/three.ts\n+third\n```'
 		);
 		expect(prompt).toContain('"winner", the number of the Take you pick (one of 1, 3)');
 	});
 
-	it('tells it to judge by the Ticket alone, never by order or model, and that it sees only the diffs', async () => {
+	it('tells it to judge by the Ticket alone, never by order, and that it sees only the diffs', async () => {
 		const { sent, session } = fakeSession(done({ winner: 1, reason: 'Fine.' }));
 		await codingAgent(SETUP, session).judge(judgeRequest());
 		const prompt = sent[0]?.prompt ?? '';
@@ -2148,9 +2211,7 @@ describe('the judge of the Takes', () => {
 		expect(prompt).toContain(
 			'Prefer the simpler change only between Takes that do what the Ticket asks equally well.'
 		);
-		expect(prompt).toContain(
-			"The Takes' order and the model each ran on are no reason to pick one: judge the change alone."
-		);
+		expect(prompt).toContain("The Takes' order is no reason to pick one: judge the change alone.");
 		expect(prompt).toContain('You see each Take only as its diff below.');
 		expect(prompt).toContain("no Take's files are there to read or run");
 		expect(prompt).toContain('You only read: change no file');

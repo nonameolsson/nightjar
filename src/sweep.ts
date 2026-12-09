@@ -50,7 +50,19 @@ export interface SweepMade {
 	readonly tickets: readonly ItemId[];
 }
 
-// One Feature under the Sweep for `repo`, with copies of the Sweep's open Tickets in its Build order. Each copy is linked to the copies of its blockers before it is marked ready, so none is ready half made; the Go, when asked, comes last, so the Feature is whole before a run can take it.
+// A write failed after the Feature was created: it stands under the Sweep, and this names it and says what it lacks. `cause` is the Tracker's own error.
+export class HalfMadeFeatureError extends Error {
+	constructor(
+		readonly feature: ItemId,
+		readonly lacks: string,
+		readonly cause: unknown
+	) {
+		super(why(cause));
+		this.name = 'HalfMadeFeatureError';
+	}
+}
+
+// One Feature under the Sweep for `repo`, with copies of the Sweep's open Tickets in its Build order. Each copy is linked to the copies of its blockers before it is marked ready, so none is ready half made; the Go, when asked, comes last, so the Feature is whole before a run can take it. A write that fails once the Feature stands throws a HalfMadeFeatureError that names it.
 export async function makeSweepFeature(
 	tracker: Tracker & FeatureWriter & SweepMaker,
 	sweep: Sweep,
@@ -60,23 +72,33 @@ export async function makeSweepFeature(
 	const feature = await tracker.createFeatureUnder(sweep.id, featureText(sweep, repo));
 	const open = sweep.tickets.filter((t) => t.open);
 	const copies = new Map<ItemId, ItemId>();
-	for (const ticket of open) {
-		const { title, body } = ticket;
-		copies.set(ticket.id, await tracker.createTicket(feature, { title, body }));
-	}
-	for (const ticket of open) {
-		const copy = copies.get(ticket.id);
-		if (copy === undefined) continue;
-		for (const blocker of ticket.blockedBy) {
-			const blockerCopy = copies.get(blocker.id);
-			if (blockerCopy !== undefined) await tracker.block(copy, blockerCopy);
+	let lacks = '';
+	try {
+		lacks = `its Tickets: ${String(copies.size)} of ${String(open.length)} made`;
+		for (const ticket of open) {
+			const { title, body } = ticket;
+			copies.set(ticket.id, await tracker.createTicket(feature, { title, body }));
+			lacks = `its Tickets: ${String(copies.size)} of ${String(open.length)} made`;
 		}
-		if (ticket.signals.includes('ready')) await tracker.addSignal(copy, 'ready');
-	}
-	if (go !== null) {
-		if (tracker.assign === undefined) throw new Error('the Tracker has no assign');
-		await tracker.assign(feature, go);
-		await tracker.addSignal(feature, 'go');
+		lacks = 'the blocking links and ready signals of its Tickets, some of which may be missing';
+		for (const ticket of open) {
+			const copy = copies.get(ticket.id);
+			if (copy === undefined) continue;
+			for (const blocker of ticket.blockedBy) {
+				const blockerCopy = copies.get(blocker.id);
+				if (blockerCopy !== undefined) await tracker.block(copy, blockerCopy);
+			}
+			if (ticket.signals.includes('ready')) await tracker.addSignal(copy, 'ready');
+		}
+		if (go !== null) {
+			lacks = 'the assignee and the Go';
+			if (tracker.assign === undefined) throw new Error('the Tracker has no assign');
+			await tracker.assign(feature, go);
+			lacks = 'the Go';
+			await tracker.addSignal(feature, 'go');
+		}
+	} catch (fault) {
+		throw new HalfMadeFeatureError(feature, lacks, fault);
 	}
 	return { feature, tickets: [...copies.values()] };
 }
@@ -158,8 +180,10 @@ async function make(
 		const own = sweep.features.find((f) => buildsIn(f.body, repo));
 		if (own !== undefined) say(`${repo} has ${ref(own.id)} already: left as it is`);
 	}
+	let repoNow = '';
 	try {
 		for (const repo of missing) {
+			repoNow = repo;
 			const { feature, tickets } = await makeSweepFeature(tracker, sweep, repo, owner);
 			made.push(feature);
 			const given = owner === null ? '' : `, assigned to ${owner} and given the Go`;
@@ -169,8 +193,16 @@ async function make(
 		}
 	} catch (fault) {
 		const before = made.length === 0 ? 'no Feature' : made.map(ref).join(', ');
+		const half =
+			fault instanceof HalfMadeFeatureError
+				? `the Feature ${ref(fault.feature)} for ${repoNow} stands half made and lacks ${fault.lacks}; `
+				: '';
+		const advice =
+			fault instanceof HalfMadeFeatureError
+				? `finish or delete ${ref(fault.feature)}, which a new run leaves as it is`
+				: 'finish or delete the one that failed';
 		console.error(
-			`nightjar: ${why(fault)}; made before it: ${before}. Nothing was undone, and a Feature that stands is never edited: finish or delete the one that failed, then run the command again.`
+			`nightjar: ${why(fault)}; ${half}made before it: ${before}. Nothing was undone, and a Feature that stands is never edited: ${advice}, then run the command again.`
 		);
 		return 1;
 	}

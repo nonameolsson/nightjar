@@ -115,10 +115,9 @@ describe('the report Feature of a red base', () => {
 	it('is not made again while a search of the Tracker does not show the one just made', async () => {
 		const tracker = new FakeTracker();
 		let lagging = true;
-		const lagged = Object.assign(Object.create(tracker) as FakeTracker, {
-			featuresFrom: async (source: string) => (lagging ? [] : tracker.featuresFrom(source))
-		});
-		const { record } = world({ tracker: lagged });
+		const searches = tracker.featuresFrom;
+		tracker.featuresFrom = async (source: string) => (lagging ? [] : searches(source));
+		const { record } = world({ tracker });
 		await record(red(B, 'a'));
 		await record(red(C, 'a'));
 		expect(reports(tracker)).toHaveLength(1);
@@ -245,9 +244,7 @@ describe('the report Feature of a base that runs green', () => {
 	it('is rewritten to say the base is green on a Tracker that cannot close', async () => {
 		const tracker = new FakeTracker();
 		const { closeFeature: _closes, ...cannot } = tracker;
-		const lacks = Object.assign(Object.create(tracker) as FakeTracker, cannot, {
-			closeFeature: undefined
-		}) as Tracker;
+		const lacks: Tracker = cannot;
 		const { record } = world({ tracker: lacks });
 		await record(red(B, 'a'));
 		await record(green(C));
@@ -260,10 +257,9 @@ describe('the report Feature of a base that runs green', () => {
 	it('is left open, with the base said green, and the fault said, when the Tracker refuses to close it', async () => {
 		const said: string[] = [];
 		const tracker = new FakeTracker();
-		const refusing = Object.assign(Object.create(tracker) as FakeTracker, {
-			closeFeature: () => Promise.reject(new Error('the work item type has no completed state'))
-		});
-		const { record } = world({ tracker: refusing }, said);
+		tracker.closeFeature = () =>
+			Promise.reject(new Error('the work item type has no completed state'));
+		const { record } = world({ tracker }, said);
 		await record(red(B, 'a'));
 		await record(green(C));
 		expect(reports(tracker)[0]?.open).toBe(true);
@@ -296,9 +292,7 @@ describe('a Tracker that cannot hold the report', () => {
 	it('makes nothing, and says so once, on a Tracker without createFeature or featuresFrom', async () => {
 		const said: string[] = [];
 		const tracker = new FakeTracker();
-		const bare = Object.assign(Object.create(tracker) as FakeTracker, {
-			featuresFrom: undefined
-		}) as Tracker;
+		const { featuresFrom: _searches, ...bare } = tracker;
 		const { record } = world({ tracker: bare }, said);
 		await record(red(B, 'a'));
 		await record(red(B, 'a'));
@@ -310,11 +304,10 @@ describe('a Tracker that cannot hold the report', () => {
 		const said: string[] = [];
 		const tracker = new FakeTracker();
 		let broken = true;
-		const failing = Object.assign(Object.create(tracker) as FakeTracker, {
-			createFeature: (text: { title: string; body: string }) =>
-				broken ? Promise.reject(new Error('API rate limit exceeded')) : tracker.createFeature(text)
-		});
-		const { record, store } = world({ tracker: failing }, said);
+		const creates = tracker.createFeature;
+		tracker.createFeature = (text: { title: string; body: string }) =>
+			broken ? Promise.reject(new Error('API rate limit exceeded')) : creates(text);
+		const { record, store } = world({ tracker }, said);
 		await expect(record(red(B, 'a'))).resolves.toBeUndefined();
 		expect(said.join('\n')).toContain('API rate limit exceeded');
 		broken = false;

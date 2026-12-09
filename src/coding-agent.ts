@@ -4,7 +4,6 @@ import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './b
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
-import { QUICK_ROUNDS } from './config.js';
 import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
 import {
 	BUILD_SCHEMA,
@@ -51,12 +50,14 @@ import {
 	type FeedbackItem,
 	type JudgedTake,
 	type OnBase,
+	type Page,
 	type RetroFailure,
 	type Question,
 	type Declined,
 	type PreflightAnswer,
 	type Review,
-	type ReviewAxis
+	type ReviewAxis,
+	type ReviewEvidence
 } from './prompt.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
 import {
@@ -111,6 +112,7 @@ export interface AgentSetup {
 		readonly ticketMinutes: number;
 		readonly reviewMinutes: number;
 		readonly fixRounds: number;
+		readonly quickRounds: number;
 	};
 	readonly signal?: AbortSignal;
 	// the clock a Pause's words count "from now" by; the machine's by default
@@ -154,6 +156,8 @@ export interface BuildRequest extends Work {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Feature's Workflow has `output: "note"`, so the Session may write only a note under docs/research/
 	readonly output?: 'note';
+	// the Feature's Workflow has `capture`, so the prompt asks the Session for the pages that show its work
+	readonly capture?: true;
 	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
 	readonly model?: string;
 }
@@ -184,7 +188,7 @@ export interface FixRequest extends Work {
 	readonly round: number;
 	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape; for a Quick round, the quick command's
 	readonly tail: string;
-	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of QUICK_ROUNDS
+	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
 	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
 	readonly outside?: readonly string[];
@@ -205,6 +209,8 @@ export interface StepRequest extends Work {
 	readonly feature: Feature;
 	// the Ticket an afterEachTicket Step runs after
 	readonly ticket: Ticket | null;
+	// the Feature's built Tickets in Build order, for an afterEachTicket Step those built so far; left out for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	// the notes folder every Step of the run shares
 	readonly notes: string;
 	readonly diff?: { readonly text: string; readonly truncated: boolean };
@@ -225,6 +231,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly kind: 'reviewRound';
 	readonly sessionId: string;
 	readonly feature: Feature;
+	// the Feature's built Tickets in Build order, as the Spec axis saw them; left out for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	// what the last Review asked to change
 	readonly issues: Review['issues'];
 	// the issues a Review round declined earlier in the build, each with its reason
@@ -257,6 +265,8 @@ export interface ReviewRequest extends Work {
 	readonly tickets: readonly Ticket[];
 	// the issues of this axis a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
+	// the Spec axis only, on the build's first Review: the screenshots the capture took, and the pages it did not; never on the Standards axis or after a Review round
+	readonly evidence?: ReviewEvidence;
 }
 
 // The judge (docs/adr/0027): one reading Session that picks among two or more green Takes of a Ticket, in the worktree at the commit the Takes started from. It sees each Take only as its diff.
@@ -358,11 +368,13 @@ type Outcome<T> = (T | Ended) & {
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
 	// `assumptions`: the Assumptions the Session named; left out when it named none
+	// `pages`: the pages it says show its work, when its Workflow captures them
 	| {
 			readonly kind: 'built';
 			readonly summary: string;
 			readonly test?: string;
 			readonly assumptions?: readonly string[];
+			readonly pages?: readonly Page[];
 	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
@@ -590,7 +602,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					check: setup.check,
 					rules: setup.rules,
 					...(req.workflow === undefined ? {} : { workflow: req.workflow }),
-					...(req.output === undefined ? {} : { output: req.output })
+					...(req.output === undefined ? {} : { output: req.output }),
+					...(req.capture === true ? { capture: true as const } : {})
 				}),
 				...noting(req.output),
 				sessionId: req.sessionId,
@@ -607,7 +620,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 							kind: 'built' as const,
 							summary: answer.summary,
 							...(answer.test === undefined ? {} : { test: answer.test }),
-							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions })
+							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions }),
+							...(answer.pages === undefined ? {} : { pages: answer.pages })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}
@@ -629,7 +643,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			if (req.quick !== undefined) {
 				return quickPrompt(
 					req.round,
-					QUICK_ROUNDS,
+					setup.limits.quickRounds,
 					req.quick,
 					setup.check,
 					req.tail,
@@ -732,6 +746,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 								rounds: req.rounds,
 								feature: req.feature,
 								...(req.ticket === null ? {} : { ticket: req.ticket }),
+								...(req.tickets === undefined ? {} : { tickets: req.tickets }),
 								allowed: [...setup.allowedCommands, ...(req.extras.allowedCommands ?? [])],
 								check: setup.check,
 								...(setup.rules === undefined ? {} : { rules: setup.rules }),
@@ -818,6 +833,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			request(req, {
 				prompt: reviewRoundPrompt({
 					feature: req.feature,
+					...(req.tickets === undefined ? {} : { tickets: req.tickets }),
 					base: req.at.base,
 					diff: req.diff,
 					issues: req.issues,
@@ -1013,7 +1029,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				);
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
-				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined), true);
+				return ask(
+					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.evidence),
+					true
+				);
 			}
 			// Standards' rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
 			let rules: string | null;

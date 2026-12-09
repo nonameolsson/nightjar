@@ -167,11 +167,8 @@ export function machine(without: readonly (Tool | SandboxTool)[] = []): Machine 
 	mkdirSync(bin);
 	const git = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
 	symlinkSync(realpathSync(git), join(bin, 'git'));
-	for (const tool of Object.keys(STAND_INS) as Tool[]) {
-		if (!without.includes(tool)) script(bin, tool, STAND_INS[tool]);
-	}
-	for (const tool of Object.keys(SANDBOX_STAND_INS) as SandboxTool[]) {
-		if (!without.includes(tool)) script(bin, tool, SANDBOX_STAND_INS[tool]);
+	for (const [tool, body] of [...Object.entries(STAND_INS), ...Object.entries(SANDBOX_STAND_INS)]) {
+		if (!without.some((left) => left === tool)) script(bin, tool, body);
 	}
 	const gitconfig = join(base, 'gitconfig');
 	writeFileSync(gitconfig, '');
@@ -202,7 +199,7 @@ export function machine(without: readonly (Tool | SandboxTool)[] = []): Machine 
 		env,
 		calls: (tool) => readFileSync(env[`FAKE_${tool.toUpperCase()}_CALLS`] ?? '', 'utf8'),
 		writeConfig: (config) => writeFileSync(file, JSON.stringify(config, null, '\t')),
-		readConfig: () => JSON.parse(readFileSync(file, 'utf8')) as unknown,
+		readConfig: (): unknown => JSON.parse(readFileSync(file, 'utf8')),
 		remove: () => rmSync(base, { recursive: true, force: true })
 	};
 }

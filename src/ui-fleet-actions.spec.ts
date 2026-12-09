@@ -646,7 +646,8 @@ describe('the Fleet’s Stop', () => {
 		world();
 		await open(tracker(), undefined, { alive: () => false });
 		const page = await get();
-		expect(rowOf(page, '5', 1)).toContain('data-bstate="stopped"');
+		// the run ended without an outcome, so the Build is Failed (ADR 0030)
+		expect(rowOf(page, '5', 1)).toContain('data-bstate="failed"');
 		expect(offered(lineOf(page, '5'))).not.toContain('stop');
 	});
 
@@ -784,9 +785,11 @@ describe('the Fleet’s page script on a press', () => {
 		querySelectorAll: (sel: string) => unknown[];
 	}
 	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
-		const out = { hidden: true, textContent: '', dataset: {} as Record<string, string> };
+		const said: Record<string, string> = {};
+		const out = { hidden: true, textContent: '', dataset: said };
+		const pressed: Record<string, string> = { faction: action, ftarget: '3' };
 		const button = {
-			dataset: { faction: action, ftarget: '3' } as Record<string, string>,
+			dataset: pressed,
 			disabled: false,
 			textContent: '',
 			closest: (sel: string) => (sel === 'tr' ? row : null)
@@ -808,7 +811,7 @@ describe('the Fleet’s page script on a press', () => {
 				return answer();
 			}
 		});
-		runInContext(FLEET_SCRIPT, context);
+		runInContext(FLEET_SCRIPT.source, context);
 		const once = async () => {
 			const target = { closest: (sel: string) => (sel === '[data-faction]' ? button : null) };
 			context['pressed'] = target;

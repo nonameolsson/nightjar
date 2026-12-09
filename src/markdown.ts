@@ -1,5 +1,6 @@
-// Tracker text as the page shows it: a small Markdown subset (headings, lists, checkboxes, code, quotes, links), with raw HTML stripped and every other character escaped, so a body can never put markup, a script or an event handler on the page.
+// Tracker text, and the Coding agent's words on the Session page, as the page shows them: a small Markdown subset (headings, lists, checkboxes, code, quotes, links), with raw HTML stripped and every other character escaped, so a body can never put markup, a script or an event handler on the page. A fenced block's code is highlighted (src/highlight.ts). `plainText` is the same text with its markers dropped, for a preview.
 
+import { highlight } from './highlight.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
@@ -142,6 +143,53 @@ export function inline(line: string): Html {
 	return joinHtml(parts);
 }
 
+// One line of prose with its Markdown markers dropped: code spans kept as their text, a link as its label, emphasis without its stars and underscores.
+function plainInline(line: string): string {
+	const parts: string[] = [];
+	let at = 0;
+	const prose = (text: string) =>
+		unheld(strong(text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string) => label)));
+	for (const m of line.matchAll(CODE_SPAN)) {
+		parts.push(prose(line.slice(at, m.index)), (m[2] ?? '').trim());
+		at = m.index + m[0].length;
+	}
+	parts.push(prose(line.slice(at)));
+	return parts.join('');
+}
+
+// Markdown as plain sentences, for a preview: what `markdown` would show, as text with no markers. A fenced block keeps its code and loses its fences, a heading its hashes, a list item its bullet or number and its checkbox, a quote its `>`, and a rule is dropped. Raw HTML is dropped as in `markdown`. The result is text, not markup: the caller escapes it.
+export function plainText(source: string): string {
+	const lines = withoutHtml(unheld(source).replace(/\r\n?/g, '\n')).split('\n');
+	const out: string[] = [];
+	let fence: string | null = null;
+	for (const line of lines) {
+		const f = FENCE.exec(line)?.[1];
+		if (fence !== null) {
+			if (f !== undefined && f[0] === fence[0] && f.length >= fence.length) fence = null;
+			else out.push(line);
+			continue;
+		}
+		if (f !== undefined) {
+			fence = f;
+			continue;
+		}
+		if (RULE.test(line)) continue;
+		const heading = HEADING.exec(line);
+		if (heading !== null) {
+			out.push(plainInline(heading[2] ?? ''));
+			continue;
+		}
+		const item = ITEM.exec(line);
+		if (item !== null) {
+			const text = item[3] ?? '';
+			out.push(plainInline(TASK.exec(text)?.[2] ?? text));
+			continue;
+		}
+		out.push(plainInline(QUOTE.exec(line)?.[1] ?? line.trim()));
+	}
+	return out.join('\n').trim();
+}
+
 interface OpenList {
 	readonly indent: number;
 	readonly tag: 'ul' | 'ol';
@@ -178,7 +226,8 @@ export function markdown(source: string, depth = 0): Html {
 				if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) break;
 				code.push(lines[i] ?? '');
 			}
-			out.push(html`<pre><code>${escape(code.join('\n'))}</code></pre>`);
+			// the highlighter escapes the code and adds only its token spans, so raw HTML in a block stays text
+			out.push(html`<pre><code>${highlight(code.join('\n'))}</code></pre>`);
 			continue;
 		}
 		if (line.trim() === '') {

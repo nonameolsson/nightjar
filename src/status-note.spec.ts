@@ -390,18 +390,18 @@ describe('statusNoteText', () => {
 	});
 
 	it('says each state by the Board’s word', () => {
-		const words: Record<NoteState, string> = {
-			shelf: 'Shelf',
-			queue: 'Queue',
-			building: 'Building',
-			waiting: 'Waiting on you',
-			paused: 'Paused',
-			pull: 'Pull request',
-			merged: 'Merged',
-			stopped: 'Stopped'
-		};
-		expect(STATE_WORDS).toEqual(words);
-		for (const [state, word] of Object.entries(words) as [NoteState, string][]) {
+		const words: [NoteState, string][] = [
+			['shelf', 'Shelf'],
+			['queue', 'Queue'],
+			['building', 'Building'],
+			['waiting', 'Waiting on you'],
+			['paused', 'Paused'],
+			['pull', 'Pull request'],
+			['merged', 'Merged'],
+			['stopped', 'Stopped']
+		];
+		expect(STATE_WORDS).toEqual(Object.fromEntries(words));
+		for (const [state, word] of words) {
 			expect(text({ state, sentence: 'Why.' }).split('\n')[1]).toBe(`**${word}**: Why.`);
 			expect(headline(state, 'Why.')).toBe(`**${word}**: Why.`);
 		}

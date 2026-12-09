@@ -69,7 +69,170 @@ describe('transcriptView', () => {
 		expect(detailOf(page, 1)).toContain('<h3>Output</h3><p class="empty">Nothing came back.</p>');
 	});
 
-	it('gives a duration and tokens on the line only where the transcript has them', () => {
+	describe('highlighting', () => {
+		const command = (cmd: string, out: string) => [
+			assistant([tool('a', 'Bash', { command: cmd })]),
+			user([result('a', out)])
+		];
+
+		it("highlights a Bash Tool call's command line in the pane, and leaves its output plain", () => {
+			const page = drawn(command('git commit -m "x" # now', 'say "hi" # 3 if'));
+			expect(detailOf(page, 1)).toContain(
+				'<pre class="tx-term">$ git commit -m <span class="tk-string">&#34;x&#34;</span> <span class="tk-comment"># now</span></pre>'
+			);
+			expect(detailOf(page, 1)).toContain('<pre class="tx-term">say &#34;hi&#34; # 3 if</pre>');
+		});
+
+		it('escapes a command line it highlights', () => {
+			const page = drawn(command('echo "<script>" && true', ''));
+			expect(detailOf(page, 1)).toContain(
+				'<span class="tk-string">&#34;&#60;script&#62;&#34;</span>'
+			);
+			expect(detailOf(page, 1)).not.toContain('<script>');
+		});
+
+		it("highlights a Read's result in the pane, with each line's number left plain", () => {
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'src/a.ts' })]),
+				user([result('a', '     1→const a = "x"; // <b>\n     2→return 42\n     3→')])
+			]);
+			expect(detailOf(page, 1)).toContain(
+				'<h3>Result</h3><pre class="tx-code">     1→<span class="tk-keyword">const</span> a = <span class="tk-string">&#34;x&#34;</span>; <span class="tk-comment">// &#60;b&#62;</span>\n' +
+					'     2→<span class="tk-keyword">return</span> <span class="tk-number">42</span>\n' +
+					'     3→</pre>'
+			);
+		});
+
+		it("highlights a Read's result with no line numbers too", () => {
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'a.txt' })]),
+				user([result('a', 'let n = 7')])
+			]);
+			expect(detailOf(page, 1)).toContain(
+				'<pre class="tx-code"><span class="tk-keyword">let</span> n = <span class="tk-number">7</span></pre>'
+			);
+		});
+
+		it('does not highlight the timeline', () => {
+			const page = drawn([
+				...command('echo "a" # b', 'ok'),
+				assistant([tool('b', 'Read', { file_path: 'src/const.ts' })]),
+				user([result('b', 'const a = 1')])
+			]);
+			const timeline = page.split('<section id="tx-pane"')[0] ?? '';
+			expect(timeline).not.toContain('tk-');
+		});
+
+		it("leaves another tool's result plain", () => {
+			const page = drawn([
+				assistant([tool('a', 'Grep', { pattern: 'x' })]),
+				user([result('a', 'const a = "x"')])
+			]);
+			expect(detailOf(page, 1)).not.toContain('tk-');
+		});
+	});
+
+	describe('error marks and the jump to the end', () => {
+		const output = [
+			'ok line',
+			'Error: no such file',
+			'  at run (x.js:1)',
+			'Traceback (most recent call last):',
+			'build FAILED',
+			'it failed',
+			'errorHandler ran',
+			'failure rate 3',
+			'a < b'
+		].join('\n');
+		const run = (failed: boolean, out = output) =>
+			drawn([
+				assistant([tool('a', 'Bash', { command: 'npm test' })]),
+				user([{ ...result('a', out), ...(failed ? { is_error: true } : {}) }])
+			]);
+		const mark = (line: string) =>
+			`<span class="tx-err" title="looks like an error"><i class="tx-fail" aria-hidden="true"></i><span class="sr">looks like an error: </span>${line}</span>`;
+
+		it('marks the lines of a failed Tool call that look like an error, and no other', () => {
+			const out = detailOf(run(true), 1).split('<h3>Output</h3>')[1] ?? '';
+			expect(out).toContain(`<pre class="tx-term">ok line\n${mark('Error: no such file')}\n`);
+			expect(out).toContain(mark('  at run (x.js:1)'));
+			expect(out).toContain(mark('Traceback (most recent call last):'));
+			expect(out).toContain(mark('build FAILED'));
+			expect(out).toContain(mark('it failed'));
+			expect(out.split('class="tx-err"')).toHaveLength(6);
+			// a word that only holds `error`, or `fail` in a longer word, is not marked
+			expect(out).toContain('\nerrorHandler ran\nfailure rate 3\na &#60; b</pre>');
+		});
+
+		it('marks nothing in a Tool call that did not fail, with the same output', () => {
+			const page = run(false);
+			expect(page).not.toContain('tx-err');
+			expect(detailOf(page, 1)).toContain(
+				`<pre class="tx-term">${output.replace('<', '&#60;')}</pre>`
+			);
+		});
+
+		it('marks an error in the result of any other failed call, and escapes it', () => {
+			const page = drawn([
+				assistant([tool('a', 'Grep', { pattern: 'x' })]),
+				user([{ ...result('a', 'error: <b>'), is_error: true }])
+			]);
+			expect(detailOf(page, 1)).toContain(`<pre>${mark('error: &#60;b&#62;')}</pre>`);
+		});
+
+		it('offers a link to the last line of a long output, and none for a short one', () => {
+			const long = Array.from({ length: 40 }, (_, i) => `line ${String(i + 1)}`).join('\n');
+			const page = run(true, `${long}\nError: end`);
+			expect(detailOf(page, 1)).toContain(
+				'<p class="tx-jump"><a href="#call-1-end" data-end="call-1-end">Jump to the end of the output <small>41 lines</small></a></p><pre class="tx-term">line 1\n'
+			);
+			expect(detailOf(page, 1)).toContain(
+				`\n<span id="call-1-end" tabindex="-1">${mark('Error: end')}</span></pre>`
+			);
+			expect(detailOf(run(true), 1)).not.toContain('tx-jump');
+			expect(detailOf(run(true), 1)).not.toContain('-end');
+		});
+
+		it('offers the jump on a long output that did not fail, and on a long Read', () => {
+			const long = Array.from({ length: 30 }, (_, i) => `const a${String(i)} = 1`).join('\n');
+			expect(detailOf(run(false, long), 1)).toContain('data-end="call-1-end"');
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'a.ts' })]),
+				user([result('a', long)])
+			]);
+			expect(detailOf(page, 1)).toContain('data-end="call-1-end"');
+			expect(detailOf(page, 1)).toContain('<span class="tk-keyword">const</span>');
+		});
+
+		it('does not take a failed Read for code', () => {
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'a.ts' })]),
+				user([{ ...result('a', 'File does not exist. return error'), is_error: true }])
+			]);
+			expect(detailOf(page, 1)).not.toContain('tk-');
+			expect(detailOf(page, 1)).toContain('class="tx-err"');
+		});
+
+		it('scrolls the pane to the last line when the jump is followed', () => {
+			expect(TRANSCRIPT_SCRIPT.source).toContain("closest('a[data-end]')");
+			expect(TRANSCRIPT_SCRIPT.source).toContain("scrollIntoView({ block: 'end' })");
+		});
+	});
+
+	it('shows a file name first and its folder after, with the whole path in the title', () => {
+		const page = drawn([
+			assistant([tool('a', 'Read', { file_path: 'src/deep/x.ts' })]),
+			user([result('a', 'x')]),
+			assistant([tool('b', 'Grep', { pattern: 'src/a' })]),
+			user([result('b', 'x')])
+		]);
+		expect(lineOf(page, 1)).toContain(
+			'<span class="tx-target" title="src/deep/x.ts">x.ts<span class="tx-dir"> src/deep</span></span>'
+		);
+		expect(lineOf(page, 2)).toContain('<span class="tx-target" title="src/a">src/a</span>');
+	});
+
+	it('gives a duration, never tokens, on a Tool call line, only where the transcript has it', () => {
 		const page = drawn([
 			assistant([tool('a', 'Grep', { pattern: 'x' })], {
 				id: 'm1',
@@ -81,7 +244,8 @@ describe('transcriptView', () => {
 			assistant([tool('c', 'Read', { file_path: 'x' })]),
 			user([result('c', 'x')])
 		]);
-		expect(lineOf(page, 1)).toContain('<span class="tx-spent">310ms · 1.2k in, 34 out</span>');
+		expect(lineOf(page, 1)).toContain('<span class="tx-spent">310ms</span>');
+		expect(lineOf(page, 1)).not.toContain('in, 34 out');
 		expect(lineOf(page, 2)).toContain('<span class="tx-spent">1m 35s</span>');
 		expect(lineOf(page, 3)).not.toContain('tx-spent');
 	});
@@ -111,10 +275,12 @@ describe('transcriptView', () => {
 				'<template data-copy-text>Tool call 1 of Session sess-1, Ticket #266 of Feature #261\ncommand (Bash): echo &#34;&#60;b&#62;&#34;\ndone\n\nCommand:\n$ echo &#34;&#60;b&#62;&#34;\n\nOutput:\n&#60;b&#62;</template>'
 		);
 		// the script copies the template's text and says it did
-		expect(TRANSCRIPT_SCRIPT).toContain("closest('[data-copy-line]')");
-		expect(TRANSCRIPT_SCRIPT).toContain("detail.querySelector('template[data-copy-text]').content");
-		expect(TRANSCRIPT_SCRIPT).toContain('navigator.clipboard.writeText(text)');
-		expect(TRANSCRIPT_SCRIPT).toContain("tell('Copied.')");
+		expect(TRANSCRIPT_SCRIPT.source).toContain("closest('[data-copy-line]')");
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
+			'template instanceof HTMLTemplateElement ? template.content.textContent'
+		);
+		expect(TRANSCRIPT_SCRIPT.source).toContain('navigator.clipboard.writeText(text)');
+		expect(TRANSCRIPT_SCRIPT.source).toContain("tell('Copied.')");
 	});
 
 	describe('folds', () => {
@@ -202,17 +368,17 @@ describe('transcriptView', () => {
 		});
 
 		it('opens the fold a Tool call is in when its address or the arrows select it, and walks the folds as lines', () => {
-			expect(TRANSCRIPT_SCRIPT).toContain("link.closest('.tx-fold > details')");
-			expect(TRANSCRIPT_SCRIPT).toContain('if (how.open && fold)');
-			expect(TRANSCRIPT_SCRIPT).toContain('fold.open = true;');
+			expect(TRANSCRIPT_SCRIPT.source).toContain("link.closest('.tx-fold > details')");
+			expect(TRANSCRIPT_SCRIPT.source).toContain('if (how.open && fold)');
+			expect(TRANSCRIPT_SCRIPT.source).toContain('fold.open = true;');
 			// the address on load and a change of it open the fold; a click and the default selection do not
-			expect(TRANSCRIPT_SCRIPT).toContain(
+			expect(TRANSCRIPT_SCRIPT.source).toContain(
 				'{ scroll: first !== null, open: first !== null, person: first !== null }'
 			);
-			expect(TRANSCRIPT_SCRIPT).toContain('{ scroll: true, open: true, person: true }');
+			expect(TRANSCRIPT_SCRIPT.source).toContain('{ scroll: true, open: true, person: true }');
 			// the arrows pass over a Tool call in a closed fold, and stop at the fold's own line
-			expect(TRANSCRIPT_SCRIPT).toContain('.tx-list a[data-at], .tx-fold summary');
-			expect(TRANSCRIPT_SCRIPT).toContain("closest('details:not([open]) > ol')");
+			expect(TRANSCRIPT_SCRIPT.source).toContain('.tx-list a[data-at], .tx-fold summary');
+			expect(TRANSCRIPT_SCRIPT.source).toContain("closest('details:not([open]) > ol')");
 		});
 	});
 
@@ -294,38 +460,40 @@ describe('transcriptView', () => {
 		});
 
 		it('selects a jump’s Tool call, opening the fold that holds it', () => {
-			expect(TRANSCRIPT_SCRIPT).toContain("target.closest('a[data-jump]')");
-			expect(TRANSCRIPT_SCRIPT).toMatch(
-				/select\(jump\.dataset\.jump, \{\s*address: true,\s*scroll: true,\s*open: true,\s*focus: true,\s*person: true\s*\}\);/
+			expect(TRANSCRIPT_SCRIPT.source).toContain("target.closest('a[data-jump]')");
+			expect(TRANSCRIPT_SCRIPT.source).toMatch(
+				/select\(jump\.dataset\.jump \?\? null, \{\s*address: true,\s*scroll: true,\s*open: true,\s*focus: true,\s*person: true\s*\}\);/
 			);
 		});
 	});
 
 	it('runs as a script of its own in the browser', () => {
-		expect(() => new Script(TRANSCRIPT_SCRIPT)).not.toThrow();
+		expect(() => new Script(TRANSCRIPT_SCRIPT.source)).not.toThrow();
 		// in a block, so its names stay out of the scope the page's scripts share
-		expect(TRANSCRIPT_SCRIPT.trimStart().startsWith('{')).toBe(true);
-		expect(TRANSCRIPT_SCRIPT.trimEnd().endsWith('}')).toBe(true);
+		expect(TRANSCRIPT_SCRIPT.source.trimStart().startsWith('{')).toBe(true);
+		expect(TRANSCRIPT_SCRIPT.source.trimEnd().endsWith('}')).toBe(true);
 	});
 
 	it('listens where a running Session’s push leaves it, and tells a person’s selection from the page’s', () => {
 		// on `#panels`, which a push keeps, finding the Tool calls anew each time
-		expect(TRANSCRIPT_SCRIPT).toContain("const panels = document.getElementById('panels');");
-		expect(TRANSCRIPT_SCRIPT).toContain(
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
+			"const panels = document.getElementById('panels') ?? document.createElement('div');"
+		);
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
 			"const links = () => Array.from(panels.querySelectorAll('.tx-list a[data-at]'));"
 		);
 		// the follow script names the Tool call to select once it has drawn the Tool calls again
-		expect(TRANSCRIPT_SCRIPT).toMatch(
-			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*select\(e\.detail, \{\}\);/
+		expect(TRANSCRIPT_SCRIPT.source).toMatch(
+			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*if \(e instanceof CustomEvent && typeof e\.detail === 'string'\)\s*select\(e\.detail, \{\}\);/
 		);
 		// a click, a key, a jump or the address is the person's choice, and stops following
-		expect(TRANSCRIPT_SCRIPT).toMatch(
+		expect(TRANSCRIPT_SCRIPT.source).toMatch(
 			/if \(how\.person\)\s*panels\.dispatchEvent\(new CustomEvent\('line-chosen'\)\);/
 		);
-		expect(TRANSCRIPT_SCRIPT).toMatch(
-			/select\(a\.dataset\.at, \{\s*address: true,\s*pane: e\.detail === 0 \|\| stacked\.matches,\s*person: true\s*\}\);/
+		expect(TRANSCRIPT_SCRIPT.source).toMatch(
+			/select\(a\.dataset\.at \?\? null, \{\s*address: true,\s*pane: e\.detail === 0 \|\| stacked\.matches,\s*person: true\s*\}\);/
 		);
-		expect(TRANSCRIPT_SCRIPT).toContain(
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
 			'select(to.dataset.at, { address: true, focus: true, scroll: true, person: true });'
 		);
 	});
@@ -342,13 +510,13 @@ describe('transcriptView Passages', () => {
 
 	it('leads each Passage with the Coding agent’s words, then the Tool calls it made before it next spoke', () => {
 		const page = drawn([
-			text('Reading <the> spec'),
+			text('Reading **the** spec'),
 			...call('a', 'Read', { file_path: 'src/a.ts' }),
 			text('Running the specs'),
 			...call('b', 'Bash', { command: 'npm run lint' })
 		]);
 		expect(page).toContain(
-			'<li id="passage-1" class="tx-passage"><p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading &#60;the&#62; spec</span></a></p><ol class="tx-calls" aria-label="Tool calls of Passage 1"><li id="call-1" class="tx-call" data-kind="read">'
+			'<li id="passage-1" class="tx-passage"><p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading the spec</span></a></p><ol class="tx-calls" aria-label="Tool calls of Passage 1"><li id="call-1" class="tx-call" data-kind="read">'
 		);
 		expect(passageOf(page, 2)).toContain(
 			'<span class="tx-n">2</span><span class="tx-said" dir="auto">Running the specs</span>'
@@ -363,12 +531,81 @@ describe('transcriptView Passages', () => {
 		);
 		expect(detailOf(page, 'passage-1')).not.toContain(' hidden');
 		expect(detailOf(page, 'passage-1')).toContain(
-			'<div class="tx-prose" dir="auto">Reading &#60;the&#62; spec</div>'
+			'<div class="tx-prose md" dir="auto"><p>Reading <strong>the</strong> spec</p></div>'
 		);
+		// Copy as text keeps the raw words, markers and all
 		expect(detailOf(page, 'passage-1')).toContain(
-			'<template data-copy-text>Passage 1 of Session sess-1\nThe Coding agent&#39;s words\n\nReading &#60;the&#62; spec</template>'
+			'<template data-copy-text>Passage 1 of Session sess-1\nThe Coding agent&#39;s words\n\nReading **the** spec</template>'
 		);
 		expect(detailOf(page, 1).startsWith(' aria-labelledby="call-1-h" hidden>')).toBe(true);
+	});
+
+	it('renders the words in the pane as Markdown: a heading, a list, a code span and a web link in a new tab', () => {
+		const page = drawn([
+			text(
+				[
+					'# Plan',
+					'',
+					'- read `src/a.ts`',
+					'- see [the docs](https://example.com/docs)',
+					'',
+					'```ts',
+					'const n = 1; // one',
+					'```'
+				].join('\n')
+			)
+		]);
+		const pane = detailOf(page, 'passage-1');
+		expect(pane).toContain('<h3>Plan</h3>');
+		expect(pane).toContain(
+			'<ul><li>read <code>src/a.ts</code></li><li>see <a class="ext" href="https://example.com/docs" target="_blank" rel="noreferrer noopener">the docs</a></li></ul>'
+		);
+		// a fenced block is highlighted, and its code stays escaped
+		expect(pane).toContain(
+			'<pre><code><span class="tk-keyword">const</span> n = <span class="tk-number">1</span>; <span class="tk-comment">// one</span></code></pre>'
+		);
+		// the pane keeps its own direction for the words
+		expect(pane).toContain('<div class="tx-prose md" dir="auto">');
+	});
+
+	it('never renders raw HTML in the words as markup, and leaves a link of another scheme as text', () => {
+		const page = drawn([
+			text(
+				'Hi <script>alert(1)</script><img src=x onerror=alert(1)> [a](javascript:void0) [b](data:text/html,x)'
+			)
+		]);
+		const pane = detailOf(page, 'passage-1');
+		const words = pane.split('<div class="tx-prose md" dir="auto">')[1]?.split('</div>')[0];
+		expect(words).toBe('<p>Hi  a b</p>');
+		// the raw words are still what Copy as text holds, and only as escaped text
+		expect(pane).not.toContain('<script');
+		expect(pane).toContain('&#60;script&#62;alert(1)&#60;/script&#62;');
+	});
+
+	it('shows the words in the timeline as plain sentences, without Markdown markers', () => {
+		const page = drawn([
+			text(
+				'## Next\n\n- **Read** the `spec` in [the guide](https://example.com/g)\n- [x] done\n\n```\nnpm test\n```'
+			),
+			...call('a', 'Read', { file_path: 'a.ts' })
+		]);
+		expect(page).toContain(
+			'<span class="tx-said" dir="auto">Next\n\nRead the spec in the guide\ndone\n\nnpm test</span>'
+		);
+	});
+
+	it('renders a Helper’s prompt and answer as Markdown too', () => {
+		const page = drawn([
+			...call(
+				'c',
+				'Task',
+				{ description: 'Find it', prompt: 'Where is **the** ledger?' },
+				'- in `src/ledger.ts`'
+			)
+		]);
+		expect(detailOf(page, 1)).toContain(
+			'<h3>Prompt</h3><div class="tx-prose md" dir="auto"><p>Where is <strong>the</strong> ledger?</p></div><h3>Answer</h3><div class="tx-prose md" dir="auto"><ul><li>in <code>src/ledger.ts</code></li></ul></div>'
+		);
 	});
 
 	it('marks each Passage in the gutter: failed where a Tool call failed, over changed where one edited a file, else plain', () => {
@@ -420,6 +657,6 @@ describe('transcriptView Passages', () => {
 	});
 
 	it('selects the words or a Tool call by its address', () => {
-		expect(TRANSCRIPT_SCRIPT).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
+		expect(TRANSCRIPT_SCRIPT.source).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
 	});
 });

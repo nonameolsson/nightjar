@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import type { CodeHost, Feedback, Pull } from '../code-host.js';
 import { endsWithFooter, FOOTER } from '../footer.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject, FeedbackBench, Given } from './code-host.js';
 
 type FeedbackHost = CodeHost & Required<Pick<CodeHost, 'feedback' | 'reply'>>;
@@ -26,7 +26,7 @@ function feedbackCase(
 			try {
 				const { codeHost, bench } = subject;
 				assert.ok(
-					codeHost.feedback !== undefined && codeHost.reply !== undefined,
+					has(codeHost, 'feedback') && has(codeHost, 'reply'),
 					'the Code host has feedback and reply'
 				);
 				assert.ok(
@@ -40,7 +40,7 @@ function feedbackCase(
 					base: subject.base,
 					body: 'a'
 				});
-				await check({ subject, host: codeHost as FeedbackHost, bench, pull });
+				await check({ subject, host: codeHost, bench, pull });
 			} finally {
 				await subject.close?.();
 			}

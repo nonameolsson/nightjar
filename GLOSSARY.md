@@ -31,7 +31,7 @@ A choice a Session made where its Ticket left the answer open, and built on rath
 _Avoid_: decision, judgement call, note, caveat
 
 **Take**:
-One build of a Ticket among several from the same commit, each a build Session and its fix rounds, kept on a side branch of its own. A Ticket asks for them with its `**Takes:**` line; the green Take that wins the pick (docs/adr/0027) becomes the Ticket's commit, and each other Take stays on its side branch. Among two or more green Takes the judge picks: one read-only Session, run as the Review is, that sees each green Take only as its diff and names the winner with its reason; when it gives no such answer, a fixed rule picks.
+One build of a Ticket among several from the same commit, each a build Session and its fix rounds, kept on a side branch of its own. A Ticket asks for them with its `**Takes:**` line (`**Takes:** 1` is one build), or gets them from its Workflow's `takes` when it has no line of its own; the green Take that wins the pick (docs/adr/0027) becomes the Ticket's commit, and each other Take stays on its side branch. Among two or more green Takes the judge picks: one read-only Session, run as the Review is, that sees each green Take only as its diff, never the model it ran on, and names the winner with its reason; when it gives no such answer, a fixed rule picks.
 _Avoid_: attempt (a failed build's side branch), Try (one Session after a Passing fault), retry (a Fleet action), rival, candidate
 
 **Build order**:
@@ -103,7 +103,7 @@ The one comment Nightjar keeps on a Feature and rewrites as its build goes on: i
 _Avoid_: tracking comment, sticky comment, progress comment
 
 **Stranded**:
-A Feature whose last run on this machine started and never ended, that no live process holds, while the Tracker still shows it working, a Building or Paused Status note, or no Signal. A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
+A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working, a Building or Paused Status note, or no Signal. A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
@@ -275,9 +275,17 @@ _Avoid_: option, answer, vote, pick (as a noun)
 A Session that answers the Review's issues a Session should fix on a complete Feature before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and a Review with only those runs none. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for, a person's issues too, is shown on the pull request, and the Feature gets needs a person.
 _Avoid_: review fix, self-fix, second pass
 
+**Open issue**:
+An issue the last Review of a build raised that no Review round or Feedback round answered, with its axis and whether a Session should fix it or a person must settle it. A Feature handed back because its Review still asks for changes waits on its Open issues; the draft pull request lists them under Still open, and `nightjar ui` shows them as they stood when the build handed the Feature back.
+_Avoid_: finding, leftover, remaining issue, still-open item
+
 **Publish**:
 Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
+
+**Evidence**:
+The screenshots Nightjar takes of the app a Workflow's `serve` runs, once a Feature's Tickets are built and checked and before its Review, which the Spec axis of the Review reads and the draft pull request shows (on GitHub through an evidence branch, `factory-evidence/<name>`, never the Feature's branch; on Azure Repos as attachments of the pull request). It is advisory, like a Step: a screenshot not taken is listed with its reason, and no Signal changes.
+_Avoid_: proof, artifacts, preview
 
 **Coding agent**:
 The program that builds one Ticket in the Feature's worktree, in a Session Nightjar starts and ends; today only Claude Code. It edits files and runs the commands it is allowed, and never commits, pushes or touches the Tracker: Nightjar does that.
@@ -308,11 +316,11 @@ One use of a tool by the Coding agent in a Session (a command it runs, a file it
 _Avoid_: tool use, action, command (a command is what a Tool call of Bash runs)
 
 **Home repo**:
-The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these; each repo still sets its own check, setup, Workflows and Model defaults. On GitHub with `tracker.reach` set to `owner`, its owner is the run's reach: a Feature in any repo of that owner builds in the repo it lives in.
+The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these (the `featureType` and trusted logins without regard to case, the logins in any order); each repo still sets its own check, setup, Workflows, Model defaults and `codeHost.trustedChecks`, which belong to its own Code host. On GitHub with `tracker.reach` set to `owner`, its owner is the run's reach: a Feature in any repo of that owner builds in the repo it lives in.
 _Avoid_: main repo, root repo, primary repo
 
 **Build**:
-One piece of a run's work on one Feature in one repo, in one Slot: its build from the Go, or a Pull-check fix, Conflict fix or Feedback round the run starts on its own. Its kind is what started it, so a Feedback round inside a build from the Go is part of that Build. Its Sessions and the decisions between them are in the Feature's Logbook. It is Queued, Building, Draft opened, Handed back (it ended with needs info or needs a person, or a person pushed to its branch first), Failed, Stopped (a person stopped it, from the Fleet or the terminal, and nothing else) or Paused (a Pause ended it); whether the draft was merged is the Feature's Standing, not the Build's. Throwing away a Ticket's or a round's work never ends a Build by itself. When more than one thing ends it, a fault makes it Failed, then a Stop makes it Stopped, then the last of the others counts. A Build that started and never ended, with no live process holding it, is Failed until a run takes in its Stranded Feature, which makes it Handed back. A Feature has many Builds over its life, counted per repo. Not the run, which is the `nightjar` process that holds the Slots.
+One piece of a run's work on one Feature in one repo, in one Slot: its build from the Go, or a Pull-check fix, Conflict fix or Feedback round the run starts on its own. Its kind is what started it, so a Feedback round inside a build from the Go is part of that Build. Its Sessions and the decisions between them are in the Feature's Logbook. It is Queued, Building, Draft opened, Handed back (it ended with needs info or needs a person, or a person pushed to its branch first), Failed, Stopped (a person stopped it, from the Fleet or the terminal, and nothing else) or Paused (a Pause ended it); whether the draft was merged is the Feature's Standing, not the Build's. Throwing away a Ticket's or a round's work never ends a Build by itself. When more than one thing ends it, a fault makes it Failed, then a Stop makes it Stopped unless a draft opened or a fix pushed after it (a Review stopped with Ctrl-C still opens the draft), then the last of the others counts. A Build that started and never ended, with no live process holding it, is Failed until a run takes in its Stranded Feature, which makes it Handed back. A Feature has many Builds over its life, counted per repo. Not the run, which is the `nightjar` process that holds the Slots.
 _Avoid_: run, attempt, job, agent run, retry
 
 **Stuck**:

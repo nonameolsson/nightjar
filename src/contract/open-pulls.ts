@@ -1,7 +1,7 @@
 // The openPulls contract (docs/custom-adapters.md): run over a Code host that has the optional `openPulls`, besides `feedback` and `reply`.
 import assert from 'node:assert/strict';
 import type { CodeHost, OpenPull, Pull } from '../code-host.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject, DraftsWorld, FeedbackBench } from './code-host.js';
 
 type Listing = Omit<CodeHostSubject, 'codeHost' | 'drafts' | 'bench'> & {
@@ -22,7 +22,7 @@ function openPullsCase(
 			const subject = await harness();
 			try {
 				const { codeHost, drafts, bench } = subject;
-				assert.ok(codeHost.openPulls !== undefined, 'the Code host has openPulls');
+				assert.ok(has(codeHost, 'openPulls'), 'the Code host has openPulls');
 				assert.ok(drafts !== undefined, 'the harness gives the drafts world');
 				assert.ok(bench !== undefined, 'the harness gives a bench, to review a pull request');
 				const opened = async (branch: string, o: { body?: string; message?: string } = {}) => {
@@ -36,7 +36,7 @@ function openPullsCase(
 				};
 				await check({
 					...subject,
-					codeHost: codeHost as Listing['codeHost'],
+					codeHost,
 					drafts,
 					bench,
 					opened

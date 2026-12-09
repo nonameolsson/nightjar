@@ -45,7 +45,6 @@ const SCENARIOS = [
 	'measures',
 	'causes'
 ] as const;
-type Scenario = (typeof SCENARIOS)[number];
 
 const usage = (): never => {
 	console.error(`usage: npm run ui:dev -- [${SCENARIOS.join('|')}] [--get PATH]`);
@@ -60,9 +59,8 @@ const parsed = (() => {
 })();
 const [arg = 'building', ...extra] = parsed.positionals;
 const get = parsed.values.get;
-if (!SCENARIOS.includes(arg as Scenario) || extra.length > 0 || get?.startsWith('/') === false)
-	usage();
-const scenario = arg as Scenario;
+const scenario = SCENARIOS.find((s) => s === arg) ?? usage();
+if (extra.length > 0 || get?.startsWith('/') === false) usage();
 
 // Serving, the script runs again under `tsx watch`, which restarts it on each edit; `--get` runs once, as a watcher never exits.
 if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
@@ -115,6 +113,7 @@ writeFileSync(
 				steps: [
 					{
 						name: 'Lint the styles',
+						description: 'Runs the style lint on what the Ticket changed, and fixes what it finds.',
 						prompt: 'Run the style lint and fix it.',
 						point: 'afterEachTicket'
 					},
@@ -1096,6 +1095,15 @@ if (
 	});
 	session('272', '1', 12, 1.2);
 	building(11, { kind: 'ticketBuilt', commit: 'a1b2c3d', ticket: '1' });
+	// its Workflow's Step after each Ticket, done on the first, which the card marks done
+	building(11, {
+		kind: 'stepVerdict',
+		workflow: 'default',
+		step: 'lint-fix',
+		verdict: 'done',
+		left: [],
+		ticket: '1'
+	});
 	building(11, { kind: 'ticketStarted', ticket: '3' });
 	const reviewing = scenario === 'review-round';
 	// a Conflict fix works on the pull request, so it has no Ticket either
@@ -1113,6 +1121,15 @@ if (
 		session: 'dev',
 		startedAt: ago(4),
 		featureStartedAt: ago(20),
+		// its Workflow, whose Steps the card names under its Steps bar
+		workflow: {
+			name: 'default',
+			steps: [
+				{ name: 'lint-fix', point: 'afterEachTicket' },
+				{ name: 'critique', point: 'afterAllTickets' },
+				{ name: 'polish', point: 'afterAllTickets' }
+			]
+		},
 		tickets: wholeFeature
 			? [
 					{ id: '1', title: 'Models', state: 'built' },
@@ -1137,10 +1154,19 @@ if (
 			feature: '276',
 			title: 'Weekly digest',
 			ticket: '1',
-			step: 'build',
+			// a Step's round, after its first Ticket's build, which the card names
+			step: 'step',
+			stepName: 'changelog',
 			round: 1,
-			rounds: 3,
+			rounds: 1,
 			session: 'dev-2',
+			workflow: {
+				name: 'docs',
+				steps: [
+					{ name: 'changelog', point: 'afterEachTicket' },
+					{ name: 'docs-check', point: 'afterAllTickets' }
+				]
+			},
 			startedAt: ago(2),
 			featureStartedAt: ago(2),
 			tickets: [
@@ -1250,7 +1276,15 @@ if (scenario === 'many-repos' || scenario === 'sweep') {
 		rounds: 3,
 		session: null,
 		startedAt: ago(7),
-		featureStartedAt: ago(7)
+		featureStartedAt: ago(7),
+		// its Workflow, whose Steps the Fleet names on its Build's row
+		workflow: {
+			name: 'api',
+			steps: [
+				{ name: 'lint-fix', point: 'afterEachTicket' },
+				{ name: 'openapi-check', point: 'afterAllTickets' }
+			]
+		}
 	});
 	tracker
 		.add({

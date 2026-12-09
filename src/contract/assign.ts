@@ -1,7 +1,7 @@
 // The assign contract (docs/custom-adapters.md): run over a Tracker that has the optional method, by which a `go: true` Source gives the Go in its owner's name.
 import assert from 'node:assert/strict';
 import type { ItemId, Tracker } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
 
 const ANN = 'ann';
@@ -22,8 +22,8 @@ function assignCase(
 			const subject = await harness({ person: ANN, ...world });
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.assign !== undefined, 'the Tracker has assign');
-				await check({ ...subject, tracker: tracker as Assigning['tracker'] });
+				assert.ok(has(tracker, 'assign'), 'the Tracker has assign');
+				await check({ ...subject, tracker: tracker });
 			} finally {
 				await subject.close?.();
 			}

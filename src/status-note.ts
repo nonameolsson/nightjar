@@ -268,8 +268,12 @@ export interface NoteRead {
 	readonly earlier: EarlierRun[];
 }
 
-const WORDS = Object.entries(STATE_WORDS) as [NoteState, string][];
-const stateOf = (word: string): NoteState | undefined => WORDS.find(([, w]) => w === word)?.[0];
+// STATE_WORDS's own keys, which are the states and nothing else
+const NOTE_STATES = Object.keys(STATE_WORDS).filter((s): s is NoteState =>
+	Object.hasOwn(STATE_WORDS, s)
+);
+const stateOf = (word: string): NoteState | undefined =>
+	NOTE_STATES.find((s) => STATE_WORDS[s] === word);
 
 // a paused headline's time is local ("Tue 1 Dec 00:00"); a note written before said it in UTC ("2026-12-01 00:00 UTC"), and still reads
 const HEADLINE =

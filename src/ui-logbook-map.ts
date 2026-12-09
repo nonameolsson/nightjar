@@ -1,5 +1,6 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
 import { resumes } from './build-cost.js';
+import type { BuildState, LatestBuild } from './builds.js';
 import {
 	sessionsOfItems,
 	type LoggedSession,
@@ -9,8 +10,9 @@ import {
 } from './logbook-reader.js';
 import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
-import { escape, html, joinHtml, type Html } from './html.js';
+import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import type { Building } from './status.js';
+import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
@@ -63,6 +65,9 @@ function liveKey(doing: Building): string {
 		feedback: 'feedback',
 		preflight: 'preflight'
 	};
+	// a Step's round is the part of the Step it runs, by its name where the status file gives it
+	if (doing.step === 'step')
+		return doing.stepName === undefined ? 'step:?' : `step:${doing.stepName}`;
 	return own[doing.step] ?? html`step:${doing.step}`;
 }
 
@@ -79,9 +84,14 @@ const PART_NAME = {
 
 function partOfKey(key: string): { kind: PartKind; name: string } {
 	if (key.startsWith('ticket:')) return { kind: 'ticket', name: `Ticket #${key.slice(7)}` };
+	// a Step whose name is not known yet: its rounds ran, its verdict has not come
+	if (key === 'step:?') return { kind: 'step', name: 'Step' };
 	if (key.startsWith('step:')) return { kind: 'step', name: key.slice(5) };
-	const kind = key as Exclude<PartKind, 'ticket' | 'step'>;
-	return { kind, name: PART_NAME[kind] };
+	const kind = Object.keys(PART_NAME).find(
+		(k): k is keyof typeof PART_NAME => Object.hasOwn(PART_NAME, k) && k === key
+	);
+	// every key entryKey gives is a part's; one it does not know reads as a Step of that name
+	return kind === undefined ? { kind: 'step', name: key } : { kind, name: PART_NAME[kind] };
 }
 
 // Which part a decision is about; null for one that belongs where the build already is, as a Signal or a pause.
@@ -263,11 +273,11 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		part.items.push({ item, at });
 		current = key;
 	};
-	book.items.forEach((item, at) => {
+	for (const [at, item] of book.items.entries()) {
 		if (item.kind === 'session') {
 			into(sessionKey(item.session, current, reviewed), item, at);
 			if (item.session.kind === 'review') reviewed = true;
-			return;
+			continue;
 		}
 		// a Review of axes is one item of the Review part, whose standing it sets
 		if (item.kind === 'review') {
@@ -275,7 +285,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			reviewed = true;
 			const part = parts.get('review');
 			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
-			return;
+			continue;
 		}
 		const e = item.entry;
 		let key = entryKey(e, current);
@@ -301,7 +311,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			part.said = standing.said;
 			settled.set(key, at);
 		}
-	});
+	}
 	for (const part of parts.values()) {
 		if (part.said !== '') continue;
 		// a part with Sessions only, as a build before the Logbook kept decisions: its last Session's outcome
@@ -310,6 +320,23 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	}
 	if (live !== null) {
 		const key = liveKey(live);
+		// the earlier rounds of the Step running now, which wait for its verdict to be named, are its part
+		const pending = parts.get('step:?');
+		if (
+			key !== 'step:?' &&
+			key.startsWith('step:') &&
+			current === 'step:?' &&
+			pending !== undefined
+		) {
+			parts.delete('step:?');
+			const named = parts.get(key);
+			if (named === undefined) parts.set(key, { ...pending, key, ...partOfKey(key) });
+			else {
+				named.items.push(...pending.items);
+				named.visits += 1;
+			}
+			current = key;
+		}
 		const part = parts.get(key) ?? {
 			key,
 			...partOfKey(key),
@@ -625,12 +652,20 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
 	]);
 }
 
-// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
+// How each end of a Build draws on the standing line: the mark of the part it is nearest to.
+const ENDED_MARK: Readonly<Record<Exclude<BuildState, 'queued' | 'building'>, PartState>> = {
+	draftOpened: 'done',
+	handedBack: 'handed',
+	failed: 'failed',
+	stopped: 'handed',
+	paused: 'neutral'
+};
+
+// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or how the Feature's latest Build ended, by the fold's states and the Fleet's words (`latest`, which the Fleet shows too): Draft opened, Handed back, Failed, Stopped or Paused, each with its reason. A Build handed back ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
 export function standingLine(
 	parts: readonly Part[],
-	book: LogbookView,
+	latest: LatestBuild | null,
 	liveText: Html | null,
-	said: (entry: LogbookEntry) => Html,
 	ring: Html | '' = '',
 	answer: Html | '' = '',
 	stranded: Html | '' = ''
@@ -641,30 +676,31 @@ export function standingLine(
 	// a run that took the Feature ended without an outcome: it waits on the person, whatever its last decision says
 	if (stranded !== '' && parts.length > 0)
 		return html`<p class="lb-standing lb-is-handed">${stateIcon('handed')}<strong>Waiting on you</strong> <span>${stranded}</span></p>`;
-	const last = [...book.items]
-		.reverse()
-		.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))
-		.find((e) =>
-			['handed', 'fault', 'thrownAway', 'pullOpened', 'paused', 'stopped'].includes(e.kind)
-		);
-	if (last === undefined || parts.length === 0) return html``;
-	const standing = standingOf(last);
-	const state = standing?.state ?? 'neutral';
-	const label: Readonly<Record<string, string>> = {
-		handed: 'Waiting on you',
-		stopped: 'Stopped',
-		fault: 'Stopped',
-		thrownAway: 'Thrown away',
-		pullOpened: 'Pull request open',
-		paused: 'Paused'
-	};
-	// Waiting on you carries the Answer its Board card gives, so the fix is on the Logbook too
-	const act = last.kind === 'handed' ? answer : '';
-	return html`<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${escape(label[last.kind] ?? '')}</strong> <span>${said(last)}</span>${act}</p>`;
+	if (latest === null || parts.length === 0) return html``;
+	const { state } = latest;
+	if (state === 'building') return html``;
+	const mark = ENDED_MARK[state];
+	let said = withCode(latest.reason ?? '');
+	if (state === 'draftOpened') {
+		const url = latest.pullUrl;
+		said =
+			url !== null && /^https:\/\//.test(url)
+				? html`Draft pull request opened <a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url.replace(/^https:\/\//, ''))}</a>`
+				: html`Draft pull request opened`;
+	}
+	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
+	const act = state === 'handedBack' ? answer : '';
+	return html`<p class="lb-standing lb-is-${mark}">${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}</p>`;
 }
 
-// The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
-export function aboutCard(book: LogbookView, stamp: (at: string) => Html, building = false): Html {
+// The side card: what the build is (how it started, its branch, the Workflow of its last build, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
+export function aboutCard(
+	book: LogbookView,
+	stamp: (at: string) => Html,
+	building = false,
+	// the Workflow's Steps and how each stands: now, while the Feature builds, else when its last build ended
+	steps: Html | '' = ''
+): Html {
 	const sessions = sessionsOfItems(book.items);
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
 	const started = decisions.find((e) => e.kind === 'buildStarted');
@@ -676,10 +712,13 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => Html, buildi
 		facts.push(field(html`Started`, stamp(started.at)));
 		facts.push(field(html`By`, started.by === 'go' ? html`the Go` : html`a request for changes`));
 		facts.push(field(html`Branch`, html`<code>${escape(started.branch)}</code>`, 'wf-wide'));
+		// the Workflow of the last build, whose Steps the card lists
+		const last = decisions.findLast((e) => e.kind === 'buildStarted');
+		const name = last?.kind === 'buildStarted' ? last.workflow : started.workflow;
 		const workflow =
-			started.workflow === null
+			name === null
 				? html`<span class="wf-none">none</span>`
-				: html`<a href="${WORKFLOWS_PATH}">${escape(started.workflow)}</a>`;
+				: html`<a href="${WORKFLOWS_PATH}">${escape(name)}</a>`;
 		facts.push(field(html`Workflow`, workflow));
 	}
 	if (pull?.kind === 'pullOpened' && /^https:\/\//.test(pull.url)) {
@@ -716,6 +755,7 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => Html, buildi
 	return joinHtml([
 		html`<section class="wf-card" aria-labelledby="about"><h2 id="about">This build</h2>`,
 		facts.length === 0 ? html`` : html`<dl class="wf-sum">${joinHtml(facts)}</dl>`,
+		steps === '' ? html`` : html`<h3>Steps</h3>${steps}`,
 		html`<h3>Cost</h3>`,
 		sessions.length === 0
 			? html`<p class="wm-line">No Session has ended yet${building ? ': 1 is running, and its cost is known when it ends' : ''}.</p>`

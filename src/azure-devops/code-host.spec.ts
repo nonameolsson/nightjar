@@ -144,8 +144,8 @@ describe('AzureReposCodeHost', () => {
 			() => Promise.resolve(refused)
 		);
 		const fault = await never.push('/w', 'factory/1-a').catch((e: unknown) => e);
-		expect(fault).toBeInstanceOf(AzureDevOpsFailure);
-		expect((fault as Error).message).toBe(
+		if (!(fault instanceof AzureDevOpsFailure)) throw fault;
+		expect(fault.message).toBe(
 			'git could not push factory/1-a to Azure Repos: fatal: Authentication failed for https://dev.azure.com/contoso/Fabrikam/_git/app/'
 		);
 	});
@@ -467,9 +467,10 @@ describe('AzureReposCodeHost.postReview', () => {
 		]);
 		expect(asked(ado, /\/changes$/)).toHaveLength(2);
 		const diffs = asked(ado, /\/FileDiffs$/);
+		const anyCommit: unknown = expect.any(String);
 		expect(diffs.map((a) => a.body)).toEqual([
 			{
-				baseVersionCommit: expect.any(String) as unknown,
+				baseVersionCommit: anyCommit,
 				targetVersionCommit: ado.headOf(pull.id),
 				fileDiffParams: [{ path: '/src/f105.ts', originalPath: '/src/f105.ts' }]
 			}
@@ -532,11 +533,60 @@ describe('AzureReposCodeHost.releaseState', () => {
 		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
 		// 10 is newer than 9, whatever a plain sort says
 		expect(await host.releaseState(pull)).toBe('not yet');
-		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+		// a commit pushed to the branch moves its head
+		ado.pushed('release/2026.10', 'b10'.padEnd(40, '0'), [
 			{ sha: OTHER, message: 'Another' },
 			{ sha: MERGE, message: 'The change' }
 		]);
 		expect(await host.releaseState(pull)).toBe('in release');
+	});
+
+	describe('asked again', () => {
+		const calls = (ado: FakeAzureDevOps, part: RegExp) =>
+			ado.asked.filter((a) => part.test(new URL(a.url).pathname)).length;
+		const body = 'A line of the change.\n'.repeat(40);
+
+		it('reads no commit list, comparison or whole message while the release branch has not moved', async () => {
+			const { ado, host, pull } = await merged();
+			ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+				{ sha: OTHER, message: `Another\n\n${body}` }
+			]);
+			expect(await host.releaseState(pull)).toBe('not yet');
+			const before = ado.asked.length;
+			expect(await host.releaseState(pull)).toBe('not yet');
+			expect(ado.asked.slice(before).map((a) => new URL(a.url).pathname.split('/').at(-1))).toEqual(
+				['refs']
+			);
+		});
+
+		it('reads again when the release branch moves, and when a newer one appears', async () => {
+			const { ado, host, pull } = await merged();
+			ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
+			expect(await host.releaseState(pull)).toBe('not yet');
+			ado.pushed('release/2026.10', 'b10'.padEnd(40, '0'), [
+				{ sha: OTHER, message: 'Another' },
+				{ sha: 'beef'.padEnd(40, '0'), message: 'More' }
+			]);
+			const compared = calls(ado, /\/diffs\/commits$/);
+			expect(await host.releaseState(pull)).toBe('not yet');
+			expect(calls(ado, /\/diffs\/commits$/)).toBe(compared + 1);
+			ado.pushed('release/2026.11', 'a11'.padEnd(40, '0'), [{ sha: MERGE, message: 'The change' }]);
+			expect(await host.releaseState(pull)).toBe('in release');
+		});
+
+		it('reads a commit whole once, though the branch moved and its list is read again', async () => {
+			const { ado, host, pull } = await merged();
+			ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+				{ sha: OTHER, message: `Another\n\n${body}` }
+			]);
+			expect(await host.releaseState(pull)).toBe('not yet');
+			ado.pushed('release/2026.10', 'b10'.padEnd(40, '0'), [
+				{ sha: OTHER, message: `Another\n\n${body}` },
+				{ sha: 'beef'.padEnd(40, '0'), message: 'More' }
+			]);
+			expect(await host.releaseState(pull)).toBe('not yet');
+			expect(calls(ado, new RegExp(`/commits/${OTHER}$`))).toBe(1);
+		});
 	});
 
 	it('is in release when a commit on the newest release branch says it was cherry-picked from the merge commit', async () => {

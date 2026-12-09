@@ -4,9 +4,9 @@
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
 export const STYLE = `
-:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --code-keyword: #1f1e1b; --code-string: #54534e; --code-number: #54534e; --code-comment: #5e5d58; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
-:root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
+:root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --code-keyword: #ececea; --code-string: #bcbcba; --code-number: #bcbcba; --code-comment: #acacaa; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
 }
 :root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); }
 * { box-sizing: border-box; }
@@ -38,6 +38,12 @@ header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--was
 .held b { font-weight: 600; }
 .held button.copy { background: var(--bg); }
 .held button.copy:hover { background: var(--surface-2); }
+button.copy[aria-busy="true"] { cursor: progress; opacity: 0.7; }
+dialog.case-file-copy { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); max-width: min(48rem, 92vw); padding: 12px 14px; width: 100%; }
+dialog.case-file-copy h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
+dialog.case-file-copy p { margin: 0 0 8px; }
+dialog.case-file-copy textarea { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; color: var(--ink); font: 12px/1.5 var(--mono); height: 50vh; resize: none; width: 100%; }
+dialog.case-file-copy div { align-items: center; display: flex; gap: 12px; margin-top: 8px; }
 .held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
 #cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
@@ -120,9 +126,7 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now .label .egg { margin-right: 6px; }
 .ring { flex: none; overflow: visible; }
 .now .label .ring { margin-right: 6px; }
-.entry.building .now .label { display: inline-flex; margin-right: 0; vertical-align: -3px; }
-.entry.building .now .label + p { display: inline; }
-.entry.building .now .label:has(.ring) ~ p.ticket-title { padding-left: 20px; }
+.entry.building .now .label:has(.ring) ~ :is(p.ticket-title, p.ticket-now) { padding-left: 20px; }
 .ring-track { fill: none; stroke: color-mix(in oklab, var(--blue) var(--edge), var(--bg)); stroke-width: 2; }
 .ring-done { fill: none; stroke: var(--blue); stroke-linecap: round; stroke-width: 2; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
@@ -130,6 +134,7 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
 .mover .mv { display: inline-block; flex: none; height: 10px; width: 10px; }
 .now p.ticket-title { color: var(--ink); font-size: 12.5px; margin-top: 2px; }
+.now p.ticket-now { margin-top: 2px; }
 .who .untitled { color: var(--muted); font-weight: 400; }
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--purple); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
@@ -194,6 +199,17 @@ td.col-state .mover { margin-left: 10px; }
 .steps li.built { color: var(--muted); }
 .steps li.building { font-weight: 500; }
 .steps li.need small { color: var(--ask); }
+/* Building now's lists, each named: its Tickets, then its Workflow's Steps */
+.dlist { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
+.dlist + .steps { margin-top: 4px; }
+.steps > li > .wf-mark { left: 0; position: absolute; top: 6px; }
+.wflist li.wf-live { font-weight: 500; }
+.wflist li.wf-live small { color: var(--blue-ink); }
+.wflist li small { color: var(--muted); }
+/* a building row's Workflow Steps, after where it stands: each by its mark and name, the running one in Blue Ink */
+.wfrow + .wfrow { margin-left: 10px; }
+.wfrow .wf-mark { height: 11px; margin-right: 4px; vertical-align: -1px; width: 11px; }
+.wfrow.wf-live { color: var(--blue-ink); font-weight: 500; }
 .meters { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
 .meters div { background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
 .meters small { display: block; font-size: 11.5px; }
@@ -493,6 +509,10 @@ button.why[aria-expanded="true"] span { color: var(--ink); }
 .help li { padding: 2px 0; }
 code { background: var(--surface-3); border-radius: 4px; font: 12px var(--mono); padding: 1px 4px; }
 .hint { color: var(--muted); display: block; font-size: 12px; margin-top: 2px; }
+.bar [role="group"] { align-items: center; display: flex; gap: 6px; }
+.bar [role="group"] button.copy { margin-left: 0; }
+.hint.fail { color: var(--fault); }
+.hint.fail::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); border: 1.5px solid currentColor; border-radius: 50%; content: ''; display: inline-block; height: 9px; margin-right: 6px; vertical-align: -1px; width: 9px; }
 button.copy { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; font-size: 12px; margin-left: 4px; min-height: 24px; padding: 1px 8px; }
 button.copy:hover { background: var(--surface-2); }
 button.open { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; min-height: 24px; padding: 0; text-align: left; }
@@ -564,9 +584,27 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .split dd { margin: 0; overflow-wrap: anywhere; }
 .split .empty { margin: 4px 0; }
 .stepsbar { display: flex; gap: 2px; list-style: none; margin: 6px 0 0; padding: 0; }
-.stepsrow { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 6px; }
-.stepsrow .stepsbar { margin: 0; }
-.segcap { color: var(--muted); font-size: 12px; }
+/* a build in flight names its stages under their segments: one row of words that wraps, the stage it is in in Blue Ink and said to be now */
+.stepsbar.named { flex-wrap: wrap; gap: 8px 10px; margin-top: 10px; }
+.stepsbar.named li { display: flex; flex: none; flex-direction: column; gap: 4px; min-width: 0; }
+.stepsbar.named .seg { width: 100%; }
+.segname { color: var(--muted); font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
+.stepsbar.named li.running .segname { color: var(--blue-ink); font-weight: 500; }
+.segnow { margin-left: 4px; }
+/* the Feature's Workflow under its Steps bar: its name and its Steps at each point, each led by the Logbook's mark of how it stands, the running one in Blue Ink */
+.wfsteps { color: var(--muted); column-gap: 10px; display: grid; font-size: 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 8px 0 0; row-gap: 4px; }
+.wfsteps dt { color: var(--muted); }
+.wfsteps dd { color: var(--ink); margin: 0; min-width: 0; overflow-wrap: normal; }
+.wfsteps ul { display: flex; flex-wrap: wrap; gap: 2px 12px; list-style: none; margin: 0; padding: 0; }
+.wfsteps li { align-items: center; display: inline-flex; flex-wrap: wrap; gap: 0 5px; min-width: 0; }
+.wfsteps .wfname { align-items: center; display: inline-flex; gap: 5px; white-space: nowrap; }
+.wfsteps li .wf-mark { height: 12px; width: 12px; }
+.wfsteps li small { color: var(--muted); font-size: 11.5px; }
+.wfsteps li.wf-live { color: var(--blue-ink); font-weight: 500; }
+.wfsteps li.wf-live .segnow { margin-left: 0; }
+/* on a narrow card, as in a Board column, each point's words stand over its Steps */
+.entry .eggcell { container-type: inline-size; }
+@container (max-width: 260px) { .wfsteps { grid-template-columns: minmax(0, 1fr); } .wfsteps dd + dt { margin-top: 4px; } }
 .seg { border-radius: 2px; display: inline-block; flex: none; height: 8px; width: 18px; }
 .seg.passed { background: var(--built); }
 .seg.retried { background: repeating-linear-gradient(135deg, var(--built) 0 2px, transparent 2px 4px); border: 1px solid var(--built); }
@@ -676,6 +714,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-kind { min-width: 4.5rem; }
 .tx-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-call .tx-target, .tx-fold .tx-target { font: 12px/1.5 var(--mono); }
+.tx-dir { color: var(--muted); }
 .tx-came.failed { color: var(--ink); font-weight: 500; }
 .tx-refused { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); flex: none; font: 500 11.5px var(--sans); padding: 0 8px; }
 .tx-fail { border: 1.5px solid var(--fault); border-radius: 50%; display: inline-block; height: 10px; margin-right: 4px; position: relative; vertical-align: -1px; width: 10px; }
@@ -707,10 +746,23 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-copy button.copy { margin-left: 0; }
 .tx-copied { color: var(--muted); font-size: 12px; }
 .tx-prose { margin: 8px 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tx-prose.md { white-space: normal; }
+.tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: 13.5px; font-weight: 600; margin: 14px 0 4px; }
+.tx-detail .md pre { color: var(--ink); }
+.tx-detail .md pre code { background: none; padding: 0; }
 .tx-detail pre { max-height: none; }
-.tx-detail pre.tx-term { color: var(--ink); }
+.tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
+.tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
+.tx-jump { font-size: 12px; margin: 4px 0 0; }
+.tx-jump a { align-items: center; display: inline-flex; min-height: 24px; }
+.tx-jump small { color: var(--muted); margin-left: 6px; }
+.tx-jump a:focus-visible, .tx-pane [id$="-end"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tk-keyword { color: var(--code-keyword); font-weight: 600; }
+.tk-string { color: var(--code-string); }
+.tk-number { color: var(--code-number); font-weight: 500; }
+.tk-comment { color: var(--code-comment); font-style: italic; }
 .tx-detail pre.tx-diff { color: var(--ink); padding: 8px 0; }
-.tx-diff span { display: block; padding: 0 10px; white-space: pre-wrap; }
+.tx-diff > span { display: block; padding: 0 10px; white-space: pre-wrap; }
 .tx-diff .tx-add { background: var(--accent-bg); }
 .tx-diff .tx-remove { background: color-mix(in oklab, var(--fault) 16%, transparent); }
 .tx-thinking summary { color: var(--muted); cursor: pointer; font-size: 12px; margin-top: 8px; min-height: 24px; padding: 2px 0; }
@@ -819,6 +871,7 @@ header + .meta { margin: 2px 0 0; }
 .wf-box h3 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .wf-box-who { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 6px; margin: 4px 0 0; }
 .wf-pill { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
+.wf-about { font-size: 14px; line-height: 1.5; margin: 8px 0 0; max-width: 75ch; text-wrap: pretty; }
 .wf-rounds { font-size: 12.5px; list-style: none; margin: 10px 0 0; padding: 0; }
 .wf-rounds li + li { margin-top: 2px; }
 .wm-cap-label { color: var(--muted); }
@@ -829,6 +882,9 @@ header + .meta { margin: 2px 0 0; }
 .wf-facts .wf-wide { grid-column: 1 / -1; }
 .wf-facts .wf-wide dd, .wf-gets { max-width: 75ch; }
 .wm-missing { font-weight: 600; }
+.wf-fix { color: var(--fault); font-size: 13px; margin: 12px 0 0; max-width: 75ch; }
+.wf-steps .wm-fault { font-size: 12px; font-weight: 500; }
+.wf-loop > .wm-line { margin-bottom: 0; }
 .wf-steps a { text-decoration-color: var(--line); }
 .wf-steps a:hover, .wf-steps a.wm-on { text-decoration-color: currentColor; }
 .wf-steps a.wm-on { font-weight: 600; }
@@ -853,9 +909,14 @@ header + .meta { margin: 2px 0 0; }
 .wm-off .wm-box { stroke: var(--pending); stroke-dasharray: 4 3; }
 .wm-off .wm-name { fill: var(--muted); }
 .wm-svg .wm-on .wm-box { stroke: var(--ink); stroke-dasharray: none; stroke-width: 2; }
+/* a box that is off keeps its dashed edge when picked, so picking it never makes it look on */
+.wm-svg .wm-off .wm-on .wm-box { stroke-dasharray: 4 3; }
 .wm-name { fill: var(--ink); font: 13px var(--sans); }
 .wm-note, .wm-who { fill: var(--muted); font: 12px var(--sans); }
 .wm-state { fill: var(--ink); font: 500 11.5px var(--sans); }
+/* on a box that is off, its state is said in Muted, so the name still leads */
+.wm-off .wm-state { fill: var(--muted); font-weight: 400; }
+.wm-miss { fill: var(--fault); font: 500 12px var(--sans); }
 .wm-loop { fill: var(--muted); font: 11.5px var(--sans); }
 .wm-go text { font: 500 13px var(--sans); }
 .wm-return { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; }
@@ -1045,6 +1106,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .bmark[data-bstate="draftOpened"] { --bh: var(--built); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
 .bmark[data-bstate="stopped"] { --bh: var(--gray); background: transparent; border: 1.5px solid var(--bh); border-radius: 1px; }
+.bmark[data-bstate="paused"] { --bh: var(--gray); background: linear-gradient(90deg, var(--bh) 0 35%, transparent 35% 65%, var(--bh) 65%); border-radius: 0; }
 .fleetlegend .bmark { margin-right: 0; }
 .fleetfilters .chips button .bmark { margin-right: 6px; }
 .fleetfilters .fpick { align-items: center; display: inline-flex; gap: 6px; }
@@ -1221,6 +1283,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
+	dialog.case-file-copy a { align-items: center; display: inline-flex; min-height: 44px; }
+	dialog.case-file-copy div { gap: 16px; }
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {
@@ -1246,6 +1310,14 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
+	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
+	.wf-stack table { min-width: 0; }
+	.wf-stack :is(table, tbody, tr, td) { display: block; }
+	.wf-stack thead { display: none; }
+	.wf-stack tr { border-top: 1px solid var(--line); height: auto; padding: 8px 0; }
+	.wf-stack td { border: 0; display: grid; gap: 8px; grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
+	.wf-stack td::before { color: var(--muted); content: attr(data-label); font-size: 12px; }
+	.wf-stack td:empty { display: none; }
 	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
 	.lost .share, .lost summary .delta, .lost .notyours { grid-column: 2 / -1; text-align: left; }
 	.lost .notyours { grid-row: auto; }

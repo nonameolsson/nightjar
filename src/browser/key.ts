@@ -13,8 +13,9 @@
 		document.addEventListener(
 			'toggle',
 			(e) => {
-				const d = e.target as HTMLDetailsElement | null;
-				if (!d || !d.matches || !d.matches('details.key') || d.open === keyOpen) return;
+				const d = e.target;
+				if (!(d instanceof HTMLDetailsElement) || !d.matches('details.key') || d.open === keyOpen)
+					return;
 				keyOpen = d.open;
 				try {
 					localStorage.setItem('nightjar-key', keyOpen ? 'open' : 'shut');
