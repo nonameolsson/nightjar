@@ -2,6 +2,7 @@
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import type { ReleaseState } from './code-host.js';
+import type { EndedIn } from './ended-in.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { firstOpenIssueLine } from './review-choices.js';
@@ -16,7 +17,7 @@ import {
 	type ActionContext,
 	type RowContext
 } from './ui-fleet-actions.js';
-import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
+import { EXTERNAL, endedInHtml, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
 import { keyOf } from './ui-map.js';
 import { dollars, elapsed, idText, ordinal } from './view-text.js';
@@ -76,6 +77,8 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
+	// where a Failed or Handed back Build of this repo ended: the Session that ended it and that Session's last unrecovered failure, read from its Transcript on drawing; null for a Build with none to name. Left out, the Fleet names none.
+	readonly endedIn?: (build: Build) => EndedIn | null;
 }
 
 // The person's two limits (their own config, beside `parallel`): how long a Building Build may write nothing before it is Stuck, and what share of its cap its running work may pass before it is Costly.
@@ -281,6 +284,9 @@ function buildRow(
 		time = html`<time data-since="${escape(b.startedAt)}"></time>`;
 	else if (b.durationMs !== null)
 		time = html`<time class="took">${escape(elapsed(b.durationMs))}</time>`;
+	// where it went wrong, beside the reason it gives: only a Build that Failed or was Handed back
+	const ended =
+		b.state === 'failed' || b.state === 'handedBack' ? (repo.endedIn?.(b) ?? null) : null;
 	const out: Html[] = [];
 	if (book !== null)
 		out.push(
@@ -300,7 +306,7 @@ function buildRow(
 		html`<td class="col-time">${b.startedAt === null ? html`` : stampHtml(b.startedAt)}</td>`,
 		html`<td class="col-time">${time}</td>`,
 		html`<td class="cost">${b.state === 'queued' ? html`` : escape(dollars(b.costUsd))}</td>`,
-		html`<td class="col-outcome"><div class="cell">${saidHtml(b, sameAs)}</div></td>`,
+		html`<td class="col-outcome"><div class="cell${ended === null ? '' : ' ended'}">${saidHtml(b, sameAs)}${ended === null ? html`` : endedInHtml(ended, 'fleet')}</div></td>`,
 		html`<td class="col-links"><div class="cell">${joinHtml(out, html` `)}</div></td>`,
 		html`</tr>`
 	]);

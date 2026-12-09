@@ -116,6 +116,36 @@ describe('the Builds of a repo', () => {
 		]);
 	});
 
+	it('names the Session a Failed or Handed back Build ended in, and no other Build’s, reading no Transcript', () => {
+		// 1: failed in a fix round whose Session the fault names
+		started('1', 0);
+		session('1', 6, 'pullChecks', { id: 'fix1', took: 5 });
+		log(
+			'1',
+			7,
+			{ kind: 'fault', place: 'in a fix round', why: 'out of budget', passing: false },
+			{ session: 'fix1' }
+		);
+		// 2: handed back by its Preflight, which names its Session
+		started('2', 0);
+		log(
+			'2',
+			3,
+			{ kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' },
+			{ session: 'pre1' }
+		);
+		// 3: opened a draft; 4: failed with no Session named
+		started('3', 0);
+		log('3', 3, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+		started('4', 0);
+		log('4', 3, { kind: 'fault', place: 'in setup', why: 'out of disk', passing: false });
+
+		expect(of('1')[0]?.endSession).toEqual({ id: 'fix1', step: 'pullChecks' });
+		expect(of('2')[0]?.endSession).toEqual({ id: 'pre1' });
+		expect(of('3')[0]).not.toHaveProperty('endSession');
+		expect(of('4')[0]).not.toHaveProperty('endSession');
+	});
+
 	it('numbers each Feature’s Builds in the order they began and keeps the Features apart', () => {
 		started('1', 0);
 		session('1', 10, 'build', { usd: 1, took: 9 });

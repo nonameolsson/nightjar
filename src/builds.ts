@@ -3,9 +3,8 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { forgetLogsExcept, liveUsd } from './live-cost.js';
-import { everyLogbook } from './logbook-reader.js';
 import { handedReviewOf } from './handed-review.js';
-import type { LogbookEntry } from './logbook.js';
+import { everyLogbook, type LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { ledgerPath, spends, type Spent } from './ledger.js';
 import { sessionEndOf } from './spend.js';
@@ -53,6 +52,8 @@ export interface Build {
 	readonly handed?: HandedReview;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
+	// set on a Failed or Handed back Build that an entry ended: the Session it ended in and the kind of work it was (`FoldedBuild.endSession`), whose Transcript says where it went wrong (`readEndedIn`, src/logbook-reader.ts); the Fleet reads that on drawing, not here
+	readonly endSession?: FoldedBuild['endSession'];
 	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
 	readonly lastActivityAt: string | null;
 	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its Transcript's token usage (src/live-cost.ts); null otherwise
@@ -84,6 +85,8 @@ interface End {
 	readonly passing?: true;
 	// set on a hand-back that recorded what the Review left
 	readonly handed?: HandedReview;
+	// the Logbook entry that gave the end; absent for a Stop and for an end no entry gave
+	readonly entry?: LogbookEntry;
 }
 
 type FixKind = 'pullCheckFix' | 'conflictFix';
@@ -244,15 +247,15 @@ const whyOf = (why: string | undefined): string | null =>
 function fixEnd(e: FixEntry): End | null {
 	switch (e.end) {
 		case 'pushed':
-			return { state: 'draftOpened', at: e.at, reason: null };
+			return { state: 'draftOpened', at: e.at, reason: null, entry: e };
 		case 'gaveUp':
-			return { state: 'handedBack', at: e.at, reason: whyOf(e.why) };
+			return { state: 'handedBack', at: e.at, reason: whyOf(e.why), entry: e };
 		case 'diverged':
-			return { state: 'handedBack', at: e.at, reason: 'a person pushed first' };
+			return { state: 'handedBack', at: e.at, reason: 'a person pushed first', entry: e };
 		case 'paused':
-			return { state: 'paused', at: e.at, reason: whyOf(e.why) };
+			return { state: 'paused', at: e.at, reason: whyOf(e.why), entry: e };
 		case 'faulted':
-			return { state: 'failed', at: e.at, reason: whyOf(e.why) };
+			return { state: 'failed', at: e.at, reason: whyOf(e.why), entry: e };
 		case 'stopped':
 			return null;
 	}
@@ -262,20 +265,23 @@ function fixEnd(e: FixEntry): End | null {
 function lastingEnd(e: LogbookEntry): End | null {
 	switch (e.kind) {
 		case 'pullOpened':
-			return { state: 'draftOpened', at: e.at, reason: null };
+			return { state: 'draftOpened', at: e.at, reason: null, entry: e };
 		case 'handed': {
 			const handed = handedReviewOf(e);
 			return {
 				state: 'handedBack',
 				at: e.at,
 				reason: oneLine(e.why),
+				entry: e,
 				...(Object.keys(handed).length === 0 ? {} : { handed })
 			};
 		}
 		case 'paused':
-			return { state: 'paused', at: e.at, reason: oneLine(e.why) };
+			return { state: 'paused', at: e.at, reason: oneLine(e.why), entry: e };
 		case 'feedbackRound':
-			return e.end === 'paused' ? { state: 'paused', at: e.at, reason: whyOf(e.why) } : null;
+			return e.end === 'paused'
+				? { state: 'paused', at: e.at, reason: whyOf(e.why), entry: e }
+				: null;
 		case 'pullFix':
 		case 'conflictFix':
 			return fixEnd(e);
@@ -292,6 +298,7 @@ function endOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): End |
 			state: 'failed',
 			at: fault.at,
 			reason: oneLine(fault.why),
+			entry: fault,
 			...(fault.passing ? { passing: true as const } : {})
 		};
 	const stopAt = Math.max(
@@ -438,6 +445,24 @@ export interface FoldedBuild {
 	readonly entries: readonly LogbookEntry[];
 	// the ledger lines of its Sessions: those whose Session its entries name, and, for a line no entry names, those from its start up to the next Build's
 	readonly lines: readonly Spent[];
+	// set on a Failed or Handed back Build that an entry ended: the Logbook entry that gave its end, and the Session it ended in, which is the last one its entries name up to that entry (never a ledger line's guess), with the kind of work the ledger records that Session as; `step` is absent where the ledger has no line for it. Absent for a Build no entry ended (`unended`) and for one whose entries name no Session.
+	readonly endEntry?: LogbookEntry;
+	readonly endSession?: { readonly id: string; readonly step?: Spent['step'] };
+}
+
+// The Session a Build ended in: the last that its entries name, up to the entry that ended it.
+function endSessionOf(
+	end: LogbookEntry,
+	entries: readonly LogbookEntry[],
+	lines: readonly Spent[]
+): FoldedBuild['endSession'] {
+	const at = entries.indexOf(end);
+	const id = (at < 0 ? entries : entries.slice(0, at + 1)).findLast(
+		(e) => e.session !== undefined
+	)?.session;
+	if (id === undefined) return undefined;
+	const step = lines.findLast((s) => s.session === id)?.step;
+	return step === undefined ? { id } : { id, step };
 }
 
 // What a Build that ended with no end recorded, and no live process holding it, is Failed with.
@@ -475,6 +500,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 		let unended = false;
 		let passing = false;
 		let handed: HandedReview | undefined;
+		let endEntry: LogbookEntry | undefined;
 		if (live) {
 			// no duration while it runs: a client counts from `startedAt`, and a view that changed with the clock would never settle
 			state = 'building';
@@ -487,9 +513,11 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 				reason = ended.reason;
 				passing = ended.passing === true;
 				handed = ended.handed;
+				endEntry = ended.entry;
 			} else if (stranded?.kind === 'stranded') {
 				state = 'handedBack';
 				reason = oneLine(stranded.why);
+				endEntry = stranded;
 			} else {
 				state = 'failed';
 				reason = ENDED_WITHOUT_AN_OUTCOME;
@@ -502,6 +530,10 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 				piece.durationMs ?? (Number.isNaN(piece.start) ? null : Math.max(0, endAt - piece.start));
 			endedAt = Number.isNaN(endAt) ? null : new Date(endAt).toISOString();
 		}
+		const endSession =
+			endEntry !== undefined && (state === 'failed' || state === 'handedBack')
+				? endSessionOf(endEntry, piece.entries, lines)
+				: undefined;
 		return {
 			kind: piece.kind,
 			state,
@@ -518,7 +550,8 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			unended,
 			opener: piece.opener,
 			entries: piece.entries,
-			lines
+			lines,
+			...(endSession === undefined || endEntry === undefined ? {} : { endEntry, endSession })
 		};
 	});
 }
@@ -637,6 +670,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				...(b.passingFault ? { passingFault: true as const } : {}),
 				...(b.handed === undefined ? {} : { handed: b.handed }),
 				pullUrl: b.pullUrl,
+				...(b.endSession === undefined ? {} : { endSession: b.endSession }),
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,
 				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null,

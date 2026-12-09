@@ -1,5 +1,12 @@
 // The Logbook reader over mock .factory/ files: the Feature's decisions joined with its Sessions from the ledger.
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -227,6 +234,216 @@ describe('readLogbook', () => {
 	it('has no count when every line read', () => {
 		fileLogbook(root).write(decision(0, { kind: 'paused', why: 'the day is over' }));
 		expect(readLogbook(root, '1').unreadable).toBeUndefined();
+	});
+});
+
+describe('readLogbook: where a Build ended', () => {
+	const call = (id: string, name: string, input: object, out: string, isError = false) =>
+		[
+			{ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } },
+			{
+				type: 'user',
+				message: {
+					content: [
+						{
+							type: 'tool_result',
+							tool_use_id: id,
+							content: out,
+							...(isError ? { is_error: true } : {})
+						}
+					]
+				}
+			}
+		] as const;
+	const words = (text: string) => ({
+		type: 'assistant',
+		message: { content: [{ type: 'text', text }] }
+	});
+	const transcript = (id: string, lines: readonly unknown[]) => {
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		writeFileSync(
+			join(root, '.factory', 'logs', `${id}.jsonl`),
+			lines.map((l) => JSON.stringify(l)).join('\n')
+		);
+	};
+	const factoryJson = () => {
+		mkdirSync(root, { recursive: true });
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm run check',
+				allowedCommands: ['npm run check']
+			})
+		);
+	};
+	// a Build that Failed in a fix round whose Session is `id`
+	const failedIn = (id: string) => {
+		const book = fileLogbook(root);
+		book.write(
+			decision(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null })
+		);
+		record(ledgerPath(root), session(6, { step: 'fix', session: id, outcome: 'round 3' }));
+		book.write(
+			decision(7, {
+				kind: 'fault',
+				place: 'in a fix round',
+				why: 'the check stayed red after 3 fix rounds',
+				passing: false,
+				session: id
+			})
+		);
+	};
+	const endEntryOf = (book: ReturnType<typeof readLogbook>) =>
+		book.items.flatMap((i) =>
+			i.kind === 'decision' && i.entry.kind === 'fault' ? [i.entry] : []
+		)[0];
+
+	it("gives the decision that ended a Failed Build the Session it ended in and that Session's last unrecovered failure", () => {
+		factoryJson();
+		failedIn('fix-1');
+		transcript('fix-1', [
+			words('Reading'),
+			...call('a', 'Read', { file_path: 'src/a.ts' }, 'File does not exist.', true),
+			words('Reading again'),
+			...call('b', 'Read', { file_path: 'src/a.ts' }, 'const a = 1;'),
+			words('Checking'),
+			...call('c', 'Bash', { command: 'npm run check' }, 'Exit code 1', true)
+		]);
+
+		const book = readLogbook(root, '1');
+		const ended = endEntryOf(book);
+
+		expect(ended).toBeDefined();
+		expect(book.ends?.size).toBe(1);
+		expect(ended === undefined ? undefined : book.ends?.get(ended)).toEqual({
+			session: 'fix-1',
+			step: 'fix',
+			call: { kind: 'call', n: 3, class: 'check red' }
+		});
+	});
+
+	it("reads a command as the check by the repo's factory.json, and as any other command without one", () => {
+		failedIn('fix-1');
+		transcript('fix-1', [
+			words('Checking'),
+			...call('c', 'Bash', { command: 'npm run check' }, 'Exit code 1', true)
+		]);
+		const without = readLogbook(root, '1');
+		const ended = endEntryOf(without);
+		expect(ended === undefined ? undefined : without.ends?.get(ended)?.call).toEqual({
+			kind: 'call',
+			n: 1,
+			class: 'command failed'
+		});
+
+		factoryJson();
+		const withConfig = readLogbook(root, '1');
+		expect([...(withConfig.ends?.values() ?? [])].map((e) => e.call)).toEqual([
+			{ kind: 'call', n: 1, class: 'check red' }
+		]);
+	});
+
+	it('says there is no Tool call, and why, for a Session with no Transcript here or none that failed without recovering', () => {
+		failedIn('fix-1');
+		expect(readLogbook(root, '1').ends?.values().next().value).toEqual({
+			session: 'fix-1',
+			step: 'fix',
+			call: { kind: 'none', why: 'transcript' }
+		});
+
+		transcript('fix-1', [words('Reading'), ...call('a', 'Read', { file_path: 'src/a.ts' }, 'x')]);
+		expect(readLogbook(root, '1').ends?.values().next().value).toEqual({
+			session: 'fix-1',
+			step: 'fix',
+			call: { kind: 'none', why: 'failure' }
+		});
+	});
+
+	it('reads a Transcript again when it changed, and not otherwise', () => {
+		failedIn('fix-1');
+		transcript('fix-1', [words('Reading'), ...call('a', 'Read', { file_path: 'src/a.ts' }, 'x')]);
+		expect(readLogbook(root, '1').ends?.values().next().value?.call).toEqual({
+			kind: 'none',
+			why: 'failure'
+		});
+
+		// a Session the fix round resumed, its Transcript grown by a failure in its last Passage
+		transcript('fix-1', [
+			words('Reading'),
+			...call('a', 'Read', { file_path: 'src/a.ts' }, 'x'),
+			words('Making'),
+			...call('b', 'Bash', { command: 'make' }, 'Exit code 2', true)
+		]);
+		expect(readLogbook(root, '1').ends?.values().next().value?.call).toEqual({
+			kind: 'call',
+			n: 2,
+			class: 'command failed'
+		});
+	});
+
+	it('gives a Build handed back the Session its hand-back names', () => {
+		const book = fileLogbook(root);
+		book.write(
+			decision(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null })
+		);
+		book.write(
+			decision(4, {
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review still asks for changes',
+				session: 'rev-1'
+			})
+		);
+		transcript('rev-1', [words('Reviewing')]);
+
+		const read = readLogbook(root, '1');
+
+		expect([...(read.ends?.values() ?? [])]).toEqual([
+			{ session: 'rev-1', call: { kind: 'none', why: 'failure' } }
+		]);
+	});
+
+	it('gives nothing for a Build no entry ended, one that opened its draft, or one whose entries name no Session', () => {
+		const book = fileLogbook(root);
+		book.write(
+			decision(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null })
+		);
+		book.write(
+			decision(5, { kind: 'fault', place: 'in setup', why: 'out of disk', passing: false })
+		);
+		book.write(
+			decision(10, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null })
+		);
+		book.write(
+			decision(20, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true })
+		);
+		// a Build in flight: nothing has ended it
+		book.write(
+			decision(30, {
+				kind: 'buildStarted',
+				by: 'feedback',
+				branch: 'factory/1-one',
+				workflow: null
+			})
+		);
+		book.write(
+			decision(31, { kind: 'checkRed', report: 'red', round: 1, rounds: 3, session: 'live-1' })
+		);
+
+		expect(readLogbook(root, '1').ends).toBeUndefined();
+	});
+
+	it('writes nothing to the Logbook or the ledger', () => {
+		failedIn('fix-1');
+		transcript('fix-1', [words('Reading')]);
+		const files = [logbookPath(root, '1'), ledgerPath(root)];
+		const before = files.map((f) => readFileSync(f, 'utf8'));
+
+		readLogbook(root, '1');
+
+		expect(files.map((f) => readFileSync(f, 'utf8'))).toEqual(before);
 	});
 });
 

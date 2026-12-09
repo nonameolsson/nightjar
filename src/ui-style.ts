@@ -1376,6 +1376,11 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet table.builds tbody tr { height: 32px; }
 .fleet table.builds td.col-outcome { width: 40%; }
 .fleet .same { color: var(--muted); font-style: normal; }
+.fleet table.builds td.col-outcome .cell.ended { align-items: flex-start; flex-direction: column; gap: 2px; padding-block: 3px; }
+.fleet table.builds td.col-outcome .cell.ended .clip { max-width: 100%; }
+.endat { color: inherit; display: block; font-size: 12px; max-width: 100%; overflow: hidden; text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-overflow: ellipsis; text-underline-offset: 3px; white-space: nowrap; }
+.endat:hover { color: var(--ink); text-decoration-color: currentColor; }
+.decision > p.endat-line { color: var(--muted); margin: 2px 0 0; }
 .tmark { --th: var(--ask); background: var(--th); display: inline-block; flex: none; height: 10px; margin-right: 5px; vertical-align: -1px; width: 10px; }
 .tmark[data-trouble="stuck"] { background: linear-gradient(90deg, var(--th) 0 35%, transparent 35% 65%, var(--th) 65%); }
 .tmark[data-trouble="costly"] { background: linear-gradient(90deg, var(--th) 0 80%, transparent 80%); border: 1.5px solid var(--th); border-radius: 2px; height: 8px; vertical-align: 0; width: 14px; }

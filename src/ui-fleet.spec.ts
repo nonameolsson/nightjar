@@ -1,5 +1,5 @@
 // The Fleet of `nightjar ui`, over temporary .factory/ folders and a fake Tracker, as the page serves it over HTTP.
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -834,5 +834,105 @@ describe('the Fleet puts problems first', () => {
 		expect(page).toContain(
 			'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
 		);
+	});
+});
+
+// A Build that Failed or was Handed back names the Session that ended it and that Session's last unrecovered failure: on the Fleet's history and on the Logbook (src/ui-ended-in.spec.ts draws the same without a server).
+describe('the Fleet and the Logbook say where a Build ended', () => {
+	// the Session's Transcript: a check that ran red in its last Passage, so the check is the failure it did not recover from
+	const transcript = (id: string, lines: readonly object[]) => {
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		writeFileSync(
+			join(root, '.factory', 'logs', `${id}.jsonl`),
+			lines.map((l) => JSON.stringify(l)).join('\n')
+		);
+	};
+	const redCheck = (id: string) => [
+		{ type: 'assistant', message: { content: [{ type: 'text', text: 'Checking' }] } },
+		{
+			type: 'assistant',
+			message: {
+				content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'npm run check' } }]
+			}
+		},
+		{
+			type: 'user',
+			message: {
+				content: [{ type: 'tool_result', tool_use_id: id, content: 'Exit code 1', is_error: true }]
+			}
+		}
+	];
+
+	// 7: failed in a build Session that ended on a red check; 8: failed in a Session with no Transcript; 9: opened a draft
+	function failures() {
+		started('7', 0);
+		session('7', 6, 'build', 1, 5, 'sess-7');
+		log(
+			'7',
+			7,
+			{
+				kind: 'fault',
+				place: 'while building Ticket #3',
+				why: 'the check stayed red after 3 fix rounds',
+				passing: false
+			},
+			{ session: 'sess-7' }
+		);
+		transcript('sess-7', redCheck('c'));
+		started('8', 0);
+		session('8', 6, 'build', 1, 5, 'sess-8');
+		log(
+			'8',
+			7,
+			{ kind: 'fault', place: 'while building Ticket #3', why: 'out of budget', passing: false },
+			{ session: 'sess-8' }
+		);
+		started('9', 0);
+		session('9', 6, 'build', 1, 5, 'sess-9');
+		log('9', 9, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+		transcript('sess-9', redCheck('c'));
+	}
+
+	it("links a Failed Build's row to the Session that ended it at its last unrecovered Tool call, beside the reason", async () => {
+		failures();
+		await open();
+		const page = await get();
+		const row = rowOf(page, '7', 1);
+		expect(row).toContain(
+			'<span class="clip" title="the check stayed red after 3 fix rounds">the check stayed red after 3 fix rounds</span><a class="endat" href="/sessions/sess-7?from=fleet#call-1" title="Open Session sess-7 at Tool call 1">Ended in a build, at Tool call 1 (check red)</a>'
+		);
+	});
+
+	it('links the Session alone, with why it has no Tool call, where its Transcript is not on this machine, and links none for a Build that ended well', async () => {
+		failures();
+		await open();
+		const page = await get();
+		expect(rowOf(page, '8', 1)).toContain(
+			'<a class="endat" href="/sessions/sess-8?from=fleet" title="Open Session sess-8">Ended in a build; its Transcript is not on this machine</a>'
+		);
+		expect(rowOf(page, '9', 1)).not.toContain('endat');
+	});
+
+	it('says it on the Logbook, under the decision that ended the Build, and keeps the view the page was opened from', async () => {
+		failures();
+		await open();
+		const link =
+			'<a class="endat" href="/sessions/sess-7#call-1" title="Open Session sess-7 at Tool call 1">Ended in a build, at Tool call 1 (check red)</a>';
+		expect(await get('/features/7')).toContain(link);
+		expect(await get('/features/7?from=fleet')).toContain(
+			'<a class="endat" href="/sessions/sess-7?from=fleet#call-1"'
+		);
+		// the page's stylesheet names the class, so look for the element
+		expect(await get('/features/9')).not.toContain('<a class="endat"');
+	});
+
+	it('adds no entry to the Logbook', async () => {
+		failures();
+		await open();
+		const file = join(root, '.factory', 'logbook', '7.jsonl');
+		const before = readFileSync(file, 'utf8');
+		await get();
+		await get('/features/7');
+		expect(readFileSync(file, 'utf8')).toBe(before);
 	});
 });

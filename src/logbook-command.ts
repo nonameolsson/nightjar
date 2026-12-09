@@ -18,6 +18,7 @@ import {
 	type SessionView
 } from './logbook-reader.js';
 import { axisText, decisionText, issuesText, REVIEW_TEXT, reviewOutcome } from './logbook-text.js';
+import { endedInText } from './ended-in.js';
 import type { LogbookEntry } from './logbook.js';
 import { AXIS_NAMES } from './prompt.js';
 import type { SignalNames } from './signals.js';
@@ -159,10 +160,17 @@ function reviewLines(pass: ReviewPass): string[] {
 	return lines;
 }
 
-function decisionLines(entry: LogbookEntry, signals: SignalNames): string[] {
+// A decision as lines. A decision that ended a Failed or Handed back Build is followed by where the Build went wrong: its Session and that Session's last unrecovered failure, as `ends` has them.
+function decisionLines(
+	entry: LogbookEntry,
+	signals: SignalNames,
+	ends?: LogbookView['ends']
+): string[] {
 	const said = decisionText(entry, signals);
 	const ticket = entry.ticket === undefined ? '' : `Ticket ${idText(entry.ticket)}: `;
 	const lines = [`${stamp(entry.at)}  ${ticket}${said.line}`];
+	const ended = ends?.get(entry);
+	if (ended !== undefined) lines.push(`    ${endedInText(ended, true)}`);
 	if (said.more !== undefined) {
 		lines.push(`    ${said.more.label}:`, indent(said.more.text, '      '));
 	}
@@ -189,7 +197,7 @@ export function logbookLines(
 		if (item.kind === 'session') {
 			lines.push(...sessionLines(item.session, copyOf(book.feature, item.session.id)));
 		} else if (item.kind === 'review') lines.push(...reviewLines(item.review));
-		else lines.push(...decisionLines(item.entry, signals));
+		else lines.push(...decisionLines(item.entry, signals, book.ends));
 	}
 	return lines;
 }
@@ -389,7 +397,7 @@ async function followFeature(
 				? sessionLines(item.session, copyOf(feature, item.session.id))
 				: item.kind === 'review'
 					? reviewLines(item.review)
-					: decisionLines(item.entry, signals)
+					: decisionLines(item.entry, signals, now.ends)
 		);
 		if (decided.length > 0) console.log(decided.join('\n'));
 		for (const key of keys) printed.add(key);

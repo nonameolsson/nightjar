@@ -443,6 +443,29 @@ export function fileLogbook(root: string): Logbook {
 	};
 }
 
+// Every Logbook file under .factory/logbook/, by Feature: its entries, oldest first. A file whose name does not decode is skipped.
+export function everyLogbook(root: string): Map<ItemId, readonly LogbookEntry[]> {
+	const books = new Map<ItemId, readonly LogbookEntry[]>();
+	let files: string[];
+	try {
+		files = readdirSync(logbookFolder(root));
+	} catch {
+		files = [];
+	}
+	const book = fileLogbook(root);
+	for (const name of files) {
+		if (!name.endsWith('.jsonl')) continue;
+		let feature: string;
+		try {
+			feature = decodeURIComponent(name.slice(0, -'.jsonl'.length));
+		} catch {
+			continue;
+		}
+		books.set(feature, book.read(feature) ?? []);
+	}
+	return books;
+}
+
 // Writes one Feature's entries, dated by `now`.
 export type Note = (entry: Decision & Place) => void;
 

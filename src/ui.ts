@@ -13,9 +13,11 @@ import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig, publishOn } from './config.js';
 import {
+	checkCommands,
 	featureTotals,
 	isSessionId,
 	listLogbooks,
+	readEndedIn,
 	readLogbook,
 	sessionsOfItems,
 	sessionSummary,
@@ -41,6 +43,7 @@ import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escape, html, joinHtml, scriptElement, splitHtml, withCode, type Html } from './html.js';
 import {
 	EXTERNAL,
+	endedInHtml,
 	featureHref,
 	idHtml,
 	inView,
@@ -53,7 +56,8 @@ import {
 } from './ui-links.js';
 import { logbookTrail, sessionTrail, workflowTrail } from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
-import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
+import { buildOpenings, queuedOnly, readBuilds, type Build } from './builds.js';
+import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
 import {
 	buildAnchor,
@@ -2805,6 +2809,16 @@ function spentOn(root: string, now: Date): number {
 	return sum;
 }
 
+// Where a Failed or Handed back Build of the repo at `root` ended: the Session that ended it and its last unrecovered failure, read from that Session's Transcript in the repo's own .factory/ (cached while the file is unchanged). The repo's check commands are read once, for the first such Build.
+function endedInAt(root: string): (build: Build) => EndedIn | null {
+	let check: string[] | undefined;
+	return (build) => {
+		if (build.endSession === undefined) return null;
+		check ??= checkCommands(root);
+		return readEndedIn(root, build.endSession, check);
+	};
+}
+
 // The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
@@ -2872,7 +2886,8 @@ function fleetRepos(
 					capOf: capsOf(k.root)
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf
+				standingOf,
+				endedIn: endedInAt(k.root)
 			};
 		}
 		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
@@ -2899,7 +2914,8 @@ function fleetRepos(
 					capOf: capsOf(k.root)
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf: (f) => placed.standings.get(f)?.standing ?? null
+				standingOf: (f) => placed.standings.get(f)?.standing ?? null,
+				endedIn: endedInAt(k.root)
 			};
 		} catch {
 			return queueOnly(k.name, k.root, 'unreadable', queue);
@@ -3606,16 +3622,6 @@ export function comparePage(
 	);
 }
 
-// The repo's check and quick commands, which make a command a check; none when factory.json does not load.
-function checkCommands(root: string): string[] {
-	try {
-		const config = loadConfig(root);
-		return config.quickCheck === undefined ? [config.check] : [config.check, config.quickCheck];
-	} catch {
-		return [];
-	}
-}
-
 // What one event of a followed Session brings: its head, its whole Transcript view (a new Tool call can change a fold or a loop already drawn), and whether the Session has ended, after which nothing more is sent.
 export interface SessionUpdate {
 	readonly head: string;
@@ -3765,7 +3771,9 @@ function logbookDecision(
 	key: string,
 	links: Links,
 	// the number of the Build this decision opens, which the Fleet's row links to
-	build?: number
+	build?: number,
+	// where the Build this decision ended, a Failed or Handed back one, went wrong
+	ended?: EndedIn
 ): Html {
 	const said = decisionText(entry, links.signals);
 	let line = withCode(said.line);
@@ -3788,7 +3796,11 @@ function logbookDecision(
 	}
 	const anchor = build === undefined ? html`` : html` id="${buildAnchor(build)}"`;
 	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
-	return html`<li class="decision ${entry.kind}${failed}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
+	const where =
+		ended === undefined
+			? html``
+			: html`<p class="endat-line">${endedInHtml(ended, links.from)}</p>`;
+	return html`<li class="decision ${entry.kind}${failed}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${where}${more}</li>`;
 }
 
 // The Feature's build in flight, if it is building now.
@@ -3840,7 +3852,13 @@ export function logbookMain(
 		if (item.kind === 'session')
 			return logbookSession(item.session, key, links, summary(item.session));
 		if (item.kind === 'review') return logbookReview(item.review, key, links, summary);
-		return logbookDecision(item.entry, key, links, anchored ? opens.get(item.entry) : undefined);
+		return logbookDecision(
+			item.entry,
+			key,
+			links,
+			anchored ? opens.get(item.entry) : undefined,
+			book.ends?.get(item.entry)
+		);
 	};
 	const items = joinHtml(book.items.map((item, i) => itemHtml(item, html`i${i}`, true)));
 	const doing = liveBuild(view, book.feature);
@@ -3955,7 +3973,7 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS, build
 			const key = html`p${i}`;
 			if (item.kind === 'session') return logbookSession(item.session, key, links, null);
 			if (item.kind === 'review') return logbookReview(item.review, key, links, null);
-			return logbookDecision(item.entry, key, links);
+			return logbookDecision(item.entry, key, links, undefined, book.ends?.get(item.entry));
 		})
 	);
 	return joinHtml([

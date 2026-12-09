@@ -24,7 +24,19 @@ nightjar logbook --session SESSION_ID --follow  # one running session's lines, u
 
 `--follow` only reads: it never steers a session. With a Feature it moves from session to session as the build goes on and exits when the build ends. A Feature that is not building prints its Logbook, says so and exits. If Nightjar's process is gone in the middle of a build it prints a line saying the run stopped and exits 1.
 
+Under the decision that ended a Build that Failed or was Handed back, `nightjar logbook 42` prints where it went wrong, as [the Logbook page](#where-a-build-ended) says it: `Ended in Session 7fabb4aa, a fix round, at Tool call 214 (check red)`.
+
 `nightjar logbook` for a Feature or a session it has nothing about prints a message and exits 1; a wrong argument exits 2. A Feature built before the Logbook existed shows its sessions from `.factory/runs.jsonl`, with a note that its decisions were not recorded.
+
+## Where a Build ended
+
+A Build that **Failed** or was **Handed back** names where it went wrong, beside the reason it already gives: the Session that ended it, and that Session's last **unrecovered failure** (a failed Tool call the Session did not recover from, [below](#the-timeline-and-the-pane)), with its class. *"Failed: the check stayed red after 3 fix rounds. Ended in a fix round, at Tool call 214 (check red)."* The sentence is a link to `/sessions/<id>#call-<n>`, the Session's page with that Tool call selected. It shows:
+
+- on the Fleet, in each Build's row under the reason (a reason a newer Build gave already still reads "Same reason as the 3rd Build", with the link beside it);
+- on the Logbook page, under the decision that ended the Build, in the open part of the build's map, in the list of every entry and in the Feature's drawer;
+- in `nightjar logbook 42`, as the line above, and in the Case file `nightjar diagnose` prints, which embeds the Logbook.
+
+The Session is the last one the Build's Logbook entries name up to the entry that ended it. A Build whose entries name no Session has no link, and nor does one that no entry ended (its run was lost). Where the Session has no Transcript on this machine, or none of its Tool calls failed without recovering (it ran out of budget or time, or the check was red outside any Session), the link opens the Session alone and the sentence says why it names no Tool call: *"Ended in a build; its Transcript is not on this machine"*, or *"Ended in a build; none of its Tool calls failed without recovering"*. It is worked out each time the page or the command reads, from the Logbook and the Transcript: the Logbook has no entry of its own for it, and the build loop never reads it.
 
 ## A Session's page
 
