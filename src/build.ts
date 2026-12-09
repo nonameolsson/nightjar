@@ -284,7 +284,7 @@ export interface Deps {
 	readonly runCheck: RunCheck;
 	// factory.json's quickCheck, run through the same shell and environment as the check, outside the sandbox
 	readonly runQuick: RunCheck;
-	// a factory.json `tests` entry's command in a Proof run, run as the check is, outside the sandbox; a green run keeps its output, which a Proof round is handed
+	// a `tests` command, run as the check is; a green run keeps its output for the Proof round
 	readonly runProof: RunCheck;
 	// the worktree setup command, run through the same shell as the check
 	readonly runSetup: RunCheck;
@@ -336,6 +336,8 @@ export interface Setup extends WorkflowSettings {
 	readonly setupCommand?: string;
 	// factory.json's tests: the test files and how to run them, which a Ticket's Proof run reads; none, no Proof run
 	readonly tests?: readonly TestsConfig[];
+	// factory.json's gate.loadFailure, which the Proof run reads; Vitest's when left out
+	readonly loadFailure?: string;
 	// the reserved ports as environment variables, held by the run for its whole life
 	readonly portEnv?: Readonly<Record<string, string>>;
 	readonly allowApiKey: boolean;
@@ -1277,7 +1279,7 @@ class FeatureRun {
 		[];
 	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
 	private readonly baseRed = new Map<string, Set<string>>();
-	// each test file the Tickets' Proof runs ran this run, with its verdict, for the pull request's Proof section
+	// each file's Proof verdict this run, for the draft's Proof section
 	private readonly proofs: ProofResult[] = [];
 	private featureComments: Comment[] = [];
 	// the run's Feedback round that landed, whose feedback gets its replies after the push
@@ -2429,7 +2431,7 @@ class FeatureRun {
 			of: { kind: 'build' as const, ...this.output },
 			...(o.resumed === undefined ? {} : { resumed: o.resumed })
 		});
-		// a green check gets the Proof run, and a file it leaves not proven the Ticket's one Proof round, with its own check and fix rounds; a pause that came after a green check is the run's once the Ticket is committed
+		// a pause after a green check is the run's once the Ticket is committed
 		const proved =
 			checked.halt === undefined && checked.check.ok
 				? await this.proveWithRound(ticket, before, sessionId, checked)
@@ -2606,7 +2608,7 @@ class FeatureRun {
 		return { fixed: withRound(checked) };
 	}
 
-	// The entries of the build Session's `tests` the Ticket's commit records as `Factory-Test` trailers: a file its Proof run covers (the test files the Ticket changed since `before`), with one of the Ticket's acceptance criteria. None for a repo without `tests` and for a note Workflow.
+	// The `tests` entries kept as `Factory-Test` trailers; none for a repo without `tests` or a note Workflow.
 	private async testsShown(
 		ticket: Ticket,
 		before: string,
@@ -2643,13 +2645,13 @@ class FeatureRun {
 		return ended;
 	}
 
-	// The Ticket's Proof run with no Proof round, for the winning Take of a Ticket built in Takes, which is already committed.
+	// The winning Take's Proof run, with no Proof round.
 	private async prove(ticket: Ticket, before: string): Promise<void> {
 		const run = await this.proofRunOf(ticket, before);
 		if (run !== null) this.noteProof(ticket, run.commit, run.results);
 	}
 
-	// The Ticket's Proof run: the test files its work changed since `before`, run on the base commit the branch holds (src/proof.ts). Null for a repo without `tests` or a note Workflow, and when the Ticket has nothing to prove.
+	// The Ticket's Proof run (src/proof.ts); null when there is nothing to prove.
 	private async proofRunOf(
 		ticket: Ticket,
 		before: string
@@ -2688,13 +2690,14 @@ class FeatureRun {
 				worktrees: this.setup.worktrees,
 				gitEnv: this.setup.env,
 				runEnv: envOf(this.setup),
-				...(this.setup.setupCommand === undefined ? {} : { setupCommand: this.setup.setupCommand })
+				...(this.setup.setupCommand === undefined ? {} : { setupCommand: this.setup.setupCommand }),
+				...(this.setup.loadFailure === undefined ? {} : { loadFailure: this.setup.loadFailure })
 			}
 		);
 		return ran.results.length === 0 ? null : { ...ran, commit };
 	}
 
-	// A Ticket's last Proof run, kept for the pull request's Proof section and written to the Logbook; it changes no Signal and no outcome.
+	// Keeps a Ticket's last Proof run for the draft and the Logbook; advisory only.
 	private noteProof(ticket: Ticket, commit: string, results: readonly ProofResult[]): void {
 		this.proofs.push(...results);
 		this.note({

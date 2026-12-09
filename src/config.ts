@@ -406,6 +406,10 @@ const Gate = z
 			description:
 				'A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report'
 		}),
+		loadFailure: linePattern(true).optional().meta({
+			description:
+				'A regular expression, tried on each failing test name the gate reads, that matches a file failing to load rather than a test failing; its first group is the file. The Proof run does not count such a name as proof. Left out, Vitest\'s "x.spec.ts [ x.spec.ts ]" matches.'
+		}),
 		stages: z
 			.strictObject({
 				red: linePattern(true).meta({

@@ -274,6 +274,7 @@ describe('loadConfig', () => {
 		const asked = {
 			failingTest: '^not ok \\d+ - (.+)$',
 			ignore: '^budget: ',
+			loadFailure: '^(\\S+) failed to load$',
 			stages: { red: '^(\\S+)\\s+red\\b', log: '.cache/{stage}.log' }
 		};
 		write({ ...VALID, gate: asked });
@@ -284,6 +285,7 @@ describe('loadConfig', () => {
 		['a pattern that is no regular expression', { failingTest: '(' }, 'gate.failingTest'],
 		['a failingTest with no group for the name', { failingTest: '^FAIL' }, 'gate.failingTest'],
 		['an ignore that is no regular expression', { ignore: '[' }, 'gate.ignore'],
+		['a loadFailure with no group for the file', { loadFailure: 'failed' }, 'gate.loadFailure'],
 		['a stage pattern with no group', { stages: { red: 'red' } }, 'gate.stages.red'],
 		[
 			'a stage log with no {stage}',

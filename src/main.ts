@@ -377,6 +377,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			preflight: own.preflight,
 			...(own.setup === undefined ? {} : { setupCommand: own.setup }),
 			...(own.tests === undefined ? {} : { tests: own.tests }),
+			...(own.gate?.loadFailure === undefined ? {} : { loadFailure: own.gate.loadFailure }),
 			...(own.workflows === undefined ? {} : { workflows: own.workflows }),
 			...(own.defaultWorkflow === undefined ? {} : { defaultWorkflow: own.defaultWorkflow }),
 			brokenWorkflows: parts.workflowProblems,

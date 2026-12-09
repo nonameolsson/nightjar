@@ -1,8 +1,9 @@
-// The Proof run (GLOSSARY.md): the test files a Ticket added or changed, run on the base commit its branch holds, in the base worktree and outside the sandbox (ADR 0005, ADR 0029). A file red there with a failing test named in it is proven: it shows what the Feature changed. One green there is not proven: it passes without the change. One red with no failing test named in it is not run, once a command that ran it with other files has run it again alone. A Ticket with a file not proven gets one Proof round (src/build.ts), whose Session tightens the test or says why it cannot fail on the base. Proof is advisory: it changes no Signal, no verdict and no Publish.
+// The Proof run (GLOSSARY.md): a Ticket's test files run on the base commit, outside the sandbox (ADR 0005, ADR 0029); advisory, it changes no Signal, verdict or Publish.
 import { posix } from 'node:path';
 import type { BaseTurns } from './base-turns.js';
 import type { CheckResult, RunCheck } from './check.js';
 import { PROOF_FILES, type TestsConfig } from './config.js';
+import { DEFAULT_LOAD_FAILURE } from './gate.js';
 import type { Env } from './git.js';
 import type { ItemId } from './tracker.js';
 import { GitFailure, type OpenBaseWorktree, type TestShown, type TicketTest } from './worktree.js';
@@ -37,7 +38,7 @@ const matches = (file: string, globs: readonly string[]): boolean =>
 const entryOf = (file: string, tests: readonly TestsConfig[]): TestsConfig | undefined =>
 	tests.find((entry) => matches(file, entry.files));
 
-// A Ticket's test files, by the entry that runs them, in the entries' order. None when the Ticket changed no test file, or changed only test and support files: a Ticket that only adds tests is not asked to show a change it does not make.
+// A Ticket's test files by entry; none when it changed only test and support files, as it makes no change to show.
 export function testsToProve(
 	changed: readonly string[],
 	tests: readonly TestsConfig[]
@@ -52,14 +53,14 @@ export function testsToProve(
 		.filter((group) => group.files.length > 0);
 }
 
-// A criterion as the Ticket words it and as a Session may copy it: whitespace folded, a leading list marker and checkbox dropped.
+// A criterion with spacing, list marker and checkbox ignored, so a copy matches.
 const criterionKey = (text: string): string =>
 	text
 		.replace(/^\s*(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/, '')
 		.replace(/\s+/g, ' ')
 		.trim();
 
-// The entries of a build answer's `tests` that Nightjar keeps: a file the Proof run covers (a test file the Ticket changed that an entry's `files` match, see `testsToProve`) with one of the Ticket's acceptance criteria. Each kept entry names the criterion as the Ticket words it. A file named twice keeps its first entry; the rest are dropped.
+// The answer's `tests` entries kept: a covered file with one of the Ticket's criteria, first entry per file.
 export function keptTests(
 	named: readonly { readonly file: string; readonly criterion: string }[],
 	covered: readonly string[],
@@ -75,7 +76,7 @@ export function keptTests(
 	return [...kept.values()];
 }
 
-// The results with the criterion beside each file a Ticket's commit names one for, read back from the branch's `Factory-Test` trailers; the last entry for a Ticket's file wins.
+// The results with the criterion from the branch's `Factory-Test` trailers; the last one wins.
 export function withCriteria(
 	results: readonly ProofResult[],
 	shown: readonly TicketTest[]
@@ -89,25 +90,29 @@ export function withCriteria(
 // A path quoted for the shell.
 const quoted = (file: string) => `'${file.replaceAll("'", `'\\''`)}'`;
 
-// An entry's command with its files in place of `{files}`, each quoted and relative to the worktree's root.
-// A function replacement, so a `$&` or `$$` in a file name is copied as it is rather than read as a replacement pattern.
+// A function replacement, so `$&` in a file name is copied as it is.
 export const commandFor = (run: string, files: readonly string[]): string =>
 	run.replaceAll(PROOF_FILES, () => files.map(quoted).join(' '));
 
-// The line Vitest prints for a file that did not load, `FAIL x.spec.ts [ x.spec.ts ]` (with a project, `FAIL |unit| x.spec.ts [ x.spec.ts ]`): the gate reads its name as a failing test, but no test in the file failed, so it names the file and proves nothing.
-const LOAD_FAILURE = /^(?:.*\s)?(\S+)\s+\[\s*\1\s*\]$/;
+// A name `loadFailure` matches is a file failing to load, which proves nothing.
+const didNotLoad = (test: string, file: string, loadFailure: RegExp): boolean => {
+	const named = loadFailure.exec(test)?.[1];
+	return named !== undefined && (file.endsWith(named) || named.endsWith(file));
+};
 
-// Each file's verdict from its command's run on the base, read with the repo's gate as the check's output is.
+// Each file's verdict from its command's run, read with the repo's gate.
 export function verdictsOf(
 	ticket: ItemId,
 	files: readonly string[],
-	check: CheckResult
+	check: CheckResult,
+	loadFailure: string = DEFAULT_LOAD_FAILURE
 ): ProofResult[] {
 	if (check.ok) return files.map((file) => ({ ticket, file, verdict: 'not proven' }));
 	if (check.broken === true) return notRun(ticket, files, NOT_RUN.broken);
-	const failing = (check.failing ?? []).filter((test) => !LOAD_FAILURE.test(test));
+	const load = new RegExp(loadFailure);
+	const failing = check.failing ?? [];
 	return files.map((file) =>
-		failing.some((test) => test.includes(file))
+		failing.some((test) => test.includes(file) && !didNotLoad(test, file, load))
 			? { ticket, file, verdict: 'proven' }
 			: { ticket, file, verdict: 'not run', reason: NOT_RUN.unnamed }
 	);
@@ -116,14 +121,14 @@ export function verdictsOf(
 const notRun = (ticket: ItemId, files: readonly string[], reason: string): ProofResult[] =>
 	files.map((file) => ({ ticket, file, verdict: 'not run', reason }));
 
-// One entry's command as it ran on the base, with the files it ran and its report: the gate report of a red run, the output cut as a fix round's report is of a green one.
+// One command as it ran on the base: its files and its report.
 export interface ProofCommand {
 	readonly command: string;
 	readonly files: readonly string[];
 	readonly report: string;
 }
 
-// What a Proof run gives: each file's verdict, and each command it ran, a file's lone re-run after the shared command too, which a Proof round is handed.
+// A Proof run's verdicts and the commands it ran, which a Proof round is handed.
 export interface ProofRunEnd {
 	readonly results: readonly ProofResult[];
 	readonly commands: readonly ProofCommand[];
@@ -158,9 +163,11 @@ export interface ProofWork {
 	readonly gitEnv: Env;
 	readonly runEnv: Env;
 	readonly setupCommand?: string;
+	// the gate's loadFailure pattern; Vitest's when left out
+	readonly loadFailure?: string;
 }
 
-// The Ticket's Proof run, in its turn in the base worktree: setup when the worktree needs it, the Ticket's test files and the Feature's support files copied in, each entry's command on its own files, then again on each file alone that a red command over several files named no failing test in, and the worktree left as the base commit has it before the next turn. No result when there is nothing to prove.
+// The Ticket's Proof run, in its turn in the base worktree, which is put back before the next turn.
 export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<ProofRunEnd> {
 	const groups = testsToProve(work.changed, work.tests);
 	if (groups.length === 0) return NOTHING;
@@ -204,15 +211,16 @@ export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<Proo
 					return check;
 				};
 				const check = await runOn(files);
-				// a shared command red with no failing test named in a file may be red for another file: that file runs again alone, and that run gives its verdict
+				// a shared run may be red for another file, so a file it names no test in runs alone
 				const again = files.length > 1 && !check.ok && check.broken !== true;
-				for (const result of verdictsOf(work.ticket, files, check)) {
+				for (const result of verdictsOf(work.ticket, files, check, work.loadFailure)) {
 					if (!again || result.verdict !== 'not run') {
 						results.push(result);
 						continue;
 					}
 					seams.say(`proof ${short}: running ${result.file} again alone on the base`);
-					results.push(...verdictsOf(work.ticket, [result.file], await runOn([result.file])));
+					const alone = await runOn([result.file]);
+					results.push(...verdictsOf(work.ticket, [result.file], alone, work.loadFailure));
 				}
 			}
 			return { results, commands };
@@ -265,7 +273,7 @@ export function proofCounts(results: readonly ProofResult[]): {
 	return { proven: of('proven'), notProven: of('not proven'), notRun: of('not run') };
 }
 
-// The draft's Proof section: each Ticket in the order built, with each of its test files and the verdict, the reason beside one not run or, as its Proof round gave it, one not proven, and the criterion it shows when named; null when no file ran.
+// The draft's Proof section, per Ticket; null when no file ran.
 export function proofSection(
 	results: readonly ProofResult[],
 	ref: (id: ItemId) => string,

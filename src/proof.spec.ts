@@ -151,6 +151,19 @@ describe('verdictsOf', () => {
 		).toEqual([{ ticket: '2', file: 'src/a.spec.ts', verdict: 'proven' }]);
 	});
 
+	it('reads a repo’s own loadFailure pattern in place of Vitest’s', () => {
+		const own = '^(\\S+) failed to load$';
+		const failing = ['src/a.spec.ts failed to load', 'src/b.spec.ts > b > fails'];
+		expect(verdictsOf('2', ['src/a.spec.ts', 'src/b.spec.ts'], red(failing), own)).toEqual([
+			{ ticket: '2', file: 'src/a.spec.ts', verdict: 'not run', reason: NOT_RUN.unnamed },
+			{ ticket: '2', file: 'src/b.spec.ts', verdict: 'proven' }
+		]);
+		// with the default pattern, that name is a test in the file
+		expect(verdictsOf('2', ['src/a.spec.ts'], red(failing))).toEqual([
+			{ ticket: '2', file: 'src/a.spec.ts', verdict: 'proven' }
+		]);
+	});
+
 	it('calls every file not proven on a green run, and not run on one that could not start', () => {
 		expect(verdictsOf('2', ['a.spec.ts'], { ok: true, tail: '' })).toEqual([
 			{ ticket: '2', file: 'a.spec.ts', verdict: 'not proven' }

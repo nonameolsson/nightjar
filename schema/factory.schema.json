@@ -234,6 +234,10 @@
 					"description": "A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report",
 					"type": "string"
 				},
+				"loadFailure": {
+					"description": "A regular expression, tried on each failing test name the gate reads, that matches a file failing to load rather than a test failing; its first group is the file. The Proof run does not count such a name as proof. Left out, Vitest's \"x.spec.ts [ x.spec.ts ]\" matches.",
+					"type": "string"
+				},
 				"stages": {
 					"description": "How to find the red stages when the check is split into stages. Left out, the report names none.",
 					"type": "object",
