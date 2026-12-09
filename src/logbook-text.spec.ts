@@ -306,6 +306,14 @@ describe('decisionText', () => {
 			],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[
+				{ kind: 'markFailed', why: 'Forbidden' },
+				'The Tracker refused the Nightjar mark: Forbidden'
+			],
+			[
+				{ kind: 'markFailed', why: 'Forbidden', on: 'pull' },
+				'The Code host refused the Nightjar mark on the draft pull request: Forbidden'
+			],
+			[
 				{
 					kind: 'stranded',
 					started: '2026-12-03T14:14:00.000Z',

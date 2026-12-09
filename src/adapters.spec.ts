@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeAdapters } from './adapters.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { ConfigError, type Config } from './config.js';
-import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES } from './signals.js';
 let dir: string;
 beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), 'nightjar-adapters-'));
@@ -31,6 +31,7 @@ const config = (over: Partial<Config>): Config => ({
 	check: 'make check',
 	allowedCommands: [],
 	signals: DEFAULT_SIGNAL_NAMES,
+	mark: DEFAULT_MARK,
 	...over
 });
 
@@ -161,8 +162,25 @@ describe('makeAdapters with a module', () => {
 			root: dir,
 			options: { project: 'p' },
 			signals: DEFAULT_SIGNAL_NAMES,
+			mark: 'nightjar',
 			trusted: ['ann']
 		});
+	});
+
+	it('hands the module the name factory.json gives the Nightjar mark', async () => {
+		moduleFile(
+			'tracker.mjs',
+			`export const createTracker = async (context) => (${trackerBody('me: async () => context.mark,')});`
+		);
+		const { tracker } = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './tracker.mjs' },
+				mark: 'built-by-nightjar'
+			}),
+			dir,
+			env()
+		);
+		expect(await tracker.me()).toBe('built-by-nightjar');
 	});
 
 	it('refuses a module that is not there, naming the path', async () => {
@@ -350,6 +368,43 @@ describe('makeAdapters and creating Features', () => {
 		).toBe(
 			'factory.json: codeHost: createCodeHost in ./odd-evidence.mjs returned a Code host whose attachEvidence is not a function'
 		);
+	});
+
+	it('loads a Code host module without markPull, and one with it, and refuses one whose markPull is no function', async () => {
+		moduleFile('old.mjs', `export const createCodeHost = () => (${HOST_BODY});`);
+		moduleFile(
+			'marks.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', markPull: async () => {} }')});`
+		);
+		for (const path of ['./old.mjs', './marks.mjs']) {
+			const { codeHost } = await makeAdapters(
+				config({ codeHost: { type: 'module', path } }),
+				dir,
+				env()
+			);
+			expect(typeof codeHost.markPull).toBe(path === './old.mjs' ? 'undefined' : 'function');
+		}
+		moduleFile(
+			'odd-mark.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', markPull: 1 }')});`
+		);
+		expect(await refusal(config({ codeHost: { type: 'module', path: './odd-mark.mjs' } }))).toBe(
+			'factory.json: codeHost: createCodeHost in ./odd-mark.mjs returned a Code host whose markPull is not a function'
+		);
+	});
+
+	it('hands a Code host module the name factory.json gives the Nightjar mark', async () => {
+		moduleFile(
+			'named.mjs',
+			`export const createCodeHost = (context) => (${HOST_BODY.replace(/\}$/, ', markPull: async () => { throw new Error(context.mark); } }')});`
+		);
+		const { codeHost } = await makeAdapters(
+			config({ codeHost: { type: 'module', path: './named.mjs' }, mark: 'built-by-nightjar' }),
+			dir,
+			env()
+		);
+		// the module says the name it was given by refusing with it
+		await expect(codeHost.markPull?.({ id: 1, url: 'u' })).rejects.toThrow('built-by-nightjar');
 	});
 
 	it('refuses a Code host module with only one of feedback and reply, or one that is no function', async () => {
@@ -725,6 +780,65 @@ describe('makeAdapters and explorations', () => {
 		);
 		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
 			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose explorations is not a function'
+		);
+	});
+});
+
+describe('makeAdapters and addMark', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		moduleFile(
+			'marks.mjs',
+			`export const createTracker = () => (${trackerBody('addMark: async () => {},')});`
+		);
+		signedInAz();
+		const adapters = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './marks.mjs' },
+				codeHost: { ...repos, organization: 'other' }
+			}),
+			dir,
+			env()
+		);
+		expect(typeof adapters.tracker.addMark).toBe('function');
+	});
+
+	it('marks on Azure DevOps under the name factory.json gives: a tag on the work item, a label on the pull request', async () => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+		ado.repository('app');
+		signedInAz();
+		const feature = ado.workItem({ type: 'Feature', title: 'A Feature' });
+		const { tracker, codeHost } = await makeAdapters(
+			config({ tracker: boards('contoso'), codeHost: repos, mark: 'built-by-nightjar' }),
+			dir,
+			env(),
+			{ request: ado.request }
+		);
+		const pull = await codeHost.createDraft({
+			title: 'A Feature',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		await tracker.addMark?.(String(feature));
+		await codeHost.markPull?.(pull);
+		expect(ado.tagsOf(feature)).toEqual(['built-by-nightjar']);
+		expect(ado.labelsOf(pull.id)).toEqual(['built-by-nightjar']);
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off, so it never marks', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('addMark' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose addMark is not a function', async () => {
+		moduleFile('bad.mjs', `export const createTracker = () => (${trackerBody('addMark: 1,')});`);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose addMark is not a function'
 		);
 	});
 });

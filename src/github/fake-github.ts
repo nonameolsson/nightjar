@@ -403,6 +403,13 @@ export class FakeGitHub {
 		return { ...issue.pull, title: issue.title, body: issue.body ?? '' };
 	}
 
+	// The names of the labels on issue or pull request `number`, in the order they were put on.
+	labelsOf(number: number): string[] {
+		const issue = this.issues.get(number);
+		if (issue === undefined) throw new Error(`the fake GitHub has no issue #${String(number)}`);
+		return [...issue.labels];
+	}
+
 	// The bodies of the comments on issue or pull request `number`, oldest first.
 	said(number: number): string[] {
 		return (this.comments.get(number) ?? []).map((c) => c.body);

@@ -7,7 +7,7 @@ import type { Config } from './config.js';
 import { oneEscape } from './fakes/github.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { FakeGitHub } from './github/fake-github.js';
-import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES } from './signals.js';
 
 let m: Machine;
 afterEach(() => m.remove());
@@ -18,7 +18,36 @@ const config = (over: Partial<Config>): Config => ({
 	check: 'make check',
 	allowedCommands: [],
 	signals: DEFAULT_SIGNAL_NAMES,
+	mark: DEFAULT_MARK,
 	...over
+});
+
+describe('Adapters.tracker.addMark', () => {
+	const marked = async (over: Partial<Config>) => {
+		m = machine();
+		const github = new FakeGitHub('acme/widgets', 'ann');
+		const number = github.issue({
+			title: 'A Feature',
+			body: null,
+			state: 'open',
+			labels: [],
+			assignees: ['ann']
+		});
+		const tracker = { type: 'github' as const, repo: 'acme/widgets' };
+		const adapters = await makeAdapters(config({ tracker, ...over }), m.root, m.env, {
+			gh: github.gh
+		});
+		await adapters.tracker.addMark?.(String(number));
+		return github.labelsOf(number);
+	};
+
+	it('puts the nightjar label on the issue, factory.json leaving the mark out', async () => {
+		expect(await marked({})).toEqual(['nightjar']);
+	});
+
+	it('puts the name factory.json gives the mark on it', async () => {
+		expect(await marked({ mark: 'built-by-nightjar' })).toEqual(['built-by-nightjar']);
+	});
 });
 
 describe('Adapters.prepareSignals', () => {

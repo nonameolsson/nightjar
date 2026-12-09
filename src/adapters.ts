@@ -90,6 +90,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const account = tracker.account?.bind(tracker);
 	const referenced = tracker.referenced?.bind(tracker);
 	const explorations = tracker.explorations?.bind(tracker);
+	const addMark = tracker.addMark?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -114,6 +115,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(account === undefined ? {} : { account }),
 		...(referenced === undefined ? {} : { referenced }),
 		...(explorations === undefined ? {} : { explorations }),
+		...(addMark === undefined ? {} : { addMark }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};
 }
@@ -176,7 +178,7 @@ const TRACKERS: {
 		const api = m.azureDevOps(organization);
 		const items = `https://dev.azure.com/${encodeURIComponent(organization)}/${encodeURIComponent(project)}/_workitems/edit/`;
 		return Promise.resolve({
-			tracker: new AzureBoardsTracker(api, spec, m.config.signals, m.config.trusted),
+			tracker: new AzureBoardsTracker(api, spec, m.config.signals, m.config.trusted, m.config.mark),
 			checked: (person) => `Azure DevOps as ${person} on ${organization}/${project}`,
 			// the sign-in's own refusal names `az login` and the token
 			fix: asSaid,
@@ -196,10 +198,10 @@ const TRACKERS: {
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
 		return {
-			tracker: new GitHubTracker(named, m.gh, m.config.signals, m.config.trusted),
+			tracker: new GitHubTracker(named, m.gh, m.config.signals, m.config.trusted, m.config.mark),
 			checked: (person) => `gh as ${person} on ${named}`,
 			fix: ghFix,
-			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals),
+			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals, m.config.mark),
 			cannotCreate: null,
 			cannotSweep:
 				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
@@ -247,7 +249,8 @@ const CODE_HOSTS: {
 				{
 					trusted: m.config.trusted,
 					trustedChecks: spec.trustedChecks,
-					branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
+					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
+					mark: m.config.mark
 				}
 			),
 			repo,
@@ -276,7 +279,8 @@ const CODE_HOSTS: {
 					referencesAs,
 					trusted: m.config.trusted,
 					trustedChecks,
-					branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
+					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
+					mark: m.config.mark
 				},
 				(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
 			);
@@ -359,6 +363,7 @@ export async function makeAdapters(
 		context: {
 			root,
 			signals: config.signals,
+			mark: config.mark,
 			...(config.trusted === undefined ? {} : { trusted: config.trusted })
 		},
 		origin: originUrl,
