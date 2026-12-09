@@ -699,6 +699,8 @@ From anywhere inside the repo:
 nightjar doctor
 ```
 
+`nightjar --help` lists every command by job; `nightjar COMMAND --help` (for example `nightjar logbook --help`) prints that command's own usage.
+
 | Command                | What it does                                                                                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
 | `init`                 | Asks for the Tracker and Code host, writes `factory.json`, creates the Signal labels, checks the logins. See [Set up](#set-up-nightjar-init). |
