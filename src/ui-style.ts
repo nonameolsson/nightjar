@@ -820,6 +820,9 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-fold summary .tx-target { color: var(--muted); }
 .tx-fold-list { margin: 0 0 0 12px; }
 .tx-bar { border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; margin: 0 0 8px; padding: 4px 10px; }
+.tx-failures { font-size: 13px; margin: 0 0 8px; }
+.tx-failures a { text-underline-offset: 2px; }
+.tx-failures .tx-unrecovered { color: var(--ink); font-weight: 500; }
 .tx-jumps { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
 .tx-jumps a, .tx-jumps .tx-none { align-items: center; display: inline-flex; gap: 6px; min-height: 24px; }
 .tx-jumps small, .tx-none, .tx-loop-calls { color: var(--muted); }

@@ -1,7 +1,7 @@
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { sessionPassages } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
+import { TRANSCRIPT_SCRIPT, failuresLine, transcriptView } from './ui-transcript.js';
 
 const assistant = (content: object[], message: object = {}) =>
 	JSON.stringify({ type: 'assistant', message: { ...message, content } });
@@ -728,5 +728,67 @@ describe('transcriptView failure classes', () => {
 		]);
 		expect(page).toContain('<li id="passage-1" class="tx-passage changed">');
 		expect(page).toContain('<li id="passage-2" class="tx-passage failed">');
+	});
+});
+
+describe('failuresLine', () => {
+	const text = (value: string) => assistant([{ type: 'text', text: value }]);
+	const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+		assistant([tool(id, name, input)]),
+		user([{ ...result(id, out), ...(isError ? { is_error: true } : {}) }])
+	];
+	const missed = '<tool_use_error>String to replace not found in file.\nString: a</tool_use_error>';
+	const edit = (id: string, out = 'The file has been updated.', isError = false) =>
+		call(id, 'Edit', { file_path: 'src/x.ts', old_string: 'a', new_string: 'b' }, out, isError);
+	const red = (id: string, command = 'npm test') =>
+		call(id, 'Bash', { command }, 'Exit code 1\n FAIL  src/x.spec.ts', true);
+	const line = (lines: string[]) => failuresLine(sessionPassages(lines, { env: {}, check: [] }));
+	const to = (n: number, words: string) =>
+		`<a href="#call-${String(n)}" data-jump="call-${String(n)}">${words}</a>`;
+
+	it('counts the failed Tool calls by class, recovered and not apart, each class linking to its first Tool call', () => {
+		const page = line([
+			text('Working'),
+			...call(
+				'a',
+				'Bash',
+				{ command: 'npm test' },
+				'Exit code 1\nError: listen EPERM: operation not permitted',
+				true
+			),
+			...call('b', 'Bash', { command: 'npm test -- src/x.spec.ts' }),
+			...edit('c', missed, true),
+			...edit('d'),
+			...red('e'),
+			text('Done.')
+		]);
+		expect(page).toBe(
+			`<p class="tx-failures" aria-label="Failed Tool calls">3 Tool calls failed, 2 recovered: ${to(1, '1 refused by the sandbox')}, ${to(3, '1 edit missed')}. <span class="tx-unrecovered">1 not recovered</span>: ${to(5, 'command failed')}.</p>`
+		);
+	});
+
+	it('names the first Tool call of a class in its group, and leaves the count out where a group holds one class', () => {
+		const page = line([text('Working'), ...red('a'), ...red('b', 'npm run lint'), text('Done.')]);
+		expect(page).toBe(
+			`<p class="tx-failures" aria-label="Failed Tool calls">2 Tool calls failed, none recovered: ${to(1, 'command failed')}.</p>`
+		);
+	});
+
+	it('says all recovered where the Session worked past every failure', () => {
+		const page = line([text('Working'), ...edit('a', missed, true), ...edit('b'), text('Done.')]);
+		expect(page).toBe(
+			`<p class="tx-failures" aria-label="Failed Tool calls">1 Tool call failed, all recovered: ${to(1, 'edit missed')}.</p>`
+		);
+		expect(page).not.toContain('not recovered');
+	});
+
+	it('leaves the line out where no Tool call failed', () => {
+		expect(line([text('Working'), ...edit('a'), text('Done.')])).toBe('');
+		expect(line([text('Hello')])).toBe('');
+	});
+
+	it('counts what a running Session holds so far: a failure with nothing after it is not recovered', () => {
+		const page = line([text('Working'), ...edit('a', missed, true)]);
+		expect(page).toContain('1 Tool call failed, none recovered');
 	});
 });

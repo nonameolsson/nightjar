@@ -193,7 +193,7 @@ import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
+import { TRANSCRIPT_SCRIPT, failuresLine, transcriptView } from './ui-transcript.js';
 import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
 import {
@@ -3519,8 +3519,10 @@ const sessionView = (
 	session: SessionView,
 	passages: PassagesOptions,
 	book: readonly LogbookEntry[]
-): Html =>
-	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id)}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
+): Html => {
+	const found = sessionPassages(session.transcript, passages);
+	return html`${failuresLine(found)}${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(found, session.runs, session.id)}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
+};
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;

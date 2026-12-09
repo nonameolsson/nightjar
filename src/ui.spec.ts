@@ -4407,6 +4407,54 @@ describe('nightjar ui Session page', () => {
 		expect(style).not.toMatch(/\.tx-mended[^{]*\{[^}]*--fault/);
 	});
 
+	it("counts a Session's failed Tool calls by class in one line above its Transcript, each class linking to its first Tool call, and leaves it out where none failed", async () => {
+		const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+			assistant({ type: 'tool_use', id, name, input }),
+			{
+				type: 'user',
+				message: {
+					content: [
+						{
+							type: 'tool_result',
+							tool_use_id: id,
+							content: out,
+							...(isError ? { is_error: true } : {})
+						}
+					]
+				}
+			}
+		];
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'Running the specs' }),
+			...call(
+				'a',
+				'Bash',
+				{ command: 'npm test' },
+				'Exit code 1\nError: listen EPERM: operation not permitted 127.0.0.1:4000',
+				true
+			),
+			...call('b', 'Bash', { command: 'npm test -- src/x.spec.ts' }),
+			...call('c', 'Bash', { command: 'make verify' }, 'Exit code 1\nsrc/x.ts: error TS2322', true),
+			assistant({ type: 'text', text: 'It stays red.' })
+		]);
+		transcript('sess-2', [
+			assistant({ type: 'text', text: 'Reading' }),
+			...call('a', 'Read', { file_path: 'src/x.ts' }),
+			assistant({ type: 'text', text: 'Done.' })
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		expect(page).toContain(
+			'<p class="tx-failures" aria-label="Failed Tool calls">2 Tool calls failed, 1 recovered: <a href="#call-1" data-jump="call-1">refused by the sandbox</a>. <span class="tx-unrecovered">1 not recovered</span>: <a href="#call-3" data-jump="call-3">command failed</a>.</p>'
+		);
+		// above the Transcript, under the header, and each link names a Tool call the timeline has
+		expect(page.indexOf('class="tx-failures"')).toBeGreaterThan(page.indexOf('</header>'));
+		expect(page.indexOf('class="tx-failures"')).toBeLessThan(page.indexOf('class="tx-view"'));
+		expect(page).toContain('<li id="call-1" class="tx-call"');
+		expect(page).toContain('<li id="call-3" class="tx-call"');
+		expect((await get('/sessions/sess-2')).text).not.toContain('class="tx-failures"');
+	});
+
 	it('opens at the line its address names, selected, and works the timeline and the pane from the keyboard', async () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		await open();
@@ -5376,6 +5424,59 @@ describe('nightjar ui Session page', () => {
 			expect(ended?.head).toContain('<dt>Outcome</dt><dd>built</dd>');
 			// the stream stops sending
 			expect(await next(reader)).toBeNull();
+		});
+
+		it('brings the failures line again as the Transcript grows: a failure with nothing after it is not recovered until a later Tool call recovers it', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const reader = defined((await fetch(eventsUrl())).body, 'event stream').getReader();
+			const first = await next(reader);
+			expect(first?.view).not.toContain('tx-failures');
+			const edit = (id: string, out: string, isError: boolean) => {
+				grow(
+					assistant({
+						type: 'tool_use',
+						id,
+						name: 'Edit',
+						input: { file_path: 'src/x.ts', old_string: 'a', new_string: 'b' }
+					})
+				);
+				grow({
+					type: 'user',
+					message: {
+						content: [
+							{
+								type: 'tool_result',
+								tool_use_id: id,
+								content: out,
+								...(isError ? { is_error: true } : {})
+							}
+						]
+					}
+				});
+			};
+			// a push may come before the Transcript has all that was written: read until the view says it
+			const until = async (said: string) => {
+				for (let tries = 0; tries < 10; tries += 1) {
+					const got = await next(reader);
+					if (got?.view.includes(said) === true) return got.view;
+				}
+				throw new Error(`no push said ${said}`);
+			};
+			const missed =
+				'<tool_use_error>String to replace not found in file.\nString: a</tool_use_error>';
+			edit('a', missed, true);
+			expect(await until('1 Tool call failed, none recovered')).toContain(
+				'<a href="#call-1" data-jump="call-1">edit missed</a>.'
+			);
+			grow(assistant({ type: 'text', text: 'Trying again' }));
+			edit('b', 'The file has been updated.', false);
+			grow(assistant({ type: 'text', text: 'Done' }));
+			expect(await until('1 Tool call failed, all recovered')).toContain(
+				'<a href="#call-1" data-jump="call-1">edit missed</a>.'
+			);
+			await reader.cancel();
 		});
 
 		it('hides a secret in the view it sends', async () => {

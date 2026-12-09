@@ -197,6 +197,50 @@ const LOOP_CALLS_SHOWN = 8;
 const jumpLink = (n: number, text: Html) =>
 	html`<a href="#call-${n}" data-jump="call-${n}">${text}</a>`;
 
+// A failed Tool call's number and class, as the header's line counts them.
+interface Failed {
+	readonly n: number;
+	readonly cls: string;
+	readonly recovered: boolean;
+}
+
+// The classes of a group of failed Tool calls, in the fixed order of the list, each a link to its first Tool call in the group. Where the group holds one class its count is left out: the line has said it.
+function classLinks(group: readonly Failed[]): Html {
+	const by = new Map<string, number[]>();
+	for (const { n, cls } of group) by.set(cls, [...(by.get(cls) ?? []), n]);
+	const links = Object.entries(FAILURE_WORDS).flatMap(([cls, word]) => {
+		const calls = by.get(cls);
+		const first = calls?.[0];
+		if (calls === undefined || first === undefined) return [];
+		return [jumpLink(first, escape(by.size === 1 ? word : `${String(calls.length)} ${word}`))];
+	});
+	return joinHtml(links, html`, `);
+}
+
+// The line above the Transcript that counts the Session's failed Tool calls by class, recovered and not apart: "6 Tool calls failed, 5 recovered: 3 refused by the sandbox, 1 not allowed, 1 edit missed. 1 not recovered: check red." Each class links to its first Tool call in its group. Nothing where no Tool call failed; "all recovered" where the Session worked past every one. It is worked out from the Transcript as it stands, so a running Session's line follows it.
+export function failuresLine(found: SessionPassages): Html {
+	const failed: Failed[] = found.calls.flatMap((c) =>
+		c.failed && c.failure !== undefined
+			? [{ n: c.n, cls: c.failure.class, recovered: c.failure.recovered !== null }]
+			: []
+	);
+	if (failed.length === 0) return html``;
+	const mended = failed.filter((f) => f.recovered);
+	const open = failed.filter((f) => !f.recovered);
+	const lead =
+		mended.length === 0
+			? 'none recovered'
+			: open.length === 0
+				? 'all recovered'
+				: `${String(mended.length)} recovered`;
+	const first = html`${escape(`${callsText(failed.length)} failed, ${lead}: `)}${classLinks(mended.length === 0 ? open : mended)}.`;
+	const rest =
+		mended.length > 0 && open.length > 0
+			? html` <span class="tx-unrecovered">${open.length} not recovered</span>: ${classLinks(open)}.`
+			: '';
+	return html`<p class="tx-failures" aria-label="Failed Tool calls">${first}${rest}</p>`;
+}
+
 // The bar above the timeline: a jump to the first failed Tool call and to the first Tool call of the earliest loop, or a line that says the Session has none, then each loop with its Tool calls.
 function loopBar(found: SessionPassages): Html {
 	const { failed, loop } = found.jumps;
