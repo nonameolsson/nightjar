@@ -1276,9 +1276,11 @@ describe('workflows', () => {
 		expect(audit?.prompt).toMatch(/direct, transitive or peer/);
 		expect(audit?.prompt).toMatch(/peerDependencies/);
 		expect(audit?.prompt).toMatch(/base branch's lockfile/);
+		expect(audit?.prompt).toMatch(/whose range changed/);
+		expect(audit?.prompt).toMatch(/admits versions the old one did not/);
 		expect(audit?.prompt).toMatch(/never treat a licence you could not read as unchanged/);
 		expect(audit?.prompt).toMatch(
-			/every licence change and every unverified licence, even when there is none/
+			/every licence change, every unverified licence and every changed peer range, even when there is none/
 		);
 		expect(trim?.prompt).toMatch(/never take one off the list/);
 		expect(trim?.prompt).toMatch(/never change a version/);
