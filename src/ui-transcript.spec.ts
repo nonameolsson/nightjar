@@ -111,10 +111,12 @@ describe('transcriptView', () => {
 				'<template data-copy-text>Tool call 1 of Session sess-1, Ticket #266 of Feature #261\ncommand (Bash): echo &#34;&#60;b&#62;&#34;\ndone\n\nCommand:\n$ echo &#34;&#60;b&#62;&#34;\n\nOutput:\n&#60;b&#62;</template>'
 		);
 		// the script copies the template's text and says it did
-		expect(TRANSCRIPT_SCRIPT).toContain("closest('[data-copy-line]')");
-		expect(TRANSCRIPT_SCRIPT).toContain("detail.querySelector('template[data-copy-text]').content");
-		expect(TRANSCRIPT_SCRIPT).toContain('navigator.clipboard.writeText(text)');
-		expect(TRANSCRIPT_SCRIPT).toContain("tell('Copied.')");
+		expect(TRANSCRIPT_SCRIPT.source).toContain("closest('[data-copy-line]')");
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
+			'template instanceof HTMLTemplateElement ? template.content.textContent'
+		);
+		expect(TRANSCRIPT_SCRIPT.source).toContain('navigator.clipboard.writeText(text)');
+		expect(TRANSCRIPT_SCRIPT.source).toContain("tell('Copied.')");
 	});
 
 	describe('folds', () => {
@@ -202,17 +204,17 @@ describe('transcriptView', () => {
 		});
 
 		it('opens the fold a Tool call is in when its address or the arrows select it, and walks the folds as lines', () => {
-			expect(TRANSCRIPT_SCRIPT).toContain("link.closest('.tx-fold > details')");
-			expect(TRANSCRIPT_SCRIPT).toContain('if (how.open && fold)');
-			expect(TRANSCRIPT_SCRIPT).toContain('fold.open = true;');
+			expect(TRANSCRIPT_SCRIPT.source).toContain("link.closest('.tx-fold > details')");
+			expect(TRANSCRIPT_SCRIPT.source).toContain('if (how.open && fold)');
+			expect(TRANSCRIPT_SCRIPT.source).toContain('fold.open = true;');
 			// the address on load and a change of it open the fold; a click and the default selection do not
-			expect(TRANSCRIPT_SCRIPT).toContain(
+			expect(TRANSCRIPT_SCRIPT.source).toContain(
 				'{ scroll: first !== null, open: first !== null, person: first !== null }'
 			);
-			expect(TRANSCRIPT_SCRIPT).toContain('{ scroll: true, open: true, person: true }');
+			expect(TRANSCRIPT_SCRIPT.source).toContain('{ scroll: true, open: true, person: true }');
 			// the arrows pass over a Tool call in a closed fold, and stop at the fold's own line
-			expect(TRANSCRIPT_SCRIPT).toContain('.tx-list a[data-at], .tx-fold summary');
-			expect(TRANSCRIPT_SCRIPT).toContain("closest('details:not([open]) > ol')");
+			expect(TRANSCRIPT_SCRIPT.source).toContain('.tx-list a[data-at], .tx-fold summary');
+			expect(TRANSCRIPT_SCRIPT.source).toContain("closest('details:not([open]) > ol')");
 		});
 	});
 
@@ -294,38 +296,40 @@ describe('transcriptView', () => {
 		});
 
 		it('selects a jump’s Tool call, opening the fold that holds it', () => {
-			expect(TRANSCRIPT_SCRIPT).toContain("target.closest('a[data-jump]')");
-			expect(TRANSCRIPT_SCRIPT).toMatch(
-				/select\(jump\.dataset\.jump, \{\s*address: true,\s*scroll: true,\s*open: true,\s*focus: true,\s*person: true\s*\}\);/
+			expect(TRANSCRIPT_SCRIPT.source).toContain("target.closest('a[data-jump]')");
+			expect(TRANSCRIPT_SCRIPT.source).toMatch(
+				/select\(jump\.dataset\.jump \?\? null, \{\s*address: true,\s*scroll: true,\s*open: true,\s*focus: true,\s*person: true\s*\}\);/
 			);
 		});
 	});
 
 	it('runs as a script of its own in the browser', () => {
-		expect(() => new Script(TRANSCRIPT_SCRIPT)).not.toThrow();
+		expect(() => new Script(TRANSCRIPT_SCRIPT.source)).not.toThrow();
 		// in a block, so its names stay out of the scope the page's scripts share
-		expect(TRANSCRIPT_SCRIPT.trimStart().startsWith('{')).toBe(true);
-		expect(TRANSCRIPT_SCRIPT.trimEnd().endsWith('}')).toBe(true);
+		expect(TRANSCRIPT_SCRIPT.source.trimStart().startsWith('{')).toBe(true);
+		expect(TRANSCRIPT_SCRIPT.source.trimEnd().endsWith('}')).toBe(true);
 	});
 
 	it('listens where a running Session’s push leaves it, and tells a person’s selection from the page’s', () => {
 		// on `#panels`, which a push keeps, finding the Tool calls anew each time
-		expect(TRANSCRIPT_SCRIPT).toContain("const panels = document.getElementById('panels');");
-		expect(TRANSCRIPT_SCRIPT).toContain(
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
+			"const panels = document.getElementById('panels') ?? document.createElement('div');"
+		);
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
 			"const links = () => Array.from(panels.querySelectorAll('.tx-list a[data-at]'));"
 		);
 		// the follow script names the Tool call to select once it has drawn the Tool calls again
-		expect(TRANSCRIPT_SCRIPT).toMatch(
-			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*select\(e\.detail, \{\}\);/
+		expect(TRANSCRIPT_SCRIPT.source).toMatch(
+			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*if \(e instanceof CustomEvent && typeof e\.detail === 'string'\)\s*select\(e\.detail, \{\}\);/
 		);
 		// a click, a key, a jump or the address is the person's choice, and stops following
-		expect(TRANSCRIPT_SCRIPT).toMatch(
+		expect(TRANSCRIPT_SCRIPT.source).toMatch(
 			/if \(how\.person\)\s*panels\.dispatchEvent\(new CustomEvent\('line-chosen'\)\);/
 		);
-		expect(TRANSCRIPT_SCRIPT).toMatch(
-			/select\(a\.dataset\.at, \{\s*address: true,\s*pane: e\.detail === 0 \|\| stacked\.matches,\s*person: true\s*\}\);/
+		expect(TRANSCRIPT_SCRIPT.source).toMatch(
+			/select\(a\.dataset\.at \?\? null, \{\s*address: true,\s*pane: e\.detail === 0 \|\| stacked\.matches,\s*person: true\s*\}\);/
 		);
-		expect(TRANSCRIPT_SCRIPT).toContain(
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
 			'select(to.dataset.at, { address: true, focus: true, scroll: true, person: true });'
 		);
 	});
@@ -420,6 +424,6 @@ describe('transcriptView Passages', () => {
 	});
 
 	it('selects the words or a Tool call by its address', () => {
-		expect(TRANSCRIPT_SCRIPT).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
+		expect(TRANSCRIPT_SCRIPT.source).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
 	});
 });

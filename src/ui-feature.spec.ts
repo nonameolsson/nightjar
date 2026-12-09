@@ -1,14 +1,20 @@
 import { runInNewContext } from 'node:vm';
-import { Window } from 'happy-dom';
+import { HTMLElement, Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { browserScript, MORPH_SCRIPT } from './browser-script.js';
 import { checkFeatureTickets } from './doctor-feature.js';
-import { Idiomorph } from './fakes/browser.js';
+import { Idiomorph, STAND_IN_DOM } from './fakes/browser.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { FEATURE_SCRIPT, featureAnswer, featurePanel } from './ui-feature.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { detailFrom, readFeature } from './ui-tracker.js';
+
+// An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
+function element(found: unknown): HTMLElement {
+	if (found instanceof HTMLElement) return found;
+	throw new Error(`no HTML element: ${String(found)}`);
+}
 
 const links: Links = {
 	...NO_LINKS,
@@ -359,7 +365,9 @@ describe('the panel script', () => {
 			panels: { addEventListener: listen('panels') },
 			top: { addEventListener: listen('top') }
 		};
+		// one context for the three scripts, with the DOM's classes the drawer's checks name
 		const context: Record<string, unknown> = {
+			...STAND_IN_DOM,
 			document: {
 				getElementById: (id: string) => byId[id],
 				querySelectorAll: (sel: string) => (sel === '[data-drawer]' ? held : [title]),
@@ -370,13 +378,15 @@ describe('the panel script', () => {
 			Idiomorph
 		};
 		// the Board runs the morph's script ahead of the drawer's, which swaps the top in with it
-		runInNewContext(browserScript('morph'), context);
-		runInNewContext(FEATURE_SCRIPT, context);
+		runInNewContext(browserScript('morph').source, context);
+		runInNewContext(FEATURE_SCRIPT.source, context);
 		const fire = (name: string, type: string, e: unknown = {}) => {
 			for (const f of on[`${name}:${type}`] ?? []) f(e);
 		};
 		// the page's script calls this after each event
-		const refresh = () => (context.refreshDrawer as () => void)();
+		const refresh = () => {
+			runInNewContext('refreshDrawer()', context);
+		};
 		return { fire, title, dialog, content, fetch, top, held, refresh };
 	};
 
@@ -438,23 +448,20 @@ describe('the panel script', () => {
 		const doc = window.document;
 		doc.body.innerHTML = `<main id="panels"><button type="button" data-feature="1">Saved views</button><div data-drawer="1" hidden>${drawer('Ticket 1 of 3')}</div></main><dialog id="feature"><button type="button" data-close>Close</button><div id="feature-top"></div><div id="feature-body"></div></dialog>`;
 		// happy-dom runs each script in a scope of its own, where a browser shares one, so the morph and the drawer run as one script here, with the page's Idiomorph on the window
-		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature' });
-		window.eval(`${browserScript('morph')};${browserScript('feature')}`);
-		(doc.querySelector('button[data-feature]') as unknown as { click: () => void }).click();
+		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
+		element(doc.querySelector('button[data-feature]')).click();
 		const top = doc.getElementById('feature-top');
-		const answer = top?.querySelector('button.ask') as unknown as {
-			focus: () => void;
-			isConnected: boolean;
-		} | null;
-		expect(answer).not.toBeNull();
-		answer?.focus();
+		const answer = element(top?.querySelector('button.ask'));
+		answer.focus();
 		const held = doc.querySelector('[data-drawer="1"]');
 		if (held) held.innerHTML = drawer('Ticket 2 of 3');
-		(window as unknown as { refreshDrawer: () => void }).refreshDrawer();
+		// the drawer's script sets `refreshDrawer` on the window, as page.ts calls it after a swap
+		window.eval('refreshDrawer()');
 		expect(top?.textContent).toContain('Ticket 2 of 3');
 		expect(top?.querySelector('button.ask')).toBe(answer);
-		expect(answer?.isConnected).toBe(true);
+		expect(answer.isConnected).toBe(true);
 		expect(doc.activeElement).toBe(answer);
 		window.close();
 	});
@@ -473,17 +480,14 @@ describe('the panel script', () => {
 		const fetch = (url: string) =>
 			Promise.resolve({ text: () => Promise.resolve(answers[url.slice(-1)] ?? '') });
 		// as in the spec above, the morph and the drawer run as one script, with the page's Idiomorph on the window
-		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature', fetch });
-		window.eval(`${browserScript('morph')};${browserScript('feature')}`);
-		const open = (id: string) =>
-			(
-				doc.querySelector(`button[data-feature="${id}"]`) as unknown as { click: () => void }
-			).click();
+		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
+		const open = (id: string) => element(doc.querySelector(`button[data-feature="${id}"]`)).click();
 		const body = doc.getElementById('feature-body');
 		open('1');
 		await vi.waitFor(() => expect(body?.textContent).toContain('Saved views'));
-		(doc.querySelector('[data-close]') as unknown as { click: () => void }).click();
+		element(doc.querySelector('[data-close]')).click();
 		open('2');
 		expect(body?.textContent).toBe('loading from the Tracker');
 		await vi.waitFor(() => expect(body?.textContent).toContain('Exports'));

@@ -116,7 +116,7 @@ const LOST: Readonly<
 	retried: {
 		name: 'Sessions that failed and were tried again',
 		unit: 'Session',
-		fix: html`A passing fault, such as an overloaded model, needs nothing. A Session that reached its budget had too much to do: split such Tickets smaller. A lasting fault is in the Session's Transcript; open it to see what broke.`
+		fix: html`A passing fault, such as an overloaded model, needs nothing. A Session that reached its budget had too much to do: split such Tickets smaller, or raise limits.ticketUsd in factory.json. A lasting fault is in the Session's Transcript; open it to see what broke.`
 	},
 	refused: {
 		name: 'Tool calls the sandbox refused',

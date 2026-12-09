@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
-import { localDay, spendOver, type Entry, type Spend } from './spend.js';
+import { localDay, SESSION_ENDS, spendOver, type Entry, type Spend } from './spend.js';
 
 export const ledgerPath = (root: string) => join(root, '.factory', 'runs.jsonl');
 
@@ -32,6 +32,8 @@ const EntrySchema = z.looseObject({
 	session: z.string(),
 	costUsd: z.number(),
 	outcome: z.string(),
+	// how the session ended; older lines lack it, and a word not known is read as absent, so the line still counts
+	end: z.enum(SESSION_ENDS).optional().catch(undefined),
 	// only a failed session has it
 	failure: z.enum(['passing', 'budget', 'lasting']).optional(),
 	// older lines lack it
@@ -130,6 +132,8 @@ export interface Spent {
 	readonly models?: NonNullable<Entry['models']>;
 	// how the session ended, and why a failed one failed, which the stages of a build read
 	readonly outcome: string;
+	// how the session ended, as structure; absent in an older line, whose reader falls back to `outcome`'s words
+	readonly end?: Entry['end'];
 	readonly failure?: Entry['failure'];
 	// what a Preflight answered, when its line says; absent in an older line and in every other kind
 	readonly answer?: Entry['answer'];
@@ -166,9 +170,10 @@ export function medianTicketMs(all: readonly Spent[]): number | null {
 		.sort((a, b) => a - b);
 	if (sorted.length === 0) return null;
 	const mid = Math.floor(sorted.length / 2);
-	return sorted.length % 2 === 1
-		? (sorted[mid] as number)
-		: ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+	const upper = sorted[mid];
+	const lower = sorted[mid - 1];
+	if (upper === undefined) return null;
+	return sorted.length % 2 === 1 || lower === undefined ? upper : (lower + upper) / 2;
 }
 
 // Each session's cost, by Feature id and the time it was recorded.
@@ -188,6 +193,7 @@ export function spentFrom(entries: readonly Entry[]): Spent[] {
 		session: e.session,
 		...(e.models === undefined ? {} : { models: e.models }),
 		outcome: e.outcome,
+		...(e.end === undefined ? {} : { end: e.end }),
 		...(e.failure === undefined ? {} : { failure: e.failure }),
 		...(e.answer === undefined ? {} : { answer: e.answer }),
 		...(e.axis === undefined ? {} : { axis: e.axis })

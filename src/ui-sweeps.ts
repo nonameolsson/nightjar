@@ -1,6 +1,11 @@
 // What `nightjar ui` reads of the Sweeps for the Fleet's grids (docs/adr/0023): each open Sweep from the Tracker, and for each Feature under it the draft, its Pull checks and whether its change is in release, from the Code host of the Feature's repo. Read-only: a Sweep's grid never makes a Feature, gives a Signal or makes the cherry-pick into a release branch.
 import { featureOfBody } from './build.js';
-import type { NightjarDraft, OpenPull, ReleaseState } from './code-host.js';
+import {
+	nightjarPulls,
+	type NightjarDraft,
+	type OpenPull,
+	type ReleaseState
+} from './code-host.js';
 import { pullOfUrl } from './measures-cache.js';
 import { publishedByNightjar } from './publish.js';
 import { repoOf, reposOf, sameRepo } from './repo-line.js';
@@ -14,7 +19,6 @@ import {
 	type SweepCodeHost
 } from './ui-tracker.js';
 import type { RecordedRepo } from './repo-record.js';
-import { BRANCH_PREFIX } from './worktree.js';
 
 // What a Sweep's grid says of a Feature's pull request: a draft, one that is published (out of draft), one that merged, or one closed without merging
 export type DraftWord = 'draft' | 'published' | 'merged' | 'closed';
@@ -79,7 +83,10 @@ export function sweepsReader(source: SweepSource): () => Promise<SweepRead[]> {
 			let listed = false;
 			try {
 				if (host.openPulls !== undefined) {
-					open = await host.openPulls(BRANCH_PREFIX);
+					open = await nightjarPulls({
+						branchPrefixes: host.branchPrefixes,
+						openPulls: host.openPulls.bind(host)
+					});
 					listed = true;
 				}
 				drafts = await host.nightjarDrafts?.();

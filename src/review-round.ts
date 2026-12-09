@@ -4,8 +4,8 @@ import type { Note } from './logbook.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Declined, Review } from './prompt.js';
-import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
-import type { Feature } from './tracker.js';
+import { sessionFactsOf, type Allowance, type LogEntry, type SessionEnd } from './spend.js';
+import type { Feature, Ticket } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import type { Worktree } from './worktree.js';
 
@@ -27,6 +27,8 @@ export interface ReviewRoundContext {
 		readonly limits: { readonly ticketUsd: number };
 	};
 	readonly feature: Feature;
+	// the Feature's built Tickets in Build order, which the round is given as written; left out or empty for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	readonly tree: Pick<Worktree, 'at' | 'head' | 'diff' | 'discard' | 'commitReview'>;
 	// the round of the build this is, from 1
 	readonly round: number;
@@ -74,6 +76,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		at: tree.at,
 		sessionId,
 		feature,
+		...(ctx.tickets === undefined || ctx.tickets.length === 0 ? {} : { tickets: ctx.tickets }),
 		issues: ctx.issues,
 		declined: ctx.declined,
 		diff: await tree.diff(DIFF_CHARS),
@@ -82,7 +85,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		budgetUsd: resumed === null ? cap : ctx.allowance(cap, resumed.spent).usd
 	});
 	const earlier = resumed?.summaries ?? [];
-	const log = (outcome: string, extra: Partial<LogEntry> = {}) =>
+	const log = (outcome: string, end: SessionEnd, extra: Partial<LogEntry> = {}) =>
 		ctx.log({
 			ticket: null,
 			step: 'reviewRound',
@@ -90,6 +93,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			costUsd: got.costUsd,
 			...sessionFactsOf(got),
 			outcome,
+			end,
 			...extra
 		});
 	// the round's Logbook entry: how it ended and the issues it declined, each with its reason
@@ -137,7 +141,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 
 	switch (got.kind) {
 		case 'paused':
-			log(`paused: ${got.why}`);
+			log(`paused: ${got.why}`, 'paused');
 			return halted(got, {
 				session: got.sessionId,
 				spent: (resumed?.spent ?? 0) + got.costUsd,
@@ -146,16 +150,16 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 				summaries: earlier
 			});
 		case 'aborted':
-			log('stopped by a person');
+			log('stopped by a person', 'stopped');
 			return halted(got);
 		case 'failed':
-			log(`failed: ${got.why}`, { failure: got.failure });
+			log(`failed: ${got.why}`, 'failed', { failure: got.failure });
 			return failed(got.why);
 		case 'blocked':
-			log('blocked');
+			log('blocked', 'gaveUp');
 			return failed(`it reports itself blocked: ${got.blocker}`);
 		case 'fixed':
-			log('fixed');
+			log('fixed', 'done');
 	}
 
 	// the quick command and then the check run first, in the fix's own hands

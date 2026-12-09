@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fromPartial } from '@total-typescript/shoehorn';
 import { oneEscape } from './fakes/github.js';
 import { machine, type Machine, type SandboxTool, type Tool } from './fakes/machine.js';
 import type { Adapters } from './adapters.js';
@@ -323,9 +324,9 @@ describe('nightjar doctor over the Pull-check pass', () => {
 		m = machine();
 		m.writeConfig({ ...GITHUB, pullChecks: { enabled: true } });
 		const config = loadConfig(m.root);
-		const without = { codeHost: {} } as unknown as Adapters;
+		const without = fromPartial<Adapters>({ codeHost: {} });
 		const run = (adapters: Adapters, loaded: { config: Config; rules: null }) =>
-			pullChecksCheck.run({ adapters, loaded }, {} as CheckOptions);
+			pullChecksCheck.run({ adapters, loaded }, fromPartial<CheckOptions>({}));
 		const passed = await run(without, { config, rules: null });
 		const lines = passed.lines ?? [];
 		expect(lines).toHaveLength(1);
@@ -365,11 +366,11 @@ describe('nightjar doctor over a working Signal left on a Ticket', () => {
 	const run = (t: FakeTracker) =>
 		leftWorkingCheck.run(
 			{
-				adapters: { tracker: t } as unknown as Adapters,
+				adapters: fromPartial<Adapters>({ tracker: t }),
 				me: 'ann',
-				person: {} as PersonConfig
+				person: fromPartial<PersonConfig>({})
 			},
-			{} as CheckOptions
+			fromPartial<CheckOptions>({})
 		);
 
 	it('warns, without failing, about a Ticket with working whose Feature has none', async () => {
@@ -400,7 +401,7 @@ describe('nightjar doctor over a working Signal left on a Ticket', () => {
 
 describe('nightjar doctor over publish', () => {
 	const run = (adapters: Adapters, config: Config) =>
-		publishCheck.run({ adapters, loaded: { config, rules: null } }, {} as CheckOptions);
+		publishCheck.run({ adapters, loaded: { config, rules: null } }, fromPartial<CheckOptions>({}));
 
 	it('says nothing with publish off, or a Code host that can publish', async () => {
 		expect(await doctor()).toBe(0);
@@ -417,7 +418,7 @@ describe('nightjar doctor over publish', () => {
 		m.writeConfig({ ...GITHUB, publish: true });
 		const config = loadConfig(m.root);
 		const lists = { nightjarDrafts: () => Promise.resolve([]) };
-		const lines = (await run({ codeHost: lists } as unknown as Adapters, config)).lines ?? [];
+		const lines = (await run(fromPartial<Adapters>({ codeHost: lists }), config)).lines ?? [];
 		expect(lines).toHaveLength(1);
 		expect(lines[0]?.status).toBe('warn');
 		expect(lines[0]?.detail).toMatch(/no publish\b.*stays a draft/);
@@ -428,7 +429,7 @@ describe('nightjar doctor over publish', () => {
 		// publish off: no line, though the Code host lacks the method
 		m.writeConfig(GITHUB);
 		const off = loadConfig(m.root);
-		expect((await run({ codeHost: lists } as unknown as Adapters, off)).lines ?? []).toEqual([]);
+		expect((await run(fromPartial<Adapters>({ codeHost: lists }), off)).lines ?? []).toEqual([]);
 	});
 
 	it("warns when the Code host can publish but cannot list Nightjar's drafts, which the revisit pass needs", async () => {
@@ -436,7 +437,7 @@ describe('nightjar doctor over publish', () => {
 		m.writeConfig({ ...GITHUB, publish: true });
 		const publishes = { publish: () => Promise.resolve() };
 		const lines =
-			(await run({ codeHost: publishes } as unknown as Adapters, loadConfig(m.root))).lines ?? [];
+			(await run(fromPartial<Adapters>({ codeHost: publishes }), loadConfig(m.root))).lines ?? [];
 		expect(lines.map((l) => [l.status, l.detail])).toEqual([
 			['warn', expect.stringMatching(/no nightjarDrafts\b.*stays a draft/)]
 		]);
@@ -450,40 +451,37 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 		return start();
 	}
 
-	it('warns on each install command, bare or with arguments, naming it and pointing at setup', async () => {
-		const installs = [
-			'npm install',
-			'npm install --legacy-peer-deps',
-			'npm ci',
-			'pnpm install',
-			'pnpm install *',
-			'yarn',
-			'yarn install',
-			'yarn --frozen-lockfile',
-			'bun install',
-			'pip install -r requirements.txt',
-			'uv sync',
-			'uv pip install *',
-			'poetry install',
-			'bundle install',
-			'go mod download',
-			'cargo fetch',
-			'composer install'
-		];
-		for (const command of installs) {
-			out = [];
-			err = [];
+	// one test per command, each a doctor run of its own, so a busy machine cannot push them all past one test's timeout
+	it.each([
+		'npm install',
+		'npm install --legacy-peer-deps',
+		'npm ci',
+		'pnpm install',
+		'pnpm install *',
+		'yarn',
+		'yarn install',
+		'yarn --frozen-lockfile',
+		'bun install',
+		'pip install -r requirements.txt',
+		'uv sync',
+		'uv pip install *',
+		'poetry install',
+		'bundle install',
+		'go mod download',
+		'cargo fetch',
+		'composer install'
+	])(
+		'warns on the install command %s, bare or with arguments, naming it and pointing at setup',
+		async (command) => {
 			// a warning, not a failure
-			expect(await over(['make check', command]), command).toBe(0);
-			expect(err, command).toEqual([]);
+			expect(await over(['make check', command])).toBe(0);
+			expect(err).toEqual([]);
 			const warned = out.filter((line) => line.startsWith('  warn  allowedCommands: '));
-			expect(warned, command).toHaveLength(1);
-			expect(warned[0], command).toContain(`"${command}"`);
-			expect(warned[0], command).toContain('move it to "setup"');
-			m.remove();
+			expect(warned).toHaveLength(1);
+			expect(warned[0]).toContain(`"${command}"`);
+			expect(warned[0]).toContain('move it to "setup"');
 		}
-		// one machine and one doctor run for each of 17 commands: slow when the specs run side by side
-	}, 300_000);
+	);
 
 	it('does not warn on commands that only look alike', async () => {
 		const code = await over([
@@ -616,7 +614,8 @@ describe('nightjar doctor over Sources', () => {
 
 	it('refuses a Source whose secretEnv variable is unset or empty, and names it', async () => {
 		withSources();
-		for (const env of [{} as Record<string, string>, { SENTRY_HOOK_SECRET: '' }]) {
+		const envs: Record<string, string>[] = [{}, { SENTRY_HOOK_SECRET: '' }];
+		for (const env of envs) {
 			err = [];
 			expect(await start({ env })).toBe(2);
 			expect(err.join('\n')).toMatch(/FAIL {2}Source sentry: SENTRY_HOOK_SECRET is not set/);
@@ -783,9 +782,8 @@ describe('nightjar doctor over Workflows', () => {
 			failFast: true,
 			gh: github.gh
 		});
-		expect(checked.ready?.workflowProblems).toEqual({
-			'design-review': expect.stringContaining('/design-critic') as string
-		});
+		const critic: unknown = expect.stringContaining('/design-critic');
+		expect(checked.ready?.workflowProblems).toEqual({ 'design-review': critic });
 		expect(
 			checked.lines.filter((l) => l.status === 'fail').every((l) => l.only !== undefined)
 		).toBe(true);
@@ -988,6 +986,56 @@ describe('the sandbox every Session runs in', () => {
 		expect(checked.lines.find((l) => l.only === 'quick')?.status).toBe('ok');
 	});
 
+	describe('a Workflow with capture', () => {
+		const step = { name: 'look', prompt: 'look at the screens', point: 'afterAllTickets' };
+		const capturing = (env: Record<string, string> = {}) => {
+			m = machine();
+			m.writeConfig({
+				...GITHUB,
+				ports: { count: 1, env: ['WEB_PORT'] },
+				workflows: {
+					ui: { steps: [step], serve: 'npm run dev', capture: {} },
+					shots: { steps: [step], serve: 'npm run dev', capture: { paths: ['/'] } },
+					quick: WORKFLOWS.quick
+				}
+			});
+			return checkMachine({
+				useApiKey: false,
+				env: { ...m.env, ...env },
+				cwd: m.root,
+				failFast: false,
+				gh: github.gh,
+				os: LINUX
+			});
+		};
+
+		it('warns, without failing, for each Workflow with capture when no browser is found', async () => {
+			// the machine's PATH holds only stand-ins, none of them a browser
+			const checked = await capturing();
+			const lines = checked.lines.filter((l) => l.name === 'capture');
+			expect(lines.map((l) => [l.status, l.detail])).toEqual([
+				[
+					'warn',
+					expect.stringMatching(/^Workflow ui: no Chrome or Chromium found; set CHROME_PATH/)
+				],
+				['warn', expect.stringMatching(/^Workflow shots: no Chrome or Chromium found/)]
+			]);
+			expect(failures(checked.lines)).toBe(0);
+			expect(checked.ready?.workflowProblems).toEqual({});
+		});
+
+		it('says nothing once CHROME_PATH names a browser', async () => {
+			const checked = await capturing({ CHROME_PATH: '/opt/chrome/chrome' });
+			expect(checked.lines.filter((l) => l.name === 'capture')).toEqual([]);
+		});
+
+		it('says nothing when no Workflow has capture', async () => {
+			on();
+			const { checked } = await checkMachineOn('linux', '');
+			expect(checked.lines.filter((l) => l.name === 'capture')).toEqual([]);
+		});
+	});
+
 	it('exits 2 from doctor on a machine that cannot sandbox, with a Workflow or without', async () => {
 		on(['bwrap', 'socat'], {});
 		expect(await start()).toBe(2);
@@ -1025,7 +1073,10 @@ describe('the sandbox every Session runs in', () => {
 
 describe('nightjar doctor over the Conflict fix pass', () => {
 	const run = (adapters: Adapters, config: Config) =>
-		conflictsCheck.run({ adapters, loaded: { config, rules: null } }, {} as CheckOptions);
+		conflictsCheck.run(
+			{ adapters, loaded: { config, rules: null } },
+			fromPartial<CheckOptions>({})
+		);
 	const on = () => {
 		m = machine();
 		m.writeConfig({ ...GITHUB, conflicts: { enabled: true } });
@@ -1045,17 +1096,17 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		expect(out.join('\n')).not.toContain('Conflict');
 		expect(err).toEqual([]);
 		expect(
-			(await run({ codeHost: reports } as unknown as Adapters, loadConfig(m.root))).lines ?? []
+			(await run(fromPartial<Adapters>({ codeHost: reports }), loadConfig(m.root))).lines ?? []
 		).toEqual([]);
 		m.writeConfig(GITHUB);
 		const off = loadConfig(m.root);
-		expect((await run({ codeHost: {} } as unknown as Adapters, off)).lines ?? []).toEqual([]);
+		expect((await run(fromPartial<Adapters>({ codeHost: {} }), off)).lines ?? []).toEqual([]);
 	});
 
 	it("warns, without failing, when the pass is on and the Code host cannot list Nightjar's drafts", async () => {
 		const config = on();
 		const lines =
-			(await run({ codeHost: { conflicts: reports.conflicts } } as unknown as Adapters, config))
+			(await run(fromPartial<Adapters>({ codeHost: { conflicts: reports.conflicts } }), config))
 				.lines ?? [];
 		expect(lines).toHaveLength(1);
 		expect(lines[0]?.status).toBe('warn');
@@ -1071,14 +1122,14 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		const lines =
 			(
 				await run(
-					{ codeHost: { nightjarDrafts: reports.nightjarDrafts } } as unknown as Adapters,
+					fromPartial<Adapters>({ codeHost: { nightjarDrafts: reports.nightjarDrafts } }),
 					config
 				)
 			).lines ?? [];
 		expect(lines).toHaveLength(1);
 		expect(lines[0]?.status).toBe('warn');
 		expect(lines[0]?.detail).toMatch(/no conflicts.*will not run/);
-		const both = (await run({ codeHost: {} } as unknown as Adapters, config)).lines ?? [];
+		const both = (await run(fromPartial<Adapters>({ codeHost: {} }), config)).lines ?? [];
 		expect(both[0]?.detail).toMatch(/no nightjarDrafts and no conflicts/);
 	});
 
@@ -1096,7 +1147,7 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 			body
 		});
 		host.setConflict(pull, 'yes');
-		const adapters = { tracker, codeHost: host } as unknown as Adapters;
+		const adapters = fromPartial<Adapters>({ tracker, codeHost: host });
 		await dryRunReady({ adapters, assignee: 'ann', config });
 		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
 		expect(host.pulls.map((p) => p.draft)).toEqual([true]);
@@ -1124,7 +1175,7 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		});
 		host.setChecks(pull, { pending: false, failed: [] });
 		host.setConflict(pull, 'yes');
-		const adapters = { tracker, codeHost: host } as unknown as Adapters;
+		const adapters = fromPartial<Adapters>({ tracker, codeHost: host });
 		await dryRunReady({ adapters, assignee: 'ann', config });
 		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
 	});
@@ -1135,7 +1186,7 @@ describe('nightjar doctor and Explorations', () => {
 		m = machine();
 		m.writeConfig(GITHUB);
 		return {
-			adapters: { tracker, codeHost: new FakeCodeHost() } as unknown as Adapters,
+			adapters: fromPartial<Adapters>({ tracker, codeHost: new FakeCodeHost() }),
 			assignee: 'ann',
 			config: loadConfig(m.root)
 		};

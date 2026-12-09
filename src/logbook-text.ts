@@ -5,7 +5,7 @@ import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import { untilText } from './status-note.js';
-import { takeModelText, takeOutcomeText, wonText } from './takes.js';
+import { takeModelText, takeOutcomeText, takesFrom, wonText } from './takes.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -176,7 +176,7 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 					: `, ${count(entry.rounds, 'fix round')}, ${count(entry.lines, 'changed line')}`;
 			const kept = entry.branch === null ? '' : `, kept on ${entry.branch}`;
 			return {
-				line: `Take ${String(entry.take)} of ${String(entry.of)} on ${takeModelText(entry.model)}: ${takeOutcomeText(entry.outcome, entry.why)}${ran}${kept}`
+				line: `Take ${String(entry.take)} of ${String(entry.of)} on ${takeModelText(entry.model)}${takesFrom(entry.workflow)}: ${takeOutcomeText(entry.outcome, entry.why)}${ran}${kept}`
 			};
 		}
 		case 'picked':
@@ -211,6 +211,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				? { line }
 				: { line, more: { label: 'Left', text: entry.left.join('\n') } };
 		}
+		case 'capture':
+			return {
+				line:
+					entry.skipped === true
+						? `Capture skipped${why(entry.why)}`
+						: `Capture took ${count(entry.taken, 'screenshot')}, ${String(entry.notTaken)} not taken`
+			};
 		case 'preflight':
 			return {
 				line:

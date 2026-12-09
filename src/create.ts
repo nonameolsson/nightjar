@@ -70,10 +70,10 @@ const refuse = (text: string) => {
 	return 2;
 };
 
-// A Ticket's Takes as a dry run names them, as ", 3 takes" or ", takes on opus, sonnet"; empty without a Takes line.
+// A Ticket's Takes as a dry run names them, as ", 3 takes" or ", takes on opus, sonnet"; empty without a Takes line, and for a count of 1, which builds once.
 function takesNamed(body: string): string {
 	const takes = takesOf(body);
-	if (takes === null || 'fault' in takes) return '';
+	if (takes === null || 'fault' in takes || ('count' in takes && takes.count === 1)) return '';
 	return 'count' in takes
 		? `, ${String(takes.count)} takes`
 		: `, takes on ${takes.models.join(', ')}`;

@@ -3,18 +3,20 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { featureOfBody } from './build.js';
-import type { CodeHost, NightjarDraft, OpenPull } from './code-host.js';
+import { nightjarPulls, type CodeHost, type NightjarDraft, type OpenPull } from './code-host.js';
 import { newRequest } from './feedback-round.js';
 import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
 import { publishedByNightjar, publishMarkOf } from './publish.js';
 import { why } from './say.js';
-import { MERGED_DAYS, historyOf, logbookMarks, type History, type PullFact } from './standing.js';
+import { MERGED_DAYS, draftOf, draftsOf, type History, type PullFact } from './standing.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
-import { BRANCH_PREFIX } from './worktree.js';
 
 // The Code host as the page holds it for this: reads only. `nightjarDrafts` says which open pull requests are drafts and how their Pull checks stand; `pullState` says whether one that left the open list merged.
-export type CodeHostReader = Pick<CodeHost, 'openPulls' | 'pullState' | 'nightjarDrafts'>;
+export type CodeHostReader = Pick<
+	CodeHost,
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes'
+>;
 
 export const pullsPath = (root: string) => join(root, '.factory', 'pulls.json');
 
@@ -127,7 +129,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 export function loggedPulls(root: string): Map<string, string> {
 	const found = new Map<string, string>();
 	for (const [feature, entries] of everyLogbook(root)) {
-		const url = historyOf(logbookMarks(entries)).pull?.url;
+		const url = draftOf(draftsOf(entries))?.url;
 		if (url !== undefined) found.set(url, feature);
 	}
 	return found;
@@ -146,7 +148,10 @@ export async function readCodeHost(o: {
 	const { codeHost, before, logged, onLists, now } = o;
 	if (codeHost.openPulls === undefined)
 		throw new Error('this Code host does not list pull requests');
-	const pulls = await codeHost.openPulls(BRANCH_PREFIX);
+	const pulls = await nightjarPulls({
+		branchPrefixes: codeHost.branchPrefixes,
+		openPulls: codeHost.openPulls.bind(codeHost)
+	});
 	const drafts = await codeHost.nightjarDrafts?.();
 	const known = [...(before?.open ?? []), ...(before?.unsettled ?? [])];
 	// once the person's, always the person's: the Feature leaves their lists when it closes

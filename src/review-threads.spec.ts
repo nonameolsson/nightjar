@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fromAny } from '@total-typescript/shoehorn';
 import { FOOTER } from './footer.js';
 import { joinAxes, SKIPPED_TEXT, type Review, type ReviewIssue } from './prompt.js';
 import {
@@ -31,7 +32,7 @@ describe("placing a Review's issues", () => {
 			{ file: 'src/a.ts', line: 2.5, problem: 'Half a line.', fix: 'agent' },
 			{ file: 'src/a.ts', line: 0, problem: 'Line zero.', fix: 'agent' },
 			// the Review is the Coding agent's answer, whose line may be anything
-			{ file: 'src/a.ts', line: '2', problem: 'A string.', fix: 'agent' } as unknown as ReviewIssue
+			fromAny({ file: 'src/a.ts', line: '2', problem: 'A string.', fix: 'agent' })
 		];
 		expect(placeIssues(apart, onDiff)).toEqual({ threads: [], apart });
 	});

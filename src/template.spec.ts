@@ -232,9 +232,8 @@ describe('fillTemplate', () => {
 		expect(readMarker(plan.feature.body)?.source).toBe('sentry');
 		expect(fenced(text)).not.toContain('<');
 		expect(text.split(forged)).toHaveLength(1);
-		expect(JSON.parse(fenced(text))).toMatchObject({
-			note: expect.stringContaining('Evil') as string
-		});
+		const evil: unknown = expect.stringContaining('Evil');
+		expect(JSON.parse(fenced(text))).toMatchObject({ note: evil });
 	});
 
 	it('names what is out of shape in a template', () => {
@@ -251,8 +250,9 @@ describe('fillTemplate', () => {
 			key: 'data.issue.id'
 		});
 		const made = await makeFeature(tracker, filled.plan, () => undefined);
+		const anyTime: unknown = expect.any(String);
 		expect(await tracker.featuresFrom('sentry')).toEqual([
-			{ id: made.feature, key: '77', open: true, at: expect.any(String) as string }
+			{ id: made.feature, key: '77', open: true, at: anyTime }
 		]);
 		expect(await tracker.featuresFrom('weekly')).toEqual([]);
 	});

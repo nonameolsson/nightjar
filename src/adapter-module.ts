@@ -71,6 +71,8 @@ const CODE_HOST_METHODS: Record<
 		| 'postReview'
 		| 'mergedPulls'
 		| 'commitChecks'
+		| 'attachEvidence'
+		| 'branchPrefixes'
 	>,
 	true
 > = {
@@ -123,15 +125,19 @@ const CODE_HOST: Kind = {
 		'pullState',
 		'releaseState',
 		'postReview',
-		'commitChecks'
+		'commitChecks',
+		'attachEvidence'
 	]
 };
 
+// An object's own fields, each of any type; a module's exports are one.
+const isFields = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null;
+
 export async function importModule(path: string, base: string): Promise<Record<string, unknown>> {
-	return (await import(/* @vite-ignore */ pathToFileURL(resolve(base, path)).href)) as Record<
-		string,
-		unknown
-	>;
+	const loaded: unknown = await import(/* @vite-ignore */ pathToFileURL(resolve(base, path)).href);
+	// a module namespace is always an object; this only keeps the type honest
+	return isFields(loaded) ? loaded : {};
 }
 
 async function build(kind: Kind, spec: ModuleSpec, context: AdapterContext): Promise<unknown> {
@@ -150,11 +156,12 @@ async function build(kind: Kind, spec: ModuleSpec, context: AdapterContext): Pro
 	}
 	let built: unknown;
 	try {
-		built = await (factory as (context: AdapterContext) => unknown)(context);
+		// the module's factory, whatever it returns: what it returned is checked below
+		built = await Reflect.apply(factory, undefined, [context]);
 	} catch (fault) {
 		throw new ConfigError(`${where} ${kind.factory} in ${spec.path} failed: ${why(fault)}`);
 	}
-	const have = (built ?? {}) as Record<string, unknown>;
+	const have = isFields(built) ? built : {};
 	const missing = kind.methods.filter((name) => typeof have[name] !== 'function');
 	if (missing.length > 0) {
 		throw new ConfigError(
@@ -200,6 +207,7 @@ export async function trackerFromModule(
 	spec: ModuleSpec,
 	context: Omit<AdapterContext, 'options'>
 ): Promise<Tracker> {
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- build checked the methods a Tracker needs; the rest of the module is a person's code, taken on trust
 	return (await build(TRACKER, spec, { ...context, options: spec.options ?? {} })) as Tracker;
 }
 
@@ -207,5 +215,6 @@ export async function codeHostFromModule(
 	spec: ModuleSpec,
 	context: Omit<AdapterContext, 'options'>
 ): Promise<CodeHost> {
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- build checked the methods a Code host needs; the rest of the module is a person's code, taken on trust
 	return (await build(CODE_HOST, spec, { ...context, options: spec.options ?? {} })) as CodeHost;
 }

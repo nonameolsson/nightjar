@@ -1,6 +1,5 @@
 // `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -12,7 +11,7 @@ import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
-import { loadConfig } from './config.js';
+import { loadConfig, publishOn } from './config.js';
 import {
 	featureTotals,
 	isSessionId,
@@ -38,7 +37,7 @@ import {
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import { escape, html, joinHtml, splitHtml, trusted, type Html } from './html.js';
+import { escape, html, joinHtml, scriptElement, splitHtml, withCode, type Html } from './html.js';
 import {
 	EXTERNAL,
 	featureHref,
@@ -48,7 +47,7 @@ import {
 	safeUrl,
 	type Links
 } from './ui-links.js';
-import { opensBuild, queuedOnly, readBuilds } from './builds.js';
+import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
 import { capsOf } from './session-cap.js';
 import {
 	buildAnchor,
@@ -70,6 +69,13 @@ import {
 	type Completed,
 	type FactoryView
 } from './status-reader.js';
+import {
+	standsAt,
+	stepStands,
+	workflowRanIn,
+	type StepEnded,
+	type StepStands
+} from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import type {
 	Doing,
@@ -79,7 +85,8 @@ import type {
 	TicketCounts,
 	TicketProgress,
 	WaitingItem,
-	WaitingOnYou
+	WaitingOnYou,
+	WorkflowShown
 } from './status-shape.js';
 import { buildOfSession, featureStart, readStatus, statusPath } from './status.js';
 import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
@@ -145,12 +152,13 @@ import {
 import { STAGE_TEXT, type BuildCost, type Stage } from './build-cost.js';
 import { STATE_TEXT, stoppedAt, type BuildStage } from './build-stages.js';
 import {
-	historyOf,
+	draftOf,
 	NO_HISTORY,
 	STANDINGS,
 	standingOf,
+	type BuildEnd,
+	type Draft,
 	type History,
-	type Mark,
 	type Mover,
 	type PullFact,
 	type Standing,
@@ -161,6 +169,7 @@ import {
 	aboutCard,
 	partsOf,
 	runCard,
+	stateIcon,
 	standingLine,
 	standingOf as partStandingOf,
 	type EntriesHtml
@@ -182,7 +191,13 @@ import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
-import { browserScript, MORPH_SCRIPT, serverValues } from './browser-script.js';
+import {
+	browserScript,
+	joinScripts,
+	MORPH_SCRIPT,
+	serverValues,
+	type Script
+} from './browser-script.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -495,21 +510,56 @@ function overviewQueue(all: Features, lists: Lists, links: Links): Html {
 }
 
 // Where a build stands, in words: `Ticket #3 (2 of 3), build, round 1 of 2`. The Ticket leads by its id, as every list names it, and its place among the Feature's Tickets follows in brackets, so the place never reads as an id.
-// `brief`, for a card: a build's question round only once it has asked, as its first says nothing; any other step's round still shows.
-function stepLine(doing: Building, brief = false): Html {
+function stepLine(doing: Building): Html {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
 	const where =
 		at < 0
 			? html``
 			: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length}), `;
-	const first = brief && doing.step === 'build' && doing.round === 1;
+	// a Step of one round says no round
 	const round =
-		doing.round === null || doing.rounds === null || first
+		doing.round === null || doing.rounds === null || (doing.step === 'step' && doing.rounds === 1)
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
-	return html`${where}${escape(stepText(doing.step))}${round}${again}`;
+	return html`${where}${stepWord(doing)}${round}${again}`;
+}
+
+// A step by its words; a Step's round by the Step's name where the status file gives it (`Step changelog`)
+const stepWord = (doing: Building): Html =>
+	doing.step === 'step'
+		? html`Step${doing.stepName === undefined ? '' : html` ${escape(doing.stepName)}`}`
+		: escape(stepText(doing.step));
+
+// The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says.
+function stepParts(doing: Building): { readonly ticket: Html; readonly now: Html } {
+	const tickets = doing.tickets ?? [];
+	const at = tickets.findIndex((t) => t.id === doing.ticket);
+	const plain =
+		doing.step === 'build' &&
+		(doing.round === null || doing.round === 1) &&
+		doing.retry === undefined;
+	// a Step of one round, or a Ticket's first build round, says no round
+	const round =
+		doing.round === null ||
+		doing.rounds === null ||
+		(doing.step === 'build' && doing.round === 1) ||
+		(doing.step === 'step' && doing.rounds === 1)
+			? html``
+			: html`, round ${doing.round} of ${doing.rounds}`;
+	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
+	const said = stepText(doing.step);
+	// a step that is itself a round counts it in its own name: `Review round 2 of 2`, never `Review round, round 2 of 2`
+	const now =
+		doing.step !== 'step' && said.endsWith(' round') && round !== ''
+			? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
+			: html`${stepWord(doing)}${round}${again}`;
+	if (at < 0) return { ticket: html``, now };
+	return {
+		ticket: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length})`,
+		now: plain ? html`` : now
+	};
 }
 
 // A paused run lets the Sessions it has finish; their panels say so.
@@ -781,6 +831,8 @@ interface BuildingCard extends FeatureCard {
 	readonly cost?: BuildCost;
 	// the run is paused and this Session runs on to its end
 	readonly finishing: boolean;
+	// how each Step of its Workflow last ended on each Ticket
+	readonly stepsEnded?: readonly StepEnded[];
 }
 interface Progress {
 	readonly built: number;
@@ -860,6 +912,8 @@ interface MergedCard extends FeatureCard {
 	// what all the Feature's Sessions took, where the ledger has them
 	readonly total?: FeatureTotal;
 }
+// Every card, told apart by its `state`
+type Card = QueuedCard | ShelfCard | BuildingCard | WaitingCard | PullCard | MergedCard;
 type PullOf = NonNullable<StandingAnswer['pull']>;
 // What a Pull request card says of its state, while the page knows a pull request only from a Logbook: what is missing
 function pullUnsure(reader: PullsKnown['reader'] | undefined): string {
@@ -963,8 +1017,11 @@ function stoppedText(card: FeatureCard): string {
 	return at === null ? '' : `stopped ${at === 'pullChecks' ? 'at' : 'in'} ${STAGE_TEXT[at]}`;
 }
 
+// `2 of 6 Tickets built now`: the count names what it counts, so the eggs above it read as Tickets and not as the build's stages
 const progressText = (p: Progress | null) =>
-	p === null ? '?' : `${String(p.built)} of ${String(p.total)} ${p.counts}`;
+	p === null
+		? '?'
+		: `${String(p.built)} of ${String(p.total)} ${p.total === 1 ? 'Ticket' : 'Tickets'} ${p.counts}`;
 
 // counted from status.json's recent events only, so older runs are not in it
 const runsText = (runs: number) =>
@@ -1034,11 +1091,17 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 			return html`<li class="seg ${s.state}" title="${text}"><span class="sr">${text}</span></li>`;
 		})
 	);
-	const bar = html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
-	const running = caption ? stages.find((s) => s.state === 'running') : undefined;
-	if (running === undefined) return bar;
-	// a screen reader has the segment's own words already
-	return html`<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${escape(STAGE_TEXT[running.stage])}, ${escape(STATE_TEXT.running)}</span></div>`;
+	// a build in flight, on its card, names every stage under its segment, so what the build has done and has still to do reads without the Key or the Logbook; the stage it is in is said in words
+	if (caption && card.stages !== undefined && stages.some((s) => s.state === 'running'))
+		return html`<ol class="stepsbar named" aria-label="Steps bar of ${of}">${joinHtml(
+			stages.map((s) => {
+				const text = segmentText(s);
+				const now =
+					s.state === 'running' ? html`<span class="segnow" aria-hidden="true">now</span>` : html``;
+				return html`<li class="${s.state}" title="${text}"><i class="seg ${s.state}"></i><span class="segname" aria-hidden="true">${escape(STAGE_TEXT[s.stage])}${now}</span><span class="sr">${text}</span></li>`;
+			})
+		)}</ol>`;
+	return html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
 }
 
 const STEPS_LEGEND = html`<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${joinHtml(
@@ -1072,24 +1135,44 @@ interface Features {
 	readonly standings: ReadonlyMap<string, StandingAnswer>;
 }
 
-// Each Feature's History: its marks from its Logbook and the ledger, and the pull and failed events of status.json, which keep a fault that stopped a run before its Logbook could say so.
+// Each Feature's History: how its latest Build ended by the fold, as the Fleet says it, and the draft its Logbook and status.json say it opened. The pull and failed events of status.json count for the end only when they come after the latest Build's own: a fault that stopped a run before its Logbook could say so.
 function historiesOf(view: FactoryView): Map<string, History> {
-	const marks = new Map<string, Mark[]>();
-	for (const [id, m] of view.marks ?? []) marks.set(id, [...m]);
+	const ends = new Map<string, BuildEnd>();
+	for (const [id, b] of view.latest ?? [])
+		// a Build whose run was lost is the Tracker's to judge, as Stranded (`strandedOf`), not an end the rule reads
+		if (b.state !== 'building' && !b.unended)
+			ends.set(id, { state: b.state, reason: b.reason, at: b.endedAt ?? b.startedAt ?? '' });
+	const drafts = new Map<string, Draft[]>();
+	for (const [id, d] of view.drafts ?? []) drafts.set(id, [...d]);
 	for (const { event } of view.completed) {
-		const mark: Mark =
+		const { feature } = event;
+		const latest = view.latest?.get(feature);
+		const own = ends.get(feature);
+		if (event.kind === 'pull')
+			drafts.set(feature, [
+				...(drafts.get(feature) ?? []),
+				{ at: event.at, url: event.url, created: false }
+			]);
+		const end: BuildEnd =
 			event.kind === 'pull'
-				? { kind: 'pull', at: event.at, url: event.url, created: false }
-				: { kind: 'failed', at: event.at, why: event.why };
-		marks.set(event.feature, [...(marks.get(event.feature) ?? []), mark]);
+				? { state: 'draftOpened', reason: null, at: event.at }
+				: { state: 'failed', reason: event.why, at: event.at };
+		// a Feature with a Build counts an event only past that Build's own end (or its start, while it runs)
+		const since =
+			latest === undefined ? -Infinity : Date.parse(latest.endedAt ?? latest.startedAt ?? '');
+		if (own?.state === end.state || !(Date.parse(event.at) > since)) continue;
+		ends.set(feature, end);
 	}
-	return new Map([...marks].map(([id, m]) => [id, historyOf(m)]));
+	const found = new Map<string, History>();
+	for (const id of new Set([...ends.keys(), ...drafts.keys()]))
+		found.set(id, { last: ends.get(id) ?? null, pull: draftOf(drafts.get(id) ?? []) });
+	return found;
 }
 
 // Whether the repo's factory.json has a watching run publish its ready drafts; false for a repo whose config cannot be read.
 function publishes(root: string): boolean {
 	try {
-		return loadConfig(root).publish === true;
+		return publishOn(loadConfig(root).publish);
 	} catch {
 		return false;
 	}
@@ -1115,7 +1198,7 @@ function features(
 	// when the page reads the Tracker, every title opens a drawer that also reads the Feature's spec and Tickets
 	const opens = lists.known && lists.opens ? { opens: true as const } : {};
 	let building = (on ? buildViews(view) : []).map(
-		({ build: doing, tail, costUsd, cost, stages }) => {
+		({ build: doing, tail, costUsd, cost, stages, stepsEnded }) => {
 			const tickets = doing.tickets ?? [];
 			const card: BuildingCard = {
 				state: 'building',
@@ -1140,6 +1223,7 @@ function features(
 				tail,
 				costUsd,
 				...(cost === undefined ? {} : { cost }),
+				...(stepsEnded === undefined ? {} : { stepsEnded }),
 				finishing
 			};
 			return card;
@@ -1267,11 +1351,11 @@ function features(
 	// a Feature a run took here and left unended, which the Tracker still shows as taken, is Stranded: the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, so only the rest are judged
 	const stranded = new Map<string, Stranded>();
 	if (lists.known)
-		for (const [id, lastRun] of view.unended ?? []) {
+		for (const [id, lastBuild] of view.unended ?? []) {
 			const seen = signals.has(id) ? undefined : lists.taken?.get(id);
 			if (seen === undefined) continue;
 			// the reader kept only runs no live process holds
-			const found = strandedOf({ lastRun, alive: () => false, tracker: seen });
+			const found = strandedOf({ lastBuild, alive: () => false, tracker: seen });
 			if (found !== null) stranded.set(id, found);
 		}
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
@@ -1615,10 +1699,11 @@ function nest(
 	meta: Html,
 	beneath: Html | '' = '',
 	under: Html | '' = '',
-	lead: Html | '' = ''
+	lead: Html | '' = '',
+	steps: Html | '' = ''
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}${steps}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -1627,16 +1712,117 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 	// the Ticket being built, by its title, as its id says nothing of what it is
 	const named = tickets.find((t) => t.id === doing.ticket)?.title ?? '';
 	const ticket = named === '' ? html`` : html`<p class="ticket-title">${escape(named)}</p>`;
+	// which Ticket leads, its title under it, and what is done to it only when that is more than building it; with no Ticket in hand, what the build does leads alone
+	const parts = stepParts(doing);
+	const lead = parts.ticket === '' ? parts.now : parts.ticket;
+	const now =
+		parts.ticket === '' || parts.now === ''
+			? html``
+			: html`<p class="ticket-now">Now: ${parts.now}</p>`;
 	return nest(
 		html`building`,
 		card,
 		links,
 		card.progress === null ? html`` : progressHtml(card.progress, tickets),
-		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${ticket}${earlierHtml(card)}`,
+		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${earlierHtml(card)}`,
 		html`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
-		waitingTicketsHtml(card, links)
+		waitingTicketsHtml(card, links),
+		'',
+		workflowSteps(doing, card.stepsEnded ?? [])
 	);
+}
+
+const POINT_TEXT = {
+	afterEachTicket: 'After each Ticket',
+	afterAllTickets: 'After all Tickets'
+} as const;
+
+// How the Steps of a Feature in a Slot last ended, as the reader read them from its Logbook
+const stepsEndedOf = (view: FactoryView, feature: string): readonly StepEnded[] =>
+	buildViews(view).find((b) => b.build.feature === feature)?.stepsEnded ?? [];
+
+// Markup's text, as an attribute that escapes it again wants it
+const textOf = (markup: Html): string =>
+	markup.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
+
+// The Feature's Workflow in its Table row, after where the build stands: each Step by its mark and name on the row's one line, in the order a build runs them; the words of each, for its tooltip, as `text`. Nothing with no Workflow.
+function workflowRow(
+	doing: Building,
+	ended: readonly StepEnded[]
+): { readonly html: Html; readonly text: string } {
+	const workflow = doing.workflow;
+	if (workflow === undefined || workflow.steps.length === 0) return { html: html``, text: '' };
+	const order = [
+		...workflow.steps.filter((s) => s.point === 'afterEachTicket'),
+		...workflow.steps.filter((s) => s.point === 'afterAllTickets')
+	];
+	const stands = order.map((s) => ({ step: s, ...stepStands(s, doing, ended) }));
+	const items = joinHtml(
+		stands.map(
+			({ step, state, said }) =>
+				html`<span class="wfrow wf-${state}">${stateIcon(state)}${escape(step.name)}<span class="sr">: ${escape(said)}</span></span>`
+		)
+	);
+	return {
+		html: html`<span class="sr">Workflow ${escape(workflow.name)}: </span>${items}`,
+		text: `Workflow ${workflow.name}: ${stands.map(({ step, said }) => `${step.name} ${said}`).join(', ')}`
+	};
+}
+
+const POINT_SAID = {
+	afterEachTicket: 'after each Ticket',
+	afterAllTickets: 'after all Tickets'
+} as const;
+
+// The Feature's Workflow in the drawer's Building now, under its Tickets, and on the Logbook page's side card: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
+function workflowList(
+	workflow: WorkflowShown | undefined,
+	stands: (step: WorkflowShown['steps'][number]) => StepStands,
+	head = true
+): Html {
+	if (workflow === undefined) return html``;
+	const order = [
+		...workflow.steps.filter((s) => s.point === 'afterEachTicket'),
+		...workflow.steps.filter((s) => s.point === 'afterAllTickets')
+	];
+	const items = joinHtml(
+		order.map((s) => {
+			const stand = stands(s);
+			return html`<li class="wf-${stand.state}">${stateIcon(stand.state)}${escape(s.name)} <small>${POINT_SAID[s.point]} · ${escape(stand.said)}</small></li>`;
+		})
+	);
+	const list =
+		order.length === 0
+			? html`<p class="sub">no Steps</p>`
+			: html`<ol class="steps wflist">${items}</ol>`;
+	return head ? html`<p class="dlist">Workflow ${escape(workflow.name)}</p>${list}` : list;
+}
+
+// The Feature's Workflow on its building card, under the Steps bar: its name, then its Steps by name at each point, in factory.json's order, each led by a mark of how it stands, the Logbook's own (a filled disc done, a half-filled ring running, a ring with a cross ended not done, a small dot not run yet). A Step after each Ticket counts the Tickets it is done on; the one whose round runs is in Blue Ink and said to be now. Nothing for a Feature with no Workflow, or a status file from before builds wrote it.
+function workflowSteps(doing: Building, ended: readonly StepEnded[]): Html {
+	const workflow = doing.workflow;
+	if (workflow === undefined) return html``;
+	const at = (point: keyof typeof POINT_TEXT): Html => {
+		const steps = workflow.steps.filter((s) => s.point === point);
+		if (steps.length === 0) return html``;
+		const items = joinHtml(
+			steps.map((s) => {
+				const stands = stepStands(s, doing, ended);
+				const now =
+					stands.state === 'live'
+						? html` <span class="segnow" aria-hidden="true">now</span>`
+						: html``;
+				const count =
+					stands.count === undefined
+						? html``
+						: html` <small aria-hidden="true">${escape(stands.count)}</small>`;
+				return html`<li class="wf-${stands.state}" title="${escape(s.name)}: ${escape(stands.said)}"><span class="wfname">${stateIcon(stands.state)}${escape(s.name)}</span>${now}${count}<span class="sr">: ${escape(stands.said)}</span></li>`;
+			})
+		);
+		return html`<dt>${POINT_TEXT[point]}</dt><dd><ul>${items}</ul></dd>`;
+	};
+	return html`<dl class="wfsteps"><dt>Workflow</dt><dd>${escape(workflow.name)}</dd>${at('afterEachTicket')}${at('afterAllTickets')}</dl>`;
 }
 
 // What one build in flight is doing: its Tickets in order, its clock and cost, and the tail of its own Session. A paused run's build says it is finishing.
@@ -1652,7 +1838,8 @@ function detail(card: BuildingCard, links: Links): Html {
 	return joinHtml([
 		html`<aside class="detail" aria-label="Building now"><p class="dk"><i></i>Building now</p>`,
 		html`<h3>${feature(card, links)}</h3><p class="sub">${finishingText(card.finishing)}${stepLine(doing)}</p>`,
-		steps === '' ? html`` : html`<ol class="steps">${steps}</ol>`,
+		steps === '' ? html`` : html`<p class="dlist">Tickets</p><ol class="steps">${steps}</ol>`,
+		workflowList(doing.workflow, (s) => stepStands(s, doing, card.stepsEnded ?? [])),
 		html`<div class="meters"><div><small>Elapsed</small><b><time data-since="${escape(featureStart(doing))}"></time></b></div><div><small>Cost</small><b>${escape(dollars(card.costUsd))}</b></div></div>`,
 		costFold(card.cost, foldKey('now', doing.feature, featureStart(doing)), SPLIT_SUMMARY),
 		tail === '' ? html`` : html`<pre>${tail}</pre>`,
@@ -1662,7 +1849,7 @@ function detail(card: BuildingCard, links: Links): Html {
 }
 
 // What happens next on a card, in words, with the card's own action link where it has one; the same answer the card's next mover comes from
-function moveAction(card: FeatureCard, links: Links): Html {
+function moveAction(card: Card, links: Links): Html {
 	const a = card.answer;
 	if (a === undefined) return html``;
 	switch (a.standing) {
@@ -1671,20 +1858,24 @@ function moveAction(card: FeatureCard, links: Links): Html {
 		case 'queue': {
 			if (a.paused !== undefined)
 				return html`<p>Waits for the pause to end, then Nightjar builds it.</p>`;
-			const { place } = card as QueuedCard;
+			const place = card.state === 'queue' ? card.place : undefined;
 			return html`<p>Nightjar builds it when a Slot is free${place === undefined ? '' : `: ${ordinal(place)} in the Queue`}.</p>`;
 		}
 		case 'building':
 			return html`<p>Nightjar is building it now.</p>`;
 		case 'waiting': {
-			const waiting = card as WaitingCard;
+			// a card that is no waiting card has no reason to show
+			if (card.state !== 'waiting') return html``;
+			const waiting = card;
 			const u = unblock(waiting, links);
 			// a Stranded Feature has no Signal to answer: its label's sentence leads, as on its card
 			const label = a.stranded === undefined ? html`` : html`<p>${escape(STRANDED)}</p>`;
 			return html`${label}<p>${escape(remedyText(waiting, u))}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links)}`;
 		}
 		case 'pull': {
-			const p = card as PullCard;
+			// a card that is no pull request card has no pull request to link
+			if (card.state !== 'pull') return html``;
+			const p = card;
 			const link = pullLinkHtml(p.url, html`Open pull request`);
 			if (a.next === 'nightjar')
 				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}`;
@@ -1697,7 +1888,7 @@ function moveAction(card: FeatureCard, links: Links): Html {
 }
 
 // The drawer's box saying whose move it is: "Your move" or "Nightjar's move" with the action, or that nothing is left. The mark differs in shape, as the card's does.
-function moveHtml(card: FeatureCard, links: Links): Html {
+function moveHtml(card: Card, links: Links): Html {
 	const next = card.answer?.next;
 	const head =
 		next === undefined
@@ -1718,11 +1909,12 @@ function trackHtml(standing: Standing): Html {
 }
 
 // What the drawer shows of one Feature, from what the page already holds: its title, whose move it is, where it is, and the build in flight when a Slot holds it. A Feature the page reads from the Tracker (`data-read`) has its spec and Tickets added when the drawer opens; any other has a link to its Logbook instead.
-function drawerHtml(card: FeatureCard, links: Links): Html {
+function drawerHtml(card: Card, links: Links): Html {
 	const a = card.answer;
 	if (card.id === '' || a === undefined) return html``;
 	const title = html`<h2 class="dt"><b>${idHtml(card.id, links)}</b> ${card.title === undefined ? html`` : escape(card.title)}</h2>`;
-	const build = a.standing === 'building' ? detail(card as BuildingCard, links) : html``;
+	const build =
+		a.standing === 'building' && card.state === 'building' ? detail(card, links) : html``;
 	const book =
 		build !== '' || card.opens === true
 			? html``
@@ -1732,7 +1924,7 @@ function drawerHtml(card: FeatureCard, links: Links): Html {
 
 // The drawer's content for every Feature on the Board, kept out of sight in the page. Each event brings it again, so the build in flight stays live; the page's script copies the one a title opens into the drawer.
 function drawers(all: Features, links: Links): Html {
-	const cards: FeatureCard[] = [
+	const cards: Card[] = [
 		...all.building,
 		...all.waiting,
 		...all.pull,
@@ -2290,7 +2482,7 @@ const COLUMNS = [
 // One row per Feature, what needs the person first (PERSON_FIRST), then in Queue order; the page script sorts and filters them in the browser.
 function table(all: Features, lists: Lists, links: Links): Html {
 	interface Row {
-		readonly card: FeatureCard;
+		readonly card: Card;
 		readonly state: Standing;
 		readonly time: number | null;
 		readonly timeText: Html;
@@ -2345,6 +2537,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	for (const card of all.building) {
 		// its Tickets that wait on the person, as the Waiting rows say why
 		const waits = card.waitingTickets.map((t) => `${idText(t.id)} ${t.title}: ${t.why}`).join('; ');
+		// where the build stands, then its Workflow's Steps, each by its mark and name
+		const steps = workflowRow(card.doing, card.stepsEnded ?? []);
+		const where = [textOf(stepLine(card.doing)), steps.text, waits].filter((t) => t !== '');
 		// the elapsed time is counted by the browser, so the row stays the same between events
 		rows.push({
 			card,
@@ -2353,8 +2548,13 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			timeText: html`<time data-since="${escape(featureStart(card.doing))}"></time>`,
 			cost: card.costUsd,
 			split: { cost: card.cost, at: featureStart(card.doing) },
-			outcome: waits,
-			outcomeText: joinHtml([escape(waits), earlierHtml(card)]),
+			outcome: where.join('; '),
+			// the line has room for the Steps by name; where the build stands is in its tooltip, as its eggs and Steps bar show it
+			outcomeText: joinHtml([
+				steps.html,
+				waits === '' ? html`` : html`${steps.html === '' ? '' : '; '}${escape(waits)}`,
+				earlierHtml(card)
+			]),
 			progress: card.progress
 		});
 	}
@@ -2426,8 +2626,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	const body = joinHtml(
 		rows.map((r, i) =>
 			joinHtml([
-				html`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' ? html` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
+				html`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 			])
 		)
 	);
@@ -2489,7 +2689,7 @@ function fleetRepos(
 		{ name: homeName, root, home: true },
 		...[...others].map(([at, name]) => ({ name, root: at, home: false }))
 	];
-	const queues = known.map(() => [] as typeof queued);
+	const queues = known.map(() => new Array<(typeof queued)[number]>());
 	const unfetched = new Map<string, { name: string; queue: typeof queued }>();
 	for (const q of queued) {
 		const at = q.repo === undefined ? 0 : known.findIndex((k) => namesRepo(q.repo ?? '', k.name));
@@ -2722,18 +2922,18 @@ ${APP_HEAD}
 <div id="top">${top}</div>
 <div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
-<script>${trusted(SCRIPT)}</script>
-<script>${trusted(FEATURE_SCRIPT)}</script>
-<script>${trusted(GLANCE_SCRIPT)}</script>
-<script>${trusted(KEY_SCRIPT)}</script>
-<script>${trusted(MORPH_SCRIPT)}</script>
+${scriptElement(SCRIPT)}
+${scriptElement(FEATURE_SCRIPT)}
+${scriptElement(GLANCE_SCRIPT)}
+${scriptElement(KEY_SCRIPT)}
+${scriptElement(MORPH_SCRIPT)}
 </body>
 </html>
 `;
 };
 
 // The browser replaces the panels with each event and counts the clocks itself, so the server pushes only on a change.
-const SCRIPT =
+const SCRIPT = joinScripts(
 	serverValues({
 		two,
 		elapsed,
@@ -2745,21 +2945,26 @@ const SCRIPT =
 		DEFAULT_WINDOW: String(DEFAULT_WINDOW),
 		OUTCOMES: OUTCOMES.map(([k]) => k),
 		STARTS_FOLDED
-	}) +
-	browserScript('morph') +
-	FLEET_SCRIPT +
-	browserScript('page');
+	}),
+	browserScript('morph'),
+	FLEET_SCRIPT,
+	browserScript('page')
+);
 
 // The page's glance: the tab's title and icon, the cards that land on a live event, and Today's window since the person left. The panels script calls glanceBefore and glanceAfter around each swap.
-const GLANCE_SCRIPT =
-	serverValues({ windowStart, sinceText, doneText, tabTitle, tabIcon, DONE_SHOWN }) +
-	browserScript('glance');
+const GLANCE_SCRIPT = joinScripts(
+	serverValues({ windowStart, sinceText, doneText, tabTitle, tabIcon, DONE_SHOWN }),
+	browserScript('glance')
+);
 // The Logbook page's own script: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
-const LOGBOOK_SCRIPT =
-	serverValues({ two, elapsed }) + browserScript('morph') + browserScript('logbook');
+const LOGBOOK_SCRIPT = joinScripts(
+	serverValues({ two, elapsed }),
+	browserScript('morph'),
+	browserScript('logbook')
+);
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
-const SESSION_SCRIPT = browserScript('morph') + browserScript('session');
+const SESSION_SCRIPT = joinScripts(browserScript('morph'), browserScript('session'));
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
@@ -2774,11 +2979,14 @@ function shell(
 		events = null,
 		// a live Logbook page takes its content with these; a page with no events runs only the ones it names
 		scripts = events === null ? [] : [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT],
-		pages = ''
+		pages = '',
+		actions = ''
 	}: {
 		events?: Html | null;
-		scripts?: readonly string[];
+		scripts?: readonly Script[];
 		pages?: Html | '';
+		// what the page does for the person, apart from the links that move between pages
+		actions?: Html | '';
 	} = {}
 ): Html {
 	return html`<!doctype html>
@@ -2792,17 +3000,17 @@ ${APP_HEAD}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${actions === '' ? '' : html`<div role="group" aria-label="Case file">${actions}</div>`}${elsewhere(links)}</div>
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
-<script>${trusted(SHELL_SCRIPT)}</script>
-${joinHtml(scripts.map((s) => html`<script>${trusted(s)}</script>\n`))}<script>${trusted(KEY_SCRIPT)}</script>
+${scriptElement(SHELL_SCRIPT)}
+${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
 </body>
 </html>
 `;
 }
 
 // A page of one Session, or of two compared, running only the scripts it names.
-const sessionShell = (title: string, main: Html, links: Links, scripts: readonly string[] = []) =>
+const sessionShell = (title: string, main: Html, links: Links, scripts: readonly Script[] = []) =>
 	shell(title, html`Session`, main, links, { scripts });
 
 const headField = (name: Html, value: Html) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
@@ -3209,18 +3417,6 @@ function logbookReview(
 	]);
 }
 
-// Text with its `backticked` words as code; a backtick with no partner stays as it is.
-const withCode = (text: string): Html => {
-	const parts: Html[] = [];
-	let from = 0;
-	for (const m of text.matchAll(/`([^`]*)`/g)) {
-		parts.push(escape(text.slice(from, m.index)), html`<code>${escape(m[1] ?? '')}</code>`);
-		from = m.index + m[0].length;
-	}
-	parts.push(escape(text.slice(from)));
-	return joinHtml(parts);
-};
-
 // One decision in a Logbook, in a line, with what it holds folded beneath it.
 function logbookDecision(
 	entry: LogbookEntry,
@@ -3262,10 +3458,6 @@ function liveBuild(view: FactoryView, feature: string): Building | null {
 
 const entriesText = (count: number) => (count === 1 ? html`1 entry` : html`${count} entries`);
 
-// A decision's line, its Signal names and commands set as code.
-const decisionLine = (entry: LogbookEntry, links: Links) =>
-	withCode(decisionText(entry, links.signals).line);
-
 // The build of the Feature in flight, at the end of its Logbook, as the ledger has no line for its Session yet
 function buildingNow(view: FactoryView, feature: string): Html {
 	const doing = liveBuild(view, feature);
@@ -3292,9 +3484,11 @@ export function logbookMain(
 		return had;
 	};
 	// the decisions that open a Build, numbered as the Fleet numbers the Feature's Builds
-	const opens = new Map<LogbookEntry, number>();
-	for (const item of book.items)
-		if (item.kind === 'decision' && opensBuild(item.entry)) opens.set(item.entry, opens.size + 1);
+	const opens = new Map<LogbookEntry, number>(
+		buildOpenings(book.items.flatMap((item) => (item.kind === 'decision' ? [item.entry] : []))).map(
+			(entry, i) => [entry, i + 1]
+		)
+	);
 	// only the whole list holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
@@ -3311,6 +3505,11 @@ export function logbookMain(
 	} else if (book.items.length > 0 && !book.recorded) {
 		note = html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	}
+	// a gap in the history is never silent: shown up top, not in the folded list
+	const lost =
+		book.unreadable !== undefined && book.unreadable > 0
+			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
+			: html``;
 	const list = joinHtml([items, live]);
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
@@ -3323,21 +3522,21 @@ export function logbookMain(
 		]);
 	const parts = partsOf(book, doing);
 	if (parts.length === 0) {
-		return html`${head}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
+		return html`${head}${lost}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
 	}
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
 	const standing = standingLine(
 		parts,
-		book,
+		view.latest?.get(book.feature) ?? null,
 		doing === null ? null : html`${stepLine(doing)} ${sessionLink(doing.session)}`,
-		(entry) => decisionLine(entry, links),
 		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
 		answerOf(book.feature, view, links, tracker),
 		strandedLine(book.feature, view, tracker)
 	);
 	return joinHtml([
 		head,
+		lost,
 		standing,
 		html`<div class="wf-body"><div class="wf-main">`,
 		runCard(parts, entries),
@@ -3346,9 +3545,24 @@ export function logbookMain(
 		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
 		html`${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`,
 		html`</details></section></div>`,
-		html`<div class="wf-side">${aboutCard(book, stampHtml, doing !== null)}</div>`,
+		html`<div class="wf-side">${aboutCard(
+			book,
+			stampHtml,
+			doing !== null,
+			sideSteps(book, doing, stepsEndedOf(view, book.feature))
+		)}</div>`,
 		html`</div>`
 	]);
+}
+
+// The Logbook side card's Steps: while the Feature builds, how each of its Workflow's Steps stands now; once it is over, how each stood when its last build ended
+function sideSteps(book: LogbookView, doing: Building | null, ended: readonly StepEnded[]): Html {
+	if (doing !== null)
+		return workflowList(doing.workflow, (s) => stepStands(s, doing, ended), false);
+	const ran = workflowRanIn(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : [])));
+	return ran === null
+		? html``
+		: workflowList(ran.workflow, (s) => standsAt(s, ran.at, ran.ended), false);
 }
 
 // A Logbook's Sessions and their cost. While the Feature builds, its running Session has no ledger line yet: it counts as running, and its cost waits for its end, as the live part says.
@@ -3411,7 +3625,7 @@ export function logbookPage(
 		html`Logbook`,
 		logbookMain(book, view, links, summaryOf, tracker),
 		links,
-		{ events, pages: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '' }
+		{ events, actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '' }
 	);
 }
 
@@ -3423,7 +3637,7 @@ const caseFileHref = (feature: string, repo?: string) =>
 
 // The "Copy Case file" button, in the bar so a live page never redraws it, and the line beside it that says the copy happened (read out as it changes).
 const caseFileButton = (href: string) =>
-	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint" role="status"></span>`;
+	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
 export async function workflowsPage(root: string, links: Links = NO_LINKS): Promise<string> {
@@ -3885,7 +4099,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 
 	const server = createServer((req, res) => {
-		const { port } = server.address() as AddressInfo;
+		const where = server.address();
+		// a server that listens on no port answers nothing
+		if (where === null || typeof where === 'string') {
+			res.writeHead(500).end();
+			return;
+		}
+		const { port } = where;
 		const action = req.method === 'POST' ? actionOf(pathOf(req.url)) : null;
 		if (!hostOk(req.headers.host, port, o.allowHost)) {
 			res.writeHead(403).end();
@@ -4123,7 +4343,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fail(fault);
 		});
 		server.listen(o.port, HOST, () => {
-			const { address, port } = server.address() as AddressInfo;
+			const where = server.address();
+			if (where === null || typeof where === 'string') {
+				server.close();
+				server.emit('error', new Error('nightjar ui listens on no port'));
+				return;
+			}
+			const { address, port } = where;
 			done({
 				address,
 				port,

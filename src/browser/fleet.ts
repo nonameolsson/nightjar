@@ -11,7 +11,10 @@ type FleetState = {
 	open: string[];
 };
 type FleetMenu = 'repo' | 'feature' | 'base' | 'sweep';
-const FLEET_MENUS: readonly string[] = ['repo', 'feature', 'base', 'sweep'] satisfies FleetMenu[];
+const FLEET_MENUS = ['repo', 'feature', 'base', 'sweep'] as const satisfies readonly FleetMenu[];
+// the menu a `data-ffilter` names, or undefined for none of them
+const fleetMenu = (name: string | undefined): FleetMenu | undefined =>
+	FLEET_MENUS.find((m) => m === name);
 // Stop ends a running Session and Give the Go starts paid work, so each asks for a second press
 const FLEET_ASK: Readonly<Record<string, string | undefined>> = {
 	stop: 'Stop it?',
@@ -28,8 +31,9 @@ function showArmed() {
 			fleetArmed.key === fleetRowKey(tr) &&
 			fleetArmed.action === b.dataset.faction;
 		b.dataset.armed = String(armed);
-		const action = b.dataset.faction as string;
-		b.textContent = (armed ? FLEET_ASK[action] : FLEET_BUTTON[action]) as string;
+		// the selector holds the attribute, so it is there
+		const action = b.dataset.faction ?? '';
+		b.textContent = (armed ? FLEET_ASK[action] : FLEET_BUTTON[action]) ?? '';
 	}
 }
 // what each press said, by the line it was made on, kept across a live swap
@@ -46,29 +50,24 @@ let fleetState: FleetState = {
 	open: []
 };
 try {
-	const kept = JSON.parse(localStorage.getItem('nightjar-fleet') as string) as Record<
-		string,
-		unknown
-	> | null;
-	if (kept && typeof kept === 'object') {
+	const stored = localStorage.getItem('nightjar-fleet');
+	const kept: unknown = stored === null ? null : JSON.parse(stored);
+	if (typeof kept === 'object' && kept !== null) {
+		const field = (name: string): unknown => Reflect.get(kept, name);
 		const text = (v: unknown) => (typeof v === 'string' ? v : '');
+		const texts = (v: unknown): string[] =>
+			Array.isArray(v) ? v.filter((k: unknown): k is string => typeof k === 'string') : [];
+		const range = field('range');
 		fleetState = {
-			states: Array.isArray(kept.states)
-				? (kept.states as unknown[]).filter((s): s is string => FLEET_STATES.includes(s as string))
-				: [],
-			need: kept.need === true,
-			range:
-				typeof kept.range === 'string' && Object.hasOwn(FLEET_RANGES, kept.range)
-					? kept.range
-					: 'any',
-			repo: text(kept.repo),
-			feature: text(kept.feature),
-			base: text(kept.base),
-			sweep: text(kept.sweep),
-			all: kept.all === true,
-			open: Array.isArray(kept.open)
-				? (kept.open as unknown[]).filter((k): k is string => typeof k === 'string')
-				: []
+			states: texts(field('states')).filter((s) => FLEET_STATES.includes(s)),
+			need: field('need') === true,
+			range: typeof range === 'string' && Object.hasOwn(FLEET_RANGES, range) ? range : 'any',
+			repo: text(field('repo')),
+			feature: text(field('feature')),
+			base: text(field('base')),
+			sweep: text(field('sweep')),
+			all: field('all') === true,
+			open: texts(field('open'))
 		};
 	}
 } catch {}
@@ -79,23 +78,22 @@ function saveFleet() {
 }
 function applyFleet() {
 	for (const sel of document.querySelectorAll<HTMLSelectElement>('select[data-ffilter]')) {
-		const k = sel.dataset.ffilter as FleetMenu | 'range';
-		if (k === 'range') {
+		if (sel.dataset.ffilter === 'range') {
 			sel.value = fleetState.range;
 			continue;
 		}
-		if (!FLEET_MENUS.includes(k)) continue;
-		if (
-			fleetState[k] !== '' &&
-			!Array.from(sel.options || ([] as HTMLOptionElement[])).some((o) => o.value === fleetState[k])
-		) {
+		const k = fleetMenu(sel.dataset.ffilter);
+		if (k === undefined) continue;
+		const options: HTMLOptionElement[] = sel.options ? Array.from(sel.options) : [];
+		if (fleetState[k] !== '' && !options.some((o) => o.value === fleetState[k])) {
 			fleetState[k] = '';
 			saveFleet();
 		}
 		sel.value = fleetState[k];
 	}
 	const now = Date.now();
-	const within = FLEET_RANGES[fleetState.range] as number;
+	// the range is one FLEET_RANGES has, as the read above keeps it; 0 is no range
+	const within = FLEET_RANGES[fleetState.range] ?? 0;
 	const lines = Array.from(document.querySelectorAll<HTMLElement>('tr[data-fline]'));
 	// a Feature opened that the Fleet no longer lists is forgotten, so the stored list does not grow without end
 	if (lines.length > 0) {
@@ -108,7 +106,8 @@ function applyFleet() {
 	}
 	// a Feature whose latest Build is in a Slot, or waiting for one, is current, so no range hides it
 	const shows = (d: DOMStringMap) =>
-		(fleetState.states.length === 0 || fleetState.states.includes(d.lstate as string)) &&
+		(fleetState.states.length === 0 ||
+			(d.lstate !== undefined && fleetState.states.includes(d.lstate))) &&
 		(!fleetState.need || d.need !== undefined) &&
 		(fleetState.repo === '' || d.repo === fleetState.repo) &&
 		(fleetState.feature === '' || d.feature === fleetState.feature) &&
@@ -124,7 +123,8 @@ function applyFleet() {
 		l.hidden = !shows(l.dataset);
 		if (!l.hidden) shown.add(l.dataset.fline);
 	}
-	const opened = (k: string | undefined) => fleetState.all || fleetState.open.includes(k as string);
+	const opened = (k: string | undefined) =>
+		fleetState.all || (k !== undefined && fleetState.open.includes(k));
 	for (const h of document.querySelectorAll<HTMLElement>('tr[data-fbuilds]'))
 		h.hidden = !shown.has(h.dataset.fbuilds) || !opened(h.dataset.fbuilds);
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fopen]'))
@@ -159,7 +159,7 @@ function applyFleet() {
 		attr(b, 'aria-pressed', b.dataset.on);
 	};
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fchip]'))
-		on(b, fleetState.states.includes(b.dataset.fchip as string));
+		on(b, b.dataset.fchip !== undefined && fleetState.states.includes(b.dataset.fchip));
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fall]'))
 		on(b, fleetState.all);
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fneed]'))
@@ -182,26 +182,36 @@ function showFleetResults() {
 		out.dataset.ok = r ? String(r.ok) : '';
 	}
 }
+// why the page's server refused a press, as its answer says; nothing when it says none
+async function fleetWhy(res: Response): Promise<string> {
+	try {
+		const body: unknown = await res.json();
+		return typeof body === 'object' &&
+			body !== null &&
+			'why' in body &&
+			typeof body.why === 'string'
+			? body.why
+			: '';
+	} catch {
+		return '';
+	}
+}
 // a press on Stop, Give the Go or Take over: the page posts it to its own server, which asks the run to stop the Build or puts the Signal on in the person's name, and the line says how it went
 async function fleetAct(button: HTMLElement) {
 	const tr = button.closest('tr');
-	const action = button.dataset.faction as string;
-	if (!tr || !FLEET_DONE[action]) return;
+	const action = button.dataset.faction;
+	const target = button.dataset.ftarget;
+	if (!tr || action === undefined || target === undefined || !FLEET_DONE[action]) return;
 	const key = fleetRowKey(tr);
-	for (const b of tr.querySelectorAll('button[data-faction]'))
-		(b as HTMLButtonElement).disabled = true;
+	for (const b of tr.querySelectorAll<HTMLButtonElement>('button[data-faction]')) b.disabled = true;
 	fleetResults[key] = { ok: true, text: 'Working' };
 	showFleetResults();
 	let result: { ok: boolean; text: string };
 	try {
-		const res = await fetch(
-			ACTION_PATH + action + '?feature=' + encodeURIComponent(button.dataset.ftarget as string),
-			{ method: 'POST' }
-		);
-		let said = '';
-		try {
-			said = ((await res.json()) as { why?: string }).why || '';
-		} catch {}
+		const res = await fetch(ACTION_PATH + action + '?feature=' + encodeURIComponent(target), {
+			method: 'POST'
+		});
+		const said = await fleetWhy(res);
 		result = res.ok
 			? { ok: true, text: FLEET_DONE[action] }
 			: {
@@ -216,8 +226,8 @@ async function fleetAct(button: HTMLElement) {
 	}
 	fleetResults[key] = result;
 	// only this line's: another line's press may still be in flight
-	for (const b of tr.querySelectorAll('button[data-faction]'))
-		(b as HTMLButtonElement).disabled = false;
+	for (const b of tr.querySelectorAll<HTMLButtonElement>('button[data-faction]'))
+		b.disabled = false;
 	showFleetResults();
 }
 // a press on one of the chips, a Feature's open button, the switch that opens them all, or an action; true when it was one
@@ -232,7 +242,7 @@ function fleetClick(t: Element | null): boolean {
 		showArmed();
 	}
 	if (act) {
-		if (FLEET_ASK[action as string] && !confirmed) {
+		if (action != null && FLEET_ASK[action] && !confirmed) {
 			fleetArmed = { key, action };
 			showArmed();
 		} else void fleetAct(act);
@@ -257,7 +267,8 @@ function fleetClick(t: Element | null): boolean {
 	} else if (need) {
 		fleetState = { ...fleetState, need: !fleetState.need };
 	} else if (chip) {
-		const s = chip.dataset.fchip as string;
+		// the selector holds the attribute, so it is there
+		const s = chip.dataset.fchip ?? '';
 		fleetState = {
 			...fleetState,
 			states: fleetState.states.includes(s)
@@ -265,11 +276,11 @@ function fleetClick(t: Element | null): boolean {
 				: [...fleetState.states, s]
 		};
 	} else if (opener) {
-		const k = opener.dataset.fopen as string;
+		const k = opener.dataset.fopen ?? '';
 		// closing one Feature while every one is open leaves the others open
 		const open = fleetState.all
 			? Array.from(document.querySelectorAll<HTMLElement>('tr[data-fline]'))
-					.map((l) => l.dataset.fline as string)
+					.map((l) => l.dataset.fline ?? '')
 					.filter((x) => x !== k)
 			: fleetState.open.includes(k)
 				? fleetState.open.filter((x) => x !== k)
@@ -284,18 +295,20 @@ function fleetClick(t: Element | null): boolean {
 }
 // a choice in one of the menus
 function fleetChange(e: Event) {
-	const target = e.target as Element | null;
+	const target = e.target;
 	const menu =
-		target && target.closest ? target.closest<HTMLSelectElement>('[data-ffilter]') : null;
+		target instanceof Element ? target.closest<HTMLSelectElement>('[data-ffilter]') : null;
 	if (!menu) return;
 	if (menu.dataset.ffilter === 'range') {
 		fleetState = {
 			...fleetState,
 			range: Object.hasOwn(FLEET_RANGES, menu.value) ? menu.value : 'any'
 		};
-	} else if (FLEET_MENUS.includes(menu.dataset.ffilter as string)) {
-		fleetState = { ...fleetState, [menu.dataset.ffilter as FleetMenu]: menu.value };
-	} else return;
+	} else {
+		const k = fleetMenu(menu.dataset.ffilter);
+		if (k === undefined) return;
+		fleetState = { ...fleetState, [k]: menu.value };
+	}
 	saveFleet();
 	applyFleet();
 }
