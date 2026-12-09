@@ -502,6 +502,14 @@ Default: `"nightjar"`
 
 The Nightjar mark: the label (GitHub) or tag (Azure DevOps) Nightjar puts on each Feature a build takes and on each draft pull request it opens, so you can filter for Nightjar's work. It never comes off and Nightjar never reads it; it is no Signal. "nightjar" when left out. needs-triage, wontfix and the name of any Signal are refused.
 
+## `issueStatus` Unreleased
+
+Type: `boolean`
+
+Default: `false`
+
+true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out
+
 ## `workflows`
 
 Type: `object of object`

@@ -199,6 +199,7 @@ import {
 	NOT_BUILT,
 	quotedOutput,
 	readStatusNote,
+	STATE_WORDS,
 	statusNoteText,
 	waitingCommentText,
 	withHeadline,
@@ -213,6 +214,7 @@ import {
 	type Comment,
 	type Feature,
 	type ItemId,
+	type MirroredStanding,
 	type Ticket,
 	type Tracker
 } from './tracker.js';
@@ -378,6 +380,8 @@ export interface Deps {
 	readonly pauseMs?: number;
 	// the IANA time zone a Pause's words and the Status note's "until" are said in, and the daily limit's local midnight falls in; the machine's when left out, as a run has it. A spec pins one, so it reads no host state.
 	readonly zone?: string;
+	// factory.json's `issueStatus`: true has each Status note written with a state also write the Feature's Standing to the Tracker's own status, on a Tracker with `mirrorStanding` (docs/adr/0042); left out, nothing is mirrored
+	readonly issueStatus?: boolean;
 }
 
 export interface Setup extends WorkflowSettings {
@@ -795,7 +799,7 @@ export const rateLimitPause = (limit: RateLimit): Pause => ({
 
 // What a Rate limit's pause owes a Feature once it ends: the Status note saying Paused, why, and `until`, when the run picks it up again, the Go back so the run builds it again, and working off. No comment, on any Tracker: a pause that ended by itself notifies no one.
 export async function payRateLimit(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: ItemId,
 	pause: Pause,
 	owed: PausedNote,
@@ -928,17 +932,22 @@ async function startFeature(
 	});
 	// the Tickets are planned once the branch says which are built
 	deps.status.doing(settingUp(progress(tickets, built, null)));
-	await writeStatusNote(deps, feature, {
-		state: 'building',
-		sentence:
-			started === undefined
-				? 'Nightjar picked this Feature up and is building it.'
-				: 'Nightjar is building this Feature again, for a request for changes on its pull request.',
-		tickets: noteTickets(feature, tickets, built),
-		pull: null,
-		next: null,
-		session: null
-	});
+	await writeStatusNote(
+		deps,
+		feature,
+		{
+			state: 'building',
+			sentence:
+				started === undefined
+					? 'Nightjar picked this Feature up and is building it.'
+					: 'Nightjar is building this Feature again, for a request for changes on its pull request.',
+			tickets: noteTickets(feature, tickets, built),
+			pull: null,
+			next: null,
+			session: null
+		},
+		note
+	);
 	const ran = await ensureSetUp(deps, setup, tree, id, note);
 	if (ran !== null && !ran.ok) {
 		const why = `the setup command \`${ran.command}\` ${ran.again === undefined ? 'failed' : 'could not run again'}`;
@@ -1107,13 +1116,14 @@ export const handedEnd = (
 
 // A Feature that needs a person, with no run on it: a new comment that notifies them, and its Status note saying Waiting on you.
 export async function askAPerson(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
-	o: Asking
+	o: Asking,
+	note?: Note
 ): Promise<void> {
 	const { ask, session } = o;
 	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, session });
-	await writeStatusNote(deps, feature, waitingNote(o));
+	await writeStatusNote(deps, feature, waitingNote(o), note);
 }
 
 // The end a run leaves a Feature on: `signal` the Signal it carries then, null for none; `note` what its Status note says, null to leave the note as it is; `comment` a new comment, which notifies a person.
@@ -1151,7 +1161,7 @@ function owedPayload(what: OwedWrite, end: FeatureEnd) {
 
 // Every path that ends a run on a Feature lets go through here, and no other code takes the Feature's working Signal off. In this order: the Status note, the Signal it ends on (and the Go off when that Signal hands it to a person), the comment, and working last, so a run that dies partway leaves working on, which shows. A write the Tracker refuses is never thrown and never silent: the terminal says the run owes it, `note` writes it to the Feature's Logbook as `owed` with what is needed to make it again (the run makes it on its next tick, `payOwedWrites`), and the others are still made; working stays on after one. A Rate limit is thrown, for the run to pause on: working stays on until the end of the pause lets go; with `owesRateLimit`, it is owed as a refusal is, with every write after it. `note`, when given, also writes each Signal to the Feature's Logbook.
 export async function letGo(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
 	end: FeatureEnd,
 	note?: Note,
@@ -1194,7 +1204,7 @@ function recordOwed(
 
 // The writes a Feature is owed, made again in the order letting go makes them, working last and only once every one before it landed. A write that lands is written to the Logbook as `paid`; one the Tracker refuses again stays owed, and one it refuses for the first time here is written as `owed`; the terminal says so of each. A Rate limit is thrown, as `letGo` throws it.
 export async function payOwedWrites(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
 	owed: Owed,
 	note?: Note
@@ -1219,9 +1229,9 @@ export interface LetGoOptions {
 	readonly owesRateLimit?: boolean;
 }
 
-// The writes of an end, in order, and the ones the Tracker refused. With `owesRateLimit`, a Rate limit refuses its write and every one after it, which are not tried while it holds.
+// The writes of an end, in order, and the ones the Tracker refused. The Standing is mirrored right after the note, from the note's state, and is never owed. With `owesRateLimit`, a Rate limit refuses its write and every one after it, which are not tried while it holds.
 async function makeEnd(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
 	end: FeatureEnd,
 	note?: Note,
@@ -1255,12 +1265,17 @@ async function makeEnd(
 		const write = () => (on ? tracker.addSignal(id, signal) : tracker.removeSignal(id, signal));
 		if (await made(what, write)) note?.({ kind: 'signal', signal, on });
 	};
+	// a note refused on a Rate limit is owed, and paying it mirrors its state then
+	const mirror = async (state: NoteState | undefined) => {
+		if (limited === null) limited = await mirrorStanding(deps, id, state, note, o);
+	};
 	if (end.note !== null) {
 		const { note: text } = end;
 		await made('note', async () => {
 			const refused = await tryStatusNote(deps, feature, text);
 			if (refused !== null) throw new Error(refused);
 		});
+		await mirror(text.state);
 	}
 	const { signal, comment } = end;
 	if (signal !== null) {
@@ -1276,10 +1291,64 @@ async function makeEnd(
 // The Features whose build has begun and whose Status note has not been written since, by Tracker: the next write moves the note's headline under Earlier runs, and the writes after it do not.
 const newRuns = new WeakMap<Tracker, Set<ItemId>>();
 
+// The Standing this process last tried to mirror for each Feature, by Tracker: the same one is not tried again, so each Building note of a run writes the status once, a refusal is said once, and a status a person set stays until the next change.
+const mirrored = new WeakMap<Tracker, Map<ItemId, MirroredStanding>>();
+
 function beginRun(tracker: Tracker, feature: ItemId): void {
 	const begun = newRuns.get(tracker) ?? new Set<ItemId>();
 	begun.add(feature);
 	newRuns.set(tracker, begun);
+	// a claim is a change of Standing, so it is written whatever was mirrored before: a status a person set since stays only until then
+	mirrored.get(tracker)?.delete(feature);
+}
+
+// The Standing each Status note state is mirrored as (docs/adr/0042): a pause puts the Go back, so it is the Queue's, and a Stop waits on the person. null for a state never mirrored: the Shelf is the person's, and Merged is the merge's, which closes the item.
+const MIRRORED: Record<NoteState, MirroredStanding | null> = {
+	shelf: null,
+	queue: 'queue',
+	building: 'building',
+	waiting: 'waiting',
+	paused: 'queue',
+	pull: 'pull',
+	merged: null,
+	stopped: 'waiting'
+};
+
+// The Feature's Standing, from the state its Status note was just written with, written to the Tracker's own status when factory.json's `issueStatus` is on and the Tracker has `mirrorStanding`; nothing when it says what the last write said. It is a mirror for people: nothing reads it, so a refusal is said and written to the Logbook, and the build goes on, never owed. A Rate limit is thrown, so the run pauses; with `owesRateLimit` it is refused as any other refusal is instead, and its reason given back, so the writes after it are owed.
+async function mirrorStanding(
+	deps: Pick<Deps, 'tracker' | 'say' | 'issueStatus'>,
+	feature: ItemId,
+	state: NoteState | undefined,
+	note?: Note,
+	o: LetGoOptions = {}
+): Promise<string | null> {
+	const { tracker } = deps;
+	if (deps.issueStatus !== true || tracker.mirrorStanding === undefined || state === undefined)
+		return null;
+	const standing = MIRRORED[state];
+	if (standing === null) return null;
+	const last = mirrored.get(tracker) ?? new Map<ItemId, MirroredStanding>();
+	mirrored.set(tracker, last);
+	if (last.get(feature) === standing) return null;
+	// kept tried, not written: a refused Standing is tried again at the next change, not at each note that says it again
+	last.set(feature, standing);
+	try {
+		await tracker.mirrorStanding(feature, standing);
+		return null;
+	} catch (fault) {
+		const limit = fault instanceof RateLimit;
+		if (limit && o.owesRateLimit !== true) throw fault;
+		const reason = why(fault);
+		deps.say(
+			`${hash(feature)}: could not write its status, ${STATE_WORDS[standing]}, to the Tracker: ${reason}`
+		);
+		try {
+			note?.({ kind: 'mirrorFailed', standing, why: reason });
+		} catch (error) {
+			deps.say(`${hash(feature)}: could not record the refused status: ${why(error)}`);
+		}
+		return limit ? reason : null;
+	}
 }
 
 // What a Status note is written with: the Logbook line names `session`, and the history and time are the write's own.
@@ -1287,15 +1356,17 @@ export type NoteWrite = Omit<StatusNote, 'logbook' | 'earlier' | 'at'> & {
 	readonly session: string | null;
 };
 
-// The Feature's Status note, on a Tracker that keeps one; a Tracker without `statusNote` gets no word of a quiet update, as before it. A note that cannot be written is said, and the build goes on: it notifies no one, so nothing waits on it.
+// The Feature's Status note, on a Tracker that keeps one; a Tracker without `statusNote` gets no word of a quiet update, as before it. A note that cannot be written is said, and the build goes on: it notifies no one, so nothing waits on it. Its state is then mirrored to the Tracker's own status (`mirrorStanding`), written or not; `logged`, when given, records a refused mirror in the Feature's Logbook.
 export async function writeStatusNote(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'zone'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'zone' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
-	note: NoteWrite
+	note: NoteWrite,
+	logged?: Note
 ): Promise<void> {
 	const refused = await tryStatusNote(deps, feature, note);
 	if (refused !== null)
 		deps.say(`${hash(feature.id)}: could not write its Status note: ${refused}`);
+	await mirrorStanding(deps, feature.id, note.state, logged);
 }
 
 // The Status note written, or why the Tracker refused it; null too on a Tracker that keeps none. A Rate limit is thrown: the run pauses on it, and writes the note once the limit lifts.
@@ -1688,14 +1759,19 @@ class FeatureRun {
 		if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 		this.place = { kind: 'preflight' };
 		const noted = (sentence: string) =>
-			writeStatusNote(this.deps, this.feature, {
-				state: 'building',
-				sentence,
-				tickets: this.listed(),
-				pull: null,
-				next: null,
-				session: this.session
-			});
+			writeStatusNote(
+				this.deps,
+				this.feature,
+				{
+					state: 'building',
+					sentence,
+					tickets: this.listed(),
+					pull: null,
+					next: null,
+					session: this.session
+				},
+				this.note
+			);
 		await noted(PREFLIGHT_SENTENCE);
 		const end = await preflight({
 			codingAgent: this.deps.codingAgent,
@@ -1837,20 +1913,25 @@ class FeatureRun {
 		round: { pull: number; replies: number },
 		retry?: { attempt: number; of: number }
 	): Promise<void> {
-		await writeStatusNote(this.deps, this.feature, {
-			state: 'building',
-			sentence: this.said(
-				buildingSentence({
-					ticket: null,
-					feedbackRound: round,
-					...(retry === undefined ? {} : { retry })
-				})
-			),
-			tickets: this.listed(),
-			pull: null,
-			next: null,
-			session: this.session
-		});
+		await writeStatusNote(
+			this.deps,
+			this.feature,
+			{
+				state: 'building',
+				sentence: this.said(
+					buildingSentence({
+						ticket: null,
+						feedbackRound: round,
+						...(retry === undefined ? {} : { retry })
+					})
+				),
+				tickets: this.listed(),
+				pull: null,
+				next: null,
+				session: this.session
+			},
+			this.note
+		);
 	}
 
 	// A Feedback round's fix rounds show and are logged as the round they belong to.
@@ -2038,14 +2119,19 @@ class FeatureRun {
 		const listing = place > 0 ? { place, of: listed.length, title: ticket.title } : null;
 		const take =
 			this.take?.ticket === ticket.id ? { take: { k: this.take.k, of: this.take.of } } : {};
-		await writeStatusNote(this.deps, this.feature, {
-			state: 'building',
-			sentence: this.said(buildingSentence({ ticket: listing, ...take, ...at })),
-			tickets: listed,
-			pull: null,
-			next: null,
-			session: this.session
-		});
+		await writeStatusNote(
+			this.deps,
+			this.feature,
+			{
+				state: 'building',
+				sentence: this.said(buildingSentence({ ticket: listing, ...take, ...at })),
+				tickets: listed,
+				pull: null,
+				next: null,
+				session: this.session
+			},
+			this.note
+		);
 	}
 
 	// The Ticket carries the working Signal from just before its build Session starts until it ends any way: built, handed back, paused or stopped.

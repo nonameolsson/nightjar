@@ -163,6 +163,8 @@ export interface QueueDeps {
 	readonly newer?: Newer;
 	// factory.json's Signal names, for the Next step of a Feature handed back on a fault
 	readonly signals?: SignalNames;
+	// factory.json's `issueStatus`: true has each Status note the queue writes with a state, a hand-back or a pause, also mirror the Feature's Standing to the Tracker's own status, as the build loop's do (docs/adr/0042)
+	readonly issueStatus?: boolean;
 	// the revisit pass, when factory.json turns it on and the Code host can list Nightjar's drafts
 	readonly pullChecks?: PullChecksPass;
 	// the Conflict fix pass, when factory.json turns `conflicts` on and the Code host can list Nightjar's drafts; --watch only
@@ -1103,17 +1105,22 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		await deps.tracker.addSignal(id, 'human');
 		const feature = await deps.tracker.feature(id);
 		const tickets = await deps.tracker.tickets(id);
-		await askAPerson(deps, feature, {
-			ask: {
-				sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
-				cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
-				pull: { url },
-				next
+		await askAPerson(
+			deps,
+			feature,
+			{
+				ask: {
+					sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
+					cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
+					pull: { url },
+					next
+				},
+				cause: 'changes',
+				tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
+				session: null
 			},
-			cause: 'changes',
-			tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
-			session: null
-		});
+			noteOf(deps, id)
+		);
 	} catch (fault) {
 		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not hand #${id} to a person: ${why(fault)}`);

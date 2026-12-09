@@ -7,6 +7,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	MirroredStanding,
 	ReferencedItem,
 	Shelf,
 	Standing,
@@ -337,6 +338,15 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	addMark = (id: ItemId): Promise<void> => {
 		this.get(id);
 		this.marked.add(id);
+		return Promise.resolve();
+	};
+
+	// each Standing written to an item's own status, in the order written
+	readonly mirrored: { readonly id: ItemId; readonly standing: MirroredStanding }[] = [];
+
+	mirrorStanding = (id: ItemId, standing: MirroredStanding): Promise<void> => {
+		this.get(id);
+		this.mirrored.push({ id, standing });
 		return Promise.resolve();
 	};
 

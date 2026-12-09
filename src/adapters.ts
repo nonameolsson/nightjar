@@ -91,6 +91,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const referenced = tracker.referenced?.bind(tracker);
 	const explorations = tracker.explorations?.bind(tracker);
 	const addMark = tracker.addMark?.bind(tracker);
+	const mirrorStanding = tracker.mirrorStanding?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -116,6 +117,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(referenced === undefined ? {} : { referenced }),
 		...(explorations === undefined ? {} : { explorations }),
 		...(addMark === undefined ? {} : { addMark }),
+		...(mirrorStanding === undefined ? {} : { mirrorStanding }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};
 }
