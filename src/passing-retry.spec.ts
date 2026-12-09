@@ -1,4 +1,4 @@
-// What follows a passing fault, read from the Feature's Logbook alone (docs/adr/0035). The queue's specs show what the Tracker is left with.
+// What follows a passing fault, read from the Feature's Logbook alone (docs/adr/0038). The queue's specs show what the Tracker is left with.
 import { describe, expect, it } from 'vitest';
 import type { Decision, LogbookEntry, Place } from './logbook.js';
 import { nextTryOf, passingNext, passingStreak } from './passing-retry.js';

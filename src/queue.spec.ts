@@ -238,7 +238,7 @@ describe('queue --once', () => {
 	});
 });
 
-describe('a build stopped on a passing fault (docs/adr/0035)', () => {
+describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 	const START = new Date(2026, 9, 30, 9);
 	const minutes = (n: number) => n * 60_000;
 

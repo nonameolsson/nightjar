@@ -11257,7 +11257,7 @@ describe('a run lets go of a Feature, working last', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		});
 
-		// docs/adr/0035
+		// docs/adr/0038
 		it('puts the Go back on a build stopped on a passing fault, with a Paused note and a comment naming the Cause and the next try, and counts the try from the Logbook', async () => {
 			const world = makeWorld();
 			world.settle = (req) => {

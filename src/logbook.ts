@@ -262,7 +262,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		cause: CauseField,
 		stack: z.string().optional()
 	}),
-	// the build stopped on a passing fault, and the run tries it again on its own (docs/adr/0035): it was try `attempt` of `of`, the Go is back on, and the run takes the Feature again no sooner than `until`, an ISO date; `why` is the fault's message
+	// the build stopped on a passing fault, and the run tries it again on its own (docs/adr/0038): it was try `attempt` of `of`, the Go is back on, and the run takes the Feature again no sooner than `until`, an ISO date; `why` is the fault's message
 	z.object({
 		kind: z.literal('retry'),
 		why: z.string(),

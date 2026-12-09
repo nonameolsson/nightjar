@@ -167,7 +167,7 @@ export const pausedStep = (retries: boolean): NextStep => [
 		: 'Nothing to do now: the Go stays on this Feature, and Nightjar goes on from the branch the next time it runs.'
 ];
 
-// A build a passing fault stopped, which the run tries again by itself (docs/adr/0035): nothing to do, and when the Feature comes back to the person. `at` is the time of the next try as the note says it; it was try `attempt` of `of`.
+// A build a passing fault stopped, which the run tries again by itself (docs/adr/0038): nothing to do, and when the Feature comes back to the person. `at` is the time of the next try as the note says it; it was try `attempt` of `of`.
 export function retryStep(
 	n: SignalNames,
 	o: { readonly at: string; readonly attempt: number; readonly of: number }

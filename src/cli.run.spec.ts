@@ -191,7 +191,7 @@ describe('nightjar FEATURE', () => {
 		expect(logbook).not.toContain('ended with success');
 	});
 
-	// a 502 is a passing fault, so the first one is a Retry (docs/adr/0035), not a hand-back
+	// a 502 is a passing fault, so the first one is a Retry (docs/adr/0038), not a hand-back
 	it('puts the Go back on, claim off and reason said, when a step fails on a passing fault', () => {
 		const { root, nightjar, calls } = world();
 		const run = nightjar(['1'], { FAKE_GH_FAIL_TICKETS: '1' });

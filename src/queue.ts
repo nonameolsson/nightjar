@@ -379,7 +379,7 @@ const noteOf = (deps: Pick<QueueDeps, 'logbook' | 'now'>, feature: ItemId): Note
 
 // Hands a Feature back to a person after a fault: the Status note and a new comment naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help, needs info on, and the Go and the claim off, working last. A write the Tracker refuses is owed: the Logbook says so and the run makes it on its next tick. The stack trace is in the Logbook, never here.
 // The Go comes off, so a fault on a Feature that carries it is not built again on every pass.
-// `ranOut`, when given, is the tries the run made in a row, each stopped on a passing fault, which ran out (docs/adr/0035); the comment says so.
+// `ranOut`, when given, is the tries the run made in a row, each stopped on a passing fault, which ran out (docs/adr/0038); the comment says so.
 export async function handBack(
 	deps: QueueDeps,
 	feature: Named,
@@ -429,7 +429,7 @@ export async function handBack(
 	);
 }
 
-// A build that stopped on a passing fault, tried again (docs/adr/0035): the Logbook's `retry` entry, which holds the run off the Feature until its next try, then the Status note saying Paused until then with the Cause passing fault, the Go back on, and a comment naming the Cause, the fault, the try and the time of the next, working off last, as a Pause lets go. A write the Tracker refuses is owed, as a hand-back's is.
+// A build that stopped on a passing fault, tried again (docs/adr/0038): the Logbook's `retry` entry, which holds the run off the Feature until its next try, then the Status note saying Paused until then with the Cause passing fault, the Go back on, and a comment naming the Cause, the fault, the try and the time of the next, working off last, as a Pause lets go. A write the Tracker refuses is owed, as a hand-back's is.
 export async function retryLater(
 	deps: QueueDeps,
 	feature: Named,
@@ -512,7 +512,7 @@ async function stoppedOnFault(
 // What the Status note of a Feature lists when a Rate limit stopped its build before the build knew its Tickets.
 const NOTHING_LISTED: PausedNote = { tickets: [], session: null, pull: null };
 
-// One Feature; a fault after the claim leaves it with the person, not stuck as being worked on, unless it looks passing and the build has tries left, when the Go goes back on for the run to try it again (docs/adr/0035). A Rate limit is no fault: the build pauses, and nothing is written while it holds.
+// One Feature; a fault after the claim leaves it with the person, not stuck as being worked on, unless it looks passing and the build has tries left, when the Go goes back on for the run to try it again (docs/adr/0038). A Rate limit is no fault: the build pauses, and nothing is written while it holds.
 export async function buildOne(
 	deps: QueueDeps,
 	feature: Named,
@@ -1303,7 +1303,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const running = new Map<ItemId, Promise<void>>();
 	// the Features this run said wait for their next try, with its time, so a tick does not say it again
 	const waitingTry = new Set<string>();
-	// Whether the Feature waits for its next try after a passing fault (docs/adr/0035), as its local Logbook says, so a restarted run holds it too; said once per try.
+	// Whether the Feature waits for its next try after a passing fault (docs/adr/0038), as its local Logbook says, so a restarted run holds it too; said once per try.
 	const waitsForTry = (f: Named): boolean => {
 		const until = nextTryOf(deps.logbook?.read(f.id) ?? [], deps.now());
 		if (until === null) return false;

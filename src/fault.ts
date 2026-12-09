@@ -139,7 +139,7 @@ export function faultAsk(o: {
 	readonly place: FaultPlace | null;
 	readonly pull: string | null;
 	readonly next: NextStep;
-	// the tries the run made, each stopped on a passing fault, when they ran out (docs/adr/0035)
+	// the tries the run made, each stopped on a passing fault, when they ran out (docs/adr/0038)
 	readonly ranOut?: number;
 }): Omit<WaitingComment, 'logbook'> {
 	const reason = faultLine(o.fault);

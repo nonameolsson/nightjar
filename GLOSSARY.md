@@ -79,7 +79,7 @@ The mark Nightjar puts on a Feature once a build first takes it, and on each dra
 _Avoid_: Hallmark, factory label, managed label, Signal (for this mark)
 
 **Go**:
-The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in two places only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003); and a build that stopped on a passing fault puts back the Go a person gave, as a Pause does, for a Retry (docs/adr/0035-a-passing-fault-puts-the-go-back-on.md).
+The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in two places only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003); and a build that stopped on a passing fault puts back the Go a person gave, as a Pause does, for a Retry (docs/adr/0038-a-passing-fault-puts-the-go-back-on.md).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Explore**:
@@ -136,7 +136,7 @@ The whole run waiting, taking no new work, until a limit it reached resets. Sess
 _Avoid_: stop, stopped, blocked, waiting, throttled
 
 **Retry**:
-A build that stopped on a passing fault (the network, an overloaded or unreachable service), tried again by the run on its own: the Go goes back on, the Status note says Paused until the next try with the Cause passing fault, a comment says which try it was (`1 of 3`) and when the next one is, and the run takes the Feature again no sooner than that. The waits grow (5, then 15 minutes). The third passing fault in a row hands the Feature back with needs info and the Cause passing fault; a build that ends any other way starts the count again. The count and the next try are kept in the Feature's local Logbook, so a restarted run on the same machine keeps them (docs/adr/0035-a-passing-fault-puts-the-go-back-on.md). Only the one Feature waits, not the run, so it is no Pause; a Session's own tries inside a build are not Retries either.
+A build that stopped on a passing fault (the network, an overloaded or unreachable service), tried again by the run on its own: the Go goes back on, the Status note says Paused until the next try with the Cause passing fault, a comment says which try it was (`1 of 3`) and when the next one is, and the run takes the Feature again no sooner than that. The waits grow (5, then 15 minutes). The third passing fault in a row hands the Feature back with needs info and the Cause passing fault; a build that ends any other way starts the count again. The count and the next try are kept in the Feature's local Logbook, so a restarted run on the same machine keeps them (docs/adr/0038-a-passing-fault-puts-the-go-back-on.md). Only the one Feature waits, not the run, so it is no Pause; a Session's own tries inside a build are not Retries either.
 _Avoid_: re-run, backoff, Pause (the whole run waits in one)
 
 ### The page
