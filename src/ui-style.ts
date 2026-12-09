@@ -1090,7 +1090,31 @@ header + .meta { margin: 2px 0 0; }
 .band[data-band="yours"] .tab::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .band[data-band="running"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .band[data-band="done"] .tab::before { content: none; }
-.band[data-band="done"] .lines { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+/* Done and Running: each one ledger on Paper, as Your move is, not a grid of cards: a row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's mark and words, when and its pull request's facts on a second line in Muted, its pull request link, time and cost at the row's end (Running: what it builds now on the second line, its Tickets and Steps bar on a third). Each row keeps its own Standing's hue as a 2px edge at its start, as the card kept it on its edge. A row the window hides takes no room; the first row's Hairline is clipped by the ledger's edge */
+.band:is([data-band="done"], [data-band="running"]) .lines { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; display: block; margin-top: 6px; overflow: hidden; padding: 0; }
+.band:is([data-band="done"], [data-band="running"]) .lines > .empty { padding: 8px 14px; }
+.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { align-items: center; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--h); gap: 2px 16px; grid-template-areas: "who clock" "now clock"; grid-template-columns: minmax(0, 1fr) auto; margin-top: -1px; padding: 7px 14px; }
+.band:is([data-band="done"], [data-band="running"]) .entry:hover { background: var(--surface-2); border-color: var(--line); }
+.band:is([data-band="done"], [data-band="running"]) .entry > .who { column-gap: 6px; }
+.band:is([data-band="done"], [data-band="running"]) .entry > .who > b { display: inline; flex-basis: auto; padding-right: 0; }
+.band:is([data-band="done"], [data-band="running"]) .now { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 10px; height: auto; margin: 0; }
+.band:is([data-band="done"], [data-band="running"]) .now p { margin: 0; }
+.band:is([data-band="done"], [data-band="running"]) .now .label { font-size: 12px; }
+.band:is([data-band="done"], [data-band="running"]) .entry .now .mover { order: 9; position: static; }
+.band:is([data-band="done"], [data-band="running"]) .clock { align-items: center; display: flex; gap: 12px; padding-right: 0; }
+.band:is([data-band="done"], [data-band="running"]) .clock a.act { margin-left: 0; }
+.band:is([data-band="done"], [data-band="running"]) .clock > span { white-space: nowrap; }
+/* a build's row: what it builds now in a line, its Tickets, their count and the Steps bar as one strip under it, the mover with the elapsed time at the row's end; its Workflow's Steps are on the Board's card and in the drawer */
+.band[data-band="running"] .entry .eggcell { align-items: center; border-top: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; padding-top: 4px; }
+.band[data-band="running"] .eggcell .meta { margin: 0; }
+.band[data-band="running"] .eggcell .stepsbar.named { margin: 0 0 0 4px; }
+.band[data-band="running"] .eggcell .wfsteps { display: none; }
+.band[data-band="running"] .entry.building .now .label:has(.ring) ~ :is(p.ticket-title, p.ticket-now) { padding-left: 0; }
+.band[data-band="running"] .now p.ticket-title, .band[data-band="running"] .now p.ticket-now { margin: 0; }
+.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who clock" "now clock" "eggs eggs"; }
+/* a Merged row's pull request is a plain link in its line, not a button: its row is done, so nothing on it asks to be pressed; 24px tall, so it stays a target */
+.band[data-band="done"] .now .merged-pr a.act { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: 24px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.band[data-band="done"] .now .merged-pr a.act:hover { background: none; text-decoration-color: currentColor; }
 /* a Today card reads top to bottom, as on the wide Board: its clock or action under its title, the mover's room on the id line, and a waiting card's Answer after its reason and Next step */
 .band .lines { align-items: start; }
 .band .entry { --h: var(--blue); grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
@@ -1102,6 +1126,9 @@ header + .meta { margin: 2px 0 0; }
 .band .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
 .band .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
 .band .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
+/* a Done row says who moves next in its second line, so its id keeps no room for the mover */
+.band:is([data-band="done"], [data-band="running"]) .entry:has(.now > .mover) .who > b { padding-right: 0; }
+.band[data-band="running"] .entry:has(.now > .mover) .clock { padding-right: 0; }
 .band .entry.waiting { --h: var(--ask); }
 .band .entry.pull { --h: var(--built); }
 .band .entry.merged { --h: var(--ink); }
@@ -1109,17 +1136,25 @@ header + .meta { margin: 2px 0 0; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: 6px; width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .band .entry.merged .now .label::before { border-radius: 50%; }
-/* Your move: a group a Cause, its label and count as the heading, then one row a Feature on Paper: its title, the Cause's move, its action; a row's edge takes the band's amber, as the cards did */
-.causes { display: grid; gap: 14px; padding: 6px 0 0; }
+/* Your move: one ledger on Paper inside the amber band, not a card a row: a Cause's label and count as a quiet subhead, then one row a Feature split by Hairlines, its id inline before its title, the Cause's move under it in Muted, its actions at the row's end. Proximity groups it, so no row takes a box of its own; the ledger's edge takes the band's amber */
+.causes { display: grid; gap: 0; padding: 6px 0 0; }
+.causes:has(.yrow) { background: var(--bg); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 6px; margin-top: 6px; overflow: hidden; padding: 0; }
 .causes > .empty { margin: 0; padding: 4px 2px; }
-.cgroup h3 { align-items: center; display: flex; font-size: 13px; font-weight: 600; gap: 8px; margin: 0 0 6px; padding: 0 2px; }
-.cgroup .rows { display: grid; gap: 8px; }
-.yrow { align-items: baseline; background: var(--bg); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 8px; display: grid; gap: 4px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 10px 14px; }
-.yrow:hover { border-color: var(--h); }
+.cgroup + .cgroup { border-top: 1px solid var(--line); }
+.cgroup h3 { align-items: center; color: var(--muted); display: flex; font-size: 12px; font-weight: 600; gap: 4px; margin: 0; padding: 8px 14px 0; }
+.cgroup h3 .tally { background: none; color: var(--muted); font-weight: 600; min-width: 0; padding: 0; }
+.cgroup h3 .tally::before { content: "· " / ""; }
+.cgroup .yrow:first-child { padding-top: 3px; }
+.cgroup .rows { display: grid; }
+.yrow { align-items: center; display: grid; gap: 2px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 7px 14px; }
+.yrow + .yrow { border-top: 1px solid var(--line); }
+.yrow:hover { background: var(--surface-2); }
 .yrow p { margin: 0; }
 .yrow .who { grid-area: who; }
-.yrow .move { color: var(--ink); font-size: 12.5px; grid-area: move; text-wrap: pretty; }
-.yrow .act { align-self: center; grid-area: act; }
+.yrow .who b { display: inline; font-size: 12px; margin: 0 6px 0 0; }
+/* the row's move is a sentence, not the drawer's move box that shares its class */
+.yrow .move { background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 12.5px; grid-area: move; margin: 0; padding: 0; text-wrap: pretty; }
+.yrow .act { align-items: center; display: flex; gap: 6px; grid-area: act; }
 .yrow .act a.act { margin-left: 0; }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
@@ -1394,6 +1429,10 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.fleet tr.fline td.col-title small:not(.why) { display: none; }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); }
+	.yrow .act { flex-wrap: wrap; margin-top: 4px; }
+	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
+	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
+	.band:is([data-band="done"], [data-band="running"]) .clock { flex-wrap: wrap; margin-top: 4px; }
 	#cards, #measures-line .stats { gap: 2px 14px; }
 	/* the compact bar: the mark, then the views, the pages and the links elsewhere in one row that scrolls sideways, never wrapping */
 	.side { gap: 12px; }
