@@ -267,6 +267,10 @@ _Avoid_: option, answer, vote, pick (as a noun)
 A Session that answers the Review's issues a Session should fix on a complete Feature before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and a Review with only those runs none. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for, a person's issues too, is shown on the pull request, and the Feature gets needs a person.
 _Avoid_: review fix, self-fix, second pass
 
+**Open issue**:
+An issue the last Review of a build raised that no Review round or Feedback round answered, with its axis and whether a Session should fix it or a person must settle it. A Feature handed back because its Review still asks for changes waits on its Open issues; the draft pull request lists them under Still open, and `nightjar ui` shows them as they stood when the build handed the Feature back.
+_Avoid_: finding, leftover, remaining issue, still-open item
+
 **Publish**:
 Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
