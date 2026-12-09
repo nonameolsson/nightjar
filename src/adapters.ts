@@ -178,7 +178,7 @@ const TRACKERS: {
 		const api = m.azureDevOps(organization);
 		const items = `https://dev.azure.com/${encodeURIComponent(organization)}/${encodeURIComponent(project)}/_workitems/edit/`;
 		return Promise.resolve({
-			tracker: new AzureBoardsTracker(api, spec, m.config.signals, m.config.trusted),
+			tracker: new AzureBoardsTracker(api, spec, m.config.signals, m.config.trusted, m.config.mark),
 			checked: (person) => `Azure DevOps as ${person} on ${organization}/${project}`,
 			// the sign-in's own refusal names `az login` and the token
 			fix: asSaid,
@@ -279,7 +279,8 @@ const CODE_HOSTS: {
 					referencesAs,
 					trusted: m.config.trusted,
 					trustedChecks,
-					branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
+					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
+					mark: m.config.mark
 				},
 				(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
 			);

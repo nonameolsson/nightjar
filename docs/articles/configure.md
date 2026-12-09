@@ -119,6 +119,8 @@ Nightjar puts one more label on each Feature a build takes and on each draft pul
 
 It goes on a Lone issue too, and on a Feature each time a build takes it again, so a Feature built before the mark existed gets it on its next build. The draft pull request gets it each time a build opens or updates the draft, so a draft opened before the mark existed gets it on its next update. Only Nightjar's own draft carries it: never the pull request of a dependency bot a `botPulls` Source built the Feature for, and never one a person opened. It never goes on a Ticket or a Sweep, and Nightjar never takes it off, so it stays on a Feature handed back to you and on a pull request that merged. It is no Signal: Nightjar never reads it, and still finds its drafts by their branch prefix, so deleting it or adding it by hand changes nothing about a build. A name that is a Signal's, or `needs-triage` or `wontfix`, is refused. If the Tracker or the Code host refuses the write, the build goes on and the refusal is in the Feature's [Logbook](logbook.md).
 
+On Azure DevOps the mark is a tag on the Feature's work item and a label on the draft pull request, so filter the work item list by tag and the pull request list by label. Both appear on first use, so `init` creates nothing. A work item that already has the tag, or a pull request that already has the label, is left as it is.
+
 ### On Azure DevOps
 
 The Tracker and Code host name your organization and project:

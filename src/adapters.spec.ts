@@ -802,6 +802,29 @@ describe('makeAdapters and addMark', () => {
 		expect(typeof adapters.tracker.addMark).toBe('function');
 	});
 
+	it('marks on Azure DevOps under the name factory.json gives: a tag on the work item, a label on the pull request', async () => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+		ado.repository('app');
+		signedInAz();
+		const feature = ado.workItem({ type: 'Feature', title: 'A Feature' });
+		const { tracker, codeHost } = await makeAdapters(
+			config({ tracker: boards('contoso'), codeHost: repos, mark: 'built-by-nightjar' }),
+			dir,
+			env(),
+			{ request: ado.request }
+		);
+		const pull = await codeHost.createDraft({
+			title: 'A Feature',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		await tracker.addMark?.(String(feature));
+		await codeHost.markPull?.(pull);
+		expect(ado.tagsOf(feature)).toEqual(['built-by-nightjar']);
+		expect(ado.labelsOf(pull.id)).toEqual(['built-by-nightjar']);
+	});
+
 	it('loads a module Tracker that lacks it, and leaves it off, so it never marks', async () => {
 		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
 		const adapters = await makeAdapters(
