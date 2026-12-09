@@ -22,6 +22,7 @@ function capOf(step: Building['step'], config: Config | null): number | null {
 		case 'build':
 		case 'quick':
 		case 'fix':
+		case 'proof':
 		case 'feedback':
 		case 'reviewRound':
 			return limits.ticketUsd;

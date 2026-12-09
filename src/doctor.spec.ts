@@ -444,6 +444,51 @@ describe('nightjar doctor over publish', () => {
 	});
 });
 
+describe('nightjar doctor over the globs of a tests entry', () => {
+	async function over(tests?: unknown[]) {
+		m = machine();
+		m.writeConfig({ ...GITHUB, ...(tests === undefined ? {} : { tests }) });
+		mkdirSync(join(m.root, 'src'), { recursive: true });
+		writeFileSync(join(m.root, 'src', 'a.spec.ts'), '');
+		mkdirSync(join(m.root, 'e2e', 'fixtures'), { recursive: true });
+		writeFileSync(join(m.root, 'e2e', 'fixtures', 'f.ts'), '');
+		return start();
+	}
+	const warned = () => out.filter((line) => line.startsWith('  warn  tests: '));
+
+	it('warns on files that match nothing, naming the entry and the globs', async () => {
+		expect(await over([{ files: ['src/**/*.sepc.ts'], run: 'vitest run {files}' }])).toBe(0);
+		expect(warned()).toHaveLength(1);
+		expect(warned()[0]).toContain('"src/**/*.sepc.ts"');
+		expect(warned()[0]).toContain('tests entry 1 (run "vitest run {files}"): files');
+	});
+
+	it('warns on a support glob that matches nothing', async () => {
+		const tests = [
+			{
+				files: ['src/**/*.spec.ts'],
+				run: 'vitest run {files}',
+				support: ['e2e/fixtures/**', 'e2e/pages/**']
+			}
+		];
+		expect(await over(tests)).toBe(0);
+		expect(warned()).toHaveLength(1);
+		expect(warned()[0]).toContain('support');
+		expect(warned()[0]).toContain('"e2e/pages/**"');
+		expect(warned()[0]).not.toContain('"e2e/fixtures/**"');
+	});
+
+	it('does not warn when the globs match, or without tests', async () => {
+		const matching = [
+			{ files: ['src/**/*.spec.ts'], run: 'vitest run {files}', support: ['e2e/fixtures/**'] }
+		];
+		expect(await over(matching)).toBe(0);
+		expect(warned()).toEqual([]);
+		expect(await over()).toBe(0);
+		expect(warned()).toEqual([]);
+	});
+});
+
 describe('nightjar doctor over install commands in allowedCommands', () => {
 	async function over(allowedCommands: string[], more: Record<string, unknown> = {}) {
 		m = machine();

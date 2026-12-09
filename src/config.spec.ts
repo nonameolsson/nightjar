@@ -325,6 +325,7 @@ describe('loadConfig', () => {
 		const asked = {
 			failingTest: '^not ok \\d+ - (.+)$',
 			ignore: '^budget: ',
+			loadFailure: '^(\\S+) failed to load$',
 			stages: { red: '^(\\S+)\\s+red\\b', log: '.cache/{stage}.log' }
 		};
 		write({ ...VALID, gate: asked });
@@ -335,6 +336,7 @@ describe('loadConfig', () => {
 		['a pattern that is no regular expression', { failingTest: '(' }, 'gate.failingTest'],
 		['a failingTest with no group for the name', { failingTest: '^FAIL' }, 'gate.failingTest'],
 		['an ignore that is no regular expression', { ignore: '[' }, 'gate.ignore'],
+		['a loadFailure with no group for the file', { loadFailure: 'failed' }, 'gate.loadFailure'],
 		['a stage pattern with no group', { stages: { red: 'red' } }, 'gate.stages.red'],
 		[
 			'a stage log with no {stage}',
@@ -354,6 +356,49 @@ describe('loadConfig', () => {
 	])('refuses %s', (_, gate, field) => {
 		write({ ...VALID, gate });
 		expect(refusal()).toContain(`factory.json: ${field}`);
+	});
+
+	it('loads the tests, one entry per runner, and sets none by itself', () => {
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('tests');
+		const tests = [
+			{ files: ['src/**/*.spec.ts'], run: 'npx vitest run {files}' },
+			{
+				files: ['e2e/**/*.test.ts'],
+				run: 'npx playwright test {files}',
+				support: ['e2e/fixtures/**', 'e2e/pages/**']
+			}
+		];
+		write({ ...VALID, tests });
+		expect(loadConfig(root).tests).toEqual(tests);
+	});
+
+	it.each([
+		['a run with no {files}', [{ files: ['a/**'], run: 'npm test' }], 'tests.0.run: needs {files}'],
+		['an entry with no run', [{ files: ['a/**'] }], 'tests.0.run: missing'],
+		['an entry with no files', [{ run: 'x {files}' }], 'tests.0.files: missing'],
+		['an entry with no glob', [{ files: [], run: 'x {files}' }], 'tests.0.files: '],
+		[
+			'a glob outside the repo',
+			[{ files: ['../other/**'], run: 'x {files}' }],
+			'tests.0.files.0: '
+		],
+		[
+			'an absolute support glob',
+			[{ files: ['a/**'], run: 'x {files}', support: ['/etc/**'] }],
+			'tests.0.support.0: '
+		],
+		[
+			'the second entry, naming it',
+			[
+				{ files: ['a/**'], run: 'x {files}' },
+				{ files: ['b/**'], run: 'y' }
+			],
+			'tests.1.run: needs {files}'
+		]
+	])('refuses %s', (_, tests, said) => {
+		write({ ...VALID, tests });
+		expect(refusal()).toContain(`factory.json: ${said}`);
 	});
 
 	it('loads a quick check, sets none by itself, and refuses an empty one', () => {

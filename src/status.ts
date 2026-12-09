@@ -140,6 +140,7 @@ const BuildingSchema = z.looseObject({
 		'quick',
 		'rerun',
 		'fix',
+		'proof',
 		'review',
 		'step',
 		'pullChecks',

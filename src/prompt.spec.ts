@@ -4,14 +4,17 @@ import { gateReport } from './gate.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
+	PROOF_SCHEMA,
 	QUESTIONS_MARK,
 	REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	TESTS_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
 	feedbackPrompt,
 	freshPullChecksPrompt,
 	fixPrompt,
+	proofPrompt,
 	judgePrompt,
 	questionList,
 	questionRounds,
@@ -164,6 +167,96 @@ describe('readBuildAnswer assumptions', () => {
 		expect(field.items).toEqual({ type: 'string', maxLength: 300 });
 		expect(field.description).toContain('Not a restatement of what you built');
 		expect(BUILD_SCHEMA.required).not.toContain('assumptions');
+	});
+});
+
+describe('the tests a build answer names', () => {
+	it('reads each file with the criterion it shows, trimmed, and drops an item without either', () => {
+		const got = readBuildAnswer({
+			outcome: 'built',
+			summary: 'done',
+			tests: [
+				{ file: ' src/a.spec.ts ', criterion: ' it escapes ' },
+				{ file: 'src/b.spec.ts', criterion: '' },
+				{ criterion: 'no file' },
+				'src/c.spec.ts'
+			]
+		});
+		expect(got).toEqual({
+			outcome: 'built',
+			summary: 'done',
+			assumptions: [],
+			tests: [{ file: 'src/a.spec.ts', criterion: 'it escapes' }]
+		});
+		expect(readBuildAnswer({ outcome: 'built', summary: 'done', tests: [] })).not.toHaveProperty(
+			'tests'
+		);
+	});
+
+	it('asks for the build answer with an optional list of files and criteria; the build schema alone has none', () => {
+		expect(TESTS_SCHEMA.required).toEqual(BUILD_SCHEMA.required);
+		expect(TESTS_SCHEMA.properties.tests.items.required).toEqual(['file', 'criterion']);
+		expect(BUILD_SCHEMA.properties).not.toHaveProperty('tests');
+		expect(PROOF_SCHEMA.properties).not.toHaveProperty('tests');
+	});
+
+	const context = (tests?: true) => ({
+		feature,
+		ticket: { id: '2', title: 'Share it', body: 'Do it.', open: true, signals: [], blockedBy: [] },
+		featureComments: [],
+		ticketComments: [],
+		built: [],
+		allowed: ['npm test'],
+		check: 'npm run check',
+		...(tests === undefined ? {} : { tests })
+	});
+
+	it('tells the Session to name them only for a repo with `tests`', () => {
+		expect(buildPrompt(context(true))).toContain('in the `tests` list of your answer');
+		expect(buildPrompt(context())).not.toContain('`tests` list');
+	});
+});
+
+describe('the Proof round', () => {
+	it('reads the files a built answer says cannot fail on the base, trimmed, and drops an item without a file or a reason', () => {
+		const got = readBuildAnswer({
+			outcome: 'built',
+			summary: 'done',
+			notProven: [
+				{ file: ' e2e/a.e2e.ts ', reason: ' The base has it too. ' },
+				{ file: 'b.spec.ts', reason: '' },
+				{ file: 'c.spec.ts' },
+				'd.spec.ts'
+			]
+		});
+		expect(got).toEqual({
+			outcome: 'built',
+			summary: 'done',
+			assumptions: [],
+			notProven: [{ file: 'e2e/a.e2e.ts', reason: 'The base has it too.' }]
+		});
+	});
+
+	it('asks for the build answer with an optional list of the files that cannot fail on the base, and the build alone for neither', () => {
+		expect(PROOF_SCHEMA.required).toEqual(BUILD_SCHEMA.required);
+		expect(PROOF_SCHEMA.properties.notProven.items.required).toEqual(['file', 'reason']);
+		expect(BUILD_SCHEMA.properties).not.toHaveProperty('notProven');
+	});
+
+	it("names the files, the base's output, its one round and the quick command, and asks for a reason where a file cannot fail", () => {
+		const prompt = proofPrompt(
+			['e2e/a.e2e.ts'],
+			'npm run check',
+			'## `e2e a` on the base\n\nThe output:\n1 passed',
+			'npm run lint'
+		);
+		expect(prompt).toContain('- `e2e/a.e2e.ts`');
+		expect(prompt).toContain('This is your one Proof round');
+		expect(prompt).toContain('`notProven`');
+		expect(prompt).toContain('Run the quick command, `npm run lint`');
+		expect(prompt).toContain('do not delete a test or weaken what it checks');
+		expect(prompt).toContain('Nightjar ran that file again alone');
+		expect(prompt.endsWith('The output:\n1 passed')).toBe(true);
 	});
 });
 
@@ -441,6 +534,26 @@ describe('specPrompt', () => {
 
 	it('names the event payload block of a Source as data too', () => {
 		expect(specPrompt(feature, 'main', tickets)).toContain(`"${PAYLOAD_HEADING}"`);
+	});
+
+	it('lists each Proof result with its verdict and criterion, and says what each verdict counts as', () => {
+		const prompt = specPrompt(feature, 'main', tickets, [], undefined, [
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criterion: 'it saves' },
+			{ ticket: '2', file: 'b.spec.ts', verdict: 'not proven', reason: 'a pure helper' },
+			{ ticket: '2', file: 'c.spec.ts', verdict: 'not run', reason: 'setup failed on the base' }
+		]);
+		expect(prompt).toContain('- #2 `a.spec.ts`: proven, shows: it saves');
+		expect(prompt).toContain('- #2 `b.spec.ts`: not proven (a pure helper)');
+		expect(prompt).toContain('- #2 `c.spec.ts`: not run (setup failed on the base)');
+		expect(prompt).toContain('evidence Nightjar produced');
+		expect(prompt).toContain('neither is evidence');
+	});
+
+	it('is the same prompt with no Proof results', () => {
+		expect(specPrompt(feature, 'main', tickets, [], undefined, [])).toBe(
+			specPrompt(feature, 'main', tickets)
+		);
+		expect(specPrompt(feature, 'main', tickets)).not.toContain('Proof');
 	});
 
 	const evidence = {
