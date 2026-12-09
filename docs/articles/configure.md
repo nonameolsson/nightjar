@@ -111,13 +111,13 @@ Leave out the ones you keep. The defaults are `factory-go`, `ready-for-agent`, `
 
 ### `mark`: the Nightjar mark
 
-Nightjar puts one more label on each Feature a build takes, so you can filter your Tracker for what Nightjar built: `nightjar` unless you rename it.
+Nightjar puts one more label on each Feature a build takes and on each draft pull request it opens, so you can filter your Tracker and your pull request list for what Nightjar built: `nightjar` unless you rename it.
 
 ```json
 "mark": "built-by-nightjar"
 ```
 
-It goes on a Lone issue too, and on a Feature each time a build takes it again, so a Feature built before the mark existed gets it on its next build. It never goes on a Ticket or a Sweep, and Nightjar never takes it off, so it stays on a Feature handed back to you and on one whose pull request merged. It is no Signal: Nightjar never reads it, so deleting it or adding it by hand changes nothing about a build. A name that is a Signal's, or `needs-triage` or `wontfix`, is refused. If the Tracker refuses the write, the build goes on and the refusal is in the Feature's [Logbook](logbook.md).
+It goes on a Lone issue too, and on a Feature each time a build takes it again, so a Feature built before the mark existed gets it on its next build. The draft pull request gets it each time a build opens or updates the draft, so a draft opened before the mark existed gets it on its next update. Only Nightjar's own draft carries it: never the pull request of a dependency bot a `botPulls` Source built the Feature for, and never one a person opened. It never goes on a Ticket or a Sweep, and Nightjar never takes it off, so it stays on a Feature handed back to you and on a pull request that merged. It is no Signal: Nightjar never reads it, and still finds its drafts by their branch prefix, so deleting it or adding it by hand changes nothing about a build. A name that is a Signal's, or `needs-triage` or `wontfix`, is refused. If the Tracker or the Code host refuses the write, the build goes on and the refusal is in the Feature's [Logbook](logbook.md).
 
 ### On Azure DevOps
 

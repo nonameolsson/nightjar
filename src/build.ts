@@ -1387,6 +1387,25 @@ async function markFeature(
 	}
 }
 
+// The Nightjar mark on the Feature's own draft pull request, on a Code host that has `markPull`: each time the run opens or updates the draft, so a draft opened before the mark existed gets it on its next update. Only Nightjar's draft comes here, never a bot's pull request or a person's. A refusal is written to the Logbook and the build goes on, as for the Feature's mark; it is no owed write. A Rate limit is thrown, so the run Pauses.
+async function markDraft(
+	deps: Pick<Deps, 'codeHost' | 'say'>,
+	pull: Pull,
+	feature: ItemId,
+	note: Note
+): Promise<void> {
+	const { codeHost } = deps;
+	if (codeHost.markPull === undefined) return;
+	try {
+		await codeHost.markPull(pull);
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		const reason = why(fault);
+		deps.say(`${hash(feature)}: could not put the Nightjar mark on ${pull.url}: ${reason}`);
+		note({ kind: 'markFailed', why: reason, on: 'pull' });
+	}
+}
+
 type Building = Extract<Doing, { kind: 'building' }>;
 type ShowBuilding = (
 	at: Pick<Building, 'ticket' | 'step' | 'round' | 'rounds' | 'session' | 'tickets'> &
@@ -3845,6 +3864,7 @@ class FeatureRun {
 			await codeHost.editBody(open, written);
 			this.note({ kind: 'pullOpened', url: open.url, created: false });
 			this.pullUrl = open.url;
+			await markDraft(this.deps, open, this.feature.id, this.note);
 			return { pull: open, written };
 		}
 		const made = await codeHost.createDraft({
@@ -3855,6 +3875,7 @@ class FeatureRun {
 		});
 		this.note({ kind: 'pullOpened', url: made.url, created: true });
 		this.pullUrl = made.url;
+		await markDraft(this.deps, made, this.feature.id, this.note);
 		await this.pointBotAt(made);
 		return { pull: made, written: body };
 	}
@@ -4609,6 +4630,7 @@ async function fixRedDraft(
 	if (got.kind === 'fixed') {
 		const body = ran({ outcome: 'pushed', summary: got.summary, usd: got.usd });
 		await deps.codeHost.editBody(pull, body);
+		await markDraft(deps, pull, feature.id, note);
 		await noteConflicts(deps, setup, pull, body);
 	}
 	if (got.kind === 'diverged')
@@ -5251,6 +5273,7 @@ async function resolveConflicting(
 			false
 		);
 		await deps.codeHost.editBody(pull, body);
+		await markDraft(deps, pull, feature.id, note);
 		await noteConflicts(deps, setup, pull, body);
 	}
 	if (got.kind === 'diverged')

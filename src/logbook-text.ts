@@ -272,7 +272,12 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				line: `Signal \`${signals[entry.signal]}\` ${entry.on ? 'put on' : 'taken off'}`
 			};
 		case 'markFailed':
-			return { line: `The Tracker refused the Nightjar mark${why(entry.why)}` };
+			return {
+				line:
+					entry.on === 'pull'
+						? `The Code host refused the Nightjar mark on the draft pull request${why(entry.why)}`
+						: `The Tracker refused the Nightjar mark${why(entry.why)}`
+			};
 		case 'pullOpened':
 			return {
 				line: `${entry.created ? 'Draft pull request opened' : 'Draft pull request updated'}: ${entry.url}`

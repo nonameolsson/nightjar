@@ -407,6 +407,17 @@ Nightjar calls it once per build, after the capture and the push of the Feature'
 
 `placeIssues(issues, onDiff)`, `reviewText`, `threadText` and `resolvedByLaterReview` are exported from `@nonameolsson/nightjar`, so your Code host sorts, words and resolves the Review as the built-in ones do. Both texts end with the footer, so `feedback` leaves them out; a person's reply in a thread is a line comment like any other, and counts as a person engaging in `nightjarDrafts`. `resolvedByLaterReview` takes a thread's comments, oldest first, each `{ author, body }`: it holds for a Review thread (the signed-in account started it with a comment that ends with the footer) in which no person replied (no later comment is by another login or lacks the footer). A thread a person started is never one, even after Nightjar answered in it, so it is never resolved; nor is a Review thread a person replied in, which stays open until a person resolves it.
 
+To show the Nightjar mark on each draft pull request Nightjar opens (the label a person filters the pull request list on to find Nightjar's work, named by the `mark` context field), give the Code host one more optional method. A Code host without it builds as before and never marks. The mark is no Signal: Nightjar never reads it and never takes it off, and still finds its drafts by their branch prefix, so there is no method for either.
+
+```js
+		// puts the mark, under the name `mark` gave when the Code host was built, on the pull request
+		// `pull`, as a label, a tag, whatever your Code host has. Nightjar calls it each time a build
+		// opens or updates its own draft, never on a dependency bot's pull request or a person's, so
+		// adding a mark the pull request already has is no fault. Throw when the Code host refuses:
+		// Nightjar writes the refusal to the Feature's Logbook and the build goes on.
+		markPull: todo('markPull'),
+```
+
 ## Test the module
 
 The contract suite is the list of behaviours every Adapter must keep, built in or yours. To run it, a test module hands Nightjar a harness for each Adapter: a function that makes the Adapter over an empty, throwaway instance of your system.

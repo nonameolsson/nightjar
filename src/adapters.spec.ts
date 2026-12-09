@@ -370,6 +370,43 @@ describe('makeAdapters and creating Features', () => {
 		);
 	});
 
+	it('loads a Code host module without markPull, and one with it, and refuses one whose markPull is no function', async () => {
+		moduleFile('old.mjs', `export const createCodeHost = () => (${HOST_BODY});`);
+		moduleFile(
+			'marks.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', markPull: async () => {} }')});`
+		);
+		for (const path of ['./old.mjs', './marks.mjs']) {
+			const { codeHost } = await makeAdapters(
+				config({ codeHost: { type: 'module', path } }),
+				dir,
+				env()
+			);
+			expect(typeof codeHost.markPull).toBe(path === './old.mjs' ? 'undefined' : 'function');
+		}
+		moduleFile(
+			'odd-mark.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', markPull: 1 }')});`
+		);
+		expect(await refusal(config({ codeHost: { type: 'module', path: './odd-mark.mjs' } }))).toBe(
+			'factory.json: codeHost: createCodeHost in ./odd-mark.mjs returned a Code host whose markPull is not a function'
+		);
+	});
+
+	it('hands a Code host module the name factory.json gives the Nightjar mark', async () => {
+		moduleFile(
+			'named.mjs',
+			`export const createCodeHost = (context) => (${HOST_BODY.replace(/\}$/, ', markPull: async () => { throw new Error(context.mark); } }')});`
+		);
+		const { codeHost } = await makeAdapters(
+			config({ codeHost: { type: 'module', path: './named.mjs' }, mark: 'built-by-nightjar' }),
+			dir,
+			env()
+		);
+		// the module says the name it was given by refusing with it
+		await expect(codeHost.markPull?.({ id: 1, url: 'u' })).rejects.toThrow('built-by-nightjar');
+	});
+
 	it('refuses a Code host module with only one of feedback and reply, or one that is no function', async () => {
 		moduleFile(
 			'half.mjs',

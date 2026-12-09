@@ -249,7 +249,8 @@ const CODE_HOSTS: {
 				{
 					trusted: m.config.trusted,
 					trustedChecks: spec.trustedChecks,
-					branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
+					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
+					mark: m.config.mark
 				}
 			),
 			repo,

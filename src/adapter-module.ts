@@ -75,6 +75,7 @@ const CODE_HOST_METHODS: Record<
 		| 'mergedPulls'
 		| 'commitChecks'
 		| 'attachEvidence'
+		| 'markPull'
 		| 'branchPrefixes'
 	>,
 	true
@@ -129,7 +130,8 @@ const CODE_HOST: Kind = {
 		'releaseState',
 		'postReview',
 		'commitChecks',
-		'attachEvidence'
+		'attachEvidence',
+		'markPull'
 	]
 };
 
