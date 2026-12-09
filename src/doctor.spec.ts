@@ -952,6 +952,26 @@ describe('nightjar doctor over Workflows', () => {
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
 
+	it('warns, without failing, about the design-review recipe on Linux: localNetwork may not reach serve, and capture finds no browser', async () => {
+		m = machine();
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/design-review.json', import.meta.url), 'utf8')
+		);
+		m.writeConfig({
+			...GITHUB,
+			ports: { count: 1, env: ['APP_PORT'] },
+			workflows: { 'design-review': recipe }
+		});
+		expect(await start()).toBe(0);
+		const said = out.join('\n');
+		expect(said).toMatch(/warn {2}Workflow design-review: 2 Steps\n +localNetwork: on Linux/);
+		expect(said).toMatch(/warn {2}capture: Workflow design-review: no Chrome or Chromium found/);
+		expect(err.join('\n')).not.toMatch(/FAIL/);
+		// its one allowed command adds arguments, and installs nothing
+		expect(said).not.toMatch(/allowedCommands: Workflow design-review/);
+		expect(m.calls('claude')).not.toMatch(/^-p /m);
+	});
+
 	it('does not start a claude session when no Step names a skill', async () => {
 		m = machine();
 		m.writeConfig({ ...GITHUB, workflows: { quick: WORKFLOWS.quick } });

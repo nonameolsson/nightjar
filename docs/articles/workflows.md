@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships eight, in [`templates/workflows/`](../../templates/workflows/): the three below, and five more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships nine, in [`templates/workflows/`](../../templates/workflows/): the three below, and six more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -52,7 +52,7 @@ Two `afterAllTickets` Steps bring the repo's docs in line with the Feature:
 - `find` reads the Feature's diff and the repo's docs (the README, `docs/`, a glossary, a changelog, any other Markdown) and writes to the notes folder each place the diff has made wrong or left out, as `file:line`, what it says now and what the code now does, worst first. It changes no file.
 - `update` fixes each place on that list, in the doc's own style and words, and changes only docs, never code. It has `until: "the list in the notes folder is empty, or only items a person must decide remain"`, `maxRounds: 3` and a `budgetUsd` of 5, so it runs again, in the same session, until the list is done or the rounds are used. When the notes are missing, as on a later run on another machine, it works from the diff alone.
 
-It is a shipped example of Steps that run on every machine, as are the [recipes](#more-recipes-a-bot-for-each-feature) below: it needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it works the same on macOS, Linux and WSL2 and widens nothing a Session may do. Its prompts are inline, so one copied entry is all a repo needs.
+It is a shipped example of Steps that run on every machine, as are the [recipes](#more-recipes-a-bot-for-each-feature) below but `design-review`: it needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it works the same on macOS, Linux and WSL2 and widens nothing a Session may do. Its prompts are inline, so one copied entry is all a repo needs.
 
 It does not replace the review: the review's Standards axis holds the diff to the repo's rules and its Spec axis holds it to the Feature and its Tickets, so docs the diff made wrong that no Ticket names reach neither, and this Workflow is where they get caught. Its Steps count as advisory, like any Step: what `update` leaves goes into the pull request body.
 
@@ -60,7 +60,7 @@ Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.js
 
 ## More recipes: a bot for each Feature
 
-Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that hunts for slow code, one that scans for security holes, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets, needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do. Like every Step, each is advisory: what it leaves goes into the pull request body.
+Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that hunts for slow code, one that scans for security holes, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets and needs no skill. All but `design-review` need no `serve`, `localNetwork` or `allowedCommands`, so they run on macOS, Linux and WSL2 alike and widen nothing a Session may do; `design-review` looks at the running app, so it needs all three and does not run on every machine ([below](#design-review-needs-the-running-app)). Like every Step, each is advisory: what it leaves goes into the pull request body.
 
 | Recipe | Steps | What it does |
 | --- | --- | --- |
@@ -69,6 +69,7 @@ Other agent factories run a bot per job: one that writes tests, one that simplif
 | [`performance`](../../templates/workflows/performance.json) | `profile`, then `speed-up` | `profile` reads the diff and the code on its path for what makes it slower or heavier than it needs to be (a query inside a loop, quadratic work, work redone on every call, blocking I/O on a request or UI path, a whole table read into memory, a cache that grows without bound, a missing index, a heavy import in a client bundle, needless re-renders) and lists each with its line, what its cost grows with and how sure it is, worst first. `speed-up` fixes each with the smallest change, keeping behaviour and changing no test, and leaves schema, API and readability trade-offs for a person. Up to 2 rounds and $5. It measures nothing: see [below](#performance-a-reading-not-a-measurement). |
 | [`security`](../../templates/workflows/security.json) | `scan`, then `harden` | `scan` reads the diff as an attacker would (unchecked input reaching a shell, query, path or deserializer; a missing permission check; a secret in the code; a new dependency or install script; code that does more than its Ticket asks) and lists each finding with its line, worst first. `harden` fixes the ones a Session can, each with a test, and leaves trade-offs and dependency changes for a person. Up to 2 rounds and $5. It holds nothing back: for a scan that must pass, see [below](#a-scan-that-must-pass-doesnt-go-in-a-step). |
 | [`changelog`](../../templates/workflows/changelog.json) | `changelog` | Adds the Feature to `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) under the unreleased section, in the changelog's own headings and tense. A repo with no changelog, or one a release tool writes, gets no change. Up to $2. |
+| [`design-review`](../../templates/workflows/design-review.json) | `critique`, then `polish` | `critique` looks at the screens the diff changed in the running app, at a phone and a desktop width, and lists what is wrong, worst first, as `file:line` where it can: hierarchy, spacing, contrast and accessibility, a layout that breaks at either width, copy, and missing empty, loading and error states. It changes no file. `polish` fixes what a Session can, in the repo's own components and tokens, and leaves design and wording choices for a person. Up to 3 rounds and $8. Its `capture` gives the Review's Spec axis screenshots of the screens. It needs `ports`, the running app and a browser: see [below](#design-review-needs-the-running-app). |
 
 Copy the file's contents in as one entry of `workflows`, as with `docs`, and pick it with its name:
 
@@ -86,6 +87,21 @@ It differs from `simplify`, which also keeps behaviour but aims at simpler code,
 
 The repo-wide version, a scheduled performance pass over the whole codebase like other factories' daily performance bots, is a `schedule` Source whose Feature picks this Workflow ([below](#bots-that-start-work-not-finish-it)).
 
+### `design-review` needs the running app
+
+Unlike the other recipes, `design-review` looks at the app as a person would, so its entry has more than Steps:
+
+- `serve`, `npm run dev -- --port $APP_PORT`, which starts the app on the port Nightjar reserves. It reads `APP_PORT`, so add `"ports": { "count": 1, "env": ["APP_PORT"] }` at the top of `factory.json`, beside `workflows`: `ports` is not a Workflow's key.
+- `localNetwork: true`, so the Steps may reach the served app on localhost and nothing else ([Serve the app and reach localhost](#serve-the-app-and-reach-localhost)).
+- `allowedCommands: ["npx playwright screenshot *"]`, the command its Steps take screenshots with at 390×844 and 1280×800: a sandboxed Session may run no other command that reaches the app. It needs Playwright in the repo's dependencies and its Chromium installed by `setup`, as a Session cannot fetch it.
+- `capture`, with `paths: ["/"]` and a `phone` and a `desktop` viewport, so Nightjar screenshots the app after the Steps, the Review's Spec axis checks the screens, and the draft pull request shows them ([Screenshots as Evidence](#screenshots-as-evidence-capture)).
+
+`serve`'s command and the `capture` paths are placeholders: change `serve` to the command that starts your app on `$APP_PORT`, and `capture.paths` to the screens worth a screenshot on every build. Add `capture.changed` with your UI's globs, so a Feature that changes no screen takes none.
+
+It does not run on every machine. The design-review example under [Serve the app and reach localhost](#serve-the-app-and-reach-localhost) has been shown to work on macOS; on Linux and WSL2 a sandboxed command has its own loopback, so the Steps' screenshot command may not reach `serve`, as the table there says, and `nightjar doctor` warns about it. When the app cannot be reached, `critique` says so in its list and judges the screens from their code alone, and `polish` works from that list. `capture` runs outside the sandbox, so its screenshots do not depend on `localNetwork`, but it needs Chrome or Chromium on the machine, and `nightjar doctor` warns when it finds none.
+
+Its prompts are inline and name no skill, so a repo needs nothing installed beyond Playwright. A repo with a design skill, such as Impeccable, can name it in the prompts instead, as the [Impeccable example](#serve-the-app-and-reach-localhost) further down does.
+
 ### Put several in one Workflow
 
 A Feature picks one Workflow, so to run several recipes on every Feature, copy their Steps into one Workflow's `steps`, in the order they should run, and make it your `defaultWorkflow`. Steps after all Tickets run in the order they are listed, all before the review. One order that works:
@@ -93,8 +109,9 @@ A Feature picks one Workflow, so to run several recipes on every Feature, copy t
 1. `gaps` and `cover`, from `tests.json`, so what follows runs under the new tests;
 2. `simplify`, from `simplify.json`;
 3. `profile` and `speed-up`, from `performance.json`, so they speed up the simpler code;
-4. `scan` and `harden`, from `security.json`;
-5. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
+4. `critique` and `polish`, from `design-review.json`, with its `serve`, `localNetwork`, `allowedCommands` and `capture` copied onto the one Workflow, on a machine where it runs;
+5. `scan` and `harden`, from `security.json`;
+6. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
 
 Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
 

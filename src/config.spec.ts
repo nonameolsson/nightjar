@@ -1265,6 +1265,47 @@ describe('workflows', () => {
 		}
 	);
 
+	it('accepts the design-review recipe Nightjar ships: critique, then polish, against the served app', () => {
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/design-review.json', import.meta.url), 'utf8')
+		);
+		// ports sits at the top of factory.json, not in a Workflow: a repo adds it beside the recipe
+		write({
+			...VALID,
+			ports: { count: 1, env: ['APP_PORT'] },
+			workflows: { 'design-review': recipe }
+		});
+		const flow = loadConfig(root).workflows?.['design-review'];
+		expect(flow).not.toHaveProperty('prompt');
+		expect(flow).not.toHaveProperty('output');
+		expect(flow?.serve).toMatch(/\$APP_PORT/);
+		expect(flow?.localNetwork).toBe(true);
+		expect(flow?.capture?.paths).toEqual(['/']);
+		expect(flow?.capture?.viewports.map((v) => v.name)).toEqual(['phone', 'desktop']);
+		expect(flow?.steps.map((s) => s.name)).toEqual(['critique', 'polish']);
+		for (const step of flow?.steps ?? []) {
+			expect(step.point).toBe('afterAllTickets');
+			expect(step.description).toBeTruthy();
+			expect(step.prompt).not.toMatch(/^@/);
+			expect(step.prompt).not.toMatch(/(^|\s)\/[a-z]/);
+			// the Step reaches the app by its port, and by the command allowedCommands lists
+			expect(step.prompt).toMatch(/127\.0\.0\.1:\$APP_PORT/);
+		}
+		const [critique, polish] = flow?.steps ?? [];
+		expect(critique?.until).toBeUndefined();
+		expect(critique?.prompt).toMatch(/notes folder/);
+		expect(critique?.prompt).toMatch(/file:line/);
+		expect(critique?.prompt).toMatch(/worst first/);
+		expect(critique?.prompt).toMatch(/Change no file/);
+		expect(critique?.prompt).toMatch(/npx playwright screenshot/);
+		expect(flow?.allowedCommands).toEqual(['npx playwright screenshot *']);
+		expect(polish?.prompt).toMatch(/When it is missing/);
+		expect(polish?.prompt).toMatch(/Feature's diff alone/);
+		expect(polish?.until).toMatch(/person must decide/);
+		expect(polish?.maxRounds).toBeGreaterThan(0);
+		expect(polish?.budgetUsd).toBeGreaterThan(0);
+	});
+
 	it('refuses a default that names no Workflow', () => {
 		write({ ...VALID, workflows: WORKFLOWS, defaultWorkflow: 'nope' });
 		expect(refusal()).toContain('defaultWorkflow: names no Workflow of workflows');
