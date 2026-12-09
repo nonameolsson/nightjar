@@ -24,7 +24,7 @@ Reads the last 30 days of failed or handed-back Sessions and proposes changes to
 
 ## Find code that is hard to change: `nightjar survey`
 
-Measures your repo from git (its largest files, the ones changed most, the pairs that always change together, the code no test names), and has one read-only Session propose one refactor of the worst of it as a Feature file you can read and build, the other candidates ranked inside it. `nightjar survey src/ui` looks at one folder. Costs at most $3.
+Measures your repo from git (its largest files, the ones changed most, the pairs that always change together, the code no test names), and has one read-only Session propose one refactor of the worst of it as a Feature file you can read and build, the other candidates ranked inside it. Name your source and test files with `survey.sourceFiles` and `survey.testFiles` in `factory.json`, or it guesses them and says so. `nightjar survey src/ui` looks at one folder. Costs at most $3.
 [README: nightjar survey](../../README.md#find-code-that-is-hard-to-change-nightjar-survey)
 
 ## Tune the review

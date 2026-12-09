@@ -170,6 +170,24 @@ describe('nightjar survey', () => {
 		);
 	});
 
+	it('tells the person it guessed the source and test files, while factory.json names none', async () => {
+		const { run, said } = survey();
+		await run();
+		expect(said[1]).toBe(
+			'Source files are guessed from common names, as factory.json sets no `survey.sourceFiles`; test files are guessed from common names, as factory.json sets no `survey.testFiles`.'
+		);
+	});
+
+	it("takes the source and test files from factory.json's survey globs, and says no guess", async () => {
+		const { run, asked, said } = survey(proposed, {
+			untested: { sourceFiles: ['lib/**'], testFiles: ['**/*.spec.ts'] }
+		});
+		await run();
+		const req = defined(asked[0], 'request');
+		expect(req.measures).toContain("the ones factory.json's `survey.sourceFiles` names");
+		expect(said.some((line) => line.includes('guessed'))).toBe(false);
+	});
+
 	it('narrows the measures to its PATH', async () => {
 		const { run, asked } = survey(proposed, { path: 'src' });
 		await run();

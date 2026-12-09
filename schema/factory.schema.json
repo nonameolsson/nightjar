@@ -401,6 +401,31 @@
 			},
 			"additionalProperties": false
 		},
+		"survey": {
+			"description": "What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it",
+			"type": "object",
+			"properties": {
+				"sourceFiles": {
+					"description": "Globs relative to the repo's root, such as [\"src/**/*.ts\"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.",
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"pattern": "\\S"
+					}
+				},
+				"testFiles": {
+					"description": "Globs relative to the repo's root, such as [\"**/*.spec.ts\"], naming the test files a Survey looks in for a source file's name. Left out, Nightjar guesses from common test names, and the Survey says it guessed.",
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"pattern": "\\S"
+					}
+				}
+			},
+			"additionalProperties": false
+		},
 		"explore": {
 			"description": "An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing",
 			"type": "object",

@@ -561,6 +561,19 @@ const Gate = z
 			'What the report on a red check holds, so that the fix rounds and the pull request name every failing test and not only the end of the output'
 	});
 
+// A Survey's list of globs, each relative to the repo's root.
+const surveyGlobs = (kind: string, description: string) =>
+	z
+		.array(
+			z
+				.string()
+				.regex(/\S/, 'a glob is empty')
+				.refine((glob) => !isAbsolute(glob), "a glob is relative to the repo's root")
+		)
+		.min(1, `list a ${kind} glob at least, or leave it out`)
+		.optional()
+		.meta({ description });
+
 export const ConfigSchema = z
 	.strictObject({
 		$schema: z.string().optional(),
@@ -769,6 +782,22 @@ export const ConfigSchema = z
 			.meta({
 				description:
 					"A read-only session, in the sandbox, that reads a Feature, its Tickets and the repo before the first Ticket is built and says whether the Feature's sessions can build it there. One that gives no answer lets the build go on, and the draft pull request says why."
+			}),
+		survey: z
+			.strictObject({
+				sourceFiles: surveyGlobs(
+					'source',
+					'Globs relative to the repo\'s root, such as ["src/**/*.ts"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.'
+				),
+				testFiles: surveyGlobs(
+					'test',
+					'Globs relative to the repo\'s root, such as ["**/*.spec.ts"], naming the test files a Survey looks in for a source file\'s name. Left out, Nightjar guesses from common test names, and the Survey says it guessed.'
+				)
+			})
+			.optional()
+			.meta({
+				description:
+					"What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it"
 			}),
 		explore: z
 			.strictObject({

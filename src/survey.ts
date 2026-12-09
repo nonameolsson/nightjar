@@ -20,8 +20,10 @@ import {
 	measureRepo,
 	measuresText,
 	surveyGit,
+	untestedNote,
 	type SurveyGit,
-	type SurveyMeasures
+	type SurveyMeasures,
+	type UntestedFiles
 } from './survey-measures.js';
 
 // One Session, capped at the review's limits, as a Retro is.
@@ -62,6 +64,8 @@ export interface SurveyDeps extends PlanDeps {
 	readonly git: SurveyGit;
 	// the checked PATH, repo-relative, or null for the whole repo
 	readonly path: string | null;
+	// factory.json's survey globs for the untested list; left out, it is guessed
+	readonly untested?: UntestedFiles;
 	// the ledger: where the Session's cost is recorded, and the day's spend
 	readonly spend: Spend;
 	readonly dailyUsd: number;
@@ -91,7 +95,8 @@ export async function runSurvey(d: SurveyDeps): Promise<number> {
 			root: d.root,
 			git: d.git,
 			now,
-			...(d.path === null ? {} : { path: d.path })
+			...(d.path === null ? {} : { path: d.path }),
+			...(d.untested === undefined ? {} : { untested: d.untested })
 		});
 	} catch (fault) {
 		d.error(`no survey: the repo could not be measured: ${why(fault)}`);
@@ -102,6 +107,8 @@ export async function runSurvey(d: SurveyDeps): Promise<number> {
 	d.say(
 		`measured ${String(files)} tracked text file${files === 1 ? '' : 's'} of ${where} from git; reading them, the code and its decisions in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(SURVEY_MINUTES)} minutes`
 	);
+	const by = measures.untestedBy;
+	if (by.source === 'guess' || by.tests === 'guess') d.say(untestedNote(by));
 	const sessionId = d.newId();
 	const got = await d.agent.survey({
 		kind: 'survey',
@@ -166,6 +173,7 @@ export async function runSurveyCommand(args: Args, ready: Ready, cwd: string): P
 			agent,
 			git,
 			path,
+			...(ready.config.survey === undefined ? {} : { untested: ready.config.survey }),
 			spend: fileSpend(ledgerPath(root)),
 			dailyUsd: ready.person.dailyUsd,
 			now: () => new Date(),

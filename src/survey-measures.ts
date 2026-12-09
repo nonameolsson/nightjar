@@ -1,6 +1,6 @@
 // What a Survey starts from: the repo measured from git alone, in any language, with no parser. A read only; it changes nothing in the checkout.
 import { readFileSync, statSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import { basename, extname, join, matchesGlob } from 'node:path';
 import { run, type Env, type Run } from './git.js';
 import { SETUP_INPUTS } from './worktree.js';
 
@@ -20,10 +20,10 @@ export const LOCK_FILES: readonly string[] = SETUP_INPUTS.filter((name) =>
 	/lock|shrinkwrap|\.sum$/.test(name)
 );
 
-// A test file's path: a `test`, `tests`, `spec`, `specs` or `__tests__` part, in any case.
+// A test file's path: a `test`, `tests`, `spec`, `specs` or `__tests__` part, in any case. Part of the guess used while `survey.testFiles` is not set.
 export const TEST_PATH = /(^|[/._-])(test|tests|spec|specs|__tests__)([/._-]|$)/i;
 
-// The extensions `untested` takes for source code; a README or a JSON file is never called untested.
+// The extensions guessed to be source code while `survey.sourceFiles` is not set; a README or a JSON file is never called untested.
 const SOURCE_EXTENSIONS = new Set(
 	(
 		'ts tsx mts cts js jsx mjs cjs vue svelte py rb go rs java kt kts scala groovy swift m mm c h cc cpp cxx hpp hh ' +
@@ -32,6 +32,24 @@ const SOURCE_EXTENSIONS = new Set(
 		.split(' ')
 		.map((ext) => `.${ext}`)
 );
+
+// Which files `untested` counts as source and as tests: `factory.json`'s `survey.sourceFiles` and `survey.testFiles`, globs over repo-relative paths. A list left out is guessed, and the measures say so.
+export interface UntestedFiles {
+	readonly sourceFiles?: readonly string[];
+	readonly testFiles?: readonly string[];
+}
+
+// Whether the source and the test files were named in factory.json or guessed.
+export interface UntestedBy {
+	readonly source: 'factory.json' | 'guess';
+	readonly tests: 'factory.json' | 'guess';
+}
+
+const anyGlob = (globs: readonly string[]) => (file: string) =>
+	globs.some((glob) => matchesGlob(file, glob));
+
+const guessedSource = (file: string) => SOURCE_EXTENSIONS.has(extname(file).toLowerCase());
+const guessedTest = (file: string) => TEST_PATH.test(file);
 
 // One git command in the main checkout, never through a shell: the seam a spec points at a fixture repo.
 export type SurveyGit = (args: readonly string[]) => Promise<Run>;
@@ -79,6 +97,7 @@ export interface SurveyMeasures {
 	readonly churn: readonly Churn[];
 	readonly together: readonly Together[];
 	readonly untested: readonly FileLines[];
+	readonly untestedBy: UntestedBy;
 	// every file under docs/adr/, whatever `path` is; empty when the folder is not there
 	readonly adrs: readonly Adr[];
 }
@@ -91,6 +110,7 @@ export interface MeasureOptions {
 	readonly now: Date;
 	// repo-relative, with `/`; the command checks it is inside the repo and tracks a file
 	readonly path?: string;
+	readonly untested?: UntestedFiles;
 }
 
 async function git(seam: SurveyGit, args: readonly string[]): Promise<string> {
@@ -225,12 +245,16 @@ function togetherOf(
 }
 
 // A source file is untested when no test file's path, anywhere in the repo, contains its name without the extension.
-function untestedOf(files: readonly FileLines[], all: readonly FileLines[]): FileLines[] {
-	const tests = all.map((f) => f.file.toLowerCase()).filter((f) => TEST_PATH.test(f));
+function untestedOf(
+	files: readonly FileLines[],
+	all: readonly FileLines[],
+	isSource: (file: string) => boolean,
+	isTest: (file: string) => boolean
+): FileLines[] {
+	const tests = all.filter((f) => isTest(f.file)).map((f) => f.file.toLowerCase());
 	return files.filter(({ file }) => {
-		const ext = extname(file);
-		if (!SOURCE_EXTENSIONS.has(ext.toLowerCase()) || TEST_PATH.test(file)) return false;
-		const name = basename(file, ext).toLowerCase();
+		if (!isSource(file) || isTest(file)) return false;
+		const name = basename(file, extname(file)).toLowerCase();
 		return name !== '' && !tests.some((test) => test.includes(name));
 	});
 }
@@ -262,6 +286,9 @@ export async function measureRepo(o: MeasureOptions): Promise<SurveyMeasures> {
 	const commits = (await history(o.git, o.now)).filter((c) => c.changes.length <= SWEEP_FILES);
 	const churn = churnOf(commits, counted);
 	const commitsOf = new Map(churn.map((c) => [c.file, c.commits]));
+	const { sourceFiles, testFiles } = o.untested ?? {};
+	const isSource = sourceFiles === undefined ? guessedSource : anyGlob(sourceFiles);
+	const isTest = testFiles === undefined ? guessedTest : anyGlob(testFiles);
 	const byLines = byCountThenName<FileLines>(
 		(f) => f.lines,
 		(f) => f.file
@@ -285,7 +312,11 @@ export async function measureRepo(o: MeasureOptions): Promise<SurveyMeasures> {
 				(t) => t.files.join('\0')
 			)
 		),
-		untested: top(untestedOf(files, all), byLines),
+		untested: top(untestedOf(files, all, isSource, isTest), byLines),
+		untestedBy: {
+			source: sourceFiles === undefined ? 'guess' : 'factory.json',
+			tests: testFiles === undefined ? 'guess' : 'factory.json'
+		},
 		adrs: await adrsOf(o)
 	};
 }
@@ -299,6 +330,15 @@ function table(head: readonly string[], rows: readonly (readonly (string | numbe
 }
 
 const percent = (share: number) => `${String(Math.round(share * 100))}%`;
+
+// Where the untested list's idea of source and test files came from, so a guess is never read as a fact.
+export function untestedNote(by: UntestedBy): string {
+	const said = (what: string, key: string, from: 'factory.json' | 'guess') =>
+		from === 'guess'
+			? `${what} are guessed from common names, as factory.json sets no \`survey.${key}\``
+			: `${what} are the ones factory.json's \`survey.${key}\` names`;
+	return `${said('Source files', 'sourceFiles', by.source)}; ${said('test files', 'testFiles', by.tests)}.`;
+}
 
 // The measures as Markdown for a Survey's prompt: the period and the path they cover, then one table a list.
 export function measuresText(m: SurveyMeasures): string {
@@ -322,7 +362,7 @@ export function measuresText(m: SurveyMeasures): string {
 				`${percent(t.shares[0])}, ${percent(t.shares[1])}`
 			])
 		)}`,
-		`## Source files no test file names\n\n${table(
+		`## Source files no test file names\n\n${untestedNote(m.untestedBy)}\n\n${table(
 			['File', 'Lines'],
 			m.untested.map((f) => [`\`${f.file}\``, f.lines])
 		)}`,

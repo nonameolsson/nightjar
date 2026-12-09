@@ -159,11 +159,39 @@ describe('measureRepo over the whole repo', () => {
 		]);
 	});
 
+	it('says the untested list guessed its source and test files', () => {
+		expect(m.untestedBy).toEqual({ source: 'guess', tests: 'guess' });
+	});
+
 	it('lists each ADR with its first heading', () => {
 		expect(m.adrs).toEqual([
 			{ file: 'docs/adr/first-use-git.md', title: 'Use git alone' },
 			{ file: 'docs/adr/second-untitled.md', title: null }
 		]);
+	});
+});
+
+describe('measureRepo with survey globs from factory.json', () => {
+	it('takes only the source files survey.sourceFiles names', async () => {
+		const m = await measureRepo({
+			root: repo,
+			git: seam,
+			now: NOW,
+			untested: { sourceFiles: ['src/clock.*'] }
+		});
+		expect(m.untested).toEqual([{ file: 'src/clock.ts', lines: 12 }]);
+		expect(m.untestedBy).toEqual({ source: 'factory.json', tests: 'guess' });
+	});
+
+	it('looks for a name only in the test files survey.testFiles names', async () => {
+		const m = await measureRepo({
+			root: repo,
+			git: seam,
+			now: NOW,
+			untested: { sourceFiles: ['src/**'], testFiles: ['no-such-folder/**'] }
+		});
+		expect(m.untested.map((f) => f.file)).toContain('src/builder.ts');
+		expect(m.untestedBy).toEqual({ source: 'factory.json', tests: 'factory.json' });
 	});
 });
 
@@ -198,6 +226,24 @@ describe('measuresText', () => {
 		expect(text).toContain('| `docs/adr/first-use-git.md` | Use git alone |');
 	});
 
+	it('says where the untested list took its source and test files from', async () => {
+		const guessed = measuresText(await measureRepo({ root: repo, git: seam, now: NOW }));
+		expect(guessed).toContain(
+			'Source files are guessed from common names, as factory.json sets no `survey.sourceFiles`; test files are guessed from common names, as factory.json sets no `survey.testFiles`.'
+		);
+		const named = measuresText(
+			await measureRepo({
+				root: repo,
+				git: seam,
+				now: NOW,
+				untested: { sourceFiles: ['src/**'], testFiles: ['test/**'] }
+			})
+		);
+		expect(named).toContain(
+			"Source files are the ones factory.json's `survey.sourceFiles` names; test files are the ones factory.json's `survey.testFiles` names."
+		);
+	});
+
 	it('says "none" for each empty list', () => {
 		const text = measuresText({
 			days: 90,
@@ -207,6 +253,7 @@ describe('measuresText', () => {
 			churn: [],
 			together: [],
 			untested: [],
+			untestedBy: { source: 'guess', tests: 'guess' },
 			adrs: []
 		});
 		expect(text).toContain('the whole repo');
