@@ -1,0 +1,63 @@
+name: rebase-dependabot
+
+# Asks Dependabot to rebase its own pull request when the pull request is behind main and a check on it failed, so a red that main has since fixed goes away without a person. Dependabot rebases a conflicting pull request by itself, never one that is only behind. It asks, and does not push: a commit from anyone else makes Dependabot stop managing the pull request, and a push made with this token would start no check. A green pull request that is behind is left alone, so a push to main does not re-run CI on every one.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: rebase-dependabot
+  cancel-in-progress: false
+
+jobs:
+  rebase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Dependabot may ignore a command from github-actions[bot]: if it does, add a PAT or GitHub App token with pull-request write as this secret
+      GH_TOKEN: ${{ secrets.DEPENDABOT_COMMAND_TOKEN || github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Ask Dependabot to rebase its red pull requests that are behind
+        run: |
+          set -euo pipefail
+          prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" \
+            --jq '.[] | select(.user.login == "dependabot[bot]") | .number')
+          for n in $prs; do
+            pr=$(gh api "repos/$REPO/pulls/$n")
+            state=$(jq -r .mergeable_state <<<"$pr")
+            if [ "$state" = unknown ]; then
+              # GitHub works mergeability out on the first read after main moves
+              sleep 10
+              pr=$(gh api "repos/$REPO/pulls/$n")
+              state=$(jq -r .mergeable_state <<<"$pr")
+            fi
+            sha=$(jq -r .head.sha <<<"$pr")
+            if [ "$state" != behind ]; then
+              echo "#$n: $state, skipped"
+              continue
+            fi
+            failed=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length')
+            if [ "$failed" = 0 ]; then
+              echo "#$n: behind but not red, skipped"
+              continue
+            fi
+            # once per head commit: a rebase gives a new head, and a command already asked for this one waits on Dependabot
+            pushed=$(gh api "repos/$REPO/commits/$sha" --jq .commit.committer.date)
+            asked=$(gh api "repos/$REPO/issues/$n/comments?per_page=100" \
+              --jq "[.[] | select(.created_at > \"$pushed\" and (.body | startswith(\"@dependabot rebase\")))] | length")
+            if [ "$asked" != 0 ]; then
+              echo "#$n: rebase already asked for $sha, skipped"
+              continue
+            fi
+            gh api "repos/$REPO/issues/$n/comments" -f body='@dependabot rebase' >/dev/null
+            echo "#$n: behind with $failed failed check(s), asked Dependabot to rebase"
+          done
