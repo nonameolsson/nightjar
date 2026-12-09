@@ -1277,6 +1277,9 @@ describe('workflows', () => {
 		expect(audit?.prompt).toMatch(/runtime or dev, direct, transitive, peer, optional or bundled/);
 		expect(audit?.prompt).toMatch(/peerDependencies/);
 		expect(audit?.prompt).toMatch(/optionalDependencies/);
+		expect(audit?.prompt).toMatch(
+			/optional flag in peerDependenciesMeta changed counts as a changed peer/
+		);
 		expect(audit?.prompt).toMatch(/devDependencies/);
 		expect(audit?.prompt).toMatch(/never skip one because it is dev-only/);
 		expect(audit?.prompt).toMatch(/bundledDependencies or bundleDependencies/);
