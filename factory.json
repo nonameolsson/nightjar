@@ -20,6 +20,8 @@
 		"git rm *"
 	],
 	"setup": "npm install",
+	"model": "sonnet",
+	"effort": "high",
 	"plugins": [".claude"],
 	"conflicts": { "enabled": true },
 	"pullChecks": { "enabled": true },
