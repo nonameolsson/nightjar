@@ -1235,6 +1235,7 @@ describe('workflows', () => {
 	it.each([
 		['tests', ['gaps', 'cover']],
 		['simplify', ['simplify']],
+		['performance', ['profile', 'speed-up']],
 		['security', ['scan', 'harden']],
 		['changelog', ['changelog']]
 	])(

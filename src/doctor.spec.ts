@@ -936,7 +936,7 @@ describe('nightjar doctor over Workflows', () => {
 	it('finds nothing wrong with the recipes Nightjar ships, copied in together', async () => {
 		m = machine();
 		const recipes = Object.fromEntries(
-			['tests', 'simplify', 'security', 'changelog'].map((name) => {
+			['tests', 'simplify', 'performance', 'security', 'changelog'].map((name) => {
 				const recipe: unknown = JSON.parse(
 					readFileSync(new URL(`../templates/workflows/${name}.json`, import.meta.url), 'utf8')
 				);
@@ -946,8 +946,9 @@ describe('nightjar doctor over Workflows', () => {
 		m.writeConfig({ ...GITHUB, workflows: recipes });
 		expect(await start()).toBe(0);
 		expect(out).toContain('  ok    Workflow tests: 2 Steps');
+		expect(out).toContain('  ok    Workflow performance: 2 Steps');
 		expect(out).toContain('  ok    Workflow security: 2 Steps');
-		expect(err.join('\n')).not.toMatch(/Workflow (tests|simplify|security|changelog)/);
+		expect(err.join('\n')).not.toMatch(/Workflow (tests|simplify|performance|security|changelog)/);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
 
