@@ -16,7 +16,7 @@ Write down what you want, in small Tickets anyone could check, give it the Go be
 4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
 5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
 
-To find what Nightjar built, filter your Tracker for the **Nightjar mark**: the `nightjar` label that goes on each Feature a build takes and on each draft pull request it opens, and stays on them. Filter your pull request list for it too. On Azure DevOps it is a tag on the work item and a label on the pull request. Rename it with the `mark` key of `factory.json` ([`mark`](docs/articles/configure.md#mark-the-nightjar-mark)). It is no Signal: Nightjar never reads it, so deleting it or adding it by hand changes nothing about a build. `nightjar init` creates its label on GitHub beside the Signal labels, with the description "Nightjar: built by Nightjar", and leaves a label of that name that exists as it is.
+Everything Nightjar builds carries the **Nightjar mark**, a label you can filter on ([how to filter and rename it](docs/articles/configure.md#mark-the-nightjar-mark)).
 
 ## Platforms and requirements
 

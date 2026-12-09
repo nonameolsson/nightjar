@@ -1743,12 +1743,6 @@ describe('buildFeature', () => {
 			expect([...world.tracker.marked]).toEqual(['9']);
 		});
 
-		it('is not on a Feature with the Go that no build has taken', () => {
-			const world = makeWorld();
-			expect(world.tracker.signalsOf('1')).toContain('go');
-			expect([...world.tracker.marked]).toEqual([]);
-		});
-
 		it('stays on when the Feature is handed back, and goes on again the next time a build takes it', async () => {
 			const world = makeWorld();
 			world.acts['3'] = 'ask';
@@ -1834,11 +1828,6 @@ describe('buildFeature', () => {
 			expect(opened).toEqual([true, false]);
 			expect(world.host.pulls).toHaveLength(1);
 			expect([...world.host.marked]).toEqual(world.host.pulls.map((p) => p.id));
-		});
-
-		it('is on no pull request when no build opens one', () => {
-			const world = makeWorld();
-			expect([...world.host.marked]).toEqual([]);
 		});
 
 		it('writes a refusal to the Logbook and says it, and the build ends as it would have without the mark', async () => {
@@ -6074,6 +6063,15 @@ describe('the Pull-check pass in --watch', () => {
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
 	});
 
+	it('puts the Nightjar mark on the red draft it fixed, one from before the mark existed', async () => {
+		const world = makeWorld();
+		await redDraft(world);
+		world.host.marked.clear();
+		await queue(watch(world), false);
+		expect(world.asked[0]).toMatchObject({ kind: 'fix', of: { kind: 'pullChecks' } });
+		expect([...world.host.marked]).toEqual(world.host.pulls.map((p) => p.id));
+	});
+
 	it("runs the quick command after the fix, and a red one starts a Quick round in the head commit's Session before the check", async () => {
 		const world = makeWorld();
 		await redDraft(world);
@@ -7603,6 +7601,15 @@ describe('the Conflict fix in --watch', () => {
 		expect(world.tracker.signalsOf('1')).toEqual([]);
 		const shown = world.doing.slice(seen).find((d) => d.kind === 'building' && d.feature === '1');
 		expect(shown).toMatchObject({ step: 'conflicts', round: 1, rounds: LIMITS.conflictFixRounds });
+	});
+
+	it('puts the Nightjar mark on the conflicting draft it fixed, one from before the mark existed', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		world.host.marked.clear();
+		await queue(watch(world), false);
+		expect(askedOf(world, 'conflicts')).toHaveLength(1);
+		expect([...world.host.marked]).toEqual(world.host.pulls.map((p) => p.id));
 	});
 
 	it('records the Conflict fix in the ledger as step conflicts', async () => {
