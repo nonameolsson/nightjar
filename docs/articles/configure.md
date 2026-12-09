@@ -140,6 +140,10 @@ The Signals are labels, so a board that lays issues out by their status cannot t
 
 Nightjar writes it at the moments the Status note changes state: when a build claims the Feature, hands it back, pauses, is stopped, and opens the draft. It writes it only when the Standing changes, so a card you drag to another column stays there until Nightjar's next real step. It never reads the status back: the Signals still decide everything. It never writes Done, Not planned or Duplicate, as setting one of those closes the issue; closing stays with the merge. A status the Tracker refuses is said in the terminal and recorded in the Feature's [Logbook](logbook.md), and the build goes on.
 
+A Ticket is In progress while its Session runs, In review once its commit is on the open draft, and Todo when it is handed back.
+
+On GitHub the repo must have issue statuses on (a public preview feature) with Todo, In progress and In review among them; Nightjar reads the repo's list once, with `GET repos/{owner}/{repo}/planning-statuses`, and matches them by name. With `issueStatus` on, `nightjar doctor` has an `issueStatus` line that says whether the repo has them, and `FAIL`s with what is missing when it does not. A build does not stop for it: each write that cannot be made says what is missing and the build goes on. With `issueStatus` off, `doctor` says nothing of issue statuses.
+
 It needs a Tracker that can write a status: on GitHub, the native issue status. A [Tracker module](another-tracker.md) writes one with `mirrorStanding`; one without it, and Azure DevOps, write nothing. Off when left out ([ADR 0042](../adr/0042-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 ### On Azure DevOps

@@ -16,6 +16,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	MirroredStanding,
 	ReferencedItem,
 	Shelf,
 	Standing,
@@ -66,6 +67,28 @@ const SEARCH_PAGES = 10;
 // How many references are tried for each one asked for, so unreadable ones cost a bounded number of calls.
 const REFERENCE_TRIES = 4;
 
+// One of the repo's issue statuses, as `planning-statuses` lists it and an issue's `status` carries it.
+const IssueStatusSchema = z.looseObject({
+	id: z.union([z.int(), z.string()]),
+	name: z.string(),
+	category: z.string().optional()
+});
+
+type IssueStatus = z.infer<typeof IssueStatusSchema>;
+
+// The issue statuses Nightjar writes, by Standing. These three are the only names it ever sends: Done, Not planned and Duplicate close the issue on GitHub, and closing stays with the merge and `closeFeature`.
+const STATUS_OF: Readonly<Record<MirroredStanding, string>> = {
+	queue: 'Todo',
+	building: 'In progress',
+	waiting: 'In progress',
+	pull: 'In review'
+};
+
+const MIRRORED_STATUSES = ['Todo', 'In progress', 'In review'] as const;
+
+// A write answers the issue with its status, which a repo without issue statuses leaves out.
+const StatusWrittenSchema = IssueSchema.extend({ status: IssueStatusSchema.nullish() });
+
 // The issue number an id names; GitHub has no other kind of id.
 function issue(id: ItemId): string {
 	if (!/^\d+$/.test(id)) throw new GitHubFailure(`${id} is no GitHub issue number.`);
@@ -101,6 +124,8 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	private readonly trust: GitHubTrust;
 	// the signed-in login, read once, for the Status note
 	private login: Promise<string> | null = null;
+	// the repo's Todo, In progress and In review, read once, for the issue status mirror
+	private statuses: Promise<ReadonlyMap<string, IssueStatus>> | null = null;
 
 	constructor(
 		readonly repo: string,
@@ -473,6 +498,65 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			'-f',
 			`labels[]=${this.mark}`
 		]);
+	}
+
+	// The repo's issue statuses Nightjar writes (Todo, In progress, In review), by name. Read once per Tracker; a read that failed is not kept, so the next asks again. Throws a GitHubFailure naming what the repo lacks.
+	issueStatuses(): Promise<ReadonlyMap<string, IssueStatus>> {
+		this.statuses ??= this.readStatuses().catch((fault: unknown) => {
+			this.statuses = null;
+			throw fault;
+		});
+		return this.statuses;
+	}
+
+	private async readStatuses(): Promise<ReadonlyMap<string, IssueStatus>> {
+		const listed = await this.api.find(
+			'list the issue statuses',
+			[`repos/${this.repo}/planning-statuses`],
+			z.array(IssueStatusSchema)
+		);
+		if (listed === null) {
+			throw new GitHubFailure(
+				`${this.repo} has no issue statuses (GitHub answered 404 to planning-statuses). Turn issue statuses on for the repo (a public preview feature), or take issueStatus out of factory.json.`
+			);
+		}
+		const found = new Map<string, IssueStatus>();
+		for (const name of MIRRORED_STATUSES) {
+			const status = listed.find((s) => s.name.trim().toLowerCase() === name.toLowerCase());
+			if (status !== undefined) found.set(name, status);
+		}
+		const missing = MIRRORED_STATUSES.filter((name) => !found.has(name));
+		if (missing.length > 0) {
+			throw new GitHubFailure(
+				`The issue statuses of ${this.repo} lack ${missing.join(' and ')} (it has ${listed.map((s) => s.name).join(', ') || 'none'}). Add ${missing.length === 1 ? 'it' : 'them'} to the repo's issue statuses, or take issueStatus out of factory.json.`
+			);
+		}
+		return found;
+	}
+
+	// Writes the issue's own status (docs/adr/0042). Only Todo, In progress and In review are ever sent, never Done, Not planned or Duplicate, which would close the issue. A closed issue is left alone: a status of another category would reopen it.
+	async mirrorStanding(id: ItemId, standing: MirroredStanding): Promise<void> {
+		const n = issue(id);
+		// a Tracker module's caller may pass what the type forbids
+		if (!Object.hasOwn(STATUS_OF, standing)) {
+			throw new GitHubFailure(`${standing} is no Standing to write to #${n}'s status.`);
+		}
+		const name = STATUS_OF[standing];
+		const status = (await this.issueStatuses()).get(name);
+		if (status === undefined) throw new GitHubFailure(`${this.repo} has no issue status ${name}.`);
+		const path = `repos/${this.repo}/issues/${n}`;
+		const now = await this.api.parse(`read issue #${n}`, [path], IssueSchema);
+		if (now.state === 'closed') return;
+		const written = await this.api.parse(
+			`set the status of #${n} to ${name}`,
+			['-X', 'PATCH', path, '-F', `status=${String(status.id)}`],
+			StatusWrittenSchema
+		);
+		// a status GitHub did not take is no write
+		const left = written.status?.name;
+		if (left !== undefined && left !== status.name) {
+			throw new GitHubFailure(`GitHub left #${n} in ${left} after it was asked to set ${name}.`);
+		}
 	}
 
 	async removeSignal(id: ItemId, signal: Signal): Promise<void> {

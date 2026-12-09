@@ -294,6 +294,33 @@ export const codeHostCheck = check({
 	}
 });
 
+// With `issueStatus` on and a Tracker whose statuses can be read (GitHub), the repo must hold the statuses Nightjar writes. A `fail` line, not a thrown fault: a status that cannot be written never stops a build, which says so and goes on.
+export const issueStatusCheck = check({
+	name: 'issueStatus',
+	needs: ['adapters', 'loaded'],
+	unmet: null,
+	run: async ({ adapters, loaded }) => {
+		if (!loaded.config.issueStatus || adapters.checkIssueStatuses === undefined) return {};
+		try {
+			await adapters.checkIssueStatuses();
+		} catch (fault) {
+			return {
+				lines: [{ name: 'issueStatus', status: 'fail', detail: why(fault), summary: null }]
+			};
+		}
+		return {
+			lines: [
+				{
+					name: 'issueStatus',
+					status: 'ok',
+					detail: `${adapters.repo} has the issue statuses Todo, In progress and In review`,
+					summary: null
+				}
+			]
+		};
+	}
+});
+
 // a warning only: the pass never runs, but every build still does
 export const pullChecksCheck = check({
 	name: 'Pull checks',
@@ -706,6 +733,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	adaptersCheck,
 	trackerCheck,
 	codeHostCheck,
+	issueStatusCheck,
 	pullChecksCheck,
 	conflictsCheck,
 	publishCheck,
