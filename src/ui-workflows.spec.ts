@@ -224,14 +224,14 @@ describe('nightjar ui Workflows page', () => {
 		expect(notes(design)).toEqual(['after each Ticket', 'after all Tickets']);
 	});
 
-	it("holds a Workflow's page in order: the other Workflows, its heading, the build loop with its map, table, legend and box details, then what it adds and where a person comes in", async () => {
+	it("holds a Workflow's page in order: its heading, the other Workflows, the build loop with its map, table, legend and box details, then what it adds and where a person comes in", async () => {
 		write(ALL_ON);
 		const html = await page();
 		for (const id of ids(html)) {
 			const own = await mapOf(id);
 			const parts = [
-				'<nav class="wf-nav" aria-label="Workflows">',
 				'<h1>',
+				'<nav class="wf-nav" aria-label="Workflows">',
 				'<h2 id="loop">The build loop</h2>',
 				'<button type="button" data-show="table" aria-pressed="false">Table</button>',
 				'<svg class="wm-svg"',
