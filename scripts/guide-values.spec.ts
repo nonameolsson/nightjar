@@ -16,7 +16,7 @@ import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { SURVEY_USD } from '../src/survey.js';
 import { UI_PORT } from '../src/ui.js';
 
-const GUIDE = 'docs/guide';
+const ARTICLES = 'docs/articles';
 
 // Runs of spaces and tabs read as one, so prettier re-padding a table row changes nothing.
 const squeeze = (text: string) => text.replace(/[ \t]+/g, ' ');
@@ -38,7 +38,7 @@ const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
 const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
-// Each default a guide page quotes: the page, the constant, and the words the page quotes it in.
+// Each default an Article quotes: the Article, the constant, and the words it quotes it in.
 const QUOTED: readonly (readonly [string, string, string])[] = [
 	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
 	['words.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
@@ -51,16 +51,39 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	],
 	['joining.md', 'DEFAULT_DAILY_USD', `$${daily} a day`],
 	['run.md', 'DEFAULT_DAILY_USD', `capped at $${daily}`],
-	['configure.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
-	['configure.md', 'DEFAULT_PARALLEL', `| \`parallel\` | \`${String(DEFAULT_PARALLEL)}\` |`],
-	['configure.md', 'MAX_PARALLEL', `from 1 to ${maxParallel}`],
+	['settings.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
+	['settings.md', 'DEFAULT_PARALLEL', `| \`parallel\` | \`${String(DEFAULT_PARALLEL)}\` |`],
+	['settings.md', 'MAX_PARALLEL', `from \`1\` to \`${maxParallel}\``],
 	['going-further.md', 'MAX_PARALLEL', `up to ${maxParallel} Features`],
-	['configure.md', 'DEFAULT_POLL_SECONDS', `| \`pollSeconds\` | \`${poll}\` |`],
+	['settings.md', 'DEFAULT_POLL_SECONDS', `| \`pollSeconds\` | \`${poll}\` |`],
 	['run.md', 'DEFAULT_POLL_SECONDS', `every ${String(DEFAULT_POLL_SECONDS / 60)} minutes`],
 	['run.md', 'LIMITS.ticketUsd, LIMITS.ticketMinutes', `up to ${ticket}`],
+	['configure.md', 'LIMITS.ticketUsd', `\`ticketUsd\` (default ${String(LIMITS.ticketUsd)})`],
+	[
+		'configure.md',
+		'LIMITS.ticketMinutes',
+		`\`ticketMinutes\` (default ${String(LIMITS.ticketMinutes)})`
+	],
+	['configure.md', 'LIMITS.fixRounds', `(0 to 10, default ${String(LIMITS.fixRounds)})`],
+	[
+		'configure.md',
+		'LIMITS.reviewUsd, LIMITS.reviewMinutes',
+		`\`usd\` (default ${String(LIMITS.reviewUsd)}) and \`minutes\` (default ${String(LIMITS.reviewMinutes)}) cap the review's Sessions`
+	],
+	[
+		'configure.md',
+		'DEFAULT_PREFLIGHT',
+		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
+	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
-	['going-further.md', 'DEFAULT_PREFLIGHT.usd', `at most $${String(DEFAULT_PREFLIGHT.usd)}.`],
-	['going-further.md', 'RETRO_DAYS', `last ${String(RETRO_DAYS)} days`],
+	[
+		'preflight.md',
+		'DEFAULT_PREFLIGHT',
+		`($${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} by default)`
+	],
+	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
+	['limits.md', 'LIMITS.ticketUsd', `| $${String(LIMITS.ticketUsd)} | \`limits.ticketUsd\` |`],
+	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
 	['going-further.md', 'SURVEY_USD', `one folder. Costs at most $${String(SURVEY_USD)}.`],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
@@ -82,8 +105,8 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`]
 ];
 
-describe('docs/guide', () => {
+describe('docs/articles', () => {
 	it.each(QUOTED)('%s quotes %s as the code has it', (page, _constant, text) => {
-		expect(squeeze(readFileSync(join(GUIDE, page), 'utf8'))).toContain(squeeze(text));
+		expect(squeeze(readFileSync(join(ARTICLES, page), 'utf8'))).toContain(squeeze(text));
 	});
 });

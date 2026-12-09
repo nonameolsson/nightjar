@@ -1,0 +1,30 @@
+# Your own settings
+
+What is yours rather than the repo's, such as how much Nightjar may spend a day or how many Features it builds at once, lives outside the repo, in `config.json` under `$XDG_CONFIG_HOME/nightjar/` (`~/.config/nightjar/` when `XDG_CONFIG_HOME` is not set). The file is optional, and so is each key:
+
+```json
+{
+	"dailyUsd": 25,
+	"parallel": 2
+}
+```
+
+Nightjar refuses to start when the file is not JSON or a key is wrong or unknown, and names each one. `doctor` lists what it read.
+
+## Every key
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `dailyUsd` | `60` | The estimated spend per local day in a repo, from its `.factory/runs.jsonl`, at which a run pauses. The Pause runs until the next local midnight, and `--watch` goes on then. |
+| `pollSeconds` | `120` | How often `--watch` looks again when idle, at least `30`. `--poll` beats it. Give the Go on a Fleet row of `nightjar ui` wakes a running `--watch` at once, so it need not wait for this. |
+| `parallel` | `1` | How many Slots a run holds: how many Features `--watch` or `--once` builds at once, a whole number from `1` to `8`. `--parallel N` beats it. |
+| `stuckMinutes` | `10` | How many minutes a Building Build may write no Logbook entry and no Transcript line before `nightjar ui`'s Fleet shows it as Stuck. Above `0`. |
+| `costlyShare` | `0.8` | The share of its cap the running work (a Ticket's tries and rounds, the Session in flight estimated from its Transcript) may pass before the Fleet shows its Build as Costly: above `0`, at most `1`. |
+| `assignee` | the signed-in person | Whose Features to build: `--once`, `--watch` and `doctor` take the Features assigned to this login with the Go, and `nightjar <id>` refuses one assigned to anyone else. |
+| `profile` | none, the terminal's own login | Which Claude login the sessions use: a name (`work` is `~/.claude-work`), a path to the config folder, or `default` for `~/.claude`. `--profile` beats it. |
+| `usageReserve` | none, no reserve kept | The Usage reserve: the percent of each usage limit window (the five-hour and the weekly one alike) Nightjar leaves for your own use of Claude, a whole number from `0` to `99`. Once a window's latest reading, which Nightjar takes from its Sessions' limit events, is as full as 100 minus the reserve, the run pauses until that window resets: no Slot takes new work, Sessions already running finish, and no Session starts to look again. When Claude gave no reset time, the run waits out the window's full length, five hours or a week, as looking sooner would spend your reserve. The Pause says it is your reserve (`Your weekly usage is at 80%, you keep 20%`) and the day and time it goes on. It is stored for the Claude login, so every run and `nightjar ui` on that login see it, and it holds until its window resets even if you change the setting. There is no flag and no `factory.json` key. `doctor` shows it. |
+| `pauseMinutes` | `30` | How long `--watch` waits after a Pause that gave no reset time before it looks again, and the longest a Rate limit backoff grows to. Above `0`. |
+| `backoffSeconds` | `60` | How long the first Rate limit that gave no reset time pauses the run; each such one after it in the run doubles, up to `pauseMinutes`. Above `0`. |
+| `useOverage` | `false`, pause before paid overage | Whether Nightjar may spend past your plan into paid overage, which is billed. When a Session's limit event says your login has moved into overage, Nightjar ends that Session, keeps its work and pauses the run until the window resets, and the Pause says going on would spend past your plan and that `useOverage` allows it. With `useOverage: true` the Session goes on, and the banner at the top of Today, headed "Past your plan.", says the run is spending past your plan until the window resets. Once the paid overage itself is used up (or your plan allows none), the run pauses until the reset with or without `useOverage`, and the Pause says so. There is no flag and no `factory.json` key. `doctor` shows it when it is on. |
+
+Next: [Workflows](workflows.md)

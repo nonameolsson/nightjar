@@ -1,8 +1,10 @@
 .agents/
 .claude/
 dist/
+site-dist/
 .factory/
 *.md
 package-lock.json
 skills-lock.json
 schema/
+docs/articles/reference/released.json

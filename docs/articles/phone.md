@@ -50,6 +50,6 @@ See your Fleet, and give the Go, from your phone.
 | The page loads but a button says "the request came from another site" | The address is not `https://` plus the name you gave `--allow-host`, with nothing else. |
 | Nothing loads                        | `nightjar ui` or `tailscale serve` is not running, or the phone is off the tailnet.       |
 
-`nightjar ui` says what it also answers when it starts. More: [README: Run](../../README.md#run) and ADR 0031.
+`nightjar ui` says what it also answers when it starts. More: [`nightjar ui`](ui.md#start-it) and ADR 0031.
 
-Next: [Configure](configure.md)
+Next: [The Logbook](logbook.md)

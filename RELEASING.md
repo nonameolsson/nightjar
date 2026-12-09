@@ -20,7 +20,7 @@ In the repo's Settings > Secrets and variables > Actions, add a secret `NPM_TOKE
 From a green `main`:
 
 1. On GitHub: Releases > Draft a new release. Create a new tag `vX.Y.Z` (targeting `main`), generate the notes, and publish. A tag with a suffix (`v1.2.3-rc.1`) is a prerelease and publishes under the `next` dist-tag.
-2. The `release` workflow runs on the published release: sets `package.json` (and the lockfile) to the tag's version, runs `npm run check`, runs `npm publish --provenance` with `NPM_TOKEN`, then commits `Release X.Y.Z` to `main`, changing only the version there, so whatever merged after the tag stays.
+2. The `release` workflow runs on the published release: sets `package.json` (and the lockfile) to the tag's version, runs `npm run check`, runs `npm publish --provenance` with `NPM_TOKEN`, then commits `Release X.Y.Z` to `main`, changing only the version there, so whatever merged after the tag stays. The same commit records the release's surface (every `factory.json` key, command, Signal and `nightjar ui` view of the tag) in `docs/articles/reference/released.json`, written by `npm run reference -- --released`, and, after installing main's own dependencies (`npm ci`), rewrites the reference Articles with `npm run reference`, so they mark only what merged after the tag as Unreleased.
 3. In an empty folder: `npx @nonameolsson/nightjar --help` prints the usage.
 
 ### Notes owed to the next release
@@ -37,6 +37,6 @@ Before the first release, check `npm pack --dry-run` lists `dist/`, `schema/`, `
 
 ## Other workflows
 
-- `check`: on every pull request and push to `main`, runs `npm run check` (typecheck, lint, Prettier, specs, build, leak check, pack check) and, in a second job, `npm audit` on the production dependencies plus a signature check.
+- `check`: on every pull request and push to `main`, runs `npm run check` (typecheck, lint, Prettier, specs, build, leak check, pack check, docs check) and, in a second job, `npm audit` on the production dependencies plus a signature check.
 - `codeql`: CodeQL security scan on pull requests, `main` and weekly.
 - Dependabot opens weekly update pull requests for npm and GitHub Actions.

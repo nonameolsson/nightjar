@@ -849,11 +849,11 @@ describe('nightjar init ends with the recap', () => {
 		expect(out.join('\n')).not.toContain('From here on');
 	});
 
-	it('names the optional settings once, in one line, with the README link and the review.model recommendation', async () => {
+	it('names the optional settings once, in one line, with the factory.json Article link and the review.model recommendation', async () => {
 		expect(await init(answers)).toBe(0);
 		const lines = out.filter((l) => l.includes('optional settings'));
 		expect(lines).toEqual([
-			'nightjar: optional settings, left out by init: ports, trusted, rules, model, review and workflows; see https://github.com/nonameolsson/nightjar#configure-factoryjson. Set review.model to a stronger model than model: https://github.com/nonameolsson/nightjar#review-model'
+			'nightjar: optional settings, left out by init: ports, trusted, rules, model, review and workflows; see https://github.com/nonameolsson/nightjar/blob/main/docs/articles/configure.md#every-key. Set review.model to a stronger model than model: https://github.com/nonameolsson/nightjar/blob/main/docs/articles/configure.md#review'
 		]);
 		// the recommendation is only named: init writes no review block
 		expect(JSON.parse(readFileSync(written(), 'utf8'))).not.toHaveProperty('review');

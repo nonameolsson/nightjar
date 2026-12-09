@@ -12,7 +12,7 @@ with more than one line goes in through a heredoc into `-F body=@-`.
 - **Create an issue**: `gh api -X POST repos/{owner}/{repo}/issues -f title='…' -F body=@- -f 'labels[]=…'`.
   The answer's `number` is the `#number`; its `id` is the **database id**, which
   the sub-issue and blocking calls take.
-  Work for Nightjar to build starts from `docs/guide/write-a-feature.md`: a Feature
+  Work for Nightjar to build starts from `docs/articles/write-a-feature.md`: a Feature
   file made with `nightjar create`, or a spec from `/to-spec` split by `/to-tickets`.
 - **A Ticket's body** holds what `docs/ticket-contract.md` asks: an `Acceptance criteria` checklist, its blocking links set natively (below), optional `**Model:**` and `**Effort:**` lines, and the `ready-for-agent` label. A Feature gets no Signal: the person gives it the Go.
 - **Read an issue**: `gh api repos/{owner}/{repo}/issues/<n>`, and its comments with

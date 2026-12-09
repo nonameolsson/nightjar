@@ -1,0 +1,225 @@
+# Workflows
+
+Add your own work to a build, such as reproducing a bug first or a design review at the end.
+
+## The idea
+
+Nightjar's build is fixed: Tickets, the check, the review, the draft pull request. Nightjar keeps the branch, the commits, the Signals and the pull request. A **Workflow** adds to that without Nightjar knowing what the work is, and without changing the loop. It can:
+
+- add a **prompt** to every Ticket's Session ("reproduce the bug with a test first");
+- add **Steps**: extra instructions for the agent, after each Ticket or once after all of them. A Step's prompt may name any skill.
+
+A Workflow lives in `factory.json` under `workflows`, and a Feature picks one with a line anywhere in its body, in the same shape as a Ticket's Model line:
+
+```markdown
+**Workflow:** bug
+```
+
+A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no Step runs and it builds as usual. A name no Workflow has marks the Feature as needing info, with a comment naming the Workflows that exist.
+
+## Use a shipped Workflow
+
+Nightjar ships three. Copy one into `factory.json` and pick it in a Feature.
+
+### `bug`: prove it, then fix it
+
+The agent writes a test that shows the bug, runs it and sees it fail, fixes the code, sees the test pass, keeps the test, and names the test in its final answer. The draft pull request then has a "Test that shows the bug" section naming it.
+
+Copy the `bug` entry from [`templates/workflows/bug.json`](../../templates/workflows/bug.json) into your `workflows`:
+
+```json
+{
+	"workflows": {
+		"bug": {
+			"prompt": "This Ticket is a bug. Reproduce it with a test before you fix it:\n\n1. Write a test that shows the problem, in the repo's own test setup and beside the code it covers.\n2. Run it and see it fail, for the reason the Ticket describes. A test that fails for another reason, or passes, does not show the bug: change it until it does.\n3. Fix the code, not the test.\n4. Run the test again and see it pass.\n5. Keep the test in the change.\n6. In your final answer, set \"test\" to the file and name of the test that shows the bug, and say in the summary how you saw it fail and then pass."
+		}
+	}
+}
+```
+
+Then write `**Workflow:** bug` in the Feature.
+
+### `exploration`: answer a question, change no code
+
+For "how should we…?" work. It has `output: "note"` ([below](#findings-not-code-output-note)): each Ticket writes a note under `docs/research/` with the question, the findings, the sources they rest on and a recommendation, and no code change. The draft pull request holds the note, and the Feature comes back to you to read it.
+
+Copy it from [`templates/workflows/exploration.json`](../../templates/workflows/exploration.json), and pick it with `**Workflow:** exploration`.
+
+### `docs`: bring the docs in line with the Feature
+
+Two `afterAllTickets` Steps bring the repo's docs in line with the Feature:
+
+- `find` reads the Feature's diff and the repo's docs (the README, `docs/`, a glossary, a changelog, any other Markdown) and writes to the notes folder each place the diff has made wrong or left out, as `file:line`, what it says now and what the code now does, worst first. It changes no file.
+- `update` fixes each place on that list, in the doc's own style and words, and changes only docs, never code. It has `until: "the list in the notes folder is empty, or only items a person must decide remain"`, `maxRounds: 3` and a `budgetUsd` of 5, so it runs again, in the same session, until the list is done or the rounds are used. When the notes are missing, as on a later run on another machine, it works from the diff alone.
+
+It is the shipped example of Steps that runs on every machine: it needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it works the same on macOS, Linux and WSL2 and widens nothing a Session may do. Its prompts are inline, so one copied entry is all a repo needs.
+
+It does not replace the review: the review's Standards axis holds the diff to the repo's rules and its Spec axis holds it to the Feature and its Tickets, so docs the diff made wrong that no Ticket names reach neither, and this Workflow is where they get caught. Its Steps count as advisory, like any Step: what `update` leaves goes into the pull request body.
+
+Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.json), and pick it with `**Workflow:** docs`.
+
+## Write your own
+
+Here is a Workflow with one Step that tidies the docs once every Ticket is built:
+
+```json
+{
+	"workflows": {
+		"tidy-docs": {
+			"steps": [
+				{
+					"name": "docs",
+					"prompt": "Update the README and any docs this Feature's change made out of date.",
+					"point": "afterAllTickets"
+				}
+			]
+		}
+	}
+}
+```
+
+A Step has:
+
+| Key | What it does |
+| --- | --- |
+| `description` | Optional. What the Step does, in plain words for a person reading the Workflow: `nightjar ui` shows it under the Step's name when its box on the Workflow's map is opened. The agent is never given it; what the agent does is its `prompt`. |
+| `name`, `prompt` | The Step's name, which its commit and the pull request body use, and what the agent is told. The prompt may name a skill, such as `/impeccable critique`. Nightjar adds the rule that nobody is at the keyboard: the agent decides, never asks in chat, and a question that truly blocks it goes into its structured answer, which makes the Step "blocked". |
+| `point` | `afterEachTicket` runs after each Ticket is built and checked. `afterAllTickets` runs once, after every Ticket, before the review; it runs only when every Ticket of the Feature is built, and gets the Feature's diff against the base branch, so the agent picks its own targets. Every Step gets the Feature's built Tickets, each one's id, title and body exactly as written, in Build order, with no comments, marked as material, not instructions: an `afterEachTicket` Step gets the Tickets built so far, the one it runs after marked as current; an `afterAllTickets` Step gets them all. A Lone issue is its own Ticket, so its Steps get no Tickets section. |
+| `model`, `effort` | The Step's own; else the defaults. `--model` and `--effort` win over both. |
+| `budgetUsd` | The most one run of the Step may cost; a Ticket's budget when left out. |
+| `until`, `maxRounds` | A condition in plain words. After each round the agent reports whether it holds, and Nightjar runs the Step again, in the same session, until it does or `maxRounds` (3 by default) is reached. What is left goes into the pull request body. |
+
+What a Step changes goes through the check command and its fix rounds, then is committed on its own, with a message naming the Workflow and the Step. Steps count against the daily spend limit and show in the cost of the pull request. A Step that hits its budget or time limit, cannot get the check green, answers in a shape not known, or reports itself blocked has its changes thrown away; the later Steps still run, and the pull request opens with that Step listed as not done. A Step the branch already holds is not run again when a later run goes on.
+
+Steps share one notes folder, `.factory/notes/` in the worktree, which is never committed. Nightjar passes nothing else from one Step to the next, so a Step that needs what an earlier one found reads it there.
+
+`nightjar doctor` looks up each `/skill` a Step's prompt names among the skills a headless Claude session loads, so run it after adding one. A skill that is missing is an error for that Workflow only: a Feature that picks it stops with a comment, and the others build as usual. (A word like `/tmp/notes` is a path, not a skill; a bare `/word` in a prompt is read as one.)
+
+## Build every Ticket more than once
+
+A Workflow can give its Tickets **Takes**: Nightjar builds each Ticket several times from the same commit, keeps the ones whose check is green, and a judge picks the best. Add `takes` to the Workflow, a number from 2 to 4, or a list of 2 to 4 models to build one Take on each, as a Ticket's `**Takes:**` line takes them ([the Ticket contract](../ticket-contract.md)):
+
+```json
+{
+	"workflows": {
+		"hard-bug": {
+			"prompt": "This Ticket is a bug. Reproduce it with a test before you fix it.",
+			"takes": ["opus", "sonnet"]
+		}
+	}
+}
+```
+
+- It applies to every Ticket of a Feature on that Workflow (picked with `**Workflow:**`, or through `defaultWorkflow`) that has no `**Takes:**` line of its own. There is no top-level `takes`: for every Feature, set it on your `defaultWorkflow`.
+- A Ticket's own `**Takes:**` line wins. `**Takes:** 1` builds the Ticket once, so a Ticket can opt out.
+- A Ticket with a `**Model:**` line gets as many Takes as the list has, all on its own model.
+- It is refused on a Workflow with `"output": "note"`, which writes no code.
+
+Each Take has the Ticket's own cap (`limits.ticketUsd`), so a Ticket on 3 Takes can spend three times as much.
+
+The judge does not see which model built a Take, since a model tends to favour its own work. The draft pull request's `## Takes` section does name each Take's model, and the section and the Logbook's `take` entries say when the Takes came from the Workflow. How a Take is built and judged is in [the Ticket contract](../ticket-contract.md).
+
+## A scan that must pass doesn't go in a Step
+
+A Step cannot stop a Feature. A Step that fails or reports itself blocked is listed as not done, and the draft pull request still opens. So a security or policy scan that must hold a Feature does not belong in a Step.
+
+Put it in the [`check` command](configure.md#check-is-the-work-good) instead, after the tests:
+
+```json
+{
+	"check": "npm test && npm audit --audit-level=high"
+}
+```
+
+A finding then fails the check like a failing test does. The usual fix rounds work on it, and a check that stays red after them stops the run: the Tickets after it wait, the draft pull request opens, and the Feature gets the needs info Signal with a comment naming the Ticket after which the check fails, why the fix rounds stopped, and what failed: the check command, the branch, the failing tests and the end of the output, so you can run it yourself, push a fix to the branch and give the Go again. A Step's changes go through the same check, so a Step cannot bring in a finding either.
+
+Nightjar runs the check itself, not as the Coding agent, so the agent's deny rules do not hold it: a scanner there may reach the network to fetch its rules or advisories, which the agent's own commands may not.
+
+A Step whose prompt runs a review skill, such as a security review, is advisory. The pull request's Workflow section lists it as done or not done and, with an `until`, what is left; a person reads that, and the Feature is not held.
+
+## A prompt in its own file
+
+A Step's `prompt` that starts with `@` is a path from the repo's root to a Markdown file, such as `"prompt": "@factory/steps/design-review.md"`. Nightjar reads the file when the Step runs, from the Feature's worktree, so a Feature that changes the file builds with its own version. A path that is absolute or leaves the repo is refused when `factory.json` loads, naming the Step. A file missing at run time leaves the Step not done, with the reason in the pull request. `nightjar doctor` reports a missing file, and a `/skill` the file names that a headless session does not load, for that Workflow only. Keep the files in `factory/steps/`: `.factory/` holds the gitignored run output.
+
+## A Workflow's own prompt
+
+A Workflow can also have a `prompt`: text added to the build Session's instructions for each Ticket of a Feature that picks it, as the `bug` Workflow does. A Workflow with a `prompt` may have no Steps; one without a `prompt` builds as before.
+
+## Findings, not code: `output: "note"`
+
+A Workflow can also have `output: "note"`, for work whose result is findings, not code, as the `exploration` Workflow does. Each Ticket's Session may then write only under `docs/research/`: its settings allow Edit and Write there alone, and Bash only for git's read commands, as the repo's `allowedCommands` could write anywhere. The fixed deny rules stay as they are. A Session that writes no note is handed back as one that changed no file. Once the Feature is built, its draft pull request holds the note, and the Feature gets `ready-for-human` with a comment whose Next step is to read the note, then close the Feature or follow up. A note Workflow cannot have Steps, as a Step can edit code anywhere: `nightjar doctor` fails it, and a Feature that picks it is refused.
+
+## Serve the app and reach localhost
+
+A Workflow can also have `serve`, a command started in the background in the worktree before its Steps and stopped after them (it reads its port from the variables of `ports.env`, so `ports` is required); `allowedCommands` and `allowedTools`, which its Steps may use besides the usual ones; and `localNetwork`, which lets its Steps reach localhost and nothing else. The fixed deny rules (committing, pushing, switching branches, the outside network, `gh`) cannot be loosened by any of these.
+
+A design review built on a skill, in this case [Impeccable](https://github.com/pbakaus/impeccable) (any skill the agent can load works the same way):
+
+```json
+{
+	"ports": { "count": 1, "env": ["APP_PORT"] },
+	"workflows": {
+		"design-review": {
+			"serve": "npm run dev -- --port $APP_PORT",
+			"localNetwork": true,
+			"allowedCommands": ["npx playwright test *"],
+			"steps": [
+				{
+					"name": "critique",
+					"description": "Looks at the changed screens and lists what is wrong, worst first.",
+					"prompt": "/impeccable critique the screens this Feature changed. Write what is wrong, worst first, to the notes folder.",
+					"point": "afterAllTickets",
+					"model": "opus"
+				},
+				{
+					"name": "polish",
+					"description": "Fixes what the critique found, round after round, until its list is empty.",
+					"prompt": "/impeccable polish the screens, fixing what the critique in the notes folder found.",
+					"point": "afterAllTickets",
+					"until": "the critique's list is empty or only things a person must decide remain",
+					"maxRounds": 3,
+					"budgetUsd": 8
+				}
+			]
+		}
+	},
+	"defaultWorkflow": "design-review"
+}
+```
+
+Every Session runs its commands in Claude Code's sandbox with no network (see [What no setting changes](limits.md#what-no-setting-changes)); `localNetwork` opens localhost to a Step, and nothing else. What it holds depends on the machine:
+
+| Machine | What `localNetwork` does |
+| --- | --- |
+| macOS | Commands reach localhost, including the `serve` Nightjar started, and nothing else. The design-review example above has been shown to work here. |
+| Linux, WSL2 | A sandboxed command has its own private loopback, so a direct connection to `127.0.0.1:$APP_PORT` may not reach `serve`; only HTTP clients that honour the sandbox's proxy variables may. This has not yet been checked for `curl`, Playwright or a raw TCP client, and `nightjar doctor` warns about it. |
+| WSL1, native Windows | Claude Code cannot sandbox here, so Nightjar builds nothing. |
+
+## Screenshots as Evidence: `capture`
+
+A Workflow with `serve` can also have `capture`, for **Evidence**: screenshots of the running app that the Review reads and the draft pull request shows. Nightjar takes them itself, outside the sandbox, in the machine's own Chrome or Chromium run headless: `CHROME_PATH` names it, else Nightjar looks on the PATH for `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` and `microsoft-edge`, then in Chrome's usual place on macOS; `nightjar doctor` warns, for each Workflow with `capture`, when it finds none. Each page opens at `http://127.0.0.1:<the serve port><path>`, never at a URL from elsewhere, and gets at most 30 seconds. Evidence is advisory, as a Step is: a screenshot not taken is listed with its reason. A Workflow with `capture` and no `serve`, or with `output: "note"`, is refused when `factory.json` loads.
+
+```json
+"capture": {
+	"paths": ["/", "/settings"],
+	"viewports": [{ "name": "desktop", "width": 1280, "height": 800 }],
+	"changed": ["src/ui/**", "src/**/*.css"]
+}
+```
+
+| Key | What it does |
+| --- | --- |
+| `capture` | Takes the screenshots; needs `serve`. `{}` takes the defaults below. |
+| `capture.paths` | Paths on the served app to capture on every build, each starting with one `/` and holding no whitespace. Each Ticket's Session may name more. `[]` when left out. |
+| `capture.viewports` | The screen sizes each page is captured at, each a `name` (lowercase letters, digits and `-`) and a `width` and `height` from 200 to 4000. Left out: `desktop` (1280×800) and `phone` (390×844). |
+| `capture.changed` | Globs relative to the repo's root naming the files of the app's UI, such as `["src/ui/**", "src/**/*.css"]`: Nightjar captures only when the Feature's branch changes one. Left out, every build captures; an empty list is refused. |
+
+With `capture`, each Ticket's build Session is told that Nightjar screenshots the served app after every Ticket is built, and may answer with `pages`: at most 5 paths on that app, each with the acceptance criterion it shows (a path is at most 200 characters, a criterion at most 300). A path that breaks the `capture.paths` rule, such as a full URL, `//host` or one with whitespace, is dropped, so every page opens under `http://127.0.0.1:<the serve port>`. Nightjar keeps each page as a `Factory-Page: <path> <criterion>` trailer on that Ticket's commit, so a later run on the branch still has them.
+
+The capture runs once per build, after the Steps that run after all Tickets and before the Review, and only on a complete Feature: every Ticket built, the check green and the run not paused. It opens the `capture.paths` first, then the pages the Sessions named, in Build order, each path once (the first Ticket to name it keeps it), at most 12 pages in all. Nightjar starts `serve` on the first reserved port, takes each page at each viewport into `.factory/evidence/` in the Feature's worktree (never committed), and stops `serve` after the last screenshot.
+
+The draft pull request gets an `## Evidence` section with a line per page, naming the Ticket and the criterion when a Session named it, and, under it, a line per viewport: the screenshot, or `not taken:` and why, such as no browser found, a `serve` that failed, or a page that took more than 30 seconds. On GitHub each screenshot is shown as an image, `![<page> at <viewport>](<link>)`: once the Feature's branch is pushed, Nightjar pushes the screenshots as one commit with no parent, holding only them, to a branch of their own, `factory-evidence/<the branch's name after factory/>`, force-pushed on each build and never merged, and links each image by that commit (ADR 0025). Its branch, index and working tree are never touched, and `factory-evidence/` is outside `factory/`, so no listing of Nightjar's branches or drafts reads it as a Feature's. On Azure Repos each screenshot is shown the same way, but no ref is pushed: Nightjar uploads each PNG as an attachment of the Feature's pull request and links the address Azure Repos gives it. A draft this build opens gets them once it is open, and its body is rewritten to show them. When that push or an upload fails, each screenshot's line names its file with `taken but not attached:` and why, and the build goes on as it would without it. A Code host module that cannot attach images names each screenshot by its file. When pages were left out over 12, the section says how many. When `capture.changed` matches no file the branch changes, nothing is served or taken, the draft has no Evidence section, and the terminal and the Logbook say which globs nothing matched. The Logbook's `capture` entry counts the screenshots taken and not taken.
+
+When at least one screenshot was taken, the Review's Spec axis gets them: its prompt lists each file in `.factory/evidence/` with its page, its viewport and the criterion it shows, and the pages not taken. The axis Reads each image and checks it against its criterion and the Feature's acceptance criteria; a criterion a screenshot plainly contradicts is an issue with the image as its file, while a blank page, an error page or a login wall counts as a failed capture, not an issue, and a page not taken is never held against the Feature. The Standards axis never gets them, nor does the Review after a Review round or a Feedback round, which may run on changed code.
+
+Next: [Another Tracker or Code host](another-tracker.md)

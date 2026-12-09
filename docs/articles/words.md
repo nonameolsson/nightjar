@@ -53,7 +53,7 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 
 ## AI-coding words
 
-These are not Nightjar's own words, but the README and `nightjar ui` use them. For the rest of the field's vocabulary, see Matt Pocock's [AI Coding Dictionary](https://www.aihero.dev/ai-coding-dictionary).
+These are not Nightjar's own words, but these Articles and `nightjar ui` use them. For the rest of the field's vocabulary, see Matt Pocock's [AI Coding Dictionary](https://www.aihero.dev/ai-coding-dictionary).
 
 - **Model**: the AI that the Coding agent runs on, such as `sonnet` or `opus`. You set one for every Session, and a Ticket can pick its own.
 - **Effort**: how hard the model thinks before it answers. More effort costs more and works better on hard Tickets.

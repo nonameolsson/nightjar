@@ -1024,10 +1024,12 @@ async function reportCheck(o: InitOptions): Promise<void> {
 	printTail(got.tail);
 }
 
-// The settings init leaves out, named once after it writes, with where the README explains them.
-const README_CONFIG = 'https://github.com/nonameolsson/nightjar#configure-factoryjson';
+// The settings init leaves out, named once after it writes, with where the factory.json Article explains them.
+const README_CONFIG =
+	'https://github.com/nonameolsson/nightjar/blob/main/docs/articles/configure.md#every-key';
 // review.model is the one we recommend setting: a stronger model than the default reviews better.
-const README_REVIEW_MODEL = 'https://github.com/nonameolsson/nightjar#review-model';
+const README_REVIEW_MODEL =
+	'https://github.com/nonameolsson/nightjar/blob/main/docs/articles/configure.md#review';
 const OPTIONAL_SETTINGS = `optional settings, left out by init: ports, trusted, rules, model, review and workflows; see ${README_CONFIG}. Set review.model to a stronger model than model: ${README_REVIEW_MODEL}`;
 
 const checkOptions = (o: InitOptions): Omit<CheckOptions, 'failFast'> => ({

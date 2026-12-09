@@ -1,0 +1,401 @@
+// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (scripts/site/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths.
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	writeFileSync
+} from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, posix } from 'node:path';
+import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
+import { SITE_STYLE } from './style.js';
+import { searchScript } from './search-dialog.js';
+import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
+import type { SearchEntry } from './search.js';
+import {
+	ArticleError,
+	markdownAnchors,
+	plain,
+	readArticle,
+	readIndex,
+	type Article,
+	type Block,
+	type Inline
+} from './reader.js';
+
+export const ARTICLES = 'docs/articles';
+export const INDEX = `${ARTICLES}/README.md`;
+export const OUT = 'site-dist';
+const GITHUB = 'https://github.com/nonameolsson/nightjar';
+
+export interface Page {
+	// where it goes under site-dist/, such as `configure/index.html`
+	readonly path: string;
+	readonly html: string;
+}
+
+// An Article as the site holds it: its page's folder ('' for the index) and what was read from it.
+interface Entry {
+	readonly folder: string;
+	readonly article: Article;
+}
+
+// Turns a link's target into the address the page links to, or fails with the line it is on.
+type Resolve = (href: string, line: number) => string;
+
+// The site's pages, read from the repo at `root`.
+// `updated` gives a file's last-changed date; it is git's, and null where git has none.
+export function buildSite(
+	root: string,
+	updated: (file: string) => string | null = gitDate(root)
+): Page[] {
+	const read = (path: string) => readFileSync(join(root, path), 'utf8');
+	const index = readIndex(INDEX, read(INDEX));
+	const entries = new Map<string, Entry>([[INDEX, { folder: '', article: index.article }]]);
+	const folders = new Map<string, string>();
+	for (const group of index.groups) {
+		for (const { href, line } of group.articles) {
+			const path = posix.normalize(posix.join(ARTICLES, href));
+			if (!path.endsWith('.md') || href.includes('#') || /^[a-z][a-z0-9+.-]*:/i.test(href))
+				throw new ArticleError(INDEX, line, `${href} is not an Article: list a .md file`);
+			if (!existsSync(join(root, path)))
+				throw new ArticleError(INDEX, line, `${href} does not exist`);
+			if (entries.has(path)) throw new ArticleError(INDEX, line, `${href} is listed twice`);
+			const folder = posix.basename(path, '.md');
+			const clash = folders.get(folder);
+			if (clash !== undefined)
+				throw new ArticleError(INDEX, line, `${href} would have the page of ${clash}`);
+			if (folder === PICTURES_DIR)
+				throw new ArticleError(INDEX, line, `${href} would have the pictures' folder`);
+			folders.set(folder, path);
+			entries.set(path, { folder, article: readArticle(path, read(path)) });
+		}
+	}
+	for (const file of readdirSync(join(root, ARTICLES)).filter((f) => f.endsWith('.md'))) {
+		const path = posix.join(ARTICLES, file);
+		if (!entries.has(path))
+			throw new ArticleError(path, 1, 'an Article the index does not list: add it to a group');
+	}
+	const groups = index.groups.map((g) => ({
+		name: g.name,
+		items: g.articles.map((a): Listed => {
+			const path = posix.normalize(posix.join(ARTICLES, a.href));
+			const entry = entries.get(path);
+			if (entry === undefined) throw new ArticleError(INDEX, a.line, `${a.href} is not read`);
+			return { folder: entry.folder, title: plain(a.title), article: entry.article };
+		})
+	}));
+	const layout: Layout = { groups, order: groups.flatMap((g) => g.items) };
+	const pages = [...entries.values()].map((entry) => ({
+		path: entry.folder === '' ? 'index.html' : `${entry.folder}/index.html`,
+		html: page(
+			entry,
+			layout,
+			updated(entry.article.file),
+			resolver(root, entry.article, entry.folder, entries)
+		)
+	}));
+	const found: SearchEntry[] = [...entries.values()].flatMap((entry) => {
+		const base = entry.folder === '' ? './' : `${entry.folder}/`;
+		const article = plain(entry.article.title);
+		return [
+			{ kind: 'title' as const, text: article, article, url: base },
+			...entry.article.blocks.flatMap((b) =>
+				b.kind === 'heading'
+					? [{ kind: 'heading' as const, text: plain(b.text), article, url: `${base}#${b.anchor}` }]
+					: []
+			)
+		];
+	});
+	return [
+		...pages,
+		{ path: '404.html', html: notFound() },
+		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
+		{ path: 'search.js', html: searchScript() }
+	];
+}
+
+// How one page's links resolve: to an Article's page, relative to this one; to a file of the repo on GitHub; or as written, for an address with a scheme.
+function resolver(
+	root: string,
+	article: Article,
+	folder: string,
+	entries: ReadonlyMap<string, Entry>
+): Resolve {
+	const home = folder === '' ? '' : '../';
+	return (href, line) => {
+		// a `nightjar ui` picture is served from this deploy (the reader checked its name)
+		if (href.startsWith(PICTURES_URL)) return `${home}pictures/${href.slice(PICTURES_URL.length)}`;
+		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
+		const fail = (why: string) => new ArticleError(article.file, line, why);
+		const hash = href.indexOf('#');
+		const target = hash < 0 ? href : href.slice(0, hash);
+		const anchor = hash < 0 ? '' : href.slice(hash + 1);
+		const path =
+			target === ''
+				? article.file
+				: posix.normalize(posix.join(posix.dirname(article.file), target)).replace(/\/+$/, '');
+		if (path === '..' || path.startsWith('../') || posix.isAbsolute(path))
+			throw fail(`a link to ${href}, outside the repo`);
+		const entry = entries.get(path);
+		if (entry !== undefined) {
+			if (anchor !== '' && !entry.article.anchors.has(anchor))
+				throw fail(`a link to ${href}, a heading ${path} does not have`);
+			const page =
+				entry.folder === folder
+					? ''
+					: entry.folder === ''
+						? home || './'
+						: `${home}${entry.folder}/`;
+			return `${page}${anchor === '' ? '' : `#${anchor}`}`;
+		}
+		const file = join(root, path);
+		if (!existsSync(file)) throw fail(`a link to ${href}, which does not exist`);
+		if (
+			anchor !== '' &&
+			path.endsWith('.md') &&
+			!markdownAnchors(readFileSync(file, 'utf8')).has(anchor)
+		)
+			throw fail(`a link to ${href}, a heading ${path} does not have`);
+		const kind = statSync(file).isDirectory() ? 'tree' : 'blob';
+		return `${GITHUB}/${kind}/main/${path}${anchor === '' ? '' : `#${anchor}`}`;
+	};
+}
+
+// The address of the page of `to`, written on the page of `from`: both are folders, '' for the index.
+const pageHref = (from: string, to: string): Html =>
+	escape(to === '' ? (from === '' ? './' : '../') : `${from === '' ? '' : '../'}${to}/`);
+
+// The sidebar's groups and the pages in reading order.
+interface Layout {
+	readonly groups: readonly { readonly name: string; readonly items: readonly Listed[] }[];
+	readonly order: readonly Listed[];
+}
+
+interface Listed {
+	readonly folder: string;
+	readonly title: string;
+	readonly article: Article;
+}
+
+// The sidebar's list: the index, then each group with its Articles; the open page is marked, with its `##` headings under it. The Contents button of a narrow screen holds the same list.
+function nav(layout: Layout, open: string): Html {
+	const mark = (folder: string) => (folder === open ? html` aria-current="page"` : '');
+	const headings = (article: Article) =>
+		joinHtml(
+			article.blocks.flatMap((b) =>
+				b.kind === 'heading' && b.level === 2
+					? [html`<li><a href="#${escape(b.anchor)}">${escape(plain(b.text))}</a></li>`]
+					: []
+			)
+		);
+	const under = (folder: string, article: Article) =>
+		folder === open ? html`<ul>${headings(article)}</ul>` : '';
+	return html`<nav class="nav" aria-label="Documentation">
+<button type="button" class="search-open" hidden>Search <kbd></kbd></button>
+<a href="${pageHref(open, '')}"${mark('')}>Nightjar docs</a>
+${layout.groups.map(
+	(g) => html`<p class="group">${escape(g.name)}</p>
+<ul>${g.items.map((i) => html`<li><a href="${pageHref(open, i.folder)}"${mark(i.folder)}>${escape(i.title)}</a>${under(i.folder, i.article)}</li>`)}</ul>`
+)}
+</nav>`;
+}
+
+// The `##` and `###` headings of an Article, for the right-hand column of a wide screen.
+function onThisPage(article: Article): Html {
+	const items = article.blocks.flatMap((b) =>
+		b.kind === 'heading'
+			? [
+					html`<li${b.level === 3 ? html` class="sub"` : ''}><a href="#${escape(b.anchor)}">${escape(plain(b.text))}</a></li>`
+				]
+			: []
+	);
+	return items.length === 0
+		? joinHtml([])
+		: html`<nav class="toc" aria-label="On this page"><p>On this page</p><ul>${items}</ul></nav>`;
+}
+
+const SITE = '/nightjar/';
+
+// A page: the sidebar, the Article, and its foot. Every page carries its stylesheet, and loads nothing from another origin.
+function page(entry: Entry, layout: Layout, updated: string | null, resolve: Resolve): string {
+	const { article, folder } = entry;
+	const title = plain(article.title);
+	const [anchor = ''] = article.anchors;
+	const at = layout.order.findIndex((l) => l.folder === folder);
+	const prev = at > 0 ? layout.order[at - 1] : undefined;
+	const next = at >= 0 ? layout.order[at + 1] : undefined;
+	const pager = (to: Listed | undefined, dir: 'prev' | 'next') =>
+		to === undefined
+			? ''
+			: html`<a class="${dir}" href="${pageHref(folder, to.folder)}" rel="${dir}"><small>${dir === 'prev' ? 'Previous' : 'Next'}</small>${escape(to.title)}</a>`;
+	const side = nav(layout, folder);
+	return html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(folder === '' ? title : `${title} · Nightjar`)}</title>
+${styleElement(SITE_STYLE)}
+<script src="${folder === '' ? '' : '../'}search.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar">${side}</aside>
+<div>
+<details class="contents"><summary>Contents</summary>${side}</details>
+<div class="main">
+<main class="article">
+<h1 id="${escape(anchor)}">${inline(article.title, resolve)}</h1>
+${blocks(article.blocks, resolve)}
+<footer class="foot">
+<div class="pager">${pager(prev, 'prev')}${pager(next, 'next')}</div>
+<p class="meta"><a href="${GITHUB}/blob/main/${escape(article.file)}">Edit on GitHub</a>${updated === null ? '' : html`<span>Updated <time datetime="${escape(updated)}">${escape(updated)}</time></span>`}</p>
+</footer>
+</main>
+${onThisPage(article)}
+</div>
+</div>
+</div>
+</body>
+</html>
+`;
+}
+
+// The page shown for an address the site does not have.
+function notFound(): string {
+	return html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Nightjar</title>
+${styleElement(SITE_STYLE)}
+</head>
+<body>
+<main class="lost">
+<h1>Page not found</h1>
+<p>This page is not in the docs. <a href="${SITE}">Go to the Nightjar docs</a>.</p>
+</main>
+</body>
+</html>
+`;
+}
+
+// The date of the last commit that changed a file, `YYYY-MM-DD`, or null where git has none (not a repo, a shallow clone, a file not committed).
+export function gitDate(root: string): (file: string) => string | null {
+	return (file) => {
+		try {
+			const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', file], {
+				cwd: root,
+				encoding: 'utf8',
+				stdio: ['ignore', 'pipe', 'ignore']
+			}).trim();
+			return /^\d{4}-\d{2}-\d{2}$/.test(out) ? out : null;
+		} catch {
+			return null;
+		}
+	};
+}
+
+function inline(items: readonly Inline[], resolve: Resolve): Html {
+	return joinHtml(
+		items.map((i) => {
+			switch (i.kind) {
+				case 'text':
+					return escape(i.text);
+				case 'code':
+					return html`<code>${escape(i.text)}</code>`;
+				case 'strong':
+					return html`<strong>${inline(i.children, resolve)}</strong>`;
+				case 'emphasis':
+					return html`<em>${inline(i.children, resolve)}</em>`;
+				case 'link':
+					return html`<a href="${escape(resolve(i.href, i.line))}">${inline(i.children, resolve)}</a>`;
+			}
+		})
+	);
+}
+
+const ALIGN = { left: 'left', center: 'center', right: 'right' } as const;
+const cellStyle = (align: 'left' | 'center' | 'right' | null) =>
+	align === null ? '' : html` style="text-align: ${ALIGN[align]}"`;
+
+function block(b: Block, resolve: Resolve): Html {
+	switch (b.kind) {
+		case 'heading':
+			return html`<h${b.level} id="${escape(b.anchor)}">${inline(b.text, resolve)}<a class="anchor" href="#${escape(b.anchor)}" aria-label="Link to ${escape(plain(b.text))}">#</a></h${b.level}>`;
+		case 'paragraph':
+			return html`<p>${inline(b.text, resolve)}</p>`;
+		case 'code':
+			return html`<pre><code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${escape(b.code)}</code></pre>`;
+		case 'quote':
+			return html`<blockquote>${blocks(b.blocks, resolve)}</blockquote>`;
+		case 'image':
+			return html`<p><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}"></p>`;
+		case 'picture': {
+			// the same deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads
+			const files = pictureFiles(b.picture.name);
+			const { width, height } = b.picture.viewport ?? VIEWPORT;
+			const dark = resolve(`${PICTURES_URL}${files.dark}`, b.line);
+			return html`<p><picture><source srcset="${escape(dark)}" media="(prefers-color-scheme: dark)"><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}" width="${width}" height="${height}"></picture></p>`;
+		}
+		case 'table': {
+			const row = (cells: readonly (readonly Inline[])[], tag: 'th' | 'td') =>
+				html`<tr>${cells.map((c, k) => html`<${tag}${cellStyle(b.align[k] ?? null)}>${inline(c, resolve)}</${tag}>`)}</tr>`;
+			return html`<table><thead>${row(b.head, 'th')}</thead><tbody>${b.rows.map((r) => row(r, 'td'))}</tbody></table>`;
+		}
+		case 'list': {
+			const items = b.items.map((item) => {
+				const [only] = item.blocks;
+				// an item that is one paragraph shows its text alone, as GitHub shows a tight list
+				const body =
+					item.blocks.length === 1 && only?.kind === 'paragraph'
+						? inline(only.text, resolve)
+						: blocks(item.blocks, resolve);
+				if (item.task === null) return html`<li>${body}</li>`;
+				const box = item.task === 'done' ? ' checked' : '';
+				return html`<li class="task"><input type="checkbox" disabled${box}> ${body}</li>`;
+			});
+			return b.ordered
+				? html`<ol${b.start === 1 ? '' : html` start="${b.start}"`}>${items}</ol>`
+				: html`<ul>${items}</ul>`;
+		}
+	}
+}
+
+const blocks = (list: readonly Block[], resolve: Resolve): Html =>
+	joinHtml(
+		list.map((b) => block(b, resolve)),
+		html`\n`
+	);
+
+// the folder under site-dist/ that `npm run pictures` shoots into before the site is built, which the build keeps
+export const PICTURES_DIR = 'pictures';
+
+// Writes the pages under `out`, emptied first so a page whose Article is gone goes too; the pictures shot into it stay.
+export function writeSite(out: string, pages: readonly Page[]): void {
+	if (existsSync(out))
+		for (const name of readdirSync(out))
+			if (name !== PICTURES_DIR) rmSync(join(out, name), { recursive: true, force: true });
+	for (const p of pages) {
+		const file = join(out, p.path);
+		mkdirSync(join(file, '..'), { recursive: true });
+		writeFileSync(file, p.html);
+	}
+}
+
+if (import.meta.filename === process.argv[1]) {
+	try {
+		const pages = buildSite('.');
+		writeSite(OUT, pages);
+		console.log(`site: ${String(pages.length)} pages in ${OUT}/`);
+	} catch (error) {
+		if (!(error instanceof ArticleError)) throw error;
+		console.error(`site: ${error.message}`);
+		process.exit(1);
+	}
+}

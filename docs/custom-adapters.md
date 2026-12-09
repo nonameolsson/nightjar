@@ -79,7 +79,7 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
-To let `nightjar sweep` make a Sweep's Features on your Tracker (README, "One change for many repos"), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
+To let `nightjar sweep` make a Sweep's Features on your Tracker ([One change for many repos](articles/write-a-feature.md#one-change-for-many-repos-a-sweep-azure-devops-boards)), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
 
 ```js
 		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it
@@ -306,7 +306,7 @@ Nightjar decides when to publish; `publish` only does it. It reads whether the F
 
 Ids are strings, spelled as your Tracker spells them (`42`, `PROJ-123`); Nightjar reads no meaning into them. It names a branch after the Feature id, with any character a git branch name cannot hold turned into a dash.
 
-To serve a `botPulls` Source (red dependency-bot pull requests; see the README), give the Code host one more optional method. Without it, `nightjar intake` refuses to start that Source and `nightjar doctor` says why.
+To serve a `botPulls` Source (red dependency-bot pull requests; see [Red dependency-bot pull requests](articles/sources.md#red-dependency-bot-pull-requests)), give the Code host one more optional method. Without it, `nightjar intake` refuses to start that Source and `nightjar doctor` says why.
 
 ```js
 		// The open pull requests, draft or not, of this repo's own branches that start with any of

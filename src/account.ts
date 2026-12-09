@@ -16,7 +16,7 @@ export function profileEnv(profile: string | undefined, env: Env): Env {
 	return { ...rest, CLAUDE_CONFIG_DIR: folder };
 }
 
-// The Keychain item docs/guide/run.md has a person keep a token from `claude setup-token` in, under their user name.
+// The Keychain item docs/articles/run.md has a person keep a token from `claude setup-token` in, under their user name.
 export const KEYCHAIN_SERVICE = 'claude-code-oauth-token';
 
 // The arguments of macOS `security` that print that item's token.

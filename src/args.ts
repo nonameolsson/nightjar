@@ -128,7 +128,7 @@ Terms (see GLOSSARY.md for the rest)
 Files: factory.json is this repo's; ~/.config/nightjar/config.json is yours.
 Exit codes: 0 done, 1 a build that did not end well or a check that failed,
 2 bad arguments or a machine that cannot run it.
-More: docs/guide/ and README.md in the repo.`;
+More: docs/articles/ and README.md in the repo.`;
 
 // What `nightjar build`, `doctor`, `preflight`, `retro`, `survey` and `explore` print for --help, and after a bad argument.
 export const BUILD_USAGE = `usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel N]

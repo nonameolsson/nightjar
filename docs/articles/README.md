@@ -1,0 +1,63 @@
+# The Nightjar guide
+
+Nightjar builds your repo's Features while nobody is at the keyboard. You write what you want on your Tracker (GitHub Issues or Azure DevOps Boards), say "go", and Nightjar has Claude Code build it and opens a draft pull request for you to review.
+
+These Articles are the whole of Nightjar's docs: each starts with the short path, and goes on to every command, flag and key of its topic. The [README](../../README.md) is a short pitch, with the platforms Nightjar runs on.
+
+How it works:
+
+1. **You write a Feature**: an issue with a spec, split into small Tickets, each with acceptance criteria.
+2. **You give it the Go**: assign the Feature to yourself and add the `factory-go` label.
+3. **Nightjar builds it**: one Ticket at a time, on its own branch, running your repo's check after each one.
+4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
+5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
+
+Nightjar never merges, never closes your issues by hand, and never starts work you did not give the Go.
+
+New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language.
+
+## Get started
+
+- [Install](install.md): you are setting up your machine
+- [Your first Feature](first-feature.md): you want to see one build end to end
+- [Words you'll meet](words.md): a word like Signal or Go is new to you
+
+## Write work
+
+- [Write a Feature](write-a-feature.md): you are writing real work for Nightjar
+- [Make Features from Sources](sources.md): you want alerts, webhooks or a schedule to make Features
+- [The Ticket contract](../ticket-contract.md): you want every rule a Feature and its Tickets follow
+- [Onboard a repo](onboard.md): your repo has issues from before Nightjar
+- [Join a repo that uses Nightjar](joining.md): someone else already set it up
+
+## Run
+
+- [The Go](the-go.md): you want to know what starts a build, on GitHub or Azure DevOps
+- [Run it](run.md): you want Nightjar to build, and to follow along
+- [`nightjar ui`](ui.md): you want the page, its Fleet and its Measures
+- [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
+- [The Logbook](logbook.md): you want to see what a build did, Session by Session
+- [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
+- [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
+- [Find code that is hard to change](survey.md): you want Nightjar to propose one refactor of your repo
+- [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
+
+## Configure
+
+- [`factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
+- [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
+- [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro
+- [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
+- [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub
+- [Custom Adapter modules](../custom-adapters.md): you are writing that Adapter module
+
+## Reference
+
+- [CLI commands](reference/cli.md): you want every command and its flags
+- [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default
+- [Signals](reference/signals.md): you want each Signal and its default name
+
+## Help
+
+- [Troubleshooting](troubleshooting.md): something stopped or did not start
+- [Going further](going-further.md): you want a bug's cause found, Nightjar in a Claude conversation, many repos and more
