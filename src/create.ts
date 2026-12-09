@@ -6,6 +6,7 @@ import { ticketLine } from './coding-agent.js';
 import { ConfigError, loadConfig } from './config.js';
 import { FeatureFileError, readFeatureFile, type FeaturePlan } from './feature-file.js';
 import { run, type Env } from './git.js';
+import { readRetroMarker, recordFeature } from './retro-record.js';
 import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import { say, why } from './say.js';
 import { takesOf } from './ticket-contract.js';
@@ -25,10 +26,12 @@ const listed = (texts: readonly string[]) =>
 	texts.length < 2 ? texts.join('') : `${texts.slice(0, -1).join(', ')} and ${texts.at(-1) ?? ''}`;
 
 // Each Ticket is linked to its blockers before it is marked ready, so it is never ready half made.
+// With `root`, a Feature whose body carries a Retro's marker has its id written into that Retro's record under the repo at `root`; a record that is missing or unreadable is a warning, and the Feature is made all the same.
 export async function makeFeature(
 	tracker: Tracker & FeatureWriter,
 	plan: FeaturePlan,
-	say: (line: string) => void
+	say: (line: string) => void,
+	root?: string
 ): Promise<Made> {
 	const ref = (id: ItemId) => tracker.reference(id).text;
 	const made: ItemId[] = [];
@@ -36,6 +39,12 @@ export async function makeFeature(
 		const feature = await tracker.createFeature(plan.feature);
 		made.push(feature);
 		say(`made the Feature ${ref(feature)} ${plan.feature.title}`);
+		const retro = root === undefined ? null : readRetroMarker(plan.feature.body);
+		if (root !== undefined && retro !== null) {
+			const warning = recordFeature(root, retro, feature);
+			if (warning !== null)
+				say(`warning: ${warning}, so the Retro is not linked to ${ref(feature)}`);
+		}
 		const ids = new Map<number, ItemId>();
 		for (const ticket of plan.tickets) {
 			const id = await tracker.createTicket(feature, ticket);
@@ -61,10 +70,10 @@ const refuse = (text: string) => {
 	return 2;
 };
 
-// A Ticket's Takes as a dry run names them, as ", 3 takes" or ", takes on opus, sonnet"; empty without a Takes line.
+// A Ticket's Takes as a dry run names them, as ", 3 takes" or ", takes on opus, sonnet"; empty without a Takes line, and for a count of 1, which builds once.
 function takesNamed(body: string): string {
 	const takes = takesOf(body);
-	if (takes === null || 'fault' in takes) return '';
+	if (takes === null || 'fault' in takes || ('count' in takes && takes.count === 1)) return '';
 	return 'count' in takes
 		? `, ${String(takes.count)} takes`
 		: `, takes on ${takes.models.join(', ')}`;
@@ -121,7 +130,7 @@ export async function runCreateCommand(argv: readonly string[]): Promise<number>
 	}
 	if (typeof writer === 'string') return refuse(writer);
 	try {
-		const made = await makeFeature(writer, plan, say);
+		const made = await makeFeature(writer, plan, say, root);
 		const ref = writer.reference(made.feature).text;
 		say(`${ref} carries no Signal: assign it to yourself and give it the Go (${go}) to build it.`);
 		return 0;

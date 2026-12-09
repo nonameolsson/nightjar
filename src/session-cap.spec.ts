@@ -54,6 +54,14 @@ describe('the cap of a Session in a step', () => {
 		expect(cap('build')).toBe(15);
 	});
 
+	it('follows the repo’s limits for a Ticket’s work and its review block for the Review', () => {
+		factory({ limits: { ticketUsd: 25 }, review: { usd: 4 } });
+		const cap = capsOf(root);
+		for (const step of ['build', 'quick', 'fix', 'feedback', 'reviewRound'] as const)
+			expect(cap(step)).toBe(25);
+		expect(cap('review')).toBe(4);
+	});
+
 	it('falls back to the defaults when the repo has no factory.json that reads', () => {
 		expect(capsOf(root)('pullChecks')).toBe(5);
 		writeFileSync(join(root, 'factory.json'), '{ not json');

@@ -4,7 +4,6 @@ import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './b
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
-import { QUICK_ROUNDS } from './config.js';
 import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
 import {
 	BUILD_SCHEMA,
@@ -55,13 +54,16 @@ import {
 	type JudgedTake,
 	type NotProven,
 	type OnBase,
+	type Page,
+	type RetroContext,
+	type RetroFindings,
 	type TestNamed,
-	type RetroFailure,
 	type Question,
 	type Declined,
 	type PreflightAnswer,
 	type Review,
-	type ReviewAxis
+	type ReviewAxis,
+	type ReviewEvidence
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
@@ -117,6 +119,7 @@ export interface AgentSetup {
 		readonly ticketMinutes: number;
 		readonly reviewMinutes: number;
 		readonly fixRounds: number;
+		readonly quickRounds: number;
 	};
 	readonly signal?: AbortSignal;
 	// the clock a Pause's words count "from now" by; the machine's by default
@@ -162,6 +165,8 @@ export interface BuildRequest extends Work {
 	readonly output?: 'note';
 	// factory.json has `tests`: the Session is asked to name each test file it writes with the acceptance criterion it shows (`tests` of its answer)
 	readonly tests?: true;
+	// the Feature's Workflow has `capture`, so the prompt asks the Session for the pages that show its work
+	readonly capture?: true;
 	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
 	readonly model?: string;
 }
@@ -192,7 +197,7 @@ export interface FixRequest extends Work {
 	readonly round: number;
 	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape; for a Quick round, the quick command's
 	readonly tail: string;
-	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of QUICK_ROUNDS
+	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
 	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
 	readonly proof?: { readonly files: readonly string[] };
@@ -215,6 +220,8 @@ export interface StepRequest extends Work {
 	readonly feature: Feature;
 	// the Ticket an afterEachTicket Step runs after
 	readonly ticket: Ticket | null;
+	// the Feature's built Tickets in Build order, for an afterEachTicket Step those built so far; left out for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	// the notes folder every Step of the run shares
 	readonly notes: string;
 	readonly diff?: { readonly text: string; readonly truncated: boolean };
@@ -235,6 +242,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly kind: 'reviewRound';
 	readonly sessionId: string;
 	readonly feature: Feature;
+	// the Feature's built Tickets in Build order, as the Spec axis saw them; left out for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	// what the last Review asked to change
 	readonly issues: Review['issues'];
 	// the issues a Review round declined earlier in the build, each with its reason
@@ -269,6 +278,8 @@ export interface ReviewRequest extends Work {
 	readonly declined: readonly Declined[];
 	// the build's per-file Proof results, given to the Spec axis only; the Standards axis is never given them
 	readonly proofs?: readonly ProofResult[];
+	// the Spec axis only, on the build's first Review: the screenshots the capture took, and the pages it did not; never on the Standards axis or after a Review round
+	readonly evidence?: ReviewEvidence;
 }
 
 // The judge (docs/adr/0027): one reading Session that picks among two or more green Takes of a Ticket, in the worktree at the commit the Takes started from. It sees each Take only as its diff.
@@ -299,18 +310,14 @@ export interface PreflightRequest extends Work {
 }
 
 // The Retro works on no Feature: it reads the main checkout and writes nothing.
-export interface RetroRequest {
+// What it reads is its prompt's context: the window's failures, Review issues, Preflight answers and Corrections.
+export interface RetroRequest extends RetroContext {
 	readonly kind: 'retro';
 	readonly sessionId: string;
 	// the main checkout, whose .factory/logs/ holds the Transcripts it reads
 	readonly folder: string;
 	readonly budgetUsd: number;
 	readonly minutes: number;
-	readonly days: number;
-	// oldest first
-	readonly failures: readonly RetroFailure[];
-	// how many more failed Sessions the window holds than `failures` lists
-	readonly more: number;
 }
 
 // An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
@@ -371,12 +378,14 @@ export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
 	// `assumptions`: the Assumptions the Session named; left out when it named none
 	// `tests`: the test files the Session says show an acceptance criterion, each with it, when it was asked and named any
+	// `pages`: the pages it says show its work, when its Workflow captures them
 	| {
 			readonly kind: 'built';
 			readonly summary: string;
 			readonly test?: string;
 			readonly assumptions?: readonly string[];
 			readonly tests?: readonly TestNamed[];
+			readonly pages?: readonly Page[];
 	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
@@ -441,10 +450,16 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
+// `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
 export type RetroOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
-	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
-	| { readonly kind: 'nothing'; readonly summary: string }
+	| {
+			readonly kind: 'proposed';
+			readonly summary: string;
+			readonly featureFile: string;
+			readonly findings: RetroFindings;
+	  }
+	| { readonly kind: 'nothing'; readonly summary: string; readonly findings: RetroFindings }
 >;
 
 export type ExploreOutcome = Outcome<{
@@ -611,7 +626,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					rules: setup.rules,
 					...(req.workflow === undefined ? {} : { workflow: req.workflow }),
 					...(req.output === undefined ? {} : { output: req.output }),
-					...(req.tests === true ? { tests: true as const } : {})
+					...(req.tests === true ? { tests: true as const } : {}),
+					...(req.capture === true ? { capture: true as const } : {})
 				}),
 				...(req.tests === true ? { schema: TESTS_SCHEMA } : {}),
 				...noting(req.output),
@@ -631,7 +647,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 							...(answer.test === undefined ? {} : { test: answer.test }),
 							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions }),
 							// only a Session that was asked names its tests
-							...(req.tests !== true || answer.tests === undefined ? {} : { tests: answer.tests })
+							...(req.tests !== true || answer.tests === undefined ? {} : { tests: answer.tests }),
+							...(answer.pages === undefined ? {} : { pages: answer.pages })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}
@@ -656,7 +673,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			if (req.quick !== undefined) {
 				return quickPrompt(
 					req.round,
-					QUICK_ROUNDS,
+					setup.limits.quickRounds,
 					req.quick,
 					setup.check,
 					req.tail,
@@ -765,6 +782,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 								rounds: req.rounds,
 								feature: req.feature,
 								...(req.ticket === null ? {} : { ticket: req.ticket }),
+								...(req.tickets === undefined ? {} : { tickets: req.tickets }),
 								allowed: [...setup.allowedCommands, ...(req.extras.allowedCommands ?? [])],
 								check: setup.check,
 								...(setup.rules === undefined ? {} : { rules: setup.rules }),
@@ -851,6 +869,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			request(req, {
 				prompt: reviewRoundPrompt({
 					feature: req.feature,
+					...(req.tickets === undefined ? {} : { tickets: req.tickets }),
 					base: req.at.base,
 					diff: req.diff,
 					issues: req.issues,
@@ -953,7 +972,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			request(
 				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
 				{
-					prompt: retroPrompt({ days: req.days, failures: req.failures, more: req.more }),
+					prompt: retroPrompt(req),
 					sessionId: req.sessionId,
 					schema: RETRO_SCHEMA,
 					tools: REVIEW_TOOLS,
@@ -966,13 +985,19 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			(output) => {
 				const answer = readRetroAnswer(output);
 				if (answer === null) return null;
+				const findings = {
+					evidence: answer.evidence,
+					proposals: answer.proposals,
+					forNightjar: answer.forNightjar
+				};
 				return answer.outcome === 'proposed'
 					? {
 							kind: 'proposed' as const,
 							summary: answer.summary,
-							featureFile: answer.featureFile
+							featureFile: answer.featureFile,
+							findings
 						}
-					: { kind: 'nothing' as const, summary: answer.summary };
+					: { kind: 'nothing' as const, summary: answer.summary, findings };
 			}
 		);
 
@@ -1047,7 +1072,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
 				return ask(
-					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.proofs),
+					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.evidence, req.proofs),
 					true
 				);
 			}

@@ -42,6 +42,26 @@ export const sessionFactsOf = (from: {
 	...(from.effort === undefined ? {} : { effort: from.effort })
 });
 
+// How a Session ended, as the ledger records it beside the outcome's words (docs/adr/0030), so no reader has to match them: `done` is any end that is none of the others (built, a verdict, a round that fixed, a proposal); `questions` a Session that asked instead of building; `gaveUp` a fix or a merge that gave up or was blocked.
+export const SESSION_ENDS = ['done', 'failed', 'paused', 'stopped', 'questions', 'gaveUp'] as const;
+export type SessionEnd = (typeof SESSION_ENDS)[number];
+
+// How a Session ended, read from its ledger line: the line's `end`, and only for a line written before it had one, the words of its outcome. This is the one place those words are read (docs/adr/0030): the Measures, the Retro, the build stages and the fold all ask it, so a line reads the same everywhere.
+export function sessionEndOf(line: {
+	readonly outcome: string;
+	readonly failure?: 'passing' | 'budget' | 'lasting' | undefined;
+	readonly end?: SessionEnd | undefined;
+}): SessionEnd {
+	if (line.end !== undefined) return line.end;
+	const o = line.outcome;
+	if (o.includes('stopped by a person')) return 'stopped';
+	if (/(^|: )paused: /.test(o)) return 'paused';
+	if (line.failure !== undefined || /\bfailed\b/.test(o)) return 'failed';
+	if (/^questions\b/.test(o)) return 'questions';
+	if (/\bgave up\b|\bblocked\b/.test(o)) return 'gaveUp';
+	return 'done';
+}
+
 // One Session's line in the ledger.
 export interface Entry {
 	readonly at: string;
@@ -54,6 +74,8 @@ export interface Entry {
 	readonly session: string;
 	readonly costUsd: number;
 	readonly outcome: string;
+	// how the session ended, as structure; older lines lack it, and a reader of one falls back to the outcome's words
+	readonly end?: SessionEnd;
 	// why a failed session failed; absent for any other outcome and in older lines
 	readonly failure?: 'passing' | 'budget' | 'lasting';
 	// how long the session ran, in milliseconds; older lines lack it
@@ -71,8 +93,13 @@ export interface Entry {
 }
 
 // A ledger line as a piece of a build's work gives it: the run adds where and when. A Retro is never part of a build.
-export interface LogEntry extends Omit<Entry, 'at' | 'repo' | 'feature' | 'branch' | 'step'> {
+export interface LogEntry extends Omit<
+	Entry,
+	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end'
+> {
 	readonly step: BuildStep;
+	// every writer that sets an outcome sets how it ended too
+	readonly end: SessionEnd;
 }
 
 // What a piece of work with a cap may still spend.

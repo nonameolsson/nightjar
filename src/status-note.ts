@@ -1,4 +1,5 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
+import { causeOf, causeWords, type Cause } from './cause.js';
 import { FOOTER } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
@@ -49,6 +50,8 @@ export interface StatusNote {
 	readonly until?: string;
 	// one sentence that says what the state means for this Feature now
 	readonly sentence: string;
+	// why the Feature waits on a person (cause.ts), on a Waiting on you note, or why the run tries it again, on a Paused note after a passing fault (docs/adr/0038); left out on any other, and on one written before Causes were
+	readonly cause?: Cause;
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
 	readonly pull: { readonly url: string } | null;
@@ -197,11 +200,37 @@ export function waitingCommentText(c: WaitingComment): string {
 	return `${parts.join('\n\n')}${FOOTER}`;
 }
 
+// The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0038). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
+export function retryCommentText(c: {
+	readonly sentence: string;
+	// when the run tries the Feature again, as an ISO date
+	readonly until: string;
+	readonly next: NextStep;
+	readonly pull?: string;
+	readonly logbook: LogbookPointer;
+}): string {
+	const parts = [headline('paused', c.sentence, c.until), causeText('passing')];
+	if (c.pull !== undefined) parts.push(`The pull request: ${c.pull}`);
+	parts.push(nextStepText(c.next), logbookLine(c.logbook));
+	return `${parts.join('\n\n')}${FOOTER}`;
+}
+
 const day = (at: string) => at.slice(0, 10);
 
 // the hidden line that says when the note was written
 const AT_PREFIX = '<!-- nightjar:at ';
 const atLine = (at: string) => `${AT_PREFIX}${at} -->`;
+
+// the hidden line that names the Cause, by which a reader knows it whatever its label says; the label is the visible line a person reads
+const CAUSE_PREFIX = '<!-- nightjar:cause ';
+const causeLine = (cause: Cause) => `${CAUSE_PREFIX}${cause} -->`;
+
+// The line a Waiting on you note names its Cause in, under its headline.
+export const causeText = (cause: Cause): string => `**Cause**: ${causeWords(cause).label}`;
+
+// The value of a hidden line that opens with `prefix`, or undefined when the note has none.
+const hidden = (lines: readonly string[], prefix: string): string | undefined =>
+	lines.find((l) => l.startsWith(prefix))?.slice(prefix.length, -' -->'.length);
 
 const earlierLine = (r: EarlierRun) =>
 	`- ${day(r.at)} · ${r.state === undefined ? r.sentence : headline(r.state, r.sentence)}`;
@@ -212,11 +241,13 @@ const earlierSection = (earlier: readonly EarlierRun[]) =>
 // `zone`: the IANA time zone the headline's "until" is said in, the machine's by default.
 export function statusNoteText(note: StatusNote, zone?: string): string {
 	const written = note.at === undefined ? '' : `\n${atLine(note.at)}`;
+	const named = note.cause === undefined ? '' : `\n${causeLine(note.cause)}`;
 	const top =
 		note.state === undefined
 			? note.sentence
 			: headline(note.state, note.sentence, note.until, zone);
-	const parts = [`${STATUS_MARKER}\n${top}${written}`];
+	const parts = [`${STATUS_MARKER}\n${top}${written}${named}`];
+	if (note.cause !== undefined) parts.push(causeText(note.cause));
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}
@@ -237,8 +268,12 @@ export interface NoteRead {
 	readonly earlier: EarlierRun[];
 }
 
-const WORDS = Object.entries(STATE_WORDS) as [NoteState, string][];
-const stateOf = (word: string): NoteState | undefined => WORDS.find(([, w]) => w === word)?.[0];
+// STATE_WORDS's own keys, which are the states and nothing else
+const NOTE_STATES = Object.keys(STATE_WORDS).filter((s): s is NoteState =>
+	Object.hasOwn(STATE_WORDS, s)
+);
+const stateOf = (word: string): NoteState | undefined =>
+	NOTE_STATES.find((s) => STATE_WORDS[s] === word);
 
 // a paused headline's time is local ("Tue 1 Dec 00:00"); a note written before said it in UTC ("2026-12-01 00:00 UTC"), and still reads
 const HEADLINE =
@@ -250,7 +285,7 @@ const EARLIER_SECTION = /\*\*Earlier runs\*\*\n\n- [^\n]*(?:\n- [^\n]*)*/;
 export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	const text = body.replaceAll('\r\n', '\n');
 	const lines = text.split('\n');
-	const at = lines.find((l) => l.startsWith(AT_PREFIX))?.slice(AT_PREFIX.length, -' -->'.length);
+	const at = hidden(lines, AT_PREFIX);
 	let current: EarlierRun | null = null;
 	const match = HEADLINE.exec(lines.find((l) => l.startsWith('**')) ?? '');
 	const state = stateOf(match?.[1] ?? '');
@@ -276,19 +311,20 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 
 const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+)/;
 
-// What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, and its Next step's lines as the Next step. Null for a note in any other state, or one whose headline cannot be read.
+// What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step, and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
 export function waitingOfNote(
 	body: string,
 	at: string
-): { readonly why: string; readonly next: string[] } | null {
+): { readonly why: string; readonly next: string[]; readonly cause: Cause } | null {
 	const { current } = readStatusNote(body, at);
 	if (current?.state !== 'waiting') return null;
-	const lines = NEXT_STEP.exec(body.replaceAll('\r\n', '\n'))?.[1] ?? '';
+	const text = body.replaceAll('\r\n', '\n');
+	const lines = NEXT_STEP.exec(text)?.[1] ?? '';
 	const next = lines
 		.split('\n')
 		.filter((l) => l !== '')
 		.map((l) => l.replace(/^\d+\. /, ''));
-	return { why: current.sentence, next };
+	return { why: current.sentence, next, cause: causeOf(hidden(text.split('\n'), CAUSE_PREFIX)) };
 }
 
 // A pull request body whose first line is `line`, a headline: the one it opens with is replaced, and a body written before bodies opened with one gets it ahead of what it said. The rest of the body is as it was.

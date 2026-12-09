@@ -19,6 +19,10 @@ colors:
     purple: "#9065b0"
     gray: "#787774"
     on-fill: "#ffffff"
+    code-keyword: "#1f1e1b"
+    code-string: "#54534e"
+    code-number: "#54534e"
+    code-comment: "#5e5d58"
     scrim: "rgba(15, 15, 15, 0.25)"
   dark:
     bg: "#191919"
@@ -37,6 +41,10 @@ colors:
     purple: "#9d68d3"
     gray: "#9b9b9b"
     on-fill: "#191919"
+    code-keyword: "#ececea"
+    code-string: "#bcbcba"
+    code-number: "#bcbcba"
+    code-comment: "#acacaa"
     scrim: "rgba(0, 0, 0, 0.5)"
 typography:
   title:
@@ -80,13 +88,13 @@ spacing:
   lg: "16px"
   xl: "24px"
 components:
-  view-tab:
+  nav-entry:
     backgroundColor: "transparent"
     textColor: "{colors.light.muted}"
     rounded: "{rounded.md}"
     padding: "0 10px"
     height: "28px"
-  view-tab-active:
+  nav-entry-active:
     backgroundColor: "color-mix(in oklab, {colors.light.accent} 20%, transparent)"
     textColor: "{colors.light.ink}"
   chip:
@@ -148,6 +156,8 @@ Rules:
 - The Standing Owns Its Region Rule. A Standing's hue washes the whole region it holds: a Mat's field, its cards' edges, its count, a Table row, a map box.
 - The Both Schemes Rule. Every text and state mark meets WCAG AA contrast in the light scheme and in the dark one.
 - The Mono Means Code Rule. Monospace marks what is typed or logged: a Signal's name, a command, a Tool call, a Transcript.
+- The Code In Greys Rule. Code on the Session page is told apart by ink strength, weight and italic, never by a hue: a keyword is the strongest ink in semibold, a string and a number a second ink step (a number in medium weight), a comment the muted ink in italic. One highlighter serves every language and picks none from a file extension; the tokens are `code-keyword`, `code-string`, `code-number` and `code-comment`, each meeting AA in both schemes. Only code is highlighted (a command line, a file's contents), never a program's output or the timeline.
+- The Transcript Marks Rule. Four marks of the Session page's Transcript, each drawn with what the rest of this file already names and adding no hue. `.tx-err` is the fault tint on an output line that looks like an error, in a Tool call that failed only; it sits beside the fault mark and the words "looks like an error", so the hue never travels alone. `.tx-jump` is the "Jump to the end of the output" link above an output of more than 24 lines, a link the keyboard reaches, with the Focus Blue ring. `.tx-dir` is the folder of a path target, in the muted ink after the file name, so a cut takes the folder and keeps the name. Markdown in the detail pane (the Coding agent's words, a Helper's prompt and answer) keeps its headings the size of body text, in semibold ink, so a heading never looks like a section label of the page.
 - The Flat Page Rule. A card, a Mat, a row, a box and a fold sit on the page with a Hairline and no shadow.
 Elevation:
 - Drawer: --shadow-pop
@@ -157,14 +167,16 @@ Don't:
 - Don't use uppercase or tracked labels.
 - Don't shadow a card, a Mat or a box; only the modal drawer is lifted.
 - Don't rely on colour alone for state.
-- Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.
+- Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else. The sidebar has no collapse button and stores nothing; only the window's width changes it.
 - Don't add a hue outside the set of the five states plus Focus Blue.
 Do:
 - Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).
 - Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
 - Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - Do give a new Standing or mover a mark that differs in shape from every other.
+- Do draw one sidebar on every page (a 176px column from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero.
 - Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
+- Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.
 - (+4 more)
 Map: src/next-step.ts
 Map: factory.json

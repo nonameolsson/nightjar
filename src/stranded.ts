@@ -1,25 +1,25 @@
-// A Stranded Feature (GLOSSARY.md, docs/adr/0024): the last run on this machine that took it started and never ended, no live process holds it, and the Tracker shows it as no run left it. One pure judgment over the local Logbook, the process check and the Tracker's view, which a run that takes work and the page both read.
+// A Stranded Feature (GLOSSARY.md, docs/adr/0024): its latest Build on this machine was taken and never let go, no live process holds it, and the Tracker shows it as no run left it. One pure judgment over the local Logbook's latest Build (the fold of src/builds.ts, the Builds the Fleet shows), the process check and the Tracker's view, which a run that takes work and the page both read.
+import { latestBuildOf, stopEntry } from './builds.js';
 import type { LogbookEntry } from './logbook.js';
+import type { Spent } from './ledger.js';
 import type { Signal } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import type { NoteState } from './status-note.js';
 
-// The last run a Feature's local Logbook records: from the working Signal it put on the Feature to the one it took off, if it did.
-export interface LoggedRun {
-	// when it put working on the Feature, as an ISO date
+// A Feature's latest Build on this machine, when its run never let the Feature go.
+export interface UnendedBuild {
+	// when the run put working on the Feature, as an ISO date; the Build's own start where no entry says
 	readonly startedAt: string;
-	// when it let the Feature go, null when it never did
-	readonly endedAt: string | null;
-	// its entries, from its build's start on, oldest first
+	// its entries, from its opening to the end of the Logbook, oldest first
 	readonly entries: readonly LogbookEntry[];
 	// the process that put working on, as the entry names it; null in an entry logged before it was kept
 	readonly pid: number | null;
-	// the branch the Feature's last build named, null when no build of it began here
+	// the branch the Build names, null when no build of the Feature began here
 	readonly branch: string | null;
 }
 
-// What `strandedOf` reads of the last run: its `pid` is the one its start names, else the one the status file named when this run began; `pushed` is whether the branch's head is on the remote.
-export interface LastRun extends LoggedRun {
+// What `strandedOf` reads of the latest Build: its `pid` is the one its working Signal names, else the one the status file named when its run began; `pushed` is whether the branch's head is on the remote.
+export interface LastBuild extends UnendedBuild {
 	readonly pushed: boolean;
 }
 
@@ -29,54 +29,58 @@ export interface TrackerView {
 	readonly note: NoteState | null;
 }
 
-// A Stranded Feature: when the run that took it started, the last thing that run recorded, and whether its branch's head is on the remote.
+// A Stranded Feature: when the Build that took it started, the last thing it recorded, and whether its branch's head is on the remote.
 export interface Stranded {
 	readonly startedAt: string;
 	readonly reason: string;
 	readonly pushed: boolean;
 }
 
-// The Feature's own working Signal: a Ticket's is logged with its id.
+// The Feature's own working Signal on: a Ticket's is logged with its id.
 const tookIt = (e: LogbookEntry) =>
 	e.kind === 'signal' && e.signal === 'working' && e.on && e.ticket === undefined;
 
-// What ends a run: working taken off the Feature, a write owed as it let the Feature go (the run's next tick makes it, not a repair), or a later run taking it in.
-const endsIt = (e: LogbookEntry) =>
+// What lets the Feature go: working taken off it, a write owed as it did (the run's next tick makes it, not a repair), or a later run taking it in. A Build's outcome (the fold's end) is no part of it: a Stop or a Pause the run recorded and then died before it took working off left the Feature held (ADR 0024).
+const letsGo = (e: LogbookEntry) =>
 	(e.kind === 'signal' && e.signal === 'working' && !e.on && e.ticket === undefined) ||
 	e.kind === 'owed' ||
 	e.kind === 'stranded';
 
-// The last run a Feature's Logbook records, or null when no run on this machine put working on it.
-export function lastRunOf(entries: readonly LogbookEntry[]): LoggedRun | null {
-	const start = entries.findLastIndex(tookIt);
-	const took = entries[start];
-	if (took?.kind !== 'signal') return null;
-	// the run's own entries begin after the run before it ended, so its buildStarted, logged before working, is among them
-	const from = entries.slice(0, start).findLastIndex(endsIt) + 1;
-	const after = entries.slice(start + 1).findIndex(endsIt);
-	const end = after < 0 ? null : (entries[start + 1 + after] ?? null);
-	const branch = entries.findLast((e) => e.kind === 'buildStarted');
+// The Feature's latest Build, by the fold the Fleet reads, when its run never let the Feature go; null when it did, when no Build began here, or when no run put working on a build. A fix round writes its entry only once it has put working on, so a Build of one is held by what follows its entry; its working Signal is before it. `lines` are the Feature's ledger lines where the caller has them, which only the fold's reading of a fix round's start uses.
+export function unendedBuildOf(
+	entries: readonly LogbookEntry[],
+	lines: readonly Spent[] = []
+): UnendedBuild | null {
+	const latest = latestBuildOf(entries, lines);
+	if (latest === null) return null;
+	const { build, run } = latest;
+	const holding = run.findLast((e) => tookIt(e) || letsGo(e));
+	const fix = build.kind === 'pullCheckFix' || build.kind === 'conflictFix';
+	if (holding === undefined ? !fix : letsGo(holding)) return null;
+	// the run's own working Signal, which for a fix round is before the Build's entries
+	const took = entries.findLast(tookIt);
+	const startedAt = took?.at ?? build.startedAt ?? run[0]?.at;
+	if (startedAt === undefined) return null;
 	return {
-		startedAt: took.at,
-		endedAt: end?.at ?? null,
-		entries: entries.slice(from, end === null ? undefined : start + 2 + after),
-		pid: took.pid ?? null,
-		branch: branch?.kind === 'buildStarted' ? branch.branch : null
+		startedAt,
+		entries: run,
+		pid: took?.kind === 'signal' ? (took.pid ?? null) : null,
+		branch: build.branch
 	};
 }
 
 // The Signals a run hands a Feature to a person with: a Feature that carries one was let go.
 const HANDED_BACK: readonly Signal[] = ['needsInfo', 'human'];
 
-// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its last local run started and never ended, the process that ran it is not alive, and the Tracker shows it with working, or with no Signal and a Building or Paused note or none. A Feature with no local start, a live run, a Signal that hands it back, the Go without working, or a note a run's end wrote, is not.
+// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its latest local Build was taken and never let go, the process that ran it is not alive, and the Tracker shows it with working, or with no Signal and a Building or Paused note or none. A Feature with no such Build, a live run, a Signal that hands it back, the Go without working, or a note a run's end wrote, is not.
 export function strandedOf(o: {
-	readonly lastRun: LastRun | null;
+	readonly lastBuild: LastBuild | null;
 	readonly alive: (pid: number) => boolean;
 	readonly tracker: TrackerView;
 }): Stranded | null {
-	const { lastRun, alive, tracker } = o;
-	if (lastRun === null || lastRun.endedAt !== null) return null;
-	if (lastRun.pid !== null && alive(lastRun.pid)) return null;
+	const { lastBuild, alive, tracker } = o;
+	if (lastBuild === null) return null;
+	if (lastBuild.pid !== null && alive(lastBuild.pid)) return null;
 	if (tracker.signals.some((s) => HANDED_BACK.includes(s))) return null;
 	const working = tracker.signals.includes('working');
 	// the Go with working on is a Pause, which puts the Go back before it takes working off, whose run died between the two: no run builds a Feature that shows working, so it would wait for ever
@@ -85,9 +89,9 @@ export function strandedOf(o: {
 		tracker.note === null || tracker.note === 'building' || tracker.note === 'paused';
 	if (!working && !building) return null;
 	return {
-		startedAt: lastRun.startedAt,
-		reason: reasonOf(lastRun.entries),
-		pushed: lastRun.pushed
+		startedAt: lastBuild.startedAt,
+		reason: reasonOf(lastBuild.entries),
+		pushed: lastBuild.pushed
 	};
 }
 
@@ -126,7 +130,7 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 		case 'fault':
 			return `a fault ${e.place}${because(e.why)}`;
 		case 'thrownAway':
-			return e.why === STOPPED_BY_A_PERSON
+			return stopEntry(e)
 				? `${STOPPED_BY_A_PERSON}${onTicket(e)}${during}`
 				: `its work${onTicket(e)} was thrown away${because(e.why)}`;
 		case 'feedbackRound':
@@ -170,6 +174,8 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 		case 'review':
 		case 'reviewSkipped':
 			return 'it was in the Review';
+		case 'reviewRound':
+			return reviewRoundReason(e);
 		case 'pullOpened':
 			return `it ${e.created ? 'opened' : 'updated'} the draft pull request ${e.url}`;
 		case 'setup':
@@ -182,6 +188,21 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 				: 'it had just started the build';
 		default:
 			return null;
+	}
+}
+
+// How a Review round ended, as the reason says it.
+function reviewRoundReason(e: Extract<LogbookEntry, { kind: 'reviewRound' }>): string {
+	const round = `Review round ${String(e.round)}`;
+	switch (e.end) {
+		case 'stopped':
+			return `${STOPPED_BY_A_PERSON} during ${round}`;
+		case 'paused':
+			return `${round} paused${because(e.why)}`;
+		case 'thrownAway':
+			return `${round} was thrown away${because(e.why)}`;
+		case 'fixed':
+			return `${round} fixed its issues`;
 	}
 }
 

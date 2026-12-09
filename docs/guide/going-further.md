@@ -7,6 +7,11 @@ Once the basics run, these are worth knowing about. Each has a short note on wha
 A **Source** makes Features with nobody writing them: from an alert (such as Sentry), a webhook from a tool like Zapier, a weekly schedule ("update the dependencies"), or a dependency bot's pull request whose check went red. Run them with `nightjar intake`. By default you still give the Go yourself.
 [README: Make Features from Sources](../../README.md#make-features-from-sources)
 
+## Ask Claude about your builds: `nightjar mcp`
+
+Add Nightjar to Claude Code with `claude mcp add nightjar -- nightjar mcp`, in the repo, and ask in a conversation what is building, why a Feature failed, or to give it the Go again. It reads what `nightjar logbook` and `nightjar diagnose` print, and does only what the page's Give the Go, Take over and Stop buttons do.
+[README: nightjar mcp](../../README.md#talk-to-nightjar-from-claude-code-nightjar-mcp)
+
 ## Check a Feature before the Go: `nightjar preflight`
 
 Asks one read-only Session whether a Feature can be built as written: a missing library, a command that isn't allowed, a decision the Tickets leave open. Costs at most $1.
@@ -14,7 +19,7 @@ Asks one read-only Session whether a Feature can be built as written: a missing 
 
 ## Learn from failures: `nightjar retro`
 
-Reads the last 30 days of failed or handed-back Sessions and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build.
+Reads the last 30 days of failed or handed-back Sessions, the Review's issues, the Preflight's questions and your Corrections, and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build. Once a Retro's Feature has merged, the next Retro says whether it helped. Costs at most $5 and runs at most 15 minutes.
 [README: nightjar retro](../../README.md#learn-from-failures-nightjar-retro)
 
 ## Tune the review

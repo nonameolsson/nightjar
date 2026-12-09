@@ -24,7 +24,7 @@ export function streamJson(session: string, passages: readonly Passage[], ended:
 		{
 			type: 'system',
 			subtype: 'init',
-			cwd: `/home/dev/.factory/worktrees/${session}`,
+			cwd: WORKTREE,
 			session_id: session,
 			tools: ['Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Write', 'TodoWrite'],
 			model: MODEL,

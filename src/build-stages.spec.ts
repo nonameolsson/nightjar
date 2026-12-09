@@ -11,12 +11,14 @@ const line = (
 		readonly session?: string;
 		readonly costUsd?: number;
 		readonly failure?: Entry['failure'];
+		readonly end?: Entry['end'];
 		readonly answer?: Entry['answer'];
 		readonly axis?: Entry['axis'];
 	} = {}
 ): StageLine => ({
 	step,
 	outcome,
+	...(o.end === undefined ? {} : { end: o.end }),
 	ticket: o.ticket === undefined ? (step === 'build' || step === 'fix' ? '2' : null) : o.ticket,
 	session: o.session ?? `s-${step}`,
 	costUsd: o.costUsd ?? 1,
@@ -253,6 +255,28 @@ describe('buildStages', () => {
 		expect(buildStages(stopped, { end: 'pull' })[0]?.state).toBe('retried');
 		const last = [line('build', 'paused: the daily budget is spent')];
 		expect(buildStages(last, { end: 'failed' })[0]?.state).toBe('failed');
+	});
+
+	it('reads an interrupted try by the line’s `end`, and an older line by its words, the same', () => {
+		for (const [end, words] of [
+			['stopped', 'stopped by a person'],
+			['paused', 'paused: the daily budget is spent']
+		] as const) {
+			// the words of the line say nothing: only `end` does
+			const structured = [
+				line('build', 'odd', { session: 'b', end }),
+				line('build', 'built', { session: 'c', end: 'done' })
+			];
+			const older = [
+				line('build', words, { session: 'b' }),
+				line('build', 'built', { session: 'c' })
+			];
+			expect(buildStages(structured, { end: 'pull' })[0]?.state).toBe('retried');
+			expect(buildStages(older, { end: 'pull' })[0]?.state).toBe('retried');
+		}
+		// a line whose `end` is done is no interruption, whatever its words say
+		const done = [line('build', 'stopped by a person', { session: 'b', end: 'done' })];
+		expect(buildStages(done, { end: 'pull' })[0]?.state).toBe('passed');
 	});
 
 	it('fails a stage whose last try failed for a passing reason, with nothing after it', () => {

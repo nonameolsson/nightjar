@@ -14,12 +14,14 @@ import type { Entry } from '../src/spend.js';
 import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
+import { writeRetroRecord } from '../src/retro-record.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
 import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
+import type { Cause } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { sweepsReader } from '../src/ui-sweeps.js';
@@ -41,9 +43,9 @@ const SCENARIOS = [
 	'shelf',
 	'preflight-stopped',
 	'long-session',
-	'measures'
+	'measures',
+	'causes'
 ] as const;
-type Scenario = (typeof SCENARIOS)[number];
 
 const usage = (): never => {
 	console.error(`usage: npm run ui:dev -- [${SCENARIOS.join('|')}] [--get PATH]`);
@@ -58,9 +60,8 @@ const parsed = (() => {
 })();
 const [arg = 'building', ...extra] = parsed.positionals;
 const get = parsed.values.get;
-if (!SCENARIOS.includes(arg as Scenario) || extra.length > 0 || get?.startsWith('/') === false)
-	usage();
-const scenario = arg as Scenario;
+const scenario = SCENARIOS.find((s) => s === arg) ?? usage();
+if (extra.length > 0 || get?.startsWith('/') === false) usage();
 
 // Serving, the script runs again under `tsx watch`, which restarts it on each edit; `--get` runs once, as a watcher never exits.
 if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
@@ -113,6 +114,7 @@ writeFileSync(
 				steps: [
 					{
 						name: 'Lint the styles',
+						description: 'Runs the style lint on what the Ticket changed, and fixes what it finds.',
 						prompt: 'Run the style lint and fix it.',
 						point: 'afterEachTicket'
 					},
@@ -853,10 +855,11 @@ tracker
 	.add({ id: '262', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] })
 	.add({ id: '264', title: 'SSO', assignees: ['ann'], signals: ['human'] });
 // Their Status notes: a long reason and a Next step, as a card on the Board shows them
-const waitingNote = (feature: string, sentence: string, next: string[]) =>
+const waitingNote = (feature: string, sentence: string, next: string[], cause?: Cause) =>
 	statusNoteText({
 		state: 'waiting',
 		sentence,
+		...(cause === undefined ? {} : { cause }),
 		tickets: [],
 		pull: null,
 		next,
@@ -913,6 +916,82 @@ if (scenario === 'preflight-stopped') {
 		startedAt: ago(71),
 		tickets: { built: 1, total: 1 }
 	});
+}
+// `causes`: Your move with one Feature for each Cause. The ones handed back carry a Signal and a Status note that names the Cause; #262 (unknown: its note names none, as one from before Causes were) and #269 (a pull request with a conflict) are in every scenario; the pull requests that ask for red Pull checks and for changes, and the Stranded Feature, follow below, where the Code host stand-in and the Logbook are.
+if (scenario === 'causes') {
+	const handBack = async (
+		id: string,
+		title: string,
+		signal: 'needsInfo' | 'human',
+		cause: Cause,
+		sentence: string,
+		next: string[]
+	) => {
+		tracker.add({ id, title, assignees: ['ann'], signals: [signal] });
+		await tracker.statusNote(id, waitingNote(id, sentence, next, cause));
+	};
+	await handBack(
+		'510',
+		'Sync with the CRM',
+		'needsInfo',
+		'question',
+		'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.',
+		[...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)]
+	);
+	await handBack(
+		'511',
+		'Live chat widget',
+		'human',
+		'outOfReach',
+		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.',
+		[...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)]
+	);
+	await handBack('512', 'Team invites', 'human', 'review', 'Its Review still asks for changes.', [
+		"Read the issues above and fix the ones that are right on the branch: the Review is Nightjar's own and can be wrong.",
+		'Then give the Go again.'
+	]);
+	await handBack(
+		'513',
+		'Saved views',
+		'human',
+		'check',
+		'The check fails after #5131: the same failure twice in a row ended the fix rounds after 2 of 3.',
+		['Fix the failing check on the branch.', 'Then give the Go again.']
+	);
+	await handBack(
+		'514',
+		'Webhook log',
+		'needsInfo',
+		'machine',
+		'git commit failed: error: 1Password: agent returned an error',
+		['Fix what failed on this machine.', 'Then give the Go again.']
+	);
+	await handBack(
+		'515',
+		'Audit export',
+		'needsInfo',
+		'passing',
+		'gh could not read issue #776: dial tcp 192.0.2.1:443: connect: network is unreachable.',
+		['Give the Go again once the network is back.']
+	);
+	await handBack(
+		'516',
+		'Dark charts',
+		'human',
+		'note',
+		'The Feature is a note: Nightjar wrote its findings, not code.',
+		['Read the note on the pull request.']
+	);
+	// Stranded: a run took the Feature (working on, a pid no process holds) and ended without an outcome
+	tracker.add({ id: '517', title: 'Bulk archive', assignees: ['ann'], signals: ['working'] });
+	entry('517', 40, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'nightjar/517',
+		base: 'main',
+		workflow: null
+	});
+	entry('517', 40, { kind: 'signal', signal: 'working', on: true, pid: 2 ** 22 });
 }
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');
@@ -1017,6 +1096,15 @@ if (
 	});
 	session('272', '1', 12, 1.2);
 	building(11, { kind: 'ticketBuilt', commit: 'a1b2c3d', ticket: '1' });
+	// its Workflow's Step after each Ticket, done on the first, which the card marks done
+	building(11, {
+		kind: 'stepVerdict',
+		workflow: 'default',
+		step: 'lint-fix',
+		verdict: 'done',
+		left: [],
+		ticket: '1'
+	});
 	building(11, { kind: 'ticketStarted', ticket: '3' });
 	const reviewing = scenario === 'review-round';
 	// a Conflict fix works on the pull request, so it has no Ticket either
@@ -1034,6 +1122,15 @@ if (
 		session: 'dev',
 		startedAt: ago(4),
 		featureStartedAt: ago(20),
+		// its Workflow, whose Steps the card names under its Steps bar
+		workflow: {
+			name: 'default',
+			steps: [
+				{ name: 'lint-fix', point: 'afterEachTicket' },
+				{ name: 'critique', point: 'afterAllTickets' },
+				{ name: 'polish', point: 'afterAllTickets' }
+			]
+		},
 		tickets: wholeFeature
 			? [
 					{ id: '1', title: 'Models', state: 'built' },
@@ -1058,10 +1155,19 @@ if (
 			feature: '276',
 			title: 'Weekly digest',
 			ticket: '1',
-			step: 'build',
+			// a Step's round, after its first Ticket's build, which the card names
+			step: 'step',
+			stepName: 'changelog',
 			round: 1,
-			rounds: 3,
+			rounds: 1,
 			session: 'dev-2',
+			workflow: {
+				name: 'docs',
+				steps: [
+					{ name: 'changelog', point: 'afterEachTicket' },
+					{ name: 'docs-check', point: 'afterAllTickets' }
+				]
+			},
 			startedAt: ago(2),
 			featureStartedAt: ago(2),
 			tickets: [
@@ -1070,7 +1176,7 @@ if (
 			]
 		});
 	}
-} else if (scenario === 'idle' || scenario === 'preflight-stopped') {
+} else if (scenario === 'idle' || scenario === 'preflight-stopped' || scenario === 'causes') {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
 	// Claude's five-hour usage limit, reached three hours before it resets, with the weekly window warning beneath it
@@ -1171,7 +1277,15 @@ if (scenario === 'many-repos' || scenario === 'sweep') {
 		rounds: 3,
 		session: null,
 		startedAt: ago(7),
-		featureStartedAt: ago(7)
+		featureStartedAt: ago(7),
+		// its Workflow, whose Steps the Fleet names on its Build's row
+		workflow: {
+			name: 'api',
+			steps: [
+				{ name: 'lint-fix', point: 'afterEachTicket' },
+				{ name: 'openapi-check', point: 'afterAllTickets' }
+			]
+		}
 	});
 	tracker
 		.add({
@@ -1349,6 +1463,35 @@ if (scenario === 'measures') {
 		join(root, '.factory', 'measures.json'),
 		JSON.stringify({ readAt: ago(1), states }, null, '\t')
 	);
+	// three Retros for the tab's Retros section: one whose Feature merged about 40 days ago, both sides full; one about 12 days ago, its after side so far and short of five Builds; and one whose Feature is not made yet
+	const merged = pastPulls.flatMap((p) =>
+		p.merged === undefined ? [] : [{ ...p, merged: p.merged }]
+	);
+	const mergedNear = (days: number) =>
+		[...merged].sort(
+			(a, b) => Math.abs(a.merged / DAY_MIN - days) - Math.abs(b.merged / DAY_MIN - days)
+		)[0];
+	const retro = (minutes: number, feature?: string) => {
+		const at = ago(minutes);
+		const name = `retro-${at.slice(0, 10)}`;
+		writeRetroRecord(root, name, {
+			at,
+			session: `retro-${String(minutes)}`,
+			window: { from: ago(minutes + 30 * DAY_MIN), to: at, days: 30 },
+			outcome: 'proposed',
+			summary: 'Review rounds keep fixing the same lint findings.',
+			evidence: [],
+			proposals: [],
+			forNightjar: '',
+			plan: `.factory/plans/${name}.md`,
+			...(feature === undefined ? {} : { feature })
+		});
+	};
+	for (const days of [40, 12]) {
+		const p = mergedNear(days);
+		if (p !== undefined) retro(p.opened + DAY_MIN, p.feature);
+	}
+	retro(3 * DAY_MIN);
 }
 
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
@@ -1408,6 +1551,42 @@ for (const p of pastPulls) {
 	);
 }
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
+// `causes`: two more drafts that ask of the person, one with red Pull checks and one with a request for changes (#269's conflict is above); no run watches, so the person moves next
+if (scenario === 'causes') {
+	const asking = async (
+		feature: string,
+		title: string,
+		id: number,
+		minutes: number,
+		ask: (pull: (typeof codeHost.pulls)[number]) => void
+	) => {
+		await pull(feature, title, id, minutes);
+		tracker.add({ id: feature, title, assignees: ['ann'] });
+		const url = `https://github.com/o/app/pull/${String(id)}`;
+		entry(feature, minutes, { kind: 'pullOpened', url, created: true });
+		file.happened({
+			kind: 'pull',
+			feature,
+			title,
+			url,
+			startedAt: ago(minutes + 30),
+			tickets: { built: 2, total: 2 }
+		});
+		const made = codeHost.pulls.find((p) => p.id === id);
+		if (made === undefined) throw new Error(`no pull request ${String(id)}`);
+		ask(made);
+	};
+	await asking('520', 'Usage alerts', 320, 3 * 60, (made) =>
+		codeHost.setChecks(made, {
+			pending: false,
+			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
+		})
+	);
+	await asking('521', 'API tokens', 321, 2 * 60, (made) => {
+		codeHost.setChecks(made, { pending: false, failed: [] });
+		codeHost.requestChanges(made, { author: 'bob', trusted: true });
+	});
+}
 
 // `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
 let sweeps: Parameters<typeof startUi>[0]['sweeps'];

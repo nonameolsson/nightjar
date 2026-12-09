@@ -1,9 +1,11 @@
 // A fault that stops a build (docs/adr/0012): where in the build it happened, whether giving the Go again is likely to help, and what the Status note and the comment that asks a person say of it. Its stack trace goes only to the Logbook, never to the Tracker.
+import type { Cause } from './cause.js';
 import type { NextStep } from './next-step.js';
 import { why } from './say.js';
 import { PASSING_LINE } from './session.js';
 import type { NoteTicket, WaitingComment } from './status-note.js';
 import type { ItemId } from './tracker.js';
+import { GitFailure } from './worktree.js';
 
 // Where in the build a fault happened.
 export type FaultPlace =
@@ -95,6 +97,14 @@ export class BuildFault extends Error {
 // Whether the fault looks like one that goes away by itself, such as the network or an overloaded service, so giving the Go again is likely to help.
 export const passingFault = (fault: unknown): boolean => PASSING_LINE.test(why(fault));
 
+// The Cause of a fault that stopped a build: a passing fault when it looks like one; a machine problem when it happened while the Feature was set up or is a git command that failed, such as a commit its signing agent refused; else unknown, as Nightjar cannot tell whose it is. `place` is where the build was, null when the fault escaped from outside any build.
+export function faultCause(fault: unknown, place: FaultPlace | null): Cause {
+	if (passingFault(fault)) return 'passing';
+	const inner = fault instanceof BuildFault ? fault.fault : fault;
+	if (place?.kind === 'setup' || inner instanceof GitFailure) return 'machine';
+	return 'unknown';
+}
+
 // The fault's own stack trace, for the Logbook alone.
 export const stackOf = (fault: unknown): string | undefined => {
 	const inner = fault instanceof BuildFault ? fault.fault : fault;
@@ -116,6 +126,12 @@ const HEADLINE_CHARS = 200;
 const short = (line: string) =>
 	line.length <= HEADLINE_CHARS ? line : `${line.slice(0, HEADLINE_CHARS - 1).trimEnd()}…`;
 
+// The fault's first line, without its stack trace or a closing full stop, cut to what a headline holds.
+export const faultLine = (fault: unknown): string => {
+	const [first = ''] = withoutStack(why(fault)).trim().split('\n');
+	return short(first.trim().replace(/\.$/, ''));
+};
+
 // What the comment that asks a person, and the Status note, say of a fault: the place and the fault's first line in the headline, then whether giving the Go again is likely to help. The rest of what the fault said is quoted only when no pull request is there to point to.
 export function faultAsk(o: {
 	readonly fault: unknown;
@@ -123,15 +139,20 @@ export function faultAsk(o: {
 	readonly place: FaultPlace | null;
 	readonly pull: string | null;
 	readonly next: NextStep;
+	// the tries the run made, each stopped on a passing fault, when they ran out (docs/adr/0038)
+	readonly ranOut?: number;
 }): Omit<WaitingComment, 'logbook'> {
-	const [first = '', ...more] = withoutStack(why(o.fault)).trim().split('\n');
-	const reason = short(first.trim().replace(/\.$/, ''));
+	const reason = faultLine(o.fault);
 	const where = o.place === null ? '' : ` ${placeText(o.place)}`;
 	const fix = revisitFix(o.place?.kind);
 	const again = fix === null ? 'giving the Go again' : `another ${fix}`;
-	const cause = passingFault(o.fault)
-		? `This looks like a passing fault, such as the network or a service being down for a moment, so ${again} is likely to work.`
-		: `This fault will probably happen again, so fix what it names before ${again}.`;
+	const cause =
+		o.ranOut !== undefined
+			? `This looks like a passing fault, such as the network or a service being down, but the tries ran out: Nightjar tried this Feature ${String(o.ranOut)} times in a row, and each stopped on one. Once the network or the service is back, ${again} is likely to work.`
+			: passingFault(o.fault)
+				? `This looks like a passing fault, such as the network or a service being down for a moment, so ${again} is likely to work.`
+				: `This fault will probably happen again, so fix what it names before ${again}.`;
+	const more = withoutStack(why(o.fault)).trim().split('\n').slice(1);
 	const rest = more.join('\n').trim();
 	return {
 		sentence: `Nightjar stopped on a fault${where}${reason === '' ? '' : `: ${reason}`}.`,

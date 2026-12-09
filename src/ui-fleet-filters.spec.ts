@@ -2,14 +2,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import type { RecordedRepo } from './repo-record.js';
 import { StatusFile } from './status.js';
 import { startUi, type Ui } from './ui.js';
-import { Idiomorph } from './fakes/browser.js';
+import { Idiomorph, runInStandIn } from './fakes/browser.js';
 
 // noon on the machine's own day, so the minutes before it are on the same local day whatever the zone
 const at = new Date(2026, 9, 30, 12, 0);
@@ -93,7 +92,9 @@ const WEB = 'contoso/Fabrikam/web';
 //   api: 21 failed 4 days ago; 22 opened a draft on release/1, 10 minutes ago
 //   web: 31 is in a Slot, begun 5 minutes ago
 function world(): readonly RecordedRepo[] {
-	const [app, api, web] = [repo(), repo(), repo()] as [string, string, string];
+	const app = repo();
+	const api = repo();
+	const web = repo();
 	built(app, '11', 3 * DAY, 'main', { draft: 30 });
 	built(app, '11', 20, 'main', { fault: 5 });
 	built(app, '12', 120, 'main', { handed: 2 });
@@ -158,7 +159,8 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			'handedBack',
 			'draftOpened',
 			'failed',
-			'stopped'
+			'stopped',
+			'paused'
 		]);
 		expect(fleet).toContain(
 			'<button type="button" data-fchip="failed" aria-pressed="false"><i class="bmark" data-bstate="failed" aria-hidden="true"></i>Failed</button>'
@@ -236,7 +238,7 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			fleet.split(`<tr class="fline" data-fline="${HOME} 11"`)[1]?.split('</tr>')[0] ?? '';
 		expect(line).toContain('data-lstate="failed"');
 		expect(line).toContain('data-bases="main"');
-		expect(line).toContain('href="/features/11"');
+		expect(line).toContain('href="/features/11?from=fleet"');
 		const history = fleet.split(`data-fbuilds="${HOME} 11"`)[1]?.split('</table>')[0] ?? '';
 		expect(
 			[...history.matchAll(/<tr data-bstate="(\w+)"[^>]*data-nth="(\d+)"/g)].map(
@@ -244,7 +246,7 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			)
 		).toEqual(['2:failed', '1:draftOpened']);
 		// each Feature links to its Logbook in its own repo
-		expect(fleet).toContain('href="/features/21?repo=contoso%2FFabrikam%2Fapi"');
+		expect(fleet).toContain('href="/features/21?repo=contoso%2FFabrikam%2Fapi&#38;from=fleet"');
 		// the button that opens a history says which, and points at it
 		expect(line).toMatch(
 			/<button type="button" class="fopen" data-fopen="contoso\/Fabrikam\/app 11" aria-expanded="false" aria-controls="fleet-builds-0" aria-label="Show the 2 Builds of #11"/
@@ -311,7 +313,8 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		value: ''
 	}));
 	const shown = { textContent: '' };
-	const clear = { hidden: true, dataset: { fclear: '' } as Record<string, string> };
+	const cleared: Record<string, string> = { fclear: '' };
+	const clear = { hidden: true, dataset: cleared };
 	let message: ((e: { data: string }) => void) | undefined;
 	const panels: {
 		dataset: Record<string, string>;
@@ -320,7 +323,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	} = { dataset: {} };
 	const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
 	const load = (): void => {
-		runInNewContext(code, {
+		runInStandIn(code, {
 			matchMedia: () => ({ matches: false, addEventListener: () => {} }),
 			document: {
 				getElementById: () => panels,

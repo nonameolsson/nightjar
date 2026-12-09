@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileSpend } from '../../../src/ledger.js';
-import type { Status } from '../../../src/status-shape.js';
+import type { Building, Status } from '../../../src/status-shape.js';
 import { StatusFile } from '../../../src/status.js';
 import { line, toast } from './format';
 
@@ -135,8 +135,7 @@ describe('the file the writer makes', () => {
 			pid: 7,
 			dailyUsd: 60
 		});
-		file.happened({ kind: 'built', feature: '5', ticket: '6' });
-		file.doing({
+		const building: Building = {
 			kind: 'building',
 			feature: '5',
 			ticket: '7',
@@ -145,8 +144,23 @@ describe('the file the writer makes', () => {
 			rounds: 2,
 			session: 's',
 			startedAt: now.toISOString()
-		});
-		const written = JSON.parse(readFileSync(path, 'utf8')) as Status;
+		};
+		file.happened({ kind: 'built', feature: '5', ticket: '6' });
+		file.doing(building);
+		// what the plugin reads is the file as the writer made it
+		const written: Status = {
+			format: 2,
+			at: now.toISOString(),
+			pid: 7,
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			doing: building,
+			run: 'building',
+			builds: [building],
+			recent: [{ kind: 'built', feature: '5', ticket: '6', seq: 1, at: now.toISOString() }],
+			codeMoved: null
+		};
+		expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(written);
 		expect(line(written, NOW)).toBe('nightjar: #5 › #7 build · 0m · $0.00 today');
 		expect(written.recent.map(toast)).toEqual(['nightjar: #6 built (#5)']);
 	});

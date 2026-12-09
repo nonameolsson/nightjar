@@ -3,9 +3,11 @@
 declare var refreshDrawer: (() => void) | undefined;
 
 (() => {
-	const dialog = document.getElementById('feature') as HTMLDialogElement;
-	const content = document.getElementById('feature-body') as HTMLElement;
-	const top = document.getElementById('feature-top') as HTMLElement;
+	const dialog = document.getElementById('feature');
+	const content = document.getElementById('feature-body');
+	const top = document.getElementById('feature-top');
+	// a page without the drawer has nothing to open
+	if (!(dialog instanceof HTMLDialogElement) || !content || !top) return;
 	// counts the reads, so the answer to one since closed or left behind is dropped
 	let reading = 0;
 	let opener: string | null | undefined = null;
@@ -16,6 +18,18 @@ declare var refreshDrawer: (() => void) | undefined;
 			(n) => n.dataset.drawer === id
 		);
 	const controls = () => Array.from(top.querySelectorAll<HTMLElement>('a[href], button, summary'));
+	// a link in the drawer to a Logbook or a Session names the view the drawer is open over, as a card's own link does, so the page it opens leads back there
+	const stamp = (root: HTMLElement) => {
+		const view = document.getElementById('panels')?.dataset.view;
+		if (view === undefined) return;
+		for (const a of root.querySelectorAll<HTMLAnchorElement>(
+			'a[href^="/features/"], a[href^="/sessions/"]'
+		)) {
+			const url = new URL(a.getAttribute('href') ?? '', location.href);
+			url.searchParams.set('from', view);
+			a.setAttribute('href', url.pathname + url.search + url.hash);
+		}
+	};
 	// morphs the opener's drawer content from the page into the top, so what did not change stays as it was, the control with focus among it; one the morph had to replace hands focus to the control in its place
 	const fill = () => {
 		const from = opener === null ? null : drawerOf(opener);
@@ -23,8 +37,9 @@ declare var refreshDrawer: (() => void) | undefined;
 		if (html === copied) return;
 		copied = html;
 		const focused = top.contains(document.activeElement) ? document.activeElement : null;
-		const was = focused ? controls().indexOf(focused as HTMLElement) : -1;
+		const was = focused ? controls().findIndex((c) => c === focused) : -1;
 		swapIn(top, html);
+		stamp(top);
 		const back = was >= 0 && !top.contains(focused) ? controls()[was] : null;
 		if (back) back.focus();
 		if (typeof tick === 'function') tick();
@@ -52,7 +67,8 @@ declare var refreshDrawer: (() => void) | undefined;
 		content.appendChild(q);
 	};
 	const openFeature = async (button: HTMLElement) => {
-		const id = button.dataset.feature as string;
+		const id = button.dataset.feature;
+		if (id === undefined) return;
 		const n = ++reading;
 		opener = id;
 		copied = null;
@@ -71,21 +87,25 @@ declare var refreshDrawer: (() => void) | undefined;
 				cache: 'no-store'
 			});
 			const html = await answer.text();
-			if (n === reading) swapIn(content, html);
+			if (n === reading) {
+				swapIn(content, html);
+				stamp(content);
+			}
 		} catch {
 			if (n === reading) unreachable(id, href);
 		}
 	};
 	// a title in the panels opens its drawer
-	(document.getElementById('panels') as HTMLElement).addEventListener('click', (e) => {
-		const target = e.target as Element | null;
-		const button =
-			target && target.closest ? target.closest<HTMLElement>('button[data-feature]') : null;
-		if (button) void openFeature(button);
-	});
-	(dialog.querySelector('[data-close]') as HTMLElement).addEventListener('click', () =>
-		dialog.close()
-	);
+	const panels = document.getElementById('panels');
+	if (panels)
+		panels.addEventListener('click', (e) => {
+			const target = e.target;
+			const button =
+				target instanceof Element ? target.closest<HTMLElement>('button[data-feature]') : null;
+			if (button) void openFeature(button);
+		});
+	const closer = dialog.querySelector('[data-close]');
+	if (closer) closer.addEventListener('click', () => dialog.close());
 	// a click on the backdrop, beside the panel, closes it as Escape does
 	dialog.addEventListener('click', (e) => {
 		if (e.target === dialog) dialog.close();

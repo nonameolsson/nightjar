@@ -220,8 +220,8 @@ export class FakeGitHub {
 	private readonly mergeable = new Map<number, boolean | null>();
 	// the pull requests whose head branch is on a fork, which GitHub names by the fork's repo
 	private readonly forked = new Set<number>();
-	// the pull requests a person merged
-	private readonly merged = new Set<number>();
+	// the pull requests a person merged, each with when, ISO
+	private readonly merged = new Map<number, string>();
 	// the diff of each pull request; none until a spec sets one
 	private readonly diffs = new Map<number, readonly DiffedFile[]>();
 	// the line threads resolved, by the id of the comment that started each
@@ -485,10 +485,13 @@ export class FakeGitHub {
 		return issue.state === 'closed' ? (issue.stateReason ?? 'completed') : undefined;
 	}
 
-	// A person merges pull request `number`, which closes it.
-	merge(number: number): void {
+	// A person merges pull request `number` at `at`, ISO, which closes it; by default at the fake's latest minute, which this does not move on.
+	merge(number: number, at?: string): void {
 		this.change(number, () => ({ state: 'closed' }));
-		this.merged.add(number);
+		this.merged.set(
+			number,
+			at ?? new Date(Date.UTC(2026, 9, 31, 0, this.lastMinute)).toISOString()
+		);
 	}
 
 	// A label the repo has, as one a team made itself.
@@ -790,6 +793,7 @@ export class FakeGitHub {
 			state: issue.state,
 			draft: issue.pull?.draft ?? false,
 			merged: this.merged.has(issue.number),
+			merged_at: this.merged.get(issue.number) ?? null,
 			created_at: this.createdAt(issue.number),
 			updated_at: this.updatedAt(issue.number),
 			head: {
@@ -1158,7 +1162,7 @@ export class FakeGitHub {
 		if (!Array.isArray(comments)) return INVALID('comments is no array');
 		const diff = this.diffs.get(number) ?? [];
 		const lines: { path: string; line: number; body: string }[] = [];
-		for (const c of comments as unknown[]) {
+		for (const c of comments) {
 			if (!isRecord(c)) return INVALID('a comment is no JSON object');
 			const { path, line, body: said, side = 'RIGHT' } = c;
 			if (typeof path !== 'string' || typeof line !== 'number' || typeof said !== 'string') {

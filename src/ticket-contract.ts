@@ -7,16 +7,26 @@ const FENCE = /^\s*(```|~~~)/;
 // the lines the build reads a Ticket's model and effort from (ticketLine), and its Takes
 const SETTING = /^(?:\*\*)?(Model|Effort|Takes):(?:\*\*)?(.*)$/i;
 const TAKES = /^(?:\*\*)?Takes:(?:\*\*)?(.*)$/i;
-const MIN_TAKES = 2;
-const MAX_TAKES = 4;
+const MODEL = /^(?:\*\*)?Model:(?:\*\*)?(.*)$/i;
+// the fewest and the most Takes a Workflow's `takes` or a list of models gives, and the most a count gives
+export const MIN_TAKES = 2;
+export const MAX_TAKES = 4;
 
-// what a Takes line must hold, after "its **Takes:** line"
+// what a Takes line must hold, after "its **Takes:** line"; a count of 1 is one build, so a Ticket may opt out of its Workflow's takes
 export const TAKES_RULE =
-	'must be a number from 2 to 4 or 2 to 4 model names, such as `**Takes:** 3` or `**Takes:** opus, sonnet`';
+	'must be a number from 1 to 4 or 2 to 4 model names, such as `**Takes:** 3` or `**Takes:** opus, sonnet`';
 const TAKES_FAULT = `Its **Takes:** line ${TAKES_RULE}.`;
 
-// How many times a Ticket asks to be built: so many Takes on its own model, or one Take on each model named, in order.
+// what a Workflow's `takes` must hold, after "takes"
+export const WORKFLOW_TAKES_RULE =
+	'must be a number from 2 to 4 or 2 to 4 model names, such as 3 or ["opus", "sonnet"]';
+
+// How many times a Ticket asks to be built: so many Takes on its own model, or one Take on each model named, in order. A count of 1 is one build.
 export type Takes = { readonly count: number } | { readonly models: readonly string[] };
+
+// A model's name in a list of models: one word with no comma, and not a number. A Workflow's `takes` gives zod this as a pattern, so the JSON Schema states it too (schema/factory.schema.json).
+export const MODEL_NAME = /^(?!\d+$)[^\s,]+$/;
+export const isModelName = (m: string) => MODEL_NAME.test(m);
 
 // A Ticket's `**Takes:**` line, the first when there are several: null when there is none, a fault when it is out of the contract.
 export function takesOf(body: string): Takes | { readonly fault: string } | null {
@@ -30,11 +40,47 @@ export function takesOf(body: string): Takes | { readonly fault: string } | null
 	const fault = { fault: TAKES_FAULT };
 	if (/^\d+$/.test(value)) {
 		const count = Number(value);
-		return count >= MIN_TAKES && count <= MAX_TAKES ? { count } : fault;
+		return count >= 1 && count <= MAX_TAKES ? { count } : fault;
 	}
 	const models = value.split(',').map((m) => m.trim().toLowerCase());
-	const words = models.every((m) => /^\S+$/.test(m) && !/^\d+$/.test(m));
+	const words = models.every(isModelName);
 	return words && models.length >= MIN_TAKES && models.length <= MAX_TAKES ? { models } : fault;
+}
+
+// A Ticket's body without its `**Model:**` and `**Takes:**` lines, as the judge of its Takes reads it: a Take's model is no reason to pick it (docs/adr/0027), and a list of models there would name each Take's model by its place.
+export function withoutModelAndTakesLines(body: string): string {
+	return body
+		.split('\n')
+		.filter((l) => !MODEL.test(l.trim()) && !TAKES.test(l.trim()))
+		.join('\n');
+}
+
+// A Workflow's `takes` as factory.json writes it: a count, or a list of models, which are lower-cased as a Takes line's are.
+export function workflowTakes(value: number | readonly string[]): Takes {
+	return typeof value === 'number'
+		? { count: value }
+		: { models: value.map((m) => m.toLowerCase()) };
+}
+
+// The Takes a Ticket is built with, and whether its Workflow's `takes` gave them.
+export interface TakesPlan {
+	readonly takes: Takes;
+	readonly fromWorkflow: boolean;
+}
+
+// The Takes a Ticket is built with: its own `**Takes:**` line wins, even a 1; else its Workflow's `takes`, where a `**Model:**` line of the Ticket wins over a list of models, so the Ticket gets that many Takes on its own model. Null for one build: no line and no `takes`, a line of 1, or a line out of the contract (ticketFaults names it).
+export function takesPlan(body: string, workflow: Takes | undefined): TakesPlan | null {
+	const own = takesOf(body);
+	if (own !== null) {
+		return 'fault' in own || ('count' in own && own.count === 1)
+			? null
+			: { takes: own, fromWorkflow: false };
+	}
+	if (workflow === undefined) return null;
+	if ('models' in workflow && ticketLine(body, 'Model') !== undefined) {
+		return { takes: { count: workflow.models.length }, fromWorkflow: true };
+	}
+	return { takes: workflow, fromWorkflow: true };
 }
 
 // A Ticket's own `**Model:**` and `**Effort:**` line, its first word lower-cased; none when the line is absent or empty (a value stays on its own line).

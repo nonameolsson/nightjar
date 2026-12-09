@@ -10,7 +10,7 @@ const statesNow = () =>
 			.map((r) => [r.dataset.id, r.dataset.state] as const)
 	);
 // the cards a live event can move: the Board's, and Today's, which show the same Features
-const CARDS = ':is(.mat, .band) article.entry[data-id]';
+const CARDS = ':is(.mat, .band) :is(article.entry, article.yrow)[data-id]';
 let iconWas = '';
 function applyTab() {
 	const moves = document.querySelector<HTMLElement>('#cards [data-moves]');
@@ -21,8 +21,10 @@ function applyTab() {
 	const href = tabIcon(token('--ink'), token('--bg'), token('--ask'), waiting > 0);
 	if (href === iconWas) return;
 	iconWas = href;
-	let icon = document.getElementById('icon') as HTMLLinkElement | null;
-	if (!icon) {
+	const found = document.getElementById('icon');
+	let icon: HTMLLinkElement;
+	if (found instanceof HTMLLinkElement) icon = found;
+	else {
 		icon = document.createElement('link');
 		icon.id = 'icon';
 		icon.rel = 'icon';
@@ -49,8 +51,8 @@ function fillRings(rings: Map<string | undefined, string | null>) {
 		const done = card.querySelector('svg.ring .ring-done');
 		const was = rings.get(card.dataset.id);
 		const now = done && done.getAttribute('stroke-dasharray');
-		if (!done || !was || was === now) continue;
-		done.animate([{ strokeDasharray: was }, { strokeDasharray: now as string }], {
+		if (!done || !was || now === null || was === now) continue;
+		done.animate([{ strokeDasharray: was }, { strokeDasharray: now }], {
 			duration: 700,
 			easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
 		});
@@ -84,7 +86,8 @@ function keepWindow() {
 function openWindow() {
 	let kept: unknown = null;
 	try {
-		kept = JSON.parse(localStorage.getItem(leftKey()) as string);
+		const raw = localStorage.getItem(leftKey());
+		kept = raw === null ? null : JSON.parse(raw);
 	} catch {}
 	since = windowStart(kept, Date.now());
 	keepWindow();
@@ -100,7 +103,8 @@ function applyToday() {
 	let yours = 0;
 	let cards = 0;
 	for (const card of band.querySelectorAll<HTMLElement>('[data-at]')) {
-		const inside = !(Date.parse(card.dataset.at as string) < since);
+		const at = card.dataset.at;
+		const inside = !(at !== undefined && Date.parse(at) < since);
 		if (card.dataset.yours === undefined) card.hidden = !inside || cards >= DONE_SHOWN;
 		if (!inside) continue;
 		if (card.dataset.done === 'merged') merged += 1;

@@ -1,10 +1,11 @@
 // A Review round: one Session that fixes the issues the last Review found on a complete Feature, the check and its fix rounds, and one commit with a Factory-Review trailer.
 import type { CodingAgent } from './coding-agent.js';
+import type { Note } from './logbook.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Declined, Review } from './prompt.js';
-import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
-import type { Feature } from './tracker.js';
+import { sessionFactsOf, type Allowance, type LogEntry, type SessionEnd } from './spend.js';
+import type { Feature, Ticket } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import type { Worktree } from './worktree.js';
 
@@ -26,6 +27,8 @@ export interface ReviewRoundContext {
 		readonly limits: { readonly ticketUsd: number };
 	};
 	readonly feature: Feature;
+	// the Feature's built Tickets in Build order, which the round is given as written; left out or empty for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	readonly tree: Pick<Worktree, 'at' | 'head' | 'diff' | 'discard' | 'commitReview'>;
 	// the round of the build this is, from 1
 	readonly round: number;
@@ -41,6 +44,7 @@ export interface ReviewRoundContext {
 	// the check's fix rounds, in the round's Session
 	readonly fix: (work: FixWork) => Promise<FixEnd>;
 	readonly log: (entry: LogEntry) => void;
+	readonly note: Note;
 	readonly building: (session: string) => void;
 	// the round's Session a run before kept when the usage limit cut it off, which goes on in place of a new one; none for a new round
 	readonly resumed?: CutState;
@@ -72,6 +76,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		at: tree.at,
 		sessionId,
 		feature,
+		...(ctx.tickets === undefined || ctx.tickets.length === 0 ? {} : { tickets: ctx.tickets }),
 		issues: ctx.issues,
 		declined: ctx.declined,
 		diff: await tree.diff(DIFF_CHARS),
@@ -80,7 +85,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		budgetUsd: resumed === null ? cap : ctx.allowance(cap, resumed.spent).usd
 	});
 	const earlier = resumed?.summaries ?? [];
-	const log = (outcome: string, extra: Partial<LogEntry> = {}) =>
+	const log = (outcome: string, end: SessionEnd, extra: Partial<LogEntry> = {}) =>
 		ctx.log({
 			ticket: null,
 			step: 'reviewRound',
@@ -88,11 +93,37 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			costUsd: got.costUsd,
 			...sessionFactsOf(got),
 			outcome,
+			end,
 			...extra
+		});
+	// the round's Logbook entry: how it ended and the issues it declined, each with its reason
+	const record = (
+		end: 'fixed' | 'thrownAway' | 'paused' | 'stopped',
+		o: {
+			readonly declined?: readonly Declined[];
+			readonly why?: string;
+			readonly commit?: string;
+		} = {}
+	) =>
+		ctx.note({
+			kind: 'reviewRound',
+			round: ctx.round,
+			end,
+			...(o.commit === undefined ? {} : { commit: o.commit }),
+			...(o.why === undefined ? {} : { why: o.why }),
+			declined: (o.declined ?? []).map((d) => ({
+				file: d.file,
+				...(d.line === undefined ? {} : { line: d.line }),
+				problem: d.problem,
+				...(d.axis === undefined ? {} : { axis: d.axis }),
+				reason: d.reason
+			})),
+			session: got.sessionId
 		});
 	const failed = async (why: string): Promise<ReviewRoundEnd> => {
 		const side = await tree.discard(before, 'review');
 		ctx.say(`${name} thrown away: ${why}`);
+		record('thrownAway', { why });
 		return { kind: 'failed', why, side };
 	};
 	// `state` is what the round keeps when the usage limit cut its Session off: the work stays for the next build to resume. `ran` is true once the round's Session ran, so a Usage reserve that refuses its fix round keeps its work too.
@@ -102,12 +133,15 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		} else {
 			await tree.discard(before, 'review');
 		}
+		record(halt.kind === 'paused' ? 'paused' : 'stopped', {
+			why: halt.kind === 'paused' ? halt.why : 'stopped by a person'
+		});
 		return halt;
 	};
 
 	switch (got.kind) {
 		case 'paused':
-			log(`paused: ${got.why}`);
+			log(`paused: ${got.why}`, 'paused');
 			return halted(got, {
 				session: got.sessionId,
 				spent: (resumed?.spent ?? 0) + got.costUsd,
@@ -116,16 +150,16 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 				summaries: earlier
 			});
 		case 'aborted':
-			log('stopped by a person');
+			log('stopped by a person', 'stopped');
 			return halted(got);
 		case 'failed':
-			log(`failed: ${got.why}`, { failure: got.failure });
+			log(`failed: ${got.why}`, 'failed', { failure: got.failure });
 			return failed(got.why);
 		case 'blocked':
-			log('blocked');
+			log('blocked', 'gaveUp');
 			return failed(`it reports itself blocked: ${got.blocker}`);
 		case 'fixed':
-			log('fixed');
+			log('fixed', 'done');
 	}
 
 	// the quick command and then the check run first, in the fix's own hands
@@ -169,8 +203,10 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			return failed('it said it fixed the issues but changed no file');
 		}
 		ctx.say(`${name}: declined every issue`);
+		record('fixed', { declined });
 		return { kind: 'fixed', summary, declined };
 	}
 	ctx.say(`${name}: committed`);
+	record('fixed', { declined, commit: await tree.head() });
 	return { kind: 'fixed', summary, declined };
 }

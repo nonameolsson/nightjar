@@ -1,7 +1,7 @@
 // The publish contract (docs/custom-adapters.md): run over a Code host that has the optional `publish`.
 import assert from 'node:assert/strict';
 import type { CodeHost, Pull } from '../code-host.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject } from './code-host.js';
 
 type Publishing = Omit<CodeHostSubject, 'codeHost'> & {
@@ -20,7 +20,7 @@ function publishCase(
 			const subject = await harness();
 			try {
 				const { codeHost } = subject;
-				assert.ok(codeHost.publish !== undefined, 'the Code host has publish');
+				assert.ok(has(codeHost, 'publish'), 'the Code host has publish');
 				const opened = async (branch: string) => {
 					await codeHost.push((await subject.commit()).folder, branch);
 					return codeHost.createDraft({
@@ -30,7 +30,7 @@ function publishCase(
 						body: `Body of ${branch}`
 					});
 				};
-				await check({ ...subject, codeHost: codeHost as Publishing['codeHost'], opened });
+				await check({ ...subject, codeHost, opened });
 			} finally {
 				await subject.close?.();
 			}

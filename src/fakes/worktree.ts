@@ -11,6 +11,7 @@ import {
 	feedbackCommitMessage,
 	feedbackIds,
 	folderFor,
+	pagesOn,
 	pushAttemptBranch,
 	pullFixCommitMessage,
 	reviewCommitMessage,
@@ -32,7 +33,12 @@ import {
 	type Worktree
 } from '../worktree.js';
 import { join } from 'node:path';
+import { z } from 'zod';
 import type { MergedPull } from '../code-host.js';
+import type { Page } from '../prompt.js';
+
+// a snapshot's dirty files, as `snapshot` wrote them: each path with its text
+const Dirty = z.array(z.tuple([z.string(), z.string()]));
 
 interface Commit {
 	readonly message: string;
@@ -320,11 +326,23 @@ class MemoryWorktree implements Worktree {
 		session: string,
 		take?: TakeOf,
 		assumptions: readonly string[] = [],
+		pages?: readonly Page[],
 		shown: readonly TestShown[] = []
 	) {
-		const message = ticketCommitMessage(id, title, summary, session, take, assumptions, shown);
+		const message = ticketCommitMessage(
+			id,
+			title,
+			summary,
+			session,
+			take,
+			assumptions,
+			pages,
+			shown
+		);
 		return Promise.resolve(this.commit({ message, ticket: id }));
 	}
+
+	pages = () => Promise.resolve(pagesOn(this.folder.commits));
 
 	keep(side: string) {
 		this.kept.set(side, [...this.folder.commits]);
@@ -362,7 +380,7 @@ class MemoryWorktree implements Worktree {
 	snapshot = () => Promise.resolve(JSON.stringify([...this.folder.dirty]));
 
 	restore(mark: string) {
-		this.folder.dirty = new Map(JSON.parse(mark) as [string, string][]);
+		this.folder.dirty = new Map(Dirty.parse(JSON.parse(mark)));
 		return Promise.resolve();
 	}
 

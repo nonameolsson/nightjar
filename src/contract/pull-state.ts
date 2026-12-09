@@ -1,7 +1,7 @@
 // The pullState contract (docs/custom-adapters.md): run over a Code host that has the optional `pullState`.
 import assert from 'node:assert/strict';
 import type { CodeHost, Pull, PullState } from '../code-host.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject, DraftsWorld } from './code-host.js';
 
 type Reading = Omit<CodeHostSubject, 'codeHost' | 'drafts'> & {
@@ -21,8 +21,11 @@ function pullStateCase(
 			const subject = await harness();
 			try {
 				const { codeHost, drafts } = subject;
-				assert.ok(codeHost.pullState !== undefined, 'the Code host has pullState');
-				assert.ok(drafts?.merge !== undefined, 'the harness lets a person merge a pull request');
+				assert.ok(has(codeHost, 'pullState'), 'the Code host has pullState');
+				assert.ok(
+					drafts !== undefined && has(drafts, 'merge'),
+					'the harness lets a person merge a pull request'
+				);
 				const opened = async (branch: string, message?: string) => {
 					await codeHost.push((await subject.commit(message)).folder, branch);
 					return codeHost.createDraft({
@@ -34,8 +37,8 @@ function pullStateCase(
 				};
 				await check({
 					...subject,
-					codeHost: codeHost as Reading['codeHost'],
-					drafts: drafts as Reading['drafts'],
+					codeHost,
+					drafts,
 					opened
 				});
 			} finally {

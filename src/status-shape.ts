@@ -2,6 +2,21 @@
 
 import type { LimitWarning, PauseData } from './limit.js';
 
+// Why a Feature was handed to a person (GLOSSARY.md: Cause); `cause.ts` holds the list and each one's words.
+export type Cause =
+	| 'question'
+	| 'outOfReach'
+	| 'review'
+	| 'check'
+	| 'pullChecks'
+	| 'conflict'
+	| 'changes'
+	| 'note'
+	| 'machine'
+	| 'passing'
+	| 'stranded'
+	| 'unknown';
+
 // A Feature or Ticket as a view names it.
 export interface Named {
 	readonly id: string;
@@ -89,6 +104,19 @@ export interface Building {
 	readonly featureStartedAt?: string;
 	// the Feature's open Tickets at planning plus those built on the branch; older files lack it
 	readonly tickets?: TicketProgress[];
+	// the Feature's Workflow and its Steps, in factory.json's order, at their points; absent with no Workflow and in older files
+	readonly workflow?: WorkflowShown;
+	// the name of the Step whose round runs now, while `step` is `step`; older files lack it
+	readonly stepName?: string;
+}
+
+// A Workflow as a build shows it: its name and its Steps' names, each at its point
+export interface WorkflowShown {
+	readonly name: string;
+	readonly steps: readonly {
+		readonly name: string;
+		readonly point: 'afterEachTicket' | 'afterAllTickets';
+	}[];
 }
 
 // A Pause as data, beside its words: the limit, its window and fill where known, the limit's reset (an ISO time, null when it gave none) and the work it kept. A Pause that is no limit's (an API key in use) has none of it, and so does a file from before Nightjar wrote it.
@@ -115,6 +143,8 @@ export type Happened =
 			readonly why: string;
 			// the Next step lines of the Tracker comment; older files lack it
 			readonly next?: readonly string[];
+			// why the build handed it back (cause.ts); older files lack it, and a reader takes that as unknown
+			readonly cause?: Cause;
 	  }
 	| {
 			readonly kind: 'failed';
@@ -126,6 +156,8 @@ export type Happened =
 			readonly next?: readonly string[];
 			// when the Feature's build began; older files and a fault outside a build lack it
 			readonly startedAt?: string;
+			// the fault's Cause (cause.ts): a passing fault, a machine problem, or unknown; older files lack it
+			readonly cause?: Cause;
 	  }
 	| {
 			readonly kind: 'pull';
@@ -150,6 +182,8 @@ export interface HandBack {
 	readonly why: string;
 	// absent when the comment gave none
 	readonly next?: readonly string[];
+	// why it was handed back (cause.ts); absent in older files and notes, which a reader takes as unknown
+	readonly cause?: Cause;
 	readonly at: string;
 }
 

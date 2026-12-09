@@ -5,7 +5,13 @@ import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
 import type { WaitingComment } from './status-note.js';
-import { sessionFactsOf, type Allowance, type Entry, type LogEntry } from './spend.js';
+import {
+	sessionFactsOf,
+	type Allowance,
+	type Entry,
+	type LogEntry,
+	type SessionEnd
+} from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import { FEEDBACK_ASKED_TRAILER, FEEDBACK_TRAILER, trailersOf, type Worktree } from './worktree.js';
@@ -75,6 +81,9 @@ export interface FeedbackRoundContext {
 
 const NONE: FeedbackRoundEnd = { kind: 'none' };
 
+// The most characters of an answered piece of Feedback its round's Logbook entry keeps.
+export const FEEDBACK_TEXT_CHARS = 500;
+
 // The trusted feedback on the pull request that no Factory-Feedback trailer on the branch names.
 async function unanswered(
 	codeHost: CodeHost,
@@ -119,8 +128,8 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	});
 	const earlier = resumed?.summaries ?? [];
 	const entry = { ticket: null, step: 'feedback' as const, session: got.sessionId };
-	const log = (outcome: string, extra: Partial<LogEntry> = {}) =>
-		ctx.log({ ...entry, costUsd: got.costUsd, ...sessionFactsOf(got), outcome, ...extra });
+	const log = (outcome: string, end: SessionEnd, extra: Partial<LogEntry> = {}) =>
+		ctx.log({ ...entry, costUsd: got.costUsd, ...sessionFactsOf(got), outcome, end, ...extra });
 
 	// what the Session said of each piece; a piece it left out is not answered
 	const said = new Map(got.kind === 'answered' ? got.items.map((i) => [i.id, i]) : []);
@@ -145,6 +154,16 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 			...(o.commit === undefined ? {} : { commit: o.commit }),
 			...(o.why === undefined ? {} : { why: o.why }),
 			answered: (o.answered ?? []).map((f) => f.id),
+			// only a round that landed keeps the text; a failed one keeps nothing new
+			...(end === 'answered' && o.answered !== undefined && o.answered.length > 0
+				? {
+						feedback: o.answered.map((f) => ({
+							id: f.id,
+							author: f.author,
+							text: f.body.slice(0, FEEDBACK_TEXT_CHARS)
+						}))
+					}
+				: {}),
 			left: o.left.map((u) => ({ id: u.feedback.id, why: u.why })),
 			session: got.sessionId
 		});
@@ -178,7 +197,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	};
 
 	if (got.kind === 'paused') {
-		log(`paused: ${got.why}`);
+		log(`paused: ${got.why}`, 'paused');
 		return halted(got, {
 			session: got.sessionId,
 			spent: (resumed?.spent ?? 0) + got.costUsd,
@@ -188,19 +207,19 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		});
 	}
 	if (got.kind === 'aborted') {
-		log('stopped by a person');
+		log('stopped by a person', 'stopped');
 		return halted(got);
 	}
 	if (got.kind === 'failed') {
-		log(`failed: ${got.why}`, { failure: got.failure });
+		log(`failed: ${got.why}`, 'failed', { failure: got.failure });
 		return failed(got.why);
 	}
 	if (got.kind === 'blocked') {
-		log('blocked');
+		log('blocked', 'gaveUp');
 		return failed(`it reports itself blocked: ${got.blocker}`);
 	}
 	const yes = todo.filter(isAnswered);
-	log(`answered ${String(yes.length)} of ${String(todo.length)}`);
+	log(`answered ${String(yes.length)} of ${String(todo.length)}`, 'done');
 	if (yes.length === 0) return failed('it answered none of the feedback');
 
 	// the quick command and then the check run first, in the fix's own hands

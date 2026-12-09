@@ -7,7 +7,6 @@ import {
 	type IncomingMessage,
 	type ServerResponse
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { makeAdapters, type Adapters, type Seams } from './adapters.js';
 import { baseLine, baseOf, botPullMarker } from './base-line.js';
@@ -242,19 +241,23 @@ function repeatsSince(log: string, source: string, feature: ItemId, since: strin
 	}
 	let count = 0;
 	for (const line of text.split('\n')) {
-		let entry: Partial<LogEntry>;
+		let parsed: unknown;
 		try {
-			entry = JSON.parse(line) as Partial<LogEntry>;
+			parsed = JSON.parse(line);
 		} catch {
 			continue;
 		}
+		// a line that is no object is no delivery
+		if (typeof parsed !== 'object' || parsed === null) continue;
+		const entry: ReadonlyMap<string, unknown> = new Map(Object.entries(parsed));
+		const at = entry.get('at');
 		if (
-			entry.source === source &&
-			entry.feature === feature &&
-			entry.outcome === 'again' &&
-			entry.commented !== true &&
-			typeof entry.at === 'string' &&
-			Date.parse(entry.at) >= Date.parse(since)
+			entry.get('source') === source &&
+			entry.get('feature') === feature &&
+			entry.get('outcome') === 'again' &&
+			entry.get('commented') !== true &&
+			typeof at === 'string' &&
+			Date.parse(at) >= Date.parse(since)
 		)
 			count += 1;
 	}
@@ -668,7 +671,12 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 	return new Promise((done, fail) => {
 		server.once('error', fail);
 		server.listen(o.port, o.host, () => {
-			const { address, port } = server.address() as AddressInfo;
+			const bound = server.address();
+			if (bound === null || typeof bound === 'string') {
+				fail(new Error('intake listens on no port'));
+				return;
+			}
+			const { address, port } = bound;
 			// the clock is watched only once intake is listening
 			const timer =
 				tickMs > 0 && schedules.size + bots.size > 0
@@ -849,7 +857,7 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 			logbook: fileLogbook(root)
 		});
 	} catch (fault) {
-		if ((fault as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+		if (fault instanceof Error && 'code' in fault && fault.code === 'EADDRINUSE') {
 			return refuse(
 				`port ${String(args.port)} is taken; stop what uses it or pick another with --port.`
 			);

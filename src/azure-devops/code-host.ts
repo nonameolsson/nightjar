@@ -1,4 +1,6 @@
 // Azure Repos as a Code host: never completes, abandons or publishes a pull request, nor sets a work item's state (docs/adr/0002).
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { z } from 'zod';
 import { failedCheckBody } from '../check-output.js';
 import type {
@@ -8,6 +10,7 @@ import type {
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
+	EvidenceLink,
 	FailedCheck,
 	Feedback,
 	NightjarDraft,
@@ -24,6 +27,7 @@ import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { why } from '../say.js';
 import {
 	isReviewText,
 	placeIssues,
@@ -52,6 +56,8 @@ export interface AzureReposSettings {
 	readonly trusted?: readonly string[] | undefined;
 	// factory.json's codeHost.trustedChecks: the names whose failed statuses count; when set it replaces Azure Pipelines
 	readonly trustedChecks?: readonly string[] | undefined;
+	// the prefixes of Nightjar's branches (branchPrefixesOf); `factory/` alone when left out
+	readonly branchPrefixes?: readonly string[] | undefined;
 }
 
 const API = 'api-version=7.1';
@@ -83,7 +89,13 @@ const PullSchema = z.looseObject({
 	})
 });
 
-const RefsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
+// a file attached to a pull request: the address it is fetched by
+const AttachmentSchema = z.looseObject({ url: z.string() });
+
+// `objectId` is the commit a branch's head is at
+const RefsSchema = z.looseObject({
+	value: z.array(z.looseObject({ name: z.string(), objectId: z.string().nullish() }))
+});
 
 // `aheadCount` is how many commits the target has that the base lacks
 const DiffSchema = z.looseObject({ aheadCount: z.int() });
@@ -485,10 +497,18 @@ export class AzureReposCodeHost implements CodeHost {
 	private readonly remote: string;
 	// a finished build's failure never changes, so its timeline and log are read once
 	private readonly builds = new Map<number, Omit<FailedCheck, 'check'>>();
+	// a commit never changes, so its whole message is read once; a read that failed is dropped, to be tried again
+	private readonly messages = new Map<string, Promise<string>>();
+	// the merge commit of each completed pull request, which never changes
+	private readonly merges = new Map<number, string>();
+	// each pull request found not yet in release, and the release branch and head it was found against: until either moves, it still is not
+	private readonly notYet = new Map<number, { readonly branch: string; readonly head: string }>();
 	// the signed-in identity's id, read once
 	private signedInId: Promise<string> | undefined;
 	// the Tracker's rule for whose words reach the Coding agent
 	private readonly trust: AzureTrust;
+	// how many screenshots it has uploaded, which keeps each upload's name its own
+	private uploads = 0;
 	// the lower-cased names whose failed statuses are feedback
 	private readonly trustedChecks: ReadonlySet<string>;
 
@@ -506,7 +526,10 @@ export class AzureReposCodeHost implements CodeHost {
 		this.trustedChecks = new Set(
 			(settings.trustedChecks ?? ['Azure Pipelines']).map((name) => name.toLowerCase())
 		);
+		this.branchPrefixes = settings.branchPrefixes ?? [BRANCH_PREFIX];
 	}
+
+	readonly branchPrefixes: readonly string[];
 
 	private at(path: string): string {
 		return this.api.at(`${this.project}/_apis/git/repositories/${this.repo}/${path}`);
@@ -629,24 +652,46 @@ export class AzureReposCodeHost implements CodeHost {
 	}
 
 	// The repo's newest `release/` branch: the one whose name sorts last with its numbers read as numbers (`release/2026.10` after `release/2026.9`), or null when it has none.
-	private async newestRelease(): Promise<string | null> {
+	private async newestRelease(): Promise<{ name: string; head: string | null } | null> {
 		const got = await this.api.parse(
 			`list the release branches of ${this.settings.repo}`,
 			{ method: 'GET', url: this.at(`refs?filter=${encodeURIComponent('heads/release/')}&${API}`) },
 			RefsSchema
 		);
-		const names = got.value
-			.map((r) => r.name.replace(/^refs\/heads\//, ''))
-			.filter((name) => name.startsWith('release/'));
-		return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1) ?? null;
+		const branches = got.value
+			.map((r) => ({ name: r.name.replace(/^refs\/heads\//, ''), head: r.objectId ?? null }))
+			.filter((b) => b.name.startsWith('release/'));
+		return (
+			branches.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).at(-1) ??
+			null
+		);
 	}
 
 	// Whether the merged pull request's change is on the newest release branch (docs/adr/0023): its merge commit is reachable from the branch, or a commit on the branch's last page names it, as `git cherry-pick -x` does with `(cherry picked from commit <id>)`, read whole where the list cut its message short. A pull request with no merge commit is not yet. Read-only: the cherry-pick is the person's.
 	async releaseState(pull: Pull): Promise<ReleaseState> {
-		const branch = await this.newestRelease();
-		if (branch === null) return 'no release branch';
-		const merge = (await this.read(pull)).lastMergeCommit?.commitId;
-		if (merge === undefined) return 'not yet';
+		const newest = await this.newestRelease();
+		if (newest === null) return 'no release branch';
+		const branch = newest.name;
+		// only the branch list is read again while the branch's head has not moved since this pull request was found not yet in it
+		const seen = this.notYet.get(pull.id);
+		if (seen?.branch === branch && seen.head === newest.head) return 'not yet';
+		let merge = this.merges.get(pull.id);
+		if (merge === undefined) {
+			merge = (await this.read(pull)).lastMergeCommit?.commitId;
+			if (merge === undefined) return 'not yet';
+			this.merges.set(pull.id, merge);
+		}
+		const state = await this.releasedAs(branch, merge);
+		if (state === 'not yet' && newest.head !== null) {
+			this.notYet.set(pull.id, { branch, head: newest.head });
+		} else {
+			this.notYet.delete(pull.id);
+		}
+		return state;
+	}
+
+	// Whether the merge commit is on the release branch: reachable from it, or named by a cherry-pick on its last page.
+	private async releasedAs(branch: string, merge: string): Promise<ReleaseState> {
 		const diff = await this.api.parse(
 			`compare ${merge.slice(0, 7)} with ${branch}`,
 			{
@@ -727,6 +772,44 @@ export class AzureReposCodeHost implements CodeHost {
 		});
 	}
 
+	// Azure Repos keeps a file on the pull request itself, so each screenshot is uploaded as an attachment of the branch's open pull request and linked by the address Azure Repos answers; no ref is pushed (docs/adr/0025). With no pull request open yet it attaches nothing and answers no file, and the build asks again once its draft is open. Each upload gets a name of its own, so a later build's screenshot never meets an earlier one of the same file. A file it cannot read or upload is answered with why; it never throws.
+	async attachEvidence(
+		folder: string,
+		branch: string,
+		files: readonly string[]
+	): Promise<EvidenceLink[]> {
+		if (files.length === 0) return [];
+		let pull: Pull | null;
+		try {
+			pull = await this.openPull(branch);
+		} catch (fault) {
+			return files.map((file) => ({ file, why: why(fault) }));
+		}
+		if (pull === null) return [];
+		const n = String(pull.id);
+		const links: EvidenceLink[] = [];
+		for (const file of files) {
+			this.uploads += 1;
+			const name = `${Date.now().toString(36)}-${this.uploads.toString(36)}-${basename(file)}`;
+			try {
+				const bytes = await readFile(file);
+				const got = await this.api.parse(
+					`attach ${basename(file)} to pull request ${n}`,
+					{
+						method: 'POST',
+						url: this.at(`pullRequests/${n}/attachments/${encodeURIComponent(name)}?${API}`),
+						bytes
+					},
+					AttachmentSchema
+				);
+				links.push({ file, url: got.url });
+			} catch (fault) {
+				links.push({ file, why: why(fault) });
+			}
+		}
+		return links;
+	}
+
 	// Azure Repos publishes a draft by setting it out of draft.
 	async publish(pull: Pull): Promise<void> {
 		await this.api.call(`publish pull request ${String(pull.id)}`, {
@@ -767,7 +850,7 @@ export class AzureReposCodeHost implements CodeHost {
 		const listed = await this.activePulls("list Nightjar's draft pull requests");
 		const drafts: NightjarDraft[] = [];
 		for (const { id, branch, draft } of listed) {
-			if (!branch.startsWith(BRANCH_PREFIX)) continue;
+			if (!this.branchPrefixes.some((prefix) => branch.startsWith(prefix))) continue;
 			// one out of draft is Nightjar's only when its own body says it published it; the list cuts a description short
 			if (!draft) {
 				const read = await this.read({ id, url: this.pullUrl(id) });
@@ -823,13 +906,20 @@ export class AzureReposCodeHost implements CodeHost {
 		return commits.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || 0);
 	}
 
-	private async wholeMessage(commitId: string): Promise<string> {
-		const got = await this.api.parse(
-			`read commit ${commitId.slice(0, 7)}`,
-			{ method: 'GET', url: this.at(`commits/${encodeURIComponent(commitId)}?${API}`) },
-			CommitSchema
-		);
-		return got.comment ?? '';
+	private wholeMessage(commitId: string): Promise<string> {
+		let message = this.messages.get(commitId);
+		if (message === undefined) {
+			message = this.api
+				.parse(
+					`read commit ${commitId.slice(0, 7)}`,
+					{ method: 'GET', url: this.at(`commits/${encodeURIComponent(commitId)}?${API}`) },
+					CommitSchema
+				)
+				.then((got) => got.comment ?? '');
+			this.messages.set(commitId, message);
+			message.catch(() => this.messages.delete(commitId));
+		}
+		return message;
 	}
 
 	// Every vote of waiting for author, oldest first, as a request for changes.

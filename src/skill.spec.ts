@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { readFeatureFile } from './feature-file.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
@@ -17,9 +18,9 @@ const featureFiles = (path: string) =>
 
 describe('the feature skill of the nightjar plugin', () => {
 	it('ships in the package', () => {
-		const pkg = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as {
-			files: string[];
-		};
+		const pkg = z
+			.object({ files: z.array(z.string()) })
+			.parse(JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')));
 		expect(pkg.files).toContain('plugin/nightjar');
 	});
 

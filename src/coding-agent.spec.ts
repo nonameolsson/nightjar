@@ -1,5 +1,7 @@
 // The Coding agent module over a fake Session: the request each kind of work sends, and how each Session's end reads.
 import { describe, expect, it } from 'vitest';
+import { defined } from './fakes/defined.js';
+import { z } from 'zod';
 import type { BaseReader } from './base-rules.js';
 import {
 	codingAgent,
@@ -32,6 +34,7 @@ import {
 	PROOF_SCHEMA,
 	TESTS_SCHEMA,
 	JUDGE_SCHEMA,
+	RETRO_CATEGORIES,
 	RETRO_SCHEMA,
 	REVIEW_AXES,
 	type ReviewAxis
@@ -66,7 +69,7 @@ const SETUP: AgentSetup = {
 	allowApiKey: false,
 	env: { PATH: '/bin' },
 	portEnv: { WEB_PORT: '4500' },
-	limits: { ticketMinutes: 60, reviewMinutes: 10, fixRounds: 3 }
+	limits: { ticketMinutes: 60, reviewMinutes: 10, fixRounds: 3, quickRounds: 2 }
 };
 
 // A Session that answers every request with `settled`, keeping each request it was sent.
@@ -91,8 +94,11 @@ const SEALED = {
 	network: { allowedDomains: [] }
 };
 
+const Permitted = z.object({
+	permissions: z.object({ allow: z.array(z.string()), deny: z.array(z.string()) })
+});
 const permissions = (req: SessionRequest | undefined) =>
-	(req?.settings as { permissions: Record<string, string[]> }).permissions;
+	Permitted.parse(defined(req, 'request').settings).permissions;
 
 const buildRequest = (over: Partial<{ ticket: Ticket; model: string }> = {}) => ({
 	kind: 'build' as const,
@@ -158,7 +164,7 @@ describe('a build', () => {
 		expect(req?.log).toBe('/repo/.factory/logs/cut-1.jsonl');
 		expect(req?.tools).toEqual(BUILD_TOOLS);
 		expect(req?.budgetUsd).toBe(15);
-		expect(sessionArgs(req as SessionRequest)).toContain('--resume');
+		expect(sessionArgs(defined(req, 'request'))).toContain('--resume');
 		expect(got).toMatchObject({ kind: 'built', summary: 'Built it', sessionId: 'cut-1' });
 	});
 
@@ -256,6 +262,24 @@ describe('a build', () => {
 		expect(sent[0]?.prompt).toContain('# Workflow `bug`');
 		expect(sent[0]?.prompt).toContain('Write the failing test first.');
 		expect(got).toMatchObject({ kind: 'built', test: 'src/a.spec.ts: x' });
+	});
+
+	it('asks for the pages only when the Workflow has capture, and carries the valid ones in the outcome', async () => {
+		const pages = [
+			{ path: '/settings', shows: 'saved filters list' },
+			{ path: 'http://evil.example/', shows: 'dropped' }
+		];
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it', pages }));
+		const got = await codingAgent(SETUP, session).build({ ...buildRequest(), capture: true });
+		expect(sent[0]?.prompt).toContain('# Pages to capture');
+		expect(got).toMatchObject({
+			kind: 'built',
+			pages: [{ path: '/settings', shows: 'saved filters list' }]
+		});
+
+		const plain = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
+		await codingAgent(SETUP, plain.session).build(buildRequest());
+		expect(plain.sent[0]?.prompt).not.toContain('# Pages to capture');
 	});
 
 	it("runs a note Workflow's Session on the note settings, told to write only under docs/research/ and given no repo command", async () => {
@@ -606,6 +630,20 @@ describe('a Step round', () => {
 		expect([req?.budgetUsd, req?.minutes]).toEqual([4, 60]);
 	});
 
+	it('gives the Step the built Tickets with the one it runs after marked current, and a Lone issue none', async () => {
+		const withTickets = fakeSession(done(stepDone));
+		await codingAgent(SETUP, withTickets.session).step(
+			stepRequest({ ticket: plain, tickets: [ticket, plain] })
+		);
+		const prompt = withTickets.sent[0]?.prompt ?? '';
+		expect(prompt).toContain(`- #2 Share the function\n\n${ticket.body}`);
+		expect(prompt).toContain('- #3 Share the function (current)\n\nUse it.');
+
+		const lone = fakeSession(done(stepDone));
+		await codingAgent(SETUP, lone.session).step(stepRequest());
+		expect(lone.sent[0]?.prompt).not.toContain('# Its Tickets built on this branch');
+	});
+
 	it('keeps the deny rules and opens only localhost to a Workflow that asks for its network', async () => {
 		const { sent, session } = fakeSession(done(stepDone));
 		await codingAgent(SETUP, session).step(stepRequest());
@@ -740,6 +778,19 @@ describe('the review', () => {
 		expect(prompt).toContain('is the behaviour they ask for tested?');
 		expect(prompt).not.toContain('# Rules of this repo');
 		expect(prompt).not.toContain('Tabs.');
+	});
+
+	it("puts the request's screenshots in the Spec axis's prompt", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review({
+			...reviewRequest('spec'),
+			evidence: {
+				taken: [{ file: '.factory/evidence/1-desktop.png', page: '/', viewport: 'desktop' }],
+				notTaken: []
+			}
+		});
+		expect(sent[0]?.prompt).toContain('# Screenshots of the running app');
+		expect(sent[0]?.prompt).toContain('- `.factory/evidence/1-desktop.png`: `/` at desktop');
 	});
 
 	it('gives the Standards axis the rules, and neither the Feature nor its Tickets', async () => {
@@ -1208,6 +1259,20 @@ describe('a Review round', () => {
 		expect(sent[0]?.prompt).toContain('Reason: Tests read it.');
 	});
 
+	it("gives the round the Feature's built Tickets as written, and a Lone issue none", async () => {
+		const withTickets = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, withTickets.session).reviewRound(
+			reviewRoundRequest({ tickets: [ticket, plain] })
+		);
+		const prompt = withTickets.sent[0]?.prompt ?? '';
+		expect(prompt).toContain(`- #2 Share the function\n\n${ticket.body}`);
+		expect(prompt).toContain('- #3 Share the function\n\nUse it.');
+
+		const lone = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, lone.session).reviewRound(reviewRoundRequest());
+		expect(lone.sent[0]?.prompt).not.toContain('# Its Tickets built on this branch');
+	});
+
 	it('names no declined issues when there are none', async () => {
 		const { sent, session } = fakeSession(done(fixedIt));
 		await codingAgent(SETUP, session).reviewRound(reviewRoundRequest());
@@ -1321,11 +1386,12 @@ const retroRequest = (): RetroRequest => ({
 	kind: 'retro',
 	sessionId: 's-13',
 	folder: '/repo',
-	budgetUsd: 3,
-	minutes: 10,
+	budgetUsd: 5,
+	minutes: 15,
 	days: 30,
 	failures: [
 		{
+			ref: 'F1',
 			session: 's-1',
 			at: '2026-11-25T10:00:00.000Z',
 			feature: '1',
@@ -1337,7 +1403,65 @@ const retroRequest = (): RetroRequest => ({
 			tail: 'Bash: npm run ```lint```'
 		}
 	],
-	more: 4
+	more: 4,
+	issues: [
+		{
+			ref: 'R1',
+			feature: '7',
+			at: '2026-11-24T10:00:00.000Z',
+			entry: '7@2026-11-24T10:00:00.000Z/review.standards#1',
+			axis: 'standards',
+			fix: 'agent',
+			file: 'src/a.ts',
+			line: 3,
+			problem: 'Escapes\n  twice.',
+			end: { kind: 'declined', reason: 'It is\none escape.' }
+		},
+		{
+			ref: 'R2',
+			feature: '7',
+			at: '2026-11-23T10:00:00.000Z',
+			entry: '7@2026-11-23T10:00:00.000Z/review.spec#1',
+			axis: 'spec',
+			fix: null,
+			file: 'src/b.ts',
+			line: null,
+			problem: 'No criterion is met.',
+			end: { kind: 'fixed' }
+		}
+	],
+	issuesMore: 2,
+	preflights: [
+		{
+			ref: 'P1',
+			feature: '8',
+			at: '2026-11-22T10:00:00.000Z',
+			entry: '8@2026-11-22T10:00:00.000Z/preflight',
+			answer: 'questions',
+			questions: ['Which port?', 'Which ```file```?'],
+			reason: null,
+			session: 's-8',
+			transcript: '.factory/logs/s-8.jsonl',
+			tail: ''
+		}
+	],
+	preflightsMore: 0,
+	corrections: [
+		{
+			ref: 'C1',
+			feature: '9',
+			url: 'https://code.example/pull/109',
+			mergedAt: '2026-11-21T10:00:00.000Z',
+			lastCommit: 'abc123',
+			commits: ['Rename the ```helper```'],
+			feedback: [{ id: 'comment:5', author: 'bob', text: 'Keep the old name.' }],
+			unkept: ['review:6']
+		}
+	],
+	correctionsMore: 3,
+	correctionsNote: null,
+	base: 'main',
+	last: null
 });
 
 const FEATURE_FILE =
@@ -1355,18 +1479,18 @@ describe('the Retro', () => {
 		expect(req?.settings).toEqual(reviewSettings());
 		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Edit', 'Write']));
 		expect(req?.schema).toEqual(RETRO_SCHEMA);
-		expect(req?.budgetUsd).toBe(3);
-		expect(req?.minutes).toBe(10);
+		expect(req?.budgetUsd).toBe(5);
+		expect(req?.minutes).toBe(15);
 		expect(req?.plugins).toEqual([]);
 		expect(req?.log).toBe('/repo/.factory/logs/s-13.jsonl');
 	});
 
-	it('hands it each failure with its Transcript, fenced so the Transcript cannot close the fence', async () => {
+	it('hands it each failure with its ref and Transcript, fenced so the Transcript cannot close the fence', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).retro(retroRequest());
 		const prompt = sent[0]?.prompt ?? '';
 		expect(prompt).toContain('the last 30 days');
-		expect(prompt).toContain('## Session s-1');
+		expect(prompt).toContain('## F1: Session s-1');
 		expect(prompt).toContain('Feature #1, Ticket #2, build, $1.50');
 		expect(prompt).toContain('Outcome: failed: it ran past 60 minutes');
 		expect(prompt).toContain('Transcript: `.factory/logs/s-1.jsonl`');
@@ -1375,26 +1499,206 @@ describe('the Retro', () => {
 		expect(prompt).toContain('Prefer a lint rule or a check');
 		expect(prompt).toContain('1. Navigation');
 		expect(prompt).toContain('7. Information access');
+		expect(prompt).toContain('8. Ticket gaps: what the Feature or its Tickets lacked');
 	});
 
-	it('reads a proposed Feature file', async () => {
-		const answer = { outcome: 'proposed', summary: 'Name it.', featureFile: FEATURE_FILE };
+	it("hands it the Review's issues one line each with how they ended, and the Preflight's questions in full", async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			"# The Review's issues, newest first\n\n- R1: Feature #7, Standards, fix: agent, `src/a.ts:3`. Problem: Escapes twice. Ended: declined by a Review round: It is one escape.\n- R2: Feature #7, Spec, `src/b.ts`. Problem: No criterion is met. Ended: fixed (gone at the next Review)\n\n2 older Review issues are not listed"
+		);
+		expect(prompt).toContain('2 older Review issues are not listed');
+		expect(prompt).toContain(
+			'## P1: Feature #8, the Preflight asked questions\n\n2026-11-22T10:00:00.000Z, Session s-8\nTranscript: `.factory/logs/s-8.jsonl`\n\n````text\n1. Which port?\n2. Which ```file```?\n````'
+		);
+		expect(prompt).not.toContain('older Preflight answers');
+		expect(prompt).toContain('R1 a Review issue, P1 a Preflight');
+		expect(prompt).toContain('propose a lint rule, a type or a spec that catches it');
+		expect(prompt).toContain('An issue Review rounds keep declining points at the standard itself');
+		expect(prompt).toContain(
+			"A Spec issue usually points at a Ticket gap, a Standards issue at the repo's guidance."
+		);
+	});
+
+	it("hands it each Correction with Nightjar's last commit, the person's commits and the answered Feedback, and how to read the diff", async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			"# Corrections: what a person changed on Nightjar's merged pull requests, newest first\n\n## C1: Feature #9, pull request https://code.example/pull/109\n\nMerged 2026-11-21T10:00:00.000Z. Nightjar's last commit: `abc123`\n\nA person's commits, oldest first:\n\n````text\nRename the ```helper```\n````\n\nFeedback `comment:5` by bob, answered by a Feedback round:\n\n```text\nKeep the old name.\n```\n\n1 answered Feedback (`review:6`) was logged before the Logbook kept its text, which is not on this machine.\n\n3 older Corrections are not listed"
+		);
+		expect(prompt).toContain('`origin/main` is fetched');
+		expect(prompt).toContain('`git diff <commit> <merge>`');
+		expect(prompt).toContain('C1 a Correction');
+	});
+
+	it('says why there are no Corrections when the Code host cannot tell a merge', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro({
+			...retroRequest(),
+			corrections: [],
+			correctionsMore: 0,
+			correctionsNote: 'None: this Code host cannot say whether a pull request merged.'
+		});
+		expect(sent[0]?.prompt).toContain(
+			'merged pull requests, newest first\n\nNone: this Code host cannot say whether a pull request merged.'
+		);
+	});
+
+	it('hands it the last Retro whose Feature merged, and lets it propose removing guidance that did not help', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro({
+			...retroRequest(),
+			last: {
+				name: 'retro-2026-10-20',
+				file: '.factory/retros/retro-2026-10-20.json',
+				feature: '12',
+				url: 'https://code.example/pull/112',
+				mergedAt: '2026-10-25T10:00:00.000Z',
+				record: {
+					at: '2026-10-20T10:00:00.000Z',
+					session: 's-old',
+					window: {
+						from: '2026-09-20T10:00:00.000Z',
+						to: '2026-10-20T10:00:00.000Z',
+						days: 30
+					},
+					outcome: 'proposed',
+					summary: 'The Sessions could not find the check.',
+					evidence: [
+						{ ref: 'F1', source: 'failure', id: 's-a', at: '2026-10-01', category: 'navigation' },
+						{ ref: 'F2', source: 'failure', id: 's-b', at: '2026-10-02', category: 'navigation' }
+					],
+					proposals: [
+						{
+							title: 'Name the check in CLAUDE.md',
+							category: 'navigation',
+							severity: 'high',
+							evidence: ['F1', 'F2']
+						}
+					],
+					forNightjar: ''
+				}
+			}
+		});
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# Did the last Retro help?');
+		expect(prompt).toContain(
+			'The last Retro whose Feature merged is `retro-2026-10-20`, run 2026-10-20T10:00:00.000Z. Its Feature #12 merged 2026-10-25T10:00:00.000Z, in https://code.example/pull/112. Its record is `.factory/retros/retro-2026-10-20.json`'
+		);
+		expect(prompt).toContain('- navigation (high): Name the check in CLAUDE.md');
+		expect(prompt).toContain('over the 30 days it read:\n\n- navigation: 2');
+		expect(prompt).toContain('you may propose removing or rewriting guidance that did not help');
+		expect(prompt.indexOf('# Did the last Retro help?')).toBeLessThan(
+			prompt.indexOf('# The failed and handed-back Sessions')
+		);
+	});
+
+	it('says nothing of a last Retro when none merged', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		expect(sent[0]?.prompt).not.toContain('Did the last Retro help?');
+	});
+
+	it('says a source with nothing in the window has none', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro({
+			...retroRequest(),
+			failures: [],
+			more: 0,
+			preflights: []
+		});
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'# The failed and handed-back Sessions, oldest first\n\nNone in the window.'
+		);
+		expect(prompt).toContain(
+			"# The Preflight's questions and out-of-reach reasons, oldest first\n\nNone in the window."
+		);
+	});
+
+	it('asks for a category for every ref, and explains the For Nightjar text', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'Label every ref in "evidence" with its category: one of "navigation", "automated checks", "coding standards", "guidance size", "tool economy", "no-ops", "information access", "ticket gaps", or "none"'
+		);
+		expect(prompt).toContain('`/nightjar:feature` skill or its `docs/ticket-contract.md`');
+		expect(prompt).toContain('It is never a Ticket, and you file nothing on Nightjar.');
+		expect(RETRO_SCHEMA.properties.evidence.items.properties.category.enum).toEqual([
+			...RETRO_CATEGORIES,
+			'none'
+		]);
+		expect(RETRO_SCHEMA.required).toEqual(
+			expect.arrayContaining(['evidence', 'proposals', 'forNightjar'])
+		);
+	});
+
+	it('reads a proposed Feature file, with each ref labelled, its proposals and the For Nightjar text', async () => {
+		const answer = {
+			outcome: 'proposed',
+			summary: 'Name it.',
+			featureFile: FEATURE_FILE,
+			evidence: [{ ref: 'F1', category: 'navigation' }],
+			proposals: [
+				{ title: 'Name the check', category: 'navigation', severity: 'high', evidence: ['F1'] }
+			],
+			forNightjar: ' The skill asks for no criterion. '
+		};
 		const { session } = fakeSession(done(answer));
 		expect(await codingAgent(SETUP, session).retro(retroRequest())).toEqual({
 			kind: 'proposed',
 			summary: 'Name it.',
 			featureFile: FEATURE_FILE,
+			findings: {
+				evidence: [{ ref: 'F1', category: 'navigation' }],
+				proposals: [
+					{ title: 'Name the check', category: 'navigation', severity: 'high', evidence: ['F1'] }
+				],
+				forNightjar: 'The skill asks for no criterion.'
+			},
 			sessionId: 's-13',
 			costUsd: 2.5
 		});
 	});
 
-	it('reads an answer that proposes nothing', async () => {
-		const answer = { outcome: 'nothing', summary: 'Network faults.', featureFile: '' };
+	it('reads an answer that proposes nothing, and one that found nothing to label', async () => {
+		const answer = {
+			outcome: 'nothing',
+			summary: 'Network faults.',
+			featureFile: '',
+			evidence: [{ ref: 'F1', category: 'none' }],
+			proposals: [],
+			forNightjar: ''
+		};
 		const { session } = fakeSession(done(answer));
 		expect(await codingAgent(SETUP, session).retro(retroRequest())).toMatchObject({
 			kind: 'nothing',
-			summary: 'Network faults.'
+			summary: 'Network faults.',
+			findings: { evidence: [{ ref: 'F1', category: 'none' }], proposals: [], forNightjar: '' }
+		});
+		const bare = { outcome: 'nothing', summary: 'Network faults.', featureFile: '' };
+		const other = fakeSession(done(bare));
+		expect(await codingAgent(SETUP, other.session).retro(retroRequest())).toMatchObject({
+			kind: 'nothing',
+			findings: { evidence: [], proposals: [], forNightjar: '' }
+		});
+	});
+
+	it('fails on a category not known', async () => {
+		const answer = {
+			outcome: 'nothing',
+			summary: 'Odd.',
+			featureFile: '',
+			evidence: [{ ref: 'F1', category: 'luck' }]
+		};
+		const { session } = fakeSession(done(answer));
+		expect(await codingAgent(SETUP, session).retro(retroRequest())).toMatchObject({
+			kind: 'failed',
+			why: 'it answered in a shape not known'
 		});
 	});
 
@@ -1954,9 +2258,10 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 		// a token beside a config folder wins over it, so the token is what was refused
 		const both = { ...SETUP, env: { ...profile.env, CLAUDE_CODE_OAUTH_TOKEN: 't' } };
+		const refused: unknown = expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused');
 		expect(await ended({ kind: 'signed-out' }, both)).toMatchObject({
 			kind: 'paused',
-			why: expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused') as unknown
+			why: refused
 		});
 	});
 
@@ -2120,14 +2425,12 @@ const judgeRequest = (): JudgeRequest => ({
 	takes: [
 		{
 			k: 1,
-			model: 'opus',
 			rounds: 1,
 			lines: 12,
 			diff: { text: '+++ b/one.ts\n+first', truncated: false }
 		},
 		{
 			k: 3,
-			model: null,
 			rounds: 0,
 			lines: 40,
 			diff: { text: '+++ b/three.ts\n+third', truncated: true }
@@ -2170,15 +2473,15 @@ describe('the judge of the Takes', () => {
 		expect(prompt).toContain('# The Feature: #1 One escape\n\nEscape once.');
 		expect(prompt).toContain('# The Ticket: #2 Share the function\n\nMove it.');
 		expect(prompt).toContain(
-			'## Take 1\n\nOn opus; 1 fix round; 12 changed lines.\n\n```diff\n+++ b/one.ts\n+first\n```'
+			'## Take 1\n\n1 fix round; 12 changed lines.\n\n```diff\n+++ b/one.ts\n+first\n```'
 		);
 		expect(prompt).toContain(
-			'## Take 3\n\nOn the default model; 0 fix rounds; 40 changed lines. The diff is cut here, and the rest is not shown.\n\n```diff\n+++ b/three.ts\n+third\n```'
+			'## Take 3\n\n0 fix rounds; 40 changed lines. The diff is cut here, and the rest is not shown.\n\n```diff\n+++ b/three.ts\n+third\n```'
 		);
 		expect(prompt).toContain('"winner", the number of the Take you pick (one of 1, 3)');
 	});
 
-	it('tells it to judge by the Ticket alone, never by order or model, and that it sees only the diffs', async () => {
+	it('tells it to judge by the Ticket alone, never by order, and that it sees only the diffs', async () => {
 		const { sent, session } = fakeSession(done({ winner: 1, reason: 'Fine.' }));
 		await codingAgent(SETUP, session).judge(judgeRequest());
 		const prompt = sent[0]?.prompt ?? '';
@@ -2188,9 +2491,7 @@ describe('the judge of the Takes', () => {
 		expect(prompt).toContain(
 			'Prefer the simpler change only between Takes that do what the Ticket asks equally well.'
 		);
-		expect(prompt).toContain(
-			"The Takes' order and the model each ran on are no reason to pick one: judge the change alone."
-		);
+		expect(prompt).toContain("The Takes' order is no reason to pick one: judge the change alone.");
 		expect(prompt).toContain('You see each Take only as its diff below.');
 		expect(prompt).toContain("no Take's files are there to read or run");
 		expect(prompt).toContain('You only read: change no file');

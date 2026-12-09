@@ -20,10 +20,9 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toContain('#themes');
 	});
 
-	it('keeps the mark in the bar of every page on a phone', () => {
-		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
-		expect(phone).toContain('.mark {');
-		expect(phone).not.toMatch(/\.mark \{[^}]*display: none/);
+	it('keeps the mark in the sidebar of every page at every width', () => {
+		expect(STYLE).toMatch(/^\.mark \{/m);
+		expect(STYLE).not.toMatch(/\.mark[^{]*\{[^}]*display: none/);
 	});
 
 	it('underlines a link in a spec, as the page’s other text links are', () => {

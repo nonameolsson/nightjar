@@ -1,20 +1,19 @@
 // The feedback suite is no rubber stamp: a Code host that breaks one rule fails the case for it.
 import { describe, expect, it } from 'vitest';
-import type { CodeHost, Feedback } from '../code-host.js';
+import type { Feedback } from '../code-host.js';
 import { FOOTER } from '../footer.js';
-import { fakeCodeHostHarness } from '../fakes/harness.js';
+import { asFakeCodeHost, fakeCodeHostHarness } from '../fakes/harness.js';
 import type { CodeHostHarness } from './code-host.js';
 import { feedbackContract } from './feedback.js';
-
-type Answering = CodeHost & Required<Pick<CodeHost, 'feedback' | 'reply'>>;
 
 // the fake Code host with its feedback read through `change`
 function reading(change: (list: Feedback[]) => Feedback[]): CodeHostHarness {
 	return async () => {
 		const subject = await fakeCodeHostHarness();
-		const host = subject.codeHost as Answering;
-		const feedback: Answering['feedback'] = async (pull) => change(await host.feedback(pull));
-		return { ...subject, codeHost: { ...host, feedback } };
+		const host = asFakeCodeHost(subject.codeHost);
+		const reads = host.feedback;
+		host.feedback = async (pull) => change(await reads(pull));
+		return subject;
 	};
 }
 
@@ -57,15 +56,16 @@ describe('the feedback contract', () => {
 	it('fails a Code host that reads its own replies as feedback', async () => {
 		const harness: CodeHostHarness = async () => {
 			const subject = await fakeCodeHostHarness();
-			const host = subject.codeHost as Answering;
+			const host = asFakeCodeHost(subject.codeHost);
 			const bench = subject.bench;
 			if (bench === undefined) throw new Error('the fake has a bench');
 			// every reply comes back as a comment by a trusted person, with the footer cut off
-			const reply: Answering['reply'] = async (pull, id, body) => {
-				await host.reply(pull, id, body);
+			const replies = host.reply;
+			host.reply = async (pull, id, body) => {
+				await replies(pull, id, body);
 				await bench.give(pull, { kind: 'comment', author: 'ann', trusted: true, body });
 			};
-			return { ...subject, codeHost: { ...host, reply } };
+			return subject;
 		};
 		await expect(caseNamed("never reads Nightjar's own words").run(harness)).rejects.toThrow();
 	});
