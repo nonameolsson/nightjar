@@ -1263,6 +1263,7 @@ describe('workflows', () => {
 		['tests', ['gaps', 'cover']],
 		['simplify', ['simplify']],
 		['performance', ['profile', 'speed-up']],
+		['accessibility', ['a11y-audit', 'a11y-fix']],
 		['security', ['scan', 'harden']],
 		['deps', ['audit', 'trim']],
 		['code-review', ['review', 'address']],
