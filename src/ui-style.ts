@@ -473,7 +473,7 @@ tr[hidden] { display: none; }
 @keyframes grow-up { from { transform: scaleY(0); } }
 .measures .meta b { color: var(--ink); font-weight: 500; }
 .measures .firstrun { line-height: 1.5; max-width: 70ch; text-wrap: pretty; }
-/* the Retros section, under every period and set apart from them by a Hairline, as it counts its own 30 days: a small table a Retro, its measures as rows and the Builds before and after its Feature merged as columns, each figure over its counts, right-aligned in tabular figures, then the change as the tab's arrow and words, in Ink and Muted alone, as a lower number is not always the Retro's doing */
+/* a lower number is not always the Retro's doing, so the change is shown in Ink and Muted alone, with no colour */
 .measures .retros { border-top: 1px solid var(--line); margin-top: 36px; }
 .measures .retros > h3 { margin-top: 12px; }
 .retros > .meta { font-size: 13px; margin: 0 0 4px; max-width: 70ch; text-wrap: pretty; }
