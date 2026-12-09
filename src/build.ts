@@ -33,6 +33,7 @@ import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import {
 	PREFLIGHT_SENTENCE,
+	preflightRetrySentence,
 	OUT_OF_REACH_FIX,
 	preflight,
 	preflightMissText,
@@ -1609,14 +1610,16 @@ class FeatureRun {
 		const day = this.dailyPause();
 		if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 		this.place = { kind: 'preflight' };
-		await writeStatusNote(this.deps, this.feature, {
-			state: 'building',
-			sentence: PREFLIGHT_SENTENCE,
-			tickets: this.listed(),
-			pull: null,
-			next: null,
-			session: this.session
-		});
+		const noted = (sentence: string) =>
+			writeStatusNote(this.deps, this.feature, {
+				state: 'building',
+				sentence,
+				tickets: this.listed(),
+				pull: null,
+				next: null,
+				session: this.session
+			});
+		await noted(PREFLIGHT_SENTENCE);
 		const end = await preflight({
 			codingAgent: this.deps.codingAgent,
 			newId: this.deps.newId,
@@ -1640,7 +1643,8 @@ class FeatureRun {
 			tree: this.tree,
 			log: (entry) => this.log(entry),
 			note: this.note,
-			building: (session, attempt) => this.building(null, 'preflight', session, NO_ROUND, attempt)
+			building: (session, attempt) => this.building(null, 'preflight', session, NO_ROUND, attempt),
+			retrying: (attempt) => noted(preflightRetrySentence(attempt, TRIES))
 		});
 		switch (end.kind) {
 			case 'paused':
@@ -2393,6 +2397,8 @@ class FeatureRun {
 				},
 				reset: { to: 'commit', commit: before },
 				usd: cap,
+				// every Try together runs within the review's minutes, as the judge reads as the Review does
+				deadline: this.deps.now().getTime() + this.setup.limits.reviewMinutes * 60_000,
 				line: { step: 'judge', ticket: ticket.id },
 				// shown as the Ticket's build, which it ends
 				building: (sessionId, attempt) =>
@@ -5114,7 +5120,7 @@ async function reviewAxis(o: {
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
 	const name = AXIS_NAMES[axis];
-	// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+	// each issue the axis found, tagged with the axis
 	const issuesOf = (review: Review) => review.issues.map((i) => ({ ...i, axis }));
 	const { answer: got, sessionId } = await runSession<ReviewOutcome>(runnerOf(deps, setup, tree), {
 		name: `${hash(feature.id)}: ${name} axis`,
@@ -5124,6 +5130,8 @@ async function reviewAxis(o: {
 		},
 		reset: { to: 'commit', commit: before },
 		usd: setup.limits.reviewUsd,
+		// every Try together runs within the review's minutes
+		deadline: deps.now().getTime() + setup.limits.reviewMinutes * 60_000,
 		// each axis's ledger line is its own, so its cost and Session read apart
 		line: { step: 'review', ticket: null, axis },
 		building: (id, attempt) =>
@@ -5138,7 +5146,7 @@ async function reviewAxis(o: {
 					tickets
 				})
 			),
-		request: ({ sessionId: id, budgetUsd }) =>
+		request: ({ sessionId: id, budgetUsd, minutes }) =>
 			deps.codingAgent.review({
 				kind: 'review',
 				axis,
@@ -5148,6 +5156,7 @@ async function reviewAxis(o: {
 				tickets: built,
 				declined,
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
+				...(minutes === undefined ? {} : { minutes }),
 				budgetUsd
 			}),
 		outcome: (answer) => {
@@ -5157,6 +5166,7 @@ async function reviewAxis(o: {
 				// no Session ran, so the ledger has no line
 				case 'skipped':
 					return null;
+				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
 				case 'reviewed':
 					return { outcome: verdictOf(issuesOf(answer.review)), end: 'done' };
 				// a stopped review is one that did not finish: the run is past its last Ticket
@@ -5190,6 +5200,7 @@ async function reviewAxis(o: {
 		case 'reviewed': {
 			const { summary } = got.review;
 			const issues = issuesOf(got.review);
+			// Nightjar's verdict, as the ledger line has it
 			const verdict = verdictOf(issues);
 			note({ kind: 'review', axis, verdict, summary, issues, session: sessionId });
 			return {

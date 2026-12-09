@@ -15,9 +15,18 @@ export type PreflightEnd =
 	| { readonly kind: 'none'; readonly why: string }
 	| Halt;
 
+const PREFLIGHT_WORDS =
+	'Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket';
+
 // The Status note's sentence while the Preflight runs, under the Building state word.
-export const PREFLIGHT_SENTENCE =
-	'Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket.';
+export const PREFLIGHT_SENTENCE = `${PREFLIGHT_WORDS}.`;
+
+// The same sentence while Try `attempt` of `of` waits to start after a Passing fault, worded as a Ticket's retry is.
+export const preflightRetrySentence = (attempt: number, of: number) =>
+	`${PREFLIGHT_WORDS}, retrying after a fault (try ${String(attempt)} of ${String(of)}).`;
+
+// The share of its cap a Preflight needs left to start another Try. A Preflight costs cents, so the floor every other Session needs, a dollar, would leave the default $1 cap no room for a retry.
+export const PREFLIGHT_RETRY_SHARE = 0.25;
 
 // The words a run's Status note line and its pull request's headline end with, when its Preflight gave no answer.
 export const preflightMissText = (why: string) =>
@@ -63,6 +72,8 @@ export interface PreflightContext {
 	readonly note: Note;
 	// marks the run building, as Try `attempt` of the Session `session`
 	readonly building: (session: string, attempt: number) => void;
+	// says on the Status note that Try `attempt` is about to start, for a run that has one
+	readonly retrying?: (attempt: number) => void | Promise<void>;
 }
 
 // The ledger's words for one Try's answer; a Try that changed a file is already a lasting failure by then.
@@ -103,6 +114,7 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 		start: { kind: 'fresh', said: (id) => `#${feature.id}: Preflight, session ${id}` },
 		reset: { to: 'commit', commit: before },
 		usd,
+		floorUsd: usd * PREFLIGHT_RETRY_SHARE,
 		deadline: ctx.now().getTime() + minutes * 60_000,
 		line: { step: 'preflight', ticket: null },
 		request: async (t) => {
@@ -143,7 +155,8 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 		},
 		building: (session, attempt) => ctx.building(session, attempt),
 		outcome: wordedOf,
-		log: ctx.log
+		log: ctx.log,
+		...(ctx.retrying === undefined ? {} : { retrying: ctx.retrying })
 	});
 	const { answer: got } = ran;
 	const none = (why: string): PreflightEnd => {

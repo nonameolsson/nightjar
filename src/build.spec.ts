@@ -1160,6 +1160,34 @@ describe('the Preflight', () => {
 		});
 	});
 
+	it('says the Try on the Status note while a Preflight waits to try again after a Passing fault', async () => {
+		const world = makeWorld();
+		const seen: string[] = [];
+		world.preflightAgent = (req) => {
+			seen.push(headlineOf(world));
+			return askedOf(world, 'preflight').length === 1
+				? {
+						kind: 'failed',
+						why: 'overloaded',
+						failure: 'passing',
+						sessionId: req.sessionId,
+						costUsd: 0.1
+					}
+				: {
+						kind: 'answered',
+						answer: { answer: 'buildable' },
+						sessionId: req.sessionId,
+						costUsd: 0.4
+					};
+		};
+		await buildFeature(deps(world), on(world), '1');
+		expect(seen).toEqual([
+			'**Building**: Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket.',
+			'**Building**: Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket, retrying after a fault (try 2 of 3).'
+		]);
+		expect(preflights(world).map((e) => e.failure)).toEqual(['passing', undefined]);
+	});
+
 	it('runs no Preflight on a Feature with a Ticket already built on its branch', async () => {
 		const world = makeWorld();
 		world.acts['3'] = 'ask';
@@ -2718,6 +2746,24 @@ describe('buildFeature', () => {
 			['built', undefined]
 		]);
 		expect(world.tracker.said('2')).toEqual([]);
+	});
+
+	it("gives a build's later Tries the minutes left of the Ticket's, and starts none the wait would leave no minutes for", async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'flaky';
+		// 24 seconds, less than the 30 the first wait takes
+		await buildFeature(
+			deps(world),
+			setup(world, { limits: { ...LIMITS, ticketMinutes: 0.4 } }),
+			'1'
+		);
+		expect(askedOf(world, 'build').map((r) => [r.ticket.id, r.minutes])).toEqual([['2', 0.4]]);
+		expect(world.waits).toEqual([]);
+		expect(
+			ledger(world)
+				.filter((e) => e.step === 'build' && e.ticket === '2')
+				.map((e) => e.failure)
+		).toEqual(['passing']);
 	});
 
 	it('tries a fix round again after a passing failure, from what the build left', async () => {

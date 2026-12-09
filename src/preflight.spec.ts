@@ -177,16 +177,39 @@ describe('the Preflight', () => {
 		expect(b.logged).toHaveLength(3);
 	});
 
-	it('starts no retry the cap leaves no money for', async () => {
+	it('tries again at its default $1 cap, with a quarter of it left, and says each Try before it starts', async () => {
+		const { b, ctx } = bench((req) =>
+			req.sessionId === 's-1'
+				? {
+						kind: 'failed',
+						why: 'overloaded',
+						failure: 'passing',
+						sessionId: req.sessionId,
+						costUsd: 0.1
+					}
+				: answering({ answer: 'buildable' })(req)
+		);
+		const retrying: number[] = [];
+		expect(await preflight({ ...ctx, retrying: (attempt) => void retrying.push(attempt) })).toEqual(
+			{ kind: 'answered', answer: { answer: 'buildable' } }
+		);
+		expect(b.asked.map((r) => [r.sessionId, r.budgetUsd])).toEqual([
+			['s-1', 1],
+			['s-2', 0.9]
+		]);
+		expect(retrying).toEqual([2]);
+	});
+
+	it('starts no retry with less than a quarter of its cap left', async () => {
 		const { b, ctx } = bench((req) => ({
 			kind: 'failed',
 			why: 'overloaded',
 			failure: 'passing',
 			sessionId: req.sessionId,
-			costUsd: 0.6
+			costUsd: 0.8
 		}));
-		// $0.90 is left of $1.50, under the $1 a Session needs
-		expect(await preflight({ ...ctx, caps: { usd: 1.5 } })).toMatchObject({ kind: 'none' });
+		// $0.20 is left of the default $1, under its $0.25 quarter
+		expect(await preflight(ctx)).toMatchObject({ kind: 'none' });
 		expect(b.asked).toHaveLength(1);
 		expect(b.waits).toEqual([]);
 	});

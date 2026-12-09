@@ -189,6 +189,16 @@ describe('buildingSentence', () => {
 			'Feedback round on #12, answering 1 reply.'
 		);
 	});
+
+	it('says the Try of a Feedback round retrying after a Passing fault', () => {
+		expect(
+			buildingSentence({
+				ticket: null,
+				feedbackRound: { pull: 12, replies: 3 },
+				retry: { attempt: 2, of: 3 }
+			})
+		).toBe('Feedback round on #12, answering 3 replies, retrying after a fault (try 2 of 3).');
+	});
 });
 
 describe('feedbackAnsweredSentence', () => {

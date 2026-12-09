@@ -198,8 +198,8 @@ export interface StepsSetup {
 	readonly env: Env;
 	// the reserved ports; the serve command listens on the first
 	readonly portEnv?: Readonly<Record<string, string>>;
-	// a Step without its own budget runs on a Ticket's
-	readonly limits: { readonly ticketUsd: number };
+	// a Step without its own budget runs on a Ticket's, and each round's Tries together on a Ticket's minutes
+	readonly limits: { readonly ticketUsd: number; readonly ticketMinutes: number };
 }
 
 // What the build loop lends a Workflow's Steps.
@@ -441,6 +441,8 @@ export class WorkflowRun {
 							: { kind: 'resume', sessionId },
 					reset: { to: 'snapshot', mark },
 					usd: budget,
+					// every Try of the round together runs within a Ticket's minutes
+					deadline: run.now().getTime() + setup.limits.ticketMinutes * 60_000,
 					line: { step: 'step', ticket: after },
 					building: (id, attempt) => run.building(after, id, { round, rounds }, attempt, step.name),
 					request: (t) =>
@@ -460,6 +462,7 @@ export class WorkflowRun {
 							...(diff === undefined ? {} : { diff }),
 							left,
 							...(cut === null ? {} : { cut: cut.session }),
+							...(t.minutes === undefined ? {} : { minutes: t.minutes }),
 							budgetUsd: t.budgetUsd
 						}),
 					outcome: (answer) => {
