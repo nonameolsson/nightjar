@@ -280,7 +280,7 @@ Type: `integer`
 
 Allowed: at least 0, at most 5.
 
-How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. 2 when left out; 0 keeps the review advisory
+How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. 3 when left out; 0 keeps the review advisory
 
 ### `review.usd`
 

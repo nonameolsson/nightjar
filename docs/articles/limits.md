@@ -17,7 +17,7 @@ Each has a default, and the key that changes it: in the repo's [`factory.json`](
 | Spend, minutes and fix rounds per Feedback round | as per Ticket: $15, 60, 3 | `limits` |
 | Feedback rounds a request for changes starts, per pull request | 5 | `limits.feedbackRounds` |
 | Spend, minutes and fix rounds per Review round | as per Ticket: $15, 60, 3 | `limits` |
-| Review rounds per build   | 2            | `review.fixRounds` |
+| Review rounds per build   | 3            | `review.fixRounds` |
 | Spend per review          | $3           | `review.usd` |
 | Minutes per review        | 10           | `review.minutes` |
 | Spend and minutes per judge of a Ticket's Takes | as per review: $3, 10 | `review.usd`, `review.minutes` |
