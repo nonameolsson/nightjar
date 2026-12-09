@@ -192,8 +192,8 @@ const ClosedListedSchema = ListedPullSchema.extend({ merged_at: z.string().nulli
 // How many pull requests the list gives to a page, which `PAGE` asks for.
 const PAGE_SIZE = 100;
 
-// The most pages of closed pull requests one look for merges reads: a run off for long enough to need more misses the merges past them.
-const MERGED_PAGES = 10;
+// The most pages of closed pull requests one look for merges reads (50 pages of 100, so 5,000 pull requests): a run off for long enough to need more misses the merges past them.
+const MERGED_PAGES = 50;
 
 // The combined status: the latest status of each context.
 const StatusesSchema = z.looseObject({
