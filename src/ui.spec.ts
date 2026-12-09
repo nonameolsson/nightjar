@@ -4931,6 +4931,47 @@ describe('nightjar ui Session page', () => {
 		expect(style).not.toMatch(/\.tx-diff span\s*\{/);
 	});
 
+	it('highlights the code of each MultiEdit diff and of a Write, still escaped, one line at a time', async () => {
+		const call = (id: string, name: string, input: object) =>
+			assistant({ type: 'tool_use', id, name, input });
+		const answer = (id: string) => ({
+			type: 'user',
+			message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }
+		});
+		transcript('sess-1', [
+			call('a', 'MultiEdit', {
+				file_path: 'src/y.ts',
+				edits: [
+					{ old_string: 'const a = <1>;', new_string: 'const a = <2>;' },
+					{ old_string: 'const t = "old";', new_string: 'const t = "new";' }
+				]
+			}),
+			answer('a'),
+			// a string left open at the end of a line must not run into the next line
+			call('b', 'Write', { file_path: 'src/z.ts', content: 'const s = "open\nreturn 3;\n' }),
+			answer('b')
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		const multi = detailOf(page, 1);
+		expect(multi).toContain(
+			'<h3>Edit 1 of 2</h3><pre class="tx-diff">' +
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">1</span>&#62;;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">2</span>&#62;;</span></pre>'
+		);
+		expect(multi).toContain(
+			'<h3>Edit 2 of 2</h3><pre class="tx-diff">' +
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;old&#34;</span>;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;new&#34;</span>;</span></pre>'
+		);
+		const written = detailOf(page, 2);
+		expect(written).toContain(
+			'<pre class="tx-diff">' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> s = <span class="tk-string">&#34;open</span></span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">return</span> <span class="tk-number">3</span>;</span></pre>'
+		);
+	});
+
 	describe('a copy in Claude Code', () => {
 		let home: string;
 		beforeEach(() => {
