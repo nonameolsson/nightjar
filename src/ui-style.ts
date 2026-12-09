@@ -351,6 +351,30 @@ tr[hidden] { display: none; }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .overview pre { background: var(--bg); }
+/* the Overview's Standings: one washed region each, tighter, whose Features are rows split by a Hairline tinted by its hue, not text floating on the wash; no second box inside */
+.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) { margin-top: 10px; padding: 6px 10px; }
+.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2 { margin-bottom: 2px; min-height: 24px; }
+.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > .empty { margin: 0 0 2px; }
+.overview section:is(#shelf, #queue, #waiting, #pull, #merged) > ul { margin: 0; }
+.overview section:is(#shelf, #queue, #waiting, #pull, #merged) > ul > li { border-top: 1px solid color-mix(in oklab, var(--h) 18%, var(--line)); padding: 2px 0; }
+/* a Pull request or Merged row: the id and title, then its facts in Muted and its pull request as a plain link at the row's end; nothing waits to be pressed there */
+.overview :is(#pull, #merged) li { align-items: center; display: flex; flex-wrap: wrap; gap: 0 6px; }
+.overview :is(#pull, #merged) li > .end { align-items: center; display: inline-flex; gap: 8px; margin-left: auto; white-space: nowrap; }
+.overview :is(#pull, #merged) .end small { font-variant-numeric: tabular-nums; }
+.overview :is(#pull, #merged) .end a.act { border: 0; border-radius: 0; font-size: 12px; gap: 4px; height: auto; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.overview :is(#pull, #merged) .end a.act:hover { background: none; text-decoration-color: currentColor; }
+/* the Current build: each build's line with its clock and cost at its end, the Ticket it is on beneath, its Tickets and the end of its Transcript; a second build starts under a Hairline */
+.overview #current > p { margin: 0; }
+.overview #current > p:has(> small > time) { align-items: center; display: flex; flex-wrap: wrap; gap: 0 6px; min-height: 24px; }
+.overview #current > p:has(> small > time) > small { font-variant-numeric: tabular-nums; margin-left: auto; }
+.overview #current > p:has(> small > time):not(:first-of-type) { border-top: 1px solid color-mix(in oklab, var(--h) 18%, var(--line)); margin-top: 8px; padding-top: 4px; }
+.overview #current > ul { margin: 2px 0 0; }
+.overview #current li { padding: 0; }
+.overview #current > pre { margin: 6px 0 2px; }
+/* All Logbooks: one Hairline-split row each, its Sessions, cost and last time at the row's end, in as many columns of at least 30rem as the width holds */
+.overview #logbooks > ul { column-gap: 32px; column-width: 30rem; margin: 0; }
+.overview #logbooks li { align-items: center; border-bottom: 1px solid var(--line); break-inside: avoid; display: flex; flex-wrap: wrap; gap: 0 12px; padding: 1px 0; }
+.overview #logbooks li > small { font-variant-numeric: tabular-nums; margin-left: auto; }
 /* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost or reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. A hue on this tab is always a state: money lost or reworked in Fault Red (the lead's wash, its dollars, Lost or reworked's bars and the rework bars), what to change first in Waiting on you's amber, as the Your move band is, the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape; every other bar is one ink */
 /* the tab's type: a 14px body at 1.45, secondary lines one step down at 13px, labels 13px 500 Muted, section heads 16px, the title, the figures and the Flow's counts 20px, the lead's dollars 32px; prose at 1.5 to about 70 characters */
 .measures { font-size: 14px; line-height: 1.45; max-width: 76rem; }
@@ -1572,6 +1596,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.sweepgrid tbody td.col-checks { grid-area: checks; }
 	.sweepgrid tbody td.col-release { grid-area: release; }
 	.sweepgrid tbody td.col-links { grid-area: links; }
+	/* the Overview's Pull request and Merged rows: where the facts and the pull request do not fit beside the title they start the next line together, from the left, not hanging at the right */
+	.overview :is(#pull, #merged) li > .end { margin-left: 0; }
+	.overview :is(#pull, #merged) li > button.open { flex: 1 1 auto; }
 	.split dl div { grid-template-columns: 1fr; }
 	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
 	.wf-stack table { min-width: 0; }

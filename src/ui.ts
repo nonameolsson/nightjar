@@ -506,8 +506,9 @@ function week(view: FactoryView): Html {
 const overviewSection = (s: Standing, count: number | null, body: Html, more: Html | '' = '') =>
 	html`<section id="${s}"><h2>${escape(STANDING_WORDS[s])}${count === null ? html`` : html` <i class="tally">${count}</i>`}${more}</h2>${body}</section>`;
 
-const overviewItem = (card: FeatureCard, links: Links, rest: Html | '' = '') =>
-	html`<li>${card.id === '' ? html`` : idHtml(card.id, links)} ${titleHtml(card)}${rest}</li>`;
+// `end`, what a row says last (its facts, its pull request), stays together at the row's end, and moves under the title as one where the line is short
+const overviewItem = (card: FeatureCard, links: Links, rest: Html | '' = '', end: Html | '' = '') =>
+	html`<li>${card.id === '' ? html`` : idHtml(card.id, links)} ${titleHtml(card)}${rest}${end === '' ? html`` : html` <span class="end">${end}</span>`}</li>`;
 
 function overviewQueue(all: Features, lists: Lists, links: Links): Html {
 	let body: Html;
@@ -608,7 +609,7 @@ function current(view: FactoryView, links: Links): Html {
 `
 		);
 		return joinHtml([
-			html`<p>${idHtml(doing.feature, links)}${doing.title === undefined ? html`` : html` ${escape(doing.title)}`} <time data-since="${escape(featureStart(doing))}"></time> ${escape(dollars(costUsd))}</p>`,
+			html`<p>${idHtml(doing.feature, links)}${doing.title === undefined ? html`` : html` ${escape(doing.title)}`} <small><time data-since="${escape(featureStart(doing))}"></time> ${escape(dollars(costUsd))}</small></p>`,
 			html`<p>${finishingText(paused)}${stepLine(doing)}</p>`,
 			progress === '' ? html`` : html`<ul>${progress}</ul>`,
 			lines === '' ? html`` : html`<pre>${lines}</pre>`
@@ -678,7 +679,8 @@ function overviewMerged(all: Features, links: Links): Html {
 		overviewItem(
 			c,
 			links,
-			html` ${pullLinkHtml(c.url, html`pull request`)} <small>merged ${stampHtml(c.at)}</small>`
+			'',
+			html`<small>merged ${stampHtml(c.at)}</small> ${pullLinkHtml(c.url, html`pull request`)}`
 		);
 	const body =
 		typeof merged === 'string' || merged.length === 0
@@ -689,10 +691,13 @@ function overviewMerged(all: Features, links: Links): Html {
 
 function overviewPull(all: Features, links: Links): Html {
 	const li = (c: PullCard) => {
-		const cost = c.done === undefined ? '' : html` ${escape(dollars(c.done.costUsd))}`;
-		const said = pullSaid(c);
-		const rest = html`${cost}${said === '' ? html`` : html` <small>${escape(said)}</small>`}${notesText(c)}`;
-		return overviewItem(c, links, html` ${pullCardLink(c)}${rest}`);
+		// its cost and what the Code host said of it in one Muted run, which sits at the row's end
+		const facts = [
+			...(c.done === undefined ? [] : [escape(dollars(c.done.costUsd))]),
+			...(pullSaid(c) === '' ? [] : [escape(pullSaid(c))])
+		];
+		const said = facts.length === 0 ? html`` : html`<small>${joinHtml(facts, html` · `)}</small> `;
+		return overviewItem(c, links, notesText(c), html`${said}${pullCardLink(c)}`);
 	};
 	const body =
 		all.pull.length === 0

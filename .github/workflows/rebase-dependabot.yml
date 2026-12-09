@@ -21,9 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      # Dependabot may ignore a command from github-actions[bot]: if it does, add a PAT or GitHub App token with pull-request write as this secret
+      # Dependabot takes no command from github-actions[bot] ("only users with push access"): set this secret to a PAT or GitHub App token with pull-request write, from an account with push access
       GH_TOKEN: ${{ secrets.DEPENDABOT_COMMAND_TOKEN || github.token }}
       REPO: ${{ github.repository }}
+      HAS_TOKEN: ${{ secrets.DEPENDABOT_COMMAND_TOKEN != '' }}
     steps:
       - name: Ask Dependabot to rebase its red pull requests that are behind
         run: |
@@ -50,12 +51,14 @@ jobs:
               echo "#$n: behind but not red, skipped"
               continue
             fi
-            # once per head commit: a rebase gives a new head, and a command already asked for this one waits on Dependabot
+            # once per head commit, as a rebase gives a new head. With the secret, an ask Dependabot answered without a rebase, or left unanswered past an hour, is asked again. Without it Dependabot refuses github-actions[bot] ("only users with push access"), so every ask since the head counts, and a push to main does not make it refuse again
             pushed=$(gh api "repos/$REPO/commits/$sha" --jq .commit.committer.date)
-            asked=$(gh api "repos/$REPO/issues/$n/comments?per_page=100" \
-              --jq "[.[] | select(.created_at > \"$pushed\" and (.body | startswith(\"@dependabot rebase\")))] | length")
-            if [ "$asked" != 0 ]; then
-              echo "#$n: rebase already asked for $sha, skipped"
+            hour_ago=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
+            pending=$(gh api "repos/$REPO/issues/$n/comments?per_page=100" \
+              --jq "[.[] | select(.created_at > \"$pushed\") | select((.body | startswith(\"@dependabot rebase\")) or .user.login == \"dependabot[bot]\")] | if env.HAS_TOKEN == \"true\" then (last | . != null and (.body | startswith(\"@dependabot rebase\")) and .created_at > \"$hour_ago\") else any(.body | startswith(\"@dependabot rebase\")) end")
+            if [ "$pending" = true ]; then
+              echo "#$n: rebase asked for $sha, waiting on Dependabot"
+              [ "$HAS_TOKEN" = true ] || echo "::warning::Dependabot takes no command from github-actions[bot]: add DEPENDABOT_COMMAND_TOKEN"
               continue
             fi
             gh api "repos/$REPO/issues/$n/comments" -f body='@dependabot rebase' >/dev/null
