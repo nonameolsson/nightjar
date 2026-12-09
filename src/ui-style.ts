@@ -442,7 +442,7 @@ tr[hidden] { display: none; }
 .measures .lede > p, .measures .lede > .define { display: inline; margin: 0; }
 .lost { border-top: 1px solid var(--line); }
 .lost:last-child { border-bottom: 1px solid var(--line); }
-.lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 25rem) 9.5rem 6.5rem minmax(9rem, 1fr); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
+.lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 25rem) 6rem 9.5rem 6.5rem minmax(9rem, 1fr); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
 .lost > summary::-webkit-details-marker { display: none; }
 .lost > summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; justify-self: center; transform: rotate(-45deg); width: 5px; }
 .lost[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
@@ -454,10 +454,11 @@ tr[hidden] { display: none; }
 .lost .amount b { font-weight: 600; }
 .lost .share { color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
 .lost summary .delta { justify-self: start; }
-/* what of a row's dollars no change to the repo prevents, under its amount */
-.lost .notyours { color: var(--muted); font-size: 13px; grid-column: 3; grid-row: 2; text-align: right; }
+/* what of a row's dollars no change to the repo prevents, on a line under the row that ends where its dollars do */
+.lost .notyours { color: var(--muted); font-size: 13px; grid-column: 2 / 5; grid-row: 2; text-align: right; }
 /* as long as the row's share of the window's spend, in Fault Red as the lead's dollars are; the other bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
-.lostbar { display: block; grid-column: 2; grid-row: 2; height: 6px; }
+/* in a column of its own between the name and the dollars, so a row is one line; the name, the dollars, the share and the change fall in the columns around it */
+.lostbar { align-self: center; display: block; grid-column: 3; grid-row: 1; height: 6px; }
 .lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
 .lostbar i, .ranked li[data-rework] .meter i { background: var(--fault); }
 /* the key in the heading of the bars by kind of work: a short Fault Red bar, then its words */
@@ -469,9 +470,9 @@ tr[hidden] { display: none; }
 .measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
 /* why the other refused calls cannot be added starts a line of its own, so the copy button ends the list it copies rather than sitting mid-sentence */
 .lost .fix .denied { display: block; margin-top: 4px; }
-/* an item's dollars end where the row's amount does: under a capped name, 25rem and a 16px gap past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
+/* an item's dollars end where the row's amount does: under a capped name, its 25rem, the bar's 6rem and two 16px gaps past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
 .lost .items { margin: 0; }
-.lost .body > .items, .lost .rest { max-width: min(calc(34.5rem + 16px), calc(100% - 15.5rem - 32px)); }
+.lost .body > .items, .lost .rest { max-width: min(calc(40.5rem + 32px), calc(100% - 15.5rem - 32px)); }
 .lost .items li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 10px; min-height: 28px; padding: 2px 0; }
 .lost .items li > b { font-weight: 500; margin-left: auto; }
 .lost .items .said { color: var(--muted); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
@@ -488,13 +489,22 @@ tr[hidden] { display: none; }
 .lost .rest[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .lost .rest > summary:hover { color: var(--ink); }
 .lost .rest > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mspend { display: grid; gap: 4px 48px; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
+/* by kind of work, then by model under it, so each list has the width for its bars and its notes */
+.mspend { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
 .ranked li { align-items: center; display: grid; gap: 2px 12px; grid-template-columns: minmax(7rem, 10rem) minmax(4rem, 1fr) minmax(5rem, auto); min-height: 26px; }
 .ranked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ranked .name code { background: none; padding: 0; }
 .meter { display: block; height: 8px; }
 .ranked .val { text-align: right; white-space: nowrap; }
 .ranked .val b { font-weight: 500; }
+@media (min-width: 761px) {
+	/* each row one line: the name, the bar in what width is left, the dollars in tabular figures down one edge, then its note in Muted, left-aligned in a column of its own, so a long note neither squeezes the bar nor pushes the dollars about */
+	.ranked ul { column-gap: 12px; display: grid; grid-template-columns: minmax(7rem, 10rem) minmax(3rem, 1fr) auto minmax(0, 22rem); }
+	.ranked li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+	.ranked .val { display: contents; }
+	.ranked .val b { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+	.ranked .val small { color: var(--muted); text-align: left; white-space: normal; }
+}
 .daily { margin-top: 14px; }
 /* every day's dollars as a table, in a fold under the chart, so a keyboard and a finger read a day the columns only show */
 .days > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: 13px; gap: 8px; list-style: none; margin-top: 6px; min-height: 28px; }
@@ -586,7 +596,7 @@ tr[hidden] { display: none; }
 .measures .retros h4 { align-items: baseline; color: var(--ink); display: flex; flex-wrap: wrap; font-size: 14px; gap: 2px 8px; margin: 18px 0 4px; }
 .retros h4 small { color: var(--muted); font-size: 13px; font-weight: 400; }
 .retros table { font-size: 13px; width: auto; }
-.retros tbody tr { border-top: 1px solid var(--line); }
+.retros tbody tr { border-top: 1px solid var(--line); height: auto; }
 .retros :is(th, td) { padding: 5px 0 5px 24px; vertical-align: top; }
 .retros :is(th, td):first-child { padding-left: 0; }
 .retros thead :is(th, td) { padding-bottom: 6px; }
@@ -602,9 +612,9 @@ tr[hidden] { display: none; }
 .retros .unlinked ul { list-style: none; margin: 4px 0; padding: 0; }
 .retros .unlinked li { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 8px; padding-block: 2px; }
 .retros .unlinked code.paste { overflow-wrap: anywhere; white-space: normal; }
-@media (max-width: 600px) {
-	.retros tbody th { min-width: 0; }
-	.retros :is(th, td) { padding-left: 12px; }
+@media (min-width: 761px) {
+	/* a Retro's side on one line: the counts it rests on in Muted at the cell's start, its figure at the end, so the figures line up down the column and a row is one line, not two */
+	.retros td small { float: left; margin-right: 12px; }
 }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
 .entry > .who > b { flex-basis: 100%; }
@@ -1543,10 +1553,22 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.wf-stack td { border: 0; display: grid; gap: 8px; grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
 	.wf-stack td::before { color: var(--muted); content: attr(data-label); font-size: 12px; }
 	.wf-stack td:empty { display: none; }
+	/* a Lost row on a phone: the name and the dollars, what no change prevents, then the share with the change at the line's end, then the bar */
 	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
-	.lost .share, .lost summary .delta, .lost .notyours { grid-column: 2 / -1; text-align: left; }
-	.lost .notyours { grid-row: auto; }
-	.lostbar { grid-row: auto; }
+	.lost .notyours, .lostbar { grid-column: 2 / -1; grid-row: auto; text-align: left; }
+	.lost .share { grid-column: 2; text-align: left; }
+	.lost summary .delta { grid-column: 3; justify-self: end; }
+	/* a Retro's table stacks: each measure's name across the phone, then Before, After and the change in three columns under the heads, so nothing scrolls sideways */
+	.retros :is(table, thead, tbody) { display: block; }
+	.retros tr { column-gap: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 0; }
+	.retros thead tr { border-bottom: 1px solid var(--line); }
+	.retros thead td:empty { display: none; }
+	.retros :is(th, td), .retros :is(th, td):first-child, .retros thead :is(th, td) { border: 0; padding: 0; }
+	.retros tbody th { grid-column: 1 / -1; min-width: 0; }
+	.retros :is(th, td) { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+	/* a change that wraps keeps its triangle on its first line */
+	.retros .delta { display: block; }
+	.retros .delta .arrow { display: inline-block; margin-right: 5px; vertical-align: 0.05em; }
 	.lost .body { padding-left: 0; }
 	/* the desktop's cap ends an item's dollars under the row's amount column, which a phone does not have; here they end at the row's edge */
 	.lost .body > .items, .lost .rest { max-width: none; }

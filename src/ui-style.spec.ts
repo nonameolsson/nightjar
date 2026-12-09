@@ -85,10 +85,10 @@ describe('the page stylesheet', () => {
 
 	it('caps a Lost row’s name, and ends its items’ dollars where its amount ends', () => {
 		expect(STYLE).toContain(
-			'grid-template-columns: 12px minmax(0, 25rem) 9.5rem 6.5rem minmax(9rem, 1fr);'
+			'grid-template-columns: 12px minmax(0, 25rem) 6rem 9.5rem 6.5rem minmax(9rem, 1fr);'
 		);
 		expect(STYLE).toContain(
-			'.lost .body > .items, .lost .rest { max-width: min(calc(34.5rem + 16px), calc(100% - 15.5rem - 32px)); }'
+			'.lost .body > .items, .lost .rest { max-width: min(calc(40.5rem + 32px), calc(100% - 15.5rem - 32px)); }'
 		);
 		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
 		// a phone has no amount column to end under, so the items take the row's width rather than a few letters of it
@@ -97,6 +97,24 @@ describe('the page stylesheet', () => {
 		expect(phone).toContain('.lostbar[data-small], .meter i[data-small] { display: none; }');
 		// and a ranked bar goes under its name, as wide as the name's column, not a 40px track beside it
 		expect(phone).toContain('.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }');
+	});
+
+	it('keeps the money’s dollars down one edge and a Retro’s table off the side of a phone', () => {
+		// one list over the other, each sharing its columns, so the dollars line up and a long note does not squeeze the bar
+		expect(STYLE).toContain(
+			'.mspend { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }'
+		);
+		expect(STYLE).toContain('.ranked li { grid-column: 1 / -1; grid-template-columns: subgrid; }');
+		// a Retro's side is one line where the page is wide
+		expect(STYLE).toContain('.retros td small { float: left; margin-right: 12px; }');
+		// the global 40px row height does not hold a Retro's row
+		expect(STYLE).toContain(
+			'.retros tbody tr { border-top: 1px solid var(--line); height: auto; }'
+		);
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		// and on a phone the table stacks, each measure's name over its Before, After and change
+		expect(phone).toContain('.retros :is(table, thead, tbody) { display: block; }');
+		expect(phone).toContain('.retros tbody th { grid-column: 1 / -1; min-width: 0; }');
 	});
 
 	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {
