@@ -104,7 +104,7 @@ export interface Loop {
 	readonly calls: readonly number[];
 }
 
-// Where the page can jump to: the first Tool call that failed, and the first Tool call of the loop that starts earliest; null where the Session has none.
+// Where the page can jump to: the first failed Tool call the Session did not recover from (src/failures.ts), and the first Tool call of the loop that starts earliest; null where the Session has none. A Session whose failures were all recovered has no `failed`, as one that had none.
 export interface Jumps {
 	readonly failed: number | null;
 	readonly loop: number | null;
@@ -684,7 +684,7 @@ export function sessionPassages(
 		folds: foldCalls(calls),
 		loops,
 		jumps: {
-			failed: calls.find((c) => c.failed)?.n ?? null,
+			failed: calls.find((c) => c.failed && (c.failure?.recovered ?? null) === null)?.n ?? null,
 			loop: loops.reduce<number | null>((at, l) => {
 				const first = l.calls[0];
 				return first === undefined || (at !== null && at <= first) ? at : first;

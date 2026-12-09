@@ -4320,7 +4320,7 @@ describe('nightjar ui Session page', () => {
 		const bar = (timeline.split('<nav class="tx-bar"')[1] ?? '').split('</nav>')[0] ?? '';
 		expect(timeline.indexOf('<nav class="tx-bar"')).toBeLessThan(timeline.indexOf('fold-1'));
 		expect(bar).toContain(
-			'<a href="#call-4" data-jump="call-4">First failure <small>Tool call 4</small></a> <a href="#call-3" data-jump="call-3">First loop <small>Tool call 3</small></a>'
+			'<a href="#call-4" data-jump="call-4">First unrecovered failure <small>Tool call 4</small></a> <a href="#call-3" data-jump="call-3">First loop <small>Tool call 3</small></a>'
 		);
 		expect(bar).toContain('src/a.ts · edited back to what it was, 2 edits');
 		expect(bar).toContain('make · failed 2 times with the same output');
@@ -4333,8 +4333,64 @@ describe('nightjar ui Session page', () => {
 		transcript('sess-2', [...call('a', 'Read', { file_path: 'src/a.ts' })]);
 		const calm = timelineOf((await get('/sessions/sess-2')).text);
 		expect(calm).toContain(
-			'<p class="tx-jumps"><span class="tx-none">No Tool call failed.</span> <span class="tx-none">No loop.</span></p>'
+			'<p class="tx-jumps"><span class="tx-none">No failure.</span> <span class="tx-none">No loop.</span></p>'
 		);
+	});
+
+	it('jumps in the bar to the first failure the Session did not recover from, opening the fold that holds it, and says when it recovered from every one', async () => {
+		const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+			assistant({ type: 'tool_use', id, name, input }),
+			{
+				type: 'user',
+				message: {
+					content: [
+						{
+							type: 'tool_result',
+							tool_use_id: id,
+							content: out,
+							...(isError ? { is_error: true } : {})
+						}
+					]
+				}
+			}
+		];
+		const said = (text: string) => assistant({ type: 'text', text });
+		// the first failure is recovered; the second, a Read of a missing file after a fold of two Reads, is not
+		transcript('sess-1', [
+			said('Building'),
+			...call('a', 'Bash', { command: 'make' }, 'Exit 2', true),
+			said('Again'),
+			...call('b', 'Bash', { command: 'make' }),
+			said('Looking'),
+			...call('c', 'Read', { file_path: 'src/a.ts' }),
+			...call('d', 'Read', { file_path: 'src/b.ts' }),
+			...call('e', 'Read', { file_path: 'src/missing.ts' }, 'File does not exist.', true),
+			said('Stuck')
+		]);
+		// the same, with the failure recovered by a later read of the same file
+		transcript('sess-2', [
+			said('Reading'),
+			...call('a', 'Read', { file_path: 'src/missing.ts' }, 'File does not exist.', true),
+			said('Reading again'),
+			...call('b', 'Read', { file_path: 'src/missing.ts' }),
+			said('Done')
+		]);
+		await open();
+		const stuck = (await get('/sessions/sess-1')).text;
+		const bar = (timelineOf(stuck).split('<nav class="tx-bar"')[1] ?? '').split('</nav>')[0] ?? '';
+		expect(bar).toContain(
+			'<a href="#call-5" data-jump="call-5">First unrecovered failure <small>Tool call 5</small></a>'
+		);
+		expect(bar).toContain('<span class="tx-none">No loop.</span>');
+		// the Tool call it jumps to has a line of its own to select; the two reads before it fold
+		expect(lineOf(stuck, 5)).toContain('data-at="call-5"');
+		expect(timelineOf(stuck)).toContain('<details data-key="fold-3">');
+
+		const mended = timelineOf((await get('/sessions/sess-2')).text);
+		expect(mended).toContain(
+			'<p class="tx-jumps"><span class="tx-none">Every failure was recovered.</span> <span class="tx-none">No loop.</span></p>'
+		);
+		expect(mended).not.toContain('First unrecovered failure');
 	});
 
 	it('serves each failed Tool call with its Failure class, the failed mark only on the unrecovered, and the pane saying which Tool call recovered it', async () => {

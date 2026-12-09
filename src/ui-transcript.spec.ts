@@ -392,16 +392,54 @@ describe('transcriptView', () => {
 				'</nav>'
 			)[0] ?? '';
 
-		it('says in the bar that a Session has no failed Tool call and no loop', () => {
+		it('says in the bar that a Session has no failure and no loop', () => {
 			const page = drawn([...call('a', 'Read', { file_path: 'a' })]);
 			expect(barOf(page)).toBe(
-				'<p class="tx-jumps"><span class="tx-none">No Tool call failed.</span> <span class="tx-none">No loop.</span></p>'
+				'<p class="tx-jumps"><span class="tx-none">No failure.</span> <span class="tx-none">No loop.</span></p>'
 			);
 			expect(page).not.toContain('data-loop');
 			expect(page).not.toContain('tx-loop');
 		});
 
-		it('offers a jump to the first failure and to the first loop, and lists each loop with its Tool calls', () => {
+		it('says in the bar that every failure was recovered, and jumps to no Tool call, but still marks a loop of recovered failures', () => {
+			const words = (text: string) => assistant([{ type: 'text', text }]);
+			const page = drawn([
+				words('Trying.'),
+				...call('a', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				words('Again.'),
+				...call('b', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				words('Once more.'),
+				...call('c', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				words('Fixed.'),
+				...call('d', 'Bash', { command: 'npm test' }),
+				words('Done.')
+			]);
+			const bar = barOf(page);
+			expect(bar).toContain(
+				'<p class="tx-jumps"><span class="tx-none">Every failure was recovered.</span> <a href="#call-1" data-jump="call-1">First loop <small>Tool call 1</small></a></p>'
+			);
+			expect(bar).not.toContain('First unrecovered failure');
+			expect(bar).toContain('npm test · failed 3 times with the same output');
+			expect(lineOf(page, 1)).toContain('<span class="tx-loop">loops 1, 2</span>');
+			expect(page).not.toContain('data-failed');
+		});
+
+		it('jumps to the first failure the Session did not recover from, past one it did', () => {
+			const words = (text: string) => assistant([{ type: 'text', text }]);
+			const page = drawn([
+				words('Trying.'),
+				...call('a', 'Bash', { command: 'make' }, 'Exit 2', true),
+				words('Again.'),
+				...call('b', 'Bash', { command: 'make' }),
+				...call('c', 'Bash', { command: 'make lint' }, 'Exit 1', true),
+				words('Done.')
+			]);
+			expect(barOf(page)).toContain(
+				'<a href="#call-3" data-jump="call-3">First unrecovered failure <small>Tool call 3</small></a>'
+			);
+		});
+
+		it('offers a jump to the first unrecovered failure and to the first loop, and lists each loop with its Tool calls', () => {
 			const page = drawn([
 				assistant([{ type: 'text', text: 'Starting.' }]),
 				...call('a', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
@@ -413,7 +451,7 @@ describe('transcriptView', () => {
 			// the bar comes above the timeline's lines
 			expect(page.indexOf('class="tx-bar"')).toBeLessThan(page.indexOf('<li id="call-1"'));
 			expect(bar).toContain(
-				'<p class="tx-jumps"><a href="#call-1" data-jump="call-1">First failure <small>Tool call 1</small></a> <a href="#call-1" data-jump="call-1">First loop <small>Tool call 1</small></a></p>'
+				'<p class="tx-jumps"><a href="#call-1" data-jump="call-1">First unrecovered failure <small>Tool call 1</small></a> <a href="#call-1" data-jump="call-1">First loop <small>Tool call 1</small></a></p>'
 			);
 			expect(bar).toContain(
 				'<li data-loop="1"><span class="tx-loop">loop 1</span> <span class="tx-loop-text">Bash npm test · called 3 times with the same input</span> <span class="tx-loop-calls">Tool calls <a href="#call-1" data-jump="call-1">1</a>, <a href="#call-3" data-jump="call-3">3</a>, <a href="#call-4" data-jump="call-4">4</a></span></li>'

@@ -645,6 +645,28 @@ describe('sessionPassages loops and jumps', () => {
 		).toEqual({ failed: 2, loop: 1 });
 	});
 
+	it('jumps past a failure the Session recovered from, to the first one it did not', () => {
+		expect(
+			jumpsOf([
+				assistant([text('Building.')]),
+				...ran('a', 'Bash', { command: 'make' }, 'Exit 2', true),
+				assistant([text('Again.')]),
+				...ran('b', 'Bash', { command: 'make' }),
+				...ran('c', 'Bash', { command: 'lint' }, 'Exit 1', true),
+				assistant([text('Done.')]),
+				...ran('d', 'Bash', { command: 'ls' })
+			]).failed
+		).toBe(3);
+		// every failure recovered: nothing to jump to
+		expect(
+			jumpsOf([
+				...ran('a', 'Bash', { command: 'make' }, 'Exit 2', true),
+				assistant([text('Again.')]),
+				...ran('b', 'Bash', { command: 'make' })
+			]).failed
+		).toBeNull();
+	});
+
 	it('gives no jump where the Session has no error, or no loop', () => {
 		expect(jumpsOf([...ran('a', 'Read', { file_path: 'a' }), ...edit('b', 'A', 'B')])).toEqual({
 			failed: null,

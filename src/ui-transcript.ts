@@ -241,13 +241,16 @@ export function failuresLine(found: SessionPassages): Html {
 	return html`<p class="tx-failures" aria-label="Failed Tool calls">${first}${rest}</p>`;
 }
 
-// The bar above the timeline: a jump to the first failed Tool call and to the first Tool call of the earliest loop, or a line that says the Session has none, then each loop with its Tool calls.
+// The bar above the timeline: a jump to the first failure the Session did not recover from and to the first Tool call of the earliest loop, or a line that says the Session has none (and, for failures, whether none happened or all were recovered), then each loop with its Tool calls. A loop is marked whether or not its failures were recovered.
 function loopBar(found: SessionPassages): Html {
 	const { failed, loop } = found.jumps;
 	const jump = (n: number | null, name: Html, none: Html) =>
 		n === null
 			? html`<span class="tx-none">${none}</span>`
 			: jumpLink(n, html`${name} <small>Tool call ${n}</small>`);
+	const noFailure = found.calls.some((c) => c.failed)
+		? html`Every failure was recovered.`
+		: html`No failure.`;
 	const byN = new Map(found.calls.map((c) => [c.n, c]));
 	const loops = found.loops.map((l, i) => {
 		const lead = byN.get(l.calls[0] ?? 0);
@@ -255,7 +258,7 @@ function loopBar(found: SessionPassages): Html {
 		const more = l.calls.length - shown.length;
 		return html`<li data-loop="${i + 1}"><span class="tx-loop">loop ${i + 1}</span> <span class="tx-loop-text">${lead === undefined ? '' : escape(loopText(l, lead))}</span> <span class="tx-loop-calls">Tool calls ${joinHtml(shown, html`, `)}${more > 0 ? html` and ${more} more` : ''}</span></li>`;
 	});
-	return html`<nav class="tx-bar" aria-label="Failures and loops"><p class="tx-jumps">${jump(failed, html`First failure`, html`No Tool call failed.`)} ${jump(loop, html`First loop`, html`No loop.`)}</p>${loops.length === 0 ? '' : html`<ol class="tx-loops">${loops}</ol>`}</nav>`;
+	return html`<nav class="tx-bar" aria-label="Failures and loops"><p class="tx-jumps">${jump(failed, html`First unrecovered failure`, noFailure)} ${jump(loop, html`First loop`, html`No loop.`)}</p>${loops.length === 0 ? '' : html`<ol class="tx-loops">${loops}</ol>`}</nav>`;
 }
 
 // What the page selects before its script reads the address: the first Passage's words, or its first Tool call where it has none.
