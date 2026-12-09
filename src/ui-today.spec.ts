@@ -16,7 +16,7 @@ import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
-import { NO_LINKS } from './ui-links.js';
+import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type CodeHostReader, type PullsKnown } from './ui-pulls.js';
 import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
@@ -88,11 +88,14 @@ async function host(): Promise<FakeCodeHost> {
 	return h;
 }
 
-async function look(h: CodeHostReader): Promise<PullsKnown> {
+async function look(
+	h: CodeHostReader,
+	onLists: readonly string[] = ['1', '2', '3', '4', '5']
+): Promise<PullsKnown> {
 	const watch = watchPulls({
 		root,
 		codeHost: () => Promise.resolve(h),
-		onLists: () => new Set(['1', '2', '3', '4', '5']),
+		onLists: () => new Set(onLists),
 		changed: () => {},
 		every: () => () => {},
 		now: () => at
@@ -111,11 +114,16 @@ const status = () =>
 		dailyUsd: 8
 	});
 
-async function page(given?: CodeHostReader): Promise<string> {
-	const known = await look(given ?? (await host()));
-	const lists = await read(tracker());
+async function page(
+	given?: CodeHostReader,
+	t: FakeTracker = tracker(),
+	onLists?: readonly string[],
+	links: Links = NO_LINKS
+): Promise<string> {
+	const known = await look(given ?? (await host()), onLists);
+	const lists = await read(t);
 	const view = readFactory(root, { now: () => at, alive: () => true });
-	return renderPanels(root, view, NO_LINKS, lists, false, undefined, pullsView(root, known, at), {
+	return renderPanels(root, view, links, lists, false, undefined, pullsView(root, known, at), {
 		repos: [],
 		now: at
 	});
@@ -127,6 +135,16 @@ const bandOf = (html: string, band: string) =>
 	todayOf(html).split(`<section class="band" data-band="${band}"`)[1]?.split('</section>')[0] ?? '';
 const ids = (part: string, attr = 'data-id') =>
 	[...part.matchAll(new RegExp(`<article[^>]* ${attr}="([^"]+)"`, 'g'))].map((m) => m[1]);
+// Your move's groups: each Cause's key, heading text and count, and the Features in its rows
+const groupsOf = (part: string) =>
+	part
+		.split('<div class="cgroup"')
+		.slice(1)
+		.map((g) => ({
+			cause: /data-cause="(\w+)"/.exec(g)?.[1],
+			heading: />([^<>]+) <i class="tally">(\d+)<\/i><\/h3>/.exec(g)?.slice(1),
+			ids: ids(g)
+		}));
 
 describe('Today', () => {
 	it('opens on three bands in the order a person comes back to them: Your move, Done, Running', async () => {
@@ -143,16 +161,173 @@ describe('Today', () => {
 		const html = await page();
 		const yours = bandOf(html, 'yours');
 		expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">2</i>');
-		// the needs info Feature as its Board card, its help box apart from the Board's
-		expect(yours).toContain('class="entry waiting"');
-		expect(yours).toContain(
-			'data-panel="help-today-4" aria-expanded="false" aria-controls="help-today-4"'
-		);
-		expect(yours).toContain('id="help-today-4"');
-		// the draft with a conflict asks the person; the plain draft only waits for review, so it is in Done alone
-		expect(ids(yours)).toEqual(['4', '2']);
+		// the draft with a conflict asks the person; the plain draft only waits for review, so it is in Done alone. The conflict has a Cause of its own; the needs info Feature nothing recorded a Cause for is unknown, and last.
+		expect(groupsOf(yours)).toEqual([
+			{ cause: 'conflict', heading: ['Merge conflict', '1'], ids: ['2'] },
+			{ cause: 'unknown', heading: ['Cause unknown', '1'], ids: ['4'] }
+		]);
 		// the run header and the tab's title count the same two, so every count of the person's move agrees
 		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
+	});
+
+	describe('Your move, grouped by Cause', () => {
+		const GITHUB: Links = {
+			...NO_LINKS,
+			tracker: 'GitHub',
+			issue: (id) => `https://github.com/o/app/issues/${id}`
+		};
+		const RED = {
+			pending: false,
+			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
+		};
+		const GREEN = { pending: false, failed: [] };
+
+		it('shows one group per Cause present, each with its label and count, in the order of the Cause list and unknown last', async () => {
+			const t = tracker();
+			t.add({ id: '6', title: 'Billing', assignees: ['ann'], signals: ['human'] })
+				.add({ id: '7', title: 'Imports', assignees: ['ann'], signals: ['needsInfo'] })
+				.add({ id: '8', title: 'Webhooks', assignees: ['ann'], signals: ['needsInfo'] });
+			const s = status();
+			s.happened({
+				kind: 'needs-info',
+				feature: '8',
+				ticket: null,
+				why: 'asks',
+				cause: 'question'
+			});
+			s.happened({
+				kind: 'needs-info',
+				feature: '7',
+				ticket: null,
+				why: 'asks',
+				cause: 'question'
+			});
+			s.happened({
+				kind: 'needs-info',
+				feature: '6',
+				ticket: null,
+				why: 'reach',
+				cause: 'outOfReach'
+			});
+			const html = await page(undefined, t, ['1', '2', '3', '4', '5', '6', '7', '8']);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours).map((g) => [g.cause, g.heading, [...g.ids].sort()])).toEqual([
+				['question', ['Question to answer', '2'], ['7', '8']],
+				['outOfReach', ['Out of reach', '1'], ['6']],
+				['conflict', ['Merge conflict', '1'], ['2']],
+				['unknown', ['Cause unknown', '1'], ['4']]
+			]);
+			// the band's count is every row, as the run header's is
+			expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">5</i>');
+			expect(html).toMatch(/your move<\/span> <b data-moves="5">5<\/b>/);
+		});
+
+		it('says in a row the Feature, its Cause’s move and the card’s action, and its title opens the drawer holding the whole reason and the Next step', async () => {
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'the Preflight has questions\nsecond line of a long reason',
+				next: ['Answer them.', 'Give the Go again.'],
+				cause: 'question'
+			});
+			const html = await page(undefined, tracker(), undefined, GITHUB);
+			const row =
+				bandOf(html, 'yours')
+					.split('<article class="yrow" data-id="4">')[1]
+					?.split('</article>')[0] ?? '';
+			expect(row).toContain('>#4</a></b>');
+			expect(row).toContain('<button type="button" class="open" data-feature="4"');
+			expect(row).toContain('>Audit log</button>');
+			expect(row).toContain(
+				'<p class="move">Answer the questions on the Tracker, then give the Go again.</p>'
+			);
+			expect(row).toContain(
+				'<div class="act"><a class="act ext" href="https://github.com/o/app/issues/4"'
+			);
+			expect(row).toContain('>Answer</a>');
+			// what the card used to say is not in the row, but a click away
+			expect(row).not.toContain('second line of a long reason');
+			const drawer = html.split('<div data-drawer="4">')[1]?.split('<div data-drawer=')[0] ?? '';
+			expect(drawer).toContain('second line of a long reason');
+			expect(drawer).toContain('Give the Go again.');
+		});
+
+		it('puts a pull request in the group of its Code host facts: a conflict, else red Pull checks, else a request for changes', async () => {
+			const t = new FakeTracker('ann', () => at);
+			for (const id of ['11', '12', '13', '14'])
+				t.add({ id, title: `Feature ${id}`, assignees: ['ann'] });
+			const h = new FakeCodeHost();
+			// all three facts: the conflict says it
+			const all = await drafted(h, '11', 6);
+			h.setConflict(all, 'yes');
+			h.setChecks(all, RED);
+			h.requestChanges(all, { author: 'bob', trusted: true });
+			// red checks and a request for changes: the checks say it
+			const red = await drafted(h, '12', 5);
+			h.setChecks(red, RED);
+			h.requestChanges(red, { author: 'bob', trusted: true });
+			const asked = await drafted(h, '13', 4);
+			h.setChecks(asked, GREEN);
+			h.requestChanges(asked, { author: 'bob', trusted: true });
+			// nothing asks of the person but a review
+			const plain = await drafted(h, '14', 3);
+			h.setChecks(plain, GREEN);
+			const html = await page(h, t, ['11', '12', '13', '14'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours).map((g) => [g.cause, g.heading, g.ids])).toEqual([
+				['pullChecks', ['Pull checks red', '1'], ['12']],
+				['conflict', ['Merge conflict', '1'], ['11']],
+				['changes', ['Changes requested', '1'], ['13']]
+			]);
+			expect(yours).toContain('>Open pull request</a>');
+			expect(yours).not.toContain('data-id="14"');
+		});
+
+		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request and the Answer, and its drawer says the hand-back’s move', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '15', title: 'Sidebar', assignees: ['ann'], signals: ['human'] });
+			const h = new FakeCodeHost();
+			const pull = await drafted(h, '15', 2);
+			// red checks would put a plain pull request under Pull checks red: the hand-back says why it waits
+			h.setChecks(pull, RED);
+			status().happened({
+				kind: 'needs-info',
+				feature: '15',
+				ticket: null,
+				why: 'its Review left 1 issue for a person to settle',
+				next: ['Settle the issue on the pull request.'],
+				cause: 'review'
+			});
+			const html = await page(h, t, ['15'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours)).toEqual([
+				{ cause: 'review', heading: ['Review not satisfied', '1'], ids: ['15'] }
+			]);
+			const row = yours.split('<article class="yrow" data-id="15">')[1] ?? '';
+			expect(row.indexOf('>Open pull request</a>')).toBeGreaterThan(-1);
+			expect(row.indexOf('>Open pull request</a>')).toBeLessThan(row.indexOf('>Answer</a>'));
+			expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
+			const drawer = html.split('<div data-drawer="15">')[1]?.split('<div data-drawer=')[0] ?? '';
+			expect(drawer).not.toContain('Review the pull request, then merge it.');
+			expect(drawer).toContain('its Review left 1 issue for a person to settle');
+			expect(drawer).toContain('Settle the issue on the pull request.');
+			expect(drawer).toContain('>Open pull request</a>');
+		});
+
+		it('keeps the band’s “Nothing needs you” state and its count when no row is left', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '1', title: 'Reports', assignees: ['ann'] });
+			const html = await page(new FakeCodeHost(), t);
+			const yours = bandOf(html, 'yours');
+			expect(yours).toContain('<p class="empty">Nothing needs you.</p>');
+			expect(yours).not.toContain('class="cgroup"');
+			expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">0</i>');
+		});
+
+		it('keeps the band in its amber while it holds a row', () => {
+			expect(STYLE).toContain('.band[data-band="yours"]:has(.yrow) {');
+		});
 	});
 
 	it('lists in Done every pull request opened and merged, newest first, with when for the window', async () => {
@@ -207,6 +382,75 @@ describe('Today', () => {
 		expect(paused).not.toContain('Paused');
 		expect(paused).not.toContain('the day is over');
 		expect(paused).toContain('Nothing is being built.');
+	});
+
+	describe('a Feature Nightjar retries after a passing fault', () => {
+		const minutesOn = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		// #5 has the Go back on, as the run puts it after a passing fault, and its Logbook holds the retry
+		const retrying = (attempt: number, why: string, until: string) =>
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '5',
+				kind: 'retry',
+				why,
+				attempt,
+				of: 3,
+				until
+			});
+
+		it('shows in Running beside the Queue with its Cause, the fault, the try that comes and a countdown, and not in Your move', async () => {
+			retrying(1, 'gh could not read issue #5: network is unreachable\nmore', minutesOn(5));
+			const html = await page();
+			const running = bandOf(html, 'running');
+			expect(running).toMatch(
+				/<p class="queue retry" data-retry="5">.*Saved filters.*: Passing fault: gh could not read issue #5: network is unreachable; next try 2 of 3 in <time data-until="[^"]+"><\/time>/
+			);
+			expect(running).toContain(`data-until="${minutesOn(5)}"`);
+			expect(running).not.toContain('more');
+			expect(ids(bandOf(html, 'yours'))).not.toContain('5');
+			// it is still in the Queue, though it is no one the run takes next
+			expect(running).toMatch(/1 Feature in the Queue<\/span>/);
+		});
+
+		it('shows in the Board’s Queue with the same line, and not in Waiting on you', async () => {
+			retrying(2, 'connect ECONNRESET', minutesOn(15));
+			const html = await page();
+			const board = html.split('<div class="board">')[1] ?? '';
+			const queue = board.split('data-state="queue"')[1]?.split('data-state="building"')[0] ?? '';
+			expect(queue).toMatch(
+				/Saved filters.*Passing fault: connect ECONNRESET; next try 3 of 3 in <time data-until=/s
+			);
+			expect(queue).not.toContain('in line');
+			expect(queue).not.toContain('last build failed');
+			expect(board.split('data-state="waiting"')[1]?.split('data-state="pull"')[0]).not.toContain(
+				'Saved filters'
+			);
+		});
+
+		it('shows nothing once the next try has come', async () => {
+			retrying(1, 'connect ECONNRESET', minutesOn(-1));
+			const html = await page();
+			expect(html).not.toContain('data-retry');
+			expect(html).not.toContain('Passing fault');
+		});
+
+		it('puts a Feature whose tries ran out in Your move under Passing fault, with no retry shown', async () => {
+			const t = tracker();
+			t.add({ id: '6', title: 'Billing', assignees: ['ann'], signals: ['needsInfo'] });
+			status().happened({
+				kind: 'needs-info',
+				feature: '6',
+				ticket: null,
+				why: 'read ECONNRESET',
+				cause: 'passing'
+			});
+			const html = await page(undefined, t, ['1', '2', '3', '4', '5', '6']);
+			expect(groupsOf(bandOf(html, 'yours')).find((g) => g.cause === 'passing')).toMatchObject({
+				heading: ['Passing fault', '1'],
+				ids: ['6']
+			});
+			expect(html).not.toContain('data-retry');
+		});
 	});
 
 	describe('the run’s banner, above Your move', () => {
@@ -381,7 +625,7 @@ describe('Today', () => {
 		const html = await got.text();
 		expect(html).toContain('<main id="panels" data-view="today" tabindex="-1">');
 		expect(html).toContain(
-			'<a href="#today" data-view="today" data-on="true" aria-current="page">Today</a>'
+			'<a href="#today" data-view="today" data-on="true" aria-current="page">Today<span data-count="today"></span></a>'
 		);
 		expect(html).toContain('<a href="#board" data-view="board">Board</a>');
 	});

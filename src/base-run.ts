@@ -1,6 +1,7 @@
 // The Base run store (GLOSSARY.md, docs/adr/0029): one Base run per base commit, held by the run and shared by its Slots, so a red base costs one more check per base commit, not one per Ticket.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { baseTurns, type BaseTurns } from './base-turns.js';
 
 // What the check on one base commit said: the failing tests it named (the Base failures), green, or no answer and why: its `setup` failed, the check could not run, or it was red and named no failing test.
 export type BaseRun =
@@ -32,13 +33,11 @@ export interface BaseRuns {
 // The mirror of the store a run keeps under the repo's .factory/.
 export const baseRunsPath = (root: string) => join(root, '.factory', 'base-runs.json');
 
-// `mirror` is a file the entries are written to as each is recorded; one a run before left is removed.
-export function baseRuns(mirror?: string): BaseRuns {
+// `mirror` is a file the entries are written to as each is recorded; one a run before left is removed. `turns` gives out the base worktree, which the Base runs share with whatever else uses it, so each Base run starts when the use before has ended.
+export function baseRuns(mirror?: string, turns: BaseTurns = baseTurns()): BaseRuns {
 	const recorded = new Map<string, BaseRun>();
 	const flying = new Map<string, Promise<BaseRun>>();
 	const observers = new Set<(run: BaseRun) => void>();
-	// the Base runs share one base worktree, so each starts when the one before has ended
-	let queue: Promise<unknown> = Promise.resolve();
 	const remove = () => {
 		if (mirror !== undefined) rmSync(mirror, { force: true });
 	};
@@ -55,8 +54,7 @@ export function baseRuns(mirror?: string): BaseRuns {
 		async of(base, run) {
 			const known = recorded.get(base) ?? flying.get(base);
 			if (known !== undefined) return { run: await known, shared: true };
-			const started = queue.then(run);
-			queue = started.catch(() => undefined);
+			const started = turns.take(run);
 			flying.set(base, started);
 			try {
 				const got = await started;

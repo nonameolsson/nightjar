@@ -13,11 +13,14 @@ import {
 	FEEDBACK_SCHEMA,
 	JUDGE_SCHEMA,
 	PREFLIGHT_SCHEMA,
+	PROOF_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	SURVEY_SCHEMA,
+	TESTS_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
 	explorePrompt,
@@ -27,6 +30,7 @@ import {
 	freshPullChecksPrompt,
 	judgePrompt,
 	preflightPrompt,
+	proofPrompt,
 	pullChecksPrompt,
 	quickPrompt,
 	readBuildAnswer,
@@ -34,8 +38,9 @@ import {
 	readExploreAnswer,
 	readFeedbackAnswer,
 	readJudgeAnswer,
-	readPreflightAnswer,
+	readPlanAnswer,
 	readRetroAnswer,
+	readPreflightAnswer,
 	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
@@ -46,12 +51,16 @@ import {
 	standardsPrompt,
 	stepPrompt,
 	stepRoundPrompt,
+	surveyPrompt,
 	type ExploreAnswer,
 	type FeedbackItem,
 	type JudgedTake,
+	type NotProven,
 	type OnBase,
 	type Page,
-	type RetroFailure,
+	type RetroContext,
+	type RetroFindings,
+	type TestNamed,
 	type Question,
 	type Declined,
 	type PreflightAnswer,
@@ -59,6 +68,7 @@ import {
 	type ReviewAxis,
 	type ReviewEvidence
 } from './prompt.js';
+import type { ProofResult } from './proof.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
 import {
 	BUILD_TOOLS,
@@ -141,6 +151,8 @@ interface Work {
 	readonly budgetUsd: number;
 	// the Session Claude's usage limit cut off on this piece of work, which this request resumes after the reset (docs/adr/0019): it goes on with CUT_PROMPT in place of the request's own prompt, under the request's settings, schema and budget
 	readonly cut?: string;
+	// the most minutes the Session may run: what is left of its work's minutes after its earlier Tries; left out, the work's own minutes
+	readonly minutes?: number;
 }
 
 export interface BuildRequest extends Work {
@@ -156,6 +168,8 @@ export interface BuildRequest extends Work {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Feature's Workflow has `output: "note"`, so the Session may write only a note under docs/research/
 	readonly output?: 'note';
+	// factory.json has `tests`: the Session is asked to name each test file it writes with the acceptance criterion it shows (`tests` of its answer)
+	readonly tests?: true;
 	// the Feature's Workflow has `capture`, so the prompt asks the Session for the pages that show its work
 	readonly capture?: true;
 	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
@@ -190,6 +204,8 @@ export interface FixRequest extends Work {
 	readonly tail: string;
 	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
+	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
+	readonly proof?: { readonly files: readonly string[] };
 	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
 	readonly outside?: readonly string[];
 	// what the Base run said, when one answered: the base passes `outside`, and `red` are the Base failures; left out with no answer
@@ -225,6 +241,8 @@ export interface FeedbackRequest extends Work {
 	// only trusted feedback, none of it named in a Factory-Feedback trailer yet
 	readonly feedback: readonly Feedback[];
 	readonly diff: { readonly text: string; readonly truncated: boolean };
+	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
+	readonly minutes?: number;
 }
 
 export interface ReviewRoundRequest extends Work {
@@ -240,6 +258,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// "note": the Feature's Workflow writes a note, so the round may revise only the note
 	readonly output?: 'note';
+	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
+	readonly minutes?: number;
 }
 
 // A Conflict fix: Nightjar's merge of the base into the branch stopped on `files`, which a new Session resolves, or stopped on none and the repo's check fails on it, which the Session fixes.
@@ -265,6 +285,8 @@ export interface ReviewRequest extends Work {
 	readonly tickets: readonly Ticket[];
 	// the issues of this axis a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
+	// the build's per-file Proof results, given to the Spec axis only; the Standards axis is never given them
+	readonly proofs?: readonly ProofResult[];
 	// the Spec axis only, on the build's first Review: the screenshots the capture took, and the pages it did not; never on the Standards axis or after a Review round
 	readonly evidence?: ReviewEvidence;
 }
@@ -297,18 +319,28 @@ export interface PreflightRequest extends Work {
 }
 
 // The Retro works on no Feature: it reads the main checkout and writes nothing.
-export interface RetroRequest {
+// What it reads is its prompt's context: the window's failures, Review issues, Preflight answers and Corrections.
+export interface RetroRequest extends RetroContext {
 	readonly kind: 'retro';
 	readonly sessionId: string;
 	// the main checkout, whose .factory/logs/ holds the Transcripts it reads
 	readonly folder: string;
 	readonly budgetUsd: number;
 	readonly minutes: number;
-	readonly days: number;
-	// oldest first
-	readonly failures: readonly RetroFailure[];
-	// how many more failed Sessions the window holds than `failures` lists
-	readonly more: number;
+}
+
+// A Survey works on no Feature either: it reads the main checkout and writes nothing.
+export interface SurveyRequest {
+	readonly kind: 'survey';
+	readonly sessionId: string;
+	// the main checkout, which it reads
+	readonly folder: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+	// the repo measured from git, as `measuresText` writes it
+	readonly measures: string;
+	// the repo-relative folder or file the Survey looks at, or null for the whole repo
+	readonly path: string | null;
 }
 
 // An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
@@ -368,12 +400,14 @@ type Outcome<T> = (T | Ended) & {
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
 	// `assumptions`: the Assumptions the Session named; left out when it named none
+	// `tests`: the test files the Session says show an acceptance criterion, each with it, when it was asked and named any
 	// `pages`: the pages it says show its work, when its Workflow captures them
 	| {
 			readonly kind: 'built';
 			readonly summary: string;
 			readonly test?: string;
 			readonly assumptions?: readonly string[];
+			readonly tests?: readonly TestNamed[];
 			readonly pages?: readonly Page[];
 	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
@@ -381,7 +415,13 @@ export type BuildOutcome = Outcome<
 
 export type FixOutcome = Outcome<
 	// `assumptions`: the Assumptions a build's fix or Quick round named; left out when it named none
-	| { readonly kind: 'fixed'; readonly summary: string; readonly assumptions?: readonly string[] }
+	// `notProven`: in a Proof round, each test file the Session says cannot fail on the base, with why; left out when it named none
+	| {
+			readonly kind: 'fixed';
+			readonly summary: string;
+			readonly assumptions?: readonly string[];
+			readonly notProven?: readonly NotProven[];
+	  }
 	| { readonly kind: 'gaveUp' }
 >;
 
@@ -433,10 +473,25 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
-export type RetroOutcome = Outcome<
+// How a Survey's Session ends: a Feature file, or nothing to propose.
+export type PlanOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
 	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
 	| { readonly kind: 'nothing'; readonly summary: string }
+>;
+
+export type SurveyOutcome = PlanOutcome;
+
+// `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
+export type RetroOutcome = Outcome<
+	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
+	| {
+			readonly kind: 'proposed';
+			readonly summary: string;
+			readonly featureFile: string;
+			readonly findings: RetroFindings;
+	  }
+	| { readonly kind: 'nothing'; readonly summary: string; readonly findings: RetroFindings }
 >;
 
 export type ExploreOutcome = Outcome<{
@@ -455,6 +510,7 @@ export interface CodingAgent {
 	judge(req: JudgeRequest): Promise<JudgeOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
+	survey(req: SurveyRequest): Promise<SurveyOutcome>;
 	explore(req: ExploreRequest): Promise<ExploreOutcome>;
 }
 
@@ -509,7 +565,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 
 	// A request with a `cut` resumes that Session, whose transcript it goes on writing, and says only CUT_PROMPT.
 	const request = (
-		work: Pick<Work, 'budgetUsd' | 'cut'> & { readonly at: Pick<FeatureBranch, 'folder'> },
+		work: Pick<Work, 'budgetUsd' | 'cut' | 'minutes'> & {
+			readonly at: Pick<FeatureBranch, 'folder'>;
+		},
 		over: Pick<SessionRequest, 'prompt' | 'sessionId'> & Partial<SessionRequest>
 	): SessionRequest => {
 		const cut =
@@ -521,7 +579,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			tools: BUILD_TOOLS,
 			settings: buildSettings(setup.allowedCommands),
 			budgetUsd: work.budgetUsd,
-			minutes: setup.limits.ticketMinutes,
+			minutes: work.minutes ?? setup.limits.ticketMinutes,
 			log: join(logsPath(setup.root), `${id}.jsonl`),
 			plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
 			allowApiKey: setup.allowApiKey,
@@ -603,8 +661,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					rules: setup.rules,
 					...(req.workflow === undefined ? {} : { workflow: req.workflow }),
 					...(req.output === undefined ? {} : { output: req.output }),
+					...(req.tests === true ? { tests: true as const } : {}),
 					...(req.capture === true ? { capture: true as const } : {})
 				}),
+				...(req.tests === true ? { schema: TESTS_SCHEMA } : {}),
 				...noting(req.output),
 				sessionId: req.sessionId,
 				...pick({
@@ -621,6 +681,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 							summary: answer.summary,
 							...(answer.test === undefined ? {} : { test: answer.test }),
 							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions }),
+							// only a Session that was asked names its tests
+							...(req.tests !== true || answer.tests === undefined ? {} : { tests: answer.tests }),
 							...(answer.pages === undefined ? {} : { pages: answer.pages })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
@@ -640,6 +702,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	const fix = (req: FixRequest) => {
 		const fresh = req.of.kind === 'pullChecks' ? req.of.fresh : undefined;
 		const prompt = (): string => {
+			if (req.proof !== undefined) {
+				return proofPrompt(req.proof.files, setup.check, req.tail, setup.quickCheck);
+			}
 			if (req.quick !== undefined) {
 				return quickPrompt(
 					req.round,
@@ -687,7 +752,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...(req.of.kind === 'reviewRound'
 					? { schema: REVIEW_ROUND_SCHEMA, ...pick(setup.review) }
 					: {}),
-				...(req.of.kind === 'build' || req.of.kind === 'reviewRound' ? noting(req.of.output) : {})
+				...(req.of.kind === 'build' || req.of.kind === 'reviewRound' ? noting(req.of.output) : {}),
+				// a Proof round's answer is the build answer, which may say why a test cannot fail on the base
+				...(req.proof === undefined ? {} : { schema: PROOF_SCHEMA })
 			}),
 			(output) => {
 				if (req.of.kind === 'reviewRound') {
@@ -721,7 +788,11 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 								// only a build's own rounds are told to name them
 								...(req.of.kind !== 'build' || answer.assumptions.length === 0
 									? {}
-									: { assumptions: answer.assumptions })
+									: { assumptions: answer.assumptions }),
+								// only a Proof round is asked why a test cannot fail on the base
+								...(req.proof === undefined || answer.notProven === undefined
+									? {}
+									: { notProven: answer.notProven })
 							}
 						: { kind: 'gaveUp' as const };
 				}
@@ -788,6 +859,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				}),
 				sessionId: req.sessionId,
 				schema: FEEDBACK_SCHEMA,
+				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...pick()
 			}),
 			(output) => {
@@ -846,6 +918,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...noting(req.output),
 				sessionId: req.sessionId,
 				schema: REVIEW_ROUND_SCHEMA,
+				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...pick(setup.review)
 			}),
 			(output) => {
@@ -871,7 +944,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				schema: JUDGE_SCHEMA,
 				tools: REVIEW_TOOLS,
 				settings: reviewSettings(),
-				minutes: setup.limits.reviewMinutes,
+				minutes: req.minutes ?? setup.limits.reviewMinutes,
 				...pick(setup.review)
 			}),
 			(output) => {
@@ -930,31 +1003,49 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		);
 	};
 
-	// The Retro reads as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
-	const retro = (req: RetroRequest) =>
+	// The Retro and the Survey read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
+	const readOnly = (req: RetroRequest | SurveyRequest, prompt: string, schema: object) =>
+		request(
+			{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
+			{
+				prompt,
+				sessionId: req.sessionId,
+				schema,
+				tools: REVIEW_TOOLS,
+				settings: reviewSettings(),
+				minutes: req.minutes,
+				plugins: [],
+				...pick()
+			}
+		);
+
+	const retro = (req: RetroRequest): Promise<RetroOutcome> =>
+		outcomeOf(readOnly(req, retroPrompt(req), RETRO_SCHEMA), (output) => {
+			const answer = readRetroAnswer(output);
+			if (answer === null) return null;
+			const findings = {
+				evidence: answer.evidence,
+				proposals: answer.proposals,
+				forNightjar: answer.forNightjar
+			};
+			return answer.outcome === 'proposed'
+				? {
+						kind: 'proposed' as const,
+						summary: answer.summary,
+						featureFile: answer.featureFile,
+						findings
+					}
+				: { kind: 'nothing' as const, summary: answer.summary, findings };
+		});
+
+	const survey = (req: SurveyRequest): Promise<SurveyOutcome> =>
 		outcomeOf(
-			request(
-				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
-				{
-					prompt: retroPrompt({ days: req.days, failures: req.failures, more: req.more }),
-					sessionId: req.sessionId,
-					schema: RETRO_SCHEMA,
-					tools: REVIEW_TOOLS,
-					settings: reviewSettings(),
-					minutes: req.minutes,
-					plugins: [],
-					...pick()
-				}
-			),
+			readOnly(req, surveyPrompt({ measures: req.measures, path: req.path }), SURVEY_SCHEMA),
 			(output) => {
-				const answer = readRetroAnswer(output);
+				const answer = readPlanAnswer(output);
 				if (answer === null) return null;
 				return answer.outcome === 'proposed'
-					? {
-							kind: 'proposed' as const,
-							summary: answer.summary,
-							featureFile: answer.featureFile
-						}
+					? { kind: 'proposed' as const, summary: answer.summary, featureFile: answer.featureFile }
 					: { kind: 'nothing' as const, summary: answer.summary };
 			}
 		);
@@ -1003,6 +1094,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		judge,
 		preflight,
 		retro,
+		survey,
 		explore,
 		review: async (req) => {
 			const ask = (prompt: string, spec = false) =>
@@ -1013,7 +1105,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						schema: spec ? SPEC_REVIEW_SCHEMA : REVIEW_SCHEMA,
 						tools: REVIEW_TOOLS,
 						settings: reviewSettings(),
-						minutes: setup.limits.reviewMinutes,
+						minutes: req.minutes ?? setup.limits.reviewMinutes,
 						...pick(setup.review)
 					}),
 					(output) => {
@@ -1030,7 +1122,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
 				return ask(
-					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.evidence),
+					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.evidence, req.proofs),
 					true
 				);
 			}

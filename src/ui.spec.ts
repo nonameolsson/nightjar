@@ -29,6 +29,9 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
+import { pullsView, watchPulls } from './ui-pulls.js';
+import { featureMarker } from './build.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
 import { KEY_SCRIPT } from './ui-map.js';
 import { STYLE } from './ui-style.js';
@@ -879,6 +882,44 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).not.toContain('Old step.');
 		});
 
+		it("says the first Open issue a run recorded in place of the note's reason, and keeps the reason without one", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				open: [
+					{ axis: 'spec', text: 'The empty case is missing', fix: 'agent' },
+					{ axis: 'standards', text: 'Pick a cache size', fix: 'person' },
+					{ axis: 'spec', text: 'A third thing', fix: 'agent' }
+				]
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			// the Tracker's note has no Open issues, so the run's are merged into it
+			expect(card).toContain(
+				'<p class="cause open-issue">Spec: The empty case is missing +2 more</p>'
+			);
+			expect(card).not.toContain('<p class="cause">The Review still asks for changes.</p>');
+		});
+
+		it("keeps the note's reason when the run recorded no Open issues", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes'
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="cause">The Review still asks for changes.</p>');
+			expect(card).not.toContain('open-issue');
+		});
+
 		const handBack = () =>
 			status().happened({
 				kind: 'failed',
@@ -903,6 +944,56 @@ describe('nightjar ui reads the Tracker', () => {
 			const card = cardOf(await read());
 			expect(card).toContain('<p class="cause">check red</p>');
 			expect(card).not.toContain('Ticket 1 of 2');
+		});
+
+		it("heads the card with the note's Cause, above the reason it shows", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote(
+				'4',
+				statusNoteText({
+					state: 'waiting',
+					sentence: sentences.waiting,
+					cause: 'review',
+					tickets: [],
+					pull: null,
+					next: ['Settle it.'],
+					earlier: [],
+					logbook: { feature: '4', session: null }
+				})
+			);
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain(
+				'<p class="causelabel">Review not satisfied</p><p class="cause">The Review still asks for changes.</p>'
+			);
+		});
+
+		it('heads the card with the Cause status.json recorded when there is no note', async () => {
+			status().happened({
+				kind: 'failed',
+				feature: '4',
+				why: 'git commit failed: error: 1Password: agent returned an error',
+				cause: 'machine'
+			});
+			await openOn(readsOf(fakeTracker()));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="causelabel">Machine problem</p>');
+			expect(card.indexOf('Machine problem')).toBeLessThan(card.indexOf('git commit failed'));
+		});
+
+		it('heads the card with unknown for a note or a hand-back from before Causes were, never reading the reason', async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			await openOn(readsOf(tracker));
+			expect(cardOf(await read())).toContain('<p class="causelabel">Cause unknown</p>');
+		});
+
+		it('heads the card with unknown when nothing recorded a Cause, as a status.json from an older run', async () => {
+			status().happened({ kind: 'needs-info', feature: '4', ticket: null, why: 'the network' });
+			await openOn(readsOf(fakeTracker()));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="causelabel">Cause unknown</p>');
+			expect(card).not.toContain('Passing fault');
 		});
 
 		it('says no reason is recorded when neither the note nor status.json has one', async () => {
@@ -1597,7 +1688,7 @@ describe('nightjar ui board', () => {
 		expect(row).toContain('needs info: 1 Ticket waits');
 	});
 
-	it('leads a Waiting card with what it stopped on, then the move and its action; the plain sentence and the later steps are in the drawer', async () => {
+	it('leads a Waiting card with its Cause and what it stopped on, then the move and its action; the plain sentence and the later steps are in the drawer', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		file.happened({
@@ -1605,7 +1696,8 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: null,
 			why: 'git commit failed: error: 1Password: agent returned an error',
-			next: ['Fix the cause named above.', 'Then hand it back: add `go`.']
+			next: ['Fix the cause named above.', 'Then hand it back: add `go`.'],
+			cause: 'machine'
 		});
 		file.happened({
 			kind: 'needs-info',
@@ -1614,7 +1706,8 @@ describe('nightjar ui board', () => {
 			why: 'the Review asks',
 			next: [
 				"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong."
-			]
+			],
+			cause: 'review'
 		});
 		file.happened({
 			kind: 'failed',
@@ -1638,20 +1731,20 @@ describe('nightjar ui board', () => {
 				.slice(1)
 				.find((a) => a.includes(title)) ?? '';
 		const under = (title: string) => cardOf(title).split('<div class="under">')[1] ?? '';
-		// the cause, then the one move, worded for the cause shown over it rather than for a fold; the later step is left to the drawer
+		// the Cause's label as the headline, the reason, then the one move, worded for the reason shown over it rather than for a fold; the later step is left to the drawer
 		expect(under('Webhooks')).toMatch(
-			/^<p class="cause">git commit failed: error: 1Password: agent returned an error<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Fix the cause it stopped on\.<\/p><\/div>/
+			/^<p class="causelabel">Machine problem<\/p><p class="cause">git commit failed: error: 1Password: agent returned an error<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Fix the cause it stopped on\.<\/p><\/div>/
 		);
 		expect(cardOf('Webhooks')).not.toContain('could not go on');
 		expect(cardOf('Webhooks')).not.toContain('more step');
 		expect(cardOf('Webhooks')).not.toContain('<details class="raw"');
 		// the Review's issues are in the pull request, not above the step on the card
 		expect(under('Exports')).toMatch(
-			/^<p class="cause">the Review asks<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Read the Review&#39;s issues in the pull request and fix the ones that are right/
+			/^<p class="causelabel">Review not satisfied<\/p><p class="cause">the Review asks<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Read the Review&#39;s issues in the pull request and fix the ones that are right/
 		);
-		// a failed build with no Next step: its cause's first line, the whole log folded, and the plain sentence as its move
+		// a failed build with no Next step and no Cause recorded, as an older run's: unknown, then its cause's first line, the whole log folded, and the plain sentence as its move
 		expect(under('Broke')).toMatch(
-			/^<p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
+			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
 		// the drawer keeps all the card leaves out: the plain sentence, the whole reason and every step
 		const drawer =
@@ -2088,7 +2181,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain(
-			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a><a href="#measures" data-view="measures">Measures</a></nav>'
+			'<ul id="views" aria-labelledby="side-views"><li><a href="#today" data-view="today" data-on="true" aria-current="page">Today<span data-count="today"></span></a></li><li><a href="#board" data-view="board">Board</a></li><li><a href="#table" data-view="table">Table</a></li><li><a href="#overview" data-view="overview">Overview</a></li><li><a href="#fleet" data-view="fleet">Fleet<span data-count="fleet"></span></a></li><li><a href="#measures" data-view="measures">Measures</a></li></ul>'
 		);
 		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {
@@ -3011,8 +3104,8 @@ describe('nightjar ui audit fixes', () => {
 		expect(live.textContent).toBe('#4 Audit log moved to Waiting on you');
 	});
 
-	const BUTTONS = ['th button', '#views a', '.chips button', 'button.copy', 'a.act', 'a.open'];
-	it('gives sort buttons, view tabs, chips, copy buttons and links a 24px hit area, 44px on touch', async () => {
+	const BUTTONS = ['th button', '.side a', '.chips button', 'button.copy', 'a.act', 'a.open'];
+	it('gives sort buttons, the sidebar’s entries, chips, copy buttons and links a 24px hit area, 44px on touch', async () => {
 		const { style } = await css();
 		for (const s of BUTTONS) expect(rule(style, s), s).toContain('min-height: 24px');
 		const coarse = style.split('@media (pointer: coarse)')[1] ?? '';
@@ -3373,6 +3466,11 @@ describe('nightjar ui audit fixes', () => {
 			clientHeight: 600,
 			getBoundingClientRect: () => ({ top: 100 })
 		};
+		const retros = {
+			focused: false,
+			focus: () => (retros.focused = true),
+			getBoundingClientRect: () => ({ top: 700 })
+		};
 		const heard: Record<string, () => void> = {};
 		const panels: {
 			dataset: Record<string, string>;
@@ -3391,7 +3489,9 @@ describe('nightjar ui audit fixes', () => {
 						? panels
 						: id === 'scroll'
 							? scroller
-							: { dataset: {}, innerHTML: '', textContent: '' },
+							: id === 'measures-retros'
+								? retros
+								: { dataset: {}, innerHTML: '', textContent: '' },
 				querySelectorAll: (sel: string) =>
 					sel === '.mwin[data-window="30"] details.lost'
 						? rows
@@ -3413,8 +3513,18 @@ describe('nightjar ui audit fixes', () => {
 				target: { closest: (s: string) => (s === selector ? el : null) },
 				preventDefault: prevent
 			});
-		return { rows, button, link, scroller, heard, click };
+		return { rows, button, link, scroller, retros, heard, click };
 	};
+
+	it("takes Lost or reworked's link to the Retros section there and focuses it, leaving the URL as it is", async () => {
+		const page = await lostPage();
+		let prevented = false;
+		page.click('a[data-to]', { dataset: { to: 'measures-retros' } }, () => (prevented = true));
+		// the section lands 12px under the scroller's top
+		expect(page.scroller.scrollTop).toBe(1488);
+		expect(page.retros.focused).toBe(true);
+		expect(prevented).toBe(true);
+	});
 
 	it('takes a Change first row back to the link that named it, leaving the URL as it is', async () => {
 		const page = await lostPage();
@@ -3847,11 +3957,11 @@ describe('nightjar ui guidance and links', () => {
 		expect(page).not.toContain('id="yours"');
 	});
 
-	it('keeps the run state and the view switcher outside the scrolling content', async () => {
+	it('keeps the run state and the sidebar outside the scrolling content', async () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toMatch(
-			/<div class="bar">.*<nav id="views".*<div id="top">.*<header>.*<\/div>\s*<div id="scroll"/s
+			/<nav class="side".*<ul id="views".*<\/nav>\s*<div id="top">.*<header>.*<\/div>\s*<div id="scroll"/s
 		);
 		// Today's Done takes the place of the line that said what changed while the person was away, and of its Seen button
 		expect(page).not.toContain('id="away"');
@@ -4388,13 +4498,13 @@ describe('nightjar ui Session page', () => {
 		expect((await get('/sessions/sess-1', 'HEAD')).status).toBe(200);
 	});
 
-	it('works by keyboard and at phone width: a skip link, a way back, a scroll region and a wrapping grid', async () => {
+	it('works by keyboard and at phone width: a skip link, the sidebar, a scroll region and a wrapping grid', async () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		await open();
 		const page = (await get('/sessions/sess-1')).text;
 		expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
 		expect(page).toContain('<a class="skip" href="#panels">');
-		expect(page).toContain('<a class="open" href="/#board">Back to the Board</a>');
+		expect(page).toContain('<a href="/#board" data-view="board">Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Session" tabindex="0"');
 		expect(page).toContain('<main id="panels" tabindex="-1">');
 		expect(page).toContain('grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr))');
@@ -4432,6 +4542,15 @@ describe('nightjar ui Session page', () => {
 		expect(rendered('sess-1')).toContain(
 			'<a class="open" href="/features/261">Open the Logbook of #261</a>'
 		);
+	});
+
+	it('shows a Survey as a Session on no Feature, with no Logbook to open', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'Reading the measures' })]);
+		logged({ feature: '', ticket: null, branch: '', step: 'survey', outcome: 'proposed' });
+		const page = rendered('sess-1');
+		expect(page).toContain('<dt>Kind</dt><dd>Survey</dd>');
+		expect(page).not.toContain('<dt>Feature</dt>');
+		expect(page).not.toContain('Open the Logbook of');
 	});
 
 	describe('context and results', () => {
@@ -4741,7 +4860,8 @@ describe('nightjar ui Session page', () => {
 				effort: null,
 				commit: '0123456789abcdef',
 				pullUrl: 'javascript:alert(1)',
-				running: null
+				running: null,
+				review: false
 			};
 			const links = { ...NO_LINKS, commit: (sha: string) => `https://example.test/commit/${sha}` };
 			const head = headOf(sessionPage(found, links, { where: place }));
@@ -5248,6 +5368,10 @@ describe('nightjar ui Session page', () => {
 			await open();
 			const page = (await get('/sessions/sess-1')).text;
 			expect(page).toContain('data-events="/sessions/sess-1/events"');
+			// opened from a view, its events keep that view, so a redraw's link to the Logbook still names it
+			expect((await get('/sessions/sess-1?from=today')).text).toContain(
+				'data-events="/sessions/sess-1/events?from=today"'
+			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
 			const events = await fetch(eventsUrl());
@@ -6074,6 +6198,32 @@ describe('nightjar ui Logbook page', () => {
 		);
 	});
 
+	it("lists each try of a passing fault's Retry, with its fault, on the Feature's Logbook page", () => {
+		note(0, { kind: 'signal', signal: 'working', on: true });
+		note(1, {
+			kind: 'retry',
+			why: 'gh could not read issue #266: network is unreachable',
+			attempt: 1,
+			of: 3,
+			until: minute(6)
+		});
+		note(7, { kind: 'signal', signal: 'working', on: true });
+		note(8, {
+			kind: 'retry',
+			why: 'read ECONNRESET',
+			attempt: 2,
+			of: 3,
+			until: minute(23)
+		});
+		const page = drawn();
+		expect(page).toMatch(
+			/<li class="decision retry"><p>.*Passing fault on try 1 of 3: the Go is back on, and the run tries it again at .*: gh could not read issue #266: network is unreachable<\/p>/
+		);
+		expect(page).toMatch(
+			/<li class="decision retry"><p>.*Passing fault on try 2 of 3: .*: read ECONNRESET<\/p>/
+		);
+	});
+
 	it('marks an entry that failed, and leaves the rest plain', () => {
 		note(0, { kind: 'ticketStarted', ticket: '266' });
 		note(1, { kind: 'thrownAway', branch: null, why: 'the commit failed', ticket: '266' });
@@ -6082,6 +6232,139 @@ describe('nightjar ui Logbook page', () => {
 			`<li class="decision thrownAway failed"><p><time datetime="${minute(1)}">`
 		);
 		expect(page).toContain(`<li class="decision ticketStarted"><p><time datetime="${minute(0)}">`);
+	});
+
+	describe('a Feature handed back because its Review still asks for changes', () => {
+		const handed = (over: Partial<Extract<Decision, { kind: 'handed' }>> = {}) =>
+			note(11, { kind: 'handed', to: 'human', why: 'its Review still asks for changes', ...over });
+		const banner = () => {
+			const page = drawn();
+			const from = page.search(/<(div|p) class="lb-standing/);
+			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+		};
+
+		it('lists the Open issues the hand-back recorded, and the Review rounds used, in the banner', () => {
+			seed();
+			handed({
+				open: [
+					{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
+					{ axis: 'standards', text: 'Pick a cache size.', path: 'src/cache.ts', fix: 'person' }
+				],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234',
+				reviewUsd: 5.5
+			});
+			const shown = banner();
+			expect(shown).toContain(
+				'<strong>Handed back</strong> <span>its Review still asks for changes'
+			);
+			expect(shown).toContain(
+				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
+			);
+			expect(shown).toContain(
+				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
+			);
+			expect(shown).toContain('Review rounds used: 2 of 2');
+		});
+
+		it('keeps today’s headline for a hand-back recorded without Open issues, and lists the choices', () => {
+			seed();
+			handed();
+			const shown = banner();
+			expect(shown).toMatch(
+				/^<div class="lb-standing lb-has-open lb-is-handed"><p class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
+			);
+			expect(shown).not.toContain('class="lb-open"');
+			expect(shown).not.toContain('Review rounds used');
+			expect(shown).toContain('<ul class="lb-choices" aria-label="Your choices">');
+			expect(shown).toContain('<strong>Fix it by hand</strong>');
+			expect(shown).not.toContain('Last run');
+		});
+
+		it('lists the choices after the rounds, with a person’s issue making the reply come first, and last run’s Review cost', () => {
+			seed();
+			handed({
+				open: [{ axis: 'standards', text: 'Pick a cache size.', fix: 'person' }],
+				rounds: { used: 2, limit: 2 },
+				reviewUsd: 5.5
+			});
+			const shown = banner();
+			expect(shown.indexOf('Review rounds used')).toBeLessThan(shown.indexOf('lb-choices'));
+			expect(shown.indexOf('Reply in the Review thread, then Give the Go')).toBeLessThan(
+				shown.indexOf('>Give the Go<')
+			);
+			expect(shown).toContain("Last run's Review and Review rounds: $5.50");
+			// the page writes nothing to the Tracker here, so no button
+			expect(shown).not.toContain('<button');
+		});
+
+		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
+			const conflict = 'The draft conflicts with its base branch';
+			const stale = 'The branch changed after this Review; these may be fixed';
+			// Feature 261's draft on a fake Code host, its branch at `head`, opened in the Logbook and read once as the page reads it
+			const hostRead = async (head: string, conflicts: boolean) => {
+				const host = new FakeCodeHost();
+				host.commitAt = () => head;
+				await host.push('w', 'factory/261-logbook');
+				const pull = await host.createDraft({
+					title: 'Logbook',
+					head: 'factory/261-logbook',
+					base: 'main',
+					body: `Nightjar built #261.\n\n${featureMarker('261')}`
+				});
+				if (conflicts) host.setConflict(pull, 'yes');
+				note(10, { kind: 'pullOpened', url: pull.url, created: true });
+				const watch = watchPulls({
+					root,
+					codeHost: () => Promise.resolve(host),
+					onLists: () => new Set(['261']),
+					changed: () => {},
+					every: () => () => {},
+					now: () => at
+				});
+				await watch.looking();
+				watch.stop();
+				return pullsView(root, watch.known(), at);
+			};
+			const bannerOver = (code: ReturnType<typeof pullsView>) => {
+				const page = logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive }),
+					NO_LINKS,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					code
+				);
+				const from = page.search(/<(div|p) class="lb-standing/);
+				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+			};
+			const recorded = {
+				open: [{ axis: 'spec' as const, text: 'It escapes twice.', fix: 'agent' as const }],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234'
+			};
+
+			it('says the draft conflicts and its branch moved when the Code host reads it so', async () => {
+				seed();
+				const code = await hostRead('def5678', true);
+				handed(recorded);
+				const shown = bannerOver(code);
+				expect(shown).toContain(conflict);
+				expect(shown).toContain(stale);
+			});
+
+			it('says neither when the Code host reads no conflict and the recorded head', async () => {
+				seed();
+				const code = await hostRead('abc1234', false);
+				handed(recorded);
+				const shown = bannerOver(code);
+				expect(shown).toContain('Review rounds used: 2 of 2');
+				expect(shown).not.toContain(conflict);
+				expect(shown).not.toContain(stale);
+			});
+		});
 	});
 
 	it('shows a Feature built before the Logbook as its Sessions, with a quiet note', () => {
@@ -6166,13 +6449,15 @@ describe('nightjar ui Logbook page', () => {
 		const page = (await get('/')).text;
 		const [board = '', rest = ''] = atTable(page);
 		const table = rest.split('<div class="overview">')[0] ?? '';
-		const link = (id: string) =>
-			`<a class="open book-link" href="/features/${id}" aria-label="Logbook of #${id}">Logbook</a>`;
+		const link = (id: string, from: string) =>
+			`<a class="open book-link" href="/features/${id}?from=${from}" aria-label="Logbook of #${id}">Logbook</a>`;
 		const cards = board.split('<article').slice(1);
 		expect(cards).toHaveLength(4);
 		for (const id of ['132', '275', '262', '261']) {
-			expect(cards.find((c) => c.includes(`#${id}`))).toContain(link(id));
-			expect(table.split('<tr ').find((r) => r.includes(`data-id="${id}"`))).toContain(link(id));
+			expect(cards.find((c) => c.includes(`#${id}`))).toContain(link(id, 'board'));
+			expect(table.split('<tr ').find((r) => r.includes(`data-id="${id}"`))).toContain(
+				link(id, 'table')
+			);
 		}
 		const panel = (page.split('<aside class="detail"')[1] ?? '').split('</aside>')[0] ?? '';
 		expect(panel).toContain('<a class="open" href="/features/261">Open its Logbook</a>');
@@ -6191,9 +6476,9 @@ describe('nightjar ui Logbook page', () => {
 		status().happened({ kind: 'failed', feature: '270', title: 'Saved <filters>', why: 'x' });
 		const overview = (await get('/')).text.split('<section id="logbooks">')[1] ?? '';
 		const list = overview.split('</section>')[0] ?? '';
-		const ids = [...list.matchAll(/href="\/features\/(\d+)"/g)].map((m) => m[1]);
+		const ids = [...list.matchAll(/href="\/features\/(\d+)\?from=overview"/g)].map((m) => m[1]);
 		expect(ids).toEqual(['270', '132', '268']);
-		expect(list).toContain('href="/features/270">#270 Saved &#60;filters&#62;</a>');
+		expect(list).toContain('href="/features/270?from=overview">#270 Saved &#60;filters&#62;</a>');
 		expect(list).toContain('<small>2 Sessions, $3.50, last <time');
 		expect(list).toContain('<small>0 Sessions, $0.00, last <time');
 	});
@@ -6343,13 +6628,13 @@ describe('nightjar ui Logbook page', () => {
 		expect((await get('/features/261', 'HEAD')).status).toBe(200);
 	});
 
-	it('works by keyboard and at phone width: a skip link, a way back, a scroll region, folds and 44px targets on touch', async () => {
+	it('works by keyboard and at phone width: a skip link, the sidebar, a scroll region, folds and 44px targets on touch', async () => {
 		seed();
 		await open();
 		const page = (await get('/features/261')).text;
 		expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
 		expect(page).toContain('<a class="skip" href="#panels">Skip to the Logbook</a>');
-		expect(page).toContain('<a class="open" href="/#board">Back to the Board</a>');
+		expect(page).toContain('<a href="/#board" data-view="board">Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Logbook" tabindex="0"');
 		expect(page).toContain('<ol class="book" aria-label="Logbook">');
 		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*\.book summary[^}]*min-height: 44px/);

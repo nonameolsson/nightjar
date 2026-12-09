@@ -1,0 +1,179 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
+import { readLogbook } from './logbook-reader.js';
+import { readFactory } from './status-reader.js';
+import {
+	logbookPage,
+	noSessionPage,
+	sessionPage,
+	startUi,
+	type Ui,
+	workflowPage,
+	workflowsPage
+} from './ui.js';
+import { linksFor, NO_LINKS } from './ui-links.js';
+import { STYLE } from './ui-style.js';
+
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
+let root: string;
+let ui: Ui | null;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-ui-sidebar-'));
+	ui = null;
+	// placeholder repo names only: scripts/leak-check.ts rejects a real one
+	writeFileSync(
+		join(root, 'factory.json'),
+		JSON.stringify({
+			tracker: { type: 'github', repo: 'o/app' },
+			codeHost: { type: 'github', repo: 'o/app' },
+			check: 'npm test',
+			allowedCommands: ['npm test'],
+			workflows: { design: { prompt: 'Design it.' } },
+			defaultWorkflow: 'design'
+		})
+	);
+});
+afterEach(async () => {
+	await ui?.close();
+	rmSync(root, { recursive: true, force: true });
+});
+
+const get = async (path: string) => {
+	ui ??= await startUi({ root, port: 0, env: {} });
+	const got = await fetch(`http://127.0.0.1:${String(ui.port)}${path}`);
+	return got.text();
+};
+
+// the sidebar a page draws, whole
+const sideOf = (page: string) => /<nav class="side"[^>]*>.*?<\/nav>/s.exec(page)?.[0] ?? '';
+// each entry's words, in the order a person tabs through them, without what only a screen reader hears
+const entries = (nav: string) =>
+	[...nav.matchAll(/<a [^>]*>([^<]*)/g)].map((m) => (m[1] ?? '').trim());
+const hrefs = (nav: string) => [...nav.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1]);
+const current = (nav: string) =>
+	[...nav.matchAll(/<a [^>]*aria-current="page"[^>]*>([^<]*)/g)].map((m) => m[1]);
+
+const VIEWS = ['Today', 'Board', 'Table', 'Overview', 'Fleet', 'Measures'];
+const HASHES = ['#today', '#board', '#table', '#overview', '#fleet', '#measures'];
+const EMPTY_SESSION = { id: 's-1', runs: [], lines: [], transcript: [] };
+
+// every page of its own, drawn as the server draws it for its route
+const detailPages = async () => {
+	const links = linksFor(root, null);
+	const missing = await workflowPage(root, 'no-such', links);
+	expect(missing.status).toBe(404);
+	return {
+		logbook: logbookPage(readLogbook(root, '1'), readFactory(root, { alive: () => true }), links),
+		ended: sessionPage(EMPTY_SESSION, links),
+		live: sessionPage(EMPTY_SESSION, links, { live: true }),
+		none: noSessionPage('s-404', links),
+		workflows: await workflowsPage(root, links),
+		workflow: (await workflowPage(root, 'design', links)).page,
+		missing: missing.page
+	};
+};
+
+describe('the sidebar of nightjar ui', () => {
+	it('holds the mark, the views, Workflows, then the Tracker and Pull requests, in one nav landmark', async () => {
+		const page = await get('/');
+		expect(page.match(/<nav\b/g)).toHaveLength(1);
+		const nav = sideOf(page);
+		expect(nav).toMatch(
+			/^<nav class="side" aria-label="Views and pages"><p class="mark">nightjar<\/p>/
+		);
+		expect(entries(nav)).toEqual([...VIEWS, 'Workflows', 'Tracker', 'Pull requests']);
+	});
+
+	it('marks Today current on the page, each view linking to its own hash', async () => {
+		const nav = sideOf(await get('/'));
+		expect(current(nav)).toEqual(['Today']);
+		expect(hrefs(nav).slice(0, VIEWS.length)).toEqual(HASHES);
+	});
+
+	it('draws the same sidebar on every page of its own, but for the entry it marks', async () => {
+		const pages = await detailPages();
+		const plain = (page: string) => sideOf(page).replace(' aria-current="page"', '');
+		for (const [name, page] of Object.entries(pages)) {
+			expect(plain(page), name).toBe(plain(pages.logbook));
+			expect(page.match(/<nav class="side"/g), name).toHaveLength(1);
+		}
+		// the page's own sidebar, as a page of its own links to it and with none of its entries current
+		const fromPage = sideOf(await get('/'))
+			.replaceAll(' data-on="true" aria-current="page"', '')
+			.replaceAll('href="#', 'href="/#');
+		expect(plain(pages.logbook)).toBe(fromPage);
+	});
+
+	it('links each view from a page of its own to the page with its hash', async () => {
+		const nav = sideOf((await detailPages()).logbook);
+		expect(hrefs(nav).slice(0, VIEWS.length)).toEqual(HASHES.map((h) => `/${h}`));
+	});
+
+	it('marks Workflows current on the Workflow pages and their 404, and nothing on a Logbook or a Session', async () => {
+		const pages = await detailPages();
+		for (const name of ['workflows', 'workflow', 'missing'] as const)
+			expect(current(sideOf(pages[name])), name).toEqual(['Workflows']);
+		for (const name of ['logbook', 'ended', 'live', 'none'] as const)
+			expect(current(sideOf(pages[name])), name).toEqual([]);
+	});
+
+	it('has no way back to the Board, no All Workflows and no Open elsewhere nav on any page', async () => {
+		const pages = { ...(await detailPages()), page: await get('/') };
+		for (const [name, page] of Object.entries(pages)) {
+			expect(page, name).not.toContain('Back to the Board');
+			expect(page, name).not.toContain('All Workflows');
+			expect(page, name).not.toContain('Open elsewhere');
+		}
+	});
+
+	it('marks the Tracker and Pull requests as leaving the page, and leaves them out for a run with no link to them', () => {
+		const nav = sideOf(noSessionPage('s-1', linksFor(root, null)));
+		expect(nav).toContain(
+			'<a class="away" href="https://github.com/o/app/issues" target="_blank" rel="noreferrer noopener" title="Open the Features and Tickets on GitHub">Tracker<span class="sr"> (opens in a new tab)</span></a>'
+		);
+		expect(nav).toMatch(/<a class="away" [^>]*target="_blank"[^>]*>Pull requests<span class="sr">/);
+		const bare = sideOf(noSessionPage('s-1', NO_LINKS));
+		expect(entries(bare)).toEqual([...VIEWS, 'Workflows']);
+		expect(bare).not.toContain('Elsewhere');
+	});
+
+	it('keeps the skip link first, jumping to the panels past the sidebar', async () => {
+		for (const page of [(await detailPages()).logbook, await get('/')]) {
+			const body = page.split('<body>')[1] ?? '';
+			expect(body.trimStart()).toMatch(/^<a class="skip" href="#panels">/);
+			expect(body.indexOf('<nav class="side"')).toBeLessThan(body.indexOf('id="panels"'));
+		}
+	});
+
+	it('holds no button and nothing it stores, so only the window’s width changes it', async () => {
+		const nav = sideOf(await get('/'));
+		expect(nav).not.toContain('<button');
+		expect(nav).not.toContain('aria-expanded');
+		expect(STYLE).not.toMatch(/\.side[^{]*\{[^}]*box-shadow/);
+	});
+
+	it('is a 176px column on Paper with a Hairline, a top bar below 1100px, a row that scrolls sideways, and scrolls with the content when short or narrow', () => {
+		expect(STYLE).toMatch(/^body \{[^}]*grid-template-columns: 176px minmax\(0, 1fr\);/m);
+		expect(STYLE).toMatch(
+			/^\.side \{ background: var\(--bg\); border-right: 1px solid var\(--line\);/m
+		);
+		const bar = STYLE.split('@media (max-width: 1099px) {')[1]?.split('\n}')[0] ?? '';
+		expect(bar).toContain('grid-template-columns: minmax(0, 1fr);');
+		expect(bar).toMatch(/\.side \{[^}]*flex-direction: row;/);
+		expect(bar).toMatch(/\.side-in \{[^}]*overflow-x: auto;/);
+		expect(bar).not.toContain('flex-wrap: wrap');
+		const flow = STYLE.split('@media (max-height: 480px), (max-width: 400px) {')[1]?.split(
+			'\n}'
+		)[0];
+		expect(flow).toContain('body { height: auto; overflow: visible; }');
+		expect(flow).toContain('.side { align-self: start; }');
+		// the current entry on Focus Blue's wash, as the view tabs were
+		expect(STYLE).toContain(
+			'.side a[aria-current="page"] { background: var(--accent-bg); color: var(--ink); font-weight: 500; }'
+		);
+	});
+});

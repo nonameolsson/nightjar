@@ -14,8 +14,8 @@ import { keepsWork, type CutState } from './cut.js';
 import type { FixStop } from './fix-stop.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Env } from './git.js';
-import { retryPassing, TRIES } from './retry.js';
-import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
+import { runSession } from './session-runner.js';
+import type { Allowance, LogEntry } from './spend.js';
 import type { Serve, Served } from './serve.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import type { Worktree } from './worktree.js';
@@ -198,8 +198,8 @@ export interface StepsSetup {
 	readonly env: Env;
 	// the reserved ports; the serve command listens on the first
 	readonly portEnv?: Readonly<Record<string, string>>;
-	// a Step without its own budget runs on a Ticket's
-	readonly limits: { readonly ticketUsd: number };
+	// a Step without its own budget runs on a Ticket's, and each round's Tries together on a Ticket's minutes
+	readonly limits: { readonly ticketUsd: number; readonly ticketMinutes: number };
 }
 
 // What the build loop lends a Workflow's Steps.
@@ -207,8 +207,9 @@ export interface StepsRun {
 	readonly codingAgent: Pick<CodingAgent, 'step'>;
 	readonly serve: Serve;
 	readonly newId: () => string;
-	// waits between the tries of a Step round that failed for a passing reason
+	// waits between the Tries of a Step round that ended on a Passing fault
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+	readonly now: () => Date;
 	readonly signal?: AbortSignal;
 	readonly say: (line: string) => void;
 	readonly setup: StepsSetup;
@@ -380,7 +381,8 @@ export class WorkflowRun {
 		const before = await tree.head();
 		// the Step's Session the usage limit cut off in a run before: the Step goes on from the round it was cut in, under what is left of its cap
 		const resumed = (await run.resume?.(key)) ?? null;
-		let sessionId = resumed?.session ?? run.newId();
+		// the Session the Step's rounds run in: the cut one, else a new one for the first round, given by the runner, which each later round resumes
+		let sessionId = resumed?.session ?? '';
 		const rounds = step.until === undefined ? 1 : (step.maxRounds ?? DEFAULT_ROUNDS);
 		const cap = step.budgetUsd ?? setup.limits.ticketUsd;
 		const notes = await tree.notes();
@@ -395,7 +397,7 @@ export class WorkflowRun {
 			await tree.revert(before);
 			return { kind: 'undone', why, session: sessionId };
 		};
-		run.say(`${label}: ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`);
+		if (resumed !== null) run.say(`${label}: resuming session ${sessionId}`);
 
 		const summaries: string[] = [...(resumed?.summaries ?? [])];
 		let spent = resumed?.spent ?? 0;
@@ -418,66 +420,74 @@ export class WorkflowRun {
 			const log = (entry: StepLog) => {
 				run.log(entry, stepRound);
 			};
-			// a try that fails for a passing reason starts again from what the rounds before left
+			// a Try after a Passing fault starts again from what the rounds before left
 			const mark = await tree.snapshot();
-			const { outcome: got, earlierUsd } = await retryPassing<StepOutcome>({
-				budgetUsd: budget,
-				enough: (usd) => run.allowance(usd, 0).enough,
-				reset: () => tree.restore(mark),
-				sleep: run.sleep,
-				signal: run.signal,
-				run: (usd, attempt) => {
-					// a first round tried again is a new Session, as the one that failed may have kept its id; a resumed one goes on in its own
-					const id = attempt > 1 && round === 1 && cut === null ? run.newId() : sessionId;
-					run.building(after, id, { round, rounds }, attempt, step.name);
-					return run.codingAgent.step({
-						kind: 'step',
-						at: tree.at,
-						sessionId: id,
-						workflow: name,
-						step: given,
-						extras,
-						round,
-						rounds,
-						feature: run.feature,
-						ticket,
-						...(tickets.length === 0 ? {} : { tickets }),
-						notes,
-						...(diff === undefined ? {} : { diff }),
-						left,
-						...(cut === null ? {} : { cut: cut.session }),
-						budgetUsd: usd
-					});
+			const tried = await runSession<StepOutcome>(
+				{
+					newId: run.newId,
+					say: run.say,
+					sleep: run.sleep,
+					now: run.now,
+					allowance: run.allowance,
+					...(run.signal === undefined ? {} : { signal: run.signal }),
+					tree
 				},
-				record: (failed) =>
-					log({
-						ticket: after,
-						step: 'step',
-						session: failed.sessionId,
-						costUsd: failed.costUsd,
-						...sessionFactsOf(failed),
-						outcome: `${label}: failed: ${failed.why}`,
-						end: 'failed',
-						failure: 'passing'
-					}),
-				retrying: (attempt, why) =>
-					run.say(
-						`${label}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-					)
-			});
+				{
+					name: label,
+					// the first round is a new Session, each Try with an id of its own, as the one that failed may have kept its id; later rounds, and the round the usage limit cut off, resume their Session
+					start:
+						round === 1 && cut === null
+							? { kind: 'fresh', said: (id) => `${label}: session ${id}` }
+							: { kind: 'resume', sessionId },
+					reset: { to: 'snapshot', mark },
+					usd: budget,
+					// every Try of the round together runs within a Ticket's minutes
+					deadline: run.now().getTime() + setup.limits.ticketMinutes * 60_000,
+					line: { step: 'step', ticket: after },
+					building: (id, attempt) => run.building(after, id, { round, rounds }, attempt, step.name),
+					request: (t) =>
+						run.codingAgent.step({
+							kind: 'step',
+							at: tree.at,
+							sessionId: t.sessionId,
+							workflow: name,
+							step: given,
+							extras,
+							round,
+							rounds,
+							feature: run.feature,
+							ticket,
+							...(tickets.length === 0 ? {} : { tickets }),
+							notes,
+							...(diff === undefined ? {} : { diff }),
+							left,
+							...(cut === null ? {} : { cut: cut.session }),
+							...(t.minutes === undefined ? {} : { minutes: t.minutes }),
+							budgetUsd: t.budgetUsd
+						}),
+					outcome: (answer) => {
+						switch (answer.kind) {
+							case 'aborted':
+								return { outcome: `${label}: stopped by a person`, end: 'stopped' };
+							case 'paused':
+								return { outcome: `${label}: paused: ${answer.why}`, end: 'paused' };
+							case 'failed':
+								return { outcome: `${label}: failed: ${answer.why}`, end: 'failed' };
+							case 'blocked':
+								return { outcome: `${label}: blocked`, end: 'gaveUp' };
+							case 'done':
+								return { outcome: `${label}: round ${String(round)}`, end: 'done' };
+						}
+					},
+					log
+				}
+			);
+			const got = tried.answer;
 			ran = round;
-			sessionId = got.sessionId;
-			spent += got.costUsd + earlierUsd;
-			const entry = {
-				ticket: after,
-				step: 'step' as const,
-				session: sessionId,
-				costUsd: got.costUsd,
-				...sessionFactsOf(got)
-			};
+			sessionId = tried.sessionId;
+			spent += tried.usd;
 			switch (got.kind) {
 				case 'aborted':
-					log({ ...entry, outcome: `${label}: stopped by a person`, end: 'stopped' });
 					await tree.revert(before);
 					return { kind: 'aborted' };
 				case 'paused': {
@@ -490,24 +500,15 @@ export class WorkflowRun {
 						summaries
 					});
 					if (!kept) await tree.revert(before);
-					log({ ...entry, outcome: `${label}: paused: ${got.why}`, end: 'paused' });
 					return halt;
 				}
 				case 'failed':
-					log({
-						...entry,
-						outcome: `${label}: failed: ${got.why}`,
-						end: 'failed',
-						failure: got.failure
-					});
 					return giveUp(got.why);
 				case 'blocked':
-					log({ ...entry, outcome: `${label}: blocked`, end: 'gaveUp' });
 					return giveUp(`it reported itself blocked${got.blocker ? `: ${got.blocker}` : ''}`);
 				case 'done':
 					break;
 			}
-			log({ ...entry, outcome: `${label}: round ${String(round)}`, end: 'done' });
 			summaries.push(got.summary);
 			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({

@@ -11,6 +11,11 @@ A **Source** makes Features with nobody writing them: from an alert (such as Sen
 
 `nightjar preflight` asks one read-only Session whether a Feature can be built as written, before you give it the Go ([Check a Feature before the Go](preflight.md)). `nightjar retro` reads the Sessions that failed or were handed back and proposes changes to your repo's guidance ([Learn from failures](retro.md)).
 
+## Find code that is hard to change: `nightjar survey`
+
+Measures your repo from git (its largest files, the ones changed most, the pairs that always change together, the code no test names), and has one read-only Session propose one refactor of the worst of it as a Feature file you can read and build, the other candidates ranked inside it. Name your source and test files with `survey.sourceFiles` and `survey.testFiles` in `factory.json`, or it guesses them and says so. `nightjar survey src/ui` looks at one folder. Costs at most $3.
+[Find code that is hard to change](survey.md)
+
 ## Tune the review
 
 Every build ends with a review of the whole change, from two angles: does it follow your coding standards, and does it do what the Feature asked? Give it a stronger model than the build, or switch it off.

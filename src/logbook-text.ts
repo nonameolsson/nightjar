@@ -58,6 +58,13 @@ const FEEDBACK_END = {
 	stopped: 'stopped'
 } as const;
 
+const REVIEW_ROUND_END = {
+	fixed: 'fixed',
+	thrownAway: 'thrown away',
+	paused: 'paused',
+	stopped: 'stopped'
+} as const;
+
 const PULL_FIX_END = {
 	pushed: 'pushed a fix',
 	gaveUp: 'gave up',
@@ -191,6 +198,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'baseRun':
 			return baseRunText(entry);
+		case 'proof': {
+			const line = `Proof run on ${entry.base.slice(0, 7)}: ${String(entry.proven)} proven, ${String(entry.notProven)} not proven, ${String(entry.notRun)} not run`;
+			const text = entry.files
+				.map((f) => `${f.file}: ${f.verdict}${f.reason === undefined ? '' : `: ${f.reason}`}`)
+				.join('\n');
+			return text === '' ? { line } : { line, more: { label: 'Test files', text } };
+		}
 		case 'fixStopped':
 			return { line: stopSentence(entry).slice(0, -1) };
 		case 'thrownAway':
@@ -232,6 +246,23 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line,
 				more: { label: count(entry.issues.length, 'issue'), text: issuesText(entry.issues) }
+			};
+		}
+		case 'reviewRound': {
+			// a round that declined nothing says only how it ended; one that did counts them, each with its reason in the fold
+			const line = `Review round ${String(entry.round)} ${REVIEW_ROUND_END[entry.end]}${why(entry.why)}`;
+			if (entry.declined.length === 0) return { line };
+			return {
+				line: `${line}; ${count(entry.declined.length, 'issue')} declined`,
+				more: {
+					label: `${String(entry.declined.length)} declined`,
+					text: entry.declined
+						.map(
+							(d) =>
+								`${d.file}${d.line === undefined ? '' : `:${String(d.line)}`} ${d.problem}\n  Reason: ${d.reason}`
+						)
+						.join('\n')
+				}
 			};
 		}
 		case 'reviewSkipped':
@@ -296,10 +327,26 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'skipped':
 			return { line: `Skipped${why(entry.why)}` };
-		case 'handed':
+		case 'handed': {
+			const open = entry.open ?? [];
+			// a hand-back recorded without Open issues keeps its one line
+			const left =
+				open.length === 0
+					? ''
+					: `. ${count(open.length, 'Open issue')}: ${open
+							.map((issue) => {
+								const axis = issue.axis === undefined ? '' : `${AXIS_NAMES[issue.axis]}: `;
+								const at =
+									issue.path === undefined
+										? ''
+										: ` (${issue.path}${issue.line === undefined ? '' : `:${String(issue.line)}`})`;
+								return `${axis}${issue.text}${at}`;
+							})
+							.join('; ')}`;
 			return {
-				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}`
+				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}${left}`
 			};
+		}
 		case 'owed':
 			return {
 				line: `The Tracker refused the ${OWED_TEXT[entry.what]}, so the run owes it${why(entry.why)}`
@@ -313,6 +360,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'stopped':
 			return {
 				line: `Stopped by a person from the Fleet: the Tickets committed before it stay on the branch, and it waits on them with \`${signals.human}\``
+			};
+		case 'retry':
+			return {
+				line: `Passing fault on try ${String(entry.attempt)} of ${String(entry.of)}: the Go is back on, and the run tries it again at ${untilText(entry.until)}${why(entry.why)}`
 			};
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;

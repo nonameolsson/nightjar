@@ -150,6 +150,12 @@ Type: `string`
 
 A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report
 
+### `gate.loadFailure` Unreleased
+
+Type: `string`
+
+A regular expression, tried on each failing test name the gate reads, that matches a file failing to load rather than a test failing; its first group is the file. The Proof run does not count such a name as proof. Left out, Vitest's "x.spec.ts [ x.spec.ts ]" matches.
+
 ### `gate.stages`
 
 Type: `object`
@@ -169,6 +175,42 @@ A regular expression, tried on each line of the check output, whose first group 
 Type: `string`
 
 Where a red stage leaves its whole log, relative to the worktree, with {stage} for its name; its failing tests join the report
+
+## `tests` Unreleased
+
+Type: `array of object`
+
+The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run.
+
+## `tests[]` Unreleased
+
+Type: `object`
+
+Required.
+
+One runner: its test files and the command that runs them
+
+### `tests[].files` Unreleased
+
+Type: `array of string`
+
+Required.
+
+Globs of the test files this entry runs, from the repo root, such as "src/**/*.spec.ts"
+
+### `tests[].run` Unreleased
+
+Type: `string`
+
+Required.
+
+The shell command that runs some of these test files, with {files} where they go: each file quoted for the shell and relative to the worktree's root, such as "npx vitest run {files}". It runs as the check does, in the check's environment with the reserved ports, and its output is read with gate.
+
+### `tests[].support` Unreleased
+
+Type: `array of string`
+
+Globs of the files a test needs beside it, such as fixtures, stand-ins and page objects: each one the Feature changed is copied onto the base with the tests. A Ticket that changes only test and support files gets no Proof run.
 
 ## `allowedCommands`
 
@@ -349,6 +391,24 @@ The Preflight session's own model; else the default model
 Type: `string`
 
 The Preflight session's own effort; else the default effort
+
+## `survey` Unreleased
+
+Type: `object`
+
+What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it
+
+### `survey.sourceFiles` Unreleased
+
+Type: `array of string`
+
+Globs relative to the repo's root, such as ["src/**/*.ts"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.
+
+### `survey.testFiles` Unreleased
+
+Type: `array of string`
+
+Globs relative to the repo's root, such as ["**/*.spec.ts"], naming the test files a Survey looks in for a source file's name. Left out, Nightjar guesses from common test names, and the Survey says it guessed.
 
 ## `explore`
 

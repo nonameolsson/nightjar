@@ -27,7 +27,7 @@ describe('the cap of a Session in a step', () => {
 	it('is what the build loop sets by default: a Ticket $15, the Review $3, a Pull-check fix or Conflict fix $5, the Preflight its own', () => {
 		factory();
 		const cap = capsOf(root);
-		for (const step of ['build', 'quick', 'fix', 'feedback', 'reviewRound'] as const)
+		for (const step of ['build', 'quick', 'fix', 'proof', 'feedback', 'reviewRound'] as const)
 			expect(cap(step)).toBe(15);
 		expect(cap('review')).toBe(3);
 		expect(cap('pullChecks')).toBe(5);

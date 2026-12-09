@@ -88,13 +88,13 @@ spacing:
   lg: "16px"
   xl: "24px"
 components:
-  view-tab:
+  nav-entry:
     backgroundColor: "transparent"
     textColor: "{colors.light.muted}"
     rounded: "{rounded.md}"
     padding: "0 10px"
     height: "28px"
-  view-tab-active:
+  nav-entry-active:
     backgroundColor: "color-mix(in oklab, {colors.light.accent} 20%, transparent)"
     textColor: "{colors.light.ink}"
   chip:
@@ -158,6 +158,8 @@ Rules:
 - The Mono Means Code Rule. Monospace marks what is typed or logged: a Signal's name, a command, a Tool call, a Transcript.
 - The Code In Greys Rule. Code on the Session page is told apart by ink strength, weight and italic, never by a hue: a keyword is the strongest ink in semibold, a string and a number a second ink step (a number in medium weight), a comment the muted ink in italic. One highlighter serves every language and picks none from a file extension; the tokens are `code-keyword`, `code-string`, `code-number` and `code-comment`, each meeting AA in both schemes. Only code is highlighted (a command line, a file's contents), never a program's output or the timeline.
 - The Transcript Marks Rule. Four marks of the Session page's Transcript, each drawn with what the rest of this file already names and adding no hue. `.tx-err` is the fault tint on an output line that looks like an error, in a Tool call that failed only; it sits beside the fault mark and the words "looks like an error", so the hue never travels alone. `.tx-jump` is the "Jump to the end of the output" link above an output of more than 24 lines, a link the keyboard reaches, with the Focus Blue ring. `.tx-dir` is the folder of a path target, in the muted ink after the file name, so a cut takes the folder and keeps the name. Markdown in the detail pane (the Coding agent's words, a Helper's prompt and answer) keeps its headings the size of body text, in semibold ink, so a heading never looks like a section label of the page.
+- The Open Issues Stay In The Banner Rule. A Feature handed back for its Review lists its Open issues inside the one Standing box of the Feature page's banner (`.lb-open`), under the headline and above the "Review rounds used: N of M" line (`.lb-rounds`), in the Review's order: the axis in semibold, the text, the file and line in monospace, and in the muted ink, small, who clears it ("a Session should fix it" or "a person must settle it"). The words carry the difference and no hue is added, so a person's issue is told from a Session's by its words alone. Under the rounds line come, when they hold, the conflict line and the stale line ("The branch changed after this Review; these may be fixed."), both in the same muted small ink (`.lb-note`) and read live from the Code host. A hand-back recorded without Open issues keeps its headline, and a Build handed back for anything but its Review keeps its one line.
+- The One Button Rule. The banner ends with the person's choices (`.lb-choices`): each a name in semibold and, in the muted ink, small, the one line that says what it starts (`reviewChoices`, src/review-choices.ts, the one place their words are). Give the Go is the only button, in its own item, where the Fleet offers it, as the page writes only Signals; the other choices are plain words with a link to the draft pull request. When every Open issue is a Session's, Give the Go leads; when one is a person's, the reply in the Review thread does. The last run's cost sits under them in the same muted small ink, a fact said as such, never a forecast.
 - The Flat Page Rule. A card, a Mat, a row, a box and a fold sit on the page with a Hairline and no shadow.
 Elevation:
 - Drawer: --shadow-pop
@@ -167,14 +169,16 @@ Don't:
 - Don't use uppercase or tracked labels.
 - Don't shadow a card, a Mat or a box; only the modal drawer is lifted.
 - Don't rely on colour alone for state.
-- Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.
+- Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else. The sidebar has no collapse button and stores nothing; only the window's width changes it.
 - Don't add a hue outside the set of the five states plus Focus Blue.
 Do:
 - Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).
 - Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
 - Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - Do give a new Standing or mover a mark that differs in shape from every other.
+- Do draw one sidebar on every page (a 176px column from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero.
 - Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
+- Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.
 - (+4 more)
 Map: src/next-step.ts
 Map: factory.json

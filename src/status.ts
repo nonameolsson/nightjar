@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { handedReviewOf, handedReviewShape } from './handed-review.js';
 import { needsAPerson } from './plan.js';
 import { overageStands, readingStands, type LimitReading, type LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
@@ -140,6 +141,7 @@ const BuildingSchema = z.looseObject({
 		'quick',
 		'rerun',
 		'fix',
+		'proof',
 		'review',
 		'step',
 		'pullChecks',
@@ -173,7 +175,8 @@ const EventSchema = z.discriminatedUnion('kind', [
 		feature: z.string(),
 		ticket: z.string().nullable(),
 		why: z.string(),
-		next
+		next,
+		...handedReviewShape
 	}),
 	z.looseObject({
 		kind: z.literal('failed'),
@@ -193,12 +196,14 @@ const EventSchema = z.discriminatedUnion('kind', [
 	}),
 	z.looseObject({ kind: z.literal('stale'), commit: z.string() })
 ]);
-const Seq = z.looseObject({ seq: z.int(), at: z.string() });
+// not loose: it is merged with an event, whose own fields it must not hand back unread, or a field the event reads as absent would meet its raw value and the merge would throw
+const Seq = z.object({ seq: z.int(), at: z.string() });
 const HandBackSchema = z.looseObject({
 	feature: z.string(),
 	ticket: z.string().nullable(),
 	why: z.string(),
 	next,
+	...handedReviewShape,
 	at: z.string()
 });
 const Counts = optional(z.looseObject({ total: z.number(), closed: z.number() }).nullable());
@@ -387,6 +392,8 @@ export class StatusFile implements StatusReport {
 				ticket: event.kind === 'needs-info' ? event.ticket : null,
 				why: event.why,
 				...(event.next === undefined ? {} : { next: event.next }),
+				...(event.kind === 'needs-info' ? handedReviewOf(event) : {}),
+				...(event.cause === undefined ? {} : { cause: event.cause }),
 				at
 			};
 			const others = this.handedBack.filter((h) => !sameItem(h, handBack));

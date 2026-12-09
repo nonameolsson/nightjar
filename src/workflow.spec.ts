@@ -225,6 +225,7 @@ describe('the Steps of a Workflow', () => {
 		};
 		const run: StepsRun = {
 			sleep: () => Promise.resolve(),
+			now: () => new Date('2026-01-01T00:00:00Z'),
 			codingAgent: {
 				step: (req) => {
 					b.asked.push(req);
@@ -244,7 +245,12 @@ describe('the Steps of a Workflow', () => {
 			},
 			newId: () => `session-${String((id += 1))}`,
 			say: (line) => b.said.push(line),
-			setup: { check: 'make check', env: ENV, limits: { ticketUsd: 15 }, ...over },
+			setup: {
+				check: 'make check',
+				env: ENV,
+				limits: { ticketUsd: 15, ticketMinutes: 60 },
+				...over
+			},
 			feature,
 			...(b.tickets === undefined ? {} : { tickets: () => b.tickets ?? [] }),
 			tree,
@@ -288,6 +294,8 @@ describe('the Steps of a Workflow', () => {
 			// the Feature's diff, so the agent picks its own targets
 			diff: { text: '+++ b/ticket-3.txt', truncated: false },
 			left: [],
+			// the round's Tries together run within a Ticket's minutes
+			minutes: 60,
 			budgetUsd: 15
 		});
 		expect(second).toMatchObject({ sessionId: 'session-2', step: polish });

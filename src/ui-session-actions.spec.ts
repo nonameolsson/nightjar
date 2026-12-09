@@ -417,7 +417,8 @@ describe('the Session page’s header, drawn', () => {
 		effort: null,
 		commit: null,
 		pullUrl: null,
-		running: null
+		running: null,
+		review: false
 	};
 	const drawn = (actions?: FleetAction[], where: SessionWhere = place) => {
 		session('s-2', '2', 10);
@@ -448,6 +449,21 @@ describe('the Session page’s header, drawn', () => {
 		expect(writesNothing).not.toContain('function sactClick');
 		// a Session of no Feature, as a Retro, holds none
 		expect(drawn(['giveGo'], { ...place, feature: null })).not.toContain('data-saction=');
+	});
+
+	it('says what Give the Go starts as its title on a Build handed back for its Review, and keeps the Fleet’s note otherwise', () => {
+		const titleOf = (page: string) =>
+			/data-saction="giveGo"[^>]*title="([^"]*)"/.exec(headOf(page))?.[1] ?? null;
+		expect(titleOf(drawn(['giveGo'], { ...place, review: true }))).toBe(
+			'Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.'
+		);
+		expect(titleOf(drawn(['giveGo'], place))).toBe(
+			'Put the Go on the Feature so Nightjar builds it again'
+		);
+		// Take over keeps its own note on a Build handed back for its Review
+		expect(headOf(drawn(['giveGo', 'takeOver'], { ...place, review: true }))).toContain(
+			'data-saction="takeOver" data-starget="2" aria-label="Take over #2" title="Put needs a person on the Feature and take the Go off, so Nightjar leaves it to you"'
+		);
 	});
 });
 
@@ -625,5 +641,101 @@ describe('the Session page’s script on a press', () => {
 		await gone.once();
 		expect(gone.out.textContent).toBe('Could not take over: the page did not answer');
 		expect(gone.button.disabled).toBe(false);
+	});
+});
+
+// Give the Go in the banner of a Feature handed back for its Review, on the Feature's own page: the one button, with the Session page's script and the Fleet's own offer
+describe('the Feature page’s Give the Go', () => {
+	// Feature 8 was handed back because its Review still asks for changes, with a person's issue among its Open issues
+	const handedForReview = () => {
+		started('8', 0);
+		session('s-8', '8', 4);
+		log('8', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			open: [{ axis: 'standards', text: 'Pick a cache size.', fix: 'person' }],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 3.25
+		});
+	};
+	const withReview = (signals: readonly ('needsInfo' | 'human' | 'go')[]) => {
+		world();
+		handedForReview();
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals });
+		return mine;
+	};
+	const bannerOf = (page: string) =>
+		(page.split('<div class="lb-standing')[1] ?? '').split('<div class="wf-body">')[0] ?? '';
+
+	it('makes Give the Go the banner’s one button, with the reply first for a person’s issue, last run’s cost, and the script that posts it', async () => {
+		await open(withReview(['needsInfo', 'human']));
+		const res = await fetch(`${base()}/features/8`);
+		const page = await res.text();
+		const banner = bannerOf(page);
+		expect([...banner.matchAll(/<button/g)]).toHaveLength(1);
+		expect(banner).toContain(
+			'<button type="button" class="fact" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
+		);
+		expect(banner.indexOf('Reply in the Review thread')).toBeLessThan(
+			banner.indexOf('data-saction')
+		);
+		expect(banner).toContain("Last run's Review and Review rounds: $3.25");
+		expect(banner).toContain('data-sresult');
+		expect(page).toContain('function sactClick');
+		// the page posts to itself, as the Session page's events do
+		expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
+	});
+
+	it('says Give the Go in words only where the Feature has the Go already, and keeps the place a press’s result shows', async () => {
+		await open(withReview(['go']));
+		const banner = bannerOf(await get('/features/8'));
+		expect(banner).not.toContain('<button');
+		expect(banner).toContain('<strong>Give the Go</strong>');
+		expect(banner).toContain('data-sresult');
+	});
+
+	it('draws the choices as words, with no button and no script, where the page has no Tracker to write to', async () => {
+		await open(withReview(['needsInfo', 'human']), null);
+		const page = await get('/features/8');
+		const banner = bannerOf(page);
+		expect(banner).toContain('<ul class="lb-choices"');
+		expect(banner).not.toContain('<button');
+		expect(banner).not.toContain('data-sresult');
+		expect(page).not.toContain('function sactClick');
+	});
+});
+
+// the Session page's Give the Go on a Build handed back for its Review says what it starts, in its title
+describe('the Session page’s Give the Go on a Review hand-back', () => {
+	const starts =
+		'Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.';
+	const titleOf = (page: string) =>
+		/data-saction="giveGo"[^>]*title="([^"]*)"/.exec(headOf(page))?.[1] ?? null;
+
+	it('gives the banner’s Give the Go choice as the hover note on a Build handed back for its Review, and keeps the Fleet’s note on any other hand-back', async () => {
+		world();
+		// Feature 8 handed back for its Review, with a person’s issue, and the Go not yet given
+		started('8', 0);
+		session('s-8', '8', 4);
+		log('8', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			open: [{ axis: 'standards', text: 'Pick a cache size.', fix: 'person' }],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 3.25
+		});
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['needsInfo', 'human'] });
+		await open(mine);
+		expect(titleOf(await get('/sessions/s-8'))).toBe(starts);
+		// a Build handed back for a question keeps the Fleet’s note
+		expect(titleOf(await get('/sessions/s-3'))).toBe(
+			'Put the Go on the Feature so Nightjar builds it again'
+		);
 	});
 });

@@ -19,9 +19,12 @@ import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
 import { readStatus, statusPath, type Building } from './status.js';
+import type { HandedReview } from './status-shape.js';
 import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
+// why a Feature was handed to a person, and each Cause's label and move, so a client says it in the page's words
+export { CAUSES, causeOf, causeWords, type Cause, type CauseWords } from './cause.js';
 // A Pause and a warning in Nightjar's words, from the data the view holds (docs/adr/0019): the terminal, the Status note, the Logbook and `nightjar ui` say them with these, so a client says them the same.
 export { overageWords, pauseWords, warningWords } from './limit.js';
 // What a run says first, a Pause and the warnings before a limit, in those words: the banner `nightjar ui` shows at the top of Today, from the view's `run` and `warnings`.
@@ -29,6 +32,11 @@ export { runBanners } from './run-banner.js';
 export type { RunBanner, RunLife, RunPause } from './run-banner.js';
 export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from './limit.js';
 export type { RecordedRepo } from './repo-record.js';
+// What a build records when its Review still asks for changes (GLOSSARY.md: Open issue): each Open issue, the Review rounds used of the limit, and the draft's head commit and what the Review cost, on a Build's `handed`.
+export type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
+// The choices a person has when a Review still asks for changes, each with its label and the one line that says what it starts, in the order to list them for the Open issues (a Session's to fix, or a person's to settle).
+export { reviewChoices } from './review-choices.js';
+export type { ReviewChoice, ReviewChoiceId } from './review-choices.js';
 // the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, or a person pushed to its branch first, `draftOpened` with the draft pull request pushed or updated, `stopped` by a person and nothing else, `paused` by a Pause. Whether the draft merged is the Feature's Standing, which no file here holds.
 export type { BuildKind, BuildState } from './builds.js';
 
@@ -50,6 +58,7 @@ export type SlotKind =
 	| 'quickRound'
 	| 'checkRerun'
 	| 'fixRound'
+	| 'proofRound'
 	| 'stepRound'
 	| 'review'
 	| 'reviewRound'
@@ -64,6 +73,7 @@ const KINDS: Readonly<Record<Building['step'], SlotKind>> = {
 	quick: 'quickRound',
 	rerun: 'checkRerun',
 	fix: 'fixRound',
+	proof: 'proofRound',
 	step: 'stepRound',
 	review: 'review',
 	reviewRound: 'reviewRound',
@@ -81,7 +91,7 @@ export interface BusySlot {
 	// the round, of how many there may be; null for work that has no rounds
 	readonly round: number | null;
 	readonly rounds: number | null;
-	// set while the Session is tried again after a passing fault: its try, of how many
+	// set while the Session is tried again after a Passing fault: its Try, of how many
 	readonly retry: { readonly attempt: number; readonly of: number } | null;
 	readonly sessionStartedAt: string;
 	// the last readable lines of the Session, oldest first
@@ -154,6 +164,8 @@ export interface RepoBuild {
 	readonly lastStep: string | null;
 	// why it Failed, was Handed back, Stopped or Paused, in one line
 	readonly reason: string | null;
+	// set on a Build handed back because its Review still asks for changes, where its hand-back recorded what the Review left: the Open issues, the Review rounds used of the limit, the draft's head commit and what the Review and its rounds cost. Absent on any other Build, and on a hand-back from before Nightjar recorded it.
+	readonly handed?: HandedReview;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 }
@@ -355,6 +367,7 @@ function buildsOf(root: string, view: FactoryView, configuration: RunConfigurati
 			branch: b.branch,
 			lastStep: b.lastStep,
 			reason: b.reason,
+			...(b.handed === undefined ? {} : { handed: b.handed }),
 			pullUrl: b.pullUrl
 		}));
 	} catch {

@@ -63,6 +63,8 @@ export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, '
 		// the check run again before a fix round belongs to the work it checks
 		rerun: resumed,
 		fix: resumed,
+		// a Proof round resumes a Ticket's Session, as a Quick round does
+		proof: resumed,
 		step: 'steps',
 		review: 'review',
 		reviewRound: 'reviewRounds',
@@ -84,7 +86,7 @@ const interrupted = (line: StageLine): boolean => {
 	return end === 'paused' || end === 'stopped';
 };
 
-// A try that may be done again: a passing failure, a pause or a stop.
+// A Try that may be done again: a Passing fault, a pause or a stop.
 const triedAgainLater = (line: StageLine) =>
 	line.failure === 'passing' || (line.failure === undefined && interrupted(line));
 
@@ -94,7 +96,7 @@ function roundOf(outcome: string): number {
 	return found === null ? 1 : Number(found[1]);
 }
 
-// The Reviews a stage's lines make, a line each in the order they were written, except that a Review's axes are one: its lines go in the same Review until an axis comes a second time. A line of an axis retried after a passing fault, or one that was paused, is one of the tries of its Review, so it is left out; a line with no axis, from before the axes, is a Review of its own.
+// The Reviews a stage's lines make, a line each in the order they were written, except that a Review's axes are one: its lines go in the same Review until an axis comes a second time. A line of an axis retried after a Passing fault, or one that was paused, is one of the Tries of its Review, so it is left out; a line with no axis, from before the axes, is a Review of its own.
 function reviewsOf(lines: readonly StageLine[]): StageLine[][] {
 	const reviews: StageLine[][] = [];
 	let open: StageLine[] | null = null;

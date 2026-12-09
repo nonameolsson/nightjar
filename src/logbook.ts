@@ -2,8 +2,11 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
+import { handedReviewShape } from './handed-review.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
+import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
 import { PICK_RULES, TAKE_OUTCOMES } from './takes.js';
@@ -33,6 +36,9 @@ const NOTE_STATES = [
 	'stopped'
 ] as const satisfies readonly NoteState[];
 
+// Why a Feature was handed back (cause.ts): left out of entries logged before Causes were, and a Cause this code does not know, as a newer Nightjar's, reads as none rather than losing the entry
+const CauseField = z.enum(CAUSES).optional().catch(undefined);
+
 // A Status note as the run meant to write it (`NoteWrite`), kept so the note owed can be written again whole.
 const OwedNote = z.object({
 	state: z.enum(NOTE_STATES).optional(),
@@ -51,7 +57,8 @@ const OwedNote = z.object({
 		.readonly(),
 	pull: z.object({ url: z.string() }).nullable(),
 	next: z.array(z.string()).readonly().nullable(),
-	session: z.string().nullable()
+	session: z.string().nullable(),
+	cause: CauseField
 });
 
 // Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.
@@ -142,6 +149,21 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		verdicts: z.array(z.object({ test: z.string(), on: z.enum(['base', 'feature']) })),
 		shared: z.boolean()
 	}),
+	// the entry's Ticket's Proof run on the base commit `base`: how many of its test files were proven, not proven and not run, and each file's verdict, with why one was not run
+	z.object({
+		kind: z.literal('proof'),
+		base: z.string(),
+		proven: z.number(),
+		notProven: z.number(),
+		notRun: z.number(),
+		files: z.array(
+			z.object({
+				file: z.string(),
+				verdict: z.enum(PROOF_VERDICTS),
+				reason: z.string().optional()
+			})
+		)
+	}),
 	// the fix rounds ended with the check still red: `cause` is the limit that ended them, after `rounds` of the `limit` rounds, with `spent` of the `cap` dollars
 	z.object({
 		kind: z.literal('fixStopped'),
@@ -171,11 +193,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		skipped: z.boolean().optional(),
 		why: z.string().optional()
 	}),
-	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on
+	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on. `questions` (each cut to 500 characters) are the questions of a `questions` answer, and `reason` is the reason of an `out of reach` one; entries logged before the Logbook kept them lack both.
 	z.object({
 		kind: z.literal('preflight'),
 		answer: z.enum(PREFLIGHT_ANSWERS).nullable(),
-		why: z.string().optional()
+		why: z.string().optional(),
+		questions: z.array(z.string()).optional(),
+		reason: z.string().optional()
 	}),
 	// one axis of the Review: its verdict, which Nightjar decides from its issues, and the issues; a null verdict is an axis that did not finish. An entry logged before the Review had axes has no axis.
 	z.object({
@@ -184,6 +208,24 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		verdict: z.enum(['approve', 'changes']).nullable(),
 		summary: z.string().nullable(),
 		issues: z.array(Issue)
+	}),
+	// a Review round `round` of the build, in the Session of the entry: how it ended, `why` for one thrown away, paused or stopped, and the issues it `declined`, each with the round's reason (empty when it declined none, or ended before it said). The issues it fixed are not listed: one missing from the next Review was fixed.
+	z.object({
+		kind: z.literal('reviewRound'),
+		round: z.number(),
+		end: z.enum(['fixed', 'thrownAway', 'paused', 'stopped']),
+		// the round's commit, on a `fixed` end that changed a file; left out of a round that declined every issue, and of entries logged before it was kept
+		commit: z.string().optional(),
+		why: z.string().optional(),
+		declined: z.array(
+			z.object({
+				file: z.string(),
+				line: z.number().optional(),
+				problem: z.string(),
+				axis: z.enum(REVIEW_AXES).optional(),
+				reason: z.string()
+			})
+		)
 	}),
 	// an axis of the Review that ran no Session: Standards, when the base branch has none of the files it reviews against. It has no ledger line, so this entry is all the views have of it.
 	z.object({ kind: z.literal('reviewSkipped'), axis: z.enum(REVIEW_AXES) }),
@@ -209,6 +251,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// why the round was thrown away, paused or stopped
 		why: z.string().optional(),
 		answered: z.array(z.string()),
+		// what each answered piece said, so a person and the Retro can read it after the pull request is gone: its id, author and text cut to 500 characters; left out of an entry logged before it was kept, and of a round that answered nothing
+		feedback: z
+			.array(z.object({ id: z.string(), author: z.string(), text: z.string() }))
+			.optional(),
 		left: z.array(z.object({ id: z.string(), why: z.string() }))
 	}),
 	// a Pull-check fix round `round` of `rounds` on the draft pull request, started by the Pull checks `failing`; `why` is what stopped it short of a push, for `diverged` where its fix was set aside because a person pushed first, or for `faulted` the fault its push failed on
@@ -218,7 +264,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number(),
 		failing: z.array(z.object({ check: z.string(), job: z.string(), step: z.string() })),
 		end: z.enum(['pushed', 'gaveUp', 'paused', 'stopped', 'diverged', 'faulted']),
-		why: z.string().optional()
+		why: z.string().optional(),
+		// the commit a `pushed` round pushed, so the Retro counts it as Nightjar's; left out of an entry logged before it was kept
+		commit: z.string().optional()
 	}),
 	// Conflict fix `round` of `rounds` on the draft pull request, its merge stopped on the files `conflicting` (none for a merge with no conflict), ending as a Pull-check fix round does
 	z.object({
@@ -227,7 +275,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number(),
 		conflicting: z.array(z.string()),
 		end: z.enum(['pushed', 'gaveUp', 'paused', 'stopped', 'diverged', 'faulted']),
-		why: z.string().optional()
+		why: z.string().optional(),
+		// the merge commit a `pushed` round pushed, as a Pull-check fix round's
+		commit: z.string().optional()
 	}),
 	// the Feature was made by the Source `source` through `nightjar intake`; `key` is what the Source calls the event, when it has one
 	z.object({ kind: z.literal('madeBySource'), source: z.string(), key: z.string().optional() }),
@@ -237,11 +287,17 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
 	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
-	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person
-	z.object({ kind: z.literal('handed'), to: z.enum(['needsInfo', 'human']), why: z.string() }),
+	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts); older entries lack it.
+	z.object({
+		kind: z.literal('handed'),
+		to: z.enum(['needsInfo', 'human']),
+		why: z.string(),
+		cause: CauseField,
+		...handedReviewShape
+	}),
 	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),
-	// a fault stopped the build: where, as the comment says it (and as `where`, structure), its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker
+	// a fault stopped the build: where, as the comment says it (and as `where`, structure), its message, whether it looks like one that goes away by itself, its Cause, and its stack trace, which stays here and never goes to the Tracker
 	z.object({
 		kind: z.literal('fault'),
 		place: z.string(),
@@ -249,7 +305,16 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		where: FaultWhere.optional(),
 		why: z.string(),
 		passing: z.boolean(),
+		cause: CauseField,
 		stack: z.string().optional()
+	}),
+	// the build stopped on a passing fault, and the run tries it again on its own (docs/adr/0038): it was try `attempt` of `of`, the Go is back on, and the run takes the Feature again no sooner than `until`, an ISO date; `why` is the fault's message
+	z.object({
+		kind: z.literal('retry'),
+		why: z.string(),
+		attempt: z.number(),
+		of: z.number(),
+		until: z.string()
 	}),
 	// the Tracker refused a write the run makes as it lets the Feature go, so the run owes it and makes it on its next tick: `what` is the write, `why` the Tracker's refusal, and the one of `note` (the Status note), `signal` (the Signal the Feature ends on) or `comment` (its text) that matches `what` is what to write again; `working` carries nothing
 	z.object({

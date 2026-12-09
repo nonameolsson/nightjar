@@ -2,7 +2,8 @@
 import type { Build } from './builds.js';
 import type { SessionView } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
-import type { Entry } from './spend.js';
+import { handedForReview } from './review-choices.js';
+import { onNoFeature, type Entry } from './spend.js';
 import type { Building } from './status-shape.js';
 import type { ItemId } from './tracker.js';
 import { KIND_TEXT } from './view-text.js';
@@ -15,7 +16,7 @@ export interface RunningSession {
 }
 
 export interface SessionWhere {
-	// the Feature the Session works on; null for a Retro, which works on none, and for a Session nothing names
+	// the Feature the Session works on; null for a Retro or a Survey, which works on none, and for a Session nothing names
 	readonly feature: ItemId | null;
 	// the repo whose .factory/ holds the Session, by the name the Fleet gives it; null where none is known
 	readonly repo: string | null;
@@ -39,6 +40,8 @@ export interface SessionWhere {
 	readonly pullUrl: string | null;
 	// what it is while it runs with no ledger line yet; null otherwise
 	readonly running: RunningSession | null;
+	// whether its Build was handed back because its Review still asks for changes, so Give the Go says what it starts (src/review-choices.ts)
+	readonly review: boolean;
 }
 
 export interface WhereInput {
@@ -120,9 +123,9 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 					kind: isKind(slot.step) ? slot.step : null
 				}
 			: null;
-	// a Retro works on no Feature
+	// a Retro or a Survey works on no Feature
 	const feature =
-		run === undefined ? (slot?.feature ?? null) : run.kind === 'retro' ? null : run.feature;
+		run === undefined ? (slot?.feature ?? null) : onNoFeature(run.kind) ? null : run.feature;
 	const endedAt = run === undefined ? null : Date.parse(run.at);
 	const builds = feature === null ? [] : input.builds();
 	const build =
@@ -169,6 +172,7 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 		effort: run === undefined ? null : { value: run.effort ?? null },
 		commit,
 		pullUrl: build?.pullUrl ?? null,
-		running
+		running,
+		review: build?.state === 'handedBack' && handedForReview(build.reason, build.handed ?? null)
 	};
 }

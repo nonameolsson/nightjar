@@ -12,7 +12,7 @@ It runs the same checks a build does, opens the worktree a build of the Feature 
 
 ## What it answers
 
-It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. The Session is a ledger line like a build's, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
+It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. A Preflight Session that ends on a Passing fault is tried again, within `preflight.usd` and `preflight.minutes` (a retry starts with a quarter of its cap left, so the default $1 retries from $0.25). The Session is a ledger line like a build's, one per Try, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
 
 To have every build run it first, set `preflight.enabled` in [`factory.json`](configure.md#every-key); what each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
 

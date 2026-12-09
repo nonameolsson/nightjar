@@ -2,11 +2,12 @@
 
 import type { PreflightAnswer, ReviewAxis } from './prompt.js';
 
-// The kinds of a build's work: 'quick' is a Quick round, which like a fix round resumes the Session of the work; 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket; 'judge' is the judge that picks among a Ticket's green Takes (docs/adr/0027).
+// The kinds of a build's work: 'quick' is a Quick round, which like a fix round resumes the Session of the work; 'proof' is a Ticket's Proof round, which resumes its Session too, with the fix rounds after it; 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket; 'judge' is the judge that picks among a Ticket's green Takes (docs/adr/0027).
 type BuildStep =
 	| 'build'
 	| 'quick'
 	| 'fix'
+	| 'proof'
 	| 'judge'
 	| 'review'
 	| 'step'
@@ -68,8 +69,8 @@ export interface Entry {
 	readonly feature: string;
 	readonly ticket: string | null;
 	readonly branch: string;
-	// 'retro' is a Retro, which works on no Feature, so its feature and branch are empty; 'explore' is an Exploration, whose feature is the issue it explored and whose branch is empty
-	readonly step: BuildStep | 'retro' | 'explore';
+	// 'retro' is a Retro and 'survey' a Survey, which work on no Feature, so their feature and branch are empty; 'explore' is an Exploration, whose feature is the issue it explored and whose branch is empty
+	readonly step: BuildStep | 'retro' | 'survey' | 'explore';
 	readonly session: string;
 	readonly costUsd: number;
 	readonly outcome: string;
@@ -91,12 +92,16 @@ export interface Entry {
 	readonly axis?: ReviewAxis;
 }
 
-// A ledger line as a piece of a build's work gives it: the run adds where and when. A Retro is never part of a build.
+// A Retro's or a Survey's step: a Session that works on no Feature, so its line names none and no Feature's total holds it.
+export const onNoFeature = (step: Entry['step']): step is 'retro' | 'survey' =>
+	step === 'retro' || step === 'survey';
+
+// A ledger line as a piece of work gives it: the run adds where and when. A Retro's line goes through the Session runner too, though no build runs it; a Survey writes its own.
 export interface LogEntry extends Omit<
 	Entry,
 	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end'
 > {
-	readonly step: BuildStep;
+	readonly step: BuildStep | 'retro';
 	// every writer that sets an outcome sets how it ended too
 	readonly end: SessionEnd;
 }

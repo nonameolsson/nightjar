@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
-import { VIEWS } from '../../src/ui.js';
+import { VIEWS } from '../../src/ui-views.js';
 import { buildSite } from './build.js';
 import {
 	COMMANDS,
@@ -42,7 +42,11 @@ describe('the reference Articles', () => {
 		const keys = keysOf(schema);
 		expect(keys.size).toBeGreaterThan(50);
 		for (const [path, key] of keys) {
-			const at = body.indexOf(`\`${path}\`\n`);
+			// a key the latest release lacks has its heading marked Unreleased, as main holds it
+			const heading = body.match(
+				new RegExp(`^#+ \`${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`( Unreleased)?\n`, 'm')
+			);
+			const at = heading?.index ?? -1;
 			expect(at, path).toBeGreaterThan(-1);
 			const section = body.slice(at, body.indexOf('\n## ', at + 1) + 1 || undefined);
 			expect(section, path).toContain('Type: `');
@@ -89,6 +93,9 @@ describe('the reference Articles', () => {
 		expect(now.views).toContain('today');
 		expect(commandNames('`nightjar build` and `nightjar doctor`')).toEqual(['build', 'doctor']);
 		expect(commandNames('  --skills  copy the nightjar plugin into .claude')).toEqual([]);
+		expect(commandNames('nightjar builds your Features\n  nightjar init [--yes]')).toEqual([
+			'init'
+		]);
 	});
 
 	it('marks nothing Unreleased while released.json holds the whole surface, and says what the mark means', () => {
@@ -119,10 +126,10 @@ describe('the reference Articles', () => {
 			expect(marks(body)).toBe(1);
 		});
 
-		it('a command with no heading of its own, under the usage that names it', () => {
+		it('a command the overview names too, after its own heading only', () => {
 			const body = article(without('commands', 'preflight'), 'cli');
-			expect(body).toContain('## `nightjar build` and `nightjar doctor`\n');
-			expect(body).toContain('Unreleased: `nightjar preflight`.');
+			expect(body).toContain('## `nightjar preflight` Unreleased\n');
+			expect(body).toContain('## `nightjar --help`\n');
 			expect(marks(body)).toBe(1);
 		});
 

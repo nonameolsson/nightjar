@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Cause } from './cause.js';
 import { z } from 'zod';
 import {
 	buildFeature,
@@ -107,10 +108,12 @@ import {
 	openBaseWorktree,
 	openWorktree,
 	takeBranch,
+	testsShownOf,
 	ticketAssumptionsOf,
 	type OpenWorktree
 } from './worktree.js';
 import { baseRuns, type BaseRuns } from './base-run.js';
+import { baseTurns, type BaseTurns } from './base-turns.js';
 import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { owedOf } from './owed.js';
@@ -120,7 +123,7 @@ import { baseLine, botPullMarker } from './base-line.js';
 const SPEC_ONLY = (summary: string) => `**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: ${summary}`;
 
 // What the scripted agent does with each Ticket's build, by the Ticket's id.
-// 'flaky' fails for a passing reason `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
+// 'flaky' ends on a Passing fault `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
 type Act =
 	| 'build'
 	| 'ask'
@@ -205,7 +208,7 @@ interface World {
 	// whether the Preflight leaves a changed file; the default does not
 	preflightWrites: boolean;
 	acts: Record<string, Act>;
-	// how many passing failures a 'flaky' Ticket has before it builds
+	// how many Passing faults a 'flaky' Ticket has before it builds
 	flaky: number;
 	// the waits the loop asked for between tries
 	readonly waits: number[];
@@ -217,6 +220,8 @@ interface World {
 	pages: Record<string, Page[]>;
 	// the Assumptions the scripted agent names when it builds a Ticket, by Ticket
 	assumed: Record<string, string[]>;
+	// the test files, each with the criterion it shows, that the scripted agent names when it builds a Ticket and is asked to (`tests` of the request), by Ticket
+	shows: Record<string, { file: string; criterion: string }[]>;
 	// an end to give a piece of work in place of the scripted agent's answer
 	settle: (req: Work) => Ending | undefined;
 	// what every Session reports of the models it ran on, when set
@@ -228,6 +233,18 @@ interface World {
 	checkBroken: boolean;
 	// the run's Base runs, which two builds on one world share as two Slots do
 	readonly baseRuns: BaseRuns;
+	// the base worktree's turns, which the Base runs and the Proof runs share
+	readonly baseTurns: BaseTurns;
+	// the files a Ticket's build Session writes besides its own, by Ticket
+	writes: Record<string, string[]>;
+	// what a Proof run's command prints on the base, read as a red check's is; null, the default, is green
+	proofOutput: (command: string) => string | null;
+	// each Proof run's command on the base, with the files the base worktree held besides its commit as it ran
+	readonly proofRuns: {
+		readonly command: string;
+		readonly env: Record<string, string | undefined>;
+		readonly held: readonly string[];
+	}[];
 	// each check run in the base worktree, by its folder; never in `checks`
 	readonly baseChecks: string[];
 	// what the check prints on the base, read as a red check's is; unset, the base is green
@@ -370,6 +387,7 @@ function worldOf(o: {
 	const host = new FakeCodeHost();
 	// the branch here fetches what the Code host holds
 	const trees = memoryWorktrees((branch) => host.branchMessages(branch));
+	const turns = baseTurns();
 	// a push brings the branch's commits to the Code host, oldest first
 	host.commitsAt = (folder) => [...trees.messages(folder)].reverse();
 	return {
@@ -433,12 +451,17 @@ function worldOf(o: {
 		tests: {},
 		pages: {},
 		assumed: {},
+		shows: {},
 		settle: () => undefined,
 		models: undefined,
 		checkOk: true,
 		checkOutput: undefined,
 		checkBroken: false,
-		baseRuns: baseRuns(),
+		baseRuns: baseRuns(undefined, turns),
+		baseTurns: turns,
+		writes: {},
+		proofOutput: () => null,
+		proofRuns: [],
 		baseChecks: [],
 		baseOutput: undefined,
 		baseBroken: false,
@@ -473,6 +496,7 @@ function deps(world: World): Deps {
 					// a note's Session may write only its note
 					const file = req.output === 'note' ? `docs/research/${n}.md` : `ticket-${n}.txt`;
 					if (act !== 'empty') write(world, req.at.folder, file);
+					for (const more of world.writes[n] ?? []) write(world, req.at.folder, more);
 					const { sessionId } = req;
 					if (act === 'ask') {
 						const questions = [{ question: 'Which file?', recommendation: 'marks.ts' }];
@@ -521,12 +545,14 @@ function deps(world: World): Deps {
 					const test = world.tests[n];
 					const pages = world.pages[n];
 					const assumptions = world.assumed[n];
+					const shows = req.tests === true ? world.shows[n] : undefined;
 					return {
 						kind: 'built',
 						summary: `Built #${n}`,
 						...(test === undefined ? {} : { test }),
 						...(pages === undefined ? {} : { pages }),
 						...(assumptions === undefined ? {} : { assumptions }),
+						...(shows === undefined ? {} : { tests: shows }),
 						sessionId,
 						costUsd: 3
 					};
@@ -563,6 +589,17 @@ function deps(world: World): Deps {
 					if (world.preflightWrites) write(world, req.at.folder, 'preflight.txt');
 					return world.preflightAgent(req);
 				})
+		},
+		// a Proof run's command, on the base; a green one keeps its output, as the real one does
+		runProof: (command, cwd, env) => {
+			const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
+			world.proofRuns.push({ command, env, held: [...held].sort() });
+			const output = world.proofOutput(command);
+			if (output === null) {
+				return Promise.resolve({ ok: true, tail: `The output:\n${command}: all passed` });
+			}
+			const red = gateReport(output, {}, () => null);
+			return Promise.resolve({ ok: false, tail: red.report, failing: red.failing });
 		},
 		runCheck: (command, cwd, env) => {
 			// the check knows the tree it runs in: the base worktree answers as the base does
@@ -633,6 +670,7 @@ function deps(world: World): Deps {
 		openWorktree: world.git ? openWorktree : world.trees.open,
 		openBaseWorktree: world.git ? openBaseWorktree : world.trees.openBase,
 		baseRuns: world.baseRuns,
+		baseTurns: world.baseTurns,
 		sleep: (ms) => {
 			world.waits.push(ms);
 			return Promise.resolve();
@@ -681,6 +719,15 @@ function write(world: World, folder: string, file: string): void {
 	} else world.trees.write(folder, file);
 }
 
+// The files a real worktree holds that its commit does not, as git lists them.
+function untracked(world: World, folder: string): string[] {
+	const out = execFileSync('git', ['-C', folder, 'ls-files', '--others', '--exclude-standard'], {
+		env: world.env,
+		encoding: 'utf8'
+	});
+	return out.split('\n').filter(Boolean);
+}
+
 function has(world: World, file: string): boolean {
 	return world.git ? existsSync(join(tree(), file)) : world.trees.has(tree(), file);
 }
@@ -702,6 +749,10 @@ function subjects(world: World): string[] {
 const refs = (world: World) => world.host.pulls[0]?.references.map((r) => r.text);
 
 const ledger = (world: World) => world.spend.entries();
+
+// The Cause of each hand-back the Feature's Logbook holds, oldest first
+const handedCauses = (world: World, feature = '1') =>
+	(world.logbook.read(feature) ?? []).flatMap((e) => (e.kind === 'handed' ? [e.cause] : []));
 
 const QUICK = 'npm run typecheck';
 const quickSetup = (world: World, over: Partial<Setup> = {}) =>
@@ -885,7 +936,15 @@ describe('worktree setup', () => {
 		expect(world.tracker.said('1')[0]).toContain('`make deps`');
 		expect(world.tracker.said('1')[0]).toContain('deps: registry unreachable');
 		expect(world.tracker.said('1')[0]).toMatch(/Built by Nightjar\._$/);
-		expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', feature: '1', ticket: null });
+		// setup is the machine's, whatever it printed: the event, the Logbook and the Status note say so
+		expect(world.happened.at(-1)).toMatchObject({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			cause: 'machine'
+		});
+		expect(handedCauses(world)).toEqual(['machine']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Machine problem');
 		expect(world.host.pulls).toEqual([]);
 
 		world.setupOk = true;
@@ -1160,6 +1219,34 @@ describe('the Preflight', () => {
 		});
 	});
 
+	it('says the Try on the Status note while a Preflight waits to try again after a Passing fault', async () => {
+		const world = makeWorld();
+		const seen: string[] = [];
+		world.preflightAgent = (req) => {
+			seen.push(headlineOf(world));
+			return askedOf(world, 'preflight').length === 1
+				? {
+						kind: 'failed',
+						why: 'overloaded',
+						failure: 'passing',
+						sessionId: req.sessionId,
+						costUsd: 0.1
+					}
+				: {
+						kind: 'answered',
+						answer: { answer: 'buildable' },
+						sessionId: req.sessionId,
+						costUsd: 0.4
+					};
+		};
+		await buildFeature(deps(world), on(world), '1');
+		expect(seen).toEqual([
+			'**Building**: Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket.',
+			'**Building**: Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket, retrying after a fault (try 2 of 3).'
+		]);
+		expect(preflights(world).map((e) => e.failure)).toEqual(['passing', undefined]);
+	});
+
 	it('runs no Preflight on a Feature with a Ticket already built on its branch', async () => {
 		const world = makeWorld();
 		world.acts['3'] = 'ask';
@@ -1316,6 +1403,8 @@ describe('the Preflight', () => {
 			name: string;
 			answer: PreflightAnswer;
 			signal: 'needsInfo' | 'human';
+			cause: Cause;
+			label: string;
 			headline: string;
 			said: readonly string[];
 		}[] = [
@@ -1326,6 +1415,8 @@ describe('the Preflight', () => {
 					questions: ['Which of the two formats is meant?', 'Does it touch the old API?']
 				},
 				signal: 'needsInfo',
+				cause: 'question',
+				label: 'Question to answer',
 				headline: '**Waiting on you**: Preflight: questions.',
 				said: [
 					'1. Which of the two formats is meant?',
@@ -1338,6 +1429,8 @@ describe('the Preflight', () => {
 				name: 'out of reach',
 				answer: { answer: 'out of reach', reason: 'It needs a browser to check the page.' },
 				signal: 'human',
+				cause: 'outOfReach',
+				label: 'Out of reach',
 				headline: '**Waiting on you**: Preflight: out of reach.',
 				said: [
 					'It needs a browser to check the page.',
@@ -1349,7 +1442,7 @@ describe('the Preflight', () => {
 			}
 		];
 
-		it.each(cases)('$name', async ({ answer, signal, headline, said }) => {
+		it.each(cases)('$name', async ({ answer, signal, cause, label, headline, said }) => {
 			const world = makeGitWorld();
 			world.preflightAgent = answering(answer);
 			const before = world.tracker.signalsOf('2');
@@ -1380,8 +1473,11 @@ describe('the Preflight', () => {
 				expect.objectContaining({ answer: answer.answer, outcome: answer.answer })
 			]);
 			expect(world.logbook.read('1')).toContainEqual(
-				expect.objectContaining({ kind: 'handed', to: signal })
+				expect.objectContaining({ kind: 'handed', to: signal, cause })
 			);
+			// the answer's Cause, on the event and in the Status note
+			expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause });
+			expect(world.tracker.note('1')).toContain(`**Cause**: ${label}`);
 		});
 
 		it('names the Signals factory.json sets in the Next step', async () => {
@@ -1858,16 +1954,22 @@ describe('buildFeature', () => {
 				feature: '1',
 				ticket: '2',
 				why: 'it asked 1 question, round 1',
-				next: ticketStep(DEFAULT_SIGNAL_NAMES, 'answer')
+				next: ticketStep(DEFAULT_SIGNAL_NAMES, 'answer'),
+				cause: 'question'
 			},
 			{
 				kind: 'needs-info',
 				feature: '1',
 				ticket: null,
 				why: 'it built nothing',
-				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false })
+				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false }),
+				// the Feature waits on its Ticket's questions, so its Cause is theirs
+				cause: 'question'
 			}
 		]);
+		// the Logbook and the Status note name the same Cause
+		expect(handedCauses(world)).toEqual(['question', 'question']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Question to answer');
 		expect(ledger(world).map((e) => e.outcome)).toEqual(['questions, round 1']);
 		// the file the session wrote is gone from the branch
 		expect(left(world)).toEqual([]);
@@ -2052,8 +2154,12 @@ describe('buildFeature', () => {
 				waiting: true,
 				red: true,
 				check: { command: 'make check', branch: 'factory/1-one-escape' }
-			})
+			}),
+			// the red check leads over the waiting Ticket, so it is the Cause
+			cause: 'check'
 		});
+		expect(handedCauses(world).at(-1)).toBe('check');
+		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
 	});
 
 	// the Logbook's entries of the limit that ended the fix rounds
@@ -2592,6 +2698,702 @@ describe('buildFeature', () => {
 		});
 	});
 
+	describe('the Proof run', () => {
+		const TESTS = [
+			{ files: ['**/*.spec.ts'], run: 'unit --run {files}', support: ['test/support/**'] },
+			{ files: ['e2e/**/*.e2e.ts'], run: 'e2e {files}' }
+		];
+		const proofsOf = (world: World) =>
+			world.logbook
+				.all()
+				.filter((e): e is Extract<LogbookEntry, { kind: 'proof' }> => e.kind === 'proof');
+		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+		// undefined when the draft has no Proof section, which every expectation on it then fails on
+		const proofSectionOf = (world: World): string | undefined =>
+			bodyOf(world).split('## Proof\n\n')[1]?.split('\n## ')[0];
+		// #2 adds a support file; #3 adds two unit tests and an end-to-end test
+		const writing = (world: World) => {
+			world.writes = {
+				'2': ['test/support/page.ts'],
+				'3': ['src/marks.spec.ts', 'src/escape.spec.ts', 'e2e/marks.e2e.ts']
+			};
+		};
+		// the unit command fails on the base naming a test in src/marks.spec.ts alone; the end-to-end command passes there
+		const onBase = (command: string) =>
+			command.startsWith('unit')
+				? failingTest('marks', '1.0s', 'src/marks.spec.ts')
+				: command.startsWith('e2e')
+					? null
+					: 'unexpected';
+
+		it("runs a Ticket's own test files on the base commit once its check is green, each runner on its own files with the check's environment, the Feature's support files copied in, and leaves the base worktree as its commit had it", async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			const got = await buildFeature(
+				deps(world),
+				setup(world, { tests: TESTS, portEnv: PORTS }),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+			const ports: unknown = expect.objectContaining(PORTS);
+			const copied = [
+				'e2e/marks.e2e.ts',
+				'src/escape.spec.ts',
+				'src/marks.spec.ts',
+				'test/support/page.ts'
+			];
+			expect(world.proofRuns).toEqual([
+				{
+					command: "unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					env: ports,
+					held: copied
+				},
+				// the shared unit command named no failing test in src/escape.spec.ts: it runs again alone, in the same turn
+				{
+					command: "unit --run 'src/escape.spec.ts'",
+					env: ports,
+					held: copied
+				},
+				{
+					command: "e2e 'e2e/marks.e2e.ts'",
+					env: ports,
+					held: copied
+				}
+			]);
+			// the base check itself never ran: the Proof run is not a Base run
+			expect(world.baseChecks).toEqual([]);
+			expect(world.trees.left(baseTree(world))).toEqual([]);
+		});
+
+		it('calls a file red on the base with a failing test named in it proven, one green there not proven, and one red with none named in it not run, in the Logbook and the draft', async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			const unnamed = 'it failed on the base with no failing test named in it';
+			expect(proofsOf(world)).toEqual([
+				expect.objectContaining({
+					kind: 'proof',
+					ticket: '3',
+					base: 'origin/main@0',
+					proven: 1,
+					notProven: 1,
+					notRun: 1,
+					files: [
+						{ file: 'src/escape.spec.ts', verdict: 'not run', reason: unnamed },
+						{ file: 'src/marks.spec.ts', verdict: 'proven' },
+						{ file: 'e2e/marks.e2e.ts', verdict: 'not proven' }
+					]
+				})
+			]);
+			expect(proofSectionOf(world)).toContain(
+				[
+					'#3 Use it in marks',
+					'',
+					`- \`src/escape.spec.ts\`: not run: ${unnamed}`,
+					'- `src/marks.spec.ts`: proven',
+					'- `e2e/marks.e2e.ts`: not proven'
+				].join('\n')
+			);
+			// #2 changed only its own file and a support file it is not asked to prove
+			expect(proofSectionOf(world)).not.toContain('#2');
+		});
+
+		it('keeps the Proof lines of a Ticket an earlier run built when a later run writes the draft again', async () => {
+			const world = makeWorld();
+			world.writes = { '2': ['src/share.spec.ts'], '3': ['e2e/marks.e2e.ts'] };
+			world.proofOutput = (command) =>
+				command.startsWith('unit')
+					? failingTest('shares', '1.0s', 'src/share.spec.ts')
+					: failingTest('marks', '1.0s', 'e2e/marks.e2e.ts');
+			world.acts['3'] = 'ask';
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+			const first = '#2 Share the function\n\n- `src/share.spec.ts`: proven';
+			expect(proofSectionOf(world)).toContain(first);
+
+			world.acts['3'] = 'build';
+			await world.tracker.addSignal('3', 'ready');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			// the second run built and proved only #3
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3', '3']);
+			expect(proofsOf(world).map((e) => e.ticket)).toEqual(['2', '3']);
+			expect(proofSectionOf(world)).toContain(
+				`${first}\n\n#3 Use it in marks\n\n- \`e2e/marks.e2e.ts\`: proven`
+			);
+		});
+
+		it('calls every file not run when setup fails in the base worktree, and runs none of them', async () => {
+			const world = makeWorld();
+			writing(world);
+			world.baseSetupOk = false;
+			await buildFeature(deps(world), setup(world, { tests: TESTS, setupCommand: 'npm ci' }), '1');
+
+			expect(world.proofRuns).toEqual([]);
+			expect(proofsOf(world)[0]).toMatchObject({ proven: 0, notProven: 0, notRun: 3 });
+			expect(proofsOf(world)[0]?.files.map((f) => f.reason)).toEqual([
+				'setup failed on the base',
+				'setup failed on the base',
+				'setup failed on the base'
+			]);
+			expect(world.trees.left(baseTree(world))).toEqual([]);
+		});
+
+		it('runs no Proof run and writes no proof entry for a repo without `tests`, whatever the Ticket changed', async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(world.proofRuns).toEqual([]);
+			expect(proofsOf(world)).toEqual([]);
+			expect(bodyOf(world)).not.toContain('## Proof');
+		});
+
+		describe('a file a shared red command named no failing test in', () => {
+			const SHARED = "unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'";
+			const ALONE = "unit --run 'src/escape.spec.ts'";
+			const LONE = "e2e 'e2e/marks.e2e.ts'";
+			const unnamed = 'it failed on the base with no failing test named in it';
+			// the shared unit command fails naming src/marks.spec.ts alone; src/escape.spec.ts alone prints `alone`; the end-to-end command, the one file it runs, fails naming nothing
+			const answering = (alone: string | null) => (command: string) =>
+				command === SHARED
+					? failingTest('marks', '1.0s', 'src/marks.spec.ts')
+					: command === ALONE
+						? alone
+						: command === LONE
+							? 'build failed\nno test named'
+							: 'unexpected';
+
+			it.each<[string, string | null, Record<string, string>]>([
+				['green alone, not proven', null, { verdict: 'not proven' }],
+				[
+					'red alone with a failing test named in it, proven',
+					failingTest('escapes', '1.0s', 'src/escape.spec.ts'),
+					{ verdict: 'proven' }
+				],
+				[
+					'red alone with none named in it, not run',
+					'build failed\nno test named',
+					{ verdict: 'not run', reason: unnamed }
+				]
+			])(
+				'runs it again alone in the same turn and takes that verdict: %s',
+				async (_what, alone, verdict) => {
+					const world = makeWorld();
+					writing(world);
+					world.proofOutput = answering(alone);
+					await buildFeature(deps(world), setup(world, { tests: TESTS, portEnv: PORTS }), '1');
+
+					const copied = [
+						'e2e/marks.e2e.ts',
+						'src/escape.spec.ts',
+						'src/marks.spec.ts',
+						'test/support/page.ts'
+					];
+					const ports: unknown = expect.objectContaining(PORTS);
+					// the lone end-to-end file, red with nothing named in it, is not run again
+					expect(world.proofRuns).toEqual(
+						[SHARED, ALONE, LONE].map((command) => ({ command, env: ports, held: copied }))
+					);
+					expect(proofsOf(world)[0]?.files).toEqual([
+						{ file: 'src/escape.spec.ts', ...verdict },
+						{ file: 'src/marks.spec.ts', verdict: 'proven' },
+						{ file: 'e2e/marks.e2e.ts', verdict: 'not run', reason: unnamed }
+					]);
+					expect(world.trees.left(baseTree(world))).toEqual([]);
+				}
+			);
+
+			it('gives a file not proven alone the Proof round, handed the shared command and its own run', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = answering(null);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				const rounds = askedOf(world, 'fix').filter((r) => r.proof);
+				expect(rounds).toHaveLength(1);
+				expect(rounds[0]?.proof?.files).toEqual(['src/escape.spec.ts']);
+				const tail = rounds[0]?.tail ?? '';
+				expect(tail).toContain(`## \`${SHARED}\` on the base\n\n`);
+				expect(tail).toContain(`## \`${ALONE}\` on the base\n\nThe output:\n${ALONE}: all passed`);
+				expect(tail.indexOf(SHARED)).toBeLessThan(tail.indexOf(`\`${ALONE}\``));
+				expect(tail).not.toContain(LONE);
+			});
+		});
+
+		it.each<[string, Partial<Setup>, (world: World) => void]>([
+			['a repo without tests', {}, () => undefined],
+			[
+				'a Ticket that changes only test and support files',
+				{ tests: TESTS },
+				(world) => {
+					world.acts['3'] = 'empty';
+				}
+			],
+			[
+				'a Workflow whose output is a note',
+				{
+					tests: TESTS,
+					workflows: { exploration: { prompt: 'Find out.', output: 'note', steps: [] } },
+					defaultWorkflow: 'exploration'
+				},
+				() => undefined
+			]
+		])(
+			'runs no Proof run for %s, and the draft has no Proof section',
+			async (_what, over, more) => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				more(world);
+				await buildFeature(deps(world), setup(world, over), '1');
+
+				expect(world.host.pulls).toHaveLength(1);
+				expect(world.proofRuns).toEqual([]);
+				expect(proofsOf(world)).toEqual([]);
+				expect(bodyOf(world)).not.toContain('## Proof');
+			}
+		);
+
+		it('changes no Signal, Review verdict or Publish mark, however the files come out', async () => {
+			const ends = async (tests: Partial<Setup>) => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = () => 'build failed\nno test named';
+				const got = await buildFeature(deps(world), setup(world, tests), '1');
+				return {
+					got,
+					signals: world.tracker.signalsOf('1'),
+					tickets: ['2', '3'].map((t) => world.tracker.signalsOf(t)),
+					reviews: askedOf(world, 'review').length,
+					mark: publishMarkOf(bodyOf(world)),
+					proofs: proofsOf(world).length
+				};
+			};
+			const without = await ends({});
+			const proved = await ends({ tests: TESTS });
+			expect(proved.proofs).toBe(1);
+			expect({ ...proved, proofs: 0 }).toEqual({ ...without, proofs: 0 });
+		});
+
+		it("hands the Review's Spec axis the Proof results, and its Standards axis never", async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			// a base branch with a rules file, so the Standards axis runs too
+			world.standardsAgent = (req) => reviewed(req, 'approve');
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			const reviews = askedOf(world, 'review');
+			const spec = reviews.filter((r) => r.axis === 'spec');
+			const standards = reviews.filter((r) => r.axis === 'standards');
+			expect(spec).toHaveLength(1);
+			expect(standards).toHaveLength(1);
+			expect(spec[0]?.proofs).toEqual([
+				{
+					ticket: '3',
+					file: 'src/escape.spec.ts',
+					verdict: 'not run',
+					reason: 'it failed on the base with no failing test named in it'
+				},
+				{ ticket: '3', file: 'src/marks.spec.ts', verdict: 'proven' },
+				{ ticket: '3', file: 'e2e/marks.e2e.ts', verdict: 'not proven' }
+			]);
+			expect(standards[0]).not.toHaveProperty('proofs');
+		});
+
+		it("runs once, on the winning Take's files alone, with no Proof round though a file is not proven", async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			const item = world.tracker.items.get('3');
+			if (item) world.tracker.items.set('3', { ...item, body: `${item.body}\n\n**Takes:** 2` });
+			// Take 1 loses (the judge names the last Take) and adds a test file Take 2 does not
+			let n = 0;
+			const d = deps(world);
+			const taking: Deps = {
+				...d,
+				codingAgent: {
+					...d.codingAgent,
+					build: (req) => {
+						if (req.ticket.id === '3' && (n += 1) === 1) {
+							write(world, req.at.folder, 'src/loser.spec.ts');
+						}
+						return d.codingAgent.build(req);
+					}
+				}
+			};
+			await buildFeature(taking, setup(world, { tests: TESTS }), '1');
+
+			expect(askedOf(world, 'build').filter((r) => r.ticket.id === '3')).toHaveLength(2);
+			// one Proof run: the unit command and the end-to-end command, each on the winner's files, and the unit file it named nothing in again alone
+			expect(world.proofRuns.map((r) => r.command)).toEqual([
+				"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+				"unit --run 'src/escape.spec.ts'",
+				"e2e 'e2e/marks.e2e.ts'"
+			]);
+			expect(world.proofRuns.flatMap((r) => r.held)).not.toContain('src/loser.spec.ts');
+			expect(proofsOf(world)).toMatchObject([{ ticket: '3', proven: 1, notProven: 1, notRun: 1 }]);
+			expect(proofsOf(world)[0]?.files.map((f) => f.file)).not.toContain('src/loser.spec.ts');
+			// the e2e file is not proven, and no Proof round is asked of the winner
+			expect(proofsOf(world)[0]?.files).toContainEqual({
+				file: 'e2e/marks.e2e.ts',
+				verdict: 'not proven'
+			});
+			expect(askedOf(world, 'fix').filter((r) => r.proof)).toEqual([]);
+			expect(world.spend.entries().filter((e) => e.step === 'proof')).toEqual([]);
+		});
+
+		it('copies the files in and puts the base worktree back at the base commit the branch holds, over real git', async () => {
+			const world = makeGitWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			const copied = [
+				'e2e/marks.e2e.ts',
+				'src/escape.spec.ts',
+				'src/marks.spec.ts',
+				'test/support/page.ts'
+			];
+			// the shared unit command, src/escape.spec.ts again alone, and the end-to-end command
+			expect(world.proofRuns.map((r) => r.held)).toEqual([copied, copied, copied]);
+			const held = git(world, tree(), 'merge-base', 'HEAD', 'origin/main');
+			expect(git(world, baseTree(world), 'rev-parse', 'HEAD')).toBe(held);
+			expect(untracked(world, baseTree(world))).toEqual([]);
+			expect(git(world, baseTree(world), 'status', '--porcelain')).toBe('');
+			expect(proofsOf(world)[0]).toMatchObject({ base: held, proven: 1, notProven: 1, notRun: 1 });
+		});
+
+		describe('the criterion a test shows', () => {
+			const FIRST = 'the marks page escapes input';
+			const SECOND = 'the flow works end to end';
+			// #3 has two acceptance criteria; its Session names four test files, two of them to be dropped
+			const naming = (world: World, over: string = '') => {
+				const item = world.tracker.items.get('3');
+				if (item) {
+					const body = `Use it.\n\n### Acceptance criteria\n\n- [ ] ${FIRST}\n- [x] ${SECOND}${over}`;
+					world.tracker.items.set('3', { ...item, body });
+				}
+				world.shows['3'] = [
+					{ file: 'src/marks.spec.ts', criterion: FIRST },
+					// as a checklist item, the way a Session may copy it
+					{ file: 'e2e/marks.e2e.ts', criterion: `- [ ] ${SECOND}` },
+					// not one of the Ticket's acceptance criteria
+					{ file: 'src/escape.spec.ts', criterion: 'it is fast' },
+					// not a file the Proof run covered
+					{ file: 'src/other.spec.ts', criterion: FIRST }
+				];
+			};
+
+			it("keeps the entries whose file the Proof run covered and whose criterion is the Ticket's, as trailers on the Ticket's commit, and shows each beside its verdict in the draft", async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				naming(world);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				const message = git(world, tree(), 'log', '-1', '--format=%B');
+				expect(message).toContain('Factory-Ticket: #3');
+				expect(testsShownOf(message)).toEqual([
+					{ file: 'src/marks.spec.ts', criterion: FIRST },
+					{ file: 'e2e/marks.e2e.ts', criterion: SECOND }
+				]);
+				expect(message).not.toContain('it is fast');
+				expect(message).not.toContain('src/other.spec.ts');
+				expect(proofSectionOf(world)).toContain(
+					[
+						'#3 Use it in marks',
+						'',
+						`- \`src/escape.spec.ts\`: not run: it failed on the base with no failing test named in it`,
+						`- \`src/marks.spec.ts\`: proven (shows: ${FIRST})`,
+						`- \`e2e/marks.e2e.ts\`: not proven (shows: ${SECOND})`
+					].join('\n')
+				);
+				expect(proofSectionOf(world)).not.toContain('it is fast');
+			});
+
+			it("keeps the criterion beside a file still not proven after the Proof round, with the Session's reason", async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				naming(world);
+				world.fixAgent = (req) => ({
+					kind: 'fixed',
+					summary: 'Left it.',
+					notProven: [{ file: 'e2e/marks.e2e.ts', reason: 'The base already does it.' }],
+					sessionId: req.resume,
+					costUsd: 1
+				});
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofSectionOf(world)).toContain(
+					`- \`e2e/marks.e2e.ts\`: not proven: The base already does it. (shows: ${SECOND})`
+				);
+			});
+
+			it('asks the build Session for the list only when the repo has `tests`, and ignores one it gives unasked', async () => {
+				const asked = async (over: Partial<Setup>) => {
+					const world = makeWorld();
+					writing(world);
+					world.proofOutput = onBase;
+					naming(world);
+					await buildFeature(deps(world), setup(world, over), '1');
+					return {
+						asked: askedOf(world, 'build').map((r) => r.tests),
+						message: world.trees.messages(tree()).join('\n'),
+						body: bodyOf(world)
+					};
+				};
+				const without = await asked({});
+				expect(without.asked).toEqual([undefined, undefined]);
+				expect(without.message).not.toContain('Factory-Test');
+				expect(without.body).not.toContain('(shows:');
+
+				const withTests = await asked({ tests: TESTS });
+				expect(withTests.asked).toEqual([true, true]);
+				expect(withTests.message).toContain('Factory-Test');
+			});
+
+			it('keeps no entry for a Ticket whose change holds only test files, which gets no Proof run', async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.acts['3'] = 'empty';
+				naming(world);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(git(world, tree(), 'log', '-1', '--format=%B')).not.toContain('Factory-Test');
+				expect(bodyOf(world)).not.toContain('## Proof');
+			});
+
+			it("records the winning Take's entries on its commit and shows them in the draft", async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				naming(world, '\n\n**Takes:** 2');
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(askedOf(world, 'build').filter((r) => r.ticket.id === '3')).toHaveLength(2);
+				expect(testsShownOf(git(world, tree(), 'log', '-1', '--format=%B'))).toHaveLength(2);
+				expect(proofSectionOf(world)).toContain(
+					`- \`src/marks.spec.ts\`: proven (shows: ${FIRST})`
+				);
+			});
+
+			it('changes nothing for the `bug` Workflow’s own `test` answer', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.tests['3'] = 'src/marks.spec.ts > escapes';
+				naming(world);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(bodyOf(world)).toContain(
+					'## Test that shows the bug\n\n- #3: src/marks.spec.ts > escapes'
+				);
+				expect(proofSectionOf(world)).toContain('(shows:');
+			});
+		});
+
+		describe('the Proof round', () => {
+			const E2E = 'e2e/marks.e2e.ts';
+			const proofRounds = (world: World) => askedOf(world, 'fix').filter((r) => r.proof);
+			const proofLines = (world: World) => world.spend.entries().filter((e) => e.step === 'proof');
+			const sessionOf = (world: World, ticket: string) =>
+				askedOf(world, 'build').find((r) => r.ticket.id === ticket)?.sessionId;
+			// once the round has run, the end-to-end test fails on the base too, naming its file
+			const tightened = (command: string) =>
+				command.startsWith('e2e') ? failingTest('flow', '2.0s', E2E) : onBase(command);
+
+			it("resumes the Ticket's Session once with its files not proven and the Proof run's output, runs the check and the Proof run again, and commits what the round changed", async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) {
+						writeFileSync(join(req.at.folder, E2E), 'tighter\n');
+						world.proofOutput = tightened;
+					}
+					return {
+						kind: 'fixed',
+						summary: 'Tightened the flow test.',
+						sessionId: req.resume,
+						costUsd: 1
+					};
+				};
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofRounds(world)).toHaveLength(1);
+				const round = proofRounds(world)[0];
+				expect(round?.resume).toBe(sessionOf(world, '3'));
+				expect(round?.proof?.files).toEqual([E2E]);
+				expect(round?.tail).toBe(
+					`## \`e2e '${E2E}'\` on the base\n\nThe output:\ne2e '${E2E}': all passed`
+				);
+				// one check per Ticket, and one after the round
+				expect(world.checks).toHaveLength(3);
+				// each Proof run runs src/escape.spec.ts again alone, the shared unit command naming nothing in it
+				expect(world.proofRuns.map((r) => r.command)).toEqual([
+					"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					"unit --run 'src/escape.spec.ts'",
+					`e2e '${E2E}'`,
+					"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					"unit --run 'src/escape.spec.ts'",
+					`e2e '${E2E}'`
+				]);
+				// the Logbook keeps the last Proof run alone
+				expect(proofsOf(world)).toHaveLength(1);
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'proven' });
+				expect(proofSectionOf(world)).toContain(`- \`${E2E}\`: proven`);
+				expect(git(world, tree(), 'show', `HEAD:${E2E}`)).toBe('tighter');
+				expect(git(world, tree(), 'log', '-1', '--format=%B')).toContain(
+					'Tightened the flow test.'
+				);
+				expect(world.host.pulls[0]?.body).toContain('Proof round $1.00');
+			});
+
+			it("logs the round and its fix rounds as step `proof`, counts them as no fix round of the Ticket's, and shows it as a Proof round", async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) {
+						world.trees.write(req.at.folder, E2E, 'tighter\n');
+						world.proofOutput = tightened;
+						// the tightened test breaks the check once
+						world.checkOk = false;
+					} else world.checkOk = true;
+					return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+				};
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofLines(world).map((e) => [e.ticket, e.outcome])).toEqual([
+					['3', 'proof round'],
+					['3', 'round 1']
+				]);
+				expect(world.spend.entries().filter((e) => e.step === 'fix')).toEqual([]);
+				expect(world.doing).toContainEqual(
+					expect.objectContaining({ kind: 'building', ticket: '3', step: 'proof' })
+				);
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'proven' });
+			});
+
+			it('keeps the reason the round gives for a file that cannot fail on the base, and runs nothing again when it changed no file', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				const reason = 'The base already draws the marks page; the test guards it.';
+				world.fixAgent = (req) => ({
+					kind: 'fixed',
+					summary: 'Left the flow test as it is.',
+					notProven: [
+						{ file: E2E, reason },
+						{ file: 'src/other.spec.ts', reason: 'not handed to it' }
+					],
+					sessionId: req.resume,
+					costUsd: 1
+				});
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofRounds(world)).toHaveLength(1);
+				expect(world.checks).toHaveLength(2);
+				// one Proof run: the shared unit command, src/escape.spec.ts alone, and the end-to-end command
+				expect(world.proofRuns).toHaveLength(3);
+				expect(proofsOf(world)[0]?.files).toContainEqual({
+					file: E2E,
+					verdict: 'not proven',
+					reason
+				});
+				expect(proofSectionOf(world)).toContain(`- \`${E2E}\`: not proven: ${reason}`);
+				expect(proofSectionOf(world)).not.toContain('not handed to it');
+			});
+
+			it('never starts a second round, and keeps the reason for a file the round left not proven', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) write(world, req.at.folder, 'src/marks.ts');
+					return {
+						kind: 'fixed',
+						summary: 'Tried.',
+						notProven: [{ file: E2E, reason: 'No browser assertion tells the two apart.' }],
+						sessionId: req.resume,
+						costUsd: 1
+					};
+				};
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofRounds(world)).toHaveLength(1);
+				// two Proof runs of three commands each
+				expect(world.proofRuns).toHaveLength(6);
+				expect(proofSectionOf(world)).toContain(
+					`- \`${E2E}\`: not proven: No browser assertion tells the two apart.`
+				);
+			});
+
+			it('starts no round for a file not run', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = () => 'build failed\nno test named';
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofsOf(world)[0]).toMatchObject({ notRun: 3 });
+				expect(proofRounds(world)).toEqual([]);
+			});
+
+			it.each<[string, Partial<Setup['limits']>]>([
+				// the build of #3 spent $3 of it
+				["the Ticket's cap", { ticketUsd: 3.5 }],
+				// #2 and #3 spent $6 of it
+				["the day's limit", { dailyUsd: 6.5 }]
+			])('starts no round when %s leaves no room for it', async (_what, limits) => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				await buildFeature(
+					deps(world),
+					setup(world, { tests: TESTS, limits: { ...LIMITS, ...limits } }),
+					'1'
+				);
+
+				expect(proofRounds(world)).toEqual([]);
+				expect(proofLines(world)).toEqual([]);
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'not proven' });
+				expect(world.tracker.signalsOf('3')).not.toContain('human');
+			});
+
+			it('undoes a round that leaves the check red, and commits the green work from before it with the first Proof run', async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) {
+						writeFileSync(join(req.at.folder, E2E), 'broken\n');
+						world.checkOk = false;
+					}
+					return { kind: 'fixed', summary: 'Broke it.', sessionId: req.resume, costUsd: 1 };
+				};
+				const got = await buildFeature(
+					deps(world),
+					setup(world, { tests: TESTS, limits: { ...LIMITS, fixRounds: 1 } }),
+					'1'
+				);
+
+				expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+				expect(git(world, tree(), 'show', `HEAD:${E2E}`)).toBe('work');
+				expect(git(world, tree(), 'log', '-1', '--format=%B')).not.toContain('Broke it.');
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'not proven' });
+			});
+		});
+	});
+
 	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {
 		const mended = makeWorld();
 		mended.checkOk = false;
@@ -2678,8 +3480,12 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: null,
 			why: 'the check could not run after #2',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true, broken: true })
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true, broken: true }),
+			// a check that could not start is the machine's, not the code's
+			cause: 'machine'
 		});
+		expect(handedCauses(world).at(-1)).toBe('machine');
+		expect(world.tracker.note('1')).toContain('**Cause**: Machine problem');
 	});
 
 	it('ends the fix rounds on one that gave up, and keeps the summaries of the rounds that fixed', async () => {
@@ -2718,6 +3524,24 @@ describe('buildFeature', () => {
 			['built', undefined]
 		]);
 		expect(world.tracker.said('2')).toEqual([]);
+	});
+
+	it("gives a build's later Tries the minutes left of the Ticket's, and starts none the wait would leave no minutes for", async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'flaky';
+		// 24 seconds, less than the 30 the first wait takes
+		await buildFeature(
+			deps(world),
+			setup(world, { limits: { ...LIMITS, ticketMinutes: 0.4 } }),
+			'1'
+		);
+		expect(askedOf(world, 'build').map((r) => [r.ticket.id, r.minutes])).toEqual([['2', 0.4]]);
+		expect(world.waits).toEqual([]);
+		expect(
+			ledger(world)
+				.filter((e) => e.step === 'build' && e.ticket === '2')
+				.map((e) => e.failure)
+		).toEqual(['passing']);
 	});
 
 	it('tries a fix round again after a passing failure, from what the build left', async () => {
@@ -2987,7 +3811,9 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: '2',
 			why: 'it reached its budget',
-			next: ticketStep(DEFAULT_SIGNAL_NAMES, 'retry')
+			next: ticketStep(DEFAULT_SIGNAL_NAMES, 'retry'),
+			// a Ticket too big for its budget is out of reach as it stands
+			cause: 'outOfReach'
 		});
 		expect(ledger(world)[0]).toMatchObject({
 			outcome: 'failed: it reached its budget',
@@ -3150,8 +3976,24 @@ describe('a Workflow whose output is a note', () => {
 			feature: '9',
 			ticket: null,
 			why: 'its note is for a person to read',
-			next
+			next,
+			cause: 'note'
 		});
+		expect(handedCauses(world, '9')).toEqual(['note']);
+		expect(world.tracker.note('9')).toContain('**Cause**: Note to read');
+	});
+
+	it('runs no Proof run for a note, even when its Session writes a test file the repo runs', async () => {
+		const world = makeWorld();
+		own(world);
+		world.writes = { '9': ['src/marks.spec.ts'] };
+		world.proofOutput = (command) =>
+			command.startsWith('unit') ? ' FAIL  src/marks.spec.ts > marks > works' : null;
+		const tests = [{ files: ['**/*.spec.ts'], run: 'unit {files}' }];
+		await buildFeature(deps(world), setup(world, { tests, workflows: { exploration: NOTE } }), '9');
+
+		expect(world.proofRuns).toEqual([]);
+		expect(world.logbook.all().filter((e) => e.kind === 'proof')).toEqual([]);
 	});
 
 	it("keeps a note's fix rounds to the note as well", async () => {
@@ -5197,6 +6039,108 @@ describe('the Pull-check pass in --watch', () => {
 		});
 	});
 
+	describe('a Passing fault in the fix', () => {
+		const overloaded = (req: FixRequest, tried: number): FixOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.resume,
+			costUsd: 1
+		});
+		// the fix Session writes a file of its own each Try, and fails on a Passing fault the first `faults` times; a fix round after it turns the check green
+		const flaky = (world: World, faults: number) => {
+			let tried = 0;
+			world.fixAgent = (req) => {
+				if (req.of.kind === 'pullChecks') {
+					tried += 1;
+					write(world, req.at.folder, `try-${String(tried)}.txt`);
+					if (tried <= faults) return overloaded(req, tried);
+				}
+				if (req.of.kind === 'build') world.checkOk = true;
+				return { kind: 'fixed', summary: 'Set TZ.', sessionId: req.resume, costUsd: 1 };
+			};
+		};
+		const pullFixes = (world: World) =>
+			askedOf(world, 'fix').filter((f) => f.of.kind === 'pullChecks');
+		const lines = (world: World) =>
+			ledger(world)
+				.filter((e) => e.step === 'pullChecks')
+				.map((e) => [e.session, e.outcome, e.failure]);
+		const FAULT = 'claude exited with code 1 and no result: overloaded, try 1';
+
+		it("tries the fix again in the head commit's Session from the commit before it, then commits and pushes", async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			flaky(world, 1);
+			const waited = world.waits.length;
+			await queue(watch(world), false);
+
+			expect(pullFixes(world).map((f) => [f.resume, f.budgetUsd])).toEqual([
+				['session-2', LIMITS.pullFixUsd],
+				['session-2', LIMITS.pullFixUsd - 1]
+			]);
+			expect(world.waits.slice(waited)).toEqual([30_000]);
+			// the failed Try's work is gone; the commit holds the fixing Try's
+			expect(has(world, 'try-1.txt')).toBe(false);
+			expect(has(world, 'try-2.txt')).toBe(true);
+			expect(world.trees.subjects(tree())[0]).toBe('Fix the Pull checks, round 1');
+			expect(world.host.pushes.filter((p) => p.branch === 'factory/1-one-escape')).toHaveLength(2);
+			expect(world.tracker.signalsOf('1')).toEqual([]);
+			expect(lines(world)).toEqual([
+				['session-2', `pull checks 1 failed: ${FAULT}`, 'passing'],
+				['session-2', 'pull checks 1', undefined]
+			]);
+		});
+
+		it('gives a fresh fix a new Session each Try, and its fix rounds resume the one the last Try ran under', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			world.goneSessions.add('session-2');
+			world.checkOk = false;
+			flaky(world, 1);
+			let n = 0;
+			await queue(watch(world, { deps: { newId: () => `fresh-${String((n += 1))}` } }), false);
+
+			expect(askedOf(world, 'fix').map((f) => [f.of.kind, f.resume])).toEqual([
+				['pullChecks', 'fresh-1'],
+				['pullChecks', 'fresh-2'],
+				['build', 'fresh-2']
+			]);
+			expect(world.trees.messages(tree())[0]).toMatch(/\nFactory-Session: fresh-2$/);
+			expect(loggedOf(world, 'pullFix')).toMatchObject([{ end: 'pushed', session: 'fresh-2' }]);
+			expect(lines(world)).toEqual([
+				['fresh-1', `pull checks 1 failed: ${FAULT}`, 'passing'],
+				['fresh-2', 'pull checks 1', undefined],
+				['fresh-2', 'round 1', undefined]
+			]);
+		});
+
+		it('starts no further Try when the fix has no money left for one, and gives up', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			flaky(world, 1);
+			const waited = world.waits.length;
+			await queue(watch(world, { setup: { limits: { ...LIMITS, pullFixUsd: 1 } } }), false);
+
+			expect(pullFixes(world)).toHaveLength(1);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			expect(lines(world)).toEqual([['session-2', `pull checks 1 failed: ${FAULT}`, 'passing']]);
+		});
+
+		it('starts no further Try when the wait would leave the fix no minutes, and gives up', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			flaky(world, 1);
+			const waited = world.waits.length;
+			await queue(watch(world, { setup: { limits: { ...LIMITS, pullFixMinutes: 0.4 } } }), false);
+
+			expect(pullFixes(world).map((f) => f.minutes)).toEqual([0.4]);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+		});
+	});
+
 	it('commits a green fix as one new commit with a Factory-Pull-Fix: 1 trailer and pushes it, the earlier commits unchanged', async () => {
 		const world = makeWorld();
 		await redDraft(world);
@@ -5373,8 +6317,11 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.logbook.read('1')?.find((e) => e.kind === 'fault')).toMatchObject({
 				place: 'in Pull-check fix 1',
 				where: { kind: 'pullFix', round: 1 },
-				why: `the connection was reset; the work is kept on ${SIDE}`
+				why: `the connection was reset; the work is kept on ${SIDE}`,
+				// in words no passing fault is known by, from no git command Nightjar ran: Nightjar cannot tell whose it is
+				cause: 'unknown'
 			});
+			expect(world.tracker.note('1')).toContain('**Cause**: Cause unknown');
 			expect(comments[0]).toContain(`the work is kept on ${SIDE}`);
 			expect(comments[0]?.endsWith(FOOTER)).toBe(true);
 			// the fix is kept aside, and the branch here is the Code host's again
@@ -5604,7 +6551,9 @@ describe('the limits of the Pull-check pass', () => {
 			await redDraft(world);
 			const from = world.logbook.all().length;
 			await watch(world);
-			expect(loggedOf(world, 'pullFix')).toEqual([
+			const pushed = loggedOf(world, 'pullFix');
+			expect(pushed[0]?.commit).toMatch(/./);
+			expect(pushed).toEqual([
 				{
 					at: new Date(2026, 9, 30, 9).toISOString(),
 					feature: '1',
@@ -5613,6 +6562,8 @@ describe('the limits of the Pull-check pass', () => {
 					rounds: 2,
 					failing,
 					end: 'pushed',
+					// the commit the round pushed, which the Retro reads as Nightjar's
+					commit: pushed[0]?.commit,
 					session: 'session-2'
 				}
 			]);
@@ -5793,6 +6744,12 @@ describe('the limits of the Pull-check pass', () => {
 		expect(comment).toContain('remove `ready-for-human` and add `factory-go`');
 		expect(comment).toContain('Logbook: nightjar ui → #1 · session ');
 		expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
+		expect(world.tracker.note('1')).toContain('**Cause**: Pull checks red');
+		expect(handedCauses(world).at(-1)).toBe('pullChecks');
+		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+			feature: '1',
+			cause: 'pullChecks'
+		});
 		// the body keeps what Nightjar wrote and tells the round, with the hidden mark at its end
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body).toContain('Nightjar built all of #1 One escape.');
@@ -6496,6 +7453,79 @@ describe('the Conflict fix in --watch', () => {
 		});
 	});
 
+	describe('a Passing fault in the fix', () => {
+		const FAULT = 'claude exited with code 1 and no result: overloaded, try 1';
+		// the Session writes a file of its own each Try, and fails on a Passing fault the first time
+		const flaky = (world: World) => {
+			const { conflictsAgent } = world;
+			let tried = 0;
+			world.conflictsAgent = (req) => {
+				tried += 1;
+				write(world, req.at.folder, `try-${String(tried)}.txt`);
+				if (tried > 1) return conflictsAgent(req);
+				return {
+					kind: 'failed',
+					why: FAULT,
+					failure: 'passing',
+					sessionId: req.sessionId,
+					costUsd: 1
+				};
+			};
+		};
+
+		it('tries the fix again in a new Session on the base merged again, then pushes the merge commit', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			flaky(world);
+			const waited = world.waits.length;
+			await queue(watch(world), false);
+
+			const asked = askedOf(world, 'conflicts');
+			expect(asked.map((a) => [a.files, a.budgetUsd])).toEqual([
+				[['ticket-2.txt'], LIMITS.conflictFixUsd],
+				[['ticket-2.txt'], LIMITS.conflictFixUsd - 1]
+			]);
+			const [first, second] = asked.map((a) => a.sessionId);
+			expect(second).not.toBe(first);
+			expect(world.waits.slice(waited)).toEqual([30_000]);
+			// the failed Try's work is gone; the merge commit holds the resolving Try's
+			expect(has(world, 'try-1.txt')).toBe(false);
+			expect(has(world, 'try-2.txt')).toBe(true);
+			expect(subjects(world)[0]).toBe('Merge origin/main into the branch, conflict fix round 1');
+			expect(world.host.branchMessages(BRANCH)?.at(-1)).toContain(
+				`Factory-Session: ${second ?? ''}`
+			);
+			expect(pushesOf(world)).toBe(2);
+			expect(left(world)).toEqual([]);
+			expect(conflictsLines(world)).toEqual([
+				[first, 1, `conflicts 1 failed: ${FAULT}`],
+				[second, 2, 'conflicts 1']
+			]);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'conflicts')
+					.map((e) => e.failure)
+			).toEqual(['passing', undefined]);
+			expect(loggedOf(world, 'conflictFix')).toMatchObject([{ end: 'pushed', session: second }]);
+		});
+
+		it('starts no further Try when the wait would leave the fix no minutes, and gives up', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			flaky(world);
+			const waited = world.waits.length;
+			await queue(
+				watch(world, { setup: { limits: { ...LIMITS, conflictFixMinutes: 0.4 } } }),
+				false
+			);
+
+			expect(askedOf(world, 'conflicts').map((a) => a.minutes)).toEqual([0.4]);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(pushesOf(world)).toBe(1);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+		});
+	});
+
 	describe("the fix's Logbook entries", () => {
 		it('writes a Conflict fix that pushed as its own entry: the files the merge stopped on, its round of its limit, and its Session', async () => {
 			const world = makeWorld();
@@ -6503,7 +7533,9 @@ describe('the Conflict fix in --watch', () => {
 			const from = world.logbook.all().length;
 			await queue(watch(world), false);
 			const [session] = askedOf(world, 'conflicts').map((r) => r.sessionId);
-			expect(loggedOf(world, 'conflictFix')).toEqual([
+			const resolved = loggedOf(world, 'conflictFix');
+			expect(resolved[0]?.commit).toMatch(/./);
+			expect(resolved).toEqual([
 				{
 					at: new Date(2026, 9, 30, 9).toISOString(),
 					feature: '1',
@@ -6512,6 +7544,7 @@ describe('the Conflict fix in --watch', () => {
 					rounds: LIMITS.conflictFixRounds,
 					conflicting: ['ticket-2.txt'],
 					end: 'pushed',
+					commit: resolved[0]?.commit,
 					session
 				}
 			]);
@@ -6799,6 +7832,11 @@ describe('the Conflict fix in --watch', () => {
 			expect(comment).toContain('**Next step**');
 			expect(comment).toContain('remove `ready-for-human` and add `factory-go`');
 			expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
+			expect(world.tracker.note('1')).toContain('**Cause**: Merge conflict');
+			expect(handedCauses(world).at(-1)).toBe('conflict');
+			expect(
+				world.happened.findLast((e) => e.kind === 'needs-info' && e.feature === '1')
+			).toMatchObject({ cause: 'conflict' });
 			expect(body(world)).toContain('Nightjar built all of #1 One escape.');
 			expect(conflictsHandedOver(body(world))).toBe(true);
 			// the mark is the Conflict fix's own: the Pull-check pass still takes the draft
@@ -7396,10 +8434,61 @@ describe('a Feedback round on the draft pull request', () => {
 					end: 'answered',
 					commit: 'c0ffee3',
 					answered: [line],
+					feedback: [{ id: line, author: 'ann', text: 'Name it escapeHtml.' }],
 					left: [{ id: talk, why: 'Which API is a decision for a person.' }],
 					session: req?.sessionId
 				}
 			]);
+		});
+
+		it('keeps the text of an answered comment and an answered review, each cut to 500 characters, and none of a piece it left', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const comment = lineComment(world, pull, { body: 'x'.repeat(600) });
+			const review = world.host.give(pull, {
+				kind: 'review',
+				author: 'bob',
+				trusted: true,
+				body: 'Prefer the shared helper.'
+			});
+			const left = world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				trusted: true,
+				body: 'Use the other API.'
+			});
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: comment, answered: true, note: 'Done.' },
+					{ id: review, answered: true, note: 'Used it.' },
+					{ id: left, answered: false, note: 'A decision for a person.' }
+				]
+			});
+
+			await again();
+			const [entry] = loggedOf(world, 'feedbackRound');
+			expect(entry).toMatchObject({
+				answered: [comment, review],
+				feedback: [
+					{ id: comment, author: 'ann', text: 'x'.repeat(500) },
+					{ id: review, author: 'bob', text: 'Prefer the shared helper.' }
+				],
+				left: [{ id: left, why: 'A decision for a person.' }]
+			});
+			expect(JSON.stringify(entry)).not.toContain('Use the other API.');
+		});
+
+		it('keeps no text for a round that failed', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			world.checkOk = false;
+
+			await again();
+			const [entry] = loggedOf(world, 'feedbackRound');
+			expect(entry).toMatchObject({ end: 'thrownAway', answered: [] });
+			expect(entry).not.toHaveProperty('feedback');
 		});
 
 		it('leaves out the untrusted Feedback the Coding agent never saw', async () => {
@@ -7617,6 +8706,107 @@ describe('a Feedback round on the draft pull request', () => {
 		});
 	});
 
+	describe('a Passing fault in the round', () => {
+		const overloaded = (req: FeedbackRequest, tried: number): FeedbackOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+
+		it('tries the round again from the commit before it, replies to the Feedback, and gives the Feature no needs info', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const id = lineComment(world, pull);
+			const before = subjects(world);
+			const waited = world.waits.length;
+			let tried = 0;
+			world.feedbackAgent = (req) => ((tried += 1) === 1 ? overloaded(req, tried) : answerAll(req));
+
+			await again();
+			const [first, second] = rounds(world);
+			expect(world.waits.slice(waited)).toEqual([30_000]);
+			expect(second?.sessionId).not.toBe(first?.sessionId);
+			// the failed Try's work is gone; the commit holds the answering Try's
+			expect(has(world, `feedback-${first?.sessionId ?? ''}.txt`)).toBe(false);
+			expect(has(world, `feedback-${second?.sessionId ?? ''}.txt`)).toBe(true);
+			expect(subjects(world)).toEqual(['Answer feedback on the pull request', ...before]);
+			expect(newest(world)).toContain(`Factory-Session: ${second?.sessionId ?? ''}`);
+			expect(world.host.threads).toEqual([
+				{ pull: pull.id, id, body: `Answered in c0ffee3: Changed it for ${id}.${FOOTER}` }
+			]);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'feedback')
+					.map((e) => [e.session, e.outcome.slice(0, 7), e.failure])
+			).toEqual([
+				[first?.sessionId, 'failed:', 'passing'],
+				[second?.sessionId, 'answere', undefined]
+			]);
+		});
+
+		it('names the retry on the Status note while the next Try is under way', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			let tried = 0;
+			world.feedbackAgent = (req) => ((tried += 1) === 1 ? overloaded(req, tried) : answerAll(req));
+			const notes: string[] = [];
+			const write = world.tracker.statusNote;
+			world.tracker.statusNote = (id, text) => {
+				notes.push(text);
+				return write(id, text);
+			};
+
+			await again();
+			expect(notes.map((n) => n.split('\n')[1])).toContain(
+				`**Building**: Feedback round on #${String(pull.id)}, answering 1 reply, retrying after a fault (try 2 of 3).`
+			);
+		});
+
+		it('throws the round away after a third Passing fault, its reason naming each Try', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			const before = subjects(world);
+			const waited = world.waits.length;
+			let tried = 0;
+			world.feedbackAgent = (req) => overloaded(req, (tried += 1));
+
+			await again();
+			expect(world.waits.slice(waited)).toEqual([30_000, 120_000]);
+			expect(rounds(world)).toHaveLength(3);
+			expect(subjects(world)).toEqual(before);
+			// the side branch keeps what the last Try left, not a mix of Tries
+			expect(world.trees.sides.has('factory/1-one-escape-attempt-feedback')).toBe(true);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+			const comment = world.tracker.said('1').at(-1) ?? '';
+			for (const n of ['1', '2', '3']) expect(comment).toContain(`try ${n}: claude exited`);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'feedback')
+					.map((e) => e.failure)
+			).toEqual(['passing', 'passing', 'passing']);
+		});
+
+		it('starts no further Try when the Ticket cap leaves no money for one', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world, {
+				limits: { ...LIMITS, ticketUsd: 1 }
+			});
+			lineComment(world, pull);
+			const waited = world.waits.length;
+			world.feedbackAgent = (req) => overloaded(req, 1);
+
+			await again();
+			expect(rounds(world)).toHaveLength(1);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+		});
+	});
+
 	it('records the round and its fix rounds in the ledger as feedback, counts them against the day, and shows them in the pull request', async () => {
 		const world = makeWorld();
 		const { pull, again } = await opened(world);
@@ -7770,6 +8960,12 @@ describe('a Feedback round on the draft pull request', () => {
 				'**Waiting on you**: Nightjar could not answer the feedback on its pull request: it reports itself blocked: the reviewers disagree.'
 			);
 			expect(world.tracker.said('1').at(-1)?.split('\n')[0]).toBe(seen.at(-1));
+			// the request for changes still stands, so that is the Cause
+			expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+				cause: 'changes'
+			});
+			expect(handedCauses(world).at(-1)).toBe('changes');
+			expect(world.tracker.note('1')).toContain('**Cause**: Changes requested');
 			// a blocked Session gave up, whatever its words say
 			expect(ledger(world).filter((e) => e.step === 'feedback')).toMatchObject([
 				{ outcome: 'blocked', end: 'gaveUp' }
@@ -7892,6 +9088,12 @@ describe('a push of the build that a person beat', () => {
 		expect(thrown?.why).toBe(`${BRANCH} moved on the Code host`);
 		const handed = loggedOf(world, 'handed').find((e) => e.to === 'human');
 		expect(handed?.why).toBe(`${BRANCH} moved on the Code host`);
+		// status.json carries the Cause too, so the page groups it as a merge conflict
+		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+			feature: '1',
+			why: `${BRANCH} moved on the Code host`,
+			cause: 'conflict'
+		});
 		expect(loggedOf(world, 'signal')).toContainEqual(
 			expect.objectContaining({ signal: 'human', on: true })
 		);
@@ -8467,6 +9669,84 @@ describe('a Review round', () => {
 		]);
 	});
 
+	describe('a Passing fault in the round', () => {
+		const overloaded = (req: ReviewRoundRequest, tried: number): ReviewRoundOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+
+		it('tries the round again from the commit before it, commits the fix, and runs the Review again', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+			let tried = 0;
+			world.reviewRoundAgent = (req) =>
+				(tried += 1) === 1
+					? overloaded(req, tried)
+					: {
+							kind: 'fixed',
+							summary: 'Fixed what the Review found.',
+							declined: [],
+							sessionId: req.sessionId,
+							costUsd: 2
+						};
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.waits).toEqual([30_000]);
+			expect(kinds(world)).toEqual([
+				'build',
+				'build',
+				'review',
+				'reviewRound',
+				'reviewRound',
+				'review'
+			]);
+			const [first, second] = askedOf(world, 'reviewRound');
+			expect(second?.sessionId).not.toBe(first?.sessionId);
+			expect(has(world, `review-${first?.sessionId ?? ''}.txt`)).toBe(false);
+			expect(subjects(world)).toEqual([
+				'Answer the Review, round 1',
+				'Use it in marks (#3)',
+				'Share the function (#2)'
+			]);
+			expect(newest(world)).toContain(`Factory-Session: ${second?.sessionId ?? ''}`);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'reviewRound')
+					.map((e) => [e.session, e.outcome.slice(0, 7), e.failure])
+			).toEqual([
+				[first?.sessionId, 'failed:', 'passing'],
+				[second?.sessionId, 'fixed', undefined]
+			]);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(world.tracker.signalsOf('1')).not.toContain('human');
+		});
+
+		it('throws the round away after a third Passing fault, its reason naming each Try', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			let tried = 0;
+			world.reviewRoundAgent = (req) => overloaded(req, (tried += 1));
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.waits).toEqual([30_000, 120_000]);
+			expect(askedOf(world, 'reviewRound')).toHaveLength(3);
+			// the side branch keeps what the last Try left, not a mix of Tries
+			expect(world.trees.sides.has('factory/1-one-escape-attempt-review')).toBe(true);
+			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'reviewRound')
+					.map((e) => e.failure)
+			).toEqual(['passing', 'passing', 'passing']);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			const comment = world.tracker.said('1').join('\n');
+			for (const n of ['1', '2', '3']) expect(comment).toContain(`try ${n}: claude exited`);
+		});
+	});
+
 	it("pauses before a round once the day's spend has reached the limit, gives the Go back, and still opens the draft", async () => {
 		const world = makeWorld();
 		changesFor(world, 9);
@@ -8972,6 +10252,79 @@ describe('a Review round', () => {
 			);
 		});
 
+		const roundEntries = (world: World) =>
+			world.logbook.all().flatMap((e) => (e.kind === 'reviewRound' ? [e] : []));
+
+		it('logs the issues a round declined, with the round’s reasons, in the Logbook', async () => {
+			const world = makeWorld();
+			changesFor(world, 1, [ISSUE, OTHER]);
+			world.reviewRoundAgent = (req) => decline(req, 1);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toEqual([
+				{
+					at: new Date(2026, 9, 30, 9).toISOString(),
+					feature: '1',
+					kind: 'reviewRound',
+					round: 1,
+					end: 'fixed',
+					// the round's commit, the branch's third: two Tickets', then its own
+					commit: '3',
+					declined: [
+						{ file: 'README.md', problem: OTHER.problem, axis: 'spec', reason: 'Reason 1.' }
+					],
+					session: 'session-5'
+				}
+			]);
+		});
+
+		it('logs a round that declines nothing with an empty list', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([{ round: 1, end: 'fixed', declined: [] }]);
+		});
+
+		it('logs a round that declines every issue and changes no file', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+			world.reviewRoundWrites = false;
+			world.reviewRoundAgent = (req) => decline(req, 0);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([
+				{
+					round: 1,
+					end: 'fixed',
+					declined: [{ file: 'src/marks.ts', line: 3, reason: 'Reason 0.' }]
+				}
+			]);
+			// it made no commit, so it logs none
+			expect(roundEntries(world)[0]).not.toHaveProperty('commit');
+		});
+
+		it('logs a round that is thrown away, with why and no declined issues', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			world.reviewRoundAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'The Review is wrong.',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([
+				{
+					round: 1,
+					end: 'thrownAway',
+					why: 'it reports itself blocked: The Review is wrong.',
+					declined: []
+				}
+			]);
+		});
+
 		it('lists none on a pull request where nothing was declined', async () => {
 			const world = makeWorld();
 			changesFor(world, 1);
@@ -9062,6 +10415,60 @@ describe('a Review round', () => {
 			expect(comment).toContain('in its “Review” section');
 			expect(comment).toContain('**Next step**');
 			expect(world.host.pulls).toHaveLength(1);
+			expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause: 'review' });
+			expect(handedCauses(world)).toEqual(['review']);
+			expect(world.tracker.note('1')).toContain('**Cause**: Review not satisfied');
+		});
+
+		it("records the Open issues, the rounds used of the limit, the draft's head and what the Review cost, on the event and the Logbook's note", async () => {
+			const world = makeWorld();
+			changesFor(world, 9, [ISSUE, CALL]);
+
+			await buildFeature(deps(world), setup(world), '1');
+			// the Review ran three times at $0.50 and two Review rounds at $2
+			const recorded = {
+				open: [
+					{ text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
+					{ text: 'Pick a cache size.', path: 'src/cache.ts', line: 1, fix: 'person' }
+				],
+				rounds: { used: 2, limit: 2 },
+				reviewUsd: 5.5
+			};
+			const event = world.happened.find((e) => e.kind === 'needs-info');
+			expect(event).toMatchObject(recorded);
+			expect(event).toHaveProperty('head', expect.stringMatching(/\S/));
+			const note = world.logbook.read('1')?.find((e) => e.kind === 'handed');
+			expect(note).toMatchObject({ to: 'human', ...recorded });
+			// the same commit on both: the draft's head when the Feature was handed back
+			expect(note).toHaveProperty('head', event && 'head' in event ? event.head : undefined);
+		});
+
+		it('records the rounds used up to the one that failed, and the issues it left', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			world.reviewRoundAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'The Review is wrong.',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.happened.find((e) => e.kind === 'needs-info')).toMatchObject({
+				open: [{ text: 'It escapes twice.', fix: 'agent' }],
+				rounds: { used: 1, limit: 2 }
+			});
+		});
+
+		it('records the issues of a Review that left only a person’s, with no round used', async () => {
+			const world = makeWorld();
+			changesFor(world, 9, [CALL]);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.happened.find((e) => e.kind === 'needs-info')).toMatchObject({
+				open: [{ text: 'Pick a cache size.', fix: 'person' }],
+				rounds: { used: 0, limit: 2 }
+			});
 		});
 
 		it('not when the last Review approves after a round', async () => {
@@ -9876,6 +11283,10 @@ describe('a Feature with a **Base:** line, as a botPulls Source makes one', () =
 		expect(world.host.pushes).toEqual([]);
 		expect(world.tracker.items.get('1')?.signals).toContain('needsInfo');
 		expect(world.tracker.said('1').join('\n')).toContain('a..b');
+		// Nightjar cannot build the Feature as it stands
+		expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause: 'outOfReach' });
+		expect(handedCauses(world)).toEqual(['outOfReach']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Out of reach');
 	});
 });
 
@@ -11181,6 +12592,41 @@ describe('a run lets go of a Feature, working last', () => {
 			await queue(queueOf(world, tracker), true);
 			expect(world.tracker.said('1')).toHaveLength(1);
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+		});
+
+		// docs/adr/0038
+		it('puts the Go back on a build stopped on a passing fault, with a Paused note and a comment naming the Cause and the next try, and counts the try from the Logbook', async () => {
+			const world = makeWorld();
+			world.settle = (req) => {
+				if (req.kind === 'review') throw new Error('read ECONNRESET');
+				return undefined;
+			};
+			const writes = watched(world);
+			const build = () =>
+				buildFeature({ ...deps(world), tracker: writes.tracker }, setup(world), '1');
+			await buildOne(queueOf(world, writes.tracker), { id: '1', title: 'One escape' }, build);
+
+			expect(lastWrites(writes.writes, 4)).toEqual(['note', '+go', 'comment', '-working']);
+			expect(world.tracker.signalsOf('1')).toEqual(['go']);
+			const note = world.tracker.note('1') ?? '';
+			expect(note.split('\n')[1]).toMatch(
+				/^\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: Nightjar stopped on a passing fault in the Review \(try 1 of 3\): read ECONNRESET\.$/
+			);
+			expect(note).toContain('**Cause**: Passing fault');
+			const [comment = ''] = world.tracker.said('1');
+			expect(comment).toContain('(try 1 of 3)');
+			expect(comment).toContain('**Cause**: Passing fault');
+			expect(world.logbook.read('1')?.filter((e) => e.kind === 'retry')).toMatchObject([
+				{ attempt: 1, of: 3, why: 'read ECONNRESET' }
+			]);
+
+			// the second build, once its wait is over, is its second try
+			await buildOne(
+				{ ...queueOf(world, writes.tracker), now: () => new Date(NOW.getTime() + 6 * 60_000) },
+				{ id: '1', title: 'One escape' },
+				build
+			);
+			expect(world.tracker.note('1')).toContain('(try 2 of 3)');
 		});
 	});
 });

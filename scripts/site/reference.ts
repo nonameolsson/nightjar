@@ -2,7 +2,16 @@
 // Each item the latest release lacks, by docs/articles/reference/released.json, is marked Unreleased. `npm run reference -- --released` writes that file from the code as it stands; the release workflow runs it on each release.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { INTAKE_USAGE, USAGE } from '../../src/args.js';
+import {
+	BUILD_USAGE,
+	DOCTOR_USAGE,
+	EXPLORE_USAGE,
+	INTAKE_USAGE,
+	PREFLIGHT_USAGE,
+	RETRO_USAGE,
+	SURVEY_USAGE,
+	USAGE
+} from '../../src/args.js';
 import { configJsonSchemaText } from '../../src/config.js';
 import { CONTRACT_USAGE } from '../../src/contract/command.js';
 import { CREATE_USAGE } from '../../src/create.js';
@@ -14,7 +23,7 @@ import { REPAIR_LEDGER_USAGE } from '../../src/repair-ledger-command.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
 import { SWEEP_USAGE } from '../../src/sweep.js';
 import { UI_USAGE } from '../../src/ui-command.js';
-import { VIEWS } from '../../src/ui.js';
+import { VIEWS } from '../../src/ui-views.js';
 
 export const REFERENCE = 'docs/articles/reference';
 export const RELEASED = `${REFERENCE}/released.json`;
@@ -188,8 +197,14 @@ function factoryJson(released: Surface): string {
 
 // Each command's usage text, as the command prints it, in the order the guide meets them.
 export const COMMANDS: readonly (readonly [string, string])[] = [
-	['`nightjar build` and `nightjar doctor`', USAGE],
+	['`nightjar --help`', USAGE],
+	['`nightjar build`', BUILD_USAGE],
+	['`nightjar doctor`', DOCTOR_USAGE],
 	['`nightjar init`', INIT_USAGE],
+	['`nightjar preflight`', PREFLIGHT_USAGE],
+	['`nightjar retro`', RETRO_USAGE],
+	['`nightjar survey`', SURVEY_USAGE],
+	['`nightjar explore`', EXPLORE_USAGE],
 	['`nightjar create`', CREATE_USAGE],
 	['`nightjar logbook`', LOGBOOK_USAGE],
 	['`nightjar ui`', UI_USAGE],
@@ -201,13 +216,13 @@ export const COMMANDS: readonly (readonly [string, string])[] = [
 	['`nightjar repair-ledger`', REPAIR_LEDGER_USAGE]
 ];
 
-// The command names in a heading or a usage: the word after `nightjar` in each `` `nightjar init` `` and at the start of each usage line, so `the nightjar plugin` in a flag's help is not one.
+// The command names in a heading or a usage: the word after `nightjar` in each `` `nightjar init` `` and at the start of each usage line (after `usage:` or indented), so `the nightjar plugin` in a flag's help, and `nightjar builds your Features` heading the overview, are not one.
 export function commandNames(text: string): string[] {
-	const found = text.matchAll(/(?:^(?:usage:)?[ \t]*|`)nightjar ([a-z][a-z-]*)/gm);
+	const found = text.matchAll(/(?:^(?:usage:[ \t]*|[ \t]+)|`)nightjar ([a-z][a-z-]*)/gm);
 	return [...new Set([...found].map((m) => m[1] ?? ''))];
 }
 
-// The commands of one heading of cli.md: those its heading names, and those its usage names that have no heading of their own (`nightjar preflight`, in the plain usage).
+// The commands of one heading of cli.md: those its heading names, and those its usage names that have no heading of their own (none today: the overview, `nightjar --help`, names only commands that have one).
 function commandsOf(name: string, usage: string): { named: string[]; inUsage: string[] } {
 	const headed = COMMANDS.flatMap(([n]) => commandNames(n));
 	return {
@@ -219,7 +234,7 @@ function commandsOf(name: string, usage: string): { named: string[]; inUsage: st
 function cli(released: Surface): string {
 	const out = [
 		'# CLI commands',
-		generated('the `*_USAGE` constants of `src/` and `VIEWS` in `src/ui.ts`'),
+		generated('the `*_USAGE` constants of `src/` and `VIEWS` in `src/ui-views.ts`'),
 		'Every command, with the usage it prints.'
 	];
 	const lacks = (c: string) => !released.commands.includes(c);

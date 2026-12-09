@@ -39,6 +39,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [The Logbook](logbook.md): you want to see what a build did, Session by Session
 - [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
 - [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
+- [Find code that is hard to change](survey.md): you want Nightjar to propose one refactor of your repo
 - [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
 
 ## Configure

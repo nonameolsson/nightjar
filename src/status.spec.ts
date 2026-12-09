@@ -235,20 +235,35 @@ describe('StatusFile', () => {
 			next: ['Answer']
 		});
 		first.happened({ kind: 'needs-info', feature: '1', ticket: '2', why: 'asked again' });
-		first.happened({ kind: 'needs-info', feature: '1', ticket: null, why: '1 Ticket waits' });
+		first.happened({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			why: '1 Ticket waits',
+			cause: 'question'
+		});
 		first.happened({
 			kind: 'failed',
 			feature: '5',
 			why: 'the network went away',
-			next: ['Fix']
+			next: ['Fix'],
+			cause: 'passing'
 		});
 		for (let t = 1; t <= 11; t += 1)
 			first.happened({ kind: 'built', feature: '9', ticket: String(t) });
 		const when = at.toISOString();
+		// each keeps the Cause its event recorded; one with none, as an older run's, keeps none
 		const kept = [
 			{ feature: '1', ticket: '2', why: 'asked again', at: when },
-			{ feature: '1', ticket: null, why: '1 Ticket waits', at: when },
-			{ feature: '5', ticket: null, why: 'the network went away', next: ['Fix'], at: when }
+			{ feature: '1', ticket: null, why: '1 Ticket waits', cause: 'question', at: when },
+			{
+				feature: '5',
+				ticket: null,
+				why: 'the network went away',
+				next: ['Fix'],
+				cause: 'passing',
+				at: when
+			}
 		];
 		expect(readStatus(path)?.recent.some((e) => e.kind === 'needs-info')).toBe(false);
 		expect(readStatus(path)?.handedBack).toEqual(kept);
@@ -256,6 +271,64 @@ describe('StatusFile', () => {
 		const second = file(path);
 		second.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		expect(readStatus(path)?.handedBack).toEqual(kept);
+	});
+
+	it('keeps what a hand-back for its Review recorded, in the event and the hand-back, and reads an event without it', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		const recorded = {
+			open: [
+				{
+					axis: 'spec' as const,
+					text: 'It escapes twice.',
+					path: 'src/a.ts',
+					line: 3,
+					fix: 'agent' as const
+				}
+			],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 5.5
+		};
+		status.happened({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			why: 'its Review still asks for changes',
+			...recorded
+		});
+		status.happened({ kind: 'needs-info', feature: '2', ticket: null, why: 'it built nothing' });
+		const read = readStatus(path);
+		expect(read?.recent[0]).toMatchObject(recorded);
+		expect(read?.handedBack?.[0]).toMatchObject({ feature: '1', ...recorded });
+		expect(read?.handedBack?.[1]?.open).toBeUndefined();
+		const older = read?.recent[1];
+		expect(older?.kind === 'needs-info' ? older.rounds : 'not a hand-back').toBeUndefined();
+	});
+
+	it('reads a recorded Open issue that is not one as absent, and keeps the rest', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		status.happened({ kind: 'needs-info', feature: '1', ticket: null, why: 'asked' });
+		const edited = JSON.stringify({
+			...readStatus(path),
+			recent: [
+				{
+					kind: 'needs-info',
+					feature: '1',
+					ticket: null,
+					why: 'asked',
+					seq: 1,
+					at: at.toISOString(),
+					open: [{ text: 'fine', fix: 'agent' }, { text: 'no fixer' }, 7],
+					rounds: 'two'
+				}
+			]
+		});
+		writeFileSync(path, edited);
+		const [event] = readStatus(path)?.recent ?? [];
+		expect(event).toMatchObject({ open: [{ text: 'fine', fix: 'agent' }] });
+		expect(event?.kind === 'needs-info' ? event.rounds : 'not a hand-back').toBeUndefined();
 	});
 
 	it("drops a Feature's own hand-back when it builds again, and keeps its Tickets'", () => {

@@ -43,6 +43,7 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Tool call**: one thing the Coding agent did in a Session, such as running a command or editing a file, with what came back.
 - **Daily limit**: how much Nightjar may spend in a day in one repo. $60 unless you set another.
 - **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own.
+- **Retry**: a build that stopped because GitHub or the network could not be reached. Nightjar puts the Go back on and tries again on its own, 5 and then 15 minutes later, and tells you on the Feature. After the third such stop in a row it hands the Feature to you with needs info.
 
 ## Extras
 

@@ -11,7 +11,10 @@ import {
 import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import { AXIS_NAMES } from './prompt.js';
+import { handedForReview, reviewChoices, type ReviewChoice } from './review-choices.js';
 import type { Building } from './status.js';
+import type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
@@ -54,7 +57,7 @@ export interface Part {
 
 // The live build's step, as the part it works in.
 function liveKey(doing: Building): string {
-	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix'].includes(doing.step)) {
+	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix', 'proof'].includes(doing.step)) {
 		return `ticket:${doing.ticket}`;
 	}
 	const own: Readonly<Record<string, string>> = {
@@ -114,6 +117,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'checkRed':
 		case 'flaky':
 		case 'baseRun':
+		case 'proof':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
@@ -121,6 +125,8 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'review':
 		case 'reviewSkipped':
 			return 'review';
+		case 'reviewRound':
+			return 'reviewRounds';
 		case 'pullOpened':
 			return 'pull';
 		case 'feedbackRound':
@@ -151,6 +157,7 @@ function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean)
 			return 'reviewRounds';
 		case 'build':
 		case 'retro':
+		case 'survey':
 		case 'explore':
 			return current ?? 'start';
 		default:
@@ -205,6 +212,11 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 			return e.verdict === 'approve'
 				? { state: 'done', said: 'approved' }
 				: { state: 'neutral', said: 'asked for changes' };
+		case 'reviewRound':
+			if (e.end === 'fixed') return { state: 'done', said: 'fixed' };
+			return e.end === 'thrownAway'
+				? { state: 'failed', said: 'thrown away' }
+				: { state: 'neutral', said: e.end };
 		case 'pullOpened':
 			return { state: 'done', said: e.created ? 'opened' : 'updated' };
 		case 'feedbackRound':
@@ -310,6 +322,16 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			part.state = standing.state;
 			part.said = standing.said;
 			settled.set(key, at);
+		}
+		// a Feature handed back for its Review: the Review that asked for changes says how many Open issues it left, where the Feedback round before it stays answered
+		const left = e.kind === 'handed' ? (e.open?.length ?? 0) : 0;
+		const review = parts.get('review');
+		if (
+			left > 0 &&
+			review !== undefined &&
+			(review.said === 'asked for changes' || key === 'review')
+		) {
+			review.said = `changes: ${String(left)} Open issue${left === 1 ? '' : 's'}`;
 		}
 	}
 	for (const part of parts.values()) {
@@ -430,15 +452,23 @@ function noteText(part: Part, sessions: readonly LoggedSession[]): Html {
 // How many text lines a part's box holds: its name, how it stands, what came of a failure the build got past, and its Sessions.
 const boxLines = (part: Part) => nameLines(part.name).length + (part.then === null ? 2 : 3);
 
-// The rounds a part went round, as its loop says them: a Ticket's Quick rounds and fix rounds, another part's Sessions past its first, or else its visits.
+// The rounds a part went round, as its loop says them: a Ticket's Quick rounds, fix rounds and Proof round, another part's Sessions past its first, or else its visits. The fix rounds after a Proof round are logged under it, and its own line says `proof round`.
 function roundsText(part: Part): string | null {
 	const sessions = sessionsIn(part);
 	if (part.kind === 'ticket') {
-		const count = (kind: LoggedSession['kind'], word: string) => {
-			const n = sessions.filter((s) => s.kind === kind).length;
+		const count = (
+			kind: LoggedSession['kind'],
+			word: string,
+			own = (_s: LoggedSession) => true
+		) => {
+			const n = sessions.filter((s) => s.kind === kind && own(s)).length;
 			return n === 0 ? [] : [`${String(n)} ${word}${n === 1 ? '' : 's'}`];
 		};
-		const rounds = [...count('quick', 'Quick round'), ...count('fix', 'fix round')];
+		const rounds = [
+			...count('quick', 'Quick round'),
+			...count('fix', 'fix round'),
+			...count('proof', 'Proof round', (s) => s.outcome.startsWith('proof round'))
+		];
 		if (rounds.length > 0) return rounds.join(', ');
 	} else if (roundsIn(part) > 1) {
 		return html`${roundsIn(part)} rounds`;
@@ -668,7 +698,13 @@ export function standingLine(
 	liveText: Html | null,
 	ring: Html | '' = '',
 	answer: Html | '' = '',
-	stranded: Html | '' = ''
+	stranded: Html | '' = '',
+	// what the Build recorded when it handed the Feature back for its Review; the banner lists its Open issues under the headline
+	handed: HandedReview | null = null,
+	// the Give the Go button and the place its result shows, of a page that can write; left out, the choice is only words
+	go: GoAction = {},
+	// the draft pull request as the Code host read it live: whether it conflicts with its base, and its head commit; null where the page has no read of it
+	draft: DraftRead | null = null
 ): Html {
 	if (liveText !== null) {
 		return html`<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
@@ -690,8 +726,87 @@ export function standingLine(
 	}
 	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
 	const act = state === 'handedBack' ? answer : '';
-	return html`<p class="lb-standing lb-is-${mark}">${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}</p>`;
+	const headline = html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}`;
+	// any other hand-back (a question, a note, a person's push) keeps the one line
+	if (state !== 'handedBack' || !handedForReview(latest.reason, handed))
+		return html`<p class="lb-standing lb-is-${mark}">${headline}</p>`;
+	const open = handed?.open ?? [];
+	// the banner: the headline, then the Open issues, the Review rounds used and last the choices; a hand-back from before Open issues were recorded has the headline and the choices
+	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${open.length === 0 ? '' : openIssuesHtml(open)}${roundsLine(handed?.rounds)}${conflictLine(draft)}${staleLine(handed?.head, draft)}${choicesHtml(open, handed?.reviewUsd, latest.pullUrl, go)}</div>`;
 }
+
+// What the person can do: each choice with the line that says what it starts. Give the Go is the one button, where the page offers it; the others are a line each, with a link to the draft pull request. The cost is the last run's, a fact and no forecast, and nothing where the hand-back recorded none.
+function choicesHtml(
+	open: readonly OpenIssue[],
+	reviewUsd: number | undefined,
+	pullUrl: string | null,
+	{ button = '', result = '' }: GoAction
+): Html {
+	const link =
+		pullUrl !== null && /^https:\/\//.test(pullUrl)
+			? html` <a class="ext" href="${escape(pullUrl)}" target="_blank" rel="noopener noreferrer">Open the pull request</a>`
+			: '';
+	const item = ({ id, label, line }: ReviewChoice) => {
+		// the button is the Give the Go choice's name; any other choice leads with its own label
+		const name =
+			id === 'giveGo' && button !== '' ? button : html`<strong>${escape(label)}</strong>`;
+		return html`<li>${name} <span>${escape(line)}</span>${id === 'giveGo' ? '' : link}</li>`;
+	};
+	const cost =
+		reviewUsd === undefined
+			? ''
+			: html`<p class="lb-last">Last run's Review and Review rounds: ${escape(dollars(reviewUsd))}</p>`;
+	return html`<ul class="lb-choices" aria-label="Your choices">${joinHtml(reviewChoices(open).map(item))}</ul>${cost}${result}`;
+}
+
+// What the Feature page's banner holds of Give the Go: its button where the Fleet offers it now, and where a press's result shows
+export interface GoAction {
+	readonly button?: Html | '';
+	readonly result?: Html | '';
+}
+
+// The words for who clears an Open issue.
+const FIX_WORDS: Readonly<Record<OpenIssue['fix'], string>> = {
+	agent: 'a Session should fix it',
+	person: 'a person must settle it'
+};
+
+// Each Open issue, in the Review's order: its axis, its text, its file and line where it has them, and who clears it.
+function openIssuesHtml(open: readonly OpenIssue[]): Html {
+	const item = (issue: OpenIssue) => {
+		const where =
+			issue.path === undefined
+				? ''
+				: html` <code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`;
+		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
+		return html`<li>${axis}${escape(issue.text)}${where} <small>${escape(FIX_WORDS[issue.fix])}</small></li>`;
+	};
+	return html`<ul class="lb-open" aria-label="Open issues">${joinHtml(open.map(item))}</ul>`;
+}
+
+// "Review rounds used: 2 of 2": the loop stopped because its rounds ran out, which does not end by itself; nothing where the hand-back recorded none.
+const roundsLine = (rounds: ReviewRounds | undefined): Html =>
+	rounds === undefined
+		? html``
+		: html`<p class="lb-rounds">Review rounds used: ${rounds.used} of ${rounds.limit}</p>`;
+
+// What the page's live read of the draft pull request tells the banner. `conflict` is set only where the Code host said the draft conflicts with its base; a Code host that cannot tell leaves it out, as it leaves out `head`.
+export interface DraftRead {
+	readonly conflict?: true;
+	readonly head?: string;
+}
+
+// The draft conflicts with its base, so the merge is blocked whatever the Open issues say. Read live, never from the hand-back's record: a conflict changes whenever the base moves.
+const conflictLine = (draft: DraftRead | null): Html =>
+	draft?.conflict === true
+		? html`<p class="lb-note">The draft conflicts with its base branch, so it cannot merge as it is.</p>`
+		: html``;
+
+// The branch moved since the Review the hand-back records: with no head recorded, or none read, nothing is known to have changed.
+const staleLine = (recorded: string | undefined, draft: DraftRead | null): Html =>
+	recorded !== undefined && draft?.head !== undefined && draft.head !== recorded
+		? html`<p class="lb-note">The branch changed after this Review; these may be fixed.</p>`
+		: html``;
 
 // The side card: what the build is (how it started, its branch, the Workflow of its last build, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
 export function aboutCard(

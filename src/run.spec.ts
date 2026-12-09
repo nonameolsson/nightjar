@@ -605,7 +605,8 @@ describe('readRun', () => {
 				['107', 'reviewRound'],
 				['108', 'pullCheckFix'],
 				['109', 'conflictFix'],
-				['110', 'feedbackRound']
+				['110', 'feedbackRound'],
+				['111', 'proofRound']
 			]);
 		});
 

@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { parseArgs, platformProblem, USAGE, type Args } from './args.js';
+import { INTAKE_USAGE, parseArgs, platformProblem, usageFor, USAGE, type Args } from './args.js';
 import {
 	buildFeature,
 	fixConflicts,
@@ -23,12 +23,12 @@ import type { Ask } from './ask.js';
 import type { Prompter } from './prompter.js';
 import { runDoctor } from './doctor.js';
 import { runFeatureDoctor } from './doctor-feature.js';
-import { runInitCommand, type TourBuild } from './init.js';
-import { runContractCommand } from './contract/command.js';
-import { runCreateCommand } from './create.js';
+import { INIT_USAGE, runInitCommand, type TourBuild } from './init.js';
+import { CONTRACT_USAGE, runContractCommand } from './contract/command.js';
+import { CREATE_USAGE, runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
-import { runMcpCommand } from './mcp-command.js';
-import { runSweepCommand } from './sweep.js';
+import { MCP_USAGE, runMcpCommand } from './mcp-command.js';
+import { runSweepCommand, SWEEP_USAGE } from './sweep.js';
 import { ConfigError, serveReadyMs } from './config.js';
 import type { Env } from './git.js';
 import type { OpenPull } from './code-host.js';
@@ -70,13 +70,14 @@ import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
 import { reservedSession } from './reserve.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
-import { runLogbookCommand } from './logbook-command.js';
-import { runDiagnoseCommand } from './diagnose-command.js';
-import { runRepairLedgerCommand } from './repair-ledger-command.js';
+import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
+import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
+import { REPAIR_LEDGER_USAGE, runRepairLedgerCommand } from './repair-ledger-command.js';
 import { runRetroCommand } from './retro.js';
+import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
-import { runUiCommand } from './ui-command.js';
+import { runUiCommand, UI_USAGE } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
@@ -93,6 +94,7 @@ import {
 	worktreesFor
 } from './worktree.js';
 import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
+import { baseTurns } from './base-turns.js';
 import { gitBaseBranch, reportBaseRuns, type BaseReport } from './base-report.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
@@ -168,6 +170,40 @@ export interface Host {
 	readonly followPoll?: () => Promise<void>;
 }
 
+// What each command prints for `nightjar COMMAND --help`.
+const COMMAND_USAGE: Readonly<Record<string, string>> = {
+	init: INIT_USAGE,
+	create: CREATE_USAGE,
+	sweep: SWEEP_USAGE,
+	ui: UI_USAGE,
+	logbook: LOGBOOK_USAGE,
+	diagnose: DIAGNOSE_USAGE,
+	mcp: MCP_USAGE,
+	intake: INTAKE_USAGE,
+	'repair-ledger': REPAIR_LEDGER_USAGE,
+	contract: CONTRACT_USAGE
+};
+
+// The help a person asked for, in `nightjar --help`, `nightjar help`, `nightjar COMMAND --help` and `nightjar help COMMAND`; null when none was asked.
+function helpFor(argv: readonly string[]): string | null {
+	const [first, second] = argv;
+	if (argv.length === 1 && (first === '--help' || first === '-h' || first === 'help')) return USAGE;
+	if (first === 'help' && argv.length === 2 && second !== undefined)
+		return usageOfCommand(second) ?? null;
+	if (argv.includes('--help') || argv.includes('-h'))
+		return usageOfCommand(first ?? '') ?? usageFor(argv);
+	return null;
+}
+
+function usageOfCommand(name: string): string | undefined {
+	return (
+		COMMAND_USAGE[name] ??
+		(['build', 'doctor', 'preflight', 'retro', 'survey', 'explore'].includes(name)
+			? usageFor([name])
+			: undefined)
+	);
+}
+
 export async function runNightjar(
 	argv: readonly string[],
 	given: Partial<Host> & Pick<Host, 'os'>
@@ -182,8 +218,9 @@ export async function runNightjar(
 		console.error(`nightjar: ${unsupported}`);
 		return 2;
 	}
-	if (argv.length === 1 && ['--help', '-h', 'help'].includes(argv[0] ?? '')) {
-		console.log(USAGE);
+	const help = helpFor(argv);
+	if (help !== null) {
+		console.log(help);
 		return 0;
 	}
 	if (argv.length === 1 && ['--version', '-v'].includes(argv[0] ?? '')) {
@@ -210,7 +247,9 @@ export async function runNightjar(
 	if (argv[0] === 'repair-ledger') return runRepairLedgerCommand(argv.slice(1), host);
 	const args = parseArgs(argv);
 	if (typeof args === 'string') {
-		console.error(`nightjar: ${args}\n\n${USAGE}`);
+		console.error(
+			`nightjar: ${args}\n\n${usageFor(argv)}\n\nRun \`nightjar --help\` for every command.`
+		);
 		return 2;
 	}
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };
@@ -257,6 +296,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
@@ -351,7 +391,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
-		const based = baseRuns(baseRunsPath(parts.root));
+		// the base worktree's turns, which the Base runs and the Proof runs share
+		const turns = baseTurns();
+		const based = baseRuns(baseRunsPath(parts.root), turns);
 		bases.push(based);
 		reports.push(
 			reportBaseRuns(based, {
@@ -385,6 +427,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			review: own.review,
 			preflight: own.preflight,
 			...(own.setup === undefined ? {} : { setupCommand: own.setup }),
+			...(own.tests === undefined ? {} : { tests: own.tests }),
+			...(own.gate?.loadFailure === undefined ? {} : { loadFailure: own.gate.loadFailure }),
 			...(own.workflows === undefined ? {} : { workflows: own.workflows }),
 			...(own.defaultWorkflow === undefined ? {} : { defaultWorkflow: own.defaultWorkflow }),
 			brokenWorkflows: parts.workflowProblems,
@@ -409,6 +453,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
 			runQuick: (command, cwd, env) =>
 				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: QUICK_OUTPUT }),
+			// a Proof run's command runs as the check does, in the base worktree, and keeps a green run's output for a Proof round
+			runProof: (command, cwd, env) =>
+				runCheck(command, cwd, env, { gate: own.gate ?? {}, green: true }),
 			runSetup: runCheck,
 			serve: (command, cwd, env, port) => startServe(command, cwd, env, port, serveReadyMs(own)),
 			capture,
@@ -418,6 +465,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			openWorktree,
 			openBaseWorktree,
 			baseRuns: based,
+			baseTurns: turns,
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),

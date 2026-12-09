@@ -15,12 +15,14 @@ import type { Entry } from '../src/spend.js';
 import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
+import { writeRetroRecord } from '../src/retro-record.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
 import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
+import type { Cause } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { sweepsReader } from '../src/ui-sweeps.js';
@@ -33,6 +35,7 @@ const SCENARIOS = [
 	'two-builds',
 	'review-round',
 	'conflict-fix',
+	'review-handed',
 	'fleet',
 	'many-repos',
 	'sweep',
@@ -43,7 +46,8 @@ const SCENARIOS = [
 	'shelf',
 	'preflight-stopped',
 	'long-session',
-	'measures'
+	'measures',
+	'causes'
 ] as const;
 
 const usage = (): never => {
@@ -676,7 +680,33 @@ entry('264', 45, {
 	session: 's-264-r2'
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
-entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
+// What the build recorded when it handed #264 back, in `review-handed`: an Open issue a Session should fix and one a person must settle, the Review rounds used, the draft's head commit and what the Review cost. The other scenarios keep a hand-back from before Nightjar recorded it.
+const handedReview = {
+	open: [
+		{
+			axis: 'standards',
+			text: 'the access token is written to the log',
+			path: 'src/sso/callback.ts',
+			line: 41,
+			fix: 'agent'
+		},
+		{
+			axis: 'spec',
+			text: 'a session lasts 30 days: keep that, or sign people out sooner?',
+			path: 'src/sso/session.ts',
+			fix: 'person'
+		}
+	],
+	rounds: { used: 2, limit: 2 },
+	head: 'c0ffee1',
+	reviewUsd: 3.4
+} as const;
+entry('264', 44, {
+	kind: 'handed',
+	to: 'human',
+	why: 'Its Review still asks for changes.',
+	...(scenario === 'review-handed' ? handedReview : {})
+});
 
 // #280's Logbook: a person stopped its build, so the Fleet has a Build of each state
 ran('280', 9, '1', 'build', 's-280-1', 0.4, 'stopped by a person');
@@ -800,6 +830,15 @@ file.happened({
 	startedAt: ago(5 * 60),
 	tickets: { built: 2, total: 2 }
 });
+if (scenario === 'review-handed') {
+	file.happened({
+		kind: 'needs-info',
+		feature: '264',
+		ticket: null,
+		why: 'Its Review still asks for changes.',
+		...handedReview
+	});
+}
 file.happened({
 	kind: 'failed',
 	feature: '270',
@@ -856,10 +895,11 @@ tracker
 	.add({ id: '262', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] })
 	.add({ id: '264', title: 'SSO', assignees: ['ann'], signals: ['human'] });
 // Their Status notes: a long reason and a Next step, as a card on the Board shows them
-const waitingNote = (feature: string, sentence: string, next: string[]) =>
+const waitingNote = (feature: string, sentence: string, next: string[], cause?: Cause) =>
 	statusNoteText({
 		state: 'waiting',
 		sentence,
+		...(cause === undefined ? {} : { cause }),
 		tickets: [],
 		pull: null,
 		next,
@@ -916,6 +956,82 @@ if (scenario === 'preflight-stopped') {
 		startedAt: ago(71),
 		tickets: { built: 1, total: 1 }
 	});
+}
+// `causes`: Your move with one Feature for each Cause. The ones handed back carry a Signal and a Status note that names the Cause; #262 (unknown: its note names none, as one from before Causes were) and #269 (a pull request with a conflict) are in every scenario; the pull requests that ask for red Pull checks and for changes, and the Stranded Feature, follow below, where the Code host stand-in and the Logbook are.
+if (scenario === 'causes') {
+	const handBack = async (
+		id: string,
+		title: string,
+		signal: 'needsInfo' | 'human',
+		cause: Cause,
+		sentence: string,
+		next: string[]
+	) => {
+		tracker.add({ id, title, assignees: ['ann'], signals: [signal] });
+		await tracker.statusNote(id, waitingNote(id, sentence, next, cause));
+	};
+	await handBack(
+		'510',
+		'Sync with the CRM',
+		'needsInfo',
+		'question',
+		'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.',
+		[...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)]
+	);
+	await handBack(
+		'511',
+		'Live chat widget',
+		'human',
+		'outOfReach',
+		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.',
+		[...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)]
+	);
+	await handBack('512', 'Team invites', 'human', 'review', 'Its Review still asks for changes.', [
+		"Read the issues above and fix the ones that are right on the branch: the Review is Nightjar's own and can be wrong.",
+		'Then give the Go again.'
+	]);
+	await handBack(
+		'513',
+		'Saved views',
+		'human',
+		'check',
+		'The check fails after #5131: the same failure twice in a row ended the fix rounds after 2 of 3.',
+		['Fix the failing check on the branch.', 'Then give the Go again.']
+	);
+	await handBack(
+		'514',
+		'Webhook log',
+		'needsInfo',
+		'machine',
+		'git commit failed: error: 1Password: agent returned an error',
+		['Fix what failed on this machine.', 'Then give the Go again.']
+	);
+	await handBack(
+		'515',
+		'Audit export',
+		'needsInfo',
+		'passing',
+		'gh could not read issue #776: dial tcp 192.0.2.1:443: connect: network is unreachable.',
+		['Give the Go again once the network is back.']
+	);
+	await handBack(
+		'516',
+		'Dark charts',
+		'human',
+		'note',
+		'The Feature is a note: Nightjar wrote its findings, not code.',
+		['Read the note on the pull request.']
+	);
+	// Stranded: a run took the Feature (working on, a pid no process holds) and ended without an outcome
+	tracker.add({ id: '517', title: 'Bulk archive', assignees: ['ann'], signals: ['working'] });
+	entry('517', 40, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'nightjar/517',
+		base: 'main',
+		workflow: null
+	});
+	entry('517', 40, { kind: 'signal', signal: 'working', on: true, pid: 2 ** 22 });
 }
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');
@@ -1100,7 +1216,7 @@ if (
 			]
 		});
 	}
-} else if (scenario === 'idle' || scenario === 'preflight-stopped') {
+} else if (scenario === 'idle' || scenario === 'preflight-stopped' || scenario === 'causes') {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
 	// Claude's five-hour usage limit, reached three hours before it resets, with the weekly window warning beneath it
@@ -1387,6 +1503,35 @@ if (scenario === 'measures') {
 		join(root, '.factory', 'measures.json'),
 		JSON.stringify({ readAt: ago(1), states }, null, '\t')
 	);
+	// three Retros for the tab's Retros section: one whose Feature merged about 40 days ago, both sides full; one about 12 days ago, its after side so far and short of five Builds; and one whose Feature is not made yet
+	const merged = pastPulls.flatMap((p) =>
+		p.merged === undefined ? [] : [{ ...p, merged: p.merged }]
+	);
+	const mergedNear = (days: number) =>
+		[...merged].sort(
+			(a, b) => Math.abs(a.merged / DAY_MIN - days) - Math.abs(b.merged / DAY_MIN - days)
+		)[0];
+	const retro = (minutes: number, feature?: string) => {
+		const at = ago(minutes);
+		const name = `retro-${at.slice(0, 10)}`;
+		writeRetroRecord(root, name, {
+			at,
+			session: `retro-${String(minutes)}`,
+			window: { from: ago(minutes + 30 * DAY_MIN), to: at, days: 30 },
+			outcome: 'proposed',
+			summary: 'Review rounds keep fixing the same lint findings.',
+			evidence: [],
+			proposals: [],
+			forNightjar: '',
+			plan: `.factory/plans/${name}.md`,
+			...(feature === undefined ? {} : { feature })
+		});
+	};
+	for (const days of [40, 12]) {
+		const p = mergedNear(days);
+		if (p !== undefined) retro(p.opened + DAY_MIN, p.feature);
+	}
+	retro(3 * DAY_MIN);
 }
 
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
@@ -1431,7 +1576,8 @@ const pull = async (
 	if (more.mergedMinutes !== undefined) codeHost.merge({ id, url }, ago(more.mergedMinutes));
 };
 await pull('271', 'Bulk edit', 298, 100);
-await pull('264', 'SSO', 305, 44);
+// in `review-handed` #264's draft conflicts with main, as a draft handed back for its Review may
+await pull('264', 'SSO', 305, 44, scenario === 'review-handed' ? { conflict: true } : {});
 await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
 await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
 await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
@@ -1446,6 +1592,42 @@ for (const p of pastPulls) {
 	);
 }
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
+// `causes`: two more drafts that ask of the person, one with red Pull checks and one with a request for changes (#269's conflict is above); no run watches, so the person moves next
+if (scenario === 'causes') {
+	const asking = async (
+		feature: string,
+		title: string,
+		id: number,
+		minutes: number,
+		ask: (pull: (typeof codeHost.pulls)[number]) => void
+	) => {
+		await pull(feature, title, id, minutes);
+		tracker.add({ id: feature, title, assignees: ['ann'] });
+		const url = `https://github.com/o/app/pull/${String(id)}`;
+		entry(feature, minutes, { kind: 'pullOpened', url, created: true });
+		file.happened({
+			kind: 'pull',
+			feature,
+			title,
+			url,
+			startedAt: ago(minutes + 30),
+			tickets: { built: 2, total: 2 }
+		});
+		const made = codeHost.pulls.find((p) => p.id === id);
+		if (made === undefined) throw new Error(`no pull request ${String(id)}`);
+		ask(made);
+	};
+	await asking('520', 'Usage alerts', 320, 3 * 60, (made) =>
+		codeHost.setChecks(made, {
+			pending: false,
+			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
+		})
+	);
+	await asking('521', 'API tokens', 321, 2 * 60, (made) => {
+		codeHost.setChecks(made, { pending: false, failed: [] });
+		codeHost.requestChanges(made, { author: 'bob', trusted: true });
+	});
+}
 
 // `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
 let sweeps: Parameters<typeof startUi>[0]['sweeps'];

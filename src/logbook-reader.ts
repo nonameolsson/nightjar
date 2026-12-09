@@ -6,7 +6,7 @@ import { ledgerPath, readEntries } from './ledger.js';
 import { fileLogbook, logbookFolder, readLogbookCounted, type LogbookEntry } from './logbook.js';
 import { REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import { renderSession, type SessionLine } from './session-render.js';
-import type { Entry } from './spend.js';
+import { onNoFeature, type Entry } from './spend.js';
 import type { ItemId } from './tracker.js';
 
 // One Session the ledger recorded for the Feature.
@@ -35,7 +35,7 @@ export interface LoggedSession {
 	readonly effort?: string;
 }
 
-// One axis of one Review: its Sessions (a Session retried after a passing fault comes before the one that counts), and what Nightjar logged of it.
+// One axis of one Review: its Sessions (a Session retried after a Passing fault comes before the one that counts), and what Nightjar logged of it.
 export interface ReviewAxisRun {
 	readonly axis: ReviewAxis;
 	readonly sessions: readonly LoggedSession[];
@@ -134,7 +134,7 @@ function axisOf(item: LogbookItem): ReviewAxis | undefined {
 	return undefined;
 }
 
-// One axis of a pass being put together. `done`: a Session of it has ended its try, which every Session does but one retried after a passing fault.
+// One axis of a pass being put together. `done`: a Session of it has ended its Try, which every Session does but one retried after a Passing fault.
 interface OpenAxis {
 	readonly sessions: LoggedSession[];
 	entry?: ReviewAxisRun['entry'];
@@ -312,11 +312,11 @@ export interface FeatureTotal {
 	readonly ms: number | null;
 }
 
-// Every Feature's total, from the ledger. A Retro works on no Feature, so it is no part of one.
+// Every Feature's total, from the ledger. A Retro or a Survey works on no Feature, so it is no part of one.
 export function featureTotals(root: string): Map<ItemId, FeatureTotal> {
 	const totals = new Map<ItemId, FeatureTotal>();
 	for (const e of readEntries(ledgerPath(root))) {
-		if (e.step === 'retro') continue;
+		if (onNoFeature(e.step)) continue;
 		const was = totals.get(e.feature);
 		const ms = e.durationMs === undefined ? (was?.ms ?? null) : (was?.ms ?? 0) + e.durationMs;
 		totals.set(e.feature, { costUsd: (was?.costUsd ?? 0) + e.costUsd, ms });
@@ -334,8 +334,8 @@ export function listLogbooks(root: string): LogbookListing[] {
 		found.set(feature, { lastAt: last, sessions: 0, costUsd: 0, recorded: true });
 	}
 	for (const e of readEntries(ledgerPath(root))) {
-		// a Retro works on no Feature
-		if (e.step === 'retro') continue;
+		// a Retro or a Survey works on no Feature
+		if (onNoFeature(e.step)) continue;
 		const was = found.get(e.feature);
 		found.set(e.feature, {
 			lastAt: was === undefined ? e.at : later(was.lastAt, e.at),

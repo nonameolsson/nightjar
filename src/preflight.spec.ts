@@ -4,6 +4,7 @@ import type { PreflightOutcome, PreflightRequest } from './coding-agent.js';
 import type { Decision, Place } from './logbook.js';
 import { preflight, preflightMissText, type PreflightContext } from './preflight.js';
 import type { PreflightAnswer } from './prompt.js';
+import { memorySpend } from './fakes/spend.js';
 import type { LogEntry } from './spend.js';
 import type { Feature, Ticket } from './tracker.js';
 
@@ -17,18 +18,30 @@ const ticket: Ticket = {
 	blockedBy: []
 };
 
+const NOW = new Date('2026-12-01T10:00:00Z');
+
 interface Bench {
 	readonly asked: PreflightRequest[];
 	readonly logged: LogEntry[];
 	readonly noted: (Decision & Place)[];
 	readonly reverts: string[];
+	readonly waits: number[];
 	// the files the worktree changes; the scripted Session may leave one
 	changed: string[];
 	head: string;
 }
 
 function bench(answer: (req: PreflightRequest, b: Bench) => PreflightOutcome) {
-	const b: Bench = { asked: [], logged: [], noted: [], reverts: [], changed: [], head: 'c1' };
+	let ids = 0;
+	const b: Bench = {
+		asked: [],
+		logged: [],
+		noted: [],
+		reverts: [],
+		waits: [],
+		changed: [],
+		head: 'c1'
+	};
 	const ctx: PreflightContext = {
 		codingAgent: {
 			preflight: (req) => {
@@ -36,8 +49,14 @@ function bench(answer: (req: PreflightRequest, b: Bench) => PreflightOutcome) {
 				return Promise.resolve(answer(req, b));
 			}
 		},
-		newId: () => 's-1',
+		newId: () => `s-${String((ids += 1))}`,
 		say: () => undefined,
+		sleep: (ms) => {
+			b.waits.push(ms);
+			return Promise.resolve();
+		},
+		now: () => NOW,
+		allowance: (cap, spent) => memorySpend().allowance(cap, spent),
 		caps: {},
 		feature,
 		tickets: [ticket],
@@ -116,6 +135,85 @@ describe('the Preflight', () => {
 		]);
 	});
 
+	it('tries again after a Passing fault, from the commit before it, and acts on the later answer', async () => {
+		const { b, ctx } = bench((req) =>
+			req.sessionId === 's-1'
+				? {
+						kind: 'failed',
+						why: 'overloaded',
+						failure: 'passing',
+						sessionId: req.sessionId,
+						costUsd: 0.1
+					}
+				: answering({ answer: 'buildable' })(req)
+		);
+		expect(await preflight({ ...ctx, caps: { usd: 5 } })).toEqual({
+			kind: 'answered',
+			answer: { answer: 'buildable' }
+		});
+		expect(b.waits).toEqual([30_000]);
+		expect(b.asked.map((r) => r.sessionId)).toEqual(['s-1', 's-2']);
+		expect(b.reverts).toEqual(['c1']);
+		expect(b.logged.map((l) => [l.session, l.outcome, l.failure])).toEqual([
+			['s-1', 'failed: overloaded', 'passing'],
+			['s-2', 'buildable', undefined]
+		]);
+		expect(b.noted).toEqual([{ kind: 'preflight', answer: 'buildable', session: 's-2' }]);
+	});
+
+	it('gives no answer when every Try ends on a Passing fault, naming each reason', async () => {
+		const { b, ctx } = bench((req) => ({
+			kind: 'failed',
+			why: 'overloaded',
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 0.1
+		}));
+		expect(await preflight({ ...ctx, caps: { usd: 5 } })).toEqual({
+			kind: 'none',
+			why: 'try 1: overloaded; try 2: overloaded; try 3: overloaded'
+		});
+		expect(b.waits).toEqual([30_000, 120_000]);
+		expect(b.logged).toHaveLength(3);
+	});
+
+	it('tries again at its default $1 cap, with a quarter of it left, and says each Try before it starts', async () => {
+		const { b, ctx } = bench((req) =>
+			req.sessionId === 's-1'
+				? {
+						kind: 'failed',
+						why: 'overloaded',
+						failure: 'passing',
+						sessionId: req.sessionId,
+						costUsd: 0.1
+					}
+				: answering({ answer: 'buildable' })(req)
+		);
+		const retrying: number[] = [];
+		expect(await preflight({ ...ctx, retrying: (attempt) => void retrying.push(attempt) })).toEqual(
+			{ kind: 'answered', answer: { answer: 'buildable' } }
+		);
+		expect(b.asked.map((r) => [r.sessionId, r.budgetUsd])).toEqual([
+			['s-1', 1],
+			['s-2', 0.9]
+		]);
+		expect(retrying).toEqual([2]);
+	});
+
+	it('starts no retry with less than a quarter of its cap left', async () => {
+		const { b, ctx } = bench((req) => ({
+			kind: 'failed',
+			why: 'overloaded',
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 0.8
+		}));
+		// $0.20 is left of the default $1, under its $0.25 quarter
+		expect(await preflight(ctx)).toMatchObject({ kind: 'none' });
+		expect(b.asked).toHaveLength(1);
+		expect(b.waits).toEqual([]);
+	});
+
 	it('throws away a file it changed, and its answer counts as none', async () => {
 		const { b, ctx } = bench((req, left) => {
 			left.changed = ['notes.md'];
@@ -183,6 +281,52 @@ describe('the Preflight', () => {
 			answer: { answer: 'questions', questions: ['Which file?'] }
 		});
 		expect(b.logged[0]).toMatchObject({ outcome: 'questions', answer: 'questions' });
+	});
+
+	it('keeps its questions in the Logbook entry, each cut to 500 characters', async () => {
+		const long = 'x'.repeat(600);
+		const { b, ctx } = bench(answering({ answer: 'questions', questions: ['Which file?', long] }));
+		await preflight(ctx);
+		expect(b.noted).toEqual([
+			{
+				kind: 'preflight',
+				answer: 'questions',
+				questions: ['Which file?', 'x'.repeat(500)],
+				session: 's-1'
+			}
+		]);
+		expect(b.noted[0]).not.toHaveProperty('reason');
+	});
+
+	it('keeps its reason in the Logbook entry when it says out of reach', async () => {
+		const { b, ctx } = bench(answering({ answer: 'out of reach', reason: 'It needs a database.' }));
+		await preflight(ctx);
+		expect(b.noted).toEqual([
+			{
+				kind: 'preflight',
+				answer: 'out of reach',
+				reason: 'It needs a database.',
+				session: 's-1'
+			}
+		]);
+		expect(b.noted[0]).not.toHaveProperty('questions');
+	});
+
+	it('keeps neither field for a buildable answer or for none', async () => {
+		const buildable = bench(answering({ answer: 'buildable' }));
+		await preflight(buildable.ctx);
+		expect(buildable.b.noted[0]).not.toHaveProperty('questions');
+		expect(buildable.b.noted[0]).not.toHaveProperty('reason');
+		const failed = bench((req) => ({
+			kind: 'failed',
+			why: 'it reached its budget',
+			failure: 'budget',
+			sessionId: req.sessionId,
+			costUsd: 1
+		}));
+		await preflight(failed.ctx);
+		expect(failed.b.noted[0]).not.toHaveProperty('questions');
+		expect(failed.b.noted[0]).not.toHaveProperty('reason');
 	});
 });
 
