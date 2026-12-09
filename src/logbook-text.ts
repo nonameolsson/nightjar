@@ -58,6 +58,13 @@ const FEEDBACK_END = {
 	stopped: 'stopped'
 } as const;
 
+const REVIEW_ROUND_END = {
+	fixed: 'fixed',
+	thrownAway: 'thrown away',
+	paused: 'paused',
+	stopped: 'stopped'
+} as const;
+
 const PULL_FIX_END = {
 	pushed: 'pushed a fix',
 	gaveUp: 'gave up',
@@ -232,6 +239,23 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line,
 				more: { label: count(entry.issues.length, 'issue'), text: issuesText(entry.issues) }
+			};
+		}
+		case 'reviewRound': {
+			// a round that declined nothing says only how it ended; one that did counts them, each with its reason in the fold
+			const line = `Review round ${String(entry.round)} ${REVIEW_ROUND_END[entry.end]}${why(entry.why)}`;
+			if (entry.declined.length === 0) return { line };
+			return {
+				line: `${line}; ${count(entry.declined.length, 'issue')} declined`,
+				more: {
+					label: `${String(entry.declined.length)} declined`,
+					text: entry.declined
+						.map(
+							(d) =>
+								`${d.file}${d.line === undefined ? '' : `:${String(d.line)}`} ${d.problem}\n  Reason: ${d.reason}`
+						)
+						.join('\n')
+				}
 			};
 		}
 		case 'reviewSkipped':

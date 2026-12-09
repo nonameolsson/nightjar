@@ -172,6 +172,8 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 		case 'review':
 		case 'reviewSkipped':
 			return 'it was in the Review';
+		case 'reviewRound':
+			return reviewRoundReason(e);
 		case 'pullOpened':
 			return `it ${e.created ? 'opened' : 'updated'} the draft pull request ${e.url}`;
 		case 'setup':
@@ -184,6 +186,21 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 				: 'it had just started the build';
 		default:
 			return null;
+	}
+}
+
+// How a Review round ended, as the reason says it.
+function reviewRoundReason(e: Extract<LogbookEntry, { kind: 'reviewRound' }>): string {
+	const round = `Review round ${String(e.round)}`;
+	switch (e.end) {
+		case 'stopped':
+			return `${STOPPED_BY_A_PERSON} during ${round}`;
+		case 'paused':
+			return `${round} paused${because(e.why)}`;
+		case 'thrownAway':
+			return `${round} was thrown away${because(e.why)}`;
+		case 'fixed':
+			return `${round} fixed its issues`;
 	}
 }
 

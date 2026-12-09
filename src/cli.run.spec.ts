@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { machine, type Machine } from './fakes/machine.js';
+import { RetroRecordSchema } from './prompt.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
@@ -544,12 +545,27 @@ describe('nightjar retro', () => {
 		expect(run.stdout).toContain(`nightjar: wrote ${file}: Name the check in CLAUDE.md, 1 Ticket`);
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
+		expect(written).toContain(
+			'## For Nightjar\n\nThe skill asks for no criterion on the check (F1).'
+		);
 
-		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
+		// what it found is recorded beside the Feature file, its ref mapped to the Session
+		const record = file.replace('plans', 'retros').replace(/\.md$/, '.json');
+		expect(run.stdout).toContain(`nightjar: recorded what it found in ${record}`);
+		expect(
+			RetroRecordSchema.parse(JSON.parse(readFileSync(join(root, record), 'utf8')))
+		).toMatchObject({
+			outcome: 'proposed',
+			summary: 'Name the check in CLAUDE.md.',
+			evidence: [{ ref: 'F1', source: 'failure', id: 's-failed', category: 'navigation' }],
+			plan: file
+		});
+
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $5
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');
-		expect(retro).toContain('Session s-failed');
+		expect(retro).toContain('F1: Session s-failed');
 		expect(retro).toContain('Outcome: failed: it ran past 60 minutes');
 		expect(retro).toContain('No check.');
 		expect(retro).toContain('--tools Read,Glob,Grep,Bash');
@@ -603,7 +619,7 @@ describe('nightjar retro', () => {
 		const run = nightjar(['retro']);
 		expect(run.status).toBe(0);
 		expect(run.stdout).toContain(
-			'nightjar: no Session failed or was handed back in the last 30 days, so the retro has nothing to read and started no Session'
+			"nightjar: no Session failed or was handed back, no Review raised an issue, no Preflight asked a question or said out of reach and no pull request of Nightjar's merged with a Correction in the last 30 days, so the retro has nothing to read and started no Session"
 		);
 		expect(sessions()).not.toContain('--session-id');
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
@@ -618,6 +634,7 @@ describe('nightjar retro', () => {
 			'nightjar: the retro proposes no change: Each failure was a network fault.'
 		);
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+		expect(readdirSync(join(root, '.factory', 'retros'))).toHaveLength(1);
 		expect(ledger(root).at(-1)).toMatchObject({ step: 'retro', outcome: 'nothing to propose' });
 	});
 

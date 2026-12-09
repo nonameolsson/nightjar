@@ -3425,6 +3425,11 @@ describe('nightjar ui audit fixes', () => {
 			clientHeight: 600,
 			getBoundingClientRect: () => ({ top: 100 })
 		};
+		const retros = {
+			focused: false,
+			focus: () => (retros.focused = true),
+			getBoundingClientRect: () => ({ top: 700 })
+		};
 		const heard: Record<string, () => void> = {};
 		const panels: {
 			dataset: Record<string, string>;
@@ -3443,7 +3448,9 @@ describe('nightjar ui audit fixes', () => {
 						? panels
 						: id === 'scroll'
 							? scroller
-							: { dataset: {}, innerHTML: '', textContent: '' },
+							: id === 'measures-retros'
+								? retros
+								: { dataset: {}, innerHTML: '', textContent: '' },
 				querySelectorAll: (sel: string) =>
 					sel === '.mwin[data-window="30"] details.lost'
 						? rows
@@ -3465,8 +3472,18 @@ describe('nightjar ui audit fixes', () => {
 				target: { closest: (s: string) => (s === selector ? el : null) },
 				preventDefault: prevent
 			});
-		return { rows, button, link, scroller, heard, click };
+		return { rows, button, link, scroller, retros, heard, click };
 	};
+
+	it("takes Lost or reworked's link to the Retros section there and focuses it, leaving the URL as it is", async () => {
+		const page = await lostPage();
+		let prevented = false;
+		page.click('a[data-to]', { dataset: { to: 'measures-retros' } }, () => (prevented = true));
+		// the section lands 12px under the scroller's top
+		expect(page.scroller.scrollTop).toBe(1488);
+		expect(page.retros.focused).toBe(true);
+		expect(prevented).toBe(true);
+	});
 
 	it('takes a Change first row back to the link that named it, leaving the URL as it is', async () => {
 		const page = await lostPage();
