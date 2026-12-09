@@ -71,7 +71,8 @@ describe('loadConfig', () => {
 			codeHost: { type: 'github', repo: 'o/r' },
 			check: 'make check',
 			allowedCommands: ['make test', 'make lint *'],
-			signals: DEFAULT_SIGNAL_NAMES
+			signals: DEFAULT_SIGNAL_NAMES,
+			mark: 'nightjar'
 		});
 	});
 
@@ -617,6 +618,32 @@ describe('Signal names in factory.json', () => {
 	it.each(['needs-triage', 'wontfix'])('refuses %s, which Nightjar never reads or sets', (name) => {
 		write({ ...VALID, signals: { human: name } });
 		expect(refusal()).toMatch(/^factory\.json: signals\.human: .*never reads or sets/m);
+	});
+
+	describe('the Nightjar mark', () => {
+		it('is nightjar when factory.json leaves it out, and the name it gives when it renames it', () => {
+			write(VALID);
+			expect(loadConfig(root).mark).toBe('nightjar');
+			write({ ...VALID, mark: 'built-by-nightjar' });
+			expect(loadConfig(root).mark).toBe('built-by-nightjar');
+		});
+
+		it.each(['needs-triage', 'Wontfix'])('refuses %s, a triage role', (name) => {
+			write({ ...VALID, mark: name });
+			expect(refusal()).toMatch(/^factory\.json: mark: .*never reads or sets/m);
+		});
+
+		it('refuses an empty name', () => {
+			write({ ...VALID, mark: ' ' });
+			expect(refusal()).toMatch(/^factory\.json: mark: /m);
+		});
+
+		it('refuses a name one of the Signals has, whether it is the default or a renamed one', () => {
+			write({ ...VALID, mark: 'factory-go' });
+			expect(refusal()).toMatch(/^factory\.json: mark: .*a Signal’s/m);
+			write({ ...VALID, signals: { working: 'bot-busy' }, mark: 'Bot-Busy' });
+			expect(refusal()).toMatch(/^factory\.json: mark: .*a Signal’s/m);
+		});
 	});
 
 	it('refuses an empty name and a Signal it does not know', () => {

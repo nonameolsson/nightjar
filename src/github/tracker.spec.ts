@@ -528,6 +528,51 @@ describe('GitHubTracker', () => {
 		});
 	});
 
+	describe('addMark', () => {
+		const setUp = (mark?: string) => {
+			const github = new FakeGitHub('o/r', 'ann');
+			const open = (title: string, labels: string[] = []) =>
+				github.issue({ title, body: null, state: 'open', labels, assignees: ['ann'] });
+			return {
+				github,
+				open,
+				tracker: new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES, undefined, mark)
+			};
+		};
+
+		it('adds the nightjar label to the issue and to no other', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			const other = open('Another');
+			await t.addMark(String(made));
+			expect(github.labelsOf(made)).toEqual(['nightjar']);
+			expect(github.labelsOf(other)).toEqual([]);
+		});
+
+		it('adds the name factory.json gives it, beside the labels the issue has', async () => {
+			const { github, open, tracker: t } = setUp('built-by-nightjar');
+			const made = open('A Feature', ['factory-go']);
+			await t.addMark(String(made));
+			expect(github.labelsOf(made)).toEqual(['factory-go', 'built-by-nightjar']);
+		});
+
+		it('is no fault when the issue already has the label, and it stays one label', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature', ['nightjar']);
+			await t.addMark(String(made));
+			await t.addMark(String(made));
+			expect(github.labelsOf(made)).toEqual(['nightjar']);
+		});
+
+		it('names the issue in the fault when GitHub refuses, and refuses an id that is no number', async () => {
+			const { gh } = fakeGh(
+				on('POST', 'repos/o/r/issues/9/labels', failed('gh: Forbidden (HTTP 403)'))
+			);
+			await expect(tracker(gh).addMark('9')).rejects.toThrow(/label #9 nightjar/);
+			await expect(tracker(gh).addMark('PROJ-9')).rejects.toThrow(GitHubFailure);
+		});
+	});
+
 	describe('closeFeature', () => {
 		const setUp = () => {
 			const github = new FakeGitHub('o/r', 'ann');

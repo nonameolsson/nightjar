@@ -331,6 +331,15 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		return Promise.resolve();
 	};
 
+	// the items that carry the Nightjar mark; adding it twice is no fault
+	readonly marked = new Set<ItemId>();
+
+	addMark = (id: ItemId): Promise<void> => {
+		this.get(id);
+		this.marked.add(id);
+		return Promise.resolve();
+	};
+
 	// answers with an address for the comment, as GitHub does
 	comment = (id: ItemId, body: string): Promise<string> => {
 		this.say(id, { author: this.person, body, trusted: true });

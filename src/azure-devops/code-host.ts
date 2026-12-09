@@ -25,6 +25,7 @@ import type {
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
+import { DEFAULT_MARK } from '../signals.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { why } from '../say.js';
@@ -58,6 +59,8 @@ export interface AzureReposSettings {
 	readonly trustedChecks?: readonly string[] | undefined;
 	// the prefixes of Nightjar's branches (branchPrefixesOf); `factory/` alone when left out
 	readonly branchPrefixes?: readonly string[] | undefined;
+	// the Nightjar mark's name, factory.json's `mark`; `nightjar` when left out
+	readonly mark?: string | undefined;
 }
 
 const API = 'api-version=7.1';
@@ -101,6 +104,9 @@ const RefsSchema = z.looseObject({
 const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
+
+// the labels on a pull request
+const LabelsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
 
 const LinkedSchema = z.looseObject({ value: z.array(z.looseObject({ id: z.coerce.string() })) });
 
@@ -627,6 +633,23 @@ export class AzureReposCodeHost implements CodeHost {
 			method: 'PATCH',
 			url: this.at(`pullrequests/${String(pull.id)}?${API}`),
 			body: { description }
+		});
+	}
+
+	// The Nightjar mark as a pull request label. Azure Repos refuses a label the pull request already has, so the labels are read first and the mark is added only when it is missing.
+	async markPull(pull: Pull): Promise<void> {
+		const n = String(pull.id);
+		const mark = this.settings.mark ?? DEFAULT_MARK;
+		const have = await this.api.parse(
+			`read the labels of pull request ${n}`,
+			{ method: 'GET', url: this.at(`pullRequests/${n}/labels?${API}`) },
+			LabelsSchema
+		);
+		if (have.value.some((l) => l.name.toLowerCase() === mark.toLowerCase())) return;
+		await this.api.call(`label pull request ${n} ${mark}`, {
+			method: 'POST',
+			url: this.at(`pullRequests/${n}/labels?${API}`),
+			body: { name: mark }
 		});
 	}
 

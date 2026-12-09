@@ -285,13 +285,17 @@ describe('nightjar init on GitHub', () => {
 			expect(github.repoLabelNames()).toContain(name);
 			expect(out).toContain(`nightjar: created the label ${name}`);
 		}
+		expect(github.repoLabelNames()).toContain('nightjar');
+		expect(out).toContain('nightjar: created the label nightjar');
 	});
 
 	it('leaves a label that exists, and says so', async () => {
 		github.addRepoLabel('factory-go');
 		github.addRepoLabel('needs-info');
+		github.addRepoLabel('nightjar');
 		await init(['github', '', 'github', '', 'make check', '', '']);
 		expect(out).toContain('nightjar: the label factory-go exists already');
+		expect(out).toContain('nightjar: the label nightjar exists already');
 		expect(out).toContain('nightjar: created the label agent-working');
 	});
 
@@ -750,7 +754,7 @@ describe('nightjar init shows what it will do, and asks before it writes', () =>
 		expect(shown).toContain('    \t"check": "make check",');
 		expect(shown).toContain('    \t\t"repo": "acme/widgets"');
 		expect(shown).toContain(
-			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore'
+			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore, and the Nightjar mark label nightjar'
 		);
 		expect(shown).toContain('    GitHub CLI for the Tracker, on acme/widgets');
 		expect(shown).toContain('    GitHub CLI for the Code host, on o/r');
@@ -782,7 +786,9 @@ describe('nightjar init shows what it will do, and asks before it writes', () =>
 			['init', '--use-api-key']
 		);
 		const shown = summary();
-		expect(shown).toContain('create no Signal labels: Azure DevOps shows Signals as tags');
+		expect(shown).toContain(
+			'create no Signal labels or mark label: Azure DevOps shows Signals and the Nightjar mark as tags'
+		);
 		expect(shown).toContain('    Azure CLI for the Tracker, on contoso/Fabrikam');
 		expect(shown).toContain('    Azure CLI for the Code host, on contoso/Fabrikam/fabrikam-app');
 		expect(shown).toContain('    claude, billing ANTHROPIC_API_KEY');
@@ -1069,7 +1075,7 @@ describe('nightjar init --dry-run', () => {
 			'      \t\t"make check"',
 			'      \t]',
 			'      }',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore, and the Nightjar mark label nightjar',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',
@@ -1542,7 +1548,7 @@ describe('nightjar init on a terminal', () => {
 			'  write:',
 			'    factory.json',
 			'    .gitignore, adding the line .factory/',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore, and the Nightjar mark label nightjar',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',
@@ -1793,7 +1799,7 @@ describe('nightjar init on a terminal', () => {
 				'  write:',
 				'    factory.json',
 				'    .gitignore, adding the line .factory/',
-				'  create no Signal labels: Azure DevOps shows Signals as tags on first use',
+				'  create no Signal labels or mark label: Azure DevOps shows Signals and the Nightjar mark as tags on first use',
 				'  logins checked:',
 				'    Azure CLI for the Tracker, on contoso/Fabrikam',
 				'    Azure CLI for the Code host, on contoso/Fabrikam/fabrikam-app',

@@ -54,7 +54,7 @@ import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { clackPrompter, type Prompter } from './prompter.js';
 import { recap } from './recap.js';
-import { DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
+import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
 import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import type { FeatureOutcome } from './build.js';
 import { endsWithFooter, FOOTER } from './footer.js';
@@ -792,17 +792,17 @@ type Chosen = Pick<Config, 'tracker' | 'codeHost'>;
 // What a summary shows of a setup; one that lacks a value has not been through the schema, so it names no Signals.
 type Shown = Chosen &
 	Pick<Config, 'check' | 'allowedCommands'> &
-	Partial<Pick<Config, 'signals' | 'setup' | 'quickCheck'>>;
+	Partial<Pick<Config, 'signals' | 'setup' | 'quickCheck' | 'mark'>>;
 
-// What becomes of the Signal labels on the Tracker the answers chose.
-function labelsLine({ tracker, signals }: Shown, fromOrigin: string | null): string {
+// What becomes of the Signal labels and the Nightjar mark's label on the Tracker the answers chose.
+function labelsLine({ tracker, signals, mark }: Shown, fromOrigin: string | null): string {
 	if (tracker.type === 'github') {
 		const names = SIGNALS.map((s) => (signals ?? DEFAULT_SIGNAL_NAMES)[s]).join(', ');
-		return `create the Signal labels on ${place(tracker, fromOrigin)}: ${names}`;
+		return `create the Signal labels on ${place(tracker, fromOrigin)}: ${names}, and the Nightjar mark label ${mark ?? DEFAULT_MARK}`;
 	}
 	if (tracker.type === 'azure-devops')
-		return 'create no Signal labels: Azure DevOps shows Signals as tags on first use';
-	return `create no Signal labels: ${tracker.path} shows Signals its own way`;
+		return 'create no Signal labels or mark label: Azure DevOps shows Signals and the Nightjar mark as tags on first use';
+	return `create no Signal labels or mark label: ${tracker.path} shows Signals its own way`;
 }
 
 function loginLines(o: InitOptions, config: Chosen, fromOrigin: string | null): string[] {
