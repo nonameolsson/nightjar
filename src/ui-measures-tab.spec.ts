@@ -1077,7 +1077,7 @@ describe('the Retros section', () => {
 		);
 		// the Feature first, by its title, then the Retro that made it
 		expect(r).toContain(
-			'<h4><a class="open" href="/features/50">#50 Tighten the lint rules</a> <small>from <code>retro-2026-09-30</code>, merged Oct 12</small></h4>'
+			'<h4><a class="open" href="/features/50?from=measures">#50 Tighten the lint rules</a> <small>from <code>retro-2026-09-30</code>, merged Oct 12</small></h4>'
 		);
 		// the after side has 3 Builds, too few for a change
 		expect(r).toContain(
