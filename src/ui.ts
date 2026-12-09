@@ -113,6 +113,7 @@ import {
 	actionOf,
 	buildActions,
 	fromAnotherSite,
+	newestBuilds,
 	NOT_OFFERED,
 	performAction,
 	stillOffered,
@@ -3472,7 +3473,9 @@ export function logbookMain(
 	links: Links = NO_LINKS,
 	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary,
 	// the Tracker's lists: its last read names a Feature .factory/ has no title for
-	tracker?: TrackerLists
+	tracker?: TrackerLists,
+	// the Fleet's actions offered on the Feature's latest Build now: Give the Go is the banner's one button where it is among them; left out, the page writes nothing to the Tracker, and the banner has no button
+	actions?: readonly FleetAction[]
 ): Html {
 	const title = titlesOf(view, tracker?.last ?? null).get(book.feature);
 	const sessions = sessionsOfItems(book.items);
@@ -3533,7 +3536,13 @@ export function logbookMain(
 		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
 		answerOf(book.feature, view, links, tracker),
 		strandedLine(book.feature, view, tracker),
-		view.latest?.get(book.feature)?.handed ?? null
+		view.latest?.get(book.feature)?.handed ?? null,
+		actions === undefined
+			? {}
+			: {
+					button: actions.includes('giveGo') ? sessionActionsHtml(book.feature, ['giveGo']) : '',
+					result: SESSION_ACTION_RESULT
+				}
 	);
 	return joinHtml([
 		head,
@@ -3614,7 +3623,9 @@ export function logbookPage(
 	summaryOf?: (session: LoggedSession) => SessionView['lines'],
 	tracker?: TrackerLists,
 	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
-	repo?: string
+	repo?: string,
+	// the Fleet's actions offered on the Feature's latest Build now (`logbookMain`); left out, the page writes nothing and carries no script to post one
+	actions?: readonly FleetAction[]
 ): Html {
 	const events = escape(
 		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
@@ -3624,9 +3635,15 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker),
+		logbookMain(book, view, links, summaryOf, tracker, actions),
 		links,
-		{ events, actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '' }
+		{
+			events,
+			actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '',
+			...(actions === undefined
+				? {}
+				: { scripts: [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT, SESSION_ACTIONS_SCRIPT] })
+		}
 	);
 }
 
@@ -3848,17 +3865,35 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fleetOptions()
 		);
 	};
+	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, the one button of the Feature page's banner. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
+	const featureActions = (at: string, feature: string): FleetAction[] | undefined => {
+		if (o.signals === undefined) return undefined;
+		const { repos, goes } = fleetRead();
+		const repo = repos.find((r) => r.root === at);
+		const latest =
+			repo === undefined ? undefined : newestBuilds(repo.builds).find((b) => b.feature === feature);
+		if (repo === undefined || latest === undefined) return [];
+		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
+	};
 	const logbookNow = (feature: string) =>
 		logbookMain(
 			readLogbook(o.root, feature),
 			factoryNow(),
 			linksFor(o.root, origin),
 			undefined,
-			tracker?.lists()
+			tracker?.lists(),
+			featureActions(o.root, feature)
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string) =>
-		logbookMain(readLogbook(at, feature), factoryAt(at), linksOf(at), undefined, tracker?.lists());
+		logbookMain(
+			readLogbook(at, feature),
+			factoryAt(at),
+			linksOf(at),
+			undefined,
+			tracker?.lists(),
+			featureActions(at, feature)
+		);
 	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
 	const caseFileNow = async (feature: string, at: string | null): Promise<string | null> => {
 		let remote: Remote;
@@ -4224,7 +4259,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						linksOf(at),
 						undefined,
 						tracker?.lists(),
-						repo
+						repo,
+						featureActions(at, id)
 					);
 					res.end(req.method === 'HEAD' ? undefined : page);
 				}
@@ -4238,7 +4274,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					factoryNow(),
 					links,
 					undefined,
-					tracker?.lists()
+					tracker?.lists(),
+					undefined,
+					featureActions(o.root, id)
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}

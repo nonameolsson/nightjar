@@ -32,6 +32,9 @@ export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from
 export type { RecordedRepo } from './repo-record.js';
 // What a build records when its Review still asks for changes (GLOSSARY.md: Open issue): each Open issue, the Review rounds used of the limit, and the draft's head commit and what the Review cost, on a Build's `handed`.
 export type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
+// The choices a person has when a Review still asks for changes, each with its label and the one line that says what it starts, in the order to list them for the Open issues (a Session's to fix, or a person's to settle).
+export { reviewChoices } from './review-choices.js';
+export type { ReviewChoice, ReviewChoiceId } from './review-choices.js';
 // the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, or a person pushed to its branch first, `draftOpened` with the draft pull request pushed or updated, `stopped` by a person and nothing else, `paused` by a Pause. Whether the draft merged is the Feature's Standing, which no file here holds.
 export type { BuildKind, BuildState } from './builds.js';
 

@@ -12,6 +12,7 @@ import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { AXIS_NAMES } from './prompt.js';
+import { handedForReview, reviewChoices, type ReviewChoice } from './review-choices.js';
 import type { Building } from './status.js';
 import type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
@@ -672,7 +673,9 @@ export function standingLine(
 	answer: Html | '' = '',
 	stranded: Html | '' = '',
 	// what the Build recorded when it handed the Feature back for its Review; the banner lists its Open issues under the headline
-	handed: HandedReview | null = null
+	handed: HandedReview | null = null,
+	// the Give the Go button and the place its result shows, of a page that can write; left out, the choice is only words
+	go: GoAction = {}
 ): Html {
 	if (liveText !== null) {
 		return html`<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
@@ -695,11 +698,42 @@ export function standingLine(
 	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
 	const act = state === 'handedBack' ? answer : '';
 	const headline = html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}`;
-	const open = state === 'handedBack' ? (handed?.open ?? []) : [];
-	// a hand-back that recorded no Open issues keeps the one line
-	if (open.length === 0) return html`<p class="lb-standing lb-is-${mark}">${headline}</p>`;
-	// the banner: the headline, then the Open issues and the Review rounds used
-	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${openIssuesHtml(open)}${roundsLine(handed?.rounds)}</div>`;
+	// any other hand-back (a question, a note, a person's push) keeps the one line
+	if (state !== 'handedBack' || !handedForReview(latest.reason, handed))
+		return html`<p class="lb-standing lb-is-${mark}">${headline}</p>`;
+	const open = handed?.open ?? [];
+	// the banner: the headline, then the Open issues, the Review rounds used and last the choices; a hand-back from before Open issues were recorded has the headline and the choices
+	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${open.length === 0 ? '' : openIssuesHtml(open)}${roundsLine(handed?.rounds)}${choicesHtml(open, handed?.reviewUsd, latest.pullUrl, go)}</div>`;
+}
+
+// What the person can do: each choice with the line that says what it starts. Give the Go is the one button, where the page offers it; the others are a line each, with a link to the draft pull request. The cost is the last run's, a fact and no forecast, and nothing where the hand-back recorded none.
+function choicesHtml(
+	open: readonly OpenIssue[],
+	reviewUsd: number | undefined,
+	pullUrl: string | null,
+	{ button = '', result = '' }: GoAction
+): Html {
+	const link =
+		pullUrl !== null && /^https:\/\//.test(pullUrl)
+			? html` <a class="ext" href="${escape(pullUrl)}" target="_blank" rel="noopener noreferrer">Open the pull request</a>`
+			: '';
+	const item = ({ id, label, line }: ReviewChoice) => {
+		// the button is the Give the Go choice's name; any other choice leads with its own label
+		const name =
+			id === 'giveGo' && button !== '' ? button : html`<strong>${escape(label)}</strong>`;
+		return html`<li>${name} <span>${escape(line)}</span>${id === 'giveGo' ? '' : link}</li>`;
+	};
+	const cost =
+		reviewUsd === undefined
+			? ''
+			: html`<p class="lb-last">Last run's Review and Review rounds: ${escape(dollars(reviewUsd))}</p>`;
+	return html`<ul class="lb-choices" aria-label="Your choices">${joinHtml(reviewChoices(open).map(item))}</ul>${cost}${result}`;
+}
+
+// What the Feature page's banner holds of Give the Go: its button where the Fleet offers it now, and where a press's result shows
+export interface GoAction {
+	readonly button?: Html | '';
+	readonly result?: Html | '';
 }
 
 // The words for who clears an Open issue.

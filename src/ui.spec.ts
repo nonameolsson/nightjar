@@ -6117,15 +6117,35 @@ describe('nightjar ui Logbook page', () => {
 			expect(shown).toContain('Review rounds used: 2 of 2');
 		});
 
-		it('keeps today’s one line for a hand-back recorded without Open issues', () => {
+		it('keeps today’s headline for a hand-back recorded without Open issues, and lists the choices', () => {
 			seed();
 			handed();
 			const shown = banner();
 			expect(shown).toMatch(
-				/^<p class="lb-standing lb-is-handed">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
+				/^<div class="lb-standing lb-has-open lb-is-handed"><p class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
 			);
-			expect(shown).not.toContain('lb-open');
+			expect(shown).not.toContain('class="lb-open"');
 			expect(shown).not.toContain('Review rounds used');
+			expect(shown).toContain('<ul class="lb-choices" aria-label="Your choices">');
+			expect(shown).toContain('<strong>Fix it by hand</strong>');
+			expect(shown).not.toContain('Last run');
+		});
+
+		it('lists the choices after the rounds, with a person’s issue making the reply come first, and last run’s Review cost', () => {
+			seed();
+			handed({
+				open: [{ axis: 'standards', text: 'Pick a cache size.', fix: 'person' }],
+				rounds: { used: 2, limit: 2 },
+				reviewUsd: 5.5
+			});
+			const shown = banner();
+			expect(shown.indexOf('Review rounds used')).toBeLessThan(shown.indexOf('lb-choices'));
+			expect(shown.indexOf('Reply in the Review thread, then Give the Go')).toBeLessThan(
+				shown.indexOf('>Give the Go<')
+			);
+			expect(shown).toContain("Last run's Review and Review rounds: $5.50");
+			// the page writes nothing to the Tracker here, so no button
+			expect(shown).not.toContain('<button');
 		});
 	});
 
