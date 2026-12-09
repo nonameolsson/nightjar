@@ -1236,6 +1236,7 @@ describe('workflows', () => {
 		['tests', ['gaps', 'cover']],
 		['simplify', ['simplify']],
 		['performance', ['profile', 'speed-up']],
+		['accessibility', ['audit', 'fix']],
 		['security', ['scan', 'harden']],
 		['changelog', ['changelog']]
 	])(
