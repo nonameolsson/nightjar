@@ -2,6 +2,7 @@
 import type { Build } from './builds.js';
 import type { SessionView } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
+import { handedForReview } from './review-choices.js';
 import type { Entry } from './spend.js';
 import type { Building } from './status-shape.js';
 import type { ItemId } from './tracker.js';
@@ -39,6 +40,8 @@ export interface SessionWhere {
 	readonly pullUrl: string | null;
 	// what it is while it runs with no ledger line yet; null otherwise
 	readonly running: RunningSession | null;
+	// whether its Build was handed back because its Review still asks for changes, so Give the Go says what it starts (src/review-choices.ts)
+	readonly review: boolean;
 }
 
 export interface WhereInput {
@@ -169,6 +172,7 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 		effort: run === undefined ? null : { value: run.effort ?? null },
 		commit,
 		pullUrl: build?.pullUrl ?? null,
-		running
+		running,
+		review: build?.state === 'handedBack' && handedForReview(build.reason, build.handed ?? null)
 	};
 }

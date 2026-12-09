@@ -3192,7 +3192,7 @@ function sessionHead(
 	const state = live ? html` <span class="state" role="status">running</span>` : '';
 	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
-	const act = feature === null ? '' : sessionActionsHtml(feature, actions);
+	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
 	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${act}${runs}${sits}`;
 }
 

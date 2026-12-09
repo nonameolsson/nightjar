@@ -4741,7 +4741,8 @@ describe('nightjar ui Session page', () => {
 				effort: null,
 				commit: '0123456789abcdef',
 				pullUrl: 'javascript:alert(1)',
-				running: null
+				running: null,
+				review: false
 			};
 			const links = { ...NO_LINKS, commit: (sha: string) => `https://example.test/commit/${sha}` };
 			const head = headOf(sessionPage(found, links, { where: place }));
