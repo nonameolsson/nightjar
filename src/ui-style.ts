@@ -1109,17 +1109,25 @@ header + .meta { margin: 2px 0 0; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: 6px; width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .band .entry.merged .now .label::before { border-radius: 50%; }
-/* Your move: a group a Cause, its label and count as the heading, then one row a Feature on Paper: its title, the Cause's move, its action; a row's edge takes the band's amber, as the cards did */
-.causes { display: grid; gap: 14px; padding: 6px 0 0; }
+/* Your move: one ledger on Paper inside the amber band, not a card a row: a Cause's label and count as a quiet subhead, then one row a Feature split by Hairlines, its id inline before its title, the Cause's move under it in Muted, its actions at the row's end. Proximity groups it, so no row takes a box of its own; the ledger's edge takes the band's amber */
+.causes { display: grid; gap: 0; padding: 6px 0 0; }
+.causes:has(.yrow) { background: var(--bg); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 6px; margin-top: 6px; overflow: hidden; padding: 0; }
 .causes > .empty { margin: 0; padding: 4px 2px; }
-.cgroup h3 { align-items: center; display: flex; font-size: 13px; font-weight: 600; gap: 8px; margin: 0 0 6px; padding: 0 2px; }
-.cgroup .rows { display: grid; gap: 8px; }
-.yrow { align-items: baseline; background: var(--bg); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 8px; display: grid; gap: 4px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 10px 14px; }
-.yrow:hover { border-color: var(--h); }
+.cgroup + .cgroup { border-top: 1px solid var(--line); }
+.cgroup h3 { align-items: center; color: var(--muted); display: flex; font-size: 12px; font-weight: 600; gap: 4px; margin: 0; padding: 8px 14px 0; }
+.cgroup h3 .tally { background: none; color: var(--muted); font-weight: 600; min-width: 0; padding: 0; }
+.cgroup h3 .tally::before { content: "· " / ""; }
+.cgroup .yrow:first-child { padding-top: 3px; }
+.cgroup .rows { display: grid; }
+.yrow { align-items: center; display: grid; gap: 2px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 7px 14px; }
+.yrow + .yrow { border-top: 1px solid var(--line); }
+.yrow:hover { background: var(--surface-2); }
 .yrow p { margin: 0; }
 .yrow .who { grid-area: who; }
-.yrow .move { color: var(--ink); font-size: 12.5px; grid-area: move; text-wrap: pretty; }
-.yrow .act { align-self: center; grid-area: act; }
+.yrow .who b { display: inline; font-size: 12px; margin: 0 6px 0 0; }
+/* the row's move is a sentence, not the drawer's move box that shares its class */
+.yrow .move { background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 12.5px; grid-area: move; margin: 0; padding: 0; text-wrap: pretty; }
+.yrow .act { align-items: center; display: flex; gap: 6px; grid-area: act; }
 .yrow .act a.act { margin-left: 0; }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
@@ -1394,6 +1402,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.fleet tr.fline td.col-title small:not(.why) { display: none; }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); }
+	.yrow .act { flex-wrap: wrap; margin-top: 4px; }
 	#cards, #measures-line .stats { gap: 2px 14px; }
 	/* the compact bar: the mark, then the views, the pages and the links elsewhere in one row that scrolls sideways, never wrapping */
 	.side { gap: 12px; }
