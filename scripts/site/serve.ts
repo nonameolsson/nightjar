@@ -46,8 +46,9 @@ export function answer(root: string, address: string): Answer {
 	const file = join(root, path);
 	if (!existsSync(file)) return notFound;
 	if (statSync(file).isDirectory()) {
-		const [bare = ''] = address.split(/[?#]/);
-		return existsSync(join(file, 'index.html')) ? { kind: 'redirect', to: `${bare}/` } : notFound;
+		// built from the checked path under BASE, never from the raw address, so the redirect stays on the site
+		const to = `${BASE}${path.split('/').map(encodeURIComponent).join('/')}/`;
+		return existsSync(join(file, 'index.html')) ? { kind: 'redirect', to } : notFound;
 	}
 	return { kind: 'file', status: 200, file };
 }
