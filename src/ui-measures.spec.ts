@@ -456,7 +456,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 			now: at
 		});
 		const r = retrosOf(tab(panels(NO_HOST_YET)));
-		expect(r).toContain('<h4><a class="open" href="/features/1">#1');
+		expect(r).toContain('<h4><a class="open" href="/features/1?from=measures">#1');
 		expect(r).toContain('<small>from <code>retro-2026-10-30</code>, merged Oct 30</small></h4>');
 		// both Builds began before the merge, fewer than five, so counts alone; the after side has had under a day
 		expect(r).toContain(

@@ -18,6 +18,18 @@ declare var refreshDrawer: (() => void) | undefined;
 			(n) => n.dataset.drawer === id
 		);
 	const controls = () => Array.from(top.querySelectorAll<HTMLElement>('a[href], button, summary'));
+	// a link in the drawer to a Logbook or a Session names the view the drawer is open over, as a card's own link does, so the page it opens leads back there
+	const stamp = (root: HTMLElement) => {
+		const view = document.getElementById('panels')?.dataset.view;
+		if (view === undefined) return;
+		for (const a of root.querySelectorAll<HTMLAnchorElement>(
+			'a[href^="/features/"], a[href^="/sessions/"]'
+		)) {
+			const url = new URL(a.getAttribute('href') ?? '', location.href);
+			url.searchParams.set('from', view);
+			a.setAttribute('href', url.pathname + url.search + url.hash);
+		}
+	};
 	// morphs the opener's drawer content from the page into the top, so what did not change stays as it was, the control with focus among it; one the morph had to replace hands focus to the control in its place
 	const fill = () => {
 		const from = opener === null ? null : drawerOf(opener);
@@ -27,6 +39,7 @@ declare var refreshDrawer: (() => void) | undefined;
 		const focused = top.contains(document.activeElement) ? document.activeElement : null;
 		const was = focused ? controls().findIndex((c) => c === focused) : -1;
 		swapIn(top, html);
+		stamp(top);
 		const back = was >= 0 && !top.contains(focused) ? controls()[was] : null;
 		if (back) back.focus();
 		if (typeof tick === 'function') tick();
@@ -74,7 +87,10 @@ declare var refreshDrawer: (() => void) | undefined;
 				cache: 'no-store'
 			});
 			const html = await answer.text();
-			if (n === reading) swapIn(content, html);
+			if (n === reading) {
+				swapIn(content, html);
+				stamp(content);
+			}
 		} catch {
 			if (n === reading) unreachable(id, href);
 		}

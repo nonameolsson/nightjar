@@ -353,7 +353,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(ids(await page())).toEqual(['design']);
 	});
 
-	it('shows why factory.json does not load in place of the maps, and the bar still renders', async () => {
+	it('shows why factory.json does not load in place of the maps, and the sidebar still renders', async () => {
 		writeFileSync(join(root, 'factory.json'), '{ not json');
 		const html = await page();
 		expect(html).toContain(
@@ -361,22 +361,19 @@ describe('nightjar ui Workflows page', () => {
 		);
 		expect(html).toContain('factory.json is not JSON');
 		expect(html).not.toContain('<section class="wm"');
-		expect(html).toContain('<a class="open" href="/#board">Back to the Board</a>');
+		expect(html).toContain('<a href="/#board" data-view="board">Board</a>');
 		write({ ...BASE, defaultWorkflow: 'missing' });
 		expect(await page()).toContain('defaultWorkflow: names no Workflow of workflows');
 	});
 
-	it('is linked from the Board and links back to it, with no event stream', async () => {
+	it('is linked from the page’s sidebar, which it keeps with Workflows marked, with no event stream', async () => {
 		write(BASE);
 		const board = (await get('/')).text;
-		expect(board).toMatch(
-			/<nav class="elsewhere" aria-label="Open elsewhere"><a class="open" href="\/workflows">Workflows<\/a>/
-		);
+		expect(board).toContain('<li><a href="/workflows">Workflows</a></li>');
 		const html = await page();
 		expect(html).toContain('<title>nightjar: Workflows</title>');
-		expect(html).toContain(
-			'<nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a></nav>'
-		);
+		expect(html).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
+		expect(html).toContain('<a href="/#board" data-view="board">Board</a>');
 		expect(html).not.toContain('data-events');
 		expect(html).not.toContain('EventSource');
 		expect((await get('/workflows', 'HEAD')).status).toBe(200);

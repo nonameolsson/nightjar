@@ -10,6 +10,47 @@ const place = () => {
 place();
 flow.addEventListener('change', place);
 const MAIN = '<!' + '--main-->';
+const SIDE = '<!' + '--side-->';
+// the sidebar's counts: an event carries each as a slot (`data-count`), and only what is inside a slot changes, so the entry, its focus and the entry marked current stay as they are
+function swapCounts(markup: string) {
+	if (markup.trim() === '') return;
+	const drawn = document.createElement('template');
+	drawn.innerHTML = markup;
+	for (const next of drawn.content.querySelectorAll<HTMLElement>('[data-count]')) {
+		const key = next.dataset.count;
+		if (key === undefined) continue;
+		for (const slot of document.querySelectorAll<HTMLElement>('[data-count]'))
+			if (slot.dataset.count === key && slot.innerHTML !== next.innerHTML)
+				slot.innerHTML = next.innerHTML;
+		// a repo's count is in its option of the select too (a compact bar has no room for the slot), which says it in words
+		for (const option of document.querySelectorAll<HTMLOptionElement>('option[data-side-opt]'))
+			if (option.dataset.sideOpt === key)
+				option.textContent =
+					(option.textContent ?? '').split(' (', 1).join('') +
+					(Number(next.dataset.need) > 0 ? ' (' + String(next.dataset.need) + ' need you)' : '');
+	}
+}
+// whether the top bar's row runs on past its left or right edge, which fades it on that side (a mask, as the Workflow map's region has)
+function sideEdge() {
+	const row = document.querySelector('.side-in');
+	if (!row) return;
+	row.classList.toggle('side-less', row.scrollLeft > 1);
+	row.classList.toggle('side-more', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+}
+if (document.addEventListener) {
+	document.addEventListener('scroll', sideEdge, true);
+	window.addEventListener('resize', sideEdge);
+	sideEdge();
+}
+// a choice in the sidebar's repo select opens that repo's Fleet, as its link does; "All repos" opens it with no repo
+if (document.addEventListener)
+	document.addEventListener('change', (e) => {
+		const menu = e.target;
+		if (menu instanceof HTMLSelectElement && menu.dataset.sideRepos !== undefined)
+			location.href = '/?repo=' + encodeURIComponent(menu.value) + '#fleet';
+	});
+// a view's name: the words that lead its link, before the slot of a count it may hold
+const nameOf = (link: HTMLElement) => (link.firstChild ?? link).textContent ?? '';
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
 let tableState: { sort: string | null; dir: number; states: string[]; outcome: string } = {
 	sort: null,
@@ -162,7 +203,7 @@ function copied(button: HTMLElement) {
 		button.textContent = was;
 	}, 1500);
 }
-// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. The bar's Measures link carries it too, so leaving the tab and coming back keeps it.
+// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. The sidebar's Measures link carries it too, so leaving the tab and coming back keeps it.
 function applyWindow() {
 	const w = panels.dataset.window || DEFAULT_WINDOW;
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-window]'))
@@ -171,7 +212,7 @@ function applyWindow() {
 		if (a.dataset && a.dataset.view === 'measures')
 			attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
 }
-// on a wide window only the content scrolls, so move that alone, never the page with its bar; on a narrow one the page scrolls
+// on a wide window only the content scrolls, so move that alone, never the page with its sidebar; on a narrow one the page scrolls
 function bringIntoView(el: Element) {
 	const box = document.getElementById('scroll');
 	if (
@@ -396,8 +437,9 @@ function show(view: string) {
 		b.dataset.on = String(b.dataset.view === view);
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
-			// the scrolling region is named for the view it holds, as its link in the bar names it
-			if (b.textContent) attr(scroller, 'aria-label', b.textContent);
+			// the scrolling region is named for the view it holds, as its link in the sidebar names it
+			const name = nameOf(b);
+			if (name !== '') attr(scroller, 'aria-label', name);
 		} else if (b.removeAttribute) b.removeAttribute('aria-current');
 	}
 }
@@ -502,9 +544,11 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 		.map(foldOf)
 		.filter(Boolean);
 	const before = typeof glanceBefore === 'function' ? glanceBefore() : null;
-	const [top = '', main = ''] = drawn.split(MAIN);
+	const [above = '', main = ''] = drawn.split(MAIN);
+	const [top = '', counts = ''] = above.split(SIDE);
 	const head = document.getElementById('top');
 	if (head) swapIn(head, top);
+	swapCounts(counts);
 	swapIn(panels, main);
 	for (const d of document.querySelectorAll<HTMLDetailsElement>('details[data-key]'))
 		if (opened.includes(foldOf(d))) d.open = true;

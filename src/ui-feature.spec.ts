@@ -362,7 +362,7 @@ describe('the panel script', () => {
 			feature: dialog,
 			'feature-body': content,
 			'feature-top': top,
-			panels: { addEventListener: listen('panels') },
+			panels: { dataset: {}, addEventListener: listen('panels') },
 			top: { addEventListener: listen('top') }
 		};
 		// one context for the three scripts, with the DOM's classes the drawer's checks name
@@ -463,6 +463,40 @@ describe('the panel script', () => {
 		expect(top?.querySelector('button.ask')).toBe(answer);
 		expect(answer.isConnected).toBe(true);
 		expect(doc.activeElement).toBe(answer);
+		window.close();
+	});
+
+	it('names the view the drawer is open over in its links to a Logbook or a Session, and leaves any other link alone', async () => {
+		const window = new Window({
+			url: 'http://127.0.0.1/',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		const doc = window.document;
+		const links = [
+			'<a id="book" href="/features/1">Open its Logbook</a>',
+			'<a id="other" href="/features/2?repo=o%2Fother#build-2">Logbook</a>',
+			'<a id="session" href="/sessions/s-1">Open this Session</a>',
+			'<a id="away" href="https://github.com/o/app/issues/1">Open it</a>'
+		].join('');
+		doc.body.innerHTML = `<main id="panels" data-view="fleet"><button type="button" data-feature="1" data-read>Saved views</button><div data-drawer="1" hidden>${links}</div></main><dialog id="feature"><button type="button" data-close>Close</button><div id="feature-top"></div><div id="feature-body"></div></dialog>`;
+		const fetch = () =>
+			Promise.resolve({
+				text: () => Promise.resolve('<a id="panel" href="/features/1">Logbook page</a>')
+			});
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
+		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature', fetch });
+		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
+		element(doc.querySelector('button[data-feature]')).click();
+		// the drawer's copy in the dialog; the page's own copy has the same ids
+		const href = (id: string) => doc.querySelector(`#feature #${id}`)?.getAttribute('href');
+		expect(href('book')).toBe('/features/1?from=fleet');
+		expect(href('other')).toBe('/features/2?repo=o%2Fother&from=fleet#build-2');
+		expect(href('session')).toBe('/sessions/s-1?from=fleet');
+		expect(href('away')).toBe('https://github.com/o/app/issues/1');
+		// the Tracker's answer in the panel, which holds a link to the Logbook page too
+		await vi.waitFor(() => expect(href('panel')).toBe('/features/1?from=fleet'));
+		// the page's own copy of the drawer is left as the server drew it
+		expect(doc.querySelector('[data-drawer] #book')?.getAttribute('href')).toBe('/features/1');
 		window.close();
 	});
 

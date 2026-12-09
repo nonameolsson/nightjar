@@ -76,6 +76,15 @@ function saveFleet() {
 		localStorage.setItem('nightjar-fleet', JSON.stringify(fleetState));
 	} catch {}
 }
+// A repo in the address (`/?repo=<name>#fleet`, the sidebar's link to one repo) is the choice of the Repo filter, over the one kept in the browser, and is kept as a choice made in the menu is; `?repo=` alone is no repo. The address then goes back to the view alone, so a later reload does not set the menu again over what the person chose since. A repo the Fleet does not list is dropped by `applyFleet`, as a stored one is.
+try {
+	const asked = new URLSearchParams(location.search).get('repo');
+	if (asked !== null) {
+		fleetState = { ...fleetState, repo: asked };
+		saveFleet();
+		history.replaceState(null, '', location.pathname + location.hash);
+	}
+} catch {}
 function applyFleet() {
 	for (const sel of document.querySelectorAll<HTMLSelectElement>('select[data-ffilter]')) {
 		if (sel.dataset.ffilter === 'range') {
@@ -91,6 +100,9 @@ function applyFleet() {
 		}
 		sel.value = fleetState[k];
 	}
+	// the sidebar's own repo select shows the repo the Repo filter holds, once the filter has dropped one the Fleet does not list
+	for (const side of document.querySelectorAll<HTMLSelectElement>('select[data-side-repos]'))
+		side.value = fleetState.repo;
 	const now = Date.now();
 	// the range is one FLEET_RANGES has, as the read above keeps it; 0 is no range
 	const within = FLEET_RANGES[fleetState.range] ?? 0;

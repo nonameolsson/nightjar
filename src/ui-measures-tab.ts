@@ -28,7 +28,7 @@ import {
 } from './measures-window.js';
 import type { StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
-import { EXTERNAL, featureHref } from './ui-links.js';
+import { EXTERNAL, featureHref, sessionHref } from './ui-links.js';
 import type { MeasuresView } from './ui-measures.js';
 import { dollars, idText } from './view-text.js';
 
@@ -509,13 +509,13 @@ function headlineHtml(w: WindowMeasures): Html {
 const featureLink = (item: Pick<LostItem, 'feature' | 'title'>) =>
 	item.feature === null
 		? html``
-		: html`<a class="open" href="${featureHref(item.feature)}">${escape(idText(item.feature))}${item.title === null ? html`` : html` ${escape(item.title)}`}</a>`;
+		: html`<a class="open" href="${featureHref(item.feature, undefined, 'measures')}">${escape(idText(item.feature))}${item.title === null ? html`` : html` ${escape(item.title)}`}</a>`;
 
 // every row's link reads "last Session", so a screen reader, listing the links, hears what each is for
 const sessionLink = (item: LostItem, forWhat: Html) =>
 	item.session === null
 		? html``
-		: html`<a class="open" href="/sessions/${escape(encodeURIComponent(item.session))}">last Session<span class="sr"> ${forWhat}</span></a>`;
+		: html`<a class="open" href="${sessionHref(item.session, 'measures')}">last Session<span class="sr"> ${forWhat}</span></a>`;
 
 const buildHtml = (b: LostBuild) => html`<li>${featureLink(b)} <small>${money(b.usd)}</small></li>`;
 
