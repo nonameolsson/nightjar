@@ -1,0 +1,29 @@
+{
+	"serve": "npm run dev -- --port $APP_PORT",
+	"localNetwork": true,
+	"allowedCommands": ["npx playwright screenshot *"],
+	"capture": {
+		"paths": ["/"],
+		"viewports": [
+			{ "name": "phone", "width": 390, "height": 844 },
+			{ "name": "desktop", "width": 1280, "height": 800 }
+		]
+	},
+	"steps": [
+		{
+			"name": "critique",
+			"description": "Looks at the screens the Feature's diff changed and lists what is wrong with them, worst first. Changes no file.",
+			"point": "afterAllTickets",
+			"prompt": "Critique the screens this Feature's diff changed, and list what is wrong with them. Change no file.\n\n1. Read the Feature's diff and find the screens, components and styles it added or changed. Skip a screen the diff does not touch.\n2. Look at each of them in the running app, at http://127.0.0.1:$APP_PORT (the APP_PORT environment variable holds the port), at a phone width (390×844) and a desktop width (1280×800): take a screenshot of each into the notes folder with npx playwright screenshot --viewport-size=<width>,<height> <url> <file>, and read it. When the app cannot be reached, say so in the list and judge the screens from their code alone.\n3. Look for: a hierarchy that hides what matters most on the screen; spacing and alignment that are uneven or off the repo's scale; text and controls whose contrast is too low, a control with no accessible name or no focus style, or one a keyboard cannot reach; a layout that overflows, overlaps or scrolls sideways at the phone width, or wastes the desktop width; copy that is vague, inconsistent with the rest of the app, or blames the user; a missing or broken state: empty, loading, error, a long name or a long list.\n4. For each finding, write one item: the code (as file:line) where you can tie it to a line, the screen and width it shows at, what is wrong, and what would fix it. Say whether a Session can fix it in the code or a person must decide, such as a change to the design or the copy's tone.\n5. Put the items in one Markdown file in the notes folder, worst first: what stops a person using the screen before what only looks wrong. Write an empty list, with a line saying nothing was found, when nothing was.\n6. Change no file outside the notes folder. Fixing is the next Step's work."
+		},
+		{
+			"name": "polish",
+			"description": "Fixes what the critique listed, round after round, and leaves what a person must decide on the list.",
+			"point": "afterAllTickets",
+			"prompt": "Fix what the critique Step found, using the list in the notes folder.\n\n1. Read the list in the notes folder. When it is missing, as on a later run on another machine, work from the Feature's diff alone: find the screens it changed, look at them in the running app at http://127.0.0.1:$APP_PORT at a phone and a desktop width, or read their code when it cannot be reached, and find the problems yourself.\n2. Fix each item a Session can fix in the code, with the smallest change that closes it, in the repo's own style: its components, its spacing and color tokens, its words. Add no dependency, font or icon set.\n3. After each fix, look at the screen again at both widths, as the critique did, and check that the fix holds and broke nothing else on it.\n4. Leave an item that needs a person's decision, such as a new layout, a change to the brand's colors or a choice of wording, on the list, marked as needing a decision, and say why.\n5. Take an item off the list once it is fixed. In your final answer, say which items you fixed and which are left.",
+			"until": "the list in the notes folder is empty, or only items a person must decide remain",
+			"maxRounds": 3,
+			"budgetUsd": 8
+		}
+	]
+}
