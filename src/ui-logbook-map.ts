@@ -11,7 +11,9 @@ import {
 import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import { AXIS_NAMES } from './prompt.js';
 import type { Building } from './status.js';
+import type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
@@ -668,7 +670,9 @@ export function standingLine(
 	liveText: Html | null,
 	ring: Html | '' = '',
 	answer: Html | '' = '',
-	stranded: Html | '' = ''
+	stranded: Html | '' = '',
+	// what the Build recorded when it handed the Feature back for its Review; the banner lists its Open issues under the headline
+	handed: HandedReview | null = null
 ): Html {
 	if (liveText !== null) {
 		return html`<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
@@ -690,8 +694,38 @@ export function standingLine(
 	}
 	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
 	const act = state === 'handedBack' ? answer : '';
-	return html`<p class="lb-standing lb-is-${mark}">${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}</p>`;
+	const headline = html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}`;
+	const open = state === 'handedBack' ? (handed?.open ?? []) : [];
+	// a hand-back that recorded no Open issues keeps the one line
+	if (open.length === 0) return html`<p class="lb-standing lb-is-${mark}">${headline}</p>`;
+	// the banner: the headline, then the Open issues and the Review rounds used
+	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${openIssuesHtml(open)}${roundsLine(handed?.rounds)}</div>`;
 }
+
+// The words for who clears an Open issue.
+const FIX_WORDS: Readonly<Record<OpenIssue['fix'], string>> = {
+	agent: 'a Session should fix it',
+	person: 'a person must settle it'
+};
+
+// Each Open issue, in the Review's order: its axis, its text, its file and line where it has them, and who clears it.
+function openIssuesHtml(open: readonly OpenIssue[]): Html {
+	const item = (issue: OpenIssue) => {
+		const where =
+			issue.path === undefined
+				? ''
+				: html` <code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`;
+		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
+		return html`<li>${axis}${escape(issue.text)}${where} <small>${escape(FIX_WORDS[issue.fix])}</small></li>`;
+	};
+	return html`<ul class="lb-open" aria-label="Open issues">${joinHtml(open.map(item))}</ul>`;
+}
+
+// "Review rounds used: 2 of 2": the loop stopped because its rounds ran out, which does not end by itself; nothing where the hand-back recorded none.
+const roundsLine = (rounds: ReviewRounds | undefined): Html =>
+	rounds === undefined
+		? html``
+		: html`<p class="lb-rounds">Review rounds used: ${rounds.used} of ${rounds.limit}</p>`;
 
 // The side card: what the build is (how it started, its branch, the Workflow of its last build, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
 export function aboutCard(

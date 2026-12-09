@@ -213,6 +213,37 @@ const rows: readonly Row[] = [
 		builds: [{ state: 'handedBack', reason: 'its Review still asks for changes' }]
 	},
 	{
+		name: 'a hand-back for its Review carries what the Review left open',
+		entries: [
+			started(0),
+			opened(9),
+			entry(10, {
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review still asks for changes',
+				open: [
+					{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' }
+				],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234',
+				reviewUsd: 5.5
+			})
+		],
+		builds: [
+			{
+				state: 'handedBack',
+				handed: {
+					open: [
+						{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' }
+					],
+					rounds: { used: 2, limit: 2 },
+					head: 'abc1234',
+					reviewUsd: 5.5
+				}
+			}
+		]
+	},
+	{
 		name: "a person's Stop after the draft is Stopped",
 		entries: [started(0), opened(4), entry(9, { kind: 'stopped' })],
 		lines: [line(8, 'review', { end: 'stopped' })],

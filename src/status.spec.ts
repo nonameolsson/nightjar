@@ -258,6 +258,64 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.handedBack).toEqual(kept);
 	});
 
+	it('keeps what a hand-back for its Review recorded, in the event and the hand-back, and reads an event without it', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		const recorded = {
+			open: [
+				{
+					axis: 'spec' as const,
+					text: 'It escapes twice.',
+					path: 'src/a.ts',
+					line: 3,
+					fix: 'agent' as const
+				}
+			],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 5.5
+		};
+		status.happened({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			why: 'its Review still asks for changes',
+			...recorded
+		});
+		status.happened({ kind: 'needs-info', feature: '2', ticket: null, why: 'it built nothing' });
+		const read = readStatus(path);
+		expect(read?.recent[0]).toMatchObject(recorded);
+		expect(read?.handedBack?.[0]).toMatchObject({ feature: '1', ...recorded });
+		expect(read?.handedBack?.[1]?.open).toBeUndefined();
+		const older = read?.recent[1];
+		expect(older?.kind === 'needs-info' ? older.rounds : 'not a hand-back').toBeUndefined();
+	});
+
+	it('reads a recorded Open issue that is not one as absent, and keeps the rest', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		status.happened({ kind: 'needs-info', feature: '1', ticket: null, why: 'asked' });
+		const edited = JSON.stringify({
+			...readStatus(path),
+			recent: [
+				{
+					kind: 'needs-info',
+					feature: '1',
+					ticket: null,
+					why: 'asked',
+					seq: 1,
+					at: at.toISOString(),
+					open: [{ text: 'fine', fix: 'agent' }, { text: 'no fixer' }, 7],
+					rounds: 'two'
+				}
+			]
+		});
+		writeFileSync(path, edited);
+		const [event] = readStatus(path)?.recent ?? [];
+		expect(event).toMatchObject({ open: [{ text: 'fine', fix: 'agent' }] });
+		expect(event?.kind === 'needs-info' ? event.rounds : 'not a hand-back').toBeUndefined();
+	});
+
 	it("drops a Feature's own hand-back when it builds again, and keeps its Tickets'", () => {
 		const path = join(dir, 'status.json');
 		const status = file(path);

@@ -107,6 +107,8 @@ import {
 	type Captured
 } from './evidence.js';
 import type { Failure } from './session.js';
+import { openIssueOf } from './handed-review.js';
+import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
 	conflictsStep,
@@ -3009,7 +3011,11 @@ class FeatureRun {
 				}
 			};
 		} else if (open !== null && review !== null && review !== 'off') {
-			ask = { signal: 'human', ask: this.handReview(pull, open, review) };
+			ask = {
+				signal: 'human',
+				// the branch was pushed, so its head is the draft's
+				ask: this.handReview(pull, open, review, await this.tree.head())
+			};
 		} else if (noteName !== null) {
 			ask = { signal: 'human', ask: this.handNote(pull, noteName) };
 		}
@@ -3322,7 +3328,7 @@ class FeatureRun {
 	}
 
 	// The Feature is a person's now: the Review still asks for changes, and Nightjar's Review rounds could not, or did not get to, answer them. The run's end gives it needs a person.
-	private handReview(pull: Pull, open: ReviewLeftOpen, review: Review): Ask {
+	private handReview(pull: Pull, open: ReviewLeftOpen, review: Review, head: string): Ask {
 		const id = this.feature.id;
 		const next = reviewStep(this.setup.signals);
 		const why =
@@ -3331,8 +3337,27 @@ class FeatureRun {
 				: open.kind === 'person'
 					? 'its Review left issues for a person to settle'
 					: 'its Review still asks for changes';
-		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
-		this.note({ kind: 'handed', to: 'human', why });
+		// what the page says of the Review's Open issues: they stand as the build leaves them, the rounds it used and what the Review and its rounds cost
+		const recorded: HandedReview = {
+			open: review.issues.map(openIssueOf),
+			rounds: {
+				used: open.kind === 'failed' ? open.round : open.rounds,
+				limit: this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS
+			},
+			head,
+			reviewUsd: this.costs
+				.filter((c) => c.work === 'review' || c.work === 'reviewRound')
+				.reduce((n, c) => n + c.usd, 0)
+		};
+		this.deps.status.happened({
+			kind: 'needs-info',
+			feature: id,
+			ticket: null,
+			why,
+			next,
+			...recorded
+		});
+		this.note({ kind: 'handed', to: 'human', why, ...recorded });
 		return {
 			sentence: reviewSentence(open),
 			cause: reviewOpenCause(open, review),

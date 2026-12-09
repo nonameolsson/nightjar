@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { forgetLogsExcept, liveUsd } from './live-cost.js';
 import { everyLogbook } from './logbook-reader.js';
+import { handedReviewOf } from './handed-review.js';
 import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { ledgerPath, spends, type Spent } from './ledger.js';
@@ -12,6 +13,7 @@ import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { stepStandings, stepsEndedIn } from './step-standing.js';
 import type { FactoryView } from './status-reader.js';
+import type { HandedReview } from './status-shape.js';
 import { featureStart, type Building } from './status.js';
 import type { ItemId } from './tracker.js';
 import { buildViews, running, titlesOf } from './view-text.js';
@@ -47,6 +49,8 @@ export interface Build {
 	readonly reason: string | null;
 	// set on a Failed Build whose fault its Logbook marks as one that goes away by itself (GLOSSARY.md: Passing fault), which no change to the repo prevents
 	readonly passingFault?: true;
+	// set on a Build handed back for its Review whose hand-back recorded what the Review left: its Open issues, the Review rounds it used, the draft's head commit and what its Review cost; absent in a Logbook from before it did
+	readonly handed?: HandedReview;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
@@ -78,6 +82,8 @@ interface End {
 	readonly reason: string | null;
 	// set on a failure whose fault the Logbook marks as passing
 	readonly passing?: true;
+	// set on a hand-back that recorded what the Review left
+	readonly handed?: HandedReview;
 }
 
 type FixKind = 'pullCheckFix' | 'conflictFix';
@@ -257,8 +263,15 @@ function lastingEnd(e: LogbookEntry): End | null {
 	switch (e.kind) {
 		case 'pullOpened':
 			return { state: 'draftOpened', at: e.at, reason: null };
-		case 'handed':
-			return { state: 'handedBack', at: e.at, reason: oneLine(e.why) };
+		case 'handed': {
+			const handed = handedReviewOf(e);
+			return {
+				state: 'handedBack',
+				at: e.at,
+				reason: oneLine(e.why),
+				...(Object.keys(handed).length === 0 ? {} : { handed })
+			};
+		}
 		case 'paused':
 			return { state: 'paused', at: e.at, reason: oneLine(e.why) };
 		case 'feedbackRound':
@@ -410,6 +423,8 @@ export interface FoldedBuild {
 	readonly reason: string | null;
 	// set on a Failed Build whose fault the Logbook marks as passing (GLOSSARY.md: Passing fault)
 	readonly passingFault?: true;
+	// set on a Build handed back for its Review, whose hand-back recorded what the Review left; absent in a Logbook from before it did
+	readonly handed?: HandedReview;
 	readonly base: string | null;
 	readonly branch: string | null;
 	readonly pullUrl: string | null;
@@ -459,6 +474,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 		let endedAt: string | null = null;
 		let unended = false;
 		let passing = false;
+		let handed: HandedReview | undefined;
 		if (live) {
 			// no duration while it runs: a client counts from `startedAt`, and a view that changed with the clock would never settle
 			state = 'building';
@@ -470,6 +486,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 				state = ended.state;
 				reason = ended.reason;
 				passing = ended.passing === true;
+				handed = ended.handed;
 			} else if (stranded?.kind === 'stranded') {
 				state = 'handedBack';
 				reason = oneLine(stranded.why);
@@ -493,6 +510,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			costUsd: lines.reduce((sum, s) => sum + s.costUsd, 0),
 			reason,
 			...(passing ? { passingFault: true as const } : {}),
+			...(handed === undefined ? {} : { handed }),
 			base: piece.base,
 			branch: piece.branch,
 			pullUrl: piece.pullUrl,
@@ -514,7 +532,7 @@ export const aliveOf = (slot: Building): NonNullable<FeatureRecord['alive']> => 
 // How a Feature's latest Build stands, which is all a view keeps of the fold.
 export type LatestBuild = Pick<
 	FoldedBuild,
-	'kind' | 'state' | 'startedAt' | 'endedAt' | 'reason' | 'pullUrl' | 'unended'
+	'kind' | 'state' | 'startedAt' | 'endedAt' | 'reason' | 'pullUrl' | 'unended' | 'handed'
 >;
 
 // Every Feature's Builds by the fold, for the surfaces that read how Builds ended across the repo: `books` and `spent` are every Feature's Logbook entries and ledger lines; `holding` is the work a live process holds each Feature for. A Feature with no Build is left out.
@@ -545,8 +563,17 @@ export function latestBuilds(
 	for (const [feature, folded] of every) {
 		const last = folded.at(-1);
 		if (last === undefined) continue;
-		const { kind, state, startedAt, endedAt, reason, pullUrl, unended } = last;
-		latest.set(feature, { kind, state, startedAt, endedAt, reason, pullUrl, unended });
+		const { kind, state, startedAt, endedAt, reason, pullUrl, unended, handed } = last;
+		latest.set(feature, {
+			kind,
+			state,
+			startedAt,
+			endedAt,
+			reason,
+			pullUrl,
+			unended,
+			...(handed === undefined ? {} : { handed })
+		});
 	}
 	return latest;
 }
@@ -608,6 +635,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				lastStep: live ? lastStepOf(slot.lastCall, entries, signals) : null,
 				reason: b.reason,
 				...(b.passingFault ? { passingFault: true as const } : {}),
+				...(b.handed === undefined ? {} : { handed: b.handed }),
 				pullUrl: b.pullUrl,
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,

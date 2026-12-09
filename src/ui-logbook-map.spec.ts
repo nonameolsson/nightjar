@@ -4,6 +4,7 @@ import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './l
 import type { Decision, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
+import type { HandedReview } from './status-shape.js';
 import { escape, html, joinHtml } from './html.js';
 import { aboutCard, partsOf, runCard, standingLine } from './ui-logbook-map.js';
 import { fromPartial } from '@total-typescript/shoehorn';
@@ -629,6 +630,67 @@ describe('the run card', () => {
 		expect(standingLine(parts, latest('handedBack'), html`Ticket 1`, '', answer)).not.toContain(
 			'Answer'
 		);
+	});
+
+	describe('a Build handed back for its Review', () => {
+		const parts = partsOf(whole(), null);
+		const reason = 'its Review still asks for changes';
+		const handed: HandedReview = {
+			open: [
+				{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
+				{ axis: 'standards', text: 'Pick a cache size.', path: 'src/cache.ts', fix: 'person' },
+				{ text: 'No file, no axis.', fix: 'agent' }
+			],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 5.5
+		};
+		const banner = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
+
+		it('lists each Open issue in the Review’s order, with its axis, text, file and line, and who clears it', () => {
+			expect(banner).toContain(`<strong>Handed back</strong> <span>${reason}</span>`);
+			expect(banner).toContain(
+				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
+			);
+			// a file with no line is the file alone
+			expect(banner).toContain(
+				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
+			);
+			// an issue with no axis or file says neither
+			expect(banner).toContain('<li>No file, no axis. <small>');
+			expect(banner.indexOf('It escapes twice.')).toBeLessThan(
+				banner.indexOf('Pick a cache size.')
+			);
+		});
+
+		it('says how many Review rounds ran of the limit, under the list', () => {
+			expect(banner).toContain('<p class="lb-rounds">Review rounds used: 2 of 2</p>');
+			expect(banner.indexOf('</ul>')).toBeLessThan(banner.indexOf('Review rounds used'));
+		});
+
+		it('escapes what the Review wrote', () => {
+			const hostile: HandedReview = { open: [{ text: '<img src=x onerror=1>', fix: 'agent' }] };
+			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', hostile);
+			expect(line).toContain('&#60;img src=x onerror=1&#62;');
+			expect(line).not.toContain('<img');
+		});
+
+		it('keeps today’s one line for a hand-back that recorded no Open issues', () => {
+			const plain = standingLine(parts, latest('handedBack', reason), null);
+			for (const recorded of [null, {}, { open: [] }, { rounds: { used: 2, limit: 2 } }]) {
+				expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', recorded)).toBe(
+					plain
+				);
+			}
+			expect(plain).toMatch(/^<p class="lb-standing lb-is-handed">/);
+			expect(plain).not.toContain('Review rounds used');
+		});
+
+		it('lists them on a Build handed back, and on no other', () => {
+			expect(standingLine(parts, latest('draftOpened'), null, '', '', '', handed)).not.toContain(
+				'It escapes twice.'
+			);
+		});
 	});
 
 	it('says what the build is and what its Sessions cost, by kind', () => {

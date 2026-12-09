@@ -3532,7 +3532,8 @@ export function logbookMain(
 		doing === null ? null : html`${stepLine(doing)} ${sessionLink(doing.session)}`,
 		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
 		answerOf(book.feature, view, links, tracker),
-		strandedLine(book.feature, view, tracker)
+		strandedLine(book.feature, view, tracker),
+		view.latest?.get(book.feature)?.handed ?? null
 	);
 	return joinHtml([
 		head,

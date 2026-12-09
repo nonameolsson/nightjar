@@ -19,6 +19,7 @@ import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
 import { readStatus, statusPath, type Building } from './status.js';
+import type { HandedReview } from './status-shape.js';
 import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
@@ -29,6 +30,8 @@ export { runBanners } from './run-banner.js';
 export type { RunBanner, RunLife, RunPause } from './run-banner.js';
 export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from './limit.js';
 export type { RecordedRepo } from './repo-record.js';
+// What a build records when its Review still asks for changes (GLOSSARY.md: Open issue): each Open issue, the Review rounds used of the limit, and the draft's head commit and what the Review cost, on a Build's `handed`.
+export type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
 // the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, or a person pushed to its branch first, `draftOpened` with the draft pull request pushed or updated, `stopped` by a person and nothing else, `paused` by a Pause. Whether the draft merged is the Feature's Standing, which no file here holds.
 export type { BuildKind, BuildState } from './builds.js';
 
@@ -154,6 +157,8 @@ export interface RepoBuild {
 	readonly lastStep: string | null;
 	// why it Failed, was Handed back, Stopped or Paused, in one line
 	readonly reason: string | null;
+	// set on a Build handed back because its Review still asks for changes, where its hand-back recorded what the Review left: the Open issues, the Review rounds used of the limit, the draft's head commit and what the Review and its rounds cost. Absent on any other Build, and on a hand-back from before Nightjar recorded it.
+	readonly handed?: HandedReview;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 }
@@ -355,6 +360,7 @@ function buildsOf(root: string, view: FactoryView, configuration: RunConfigurati
 			branch: b.branch,
 			lastStep: b.lastStep,
 			reason: b.reason,
+			...(b.handed === undefined ? {} : { handed: b.handed }),
 			pullUrl: b.pullUrl
 		}));
 	} catch {

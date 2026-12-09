@@ -6084,6 +6084,51 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain(`<li class="decision ticketStarted"><p><time datetime="${minute(0)}">`);
 	});
 
+	describe('a Feature handed back because its Review still asks for changes', () => {
+		const handed = (over: Partial<Extract<Decision, { kind: 'handed' }>> = {}) =>
+			note(11, { kind: 'handed', to: 'human', why: 'its Review still asks for changes', ...over });
+		const banner = () => {
+			const page = drawn();
+			const from = page.search(/<(div|p) class="lb-standing/);
+			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+		};
+
+		it('lists the Open issues the hand-back recorded, and the Review rounds used, in the banner', () => {
+			seed();
+			handed({
+				open: [
+					{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
+					{ axis: 'standards', text: 'Pick a cache size.', path: 'src/cache.ts', fix: 'person' }
+				],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234',
+				reviewUsd: 5.5
+			});
+			const shown = banner();
+			expect(shown).toContain(
+				'<strong>Handed back</strong> <span>its Review still asks for changes'
+			);
+			expect(shown).toContain(
+				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
+			);
+			expect(shown).toContain(
+				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
+			);
+			expect(shown).toContain('Review rounds used: 2 of 2');
+		});
+
+		it('keeps today’s one line for a hand-back recorded without Open issues', () => {
+			seed();
+			handed();
+			const shown = banner();
+			expect(shown).toMatch(
+				/^<p class="lb-standing lb-is-handed">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
+			);
+			expect(shown).not.toContain('lb-open');
+			expect(shown).not.toContain('Review rounds used');
+		});
+	});
+
 	it('shows a Feature built before the Logbook as its Sessions, with a quiet note', () => {
 		ran(4);
 		const page = drawn();

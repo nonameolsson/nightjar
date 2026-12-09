@@ -194,6 +194,36 @@ describe('readLogbook', () => {
 		expect(readLogbook(root, '1').items.map(line)).toEqual(['paused']);
 	});
 
+	it('reads a hand-back note with what the Review left open, and one written before it', () => {
+		const text = [
+			{
+				at: at(0),
+				feature: '1',
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review still asks for changes',
+				open: [
+					{ axis: 'spec', text: 'It escapes twice.', path: 'src/a.ts', line: 3, fix: 'agent' }
+				],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234',
+				reviewUsd: 5.5
+			},
+			{ at: at(1), feature: '1', kind: 'handed', to: 'human', why: 'a person has to look' }
+		]
+			.map((e) => JSON.stringify(e))
+			.join('\n');
+		const { entries, unreadable } = parseLogbookCounted(text);
+		expect(unreadable).toBe(0);
+		expect(entries[0]).toMatchObject({
+			open: [{ axis: 'spec', text: 'It escapes twice.', path: 'src/a.ts', line: 3, fix: 'agent' }],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 5.5
+		});
+		expect(entries[1]).toMatchObject({ kind: 'handed', why: 'a person has to look' });
+	});
+
 	it('has no count when every line read', () => {
 		fileLogbook(root).write(decision(0, { kind: 'paused', why: 'the day is over' }));
 		expect(readLogbook(root, '1').unreadable).toBeUndefined();

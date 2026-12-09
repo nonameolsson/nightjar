@@ -9064,6 +9064,57 @@ describe('a Review round', () => {
 			expect(world.host.pulls).toHaveLength(1);
 		});
 
+		it("records the Open issues, the rounds used of the limit, the draft's head and what the Review cost, on the event and the Logbook's note", async () => {
+			const world = makeWorld();
+			changesFor(world, 9, [ISSUE, CALL]);
+
+			await buildFeature(deps(world), setup(world), '1');
+			// the Review ran three times at $0.50 and two Review rounds at $2
+			const recorded = {
+				open: [
+					{ text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
+					{ text: 'Pick a cache size.', path: 'src/cache.ts', line: 1, fix: 'person' }
+				],
+				rounds: { used: 2, limit: 2 },
+				reviewUsd: 5.5
+			};
+			const event = world.happened.find((e) => e.kind === 'needs-info');
+			expect(event).toMatchObject(recorded);
+			expect(event).toHaveProperty('head', expect.stringMatching(/\S/));
+			const note = world.logbook.read('1')?.find((e) => e.kind === 'handed');
+			expect(note).toMatchObject({ to: 'human', ...recorded });
+			// the same commit on both: the draft's head when the Feature was handed back
+			expect(note).toHaveProperty('head', event && 'head' in event ? event.head : undefined);
+		});
+
+		it('records the rounds used up to the one that failed, and the issues it left', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			world.reviewRoundAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'The Review is wrong.',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.happened.find((e) => e.kind === 'needs-info')).toMatchObject({
+				open: [{ text: 'It escapes twice.', fix: 'agent' }],
+				rounds: { used: 1, limit: 2 }
+			});
+		});
+
+		it('records the issues of a Review that left only a person’s, with no round used', async () => {
+			const world = makeWorld();
+			changesFor(world, 9, [CALL]);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.happened.find((e) => e.kind === 'needs-info')).toMatchObject({
+				open: [{ text: 'Pick a cache size.', fix: 'person' }],
+				rounds: { used: 0, limit: 2 }
+			});
+		});
+
 		it('not when the last Review approves after a round', async () => {
 			const world = makeWorld();
 			changesFor(world, 1);
