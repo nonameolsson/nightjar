@@ -96,7 +96,7 @@ export interface Building {
 	readonly round: number | null;
 	readonly rounds: number | null;
 	readonly session: string | null;
-	// set while a Session is tried again after a passing fault: its try, of how many
+	// set while a Session is tried again after a Passing fault: its Try, of how many
 	readonly retry?: { readonly attempt: number; readonly of: number };
 	// when the step began
 	readonly startedAt: string;

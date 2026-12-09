@@ -76,7 +76,7 @@ export const headline = (
 ): string =>
 	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until, zone)}`}: ${sentence}`;
 
-// The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the try when a passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
+// The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the Try when a Passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
 export function buildingSentence(at: {
 	readonly ticket: { readonly place: number; readonly of: number; readonly title: string } | null;
 	// the Ticket's build ended and its commit is on the branch
@@ -86,14 +86,14 @@ export function buildingSentence(at: {
 	// the Take of a Ticket with a Takes line now building, the `k`th of `of`
 	readonly take?: { readonly k: number; readonly of: number };
 }): string {
-	if (at.feedbackRound !== undefined) {
-		const { pull, replies } = at.feedbackRound;
-		return `Feedback round on #${String(pull)}, answering ${String(replies)} ${replies === 1 ? 'reply' : 'replies'}.`;
-	}
 	const retry =
 		at.retry === undefined
 			? ''
 			: `, retrying after a fault (try ${String(at.retry.attempt)} of ${String(at.retry.of)})`;
+	if (at.feedbackRound !== undefined) {
+		const { pull, replies } = at.feedbackRound;
+		return `Feedback round on #${String(pull)}, answering ${String(replies)} ${replies === 1 ? 'reply' : 'replies'}${retry}.`;
+	}
 	const take =
 		at.take === undefined || at.built === true
 			? ''

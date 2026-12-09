@@ -7,6 +7,7 @@ import {
 	pauseFacts,
 	type BuildOutcome,
 	type CodingAgent,
+	type ConflictsOutcome,
 	type Fixing,
 	type FixOutcome,
 	type JudgeOutcome,
@@ -49,6 +50,7 @@ import {
 } from './proof.js';
 import {
 	PREFLIGHT_SENTENCE,
+	preflightRetrySentence,
 	OUT_OF_REACH_FIX,
 	preflight,
 	preflightMissText,
@@ -166,7 +168,16 @@ import {
 	type TakeRun,
 	type TicketTakes
 } from './takes.js';
-import { retryPassing, TRIES } from './retry.js';
+import {
+	ledgerWriter,
+	runSession,
+	TRIES,
+	type LedgerWriter,
+	type RoundWork,
+	type Runner,
+	type Start,
+	type Tried
+} from './session-runner.js';
 import { reviewRound } from './review-round.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
@@ -356,7 +367,7 @@ export interface Deps {
 	// the turns in the repo's base worktree, which the Base runs take too: a Proof run takes one (src/proof.ts)
 	readonly baseTurns: BaseTurns;
 	readonly now: () => Date;
-	// waits between the tries of a Session that failed for a passing reason; a spec swaps it for a stand-in
+	// waits between the Tries of a Session that ended on a Passing fault; a spec swaps it for a stand-in
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 	readonly newId: () => string;
 	// whether the Coding agent still has the Session of this id on this machine, to resume
@@ -515,6 +526,17 @@ const allowanceOf =
 	(deps: Pick<Deps, 'spend'>) =>
 	(cap: number, spent: number): Allowance =>
 		deps.spend.allowance(cap, spent);
+
+// What the Session runner runs a piece of the build's work on: the run's seams, and the worktree it puts back between Tries.
+const runnerOf = (deps: Deps, setup: Pick<Setup, 'signal'>, tree: Worktree): Runner => ({
+	newId: deps.newId,
+	say: deps.say,
+	sleep: deps.sleep,
+	now: deps.now,
+	allowance: allowanceOf(deps),
+	...(setup.signal === undefined ? {} : { signal: setup.signal }),
+	tree: { revert: (commit) => tree.revert(commit), restore: (mark) => tree.restore(mark) }
+});
 const hash = (id: ItemId) => `#${id}`;
 
 // The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick', its Proof round and the fix rounds after it 'proof', and the judge of its Takes 'judge'.
@@ -543,7 +565,9 @@ interface Cost {
 	readonly models?: readonly ModelUsage[];
 }
 
-const workOf = (step: LogEntry['step']): Work => (step === 'step' ? 'steps' : step);
+// A Retro's line (`retro`) is never a build's, so it has no kind of work here; it reads as a build's.
+const workOf = (step: LogEntry['step']): Work =>
+	step === 'step' ? 'steps' : step === 'retro' ? 'build' : step;
 
 // What building one Ticket left the run to do next.
 type Step =
@@ -1393,9 +1417,10 @@ class FeatureRun {
 	private steps: WorkflowRun | null = null;
 	// what the status file shows now, so a Ticket built can change its Tickets alone
 	private shown: Doing | null = null;
-	// when the Feature's build began, and when the session now running did
+	// when the Feature's build began
 	private readonly startedAt: Date;
-	private sessionStartedAt: Date;
+	// writes each Session's ledger line, timed from when it started
+	private readonly ledger: LedgerWriter;
 	// the Session the run was last in, which the Status note's Logbook line names
 	private session: string | null = null;
 	// the comments that handed Tickets back this run, by Ticket, which the Status note's Ticket list links
@@ -1442,7 +1467,10 @@ class FeatureRun {
 		private readonly started?: Asked
 	) {
 		this.startedAt = deps.now();
-		this.sessionStartedAt = this.startedAt;
+		this.ledger = ledgerWriter(
+			{ now: deps.now, record: (e) => deps.spend.record(e) },
+			{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
 	}
@@ -1621,18 +1649,24 @@ class FeatureRun {
 		const day = this.dailyPause();
 		if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 		this.place = { kind: 'preflight' };
-		await writeStatusNote(this.deps, this.feature, {
-			state: 'building',
-			sentence: PREFLIGHT_SENTENCE,
-			tickets: this.listed(),
-			pull: null,
-			next: null,
-			session: this.session
-		});
+		const noted = (sentence: string) =>
+			writeStatusNote(this.deps, this.feature, {
+				state: 'building',
+				sentence,
+				tickets: this.listed(),
+				pull: null,
+				next: null,
+				session: this.session
+			});
+		await noted(PREFLIGHT_SENTENCE);
 		const end = await preflight({
 			codingAgent: this.deps.codingAgent,
 			newId: this.deps.newId,
 			say: this.deps.say,
+			sleep: this.deps.sleep,
+			now: this.deps.now,
+			allowance: allowanceOf(this.deps),
+			...(this.setup.signal === undefined ? {} : { signal: this.setup.signal }),
 			caps: {
 				...(on.usd === undefined ? {} : { usd: on.usd }),
 				...(on.minutes === undefined ? {} : { minutes: on.minutes })
@@ -1648,7 +1682,8 @@ class FeatureRun {
 			tree: this.tree,
 			log: (entry) => this.log(entry),
 			note: this.note,
-			building: (session) => this.building(null, 'preflight', session, NO_ROUND)
+			building: (session, attempt) => this.building(null, 'preflight', session, NO_ROUND, attempt),
+			retrying: (attempt) => noted(preflightRetrySentence(attempt, TRIES))
 		});
 		switch (end.kind) {
 			case 'paused':
@@ -1698,20 +1733,27 @@ class FeatureRun {
 		const end = await feedbackRound({
 			codeHost: deps.codeHost,
 			codingAgent: deps.codingAgent,
-			newId: deps.newId,
 			say: deps.say,
+			now: deps.now,
 			setup: this.setup,
 			feature: this.feature,
 			tree: this.tree,
 			dailyPause: () => this.dailyPause(),
 			allowance: allowanceOf(deps),
 			fix: (work) => this.fixFeedback(work),
-			log: (entry) => this.log(entry),
+			session: (work) =>
+				runSession(runnerOf(deps, this.setup, this.tree), {
+					...work,
+					building: (session, attempt) =>
+						this.building(null, 'feedback', session, NO_ROUND, attempt),
+					log: (entry) => {
+						this.log(entry);
+					}
+				}),
 			note: this.note,
-			building: (session) => this.building(null, 'feedback', session, NO_ROUND),
 			resume: () => this.resuming((c) => c.work === 'feedback'),
 			keep: (state) => this.keepCut({ work: 'feedback', ticket: null, ...state }),
-			started: (round) => this.noteFeedbackRound(round),
+			started: (round, retry) => this.noteFeedbackRound(round, retry),
 			...(this.started === undefined ? {} : { asked: this.started.asked })
 		});
 		switch (end.kind) {
@@ -1753,10 +1795,19 @@ class FeatureRun {
 	}
 
 	// The Status note while a Feedback round runs: Building, which pull request it answers and how many replies. It rewrites the note and posts no comment.
-	private async noteFeedbackRound(round: { pull: number; replies: number }): Promise<void> {
+	private async noteFeedbackRound(
+		round: { pull: number; replies: number },
+		retry?: { attempt: number; of: number }
+	): Promise<void> {
 		await writeStatusNote(this.deps, this.feature, {
 			state: 'building',
-			sentence: this.said(buildingSentence({ ticket: null, feedbackRound: round })),
+			sentence: this.said(
+				buildingSentence({
+					ticket: null,
+					feedbackRound: round,
+					...(retry === undefined ? {} : { retry })
+				})
+			),
 			tickets: this.listed(),
 			pull: null,
 			next: null,
@@ -1802,6 +1853,7 @@ class FeatureRun {
 			serve: deps.serve,
 			newId: deps.newId,
 			sleep: deps.sleep,
+			now: deps.now,
 			signal: this.setup.signal,
 			say: deps.say,
 			setup: this.setup,
@@ -1864,16 +1916,7 @@ class FeatureRun {
 			...(stepRound === undefined ? {} : { stepRound }),
 			...sessionFactsOf(entry)
 		});
-		const at = this.deps.now();
-		this.deps.spend.record({
-			at: at.toISOString(),
-			repo: this.setup.repo,
-			feature: this.feature.id,
-			branch: this.tree.at.branch,
-			durationMs: Math.max(0, at.getTime() - this.sessionStartedAt.getTime()),
-			...entry
-		});
-		this.sessionStartedAt = at;
+		this.ledger.write(entry);
 	}
 
 	// Hands a Ticket to a person: no code kept on the branch, the reason on the Ticket in a comment that stands on its own. `session` is the Session that ended the Ticket, when one ran; `ask.output` is quoted only while no pull request holds the Feature's output. Its Cause is remembered, for the Feature's own when the run ends with Tickets waiting.
@@ -2017,25 +2060,13 @@ class FeatureRun {
 		if (takes !== null) return this.buildTakes(ticket, before, takes, ticketComments);
 		// the Session the usage limit cut off on this Ticket, in its build, a Quick round or a fix round: it goes on as the Ticket's Session, under what is left of the Ticket's cap
 		const resumed = await this.resuming((c) => c.work === 'ticket' && c.ticket === ticket.id);
-		const { outcome: got, earlierUsd } = await this.buildSession(
-			ticket,
-			before,
-			ticketComments,
-			undefined,
-			resumed
-		);
-		const sessionId = got.sessionId;
-		const entry = {
-			ticket: ticket.id,
-			step: 'build' as const,
-			session: sessionId,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
-
+		const {
+			answer: got,
+			sessionId,
+			usd
+		} = await this.buildSession(ticket, before, ticketComments, undefined, resumed);
 		switch (got.kind) {
 			case 'aborted':
-				this.log({ ...entry, outcome: 'stopped by a person', end: 'stopped' });
 				await this.throwAway(before, ticket.id, STOPPED);
 				return { kind: 'aborted' };
 			case 'paused': {
@@ -2045,7 +2076,7 @@ class FeatureRun {
 						work: 'ticket',
 						ticket: ticket.id,
 						session: sessionId,
-						spent: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
+						spent: (resumed?.spent ?? 0) + usd,
 						rounds: resumed?.rounds ?? 0,
 						quickRounds: resumed?.quickRounds ?? 0,
 						summaries: resumed?.summaries ?? [],
@@ -2054,27 +2085,23 @@ class FeatureRun {
 				} else {
 					await this.throwAway(before, ticket.id, `paused: ${got.why}`);
 				}
-				this.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 				return halt;
 			}
 			case 'failed': {
-				this.log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 				await this.handBackFailed(ticket, before, got);
 				return NEXT;
 			}
 			case 'questions': {
 				const round = questionRounds(ticketComments) + 1;
-				this.log({ ...entry, outcome: `questions, round ${String(round)}`, end: 'questions' });
 				await this.askAbout(ticket, before, got.questions, round, sessionId);
 				return NEXT;
 			}
 			case 'built': {
-				this.log({ ...entry, outcome: 'built', end: 'done' });
 				const test = got.test ?? resumed?.test;
 				return this.checkAndCommit(ticket, before, {
 					sessionId,
 					summaries: [...(resumed?.summaries ?? []), got.summary],
-					cost: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
+					cost: (resumed?.spent ?? 0) + usd,
 					...(test === undefined ? {} : { test }),
 					...(got.assumptions === undefined ? {} : { assumptions: got.assumptions }),
 					...(got.tests === undefined ? {} : { tests: got.tests }),
@@ -2087,7 +2114,7 @@ class FeatureRun {
 		}
 	}
 
-	// The Ticket's build Session, tried again after a passing fault; `model` is a Take's, from a Takes line that lists models. `resumed`: the Session the usage limit cut off on this Ticket, which goes on under what is left of the Ticket's cap.
+	// The Ticket's build Session, through the Session runner; `model` is a Take's, from a Takes line that lists models. `resumed`: the Session the usage limit cut off on this Ticket, which goes on in each Try from the work the cut left, under what is left of the Ticket's cap.
 	private async buildSession(
 		ticket: Ticket,
 		before: string,
@@ -2103,21 +2130,29 @@ class FeatureRun {
 			rounds: this.setup.limits.questionRounds + 1
 		};
 		const cap = this.setup.limits.ticketUsd;
-		// a try of a resumed Session that fails for a passing reason starts again from the work the cut left
-		const mark = resumed === null ? null : await this.tree.snapshot();
-		return retryPassing<BuildOutcome>({
-			budgetUsd: resumed === null ? cap : allowanceOf(this.deps)(cap, resumed.spent).usd,
-			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
-			reset: () => (mark === null ? this.tree.revert(before) : this.tree.restore(mark)),
-			sleep: this.deps.sleep,
-			signal: this.setup.signal,
-			run: (budgetUsd, attempt) => {
-				const sessionId = resumed?.session ?? this.deps.newId();
-				this.deps.say(
-					`${hash(ticket.id)} ${ticket.title}: ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`
-				);
-				this.building(ticket.id, 'build', sessionId, rounds, attempt);
-				return this.deps.codingAgent.build({
+		if (resumed !== null)
+			this.deps.say(`${hash(ticket.id)} ${ticket.title}: resuming session ${resumed.session}`);
+		return runSession<BuildOutcome>(runnerOf(this.deps, this.setup, this.tree), {
+			name: hash(ticket.id),
+			start:
+				resumed === null
+					? {
+							kind: 'fresh',
+							said: (sessionId) => `${hash(ticket.id)} ${ticket.title}: session ${sessionId}`
+						}
+					: { kind: 'resume', sessionId: resumed.session },
+			reset:
+				resumed === null
+					? { to: 'commit', commit: before }
+					: { to: 'snapshot', mark: await this.tree.snapshot() },
+			usd: resumed === null ? cap : allowanceOf(this.deps)(cap, resumed.spent).usd,
+			// every Try together runs within the Ticket's minutes
+			deadline: this.deps.now().getTime() + this.setup.limits.ticketMinutes * 60_000,
+			line: { step: 'build', ticket: ticket.id },
+			building: (sessionId, attempt) =>
+				this.building(ticket.id, 'build', sessionId, rounds, attempt),
+			request: ({ sessionId, budgetUsd, minutes }) =>
+				this.deps.codingAgent.build({
 					kind: 'build',
 					at: this.tree.at,
 					sessionId,
@@ -2135,26 +2170,27 @@ class FeatureRun {
 					...(this.workflow?.workflow.capture === undefined ? {} : { capture: true as const }),
 					...(model === undefined ? {} : { model }),
 					...(resumed === null ? {} : { cut: resumed.session }),
+					...(minutes === undefined ? {} : { minutes }),
 					budgetUsd
-				});
-			},
-			record: (failed) =>
-				this.log({
-					ticket: ticket.id,
-					step: 'build',
-					session: failed.sessionId,
-					costUsd: failed.costUsd,
-					...sessionFactsOf(failed),
-					outcome: `failed: ${failed.why}`,
-					end: 'failed',
-					failure: 'passing'
 				}),
-			retrying: async (attempt, why) => {
-				this.deps.say(
-					`${hash(ticket.id)}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-				);
-				await this.noteBuilding(ticket, { retry: { attempt, of: TRIES } });
-			}
+			outcome: (got) => {
+				switch (got.kind) {
+					case 'aborted':
+						return { outcome: STOPPED, end: 'stopped' };
+					case 'paused':
+						return { outcome: `paused: ${got.why}`, end: 'paused' };
+					case 'failed':
+						return { outcome: `failed: ${got.why}`, end: 'failed' };
+					case 'questions':
+						return { outcome: `questions, round ${String(rounds.round)}`, end: 'questions' };
+					case 'built':
+						return { outcome: 'built', end: 'done' };
+				}
+			},
+			log: (entry) => {
+				this.log(entry);
+			},
+			retrying: (attempt) => this.noteBuilding(ticket, { retry: { attempt, of: TRIES } })
 		});
 	}
 
@@ -2258,32 +2294,20 @@ class FeatureRun {
 		const spentBefore = this.costs.length;
 		const flakyBefore = this.flaky.length;
 		const usd = () => this.costs.slice(spentBefore).reduce((n, c) => n + c.usd, 0);
-		const { outcome: got, earlierUsd } = await this.buildSession(
-			ticket,
-			before,
-			ticketComments,
-			listed
-		);
-		const session = got.sessionId;
-		const entry = {
-			ticket: ticket.id,
-			step: 'build' as const,
-			session,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
+		const {
+			answer: got,
+			sessionId: session,
+			usd: spent
+		} = await this.buildSession(ticket, before, ticketComments, listed);
 		const ran = { k: take.k, model, rounds: 0, lines: 0, side: null };
 		switch (got.kind) {
 			case 'aborted':
-				this.log({ ...entry, outcome: STOPPED, end: 'stopped' });
 				await this.throwAway(before, ticket.id, STOPPED);
 				return { kind: 'aborted' };
 			case 'paused':
 				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
-				this.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 				return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 			case 'failed': {
-				this.log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 				await this.tree.revert(before);
 				const why = got.why.split('\n')[0]?.trim() ?? '';
 				const end = { kind: 'failed' as const, session, failed: got };
@@ -2291,7 +2315,6 @@ class FeatureRun {
 			}
 			case 'questions': {
 				const round = questionRounds(ticketComments) + 1;
-				this.log({ ...entry, outcome: `questions, round ${String(round)}`, end: 'questions' });
 				await this.tree.revert(before);
 				const end = { kind: 'questions' as const, session, questions: got.questions, round };
 				return { ...ran, outcome: 'questions', usd: usd(), end };
@@ -2299,13 +2322,12 @@ class FeatureRun {
 			case 'built':
 				break;
 		}
-		this.log({ ...entry, outcome: 'built', end: 'done' });
 		const fixed = await this.fixUntilGreen({
 			ticket: ticket.id,
 			name: hash(ticket.id),
 			sessionId: session,
 			cap: this.setup.limits.ticketUsd,
-			spent: got.costUsd + earlierUsd,
+			spent,
 			of: { kind: 'build' as const, ...this.output }
 		});
 		if (fixed.halt !== undefined) {
@@ -2412,7 +2434,7 @@ class FeatureRun {
 		return this.committed(ticket, won.session, won.fixed, won.test, halt);
 	}
 
-	// The judge (docs/adr/0027): one reading Session among the green Takes, each shown as its diff cut to an equal share of DIFF_CHARS, on the Review's model and cap, tried again after a passing fault. Its ledger line is the Ticket's, as `judge`.
+	// The judge (docs/adr/0027): one reading Session among the green Takes, each shown as its diff cut to an equal share of DIFF_CHARS, on the Review's model and cap, through the Session runner. Its ledger line is the Ticket's, as `judge`.
 	private async judge(ticket: Ticket, before: string, green: readonly KeptTake[]): Promise<Judged> {
 		const diffs = shareDiffs(
 			green.map((t) => t.end.diff),
@@ -2425,59 +2447,55 @@ class FeatureRun {
 			diff: diffs[i] ?? t.end.diff
 		}));
 		const cap = this.setup.limits.reviewUsd;
-		const { outcome: got } = await retryPassing<JudgeOutcome>({
-			budgetUsd: cap,
-			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
-			reset: () => this.tree.revert(before),
-			sleep: this.deps.sleep,
-			signal: this.setup.signal,
-			run: (budgetUsd, attempt) => {
-				const sessionId = this.deps.newId();
-				this.deps.say(
-					`${hash(ticket.id)}: judge of ${plural(green.length, 'green Take')}, session ${sessionId}`
-				);
+		const { answer: got } = await runSession<JudgeOutcome>(
+			runnerOf(this.deps, this.setup, this.tree),
+			{
+				name: `${hash(ticket.id)}: judge`,
+				start: {
+					kind: 'fresh',
+					said: (sessionId) =>
+						`${hash(ticket.id)}: judge of ${plural(green.length, 'green Take')}, session ${sessionId}`
+				},
+				reset: { to: 'commit', commit: before },
+				usd: cap,
+				// every Try together runs within the review's minutes, as the judge reads as the Review does
+				deadline: this.deps.now().getTime() + this.setup.limits.reviewMinutes * 60_000,
+				line: { step: 'judge', ticket: ticket.id },
 				// shown as the Ticket's build, which it ends
-				this.building(ticket.id, 'build', sessionId, { round: null, rounds: null }, attempt);
-				return this.deps.codingAgent.judge({
-					kind: 'judge',
-					at: this.tree.at,
-					sessionId,
-					feature: this.feature,
-					ticket,
-					takes,
-					budgetUsd
-				});
-			},
-			record: (failed) =>
-				this.log({
-					ticket: ticket.id,
-					step: 'judge',
-					session: failed.sessionId,
-					costUsd: failed.costUsd,
-					...sessionFactsOf(failed),
-					outcome: `failed: ${failed.why}`,
-					end: 'failed',
-					failure: 'passing'
-				}),
-			retrying: (attempt, why) => {
-				this.deps.say(
-					`${hash(ticket.id)}: judge: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-				);
+				building: (sessionId, attempt) =>
+					this.building(ticket.id, 'build', sessionId, { round: null, rounds: null }, attempt),
+				request: ({ sessionId, budgetUsd, minutes }) =>
+					this.deps.codingAgent.judge({
+						kind: 'judge',
+						at: this.tree.at,
+						sessionId,
+						feature: this.feature,
+						ticket,
+						takes,
+						...(minutes === undefined ? {} : { minutes }),
+						budgetUsd
+					}),
+				outcome: (answer) => {
+					switch (answer.kind) {
+						case 'picked':
+							return { outcome: `picked take ${String(answer.winner)}`, end: 'done' };
+						case 'failed':
+							return { outcome: `failed: ${answer.why}`, end: 'failed' };
+						case 'paused':
+							return { outcome: `paused: ${answer.why}`, end: 'paused' };
+						case 'aborted':
+							return { outcome: STOPPED, end: 'stopped' };
+					}
+				},
+				log: (entry) => {
+					this.log(entry);
+				}
 			}
-		});
-		const entry = {
-			ticket: ticket.id,
-			step: 'judge' as const,
-			session: got.sessionId,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
+		);
 		switch (got.kind) {
 			case 'picked':
-				this.log({ ...entry, outcome: `picked take ${String(got.winner)}`, end: 'done' });
 				return { kind: 'picked', k: got.winner, reason: got.reason };
 			case 'failed': {
-				this.log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 				const why =
 					got.failure === 'budget'
 						? `it reached its cap of ${dollars(cap)}`
@@ -2485,14 +2503,12 @@ class FeatureRun {
 				return { kind: 'unjudged', why };
 			}
 			case 'paused':
-				this.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 				return {
 					kind: 'unjudged',
 					why: `the run paused: ${got.why}`,
 					halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 				};
 			case 'aborted':
-				this.log({ ...entry, outcome: STOPPED, end: 'stopped' });
 				return { kind: 'unjudged', why: `it was ${STOPPED}`, halt: { kind: 'aborted' } };
 		}
 	}
@@ -2663,61 +2679,47 @@ class FeatureRun {
 		);
 		const mark = await this.tree.snapshot();
 		const of = { kind: 'build' as const, ...this.output };
-		const { outcome: got, earlierUsd } = await retryPassing<FixOutcome>({
-			budgetUsd: budget,
-			enough: (usd) => allowance(usd, 0).enough,
-			reset: () => this.tree.restore(mark),
-			sleep: this.deps.sleep,
-			signal: this.setup.signal,
-			run: (usd, attempt) => {
-				this.building(ticket.id, 'proof', sessionId, { round: null, rounds: null }, attempt);
-				return this.deps.codingAgent.fix({
-					kind: 'fix',
-					at: this.tree.at,
-					of,
-					resume: sessionId,
-					round: 1,
-					tail: proofReport(first.commands, notProven),
-					proof: { files: notProven },
-					budgetUsd: usd
-				});
-			},
-			record: (failed) =>
-				this.log({
-					ticket: ticket.id,
-					step: 'proof',
-					session: sessionId,
-					costUsd: failed.costUsd,
-					...sessionFactsOf(failed),
-					outcome: `failed: ${failed.why}`,
-					end: 'failed',
-					failure: 'passing'
-				}),
-			retrying: (attempt, why) =>
-				this.deps.say(
-					`${name}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-				)
-		});
-		const spent = fixed.spent + got.costUsd + earlierUsd;
-		const entry = {
-			ticket: ticket.id,
-			step: 'proof' as const,
-			session: sessionId,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
+		// a Try after a Passing fault starts again from the green work the Ticket had before the round
+		const { answer: got, usd } = await runSession<FixOutcome>(
+			runnerOf(this.deps, this.setup, this.tree),
+			{
+				name,
+				start: { kind: 'resume', sessionId },
+				reset: { to: 'snapshot', mark },
+				usd: budget,
+				line: { step: 'proof', ticket: ticket.id },
+				building: (id, attempt) =>
+					this.building(ticket.id, 'proof', id, { round: null, rounds: null }, attempt),
+				request: (t) =>
+					this.deps.codingAgent.fix({
+						kind: 'fix',
+						at: this.tree.at,
+						of,
+						resume: t.sessionId,
+						round: 1,
+						tail: proofReport(first.commands, notProven),
+						proof: { files: notProven },
+						budgetUsd: t.budgetUsd
+					}),
+				outcome: (answer, retried) => {
+					if (answer.kind === 'paused') return { outcome: `paused: ${answer.why}`, end: 'paused' };
+					if (answer.kind === 'failed' && retried)
+						return { outcome: `failed: ${answer.why}`, end: 'failed' };
+					return {
+						outcome: `proof round${answer.kind === 'fixed' ? '' : ' gave up'}`,
+						end: fixRoundEnd(answer.kind)
+					};
+				},
+				log: (entry) => {
+					this.log(entry);
+				}
+			}
+		);
+		const spent = fixed.spent + usd;
 		if (got.kind === 'paused') {
-			this.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 			await this.tree.restore(mark);
 			return keepFirst(spent, { kind: 'paused', why: got.why, ...pauseFacts(got) });
 		}
-		const gaveUp = got.kind !== 'fixed';
-		this.log({
-			...entry,
-			outcome: `proof round${gaveUp ? ' gave up' : ''}`,
-			end: fixRoundEnd(got.kind),
-			...(got.kind === 'failed' ? { failure: got.failure } : {})
-		});
 		if (got.kind === 'aborted') return { fixed: { ...fixed, spent, halt: { kind: 'aborted' } } };
 		if (got.kind !== 'fixed') {
 			await this.tree.restore(mark);
@@ -2996,7 +2998,7 @@ class FeatureRun {
 		attempt = 1,
 		stepName?: string
 	) {
-		this.sessionStartedAt = this.deps.now();
+		this.ledger.started();
 		this.session = session;
 		this.shown = this.show({
 			ticket,
@@ -3607,8 +3609,8 @@ class FeatureRun {
 			const given = { round, issues: review.issues, declined };
 			const end = await reviewRound({
 				codingAgent: deps.codingAgent,
-				newId: deps.newId,
 				say: deps.say,
+				now: deps.now,
 				setup: this.setup,
 				feature: this.feature,
 				tickets: this.builtTickets(),
@@ -3620,9 +3622,16 @@ class FeatureRun {
 				dailyPause: () => this.dailyPause(),
 				allowance: allowanceOf(deps),
 				fix: (work) => this.fixReviewRound(work, { round, rounds }),
-				log: (entry) => this.log(entry),
+				session: (work) =>
+					runSession(runnerOf(deps, this.setup, this.tree), {
+						...work,
+						building: (session, attempt) =>
+							this.building(null, 'reviewRound', session, { round, rounds }, attempt),
+						log: (entry) => {
+							this.log(entry);
+						}
+					}),
 				note: this.note,
-				building: (session) => this.building(null, 'reviewRound', session, { round, rounds }),
 				...(resumed === undefined ? {} : { resumed }),
 				keep: (state) =>
 					this.keepCut({
@@ -4176,58 +4185,48 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			...(o.ticket === null ? {} : { ticket: o.ticket }),
 			session: o.sessionId
 		});
-		// a try that fails for a passing reason starts again from what the build and the rounds before left
+		// a Try after a Passing fault starts again from what the build and the rounds before left
 		const mark = await tree.snapshot();
-		const { outcome: got, earlierUsd } = await retryPassing<FixOutcome>({
-			budgetUsd: budget,
-			enough: (usd) => allowance(usd, 0).enough,
-			reset: () => tree.restore(mark),
-			sleep: deps.sleep,
-			signal: setup.signal,
-			run: (usd, attempt) => {
-				ctx.building(o.ticket, o.sessionId, { round, rounds: limits.fixRounds }, attempt);
-				return deps.codingAgent.fix({
+		const onBase = judge.answered ? { onBase: { red: judge.split(check).red } } : {};
+		const { answer: got, usd } = await runSession<FixOutcome>(runnerOf(deps, setup, tree), {
+			name: o.name,
+			start: { kind: 'resume', sessionId: o.sessionId },
+			reset: { to: 'snapshot', mark },
+			usd: budget,
+			...(o.deadline === undefined ? {} : { deadline: o.deadline }),
+			line: { step: 'fix', ticket: o.ticket },
+			building: (sessionId, attempt) =>
+				ctx.building(o.ticket, sessionId, { round, rounds: limits.fixRounds }, attempt),
+			request: (t) =>
+				deps.codingAgent.fix({
 					kind: 'fix',
 					at: tree.at,
 					of: o.of,
-					resume: o.sessionId,
+					resume: t.sessionId,
 					round,
 					tail: report,
 					...(outside.length === 0 ? {} : { outside }),
-					...(judge.answered ? { onBase: { red: judge.split(check).red } } : {}),
-					budgetUsd: usd,
-					...(minutes === undefined ? {} : { minutes })
-				});
+					...onBase,
+					budgetUsd: t.budgetUsd,
+					...(t.minutes === undefined ? {} : { minutes: t.minutes })
+				}),
+			// the ledger names a fix round that failed or was stopped as one that gave up
+			outcome: (answer, retried) => {
+				if (answer.kind === 'paused') return { outcome: `paused: ${answer.why}`, end: 'paused' };
+				if (answer.kind === 'failed' && retried)
+					return { outcome: `failed: ${answer.why}`, end: 'failed' };
+				// the ledger names a fix round that failed or was stopped as one that gave up
+				return {
+					outcome: `round ${String(round)}${answer.kind === 'fixed' ? '' : ' gave up'}`,
+					end: fixRoundEnd(answer.kind)
+				};
 			},
-			record: (failed) =>
-				ctx.log(
-					{
-						ticket: o.ticket,
-						step: 'fix',
-						session: o.sessionId,
-						costUsd: failed.costUsd,
-						...sessionFactsOf(failed),
-						outcome: `failed: ${failed.why}`,
-						end: 'failed',
-						failure: 'passing'
-					},
-					work
-				),
-			retrying: (attempt, why) =>
-				deps.say(
-					`${o.name}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-				)
+			log: (entry) => {
+				ctx.log(entry, work);
+			}
 		});
-		spent += got.costUsd + earlierUsd;
-		const entry = {
-			ticket: o.ticket,
-			step: 'fix' as const,
-			session: o.sessionId,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
+		spent += usd;
 		if (got.kind === 'paused') {
-			ctx.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' }, work);
 			return {
 				check,
 				spent,
@@ -4238,17 +4237,6 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 				halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 			};
 		}
-		// the ledger names a fix round that failed or was stopped as one that gave up
-		const gaveUp = got.kind !== 'fixed';
-		ctx.log(
-			{
-				...entry,
-				outcome: `round ${String(round)}${gaveUp ? ' gave up' : ''}`,
-				end: fixRoundEnd(got.kind),
-				...(got.kind === 'failed' ? { failure: got.failure } : {})
-			},
-			work
-		);
 		if (got.kind === 'aborted') {
 			return {
 				check,
@@ -4345,57 +4333,45 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			...(o.ticket === null ? {} : { ticket: o.ticket }),
 			session: o.sessionId
 		});
-		// a try that fails for a passing reason starts again from what the work and the rounds before left
+		// a Try after a Passing fault starts again from what the work and the rounds before left
 		const mark = await tree.snapshot();
-		const { outcome: got, earlierUsd } = await retryPassing<FixOutcome>({
-			budgetUsd: budget,
-			enough: (usd) => allowance(usd, 0).enough,
-			reset: () => tree.restore(mark),
-			sleep: deps.sleep,
-			signal: setup.signal,
-			run: (usd, attempt) => {
-				ctx.quicking(o.ticket, o.sessionId, { round, rounds: setup.limits.quickRounds }, attempt);
-				return deps.codingAgent.fix({
+		const { answer: got, usd } = await runSession<FixOutcome>(runnerOf(deps, setup, tree), {
+			name: o.name,
+			start: { kind: 'resume', sessionId: o.sessionId },
+			reset: { to: 'snapshot', mark },
+			usd: budget,
+			...(o.deadline === undefined ? {} : { deadline: o.deadline }),
+			line: { step: 'quick', ticket: o.ticket },
+			building: (sessionId, attempt) =>
+				ctx.quicking(o.ticket, sessionId, { round, rounds: setup.limits.quickRounds }, attempt),
+			request: (t) =>
+				deps.codingAgent.fix({
 					kind: 'fix',
 					at: tree.at,
 					of: o.of,
-					resume: o.sessionId,
+					resume: t.sessionId,
 					round,
 					tail: quick.tail,
 					quick: command,
-					budgetUsd: usd,
-					...(minutes === undefined ? {} : { minutes })
-				});
+					budgetUsd: t.budgetUsd,
+					...(t.minutes === undefined ? {} : { minutes: t.minutes })
+				}),
+			outcome: (answer, retried) => {
+				if (answer.kind === 'paused') return { outcome: `paused: ${answer.why}`, end: 'paused' };
+				if (answer.kind === 'failed' && retried)
+					return { outcome: `failed: ${answer.why}`, end: 'failed' };
+				// the ledger names a fix round that failed or was stopped as one that gave up
+				return {
+					outcome: `quick round ${String(round)}${answer.kind === 'fixed' ? '' : ' gave up'}`,
+					end: fixRoundEnd(answer.kind)
+				};
 			},
-			record: (failed) =>
-				ctx.log(
-					{
-						ticket: o.ticket,
-						step: 'quick',
-						session: o.sessionId,
-						costUsd: failed.costUsd,
-						...sessionFactsOf(failed),
-						outcome: `failed: ${failed.why}`,
-						end: 'failed',
-						failure: 'passing'
-					},
-					work
-				),
-			retrying: (attempt, why) =>
-				deps.say(
-					`${o.name}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-				)
+			log: (entry) => {
+				ctx.log(entry, work);
+			}
 		});
-		spent += got.costUsd + earlierUsd;
-		const entry = {
-			ticket: o.ticket,
-			step: 'quick' as const,
-			session: o.sessionId,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
+		spent += usd;
 		if (got.kind === 'paused') {
-			ctx.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' }, work);
 			return {
 				spent,
 				summaries,
@@ -4404,16 +4380,6 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 				halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 			};
 		}
-		const gaveUp = got.kind !== 'fixed';
-		ctx.log(
-			{
-				...entry,
-				outcome: `quick round ${String(round)}${gaveUp ? ' gave up' : ''}`,
-				end: fixRoundEnd(got.kind),
-				...(got.kind === 'failed' ? { failure: got.failure } : {})
-			},
-			work
-		);
 		if (got.kind === 'aborted') {
 			return { spent, summaries, assumptions, rounds, halt: { kind: 'aborted' } };
 		}
@@ -4589,8 +4555,11 @@ async function fixRedDraft(
 		draft,
 		session,
 		round,
-		note
+		note,
+		where
 	});
+	// the Session the round ended in: a fresh round's last Try's
+	const last = where.run.session ?? session.id;
 	note({
 		kind: 'pullFix',
 		round,
@@ -4598,7 +4567,7 @@ async function fixRedDraft(
 		failing: draft.checks.failed.map((f) => ({ check: f.check, job: f.job, step: f.step })),
 		...revisitEnd(got),
 		...(got.kind === 'fixed' ? { commit: await tree.head() } : {}),
-		session: session.id
+		session: last
 	});
 	// a push that faulted ends the round as any fault does: in the Logbook with its stack, naming the round for the hand-back
 	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
@@ -4611,7 +4580,7 @@ async function fixRedDraft(
 		await handOverPullChecks(
 			deps,
 			setup,
-			{ feature, note, built: await tree.built(), session: session.id },
+			{ feature, note, built: await tree.built(), session: last },
 			draft,
 			why,
 			body
@@ -4894,7 +4863,7 @@ async function openRevisit(
 	return { kind: 'open', feature, note, signals, tree };
 }
 
-// A round of a revisit pass's fix: the Feature, the worktree of its draft's branch, the pull request, and the Session the round runs in.
+// A round of a revisit pass's fix: the Feature, the worktree of its draft's branch, the pull request, and the Session the round is named by until its own runs: the resumed one, or the id its first fresh Try runs under.
 interface RevisitRun {
 	readonly feature: Feature;
 	readonly tree: Worktree;
@@ -4902,7 +4871,12 @@ interface RevisitRun {
 	readonly session: string;
 	readonly round: number;
 	readonly note: Note;
+	// where the fix is, for a fault that escapes it: it names the Session the round is in
+	readonly where: Where;
 }
+
+// What a round's Session is to its revisit pass: how it starts, its Coding agent call and how its ledger line words each answer. The pass adds the rest: the reset to the commit before the round, its dollars and minutes, its building mark and its ledger lines.
+type RevisitSession<R extends Tried> = Pick<RoundWork<R>, 'start' | 'request' | 'outcome'>;
 
 // What one pass's rounds are: the ledger step they are logged under and shown as, their limits, and the attempt branch a round that does not finish is kept on.
 interface RevisitPass {
@@ -4917,28 +4891,38 @@ interface RevisitPass {
 	readonly carries: 'pullFix' | 'conflictFix';
 }
 
-// What a round of either revisit pass does alike, from its start: it shows itself, its check's fix rounds too, as its pass's round; logs each Session to the ledger under its pass's step; keeps to its pass's dollars and minutes; throws what it left away onto its attempt branch when it does not finish; and pushes a fix that is green and committed.
+// What a round of either revisit pass does alike, from its start: it shows itself, its check's fix rounds too, as its pass's round; runs its Session through the Session runner, each Try after a Passing fault from the commit before the round; logs each Session to the ledger under its pass's step; keeps to its pass's dollars and minutes; throws what it left away onto its attempt branch when it does not finish; and pushes a fix that is green and committed.
 async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: RevisitPass) {
-	const { feature, tree, pull, session, round, note } = o;
+	const { feature, tree, pull, round, note, where } = o;
 	const { name, cap, minutes } = pass;
 	const show = buildingOf(feature, deps.now);
-	let sessionStartedAt = deps.now();
-	const building = () => {
-		sessionStartedAt = deps.now();
-		deps.status.doing(show({ ticket: null, step: pass.step, round, rounds: pass.rounds, session }));
+	// the Session the round is in: once its own ran, the one its last Try ran under, which its fix rounds resume and its commit names
+	let session = o.session;
+	const ledger = ledgerWriter(
+		{ now: deps.now, record: (e) => deps.spend.record(e) },
+		{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+	);
+	const building = (id: string, attempt = 1) => {
+		ledger.started();
+		deps.status.doing(
+			show({
+				ticket: null,
+				step: pass.step,
+				round,
+				rounds: pass.rounds,
+				...(attempt > 1 ? { retry: { attempt, of: TRIES } } : {}),
+				session: id
+			})
+		);
 	};
+	// every line of the round, its check's fix rounds' too, under the pass's step
 	const log = (entry: LogEntry) => {
-		const at = deps.now();
-		deps.spend.record({
-			at: at.toISOString(),
-			repo: setup.repo,
-			feature: feature.id,
-			branch: tree.at.branch,
-			durationMs: Math.max(0, at.getTime() - sessionStartedAt.getTime()),
-			...entry,
-			step: pass.step
-		});
-		sessionStartedAt = at;
+		ledger.write({ ...entry, step: pass.step });
+	};
+	// the round, and a fault that escapes it, are in Session `id` from here on
+	const inSession = (id: string) => {
+		session = id;
+		where.run = { ...where.run, session: id };
 	};
 	const before = await tree.head();
 	// Takes the branch back to `before`; what the round left is kept on its attempt branch, which the Logbook names with `why`.
@@ -4947,10 +4931,29 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		if (side !== null) note({ kind: 'thrownAway', branch: side, why, session });
 		return side;
 	};
-	building();
+	building(session);
 	const deadline = deps.now().getTime() + minutes * 60_000;
 	return {
-		log,
+		// the Session the round is in now
+		session: () => session,
+		// The round's own Session: a Try that ends on a Passing fault is followed by another from the commit before the round, while the pass's dollars and minutes leave room after the wait.
+		run: async <R extends Tried>(work: RevisitSession<R>) => {
+			const ran = await runSession<R>(runnerOf(deps, setup, tree), {
+				...work,
+				name,
+				reset: { to: 'commit', commit: before },
+				usd: cap,
+				deadline,
+				line: { step: pass.step, ticket: null },
+				building: (id, attempt) => {
+					inSession(id);
+					building(id, attempt);
+				},
+				log
+			});
+			inSession(ran.sessionId);
+			return ran;
+		},
 		// The round given up, what it left thrown away; the attempt branch that keeps it, if any, is in the end.
 		gaveUp: async (why: string, usd: number) => {
 			const side = await throwAway(why);
@@ -4979,9 +4982,11 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 					deps,
 					setup,
 					tree,
-					building,
+					building: (_ticket, id, _rounds, attempt) => {
+						building(id, attempt);
+					},
 					quicking: (_ticket, id, quick, attempt) => {
-						sessionStartedAt = deps.now();
+						ledger.started();
 						deps.status.doing(
 							show({
 								ticket: null,
@@ -4993,7 +4998,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 						);
 					},
 					rerunning: (_ticket, id) => {
-						sessionStartedAt = deps.now();
+						ledger.started();
 						deps.status.doing(
 							show({ ticket: null, step: 'rerun', round: null, rounds: null, session: id })
 						);
@@ -5053,13 +5058,12 @@ async function pullFixRound(
 	}
 ): Promise<PullFixRound> {
 	const { feature, tree, draft, round } = o;
-	const session = o.session.id;
 	const { pullFixUsd: cap, pullFixMinutes: minutes } = setup.limits;
 	// the whole round, the check's own fix rounds too, shows as the Pull-check fix it is
 	const r = await revisitRound(
 		deps,
 		setup,
-		{ ...o, session },
+		{ ...o, session: o.session.id },
 		{
 			step: 'pullChecks',
 			name: `Pull-check fix ${String(round)}`,
@@ -5073,50 +5077,54 @@ async function pullFixRound(
 	// a new Session knows nothing of the work: it is given the Feature and the branch's diff as it stands
 	const fresh =
 		o.session.kind === 'fresh' ? { feature, diff: await tree.diff(DIFF_CHARS) } : undefined;
-	const got = await deps.codingAgent.fix({
-		kind: 'fix',
-		at: tree.at,
-		of: fresh === undefined ? { kind: 'pullChecks' } : { kind: 'pullChecks', fresh },
-		resume: session,
-		round,
-		tail: pullChecksReport(draft.checks.failed),
-		budgetUsd: cap,
-		minutes
+	// a fresh round's every Try is a new Session, the first under the id the round was opened with; a resumed round's resumes the head commit's each Try
+	const start: Start =
+		o.session.kind === 'fresh'
+			? { kind: 'fresh', first: o.session.id }
+			: { kind: 'resume', sessionId: o.session.id };
+	const { answer: got, usd } = await r.run<FixOutcome>({
+		start,
+		request: (t) =>
+			deps.codingAgent.fix({
+				kind: 'fix',
+				at: tree.at,
+				of: fresh === undefined ? { kind: 'pullChecks' } : { kind: 'pullChecks', fresh },
+				resume: t.sessionId,
+				round,
+				tail: pullChecksReport(draft.checks.failed),
+				budgetUsd: t.budgetUsd,
+				...(t.minutes === undefined ? {} : { minutes: t.minutes })
+			}),
+		outcome: (answer) => {
+			switch (answer.kind) {
+				case 'paused':
+					return { outcome: `paused: ${answer.why}`, end: 'paused' };
+				case 'aborted':
+					return { outcome: STOPPED, end: 'stopped' };
+				case 'failed':
+					return { outcome: `pull checks ${String(round)} failed: ${answer.why}`, end: 'failed' };
+				case 'gaveUp':
+					return { outcome: `pull checks ${String(round)} gave up`, end: 'gaveUp' };
+				case 'fixed':
+					return { outcome: `pull checks ${String(round)}`, end: 'done' };
+			}
+		}
 	});
-	const entry = {
-		ticket: null,
-		step: 'pullChecks' as const,
-		session,
-		costUsd: got.costUsd,
-		...sessionFactsOf(got)
-	};
 	switch (got.kind) {
 		case 'paused':
-			r.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
-			return r.halted(got);
 		case 'aborted':
-			r.log({ ...entry, outcome: 'stopped by a person', end: 'stopped' });
 			return r.halted(got);
 		case 'failed':
-			r.log({
-				...entry,
-				outcome: `pull checks ${String(round)} failed: ${got.why}`,
-				end: 'failed',
-				failure: got.failure
-			});
-			return r.gaveUp(got.why, got.costUsd);
+			return r.gaveUp(got.why, usd);
 		case 'gaveUp':
-			r.log({ ...entry, outcome: `pull checks ${String(round)} gave up`, end: 'gaveUp' });
-			return r.gaveUp('the Session could not fix the Pull checks', got.costUsd);
-		case 'fixed':
-			r.log({ ...entry, outcome: `pull checks ${String(round)}`, end: 'done' });
+			return r.gaveUp('the Session could not fix the Pull checks', usd);
 	}
-	// the quick command and then the check run first, in the fix rounds' own hands
-	const fixed = await r.fixRounds(got.costUsd, undefined, { kind: 'build' });
+	// the quick command and then the check run first, in the fix rounds' own hands, which resume the Session the last Try ran under
+	const fixed = await r.fixRounds(usd, undefined, { kind: 'build' });
 	if (fixed.halt !== undefined) return r.halted(fixed.halt);
 	if (!fixed.check.ok) return r.gaveUp(r.stillRed(fixed.spent), fixed.spent);
 	const summary = [got.summary, ...fixed.summaries].join('\n\n');
-	if (!(await tree.commitPullFix(round, summary, session))) {
+	if (!(await tree.commitPullFix(round, summary, r.session()))) {
 		return r.gaveUp('the Session changed no file', fixed.spent);
 	}
 	return r.push(summary, fixed.spent);
@@ -5191,8 +5199,11 @@ async function resolveConflicting(
 		pull,
 		session,
 		round,
-		note
+		note,
+		where
 	});
+	// the Session the fix ended in: its last Try's
+	const last = where.run.session ?? session;
 	// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
 	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
 	// every Conflict fix that ran says so in the body, the one that gave up too
@@ -5212,7 +5223,7 @@ async function resolveConflicting(
 			},
 			true
 		);
-		await handOverConflicts(deps, setup, await handing(session), pull, why, tried, body);
+		await handOverConflicts(deps, setup, await handing(last), pull, why, tried, body);
 		return got;
 	}
 	if (got.kind === 'fixed') {
@@ -5256,7 +5267,7 @@ async function conflictFixRound(
 		conflicting: [...conflicting],
 		...revisitEnd(got),
 		...(got.kind === 'fixed' ? { commit: await o.tree.head() } : {}),
-		session: o.session
+		session: r.session()
 	});
 	return got;
 }
@@ -5270,7 +5281,7 @@ async function resolveMerge(
 	conflicting: readonly string[]
 ): Promise<ConflictFixRound> {
 	const { feature, tree, session, round } = o;
-	const { conflictFixUsd: cap, conflictFixMinutes: minutes } = setup.limits;
+	const { conflictFixMinutes: minutes } = setup.limits;
 	const gaveUp = async (why: string, usd: number): Promise<ConflictFixRound> => ({
 		...(await r.gaveUp(why, usd)),
 		conflicting
@@ -5306,47 +5317,52 @@ async function resolveMerge(
 	// a new Session resolves the conflicts the merge stopped on, or fixes a check that fails on a merge with none; the usual fix rounds resume it
 	if (first === undefined || !first.ok) {
 		if (stopped) deps.say(`${hash(feature.id)}: the merge stopped on ${conflicting.join(', ')}`);
-		const got = await deps.codingAgent.conflicts({
-			kind: 'conflicts',
-			at: tree.at,
-			sessionId: session,
-			feature,
-			files: conflicting,
-			baseCommits: await tree.baseCommits(DIFF_CHARS),
-			...(first === undefined ? {} : { report: first.tail }),
-			budgetUsd: cap,
-			minutes
+		const baseCommits = await tree.baseCommits(DIFF_CHARS);
+		const report = first === undefined ? {} : { report: first.tail };
+		// every Try is a new Session, the first under the id the fix was opened with; each starts again from the commit before the merge, so it merges the base once more
+		const { answer: got, usd } = await r.run<ConflictsOutcome>({
+			start: { kind: 'fresh', first: session },
+			request: async (t) => {
+				if (t.attempt > 1) await tree.mergeBase();
+				return deps.codingAgent.conflicts({
+					kind: 'conflicts',
+					at: tree.at,
+					sessionId: t.sessionId,
+					feature,
+					files: conflicting,
+					baseCommits,
+					...report,
+					budgetUsd: t.budgetUsd,
+					minutes: t.minutes ?? minutes
+				});
+			},
+			outcome: (answer) => {
+				switch (answer.kind) {
+					case 'paused':
+						return { outcome: `paused: ${answer.why}`, end: 'paused' };
+					case 'aborted':
+						return { outcome: STOPPED, end: 'stopped' };
+					case 'failed':
+						return { outcome: `conflicts ${String(round)} failed: ${answer.why}`, end: 'failed' };
+					case 'blocked':
+						return { outcome: `conflicts ${String(round)} blocked`, end: 'gaveUp' };
+					case 'resolved':
+						return { outcome: `conflicts ${String(round)}`, end: 'done' };
+				}
+			}
 		});
-		const entry = {
-			ticket: null,
-			step: 'conflicts' as const,
-			session,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
 		switch (got.kind) {
 			case 'paused':
-				r.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
-				return r.halted(got);
 			case 'aborted':
-				r.log({ ...entry, outcome: STOPPED, end: 'stopped' });
 				return r.halted(got);
 			case 'failed':
-				r.log({
-					...entry,
-					outcome: `conflicts ${String(round)} failed: ${got.why}`,
-					end: 'failed',
-					failure: got.failure
-				});
-				return gaveUp(got.why, got.costUsd);
+				return gaveUp(got.why, usd);
 			case 'blocked':
-				r.log({ ...entry, outcome: `conflicts ${String(round)} blocked`, end: 'gaveUp' });
-				return gaveUp(`the Session is blocked: ${got.blocker}`, got.costUsd);
+				return gaveUp(`the Session is blocked: ${got.blocker}`, usd);
 			case 'resolved':
-				r.log({ ...entry, outcome: `conflicts ${String(round)}`, end: 'done' });
 				summary = got.summary;
 				files = got.files;
-				spent = got.costUsd;
+				spent = usd;
 		}
 		if (stopped) {
 			if (files.length === 0) return gaveUp('the Session resolved no file', spent);
@@ -5365,7 +5381,7 @@ async function resolveMerge(
 	const marked = await markers();
 	if (marked !== null) return gaveUp(marked, fixed.spent);
 	const all = [summary, ...fixed.summaries].join('\n\n');
-	if (!(await tree.commitConflictFix(round, all, session))) {
+	if (!(await tree.commitConflictFix(round, all, r.session()))) {
 		return gaveUp('no merge was left to commit', fixed.spent);
 	}
 	const pushed = await r.push(all, fixed.spent);
@@ -5490,7 +5506,7 @@ async function reviewFeature(
 	return joinAxes({ standards, spec });
 }
 
-// One axis of the Review: its Session, retried after a passing fault, logged with its axis.
+// One axis of the Review: its Session, through the Session runner, logged with its axis.
 async function reviewAxis(o: {
 	readonly deps: Deps;
 	readonly setup: Setup;
@@ -5510,17 +5526,21 @@ async function reviewAxis(o: {
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
 	const name = AXIS_NAMES[axis];
-	// each axis's ledger line is its own, so its cost and Session read apart
-	const log = (entry: LogEntry) => o.log({ ...entry, axis });
-	const { outcome: got } = await retryPassing<ReviewOutcome>({
-		budgetUsd: setup.limits.reviewUsd,
-		enough: (usd) => allowanceOf(deps)(usd, 0).enough,
-		reset: () => tree.revert(before),
-		sleep: deps.sleep,
-		signal: setup.signal,
-		run: (budgetUsd, attempt) => {
-			const sessionId = deps.newId();
-			deps.say(`${hash(feature.id)}: review, ${name} axis, session ${sessionId}`);
+	// each issue the axis found, tagged with the axis
+	const issuesOf = (review: Review) => review.issues.map((i) => ({ ...i, axis }));
+	const { answer: got, sessionId } = await runSession<ReviewOutcome>(runnerOf(deps, setup, tree), {
+		name: `${hash(feature.id)}: ${name} axis`,
+		start: {
+			kind: 'fresh',
+			said: (id) => `${hash(feature.id)}: review, ${name} axis, session ${id}`
+		},
+		reset: { to: 'commit', commit: before },
+		usd: setup.limits.reviewUsd,
+		// every Try together runs within the review's minutes
+		deadline: deps.now().getTime() + setup.limits.reviewMinutes * 60_000,
+		// each axis's ledger line is its own, so its cost and Session read apart
+		line: { step: 'review', ticket: null, axis },
+		building: (id, attempt) =>
 			deps.status.doing(
 				show({
 					ticket: null,
@@ -5528,46 +5548,43 @@ async function reviewAxis(o: {
 					round: null,
 					rounds: null,
 					...(attempt > 1 ? { retry: { attempt, of: TRIES } } : {}),
-					session: sessionId,
+					session: id,
 					tickets
 				})
-			);
-			return deps.codingAgent.review({
+			),
+		request: ({ sessionId: id, budgetUsd, minutes }) =>
+			deps.codingAgent.review({
 				kind: 'review',
 				axis,
 				at: tree.at,
-				sessionId,
+				sessionId: id,
 				feature,
 				tickets: built,
 				declined,
 				...(axis === 'spec' && o.proofs.length > 0 ? { proofs: o.proofs } : {}),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
+				...(minutes === undefined ? {} : { minutes }),
 				budgetUsd
-			});
-		},
-		record: (failed) =>
-			log({
-				ticket: null,
-				step: 'review',
-				session: failed.sessionId,
-				costUsd: failed.costUsd,
-				...sessionFactsOf(failed),
-				outcome: `failed: ${failed.why}`,
-				end: 'failed',
-				failure: 'passing'
 			}),
-		retrying: (attempt, why) =>
-			deps.say(
-				`${hash(feature.id)}: ${name} axis: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-			)
+		outcome: (answer) => {
+			switch (answer.kind) {
+				case 'paused':
+					return { outcome: `paused: ${answer.why}`, end: 'paused' };
+				// no Session ran, so the ledger has no line
+				case 'skipped':
+					return null;
+				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+				case 'reviewed':
+					return { outcome: verdictOf(issuesOf(answer.review)), end: 'done' };
+				// a stopped review is one that did not finish: the run is past its last Ticket
+				case 'aborted':
+					return { outcome: `failed: ${STOPPED}`, end: 'stopped' };
+				case 'failed':
+					return { outcome: `failed: ${answer.why}`, end: 'failed' };
+			}
+		},
+		log: o.log
 	});
-	const entry = {
-		ticket: null,
-		step: 'review' as const,
-		session: got.sessionId,
-		costUsd: got.costUsd,
-		...sessionFactsOf(got)
-	};
 	const unfinished = (): AxisReview => {
 		note({
 			kind: 'review',
@@ -5575,26 +5592,24 @@ async function reviewAxis(o: {
 			verdict: null,
 			summary: null,
 			issues: [],
-			session: got.sessionId
+			session: sessionId
 		});
 		return { kind: 'unfinished' };
 	};
 	switch (got.kind) {
 		case 'paused':
-			log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 			return { kind: 'paused', pause: { why: got.why, ...pauseFacts(got) } };
-		// no Session ran, so the ledger has no line; the Logbook says it was skipped
+		// the Logbook says it was skipped
 		case 'skipped':
 			deps.say(`${hash(feature.id)}: review, ${name} axis ${SKIPPED_TEXT}`);
 			note({ kind: 'reviewSkipped', axis });
 			return { kind: 'skipped' };
 		case 'reviewed': {
-			// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
 			const { summary } = got.review;
-			const issues = got.review.issues.map((i) => ({ ...i, axis }));
+			const issues = issuesOf(got.review);
+			// Nightjar's verdict, as the ledger line has it
 			const verdict = verdictOf(issues);
-			log({ ...entry, outcome: verdict, end: 'done' });
-			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
+			note({ kind: 'review', axis, verdict, summary, issues, session: sessionId });
 			return {
 				kind: 'reviewed',
 				summary,
@@ -5602,12 +5617,8 @@ async function reviewAxis(o: {
 				...(got.review.criteria === undefined ? {} : { criteria: got.review.criteria })
 			};
 		}
-		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
-			log({ ...entry, outcome: 'failed: stopped by a person', end: 'stopped' });
-			return unfinished();
 		case 'failed':
-			log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 			return unfinished();
 	}
 }

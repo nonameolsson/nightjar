@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Args } from './args.js';
 import type { Ready } from './checks.js';
 import type { CodeHost } from './code-host.js';
-import { logsPath, type CodingAgent } from './coding-agent.js';
+import { logsPath, type CodingAgent, type RetroOutcome } from './coding-agent.js';
 import {
 	planCreate,
 	planLedgerLine,
@@ -45,6 +45,7 @@ import {
 } from './retro-record.js';
 import { say, why } from './say.js';
 import { renderSession } from './session-render.js';
+import { ledgerWriter, runSession, sleepFor } from './session-runner.js';
 import { onNoFeature, sessionEndOf, type Entry, type Spend } from './spend.js';
 
 export const RETRO_DAYS = MEASURE_DAYS;
@@ -236,6 +237,9 @@ export interface RetroDeps extends PlanDeps {
 	readonly dailyUsd: number;
 	readonly now: () => Date;
 	readonly newId: () => string;
+	// the wait before a Try after a Passing fault, which a person's Stop (`signal`) cuts short
+	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+	readonly signal?: AbortSignal;
 	// the Code host, read for the Corrections: which of Nightjar's pull requests merged, and their commits; without `pullState`, there are none
 	readonly codeHost: Pick<CodeHost, 'pullState'>;
 	// the repo's base branch, and a fetch of it from origin, outside the sandbox, so the Session can diff a merge: null when it fetched, else why not
@@ -357,36 +361,51 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 			`the last Retro whose Feature merged is ${last.name}: its Feature #${last.feature} merged ${last.mergedAt.slice(0, 10)}, so the retro says whether it helped`
 		);
 	}
-	const sessionId = d.newId();
-	const got = await d.agent.retro({
-		kind: 'retro',
-		sessionId,
-		folder: d.root,
-		budgetUsd,
-		minutes: RETRO_MINUTES,
-		days: RETRO_DAYS,
-		...listed,
-		more: failed.length - listed.failures.length,
-		issuesMore: issues.length - listed.issues.length,
-		preflightsMore: preflights.length - listed.preflights.length,
-		correctionsMore: corrections.length - listed.corrections.length,
-		correctionsNote,
-		base: d.baseBranch,
-		last
-	});
-	const end = d.now();
-	d.spend.record({
-		at: end.toISOString(),
-		repo: d.repo,
-		feature: '',
-		ticket: null,
-		branch: '',
-		step: 'retro',
-		session: got.sessionId,
-		costUsd: got.costUsd,
-		...planLedgerLine(got),
-		durationMs: Math.max(0, end.getTime() - now.getTime())
-	});
+	const ledger = ledgerWriter(
+		{ now: d.now, record: (entry) => d.spend.record(entry) },
+		{ repo: d.repo, feature: '', branch: '' }
+	);
+	// the Session runner gives a Passing fault another Try, each on a Session of its own; the Retro writes nothing, so nothing is put back between Tries
+	const ran = await runSession<RetroOutcome>(
+		{
+			newId: d.newId,
+			say: d.say,
+			sleep: d.sleep,
+			now: d.now,
+			allowance: (cap, spent) => d.spend.allowance(cap, spent),
+			...(d.signal === undefined ? {} : { signal: d.signal }),
+			tree: { revert: () => Promise.resolve(), restore: () => Promise.resolve() }
+		},
+		{
+			name: 'the retro',
+			start: { kind: 'fresh' },
+			reset: { to: 'nothing' },
+			usd: budgetUsd,
+			deadline: now.getTime() + RETRO_MINUTES * 60_000,
+			line: { step: 'retro', ticket: null },
+			request: (t) =>
+				d.agent.retro({
+					kind: 'retro',
+					sessionId: t.sessionId,
+					folder: d.root,
+					budgetUsd: t.budgetUsd,
+					minutes: t.minutes ?? RETRO_MINUTES,
+					days: RETRO_DAYS,
+					...listed,
+					more: failed.length - listed.failures.length,
+					issuesMore: issues.length - listed.issues.length,
+					preflightsMore: preflights.length - listed.preflights.length,
+					correctionsMore: corrections.length - listed.corrections.length,
+					correctionsNote,
+					base: d.baseBranch,
+					last
+				}),
+			building: () => ledger.started(),
+			outcome: planLedgerLine,
+			log: ledger.write
+		}
+	);
+	const got = ran.answer;
 	if (got.kind === 'failed' || got.kind === 'paused') {
 		d.error(`the retro's Session ${got.kind === 'failed' ? 'failed' : 'paused'}: ${got.why}`);
 		return 1;
@@ -449,7 +468,7 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 		error(create);
 		return 2;
 	}
-	return withPlanAgent(args, ready, (agent) =>
+	return withPlanAgent(args, ready, (agent, signal) =>
 		runRetro({
 			root,
 			repo: adapters.repo,
@@ -460,6 +479,8 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			newId: () => randomUUID(),
 			say,
 			error,
+			sleep: sleepFor,
+			signal,
 			...(create === undefined ? {} : { create }),
 			codeHost: adapters.codeHost,
 			baseBranch: ready.baseBranch,

@@ -319,6 +319,10 @@ _Avoid_: run, conversation, chat, job, trace
 How a Session ends when the fault says nothing of its work: the model overloaded, a server error or a network fault on the way to it, or the Coding agent failing to start. The work gets another **Try**, a Session of its own, from the same starting point after a wait, three Tries in all while its money and minutes allow; a Session that ran out of money, or failed any other way, gets none.
 _Avoid_: passing failure, passing reason, transient error, retry
 
+**Session runner**:
+What runs one Session of any kind of work, from its Session id to its ledger lines (`src/session-runner.ts`). A Session that ends on a Passing fault (an overload, a 5xx error or a network fault, or `claude` not starting) gets another Try from the same starting point, after 30 seconds and then after 2 minutes, three Tries in all, while the work's money and minutes leave room after the wait. Each Try is its own ledger line. The Coding agent below it stays one call, one Session.
+_Avoid_: retry helper, retry loop, session manager
+
 **Helper**:
 A named piece of work the Coding agent may hand off inside a Session, with its own instructions, tools and model. It stays inside that Session's sandbox and deny rules, and what it spends counts against the Session's budget. Nightjar ships some, and a repo adds its own, which reach every Session but the Preflight, the Review, the Retro and the Survey.
 _Avoid_: agent, subagent, worker, sub-session

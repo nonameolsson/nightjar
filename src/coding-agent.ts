@@ -151,6 +151,8 @@ interface Work {
 	readonly budgetUsd: number;
 	// the Session Claude's usage limit cut off on this piece of work, which this request resumes after the reset (docs/adr/0019): it goes on with CUT_PROMPT in place of the request's own prompt, under the request's settings, schema and budget
 	readonly cut?: string;
+	// the most minutes the Session may run: what is left of its work's minutes after its earlier Tries; left out, the work's own minutes
+	readonly minutes?: number;
 }
 
 export interface BuildRequest extends Work {
@@ -239,6 +241,8 @@ export interface FeedbackRequest extends Work {
 	// only trusted feedback, none of it named in a Factory-Feedback trailer yet
 	readonly feedback: readonly Feedback[];
 	readonly diff: { readonly text: string; readonly truncated: boolean };
+	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
+	readonly minutes?: number;
 }
 
 export interface ReviewRoundRequest extends Work {
@@ -254,6 +258,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// "note": the Feature's Workflow writes a note, so the round may revise only the note
 	readonly output?: 'note';
+	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
+	readonly minutes?: number;
 }
 
 // A Conflict fix: Nightjar's merge of the base into the branch stopped on `files`, which a new Session resolves, or stopped on none and the repo's check fails on it, which the Session fixes.
@@ -559,7 +565,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 
 	// A request with a `cut` resumes that Session, whose transcript it goes on writing, and says only CUT_PROMPT.
 	const request = (
-		work: Pick<Work, 'budgetUsd' | 'cut'> & { readonly at: Pick<FeatureBranch, 'folder'> },
+		work: Pick<Work, 'budgetUsd' | 'cut' | 'minutes'> & {
+			readonly at: Pick<FeatureBranch, 'folder'>;
+		},
 		over: Pick<SessionRequest, 'prompt' | 'sessionId'> & Partial<SessionRequest>
 	): SessionRequest => {
 		const cut =
@@ -571,7 +579,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			tools: BUILD_TOOLS,
 			settings: buildSettings(setup.allowedCommands),
 			budgetUsd: work.budgetUsd,
-			minutes: setup.limits.ticketMinutes,
+			minutes: work.minutes ?? setup.limits.ticketMinutes,
 			log: join(logsPath(setup.root), `${id}.jsonl`),
 			plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
 			allowApiKey: setup.allowApiKey,
@@ -851,6 +859,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				}),
 				sessionId: req.sessionId,
 				schema: FEEDBACK_SCHEMA,
+				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...pick()
 			}),
 			(output) => {
@@ -909,6 +918,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...noting(req.output),
 				sessionId: req.sessionId,
 				schema: REVIEW_ROUND_SCHEMA,
+				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...pick(setup.review)
 			}),
 			(output) => {
@@ -934,7 +944,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				schema: JUDGE_SCHEMA,
 				tools: REVIEW_TOOLS,
 				settings: reviewSettings(),
-				minutes: setup.limits.reviewMinutes,
+				minutes: req.minutes ?? setup.limits.reviewMinutes,
 				...pick(setup.review)
 			}),
 			(output) => {
@@ -1095,7 +1105,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						schema: spec ? SPEC_REVIEW_SCHEMA : REVIEW_SCHEMA,
 						tools: REVIEW_TOOLS,
 						settings: reviewSettings(),
-						minutes: setup.limits.reviewMinutes,
+						minutes: req.minutes ?? setup.limits.reviewMinutes,
 						...pick(setup.review)
 					}),
 					(output) => {

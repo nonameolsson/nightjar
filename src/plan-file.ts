@@ -113,11 +113,11 @@ export function planCreate(args: Args, ready: Ready): PlanCreate | string | unde
 	return typeof writer === 'string' ? writer : { writer, go: ready.config.signals.go };
 }
 
-// Runs `work` with a Coding agent on the run's login, model and effort, which Ctrl-C stops.
+// Runs `work` with a Coding agent on the run's login, model and effort, which Ctrl-C stops: `signal` is that Stop, for a wait between Tries.
 export async function withPlanAgent(
 	args: Args,
 	ready: Ready,
-	work: (agent: CodingAgent) => Promise<number>
+	work: (agent: CodingAgent, signal: AbortSignal) => Promise<number>
 ): Promise<number> {
 	const { root, config } = ready;
 	const stop = new AbortController();
@@ -141,7 +141,7 @@ export async function withPlanAgent(
 		(req) => runSession(req)
 	);
 	try {
-		return await work(agent);
+		return await work(agent, stop.signal);
 	} finally {
 		process.off('SIGINT', abort);
 		process.off('SIGTERM', abort);

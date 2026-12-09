@@ -52,7 +52,7 @@ export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	explore: 'Exploration'
 };
 
-// The words for a Session tried again after a passing fault.
+// The words for a Session tried again after a Passing fault.
 export const retryText = (retry: { readonly attempt: number; readonly of: number }) =>
 	`retrying after a passing fault, try ${String(retry.attempt)} of ${String(retry.of)}`;
 

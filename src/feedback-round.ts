@@ -1,17 +1,12 @@
-// A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered.
+// A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered. The Session runs through the Session runner, so a Passing fault gets another Try.
 import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
-import type { CodingAgent } from './coding-agent.js';
+import type { CodingAgent, FeedbackOutcome } from './coding-agent.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
+import { TRIES, type RunRound, type Stopped } from './session-runner.js';
 import type { WaitingComment } from './status-note.js';
-import {
-	sessionFactsOf,
-	type Allowance,
-	type Entry,
-	type LogEntry,
-	type SessionEnd
-} from './spend.js';
+import type { Allowance, Entry } from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import { FEEDBACK_ASKED_TRAILER, FEEDBACK_TRAILER, trailersOf, type Worktree } from './worktree.js';
@@ -48,12 +43,12 @@ export type FeedbackRoundEnd =
 export interface FeedbackRoundContext {
 	readonly codeHost: CodeHost;
 	readonly codingAgent: Pick<CodingAgent, 'feedback'>;
-	readonly newId: () => string;
 	readonly say: (line: string) => void;
+	readonly now: () => Date;
 	readonly setup: {
 		readonly check: string;
-		// a round runs on a Ticket's budget
-		readonly limits: { readonly ticketUsd: number };
+		// a round runs on a Ticket's money and minutes
+		readonly limits: { readonly ticketUsd: number; readonly ticketMinutes: number };
 	};
 	readonly feature: Feature;
 	readonly tree: Pick<
@@ -65,12 +60,15 @@ export interface FeedbackRoundContext {
 	readonly allowance: (cap: number, spent: number) => Allowance;
 	// the check's fix rounds, in the round's Session
 	readonly fix: (work: FixWork) => Promise<FixEnd>;
-	readonly log: (entry: LogEntry) => void;
+	// runs the round's Session through the Session runner, which makes its ids, marks the run building and writes the ledger lines
+	readonly session: RunRound;
 	// writes the Feature's Logbook
 	readonly note: Note;
-	readonly building: (session: string) => void;
-	// the round has feedback to answer and is about to start its Session: the Status note says which pull request and how many replies
-	readonly started: (round: { readonly pull: number; readonly replies: number }) => Promise<void>;
+	// the round has feedback to answer and is about to start its Session, or its Try `retry` after a Passing fault: the Status note says which pull request and how many replies
+	readonly started: (
+		round: { readonly pull: number; readonly replies: number },
+		retry?: { readonly attempt: number; readonly of: number }
+	) => Promise<void>;
 	// the id of the request for changes that started a round with no Go, which its commit names
 	readonly asked?: string;
 	// the round's Session a run before kept when the usage limit cut it off, taken as the round starts it: it goes on in place of a new one; null for none
@@ -109,30 +107,69 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const cap = setup.limits.ticketUsd;
 	const before = await tree.head();
 	const resumed = (await ctx.resume?.()) ?? null;
-	const sessionId = resumed?.session ?? ctx.newId();
 	const name = `#${feature.id} Feedback round`;
-	ctx.say(
-		`${name}: ${String(todo.length)} unanswered on ${pull.url}, ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`
-	);
-	await ctx.started({ pull: pull.id, replies: todo.length });
-	ctx.building(sessionId);
-	const got = await ctx.codingAgent.feedback({
-		kind: 'feedback',
-		at: tree.at,
-		sessionId,
-		feature,
-		feedback: todo,
-		diff: await tree.diff(DIFF_CHARS),
-		...(resumed === null ? {} : { cut: resumed.session }),
-		budgetUsd: resumed === null ? cap : ctx.allowance(cap, resumed.spent).usd
+	const round = { pull: pull.id, replies: todo.length };
+	await ctx.started(round);
+	const diff = await tree.diff(DIFF_CHARS);
+	// what the Session said of each piece of an answer; a piece it left out is not answered
+	const saidIn = (answer: FeedbackOutcome | Stopped) =>
+		new Map(answer.kind === 'answered' ? answer.items.map((i) => [i.id, i]) : []);
+	const answeredIn = (answer: FeedbackOutcome | Stopped) =>
+		todo.filter((f) => saidIn(answer).get(f.id)?.answered === true);
+	if (resumed !== null)
+		ctx.say(
+			`${name}: ${String(todo.length)} unanswered on ${pull.url}, resuming session ${resumed.session}`
+		);
+	// each Try, from the commit before the round, on a Ticket's money and minutes; a Session the usage limit cut off is resumed in each Try on the work it left, which no Try puts back
+	const ran = await ctx.session<FeedbackOutcome>({
+		name,
+		start:
+			resumed === null
+				? {
+						kind: 'fresh',
+						said: (id) => `${name}: ${String(todo.length)} unanswered on ${pull.url}, session ${id}`
+					}
+				: { kind: 'resume', sessionId: resumed.session },
+		reset: resumed === null ? { to: 'commit', commit: before } : { to: 'nothing' },
+		usd: resumed === null ? cap : ctx.allowance(cap, resumed.spent).usd,
+		deadline: ctx.now().getTime() + setup.limits.ticketMinutes * 60_000,
+		line: { step: 'feedback', ticket: null },
+		request: (t) =>
+			ctx.codingAgent.feedback({
+				kind: 'feedback',
+				at: tree.at,
+				sessionId: t.sessionId,
+				feature,
+				feedback: todo,
+				diff,
+				...(resumed === null ? {} : { cut: resumed.session }),
+				budgetUsd: t.budgetUsd,
+				...(t.minutes === undefined ? {} : { minutes: t.minutes })
+			}),
+		outcome: (answer) => {
+			switch (answer.kind) {
+				case 'aborted':
+					return { outcome: 'stopped by a person', end: 'stopped' };
+				case 'paused':
+					return { outcome: `paused: ${answer.why}`, end: 'paused' };
+				case 'failed':
+					return { outcome: `failed: ${answer.why}`, end: 'failed' };
+				case 'blocked':
+					return { outcome: 'blocked', end: 'gaveUp' };
+				case 'answered':
+					return {
+						outcome: `answered ${String(answeredIn(answer).length)} of ${String(todo.length)}`,
+						end: 'done'
+					};
+			}
+		},
+		retrying: (attempt) => ctx.started(round, { attempt, of: TRIES })
 	});
+	// the last Try's answer; its Session id is the one the round's commit, Logbook entry and fix rounds name
+	const got = ran.answer;
 	const earlier = resumed?.summaries ?? [];
-	const entry = { ticket: null, step: 'feedback' as const, session: got.sessionId };
-	const log = (outcome: string, end: SessionEnd, extra: Partial<LogEntry> = {}) =>
-		ctx.log({ ...entry, costUsd: got.costUsd, ...sessionFactsOf(got), outcome, end, ...extra });
 
-	// what the Session said of each piece; a piece it left out is not answered
-	const said = new Map(got.kind === 'answered' ? got.items.map((i) => [i.id, i]) : []);
+	const said = saidIn(got);
 	const isAnswered = (f: Feedback) => said.get(f.id)?.answered === true;
 	const noteOf = (f: Feedback) => {
 		const note = said.get(f.id)?.note.trim() ?? '';
@@ -196,30 +233,18 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		return halt;
 	};
 
-	if (got.kind === 'paused') {
-		log(`paused: ${got.why}`, 'paused');
+	if (got.kind === 'paused')
 		return halted(got, {
 			session: got.sessionId,
-			spent: (resumed?.spent ?? 0) + got.costUsd,
+			spent: (resumed?.spent ?? 0) + ran.usd,
 			rounds: resumed?.rounds ?? 0,
 			quickRounds: resumed?.quickRounds ?? 0,
 			summaries: earlier
 		});
-	}
-	if (got.kind === 'aborted') {
-		log('stopped by a person', 'stopped');
-		return halted(got);
-	}
-	if (got.kind === 'failed') {
-		log(`failed: ${got.why}`, 'failed', { failure: got.failure });
-		return failed(got.why);
-	}
-	if (got.kind === 'blocked') {
-		log('blocked', 'gaveUp');
-		return failed(`it reports itself blocked: ${got.blocker}`);
-	}
+	if (got.kind === 'aborted') return halted(got);
+	if (got.kind === 'failed') return failed(got.why);
+	if (got.kind === 'blocked') return failed(`it reports itself blocked: ${got.blocker}`);
 	const yes = todo.filter(isAnswered);
-	log(`answered ${String(yes.length)} of ${String(todo.length)}`, 'done');
 	if (yes.length === 0) return failed('it answered none of the feedback');
 
 	// the quick command and then the check run first, in the fix's own hands
@@ -228,7 +253,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		name,
 		sessionId: got.sessionId,
 		cap,
-		spent: (resumed?.spent ?? 0) + got.costUsd,
+		spent: (resumed?.spent ?? 0) + ran.usd,
 		of: { kind: 'feedback' },
 		...(resumed === null
 			? {}

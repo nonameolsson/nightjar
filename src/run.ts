@@ -91,7 +91,7 @@ export interface BusySlot {
 	// the round, of how many there may be; null for work that has no rounds
 	readonly round: number | null;
 	readonly rounds: number | null;
-	// set while the Session is tried again after a passing fault: its try, of how many
+	// set while the Session is tried again after a Passing fault: its Try, of how many
 	readonly retry: { readonly attempt: number; readonly of: number } | null;
 	readonly sessionStartedAt: string;
 	// the last readable lines of the Session, oldest first

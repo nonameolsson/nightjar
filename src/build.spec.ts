@@ -123,7 +123,7 @@ import { baseLine, botPullMarker } from './base-line.js';
 const SPEC_ONLY = (summary: string) => `**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: ${summary}`;
 
 // What the scripted agent does with each Ticket's build, by the Ticket's id.
-// 'flaky' fails for a passing reason `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
+// 'flaky' ends on a Passing fault `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
 type Act =
 	| 'build'
 	| 'ask'
@@ -208,7 +208,7 @@ interface World {
 	// whether the Preflight leaves a changed file; the default does not
 	preflightWrites: boolean;
 	acts: Record<string, Act>;
-	// how many passing failures a 'flaky' Ticket has before it builds
+	// how many Passing faults a 'flaky' Ticket has before it builds
 	flaky: number;
 	// the waits the loop asked for between tries
 	readonly waits: number[];
@@ -1217,6 +1217,34 @@ describe('the Preflight', () => {
 			ticket: null,
 			session: askedOf(world, 'preflight')[0]?.sessionId
 		});
+	});
+
+	it('says the Try on the Status note while a Preflight waits to try again after a Passing fault', async () => {
+		const world = makeWorld();
+		const seen: string[] = [];
+		world.preflightAgent = (req) => {
+			seen.push(headlineOf(world));
+			return askedOf(world, 'preflight').length === 1
+				? {
+						kind: 'failed',
+						why: 'overloaded',
+						failure: 'passing',
+						sessionId: req.sessionId,
+						costUsd: 0.1
+					}
+				: {
+						kind: 'answered',
+						answer: { answer: 'buildable' },
+						sessionId: req.sessionId,
+						costUsd: 0.4
+					};
+		};
+		await buildFeature(deps(world), on(world), '1');
+		expect(seen).toEqual([
+			'**Building**: Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket.',
+			'**Building**: Preflight: Nightjar reads this Feature to check that its Sessions can build it, before its first Ticket, retrying after a fault (try 2 of 3).'
+		]);
+		expect(preflights(world).map((e) => e.failure)).toEqual(['passing', undefined]);
 	});
 
 	it('runs no Preflight on a Feature with a Ticket already built on its branch', async () => {
@@ -3496,6 +3524,24 @@ describe('buildFeature', () => {
 			['built', undefined]
 		]);
 		expect(world.tracker.said('2')).toEqual([]);
+	});
+
+	it("gives a build's later Tries the minutes left of the Ticket's, and starts none the wait would leave no minutes for", async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'flaky';
+		// 24 seconds, less than the 30 the first wait takes
+		await buildFeature(
+			deps(world),
+			setup(world, { limits: { ...LIMITS, ticketMinutes: 0.4 } }),
+			'1'
+		);
+		expect(askedOf(world, 'build').map((r) => [r.ticket.id, r.minutes])).toEqual([['2', 0.4]]);
+		expect(world.waits).toEqual([]);
+		expect(
+			ledger(world)
+				.filter((e) => e.step === 'build' && e.ticket === '2')
+				.map((e) => e.failure)
+		).toEqual(['passing']);
 	});
 
 	it('tries a fix round again after a passing failure, from what the build left', async () => {
@@ -5993,6 +6039,108 @@ describe('the Pull-check pass in --watch', () => {
 		});
 	});
 
+	describe('a Passing fault in the fix', () => {
+		const overloaded = (req: FixRequest, tried: number): FixOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.resume,
+			costUsd: 1
+		});
+		// the fix Session writes a file of its own each Try, and fails on a Passing fault the first `faults` times; a fix round after it turns the check green
+		const flaky = (world: World, faults: number) => {
+			let tried = 0;
+			world.fixAgent = (req) => {
+				if (req.of.kind === 'pullChecks') {
+					tried += 1;
+					write(world, req.at.folder, `try-${String(tried)}.txt`);
+					if (tried <= faults) return overloaded(req, tried);
+				}
+				if (req.of.kind === 'build') world.checkOk = true;
+				return { kind: 'fixed', summary: 'Set TZ.', sessionId: req.resume, costUsd: 1 };
+			};
+		};
+		const pullFixes = (world: World) =>
+			askedOf(world, 'fix').filter((f) => f.of.kind === 'pullChecks');
+		const lines = (world: World) =>
+			ledger(world)
+				.filter((e) => e.step === 'pullChecks')
+				.map((e) => [e.session, e.outcome, e.failure]);
+		const FAULT = 'claude exited with code 1 and no result: overloaded, try 1';
+
+		it("tries the fix again in the head commit's Session from the commit before it, then commits and pushes", async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			flaky(world, 1);
+			const waited = world.waits.length;
+			await queue(watch(world), false);
+
+			expect(pullFixes(world).map((f) => [f.resume, f.budgetUsd])).toEqual([
+				['session-2', LIMITS.pullFixUsd],
+				['session-2', LIMITS.pullFixUsd - 1]
+			]);
+			expect(world.waits.slice(waited)).toEqual([30_000]);
+			// the failed Try's work is gone; the commit holds the fixing Try's
+			expect(has(world, 'try-1.txt')).toBe(false);
+			expect(has(world, 'try-2.txt')).toBe(true);
+			expect(world.trees.subjects(tree())[0]).toBe('Fix the Pull checks, round 1');
+			expect(world.host.pushes.filter((p) => p.branch === 'factory/1-one-escape')).toHaveLength(2);
+			expect(world.tracker.signalsOf('1')).toEqual([]);
+			expect(lines(world)).toEqual([
+				['session-2', `pull checks 1 failed: ${FAULT}`, 'passing'],
+				['session-2', 'pull checks 1', undefined]
+			]);
+		});
+
+		it('gives a fresh fix a new Session each Try, and its fix rounds resume the one the last Try ran under', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			world.goneSessions.add('session-2');
+			world.checkOk = false;
+			flaky(world, 1);
+			let n = 0;
+			await queue(watch(world, { deps: { newId: () => `fresh-${String((n += 1))}` } }), false);
+
+			expect(askedOf(world, 'fix').map((f) => [f.of.kind, f.resume])).toEqual([
+				['pullChecks', 'fresh-1'],
+				['pullChecks', 'fresh-2'],
+				['build', 'fresh-2']
+			]);
+			expect(world.trees.messages(tree())[0]).toMatch(/\nFactory-Session: fresh-2$/);
+			expect(loggedOf(world, 'pullFix')).toMatchObject([{ end: 'pushed', session: 'fresh-2' }]);
+			expect(lines(world)).toEqual([
+				['fresh-1', `pull checks 1 failed: ${FAULT}`, 'passing'],
+				['fresh-2', 'pull checks 1', undefined],
+				['fresh-2', 'round 1', undefined]
+			]);
+		});
+
+		it('starts no further Try when the fix has no money left for one, and gives up', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			flaky(world, 1);
+			const waited = world.waits.length;
+			await queue(watch(world, { setup: { limits: { ...LIMITS, pullFixUsd: 1 } } }), false);
+
+			expect(pullFixes(world)).toHaveLength(1);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			expect(lines(world)).toEqual([['session-2', `pull checks 1 failed: ${FAULT}`, 'passing']]);
+		});
+
+		it('starts no further Try when the wait would leave the fix no minutes, and gives up', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			flaky(world, 1);
+			const waited = world.waits.length;
+			await queue(watch(world, { setup: { limits: { ...LIMITS, pullFixMinutes: 0.4 } } }), false);
+
+			expect(pullFixes(world).map((f) => f.minutes)).toEqual([0.4]);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+		});
+	});
+
 	it('commits a green fix as one new commit with a Factory-Pull-Fix: 1 trailer and pushes it, the earlier commits unchanged', async () => {
 		const world = makeWorld();
 		await redDraft(world);
@@ -7305,6 +7453,79 @@ describe('the Conflict fix in --watch', () => {
 		});
 	});
 
+	describe('a Passing fault in the fix', () => {
+		const FAULT = 'claude exited with code 1 and no result: overloaded, try 1';
+		// the Session writes a file of its own each Try, and fails on a Passing fault the first time
+		const flaky = (world: World) => {
+			const { conflictsAgent } = world;
+			let tried = 0;
+			world.conflictsAgent = (req) => {
+				tried += 1;
+				write(world, req.at.folder, `try-${String(tried)}.txt`);
+				if (tried > 1) return conflictsAgent(req);
+				return {
+					kind: 'failed',
+					why: FAULT,
+					failure: 'passing',
+					sessionId: req.sessionId,
+					costUsd: 1
+				};
+			};
+		};
+
+		it('tries the fix again in a new Session on the base merged again, then pushes the merge commit', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			flaky(world);
+			const waited = world.waits.length;
+			await queue(watch(world), false);
+
+			const asked = askedOf(world, 'conflicts');
+			expect(asked.map((a) => [a.files, a.budgetUsd])).toEqual([
+				[['ticket-2.txt'], LIMITS.conflictFixUsd],
+				[['ticket-2.txt'], LIMITS.conflictFixUsd - 1]
+			]);
+			const [first, second] = asked.map((a) => a.sessionId);
+			expect(second).not.toBe(first);
+			expect(world.waits.slice(waited)).toEqual([30_000]);
+			// the failed Try's work is gone; the merge commit holds the resolving Try's
+			expect(has(world, 'try-1.txt')).toBe(false);
+			expect(has(world, 'try-2.txt')).toBe(true);
+			expect(subjects(world)[0]).toBe('Merge origin/main into the branch, conflict fix round 1');
+			expect(world.host.branchMessages(BRANCH)?.at(-1)).toContain(
+				`Factory-Session: ${second ?? ''}`
+			);
+			expect(pushesOf(world)).toBe(2);
+			expect(left(world)).toEqual([]);
+			expect(conflictsLines(world)).toEqual([
+				[first, 1, `conflicts 1 failed: ${FAULT}`],
+				[second, 2, 'conflicts 1']
+			]);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'conflicts')
+					.map((e) => e.failure)
+			).toEqual(['passing', undefined]);
+			expect(loggedOf(world, 'conflictFix')).toMatchObject([{ end: 'pushed', session: second }]);
+		});
+
+		it('starts no further Try when the wait would leave the fix no minutes, and gives up', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			flaky(world);
+			const waited = world.waits.length;
+			await queue(
+				watch(world, { setup: { limits: { ...LIMITS, conflictFixMinutes: 0.4 } } }),
+				false
+			);
+
+			expect(askedOf(world, 'conflicts').map((a) => a.minutes)).toEqual([0.4]);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(pushesOf(world)).toBe(1);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+		});
+	});
+
 	describe("the fix's Logbook entries", () => {
 		it('writes a Conflict fix that pushed as its own entry: the files the merge stopped on, its round of its limit, and its Session', async () => {
 			const world = makeWorld();
@@ -8485,6 +8706,107 @@ describe('a Feedback round on the draft pull request', () => {
 		});
 	});
 
+	describe('a Passing fault in the round', () => {
+		const overloaded = (req: FeedbackRequest, tried: number): FeedbackOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+
+		it('tries the round again from the commit before it, replies to the Feedback, and gives the Feature no needs info', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const id = lineComment(world, pull);
+			const before = subjects(world);
+			const waited = world.waits.length;
+			let tried = 0;
+			world.feedbackAgent = (req) => ((tried += 1) === 1 ? overloaded(req, tried) : answerAll(req));
+
+			await again();
+			const [first, second] = rounds(world);
+			expect(world.waits.slice(waited)).toEqual([30_000]);
+			expect(second?.sessionId).not.toBe(first?.sessionId);
+			// the failed Try's work is gone; the commit holds the answering Try's
+			expect(has(world, `feedback-${first?.sessionId ?? ''}.txt`)).toBe(false);
+			expect(has(world, `feedback-${second?.sessionId ?? ''}.txt`)).toBe(true);
+			expect(subjects(world)).toEqual(['Answer feedback on the pull request', ...before]);
+			expect(newest(world)).toContain(`Factory-Session: ${second?.sessionId ?? ''}`);
+			expect(world.host.threads).toEqual([
+				{ pull: pull.id, id, body: `Answered in c0ffee3: Changed it for ${id}.${FOOTER}` }
+			]);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'feedback')
+					.map((e) => [e.session, e.outcome.slice(0, 7), e.failure])
+			).toEqual([
+				[first?.sessionId, 'failed:', 'passing'],
+				[second?.sessionId, 'answere', undefined]
+			]);
+		});
+
+		it('names the retry on the Status note while the next Try is under way', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			let tried = 0;
+			world.feedbackAgent = (req) => ((tried += 1) === 1 ? overloaded(req, tried) : answerAll(req));
+			const notes: string[] = [];
+			const write = world.tracker.statusNote;
+			world.tracker.statusNote = (id, text) => {
+				notes.push(text);
+				return write(id, text);
+			};
+
+			await again();
+			expect(notes.map((n) => n.split('\n')[1])).toContain(
+				`**Building**: Feedback round on #${String(pull.id)}, answering 1 reply, retrying after a fault (try 2 of 3).`
+			);
+		});
+
+		it('throws the round away after a third Passing fault, its reason naming each Try', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			const before = subjects(world);
+			const waited = world.waits.length;
+			let tried = 0;
+			world.feedbackAgent = (req) => overloaded(req, (tried += 1));
+
+			await again();
+			expect(world.waits.slice(waited)).toEqual([30_000, 120_000]);
+			expect(rounds(world)).toHaveLength(3);
+			expect(subjects(world)).toEqual(before);
+			// the side branch keeps what the last Try left, not a mix of Tries
+			expect(world.trees.sides.has('factory/1-one-escape-attempt-feedback')).toBe(true);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+			const comment = world.tracker.said('1').at(-1) ?? '';
+			for (const n of ['1', '2', '3']) expect(comment).toContain(`try ${n}: claude exited`);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'feedback')
+					.map((e) => e.failure)
+			).toEqual(['passing', 'passing', 'passing']);
+		});
+
+		it('starts no further Try when the Ticket cap leaves no money for one', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world, {
+				limits: { ...LIMITS, ticketUsd: 1 }
+			});
+			lineComment(world, pull);
+			const waited = world.waits.length;
+			world.feedbackAgent = (req) => overloaded(req, 1);
+
+			await again();
+			expect(rounds(world)).toHaveLength(1);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+		});
+	});
+
 	it('records the round and its fix rounds in the ledger as feedback, counts them against the day, and shows them in the pull request', async () => {
 		const world = makeWorld();
 		const { pull, again } = await opened(world);
@@ -9345,6 +9667,84 @@ describe('a Review round', () => {
 		expect(ledger(world).filter((e) => e.step === 'reviewRound')).toMatchObject([
 			{ outcome: 'blocked', end: 'gaveUp' }
 		]);
+	});
+
+	describe('a Passing fault in the round', () => {
+		const overloaded = (req: ReviewRoundRequest, tried: number): ReviewRoundOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+
+		it('tries the round again from the commit before it, commits the fix, and runs the Review again', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+			let tried = 0;
+			world.reviewRoundAgent = (req) =>
+				(tried += 1) === 1
+					? overloaded(req, tried)
+					: {
+							kind: 'fixed',
+							summary: 'Fixed what the Review found.',
+							declined: [],
+							sessionId: req.sessionId,
+							costUsd: 2
+						};
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.waits).toEqual([30_000]);
+			expect(kinds(world)).toEqual([
+				'build',
+				'build',
+				'review',
+				'reviewRound',
+				'reviewRound',
+				'review'
+			]);
+			const [first, second] = askedOf(world, 'reviewRound');
+			expect(second?.sessionId).not.toBe(first?.sessionId);
+			expect(has(world, `review-${first?.sessionId ?? ''}.txt`)).toBe(false);
+			expect(subjects(world)).toEqual([
+				'Answer the Review, round 1',
+				'Use it in marks (#3)',
+				'Share the function (#2)'
+			]);
+			expect(newest(world)).toContain(`Factory-Session: ${second?.sessionId ?? ''}`);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'reviewRound')
+					.map((e) => [e.session, e.outcome.slice(0, 7), e.failure])
+			).toEqual([
+				[first?.sessionId, 'failed:', 'passing'],
+				[second?.sessionId, 'fixed', undefined]
+			]);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(world.tracker.signalsOf('1')).not.toContain('human');
+		});
+
+		it('throws the round away after a third Passing fault, its reason naming each Try', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			let tried = 0;
+			world.reviewRoundAgent = (req) => overloaded(req, (tried += 1));
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.waits).toEqual([30_000, 120_000]);
+			expect(askedOf(world, 'reviewRound')).toHaveLength(3);
+			// the side branch keeps what the last Try left, not a mix of Tries
+			expect(world.trees.sides.has('factory/1-one-escape-attempt-review')).toBe(true);
+			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'reviewRound')
+					.map((e) => e.failure)
+			).toEqual(['passing', 'passing', 'passing']);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			const comment = world.tracker.said('1').join('\n');
+			for (const n of ['1', '2', '3']) expect(comment).toContain(`try ${n}: claude exited`);
+		});
 	});
 
 	it("pauses before a round once the day's spend has reached the limit, gives the Go back, and still opens the draft", async () => {

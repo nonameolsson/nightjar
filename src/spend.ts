@@ -96,12 +96,12 @@ export interface Entry {
 export const onNoFeature = (step: Entry['step']): step is 'retro' | 'survey' =>
 	step === 'retro' || step === 'survey';
 
-// A ledger line as a piece of a build's work gives it: the run adds where and when. A Retro or a Survey is never part of a build.
+// A ledger line as a piece of work gives it: the run adds where and when. A Retro's line goes through the Session runner too, though no build runs it; a Survey writes its own.
 export interface LogEntry extends Omit<
 	Entry,
 	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end'
 > {
-	readonly step: BuildStep;
+	readonly step: BuildStep | 'retro';
 	// every writer that sets an outcome sets how it ended too
 	readonly end: SessionEnd;
 }
