@@ -3,6 +3,31 @@
 // Each Standing owns its hue across a region (its Mat's wash, its cards' edges, its count, its map boxes), with a mark of its own shape beside it; one blue for focus and selection.
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
+// A line glyph is a 10px SVG the stylesheet uses as a mask over a fill of the mark's hue, so one drawing serves every place a mark is drawn and `currentColor` is only the opaque stroke the mask reads.
+const glyph = (body: string): string =>
+	`mask: url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>${body}</svg>`)}") center / 100% 100% no-repeat;`;
+const LINE_GLYPHS = {
+	// three dots in a row
+	queued: glyph(
+		"<g fill='currentColor' stroke='none'><circle cx='1.5' cy='5' r='1.2'/><circle cx='5' cy='5' r='1.2'/><circle cx='8.5' cy='5' r='1.2'/></g>"
+	),
+	// a ring with a quarter gap
+	building: glyph("<path d='M5 1.2A3.8 3.8 0 1 1 1.2 5'/>"),
+	// a return arrow
+	handedBack: glyph("<path d='M3.5 1 1.5 3 3.5 5M1.5 3H6A2.5 2.5 0 0 1 6 8H3'/>"),
+	// an arrow up out of a line
+	draftOpened: glyph("<path d='M5 7V1.5M2.5 4 5 1.5 7.5 4M1.5 9H8.5'/>"),
+	// a bare cross
+	failed: glyph("<path d='M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5'/>"),
+	// a short filled bar
+	stopped: glyph(
+		"<rect x='0.5' y='3' width='9' height='4' rx='1' fill='currentColor' stroke='none'/>"
+	),
+	// Merged's Standing mark, a bare check (a Standing mark is filled, but a check has no inside)
+	check: glyph("<path stroke-width='1.8' d='M1 5.5 4 8.5 9 1.5'/>")
+} as const;
+// Merged's mark on a pseudo-element that was a disc: a check in the element's own hue
+const CHECK = `background: var(--h); border-radius: 0; ${LINE_GLYPHS.check}`;
 export const STYLE = `
 :root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
@@ -87,6 +112,7 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .mat[data-state="building"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .mat[data-state="waiting"] .tab::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .mat[data-state="pull"] .tab::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.mat[data-state="merged"] .tab::before { ${CHECK} }
 .tab h2 { font-size: 13px; font-weight: 600; }
 .tally { color: var(--muted); font-size: 12px; font-style: normal; font-weight: 500; }
 .sentence { color: var(--muted); font-size: 12px; margin: 0; padding: 0 2px 4px; }
@@ -138,8 +164,8 @@ td.col-state .mover { margin-left: 10px; }
 .facts { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .kind { align-items: center; color: var(--ink); display: inline-flex; gap: 6px; }
 .prk { border: 1.5px solid var(--gray); display: inline-block; flex: none; height: 10px; width: 10px; }
-.prk.draft { background: none; border-radius: 50%; border-style: dashed; }
-.prk.published { background: var(--built); border-color: var(--built); border-radius: 2px; }
+.prk.draft { background: none; border-radius: 2px; border-style: dashed; }
+.prk.published { background: var(--built); border: 0; clip-path: polygon(0 0, 60% 0, 100% 50%, 60% 100%, 0 100%); }
 .chk.green { color: var(--built); }
 .chk.red, .cf { color: var(--fault); }
 .chk.running { color: var(--blue-ink); }
@@ -231,6 +257,7 @@ td.progress p { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 td.col-outcome a.act { flex: none; }
 td.col-title a.book-link { flex: none; margin-left: 0; }
 td.col-state::before { background: var(--h); border-radius: 50%; content: ""; display: inline-block; height: 7px; margin-right: 8px; vertical-align: 1px; width: 7px; }
+tr[data-state="merged"] td.col-state::before, .fleet tr[data-standing="merged"] td.col-state::before { ${CHECK} height: 9px; vertical-align: 0; width: 9px; }
 tr { --h: var(--blue); }
 tr[data-state="waiting"] { --h: var(--ask); }
 tr[data-state="queue"] { --h: var(--purple); }
@@ -268,6 +295,7 @@ tr[hidden] { display: none; }
 .overview section#current > h2::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.overview section#merged > h2::before { ${CHECK} }
 .overview pre { background: var(--bg); }
 /* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost or reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. A hue on this tab is always a state: money lost or reworked in Fault Red (the lead's wash, its dollars, Lost or reworked's bars and the rework bars), what to change first in Waiting on you's amber, as the Your move band is, the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape; every other bar is one ink */
 /* the tab's type: a 14px body at 1.45, secondary lines one step down at 13px, labels 13px 500 Muted, section heads 16px, the title, the figures and the Flow's counts 20px, the lead's dollars 32px; prose at 1.5 to about 70 characters */
@@ -434,14 +462,14 @@ tr[hidden] { display: none; }
 .stage[data-shape="pull"] { --h: var(--built); }
 .stage[data-shape="pull"] .shape { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .stage[data-shape="merged"] { --h: var(--ink); }
-.stage[data-shape="merged"] .shape { border-radius: 50%; }
+.stage[data-shape="merged"] .shape { ${LINE_GLYPHS.check} }
 .stage[data-shape="waiting"] { --h: var(--ask); }
 /* turned, the 8px diamond spans 11.3px: its margin keeps its points inside the column */
 .stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
 .stage[data-shape="failed"] { --h: var(--fault); }
-.stage[data-shape="failed"] .shape { background: linear-gradient(45deg, transparent 42%, var(--h) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--h) 42% 58%, transparent 58%); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="failed"] .shape { ${LINE_GLYPHS.failed} }
 .stage[data-shape="stopped"] { --h: var(--gray); }
-.stage[data-shape="stopped"] .shape { background: none; border: 1.5px solid var(--h); border-radius: 2px; }
+.stage[data-shape="stopped"] .shape { ${LINE_GLYPHS.stopped} }
 .lostlist .quiet { font-size: 13px; margin: 8px 0 0; text-wrap: pretty; }
 .flow .sessions { margin: 10px 0 0; }
 /* beside the lead from 900px, under it below: what to change first, the person's move, so a region in Waiting on you's amber wash and edge with its diamond, as the Your move band is; a line a row, its name linked to the row and its dollars 8px after it (the space and 4px), the dollars kept on the link's last line where it wraps on a phone; each line 24px tall, so the links stand a finger apart; what to change is in the row the link opens */
@@ -863,7 +891,7 @@ header + .meta { margin: 2px 0 0; }
 .entry[hidden], .band [hidden] { display: none; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: 6px; width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.band .entry.merged .now .label::before { border-radius: 50%; }
+.band .entry.merged .now .label::before { ${CHECK} }
 .band .said { color: var(--muted); font-size: 12.5px; margin: 0 2px 4px; text-wrap: pretty; }
 .band .said:empty { display: none; }
 .band .queue { align-items: center; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 4px 8px; margin: 10px 2px 0; }
@@ -918,13 +946,21 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fresult[data-ok="false"]::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
 .fleet tr:is(.fline[data-lstate="failed"], [data-bstate="failed"]) td.col-bstate { color: var(--fault); }
 .fleet tr[data-sstate="failed"] td.col-bstate, .fleet tr[data-checks="red"] td.col-checks { color: var(--fault); }
-.bmark { --bh: var(--gray); background: var(--bh); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
-.bmark[data-bstate="queued"] { --bh: var(--purple); border-radius: 2px; }
-.bmark[data-bstate="building"] { --bh: var(--blue); background: conic-gradient(var(--bh) 0 50%, transparent 0); border: 1.5px solid var(--bh); }
-.bmark[data-bstate="handedBack"] { --bh: var(--ask); border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
-.bmark[data-bstate="draftOpened"] { --bh: var(--built); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
-.bmark[data-bstate="stopped"] { --bh: var(--gray); background: transparent; border: 1.5px solid var(--bh); border-radius: 1px; }
+/* a Build's mark is a line glyph (a stroke, never a filled shape), so a filled shape always means a Standing; the glyph is the ::before, so the latest Build's ring (an outline on the mark) is not cut by the mask */
+.bmark { --bh: var(--gray); border-radius: 3px; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
+.bmark::before { background: var(--bh); content: ""; display: block; height: 100%; width: 100%; }
+.bmark[data-bstate="queued"] { --bh: var(--purple); }
+.bmark[data-bstate="queued"]::before { ${LINE_GLYPHS.queued} }
+.bmark[data-bstate="building"] { --bh: var(--blue); }
+.bmark[data-bstate="building"]::before { ${LINE_GLYPHS.building} }
+.bmark[data-bstate="handedBack"] { --bh: var(--ask); }
+.bmark[data-bstate="handedBack"]::before { ${LINE_GLYPHS.handedBack} }
+.bmark[data-bstate="draftOpened"] { --bh: var(--built); }
+.bmark[data-bstate="draftOpened"]::before { ${LINE_GLYPHS.draftOpened} }
+.bmark[data-bstate="failed"] { --bh: var(--fault); }
+.bmark[data-bstate="failed"]::before { ${LINE_GLYPHS.failed} }
+.bmark[data-bstate="stopped"] { --bh: var(--gray); }
+.bmark[data-bstate="stopped"]::before { ${LINE_GLYPHS.stopped} }
 .fleetlegend .bmark { margin-right: 0; }
 .fleetfilters .chips button .bmark { margin-right: 6px; }
 .fleetfilters .fpick { align-items: center; display: inline-flex; gap: 6px; }
@@ -966,7 +1002,6 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet .buildrun .bmark { margin-right: 0; }
 .fleet .buildrun small { margin: 0 3px 0 7px; }
 .fleet .buildrun [data-last] .bmark { outline: 1.5px solid var(--ink); outline-offset: 2px; }
-.fleet .buildrun [data-last] .bmark[data-bstate="handedBack"] { outline-offset: 1px; }
 .fleet tbody tr.fbuilds, .fleet tbody tr.fbuilds:hover { background: var(--bg); }
 .fleet tr.fbuilds > td { padding: 2px 10px 12px 44px; white-space: normal; }
 .fleet table.builds th { border-bottom-color: var(--line); padding-top: 4px; }
@@ -1009,7 +1044,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .none { color: var(--muted); }
 .fleet td.col-title .cell { gap: 8px; }
 .outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
-.prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
+.prk.merged { background: var(--ink); border: 0; ${LINE_GLYPHS.check} }
 .prk.closed { background: linear-gradient(135deg, transparent 42%, var(--gray) 42% 58%, transparent 58%); border-radius: 50%; }
 .cmark, .rmark { display: inline-block; flex: none; margin-right: 6px; vertical-align: -1px; }
 .cmark { background: var(--gray); border-radius: 50%; height: 10px; width: 10px; }

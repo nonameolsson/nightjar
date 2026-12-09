@@ -159,13 +159,56 @@ Don't:
 - Don't rely on colour alone for state.
 - Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.
 - Don't add a hue outside the set of the five states plus Focus Blue.
+- Don't draw a Build's mark as a filled shape, or a Standing's as a line glyph.
 Do:
 - Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).
 - Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
 - Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - Do give a new Standing or mover a mark that differs in shape from every other.
+- Do draw a Build's state as a line glyph and a Standing as a filled shape, so a filled shape always means a Standing (see Marks below).
 - Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
 - (+4 more)
 Map: src/next-step.ts
 Map: factory.json
 Full: .impeccable/design-full.md (read a section when you need its detail)
+
+## Marks
+
+Every mark on the page, with its shape and what it means. A shape means one idea: two marks share a shape only where they mean the same thing (a Ticket's building mark is Building's half ring). A Standing's mark is a filled shape (Shelf's hollow ring is the one exception, as the Standing with nothing in it yet; Merged's check has no inside to fill). A Build's mark is a line glyph: a stroke on no ground, never a closed filled shape, in the hue of the Standing it most often leads to. Each mark is `aria-hidden` and sits beside its word.
+
+| Mark | Shape | Hue | Means |
+|---|---|---|---|
+| Standing: Shelf | hollow ring | Shelf Grey | no Signal yet |
+| Standing: Queue | rounded square | Queue Violet | has the Go |
+| Standing: Building | half-filled ring | Building Blue | a Slot holds it |
+| Standing: Waiting on you | diamond | Needs-Person Amber | needs info, needs a person, or its last build failed |
+| Standing: Pull request | triangle | Built Green | its pull request is open |
+| Standing: Merged | bare check ✓ | Ink | its pull request merged |
+| Build: Queued | three dots in a row | Queue Violet | waits for a Slot |
+| Build: Building | open arc (a ring with a quarter gap) | Building Blue | a Slot holds it |
+| Build: Handed back | return arrow ↩ | Needs-Person Amber | needs info or needs a person |
+| Build: Draft opened | arrow up out of a line | Built Green | opened a draft pull request |
+| Build: Failed | bare cross ✕ | Fault Red | ended in a fault |
+| Build: Stopped | short filled bar ▬ | Shelf Grey | a person stopped it |
+| Mover: you | solid disc | Ink | you move next |
+| Mover: Nightjar | hexagon | Queue Violet | Nightjar moves next |
+| Ticket: built | disc with a check inside | Built Green | built |
+| Ticket: building | half-filled ring (the Standing's) | Building Blue | being built |
+| Ticket: needs a person | disc with a bang inside | Needs-Person Amber | needs a person |
+| Ticket: not started, empty Slot | dashed ring | Pending | not started |
+| Trouble: Stuck | square split by a gap | Needs-Person Amber | a Building Build has written nothing for the set time |
+| Trouble: Costly | wide outlined bar, part filled | Needs-Person Amber | a Building Build passed the set share of its cap |
+| Pull request: draft | dashed square | Shelf Grey | a draft |
+| Pull request: published | pointing tag | Built Green | published |
+| Pull request: merged | bare check (Merged's) | Ink | merged |
+| Pull request: closed | struck ring | Shelf Grey | closed unmerged |
+| Checks: pending, passed | small disc (grey, green) | Shelf Grey, Built Green | not run, green |
+| Checks: failed, running | ring with a cross, half-filled ring | Fault Red, Building Blue | red, running |
+
+Do:
+- Do draw a Build's state as a line glyph and a Standing as a filled shape, so a filled shape always means a Standing.
+- Do give a new mark a shape no mark in the table above has, unless it means what that mark means.
+
+Don't:
+- Don't draw a Build's mark as a filled shape, or a Standing's as a line glyph.
+- Don't reuse a mark's shape for another idea: Merged's check is not the "you" disc.

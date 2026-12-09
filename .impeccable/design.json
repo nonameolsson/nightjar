@@ -544,6 +544,8 @@
 			"Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.",
 			"Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.",
 			"Do give a new Standing or mover a mark that differs in shape from every other.",
+			"Do draw a Build's state as a line glyph and a Standing as a filled shape, so a filled shape always means a Standing; DESIGN.md's Marks table lists every mark with its shape and meaning.",
+			"Do give a new mark a shape no mark in the Marks table has, unless it means what that mark means.",
 			"Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.",
 			"Do keep every text and state mark at WCAG AA contrast in the light scheme and the dark one.",
 			"Do set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px) and keep tabular figures.",
@@ -557,7 +559,9 @@
 			"Don't shadow a card, a Mat or a box; only the modal drawer is lifted.",
 			"Don't rely on colour alone for state.",
 			"Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.",
-			"Don't add a hue outside the set of the five states plus Focus Blue."
+			"Don't add a hue outside the set of the five states plus Focus Blue.",
+			"Don't draw a Build's mark as a filled shape, or a Standing's as a line glyph.",
+			"Don't reuse a mark's shape for another idea: Merged's check is not the \"you\" disc."
 		]
 	}
 }

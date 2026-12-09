@@ -3055,8 +3055,14 @@ describe('nightjar ui audit fixes', () => {
 				.split(' {')[1]
 				?.replace(/var\(--[a-z0-9-]+\)/g, 'C')
 		);
-		// the five differ from each other, and from Merged's plain dot
-		expect(new Set([...forms, rule(sheet, '.tab::before')]).size).toBe(6);
+		// Merged's mark is a bare check, in its ink: not a disc, so not the "you" mover's mark
+		const merged = rule(sheet, '.mat[data-state="merged"] .tab::before').split(' {')[1] ?? '';
+		expect(merged).toContain('mask: url("data:image/svg+xml,');
+		expect(merged).toContain('background: var(--h)');
+		expect(merged).not.toContain('border-radius: 50%');
+		expect(rule(sheet, '.mover.you .mv')).toContain('border-radius: 50%');
+		// the five differ from each other, and from Merged's check
+		expect(new Set([...forms, merged]).size).toBe(6);
 		for (const f of forms) expect(f).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
 	});
 

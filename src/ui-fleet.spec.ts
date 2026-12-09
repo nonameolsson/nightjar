@@ -255,8 +255,18 @@ describe('the Fleet', () => {
 		state('5', 'building', 'Building', null);
 		state('6', 'queued', 'Queued', null);
 		// each state's mark has its shape in the stylesheet, so no state is told by its hue alone
-		for (const s of ['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped'])
-			expect(page).toContain(`.bmark[data-bstate="${s}"]`);
+		// a line glyph each (a mask over the hue, never a filled shape), each drawn differently
+		const states = ['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped'];
+		const glyphs = states.map((s) => {
+			const rule = page.match(
+				new RegExp(`^\\.bmark\\[data-bstate="${s}"\\]::before \\{(.*)\\}$`, 'm')
+			);
+			expect(rule?.[1], s).toContain('mask: url("data:image/svg+xml,');
+			return rule?.[1];
+		});
+		expect(new Set(glyphs).size).toBe(states.length);
+		for (const s of states) expect(page).toContain(`.bmark[data-bstate="${s}"] { --bh: var(--`);
+		expect(page).not.toMatch(/\.bmark[^{]*\{[^}]*(conic-gradient|clip-path)/);
 		// the Handed back Build counts in the health strip as one that needs the person
 		expect(page).toMatch(/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
 	});

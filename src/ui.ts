@@ -2702,7 +2702,7 @@ const PAGE = (panels: Html, links: Links) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>nightjar</title>
-<style>${STYLE}</style>
+<style>${trusted(STYLE)}</style>
 </head>
 <body>
 <a class="skip" href="#panels">Skip to content</a>
@@ -2778,7 +2778,7 @@ function shell(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>${escape(title)}</title>
-<style>${STYLE}</style>
+<style>${trusted(STYLE)}</style>
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>

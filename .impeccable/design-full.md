@@ -172,7 +172,7 @@ A warm paper-grey palette in two schemes, with five state hues that each own a r
 - **Building Blue** (`blue`; `blue-ink` for text, and for the skip link, where Focus Blue falls under 4.5:1 on the dark Paper): Building. Its Mat's half-filled ring, a building Ticket's mark, the live blip dot, a build's progress ring and its running arc, the in-flight build in a Logbook, and a running check's words and the run's state word in the header (in `blue-ink`).
 - **Built Green** (`built`): Pull request. Its Mat's triangle, built Tickets, a published pull request's square, green checks, a passed Steps-bar segment, a passed Standing on the drawer's track and the run header's built today figure (at 600).
 - **Queue Violet** (`purple`): Queue's region (its Mat's rounded square, wash, edges and count, its chip and its Table rows), a Queued Build's mark on the Fleet, the Queue line on Today, Nightjar's next-mover hexagon and the wash of a Workflow map's box that Nightjar runs, so Nightjar is one hue wherever it acts.
-- **Shelf Grey** (`gray`): the Shelf Mat's hollow ring, a draft pull request's dashed ring, a closed one's struck ring, a Stopped Build's hollow square, the Sweep's release marks and a Logbook decision's mark.
+- **Shelf Grey** (`gray`): the Shelf Mat's hollow ring, a draft pull request's dashed square, a closed one's struck ring, a Stopped Build's short bar, the Sweep's release marks and a Logbook decision's mark.
 - **Fault Red** (`fault`): a failed Feature, red checks, a conflict, failed Steps-bar segments and faults, in words as well as colour.
 
 ### Neutral
@@ -180,7 +180,7 @@ A warm paper-grey palette in two schemes, with five state hues that each own a r
 - **Paper** (`bg`): the page, cards, the bar and the drawer.
 - **Paper Wash** (`surface-2`): hover rows, meters, the drawer's move box, code blocks, the hover of a control.
 - **Paper Shade** (`surface-3`): a pressed chip that names no Standing, the state tag and the `default` pill, inline code.
-- **Ink** (`ink`): text, the Merged Mat's disc and the person's next-mover disc. **Muted** (`muted`): secondary text, labels, meta, the dashed ring of a Standing ahead on the drawer's track.
+- **Ink** (`ink`): text, the Merged Standing's check and the person's next-mover disc. **Muted** (`muted`): secondary text, labels, meta, the dashed ring of a Standing ahead on the drawer's track.
 - **Hairline** (`line`): every rule and border. **Pending** (`pending`): the dashed ring of a waiting Ticket, the rule under the Table's header row, the not-reached and not-needed Steps-bar segments, the dashed edge of a map box the repo turns off and a Logbook part's in-between dot.
 - **On Fill** (`on-fill`): the check and bang drawn inside a filled mark.
 - **Scrim** (`scrim`): the backdrop behind the drawer.
@@ -381,6 +381,8 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 - **Do** let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
 - **Do** keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - **Do** give a new Standing or mover a mark that differs in shape from every other.
+- **Do** draw a Build's state as a line glyph and a Standing as a filled shape, so a filled shape always means a Standing; DESIGN.md's Marks table lists every mark with its shape and meaning.
+- **Do** give a new mark a shape no mark in the Marks table has, unless it means what that mark means.
 - **Do** add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
 - **Do** keep every text and state mark at WCAG AA contrast in the light scheme and the dark one.
 - **Do** set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px, and 20 and 32px for the Measures figures) and keep tabular figures.
@@ -396,3 +398,5 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 - **Don't** rely on colour alone for state.
 - **Don't** add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.
 - **Don't** add a hue outside the set of the five states plus Focus Blue.
+- **Don't** draw a Build's mark as a filled shape, or a Standing's as a line glyph.
+- **Don't** reuse a mark's shape for another idea: Merged's check is not the "you" disc.
