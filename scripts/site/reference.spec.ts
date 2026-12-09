@@ -15,6 +15,8 @@ import {
 } from './reference.js';
 
 const files = referenceFiles();
+// The Articles as the generator writes them when the release holds everything the code has: what the committed released.json holds can lag the code on a branch that adds an item
+const whole = referenceFiles(currentSurface());
 const text = (name: string) => files[`docs/articles/reference/${name}.md`] ?? '';
 // The lines marked Unreleased, besides the one that says what the mark means
 const marks = (body: string) =>
@@ -90,7 +92,7 @@ describe('the reference Articles', () => {
 	});
 
 	it('marks nothing Unreleased while released.json holds the whole surface, and says what the mark means', () => {
-		for (const body of Object.values(files)) {
+		for (const body of Object.values(whole)) {
 			expect(marks(body)).toBe(0);
 			expect(body).toContain('An item marked Unreleased is on `main`');
 		}

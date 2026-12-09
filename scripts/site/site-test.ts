@@ -159,6 +159,41 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: 'the Search button shows once the script runs, says when nothing matches, and Escape returns focus to it',
+		run: async (site) => {
+			const off = await newPage(site, { javaScriptEnabled: false });
+			await off.goto(site.url(''));
+			assert.equal(
+				await off.locator('.sidebar .search-open').isVisible(),
+				false,
+				'the Search button shows with JavaScript off'
+			);
+			const page = await newPage(site);
+			await page.goto(site.url(''));
+			const button = page.locator('.sidebar .search-open');
+			await button.waitFor({ state: 'visible' });
+			await button.click();
+			const dialog = page.locator('dialog.search-dialog');
+			await dialog.waitFor({ state: 'visible' });
+			const typed = 'zzqxj nowhere';
+			await page.keyboard.type(typed);
+			const note = dialog.locator('li.note');
+			await note.waitFor({ state: 'visible' });
+			assert.equal(await note.textContent(), `Nothing matches “${typed}”`);
+			assert.equal(await dialog.locator('li[role="option"]').count(), 0);
+			await page.keyboard.press('Escape');
+			await dialog.waitFor({ state: 'hidden' });
+			await until(
+				// a string, as scripts/ is typed without the DOM
+				async () =>
+					(await page.evaluate(
+						"document.activeElement !== null && document.activeElement.matches('.sidebar .search-open')"
+					)) === true,
+				'focus to return to the Search button'
+			);
+		}
+	},
+	{
 		name: "a heading's link button points at its anchor",
 		run: async (site) => {
 			const page = await newPage(site);

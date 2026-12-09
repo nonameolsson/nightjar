@@ -9,11 +9,15 @@ describe('uiDevClock', () => {
 	});
 
 	it('reads the machine clock when it is not set', () => {
-		const before = Date.now();
-		const now = uiDevClock({})().getTime();
-		expect(now).toBeGreaterThanOrEqual(before);
-		expect(now).toBeLessThanOrEqual(Date.now());
-		expect(uiDevClock({ NIGHTJAR_UI_NOW: '' })().getTime()).toBeGreaterThanOrEqual(before);
+		let ticks = 0;
+		const machine = () => new Date(Date.UTC(2026, 0, 1, 0, 0, ticks++));
+		const now = uiDevClock({}, machine);
+		expect(now().toISOString()).toBe('2026-01-01T00:00:00.000Z');
+		expect(now().toISOString()).toBe('2026-01-01T00:00:01.000Z');
+		expect(uiDevClock({ NIGHTJAR_UI_NOW: '' }, machine)().toISOString()).toBe(
+			'2026-01-01T00:00:02.000Z'
+		);
+		expect(uiDevClock({})()).toBeInstanceOf(Date);
 	});
 
 	it('fails a value that is no ISO time', () => {
