@@ -213,6 +213,8 @@ export interface StepsRun {
 	readonly say: (line: string) => void;
 	readonly setup: StepsSetup;
 	readonly feature: Feature;
+	// the Feature's built Tickets now, in Build order, as written; none for a Lone issue, which is its own Ticket. Left out, a Step is given none.
+	readonly tickets?: () => readonly Ticket[];
 	readonly tree: StepsTree;
 	readonly fix: (work: FixWork) => Promise<FixEnd>;
 	readonly log: (entry: StepLog, of: StepRound) => void;
@@ -255,6 +257,12 @@ type StepEnd = { readonly kind: 'done' } | Undone | Halt;
 
 // The most of a Feature's diff a Step's or a fresh Pull-check fix's prompt carries; the rest is in git.
 export const DIFF_CHARS = 60_000;
+
+// The port a Workflow's serve listens on: the first reserved one; null when the run reserves none.
+export function servePort(portEnv: Readonly<Record<string, string>> | undefined): number | null {
+	const first = Number(Object.values(portEnv ?? {})[0]);
+	return Number.isInteger(first) ? first : null;
+}
 
 // One Feature's Workflow, with the Steps its branch holds already, by their trailers.
 export async function openWorkflow(
@@ -343,14 +351,16 @@ export class WorkflowRun {
 		const { run } = this;
 		const command = this.workflow.serve;
 		if (command === undefined) return { ok: true, stop: () => Promise.resolve() };
-		const first = Number(Object.values(run.setup.portEnv ?? {})[0]);
 		run.say(`#${run.feature.id}: serving ${command}`);
-		return run.serve(
-			command,
-			run.tree.at.folder,
-			envOf(run.setup),
-			Number.isInteger(first) ? first : null
-		);
+		return run.serve(command, run.tree.at.folder, envOf(run.setup), servePort(run.setup.portEnv));
+	}
+
+	// The Tickets a Step is given: those built, in Build order. An afterEachTicket Step gets the Tickets built so far, which end at the one it runs after, as later ones may be built already when a kept Step goes on.
+	private ticketsFor(after: Ticket | null): readonly Ticket[] {
+		const built = this.run.tickets?.() ?? [];
+		if (after === null) return built;
+		const at = built.findIndex((t) => t.id === after.id);
+		return at < 0 ? built : built.slice(0, at + 1);
 	}
 
 	// One Step: its rounds, the check and fix rounds after each, and its own commit.
@@ -375,6 +385,7 @@ export class WorkflowRun {
 		const cap = step.budgetUsd ?? setup.limits.ticketUsd;
 		const notes = await tree.notes();
 		const diff = step.point === 'afterAllTickets' ? await tree.diff(DIFF_CHARS) : undefined;
+		const tickets = this.ticketsFor(ticket);
 		const extras = {
 			allowedCommands: workflow.allowedCommands,
 			allowedTools: workflow.allowedTools,
@@ -430,6 +441,7 @@ export class WorkflowRun {
 						rounds,
 						feature: run.feature,
 						ticket,
+						...(tickets.length === 0 ? {} : { tickets }),
 						notes,
 						...(diff === undefined ? {} : { diff }),
 						left,
@@ -445,6 +457,7 @@ export class WorkflowRun {
 						costUsd: failed.costUsd,
 						...sessionFactsOf(failed),
 						outcome: `${label}: failed: ${failed.why}`,
+						end: 'failed',
 						failure: 'passing'
 					}),
 				retrying: (attempt, why) =>
@@ -464,7 +477,7 @@ export class WorkflowRun {
 			};
 			switch (got.kind) {
 				case 'aborted':
-					log({ ...entry, outcome: `${label}: stopped by a person` });
+					log({ ...entry, outcome: `${label}: stopped by a person`, end: 'stopped' });
 					await tree.revert(before);
 					return { kind: 'aborted' };
 				case 'paused': {
@@ -477,19 +490,24 @@ export class WorkflowRun {
 						summaries
 					});
 					if (!kept) await tree.revert(before);
-					log({ ...entry, outcome: `${label}: paused: ${got.why}` });
+					log({ ...entry, outcome: `${label}: paused: ${got.why}`, end: 'paused' });
 					return halt;
 				}
 				case 'failed':
-					log({ ...entry, outcome: `${label}: failed: ${got.why}`, failure: got.failure });
+					log({
+						...entry,
+						outcome: `${label}: failed: ${got.why}`,
+						end: 'failed',
+						failure: got.failure
+					});
 					return giveUp(got.why);
 				case 'blocked':
-					log({ ...entry, outcome: `${label}: blocked` });
+					log({ ...entry, outcome: `${label}: blocked`, end: 'gaveUp' });
 					return giveUp(`it reported itself blocked${got.blocker ? `: ${got.blocker}` : ''}`);
 				case 'done':
 					break;
 			}
-			log({ ...entry, outcome: `${label}: round ${String(round)}` });
+			log({ ...entry, outcome: `${label}: round ${String(round)}`, end: 'done' });
 			summaries.push(got.summary);
 			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memorySpend } from './fakes/spend.js';
 import { fileSpend } from './ledger.js';
-import type { Entry, Spend } from './spend.js';
+import { sessionEndOf, type Entry, type Spend } from './spend.js';
 
 let dir: string;
 beforeEach(() => {
@@ -195,5 +195,31 @@ describe.each(adapters)('the %s Spend', (_name, make) => {
 		spend.record(entry(morning, 2));
 		// and a Feature's fix rounds go on past the limit, as with one Slot
 		expect(typeof spend.hold(15, morning, 60)).toBe('object');
+	});
+});
+
+describe('sessionEndOf', () => {
+	it('reads a line by its `end`, whatever its words say', () => {
+		expect(sessionEndOf({ outcome: 'failed: x', end: 'done' })).toBe('done');
+		expect(sessionEndOf({ outcome: 'odd', end: 'gaveUp' })).toBe('gaveUp');
+		expect(sessionEndOf({ outcome: 'stopped by a person', end: 'failed' })).toBe('failed');
+	});
+
+	it.each([
+		['stopped by a person', undefined, 'stopped'],
+		['failed: stopped by a person', undefined, 'stopped'],
+		['w/critique: stopped by a person', undefined, 'stopped'],
+		['paused: the day reached its limit', undefined, 'paused'],
+		['a11y: paused: the day reached its limit', undefined, 'paused'],
+		['failed: the check stayed red', undefined, 'failed'],
+		['pull checks 2 failed: no log', undefined, 'failed'],
+		['odd', 'lasting', 'failed'],
+		['questions, round 1', undefined, 'questions'],
+		['round 3 gave up', undefined, 'gaveUp'],
+		['a11y: blocked', undefined, 'gaveUp'],
+		['built', undefined, 'done'],
+		['approve', undefined, 'done']
+	] as const)('reads an older line with only the words %s as %s', (outcome, failure, read) => {
+		expect(sessionEndOf({ outcome, failure })).toBe(read);
 	});
 });

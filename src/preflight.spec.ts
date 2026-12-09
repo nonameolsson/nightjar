@@ -83,6 +83,7 @@ describe('the Preflight', () => {
 				session: 's-1',
 				costUsd: 0.4,
 				outcome: 'buildable',
+				end: 'done',
 				answer: 'buildable'
 			}
 		]);
@@ -182,6 +183,52 @@ describe('the Preflight', () => {
 			answer: { answer: 'questions', questions: ['Which file?'] }
 		});
 		expect(b.logged[0]).toMatchObject({ outcome: 'questions', answer: 'questions' });
+	});
+
+	it('keeps its questions in the Logbook entry, each cut to 500 characters', async () => {
+		const long = 'x'.repeat(600);
+		const { b, ctx } = bench(answering({ answer: 'questions', questions: ['Which file?', long] }));
+		await preflight(ctx);
+		expect(b.noted).toEqual([
+			{
+				kind: 'preflight',
+				answer: 'questions',
+				questions: ['Which file?', 'x'.repeat(500)],
+				session: 's-1'
+			}
+		]);
+		expect(b.noted[0]).not.toHaveProperty('reason');
+	});
+
+	it('keeps its reason in the Logbook entry when it says out of reach', async () => {
+		const { b, ctx } = bench(answering({ answer: 'out of reach', reason: 'It needs a database.' }));
+		await preflight(ctx);
+		expect(b.noted).toEqual([
+			{
+				kind: 'preflight',
+				answer: 'out of reach',
+				reason: 'It needs a database.',
+				session: 's-1'
+			}
+		]);
+		expect(b.noted[0]).not.toHaveProperty('questions');
+	});
+
+	it('keeps neither field for a buildable answer or for none', async () => {
+		const buildable = bench(answering({ answer: 'buildable' }));
+		await preflight(buildable.ctx);
+		expect(buildable.b.noted[0]).not.toHaveProperty('questions');
+		expect(buildable.b.noted[0]).not.toHaveProperty('reason');
+		const failed = bench((req) => ({
+			kind: 'failed',
+			why: 'it reached its budget',
+			failure: 'budget',
+			sessionId: req.sessionId,
+			costUsd: 1
+		}));
+		await preflight(failed.ctx);
+		expect(failed.b.noted[0]).not.toHaveProperty('questions');
+		expect(failed.b.noted[0]).not.toHaveProperty('reason');
 	});
 });
 

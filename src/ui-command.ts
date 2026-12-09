@@ -10,7 +10,10 @@ import { startUi, UI_PORT } from './ui.js';
 import { sweepsFrom } from './ui-sweeps.js';
 import { detailFrom, listsFrom, openOnce, openPageTracker, remoteFrom } from './ui-tracker.js';
 
-export const UI_USAGE = 'usage: nightjar ui [--port PORT] [--allow-host NAME]';
+export const UI_USAGE = `usage: nightjar ui [--port PORT] [--allow-host NAME]
+
+  --port PORT        listen on this port, 4545 by default
+  --allow-host NAME  also answer behind a proxy under NAME`;
 
 export interface UiHost {
 	readonly cwd: string;
@@ -122,7 +125,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 		await ui.close();
 		return 0;
 	} catch (fault) {
-		if ((fault as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+		if (fault instanceof Error && 'code' in fault && fault.code === 'EADDRINUSE') {
 			console.error(
 				`nightjar: port ${String(port)} is taken; stop what uses it or pick another with --port.`
 			);

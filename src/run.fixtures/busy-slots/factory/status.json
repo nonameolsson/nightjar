@@ -137,6 +137,18 @@
 			"rounds": null,
 			"session": "s110",
 			"startedAt": "2026-11-30T11:48:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "111",
+			"title": "Digest",
+			"ticket": "1111",
+			"step": "proof",
+			"round": 1,
+			"rounds": 1,
+			"session": "s111",
+			"startedAt": "2026-11-30T11:49:00.000Z",
+			"featureStartedAt": "2026-11-30T11:20:00.000Z"
 		}
 	],
 	"recent": [],

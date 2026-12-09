@@ -58,18 +58,21 @@ export function pullOfUrl(url: string): Pull | null {
 	return last === undefined ? null : { id: Number(last), url };
 }
 
-// Asks the Code host about each of `urls`, unless it was asked less than an hour ago; says whether it asked. A merged pull request is kept as it was: it cannot change. A pull request the Code host fails on keeps its last state, and the fault is written down with the time, so a Code host that is down is not asked again at once.
+// Asks the Code host about each of `urls`, unless it was asked less than an hour ago and `force` is not set; says whether it asked. A merged pull request is kept as it was: it cannot change. A pull request the Code host fails on keeps its last state, and the fault is written down with the time, so a Code host that is down is not asked again at once.
 export async function refreshPullStates(o: {
 	readonly path: string;
 	readonly codeHost: Required<Pick<CodeHost, 'pullState'>>;
 	readonly urls: readonly string[];
 	readonly now: Date;
+	// asks however recent the last read: `nightjar retro` wants a merge of a minute ago
+	readonly force?: boolean;
 }): Promise<boolean> {
 	const { path, codeHost, urls, now } = o;
 	const cache = readPullStates(path);
 	const readAt = Date.parse(cache?.readAt ?? '');
 	const age = now.getTime() - readAt;
-	if (!Number.isNaN(readAt) && age >= 0 && age < PULL_STATES_EVERY_MS) return false;
+	const fresh = !Number.isNaN(readAt) && age >= 0 && age < PULL_STATES_EVERY_MS;
+	if (fresh && o.force !== true) return false;
 	const states: Record<string, PullState> = {};
 	let fault: string | undefined;
 	for (const url of new Set(urls)) {

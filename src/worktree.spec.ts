@@ -8,6 +8,7 @@ import { OUTPUT_LIMIT } from './git.js';
 import {
 	assumptionsOf,
 	BASE_WORKTREE,
+	BRANCH_PREFIX,
 	branchFor,
 	branchPrefixesOf,
 	folderFor,
@@ -15,12 +16,16 @@ import {
 	exploreFolder,
 	openScratch,
 	branchPushed,
+	evidenceBranchFor,
 	openBaseWorktree,
 	openWorktree,
+	pagesOn,
 	ticketAssumptionsOf,
-	ticketCommitMessage,
+	ticketTestsOf,
+	testsShownOf,
 	trailersOf,
 	takeBranch,
+	ticketCommitMessage,
 	worktreesFor,
 	type OpenWorktree,
 	type Worktree
@@ -60,6 +65,47 @@ describe('ticketCommitMessage', () => {
 				['Factory-Session', 's1']
 			])
 		);
+	});
+});
+
+describe('testsShownOf', () => {
+	it('reads each `Factory-Test` trailer of the last paragraph, and splits at the first separator', () => {
+		const message = ticketCommitMessage(
+			'2',
+			'T',
+			'Done.',
+			's',
+			{ k: 1, of: 2 },
+			[],
+			[],
+			[
+				{ file: 'src/a.spec.ts', criterion: 'a :: b' },
+				{ file: 'src/b.spec.ts', criterion: 'c' }
+			]
+		);
+		expect(testsShownOf(message)).toEqual([
+			{ file: 'src/a.spec.ts', criterion: 'a :: b' },
+			{ file: 'src/b.spec.ts', criterion: 'c' }
+		]);
+		expect(trailersOf(message).get('Factory-Take')).toBe('1/2');
+	});
+
+	it('reads none from a message without such trailers, one in the summary, or one without a criterion', () => {
+		expect(testsShownOf(ticketCommitMessage('2', 'T', 'Done.', 's'))).toEqual([]);
+		expect(
+			testsShownOf('T (#2)\n\nFactory-Test: src/a.spec.ts :: in the summary\n\nFactory-Ticket: #2')
+		).toEqual([]);
+		expect(testsShownOf('T (#2)\n\nFactory-Test: src/a.spec.ts\nFactory-Test:  :: x')).toEqual([]);
+	});
+
+	it('gives the Tickets a list of commit messages built with their tests, and skips a commit that is no Ticket’s', () => {
+		const shown = [{ file: 'src/a.spec.ts', criterion: 'a' }];
+		expect(
+			ticketTestsOf([
+				ticketCommitMessage('2', 'T', 'Done.', 's', undefined, [], [], shown),
+				'Answer the Review\n\nFactory-Review: 1\nFactory-Test: src/z.spec.ts :: z'
+			])
+		).toEqual([{ ticket: '2', file: 'src/a.spec.ts', criterion: 'a' }]);
 	});
 });
 
@@ -107,6 +153,30 @@ describe('worktreesFor', () => {
 	});
 });
 
+describe('ticketCommitMessage and pagesOn', () => {
+	it('writes one Factory-Page trailer per page on one line, and reads them back by Ticket', () => {
+		const message = ticketCommitMessage(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[{ path: '/share', shows: 'a\nb  ' }]
+		);
+		expect(message.split('\n').at(-1)).toBe('Factory-Page: /share a b');
+		expect(pagesOn([{ message }])).toEqual([{ ticket: '2', path: '/share', shows: 'a b' }]);
+	});
+
+	it("leaves out a trailer that is no page the capture may open, and a commit that is no Ticket's", () => {
+		const ticket = `Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Page: http://evil.example/ x\nFactory-Page: //evil.example x\nFactory-Page: /ok fine`;
+		const step = `w: lint\n\nok\n\nFactory-Step: w/lint\nFactory-Page: /step x`;
+		expect(pagesOn([{ message: ticket }, { message: step }])).toEqual([
+			{ ticket: '2', path: '/ok', shows: 'fine' }
+		]);
+	});
+});
+
 describe('a branch prefix of factory.json', () => {
 	it("starts a Feature branch with it, and keeps the default factory/ one Nightjar's too", () => {
 		expect(branchFor('12', 'Dark mode', 'nightjar/')).toBe('nightjar/12-dark-mode');
@@ -137,6 +207,14 @@ describe('branchFor', () => {
 	it('keeps a key such as PROJ-123 as it is, and turns what a branch name cannot hold into a dash', () => {
 		expect(branchFor('PROJ-123', 'Escape')).toBe('factory/PROJ-123-escape');
 		expect(branchFor('team/a b:1', 'Escape')).toBe('factory/team-a-b-1-escape');
+	});
+});
+
+describe('evidenceBranchFor', () => {
+	it("names the branch's evidence branch by its name after factory/, outside BRANCH_PREFIX, so no listing of Nightjar's branches reads it as a Feature's", () => {
+		const branch = branchFor('12', 'Dark mode');
+		expect(evidenceBranchFor(branch)).toBe('factory-evidence/12-dark-mode');
+		expect(evidenceBranchFor(branch).startsWith(BRANCH_PREFIX)).toBe(false);
 	});
 });
 
@@ -188,7 +266,8 @@ beforeAll(() => {
 	sh('-C', join(repo, 'app'), 'commit', '-q', '-m', 'first');
 	sh('-C', join(repo, 'app'), 'push', '-q', 'origin', 'main');
 });
-afterAll(() => rmSync(repo, { recursive: true, force: true }));
+// removing the many temp repos can pass the default 10s hook timeout when the whole suite runs under load
+afterAll(() => rmSync(repo, { recursive: true, force: true }), 60_000);
 
 const inTree = (tree: Worktree, ...args: string[]) => sh('-C', tree.at.folder, ...args);
 
@@ -315,6 +394,49 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(world.has(tree, 'a.txt')).toBe(true);
 	});
 
+	it("writes each page a Session named as a Factory-Page trailer on its Ticket's commit, which a reopened worktree reads back in Build order", async () => {
+		const { world, branch, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[
+				{ path: '/share', shows: 'the share button \n  copies a link  ' },
+				{ path: '/', shows: 'the home page' }
+			]
+		);
+		world.write(tree, 'b.txt');
+		await tree.commitStep({
+			workflow: 'w',
+			step: 'lint',
+			key: 'w/lint',
+			after: '2',
+			summary: 'ok',
+			session: 's'
+		});
+		world.write(tree, 'c.txt');
+		await tree.commitTicket(
+			'3',
+			'Use it',
+			'Done.',
+			's2',
+			undefined,
+			[],
+			[{ path: '/use', shows: 'it is used' }]
+		);
+		expect(await tree.built()).toEqual(new Set(['2', '3']));
+		const reopened = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await reopened.pages()).toEqual([
+			{ ticket: '2', path: '/share', shows: 'the share button copies a link' },
+			{ ticket: '2', path: '/', shows: 'the home page' },
+			{ ticket: '3', path: '/use', shows: 'it is used' }
+		]);
+	});
+
 	it('writes a Ticket’s Assumptions between its summary and its trailers, and reads them back', async () => {
 		const { world, tree } = await fresh();
 		world.write(tree, 'a.txt');
@@ -349,6 +471,86 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 				assumptions: ['Used the older helper.', 'Put it in src/a.ts, as the others are.']
 			}
 		]);
+	});
+
+	it('writes the test files a Ticket names with the criterion each shows as trailers, and reads them back with each Ticket from the branch’s own commits', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			['Used the older helper.'],
+			[],
+			[
+				{ file: 'src/a.spec.ts', criterion: 'one module\n exports   escapeHtml' },
+				{ file: 'e2e/a.e2e.ts', criterion: 'the page shows it: with a colon' }
+			]
+		);
+		expect(world.message(tree)).toBe(
+			[
+				'Share it (#2)',
+				'',
+				'Done.',
+				'',
+				'Assumptions:',
+				'- Used the older helper.',
+				'',
+				'Factory-Ticket: #2',
+				'Factory-Session: s1',
+				'Factory-Test: src/a.spec.ts :: one module exports escapeHtml',
+				'Factory-Test: e2e/a.e2e.ts :: the page shows it: with a colon'
+			].join('\n')
+		);
+		world.write(tree, 'b.txt');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		world.write(tree, 'c.txt');
+		await tree.commitTicket(
+			'4',
+			'More',
+			'Done.',
+			's3',
+			undefined,
+			[],
+			[],
+			[{ file: 'src/c.spec.ts', criterion: 'it is used' }]
+		);
+
+		// the trailers do not hide the Assumptions or the other trailers
+		expect((await tree.assumptions()).slice(0, 2)).toEqual([
+			{ ticket: '2', assumptions: ['Used the older helper.'] },
+			{ ticket: '3', assumptions: [] }
+		]);
+		expect(await tree.built()).toEqual(new Set(['2', '3', '4']));
+		expect(await tree.testsShown()).toEqual([
+			{ ticket: '2', file: 'src/a.spec.ts', criterion: 'one module exports escapeHtml' },
+			{ ticket: '2', file: 'e2e/a.e2e.ts', criterion: 'the page shows it: with a colon' },
+			{ ticket: '4', file: 'src/c.spec.ts', criterion: 'it is used' }
+		]);
+	});
+
+	it('names no test in a commit when none is given, or only blank ones', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[],
+			[
+				{ file: ' ', criterion: 'x' },
+				{ file: 'src/a.spec.ts', criterion: '  ' }
+			]
+		);
+		expect(world.message(tree)).toBe(
+			'Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Session: s1'
+		);
+		expect(await tree.testsShown()).toEqual([]);
 	});
 
 	it('writes no Assumptions paragraph for a Ticket that named none', async () => {

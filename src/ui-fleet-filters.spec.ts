@@ -159,7 +159,8 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			'handedBack',
 			'draftOpened',
 			'failed',
-			'stopped'
+			'stopped',
+			'paused'
 		]);
 		expect(fleet).toContain(
 			'<button type="button" data-fchip="failed" aria-pressed="false"><i class="bmark" data-bstate="failed" aria-hidden="true"></i>Failed</button>'
@@ -237,7 +238,7 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			fleet.split(`<tr class="fline" data-fline="${HOME} 11"`)[1]?.split('</tr>')[0] ?? '';
 		expect(line).toContain('data-lstate="failed"');
 		expect(line).toContain('data-bases="main"');
-		expect(line).toContain('href="/features/11"');
+		expect(line).toContain('href="/features/11?from=fleet"');
 		const history = fleet.split(`data-fbuilds="${HOME} 11"`)[1]?.split('</table>')[0] ?? '';
 		expect(
 			[...history.matchAll(/<tr data-bstate="(\w+)"[^>]*data-nth="(\d+)"/g)].map(
@@ -245,7 +246,7 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			)
 		).toEqual(['2:failed', '1:draftOpened']);
 		// each Feature links to its Logbook in its own repo
-		expect(fleet).toContain('href="/features/21?repo=contoso%2FFabrikam%2Fapi"');
+		expect(fleet).toContain('href="/features/21?repo=contoso%2FFabrikam%2Fapi&#38;from=fleet"');
 		// the button that opens a history says which, and points at it
 		expect(line).toMatch(
 			/<button type="button" class="fopen" data-fopen="contoso\/Fabrikam\/app 11" aria-expanded="false" aria-controls="fleet-builds-0" aria-label="Show the 2 Builds of #11"/

@@ -224,18 +224,50 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(cardOf(page(known, lists), 'pull', 'Alpha')).not.toContain('changes requested');
 	});
 
-	it('keeps the Go and a Signal ahead of an open pull request', async () => {
+	it('keeps the Go ahead of an open pull request', async () => {
 		const host = new FakeCodeHost();
 		await drafted(host, '8');
-		await drafted(host, '9');
-		const t = new FakeTracker('ann', () => at)
-			.add({ id: '8', title: 'Eight', assignees: ['ann'], signals: ['go'] })
-			.add({ id: '9', title: 'Nine', assignees: ['ann'], signals: ['needsInfo'] });
+		const t = new FakeTracker('ann', () => at).add({
+			id: '8',
+			title: 'Eight',
+			assignees: ['ann'],
+			signals: ['go']
+		});
 		const html = page(await look(host), await read(t));
 		expect(mat(html, 'queue')).toContain('Eight');
-		expect(mat(html, 'waiting')).toContain('Nine');
 		expect(mat(html, 'pull')).not.toContain('Eight');
-		expect(mat(html, 'pull')).not.toContain('Nine');
+	});
+
+	it('stands a Feature with needs info or needs a person and an open pull request in Pull request, its card saying the hand-back and waiting on the person', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '9');
+		await drafted(host, '10');
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '9', title: 'Nine', assignees: ['ann'], signals: ['needsInfo'] })
+			.add({ id: '10', title: 'Ten', assignees: ['ann'], signals: ['human'] });
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8
+		});
+		file.happened({
+			kind: 'needs-info',
+			feature: '10',
+			ticket: null,
+			why: 'its Review left 1 issue for a person to settle',
+			cause: 'review'
+		});
+		const html = page(await look(host), await read(t));
+		expect(mat(html, 'waiting')).not.toContain('Nine');
+		expect(mat(html, 'waiting')).not.toContain('Ten');
+		const ten = cardOf(html, 'pull', 'Ten');
+		expect(ten).toContain('<p class="causelabel">Review not satisfied</p>');
+		expect(ten).toContain('its Review left 1 issue for a person to settle');
+		expect(ten).toContain('<p class="mover you"');
+		expect(ten).toContain('>Open pull request</a>');
+		expect(cardOf(html, 'pull', 'Nine')).toContain('<p class="causelabel">Cause unknown</p>');
 	});
 });
 

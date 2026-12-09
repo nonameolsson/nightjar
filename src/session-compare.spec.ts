@@ -78,6 +78,14 @@ describe('the other tries of a Session', () => {
 		expect(triesOf(entries, viewOf('a', entries))).toEqual([]);
 	});
 
+	it('are none for a Survey, which works on no Feature either', () => {
+		const entries = [
+			entry({ session: 'a', step: 'survey', feature: '', ticket: null }),
+			entry({ session: 'b', step: 'survey', feature: '', ticket: null })
+		];
+		expect(triesOf(entries, viewOf('a', entries))).toEqual([]);
+	});
+
 	it('leave out a ledger line whose Session id could not name a Transcript', () => {
 		const entries = [entry(), entry({ session: '../runs' })];
 		expect(triesOf(entries, viewOf('sess-1', entries))).toEqual([]);

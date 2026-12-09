@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { machine, type Machine } from './fakes/machine.js';
+import { RetroRecordSchema } from './prompt.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
@@ -191,22 +192,24 @@ describe('nightjar FEATURE', () => {
 		expect(logbook).not.toContain('ended with success');
 	});
 
-	it('hands the Feature back, claim off and reason said, when a step fails', () => {
+	// a 502 is a passing fault, so the first one is a Retry (docs/adr/0038), not a hand-back
+	it('puts the Go back on, claim off and reason said, when a step fails on a passing fault', () => {
 		const { root, nightjar, calls } = world();
 		const run = nightjar(['1'], { FAKE_GH_FAIL_TICKETS: '1' });
 		expect(run.stdout).toContain(
-			'nightjar: #1 failed: gh could not list the sub-issues of #1: gh: Bad Gateway (HTTP 502)'
+			'nightjar: #1 stopped on a passing fault (try 1 of 3): gh could not list the sub-issues of #1: gh: Bad Gateway (HTTP 502); the Go is back on'
 		);
 		expect(run.status).toBe(1);
 		expect(calls()).toMatch(/-X DELETE repos\/o\/r\/issues\/1\/labels\/agent-working/);
-		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels -f labels\[\]=needs-info/);
+		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels -f labels\[\]=factory-go/);
+		expect(calls()).not.toMatch(/labels\[\]=needs-info/);
 		expect(calls()).toMatch(
-			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Waiting on you\*\*: Nightjar stopped on a fault while setting up the Feature: gh could not list the sub-issues/
+			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
 		);
 		const status = z
-			.object({ recent: z.array(z.unknown()) })
+			.object({ recent: z.array(z.object({ kind: z.string() })) })
 			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
-		expect(status.recent).toMatchObject([{ kind: 'failed', feature: '1' }]);
+		expect(status.recent.filter((e) => e.kind === 'failed')).toEqual([]);
 	});
 });
 
@@ -542,18 +545,33 @@ describe('nightjar retro', () => {
 		expect(run.stdout).toContain(`nightjar: wrote ${file}: Name the check in CLAUDE.md, 1 Ticket`);
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
+		expect(written).toContain(
+			'## For Nightjar\n\nThe skill asks for no criterion on the check (F1).'
+		);
 
-		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
+		// what it found is recorded beside the Feature file, its ref mapped to the Session
+		const record = file.replace('plans', 'retros').replace(/\.md$/, '.json');
+		expect(run.stdout).toContain(`nightjar: recorded what it found in ${record}`);
+		expect(
+			RetroRecordSchema.parse(JSON.parse(readFileSync(join(root, record), 'utf8')))
+		).toMatchObject({
+			outcome: 'proposed',
+			summary: 'Name the check in CLAUDE.md.',
+			evidence: [{ ref: 'F1', source: 'failure', id: 's-failed', category: 'navigation' }],
+			plan: file
+		});
+
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $5
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');
-		expect(retro).toContain('Session s-failed');
+		expect(retro).toContain('F1: Session s-failed');
 		expect(retro).toContain('Outcome: failed: it ran past 60 minutes');
 		expect(retro).toContain('No check.');
 		expect(retro).toContain('--tools Read,Glob,Grep,Bash');
 		expect(retro).toContain('"deny":["Bash(git commit *)"');
 		expect(retro).toMatch(/"deny":\[[^\]]*"Edit","Write"\]/);
-		expect(retro).toContain('--max-budget-usd 3.00');
+		expect(retro).toContain('--max-budget-usd 5.00');
 
 		// its cost is a ledger line, so it counts against the day's limit
 		const last = ledger(root).at(-1);
@@ -601,7 +619,7 @@ describe('nightjar retro', () => {
 		const run = nightjar(['retro']);
 		expect(run.status).toBe(0);
 		expect(run.stdout).toContain(
-			'nightjar: no Session failed or was handed back in the last 30 days, so the retro has nothing to read and started no Session'
+			"nightjar: no Session failed or was handed back, no Review raised an issue, no Preflight asked a question or said out of reach and no pull request of Nightjar's merged with a Correction in the last 30 days, so the retro has nothing to read and started no Session"
 		);
 		expect(sessions()).not.toContain('--session-id');
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
@@ -616,6 +634,7 @@ describe('nightjar retro', () => {
 			'nightjar: the retro proposes no change: Each failure was a network fault.'
 		);
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+		expect(readdirSync(join(root, '.factory', 'retros'))).toHaveLength(1);
 		expect(ledger(root).at(-1)).toMatchObject({ step: 'retro', outcome: 'nothing to propose' });
 	});
 
@@ -643,6 +662,86 @@ describe('nightjar retro', () => {
 		expect(run.status).toBe(1);
 		expect(run.stderr).toContain("nightjar: no retro: today's estimated spend, $1.00");
 		expect(sessions()).not.toContain('--session-id');
+	});
+});
+
+describe('nightjar survey', () => {
+	const today = () => {
+		const now = new Date();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	};
+
+	// the fields of a ledger line these tests read
+	const LEDGER_LINE = z.object({
+		step: z.string(),
+		feature: z.string(),
+		costUsd: z.number(),
+		outcome: z.string()
+	});
+
+	const lastLine = (root: string) =>
+		LEDGER_LINE.parse(
+			JSON.parse(
+				readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+					.trim()
+					.split('\n')
+					.at(-1) ?? ''
+			)
+		);
+
+	it('measures the repo, reads it in one read-only Session and writes a Feature file that nightjar create accepts', () => {
+		const { root, nightjar, sessions, calls } = world();
+		const file = join('.factory', 'plans', `survey-${today()}.md`);
+		const run = nightjar(['survey']);
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(0);
+		expect(run.stdout).toContain('nightjar: measured 2 tracked text files of the repo from git');
+		expect(run.stdout).toContain(`nightjar: wrote ${file}: Name the check in CLAUDE.md, 1 Ticket`);
+
+		// the one Session got the measures, on the review's tools and settings, at $3
+		const survey = sessions();
+		expect(survey.match(/--session-id/g)).toHaveLength(1);
+		expect(survey).toContain("You run Nightjar's Survey.");
+		expect(survey).toContain('Measured from git over the whole repo: 2 tracked text files');
+		expect(survey).toContain('`factory.json`');
+		expect(survey).toContain('--tools Read,Glob,Grep,Bash');
+		expect(survey).toMatch(/"deny":\[[^\]]*"Edit","Write"\]/);
+		expect(survey).toContain('--max-budget-usd 3.00');
+
+		expect(lastLine(root)).toMatchObject({
+			step: 'survey',
+			feature: '',
+			costUsd: 0.5,
+			outcome: 'proposed'
+		});
+		expect(calls()).not.toMatch(/-X POST/);
+		const dry = nightjar(['create', '--dry-run', file]);
+		expect(dry.status).toBe(0);
+		expect(dry.stdout).toContain('nightjar: would make the Feature Name the check in CLAUDE.md');
+	});
+
+	it('refuses a PATH outside the repo or with no tracked file, before any Session', () => {
+		const { nightjar, sessions } = world();
+		const outside = nightjar(['survey', '..']);
+		expect(outside.status).toBe(2);
+		expect(outside.stderr).toContain('nightjar: no survey: .. is outside the repo');
+		const untracked = nightjar(['survey', 'src']);
+		expect(untracked.status).toBe(2);
+		expect(untracked.stderr).toContain('nightjar: no survey: git tracks no file under src');
+		expect(sessions()).not.toContain('--session-id');
+	});
+
+	it('writes no file when the Session proposes nothing', () => {
+		const { root, nightjar } = world();
+		const run = nightjar(['survey', 'README.md'], { FAKE_CLAUDE_RETRO_NOTHING: '1' });
+		expect(run.status).toBe(0);
+		expect(run.stdout).toContain('nightjar: measured 1 tracked text file of README.md from git');
+		expect(run.stdout).toContain(
+			'nightjar: the survey proposes no refactor: Each failure was a network fault.'
+		);
+		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+		expect(lastLine(root)).toMatchObject({ step: 'survey', outcome: 'nothing to propose' });
 	});
 });
 

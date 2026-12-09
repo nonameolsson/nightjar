@@ -159,6 +159,35 @@ describe('measures', () => {
 		expect(outcomeKind({ outcome: '<img src=x>' })).toBe('done');
 	});
 
+	it('counts a ledger by the `end` of each line and one with only the words the same', () => {
+		const ends = [
+			['done', 'built', 'done'],
+			['failed', 'failed: the check stayed red', 'failed'],
+			['paused', 'paused: the day reached its limit', 'paused'],
+			['stopped', 'stopped by a person', 'stopped'],
+			['questions', 'questions, round 1', 'questions'],
+			['gaveUp', 'round 3 gave up', 'gave up']
+		] as const;
+		const at = '2026-11-20T10:00:00.000Z';
+		const structured = ends.map(([end], i) =>
+			// the words say nothing: only `end` does
+			session('1', at, 1, { outcome: 'odd', end, session: `e${String(i)}` })
+		);
+		const words = ends.map(([, outcome], i) =>
+			session('1', at, 1, { outcome, session: `w${String(i)}` })
+		);
+		const kinds = ends.map(([, , kind]) => kind).sort();
+		const of = (entries: Entry[]) =>
+			measures({ entries, logbooks: booksOf(), pullStates: states(), now: NOW }).sessions;
+		const expected = kinds.map((outcome) => ({ outcome, count: 1 }));
+		expect(of(structured)).toEqual(expected);
+		expect(of(words)).toEqual(expected);
+		// a line with an `end` is read by it, whatever its words say
+		expect(of([session('1', at, 1, { outcome: 'failed: odd', end: 'done' })])).toEqual([
+			{ outcome: 'done', count: 1 }
+		]);
+	});
+
 	it('takes the median of an even count as the mean of the middle two', () => {
 		expect(median([4, 1, 3, 2])).toBe(2.5);
 		expect(median([5])).toBe(5);
@@ -248,12 +277,77 @@ describe('measures', () => {
 		});
 	});
 
-	it('skips the time of a pull request whose Logbook lacks when the build began', () => {
+	it('counts a pull request that no Build of its Logbook holds, and measures neither its time nor its cost', () => {
 		const logbooks = booksOf(pulled('1', undefined, '2026-11-20T10:30:00.000Z'));
 		const got = measures({ entries: LEDGER, logbooks, pullStates: states(), now: NOW });
 		expect(got.pulls).toBe(1);
 		expect(got.timeToPullMs).toBeNull();
-		expect(got.costPerPullUsd).toBeCloseTo(1.2);
+		expect(got.costPerPullUsd).toBeNull();
+	});
+
+	it('measures a draft from the start of the `build` Build that opened it, not a Feedback round', () => {
+		const url = 'https://code.example/pull/1';
+		const logbooks = booksOf(
+			pulled('1', '2026-11-20T10:00:00.000Z', '2026-11-20T10:30:00.000Z'),
+			[
+				{
+					at: '2026-11-21T09:00:00.000Z',
+					feature: '1',
+					kind: 'buildStarted',
+					by: 'feedback',
+					asked: 'c1',
+					branch: 'factory/1-a',
+					workflow: null
+				}
+			],
+			[{ at: '2026-11-21T09:20:00.000Z', feature: '1', kind: 'pullOpened', url, created: false }]
+		);
+		const ledger = [
+			session('1', '2026-11-20T10:10:00.000Z', 0.5),
+			session('1', '2026-11-21T09:10:00.000Z', 0.25, { step: 'feedback' })
+		];
+		const [pull] = openedPulls(ledger, logbooks);
+		// the first draft's start, and the cost of the Build that opened it and of the Feedback round that updated it
+		expect(pull).toMatchObject({ url, at: Date.parse('2026-11-20T10:30:00.000Z') });
+		expect(pull?.startedAt).toBe(Date.parse('2026-11-20T10:00:00.000Z'));
+		expect(pull?.costUsd).toBeCloseTo(0.75);
+	});
+
+	it('adds the Builds after a draft, Feedback rounds and fixes, up to the next `build` Build', () => {
+		const logbooks = booksOf(
+			pulled('1', '2026-11-20T10:00:00.000Z', '2026-11-20T10:30:00.000Z'),
+			[
+				{
+					at: '2026-11-21T09:00:00.000Z',
+					feature: '1',
+					kind: 'buildStarted',
+					by: 'feedback',
+					asked: 'c1',
+					branch: 'factory/1-a',
+					workflow: null
+				},
+				{
+					at: '2026-11-22T09:05:00.000Z',
+					feature: '1',
+					kind: 'conflictFix',
+					round: 1,
+					rounds: 2,
+					conflicting: ['a.ts'],
+					end: 'pushed',
+					session: 'fix1'
+				}
+			],
+			[claimed('1', '2026-11-25T08:00:00.000Z')]
+		);
+		const ledger = [
+			session('1', '2026-11-20T10:10:00.000Z', 0.5),
+			session('1', '2026-11-21T09:10:00.000Z', 0.25, { step: 'feedback' }),
+			session('1', '2026-11-22T09:00:00.000Z', 0.25, { step: 'conflicts', session: 'fix1' }),
+			session('1', '2026-11-25T08:10:00.000Z', 3)
+		];
+		const got = measures({ entries: ledger, logbooks, pullStates: states(), now: NOW });
+		expect(got.costPerPullUsd).toBeCloseTo(1);
+		expect(got.timeToPullMs).toBe(30 * 60_000);
 	});
 
 	it('counts a Feature built again on the same pull request as one, with the cost of every build and the time of the first', () => {

@@ -3,6 +3,7 @@ import { assignContract } from './assign.js';
 import type { ContractCase } from './case.js';
 import { commitChecksContract } from './commit-checks.js';
 import { codeHostContract, type CodeHostHarness, type CodeHostSubject } from './code-host.js';
+import { evidenceContract } from './evidence.js';
 import { feedbackContract } from './feedback.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
 import { openPullsContract } from './open-pulls.js';
@@ -75,8 +76,10 @@ function harnessOf(exports: Record<string, unknown>, name: string): unknown {
 
 // A module's harness is a function a person wrote: nothing short of running it says whether it makes what a harness makes, and saying so is what the suites are for. So its type is taken on trust here, once for each kind, and every suite after takes it as that.
 const trackerHarnessOf = (exports: Record<string, unknown>) =>
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- taken on trust, as above
 	harnessOf(exports, 'trackerHarness') as TrackerHarness | undefined;
 const codeHostHarnessOf = (exports: Record<string, unknown>) =>
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- taken on trust, as above
 	harnessOf(exports, 'codeHostHarness') as CodeHostHarness | undefined;
 
 // What the Tracker can do beyond the interface's required methods. A harness that cannot build a Tracker over an empty world has failed every case already, so it is asked nothing more.
@@ -130,7 +133,14 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 // Whether the Code host has `method`; a harness that cannot build one has failed every case already.
 async function hasMethod(
 	harness: CodeHostHarness,
-	method: 'nightjarDrafts' | 'publish' | 'botPulls' | 'pullState' | 'postReview' | 'commitChecks'
+	method:
+		| 'nightjarDrafts'
+		| 'publish'
+		| 'botPulls'
+		| 'pullState'
+		| 'postReview'
+		| 'commitChecks'
+		| 'attachEvidence'
 ): Promise<boolean> {
 	let subject: CodeHostSubject;
 	try {
@@ -166,7 +176,7 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the explorations suite when it has explorations, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, and the commit checks suite when it has commitChecks.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the explorations suite when it has explorations, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, the commit checks suite when it has commitChecks, and the evidence suite when it has attachEvidence.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
 	const tracker = trackerHarnessOf(exports);
 	const codeHost = codeHostHarnessOf(exports);
@@ -234,6 +244,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		}
 		if (await hasMethod(codeHost, 'commitChecks')) {
 			suites.push(await runSuite('Code host commit checks', commitChecksContract, codeHost));
+		}
+		if (await hasMethod(codeHost, 'attachEvidence')) {
+			suites.push(await runSuite('Code host evidence', evidenceContract, codeHost));
 		}
 	}
 	const all = suites.flatMap((s) => s.results);

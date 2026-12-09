@@ -13,6 +13,8 @@ import {
 } from './session-copy.js';
 import type { Entry } from './spend.js';
 import { folderFor, worktreesFor } from './worktree.js';
+import { statusFile } from './fakes/status.js';
+import type { Building } from './status-shape.js';
 
 describe('shellQuote', () => {
 	it('leaves a plain path as it is', () => {
@@ -111,7 +113,7 @@ describe('copyCommandForSession', () => {
 		...over
 	});
 	const building = (root: string, feature: string, id: string) => {
-		const build = {
+		const build: Building = {
 			kind: 'building',
 			feature,
 			ticket: '2',
@@ -121,19 +123,16 @@ describe('copyCommandForSession', () => {
 			session: id,
 			startedAt: new Date().toISOString()
 		};
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({
-				at: '2026-01-01T10:00:00.000Z',
-				spentTodayUsd: 0,
-				dailyUsd: 60,
-				pid: 1,
-				recent: [],
-				run: 'building',
-				doing: build,
-				builds: [build]
-			})
-		);
+		statusFile(root, {
+			at: '2026-01-01T10:00:00.000Z',
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: 1,
+			recent: [],
+			run: 'building',
+			doing: build,
+			builds: [build]
+		});
 	};
 
 	it("finds the Feature from the Session's ledger line", () => {
@@ -151,6 +150,14 @@ describe('copyCommandForSession', () => {
 		const retro = { feature: '', ticket: null, branch: '', step: 'retro' as const };
 		record(ledgerPath(root), ran({ ...retro, session: 'retro-1', outcome: 'proposed' }));
 		expect(copyCommandForSession(root, view(root, 'retro-1'), {}, home)).toBeNull();
+	});
+
+	it('offers nothing for a Survey, which works on no Feature either', () => {
+		const { home, root } = setup();
+		session(home, root, 'survey-1');
+		const survey = { feature: '', ticket: null, branch: '', step: 'survey' as const };
+		record(ledgerPath(root), ran({ ...survey, session: 'survey-1', outcome: 'proposed' }));
+		expect(copyCommandForSession(root, view(root, 'survey-1'), {}, home)).toBeNull();
 	});
 
 	it('finds the Feature of a running Session the ledger has no line for from the build status.json names it in', () => {

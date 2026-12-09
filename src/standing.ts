@@ -1,20 +1,10 @@
 // A Feature's Standing (GLOSSARY.md): where it stands in its life, worked out by one rule from what the page knows of it. The Board, the Table and the Overview all read this one answer, so they cannot drift apart.
+import type { BuildState } from './builds.js';
 import type { LogbookEntry } from './logbook.js';
 
 // In the order a Feature moves.
 export const STANDINGS = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'] as const;
 export type Standing = (typeof STANDINGS)[number];
-
-// One thing .factory/ records of a Feature's builds, as the rule reads it: a build began, or how one ended.
-export type Mark =
-	| { readonly kind: 'started'; readonly at: string }
-	| { readonly kind: 'failed'; readonly at: string; readonly why: string }
-	// a draft pull request: a new one (`created`), or the branch's open one with a new body
-	| { readonly kind: 'pull'; readonly at: string; readonly url: string; readonly created: boolean }
-	| { readonly kind: 'paused'; readonly at: string; readonly why: string }
-	| { readonly kind: 'stopped'; readonly at: string }
-	// handed to a person with needs info or needs a person, which the Tracker's Signals say better
-	| { readonly kind: 'handed'; readonly at: string };
 
 // Who moves next on a Feature: the person (`you`) or Nightjar. A Feature in Merged has no next move.
 export type Mover = 'you' | 'nightjar';
@@ -22,38 +12,32 @@ export type Mover = 'you' | 'nightjar';
 // How Nightjar says a person stopped a piece of work, in a ledger line's outcome and a Logbook's thrownAway.
 export const STOPPED_BY_A_PERSON = 'stopped by a person';
 
-// The marks of a Feature's Logbook entries, oldest first.
-export function logbookMarks(entries: readonly LogbookEntry[]): Mark[] {
-	return entries.flatMap((e): Mark[] => {
-		const { at } = e;
-		switch (e.kind) {
-			case 'buildStarted':
-				return [{ kind: 'started', at }];
-			case 'fault':
-				return [{ kind: 'failed', at, why: e.why }];
-			case 'pullOpened':
-				return [{ kind: 'pull', at, url: e.url, created: e.created }];
-			case 'paused':
-				return [{ kind: 'paused', at, why: e.why }];
-			case 'handed':
-				return [{ kind: 'handed', at }];
-			case 'stopped':
-				return [{ kind: 'stopped', at }];
-			case 'thrownAway':
-				return e.why === STOPPED_BY_A_PERSON ? [{ kind: 'stopped', at }] : [];
-			case 'feedbackRound':
-			case 'pullFix':
-				return e.end === 'stopped' ? [{ kind: 'stopped', at }] : [];
-			default:
-				return [];
-		}
-	});
+// How a Feature's latest Build ended, as the fold in src/builds.ts says it, which the Fleet shows too: the rule reads the state and nothing of the Logbook's own entries.
+export interface BuildEnd {
+	readonly state: Exclude<BuildState, 'queued' | 'building'>;
+	// why it ended so, in one line; null where no entry says
+	readonly reason: string | null;
+	// when it ended
+	readonly at: string;
 }
+
+// A draft pull request a Logbook or status.json says opened: a new one (`created`), or the branch's open one with a new body.
+export interface Draft {
+	readonly at: string;
+	readonly url: string;
+	readonly created: boolean;
+}
+
+// The drafts a Feature's Logbook entries opened, oldest first.
+export const draftsOf = (entries: readonly LogbookEntry[]): Draft[] =>
+	entries.flatMap((e) =>
+		e.kind === 'pullOpened' ? [{ at: e.at, url: e.url, created: e.created }] : []
+	);
 
 // What .factory/ knows of a Feature's builds.
 export interface History {
-	// how its last build ended; null when none did, or a build began since
-	readonly last: Exclude<Mark, { kind: 'started' }> | null;
+	// how its latest Build ended; null when none did, or it is still building
+	readonly last: BuildEnd | null;
 	// the draft pull request its builds opened: the latest url, and when it was opened
 	readonly pull: { readonly url: string; readonly at: string } | null;
 }
@@ -62,20 +46,12 @@ export const NO_HISTORY: History = { last: null, pull: null };
 
 const time = (iso: string) => Date.parse(iso) || 0;
 
-// A Feature's History from its marks, in any order; at the same moment the order given holds.
-export function historyOf(marks: readonly Mark[]): History {
-	let last: History['last'] = null;
+// The draft a Feature's builds opened, from its drafts in any order; at the same moment the order given holds. A new pull request starts the clock again; the open one given a new body keeps it.
+export function draftOf(drafts: readonly Draft[]): History['pull'] {
 	let pull: History['pull'] = null;
-	for (const m of [...marks].sort((a, b) => time(a.at) - time(b.at))) {
-		if (m.kind === 'started') {
-			last = null;
-			continue;
-		}
-		last = m;
-		// a new pull request starts the clock again; the open one given a new body keeps it
-		if (m.kind === 'pull') pull = { url: m.url, at: m.created || pull === null ? m.at : pull.at };
-	}
-	return { last, pull };
+	for (const d of [...drafts].sort((a, b) => time(a.at) - time(b.at)))
+		pull = { url: d.url, at: d.created || pull === null ? d.at : pull.at };
+	return pull;
 }
 
 // What the Code host says of a Feature's pull request, as the page last read it (docs/adr/0014).
@@ -124,6 +100,8 @@ export interface StandingAnswer {
 	readonly paused?: { readonly until: string | null };
 	// a person stopped its last build
 	readonly stopped?: true;
+	// in Pull request, it carries needs info or needs a person, so it waits on the person as one in Waiting on you does
+	readonly waitsOnYou?: true;
 	// the run that took it ended without an outcome; the next run repairs it, or the Go again sends it on
 	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 	// its pull request, and when it opened (merged: when it merged). Its state is `unknown` while the page knows it only from a Logbook, which says a draft opened and nothing after; `closed` on the Shelf, where a closed pull request sends a Feature back
@@ -162,7 +140,8 @@ export function moverOf(standing: Standing, pullWork: boolean): Mover | null {
 export function standingOf(i: StandingInput): StandingAnswer | null {
 	const found = standingIn(i);
 	if (found === null) return null;
-	const next = moverOf(found.standing, i.pullWork === true);
+	// Nightjar builds nothing on a Feature that waits on the person, whatever is left on its pull request
+	const next = moverOf(found.standing, i.pullWork === true && found.waitsOnYou !== true);
 	return next === null ? found : { ...found, next };
 }
 
@@ -190,9 +169,9 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 	// a run that took it and ended without an outcome leaves it with the person, though the Tracker lists it on no Standing of its own, or its Logbook shows a draft
 	if (i.stranded !== undefined) return { standing: 'waiting', stranded: i.stranded, ...pr };
 	const notes = {
-		...(last?.kind === 'failed' ? { failed: last.why } : {}),
-		...(last?.kind === 'paused' && i.pause !== null ? { paused: { until: i.pause.until } } : {}),
-		...(last?.kind === 'stopped' ? { stopped: true as const } : {})
+		...(last?.state === 'failed' ? { failed: last.reason ?? 'the reason is not known' } : {}),
+		...(last?.state === 'paused' && i.pause !== null ? { paused: { until: i.pause.until } } : {}),
+		...(last?.state === 'stopped' ? { stopped: true as const } : {})
 	};
 	if (i.listed === false) {
 		// the lists leave out an open Feature that keeps a Signal other than the Go (the Shelf skips them), and one closed while its pull request stays open; the Code host gives a Feature an open pull request only when it is the person's (pullFacts), so that pull request keeps it on the Board. A Logbook's draft alone, its state unknown, does not.
@@ -200,7 +179,10 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 		// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
 		return recentMerge ? merged : null;
 	}
-	if (i.signal === 'waiting' || (i.signal === null && last?.kind === 'failed'))
+	// needs info or needs a person on a Feature whose pull request the Code host says is open: the pull request is where the person acts (docs/adr/0039)
+	if (i.signal === 'waiting' && pull?.state === 'open')
+		return { standing: 'pull', since: pull.at, waitsOnYou: true, ...notes, ...pr };
+	if (i.signal === 'waiting' || (i.signal === null && last?.state === 'failed'))
 		return { standing: 'waiting', ...notes, ...pr };
 	if (i.signal === 'go') return { standing: 'queue', ...notes, ...pr };
 	// open, or a Logbook's draft the page cannot tell the state of

@@ -3,10 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { ledgerPath, readEntries } from './ledger.js';
-import { fileLogbook, logbookFolder, type LogbookEntry } from './logbook.js';
+import { fileLogbook, logbookFolder, readLogbookCounted, type LogbookEntry } from './logbook.js';
 import { REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import { renderSession, type SessionLine } from './session-render.js';
-import type { Entry } from './spend.js';
+import { onNoFeature, type Entry } from './spend.js';
 import type { ItemId } from './tracker.js';
 
 // One Session the ledger recorded for the Feature.
@@ -74,6 +74,8 @@ export interface LogbookView {
 	readonly recorded: boolean;
 	// the Sessions and the decisions, in the order they happened
 	readonly items: readonly LogbookItem[];
+	// how many lines of the Logbook file could not be read; absent when none
+	readonly unreadable?: number;
 }
 
 const sessionOf = (root: string, e: Entry): LoggedSession => ({
@@ -249,14 +251,15 @@ export function readSession(root: string, id: string): SessionView | null {
 
 // A Feature's Logbook, read from the repo root's .factory/ and nothing else.
 export function readLogbook(root: string, feature: ItemId): LogbookView {
-	const decisions = fileLogbook(root).read(feature);
+	const read = readLogbookCounted(root, feature);
 	const sessions = readEntries(ledgerPath(root))
 		.filter((e) => e.feature === feature)
 		.map((e) => sessionOf(root, e));
 	return {
 		feature,
-		recorded: decisions !== null,
-		items: groupReviews(merge(decisions ?? [], sessions))
+		recorded: read !== null,
+		items: groupReviews(merge(read?.entries ?? [], sessions)),
+		...(read !== null && read.unreadable > 0 ? { unreadable: read.unreadable } : {})
 	};
 }
 
@@ -309,11 +312,11 @@ export interface FeatureTotal {
 	readonly ms: number | null;
 }
 
-// Every Feature's total, from the ledger. A Retro works on no Feature, so it is no part of one.
+// Every Feature's total, from the ledger. A Retro or a Survey works on no Feature, so it is no part of one.
 export function featureTotals(root: string): Map<ItemId, FeatureTotal> {
 	const totals = new Map<ItemId, FeatureTotal>();
 	for (const e of readEntries(ledgerPath(root))) {
-		if (e.step === 'retro') continue;
+		if (onNoFeature(e.step)) continue;
 		const was = totals.get(e.feature);
 		const ms = e.durationMs === undefined ? (was?.ms ?? null) : (was?.ms ?? 0) + e.durationMs;
 		totals.set(e.feature, { costUsd: (was?.costUsd ?? 0) + e.costUsd, ms });
@@ -331,8 +334,8 @@ export function listLogbooks(root: string): LogbookListing[] {
 		found.set(feature, { lastAt: last, sessions: 0, costUsd: 0, recorded: true });
 	}
 	for (const e of readEntries(ledgerPath(root))) {
-		// a Retro works on no Feature
-		if (e.step === 'retro') continue;
+		// a Retro or a Survey works on no Feature
+		if (onNoFeature(e.step)) continue;
 		const was = found.get(e.feature);
 		found.set(e.feature, {
 			lastAt: was === undefined ? e.at : later(was.lastAt, e.at),

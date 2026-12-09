@@ -2,9 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_VIEWPORTS, PAGE_PATH } from './capture.js';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
+import { MAX_TAKES, MIN_TAKES, MODEL_NAME, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
 import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
 
 export class ConfigError extends Error {}
@@ -194,6 +196,10 @@ const Step = z
 				description:
 					'What the agent is told to do, such as "/some-skill critique"; it may name any skill. Starting with @, it is a path from the repo\'s root to a Markdown file that holds the prompt, such as "@factory/steps/design-review.md", read from the Feature\'s worktree when the Step runs; the path must stay inside the repo. Nightjar adds the rule that nobody is at the keyboard.'
 			}),
+		description: z.string().regex(/\S/, 'description is empty').optional().meta({
+			description:
+				"What the Step does, in plain words for a person; nightjar ui shows it on the Step's box. The agent is never given it"
+		}),
 		point: z
 			.enum(['afterEachTicket', 'afterAllTickets'], {
 				error: missingOr('say when the Step runs: afterEachTicket or afterAllTickets')
@@ -231,6 +237,61 @@ const Step = z
 			`the prompt of the Step "${nameOf(issue.input)}" must be @ and a path inside the repo, such as @factory/steps/x.md, not absolute and not leaving the repo`
 	});
 
+const Viewport = z.strictObject({
+	name: z
+		.string()
+		.regex(/^[a-z0-9-]+$/, 'a viewport name is lowercase letters, digits and -')
+		.meta({ description: "The viewport's name, in each screenshot's file name, such as phone" }),
+	width: z.number().int().min(200).max(4000).meta({ description: 'Its width in pixels' }),
+	height: z.number().int().min(200).max(4000).meta({ description: 'Its height in pixels' })
+});
+
+const Capture = z
+	.strictObject({
+		paths: z
+			.array(
+				z
+					.string()
+					.regex(
+						PAGE_PATH,
+						'a page is a path on the served app such as /settings: one / first, no whitespace'
+					)
+			)
+			.default([])
+			.meta({
+				description:
+					'Paths on the served app to capture on every build, such as "/" or "/settings"; each Ticket\'s Session may name more'
+			}),
+		viewports: z
+			.array(Viewport)
+			.min(1, 'list a viewport at least')
+			.refine((all) => new Set(all.map((v) => v.name)).size === all.length, {
+				error: 'a viewport name is used twice'
+			})
+			.default(() => DEFAULT_VIEWPORTS.map((v) => ({ ...v })))
+			.meta({
+				description:
+					'The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out'
+			}),
+		changed: z
+			.array(
+				z
+					.string()
+					.regex(/\S/, 'a glob is empty')
+					.refine((glob) => !isAbsolute(glob), "a glob is relative to the repo's root")
+			)
+			.min(1, 'list a glob at least, or leave changed out')
+			.optional()
+			.meta({
+				description:
+					'Globs relative to the repo\'s root, such as ["src/ui/**", "src/**/*.css"], naming the files of the app\'s UI: Nightjar captures only when the Feature changes one. Left out, every build captures.'
+			})
+	})
+	.meta({
+		description:
+			"Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve."
+	});
+
 const Workflow = z
 	.strictObject({
 		prompt: z.string().regex(/\S/, 'prompt is empty').optional().meta({
@@ -264,11 +325,37 @@ const Workflow = z
 		}),
 		localNetwork: z.boolean().optional().meta({
 			description: "true lets the Workflow's Steps reach localhost, and nothing else on the network"
-		})
+		}),
+		takes: z
+			.union(
+				[
+					z.number().int().min(MIN_TAKES).max(MAX_TAKES),
+					z.array(z.string().regex(MODEL_NAME)).min(MIN_TAKES).max(MAX_TAKES)
+				],
+				{ error: `takes ${WORKFLOW_TAKES_RULE}` }
+			)
+			.optional()
+			.meta({
+				description:
+					"Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\"."
+			}),
+		capture: Capture.optional()
 	})
 	.refine((w) => w.steps.length > 0 || w.prompt !== undefined, {
 		path: ['steps'],
 		error: 'a Workflow needs at least one Step or a prompt'
+	})
+	.refine((w) => w.capture === undefined || w.serve !== undefined, {
+		path: ['capture'],
+		error: 'capture needs serve, the command that runs the app to capture'
+	})
+	.refine((w) => w.capture === undefined || w.output !== 'note', {
+		path: ['capture'],
+		error: 'a Workflow with output "note" builds no app to capture'
+	})
+	.refine((w) => w.takes === undefined || w.output === undefined, {
+		path: ['takes'],
+		error: 'a Workflow with output "note" writes a note, not code, so it takes no Takes'
 	})
 	.meta({
 		description:
@@ -444,6 +531,10 @@ const Gate = z
 			description:
 				'A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report'
 		}),
+		loadFailure: linePattern(true).optional().meta({
+			description:
+				'A regular expression, tried on each failing test name the gate reads, that matches a file failing to load rather than a test failing; its first group is the file. The Proof run does not count such a name as proof. Left out, Vitest\'s "x.spec.ts [ x.spec.ts ]" matches.'
+		}),
 		stages: z
 			.strictObject({
 				red: linePattern(true).meta({
@@ -473,6 +564,57 @@ const Gate = z
 		description:
 			'What the report on a red check holds, so that the fix rounds and the pull request name every failing test and not only the end of the output'
 	});
+
+// A Survey's list of globs, each relative to the repo's root.
+const surveyGlobs = (kind: string, description: string) =>
+	z
+		.array(
+			z
+				.string()
+				.regex(/\S/, 'a glob is empty')
+				.refine((glob) => !isAbsolute(glob), "a glob is relative to the repo's root")
+		)
+		.min(1, `list a ${kind} glob at least, or leave it out`)
+		.optional()
+		.meta({ description });
+
+// Where a `tests` entry's command takes the test files to run.
+export const PROOF_FILES = '{files}';
+
+// A glob of the repo's files, from its root.
+const repoGlob = (what: string) =>
+	z
+		.string()
+		.regex(/\S/, `a ${what} glob is empty`)
+		.refine((g) => !isAbsolute(g) && !g.split(/[\\/]/).includes('..'), {
+			error: `a ${what} glob must lie inside the repo`
+		});
+
+// One runner's test files and the command that runs some of them (src/proof.ts).
+const TestsEntry = z
+	.strictObject({
+		files: z
+			.array(repoGlob('test file'), { error: missingOr('list the globs of the test files') })
+			.min(1, 'list at least one glob of test files')
+			.meta({
+				description:
+					'Globs of the test files this entry runs, from the repo root, such as "src/**/*.spec.ts"'
+			}),
+		run: z
+			.string({ error: missingOr('name the command that runs the test files') })
+			.regex(/\S/, 'name the command that runs the test files')
+			.refine((command) => command.includes(PROOF_FILES), {
+				error: `needs ${PROOF_FILES}, where the test files to run go`
+			})
+			.meta({
+				description: `The shell command that runs some of these test files, with ${PROOF_FILES} where they go: each file quoted for the shell and relative to the worktree's root, such as "npx vitest run ${PROOF_FILES}". It runs as the check does, in the check's environment with the reserved ports, and its output is read with gate.`
+			}),
+		support: z.array(repoGlob('support file')).optional().meta({
+			description:
+				'Globs of the files a test needs beside it, such as fixtures, stand-ins and page objects: each one the Feature changed is copied onto the base with the tests. A Ticket that changes only test and support files gets no Proof run.'
+		})
+	})
+	.meta({ description: 'One runner: its test files and the command that runs them' });
 
 export const ConfigSchema = z
 	.strictObject({
@@ -514,6 +656,10 @@ export const ConfigSchema = z
 				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (${String(QUICK_ROUNDS)} when left out) the check runs anyway. Left out, the check runs alone.`
 			}),
 		gate: Gate.optional(),
+		tests: z.array(TestsEntry).optional().meta({
+			description:
+				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run."
+		}),
 		allowedCommands: z
 			.array(z.string().regex(/\S/, 'an allowed command is empty'), {
 				error: missingOr('list the commands the agent may run')
@@ -682,6 +828,22 @@ export const ConfigSchema = z
 			.meta({
 				description:
 					"A read-only session, in the sandbox, that reads a Feature, its Tickets and the repo before the first Ticket is built and says whether the Feature's sessions can build it there. One that gives no answer lets the build go on, and the draft pull request says why."
+			}),
+		survey: z
+			.strictObject({
+				sourceFiles: surveyGlobs(
+					'source',
+					'Globs relative to the repo\'s root, such as ["src/**/*.ts"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.'
+				),
+				testFiles: surveyGlobs(
+					'test',
+					'Globs relative to the repo\'s root, such as ["**/*.spec.ts"], naming the test files a Survey looks in for a source file\'s name. Left out, Nightjar guesses from common test names, and the Survey says it guessed.'
+				)
+			})
+			.optional()
+			.meta({
+				description:
+					"What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it"
 			}),
 		explore: z
 			.strictObject({
@@ -890,6 +1052,9 @@ export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema' | 'nightjar'> 
 };
 
 export type SourceConfig = NonNullable<Config['sources']>[string];
+
+// One `tests` entry: a runner's test files, its command and its support files.
+export type TestsConfig = NonNullable<Config['tests']>[number];
 
 export function configJsonSchema(): object {
 	return z.toJSONSchema(ConfigSchema, { io: 'input' });

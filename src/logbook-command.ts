@@ -21,6 +21,7 @@ import { axisText, decisionText, issuesText, REVIEW_TEXT, reviewOutcome } from '
 import type { LogbookEntry } from './logbook.js';
 import { AXIS_NAMES } from './prompt.js';
 import type { SignalNames } from './signals.js';
+import { onNoFeature } from './spend.js';
 import { linksFor } from './ui-links.js';
 import { dollars, elapsed, idText, KIND_TEXT } from './view-text.js';
 
@@ -48,7 +49,7 @@ function pidAlive(pid: number): boolean {
 		return true;
 	} catch (fault) {
 		// signalling a process of another user is refused, but it exists
-		return (fault as NodeJS.ErrnoException).code === 'EPERM';
+		return fault instanceof Error && 'code' in fault && fault.code === 'EPERM';
 	}
 }
 
@@ -210,11 +211,10 @@ export function sessionPrint(
 		const ticket = ran.ticket === null ? 'the whole Feature' : `Ticket ${idText(ran.ticket)}`;
 		const took = ran.durationMs === undefined ? [] : [elapsed(ran.durationMs)];
 		const end = [ran.outcome, dollars(ran.costUsd), ...took];
-		// a Retro works on no Feature, so its line names none
-		const line =
-			ran.kind === 'retro'
-				? [kind, ...end].join(', ')
-				: `Feature ${idText(ran.feature)}: ${[kind, ticket, ...end].join(', ')}`;
+		// a Retro or a Survey works on no Feature, so its line names none
+		const line = onNoFeature(ran.kind)
+			? [kind, ...end].join(', ')
+			: `Feature ${idText(ran.feature)}: ${[kind, ticket, ...end].join(', ')}`;
 		lines.push(`${stamp(ran.at)}  ${line}`, ...refusedLines(ran, '    '));
 	}
 	lines.push(...copyLines(copy), '');

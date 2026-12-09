@@ -29,11 +29,11 @@ export const STAGE_TEXT: Readonly<Record<Stage, string>> = {
 // What of a ledger line the split reads.
 export type CostLine = Pick<Entry, 'ticket' | 'step' | 'session' | 'costUsd' | 'models'>;
 
-// A Quick round and a fix round resume the Session of the work they mend, so they have no stage of their own.
-export const resumes = (step: Entry['step']): step is 'quick' | 'fix' =>
-	step === 'quick' || step === 'fix';
+// A Quick round, a fix round and a Proof round resume the Session of the work they mend, so they have no stage of their own.
+export const resumes = (step: Entry['step']): step is 'quick' | 'fix' | 'proof' =>
+	step === 'quick' || step === 'fix' || step === 'proof';
 
-const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix'>, Stage>> = {
+const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix' | 'proof'>, Stage>> = {
 	build: 'tickets',
 	// the judge picks the Ticket's commit among its Takes, so it is part of building the Ticket
 	judge: 'tickets',
@@ -45,8 +45,9 @@ const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix'>, Stage>> = {
 	conflicts: 'pullChecks',
 	feedback: 'feedback',
 	preflight: 'preflight',
-	// a Retro works on no Feature, so no build's lines hold one; the entry only keeps the table total
+	// a Retro or a Survey works on no Feature, so no build's lines hold one; the entry only keeps the table total
 	retro: 'tickets',
+	survey: 'tickets',
 	// an Exploration builds nothing, and its line sits on the issue before any build of it; the entry only keeps the table total
 	explore: 'tickets'
 };

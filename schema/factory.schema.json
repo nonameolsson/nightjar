@@ -234,6 +234,10 @@
 					"description": "A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report",
 					"type": "string"
 				},
+				"loadFailure": {
+					"description": "A regular expression, tried on each failing test name the gate reads, that matches a file failing to load rather than a test failing; its first group is the file. The Proof run does not count such a name as proof. Left out, Vitest's \"x.spec.ts [ x.spec.ts ]\" matches.",
+					"type": "string"
+				},
 				"stages": {
 					"description": "How to find the red stages when the check is split into stages. Left out, the report names none.",
 					"type": "object",
@@ -255,6 +259,43 @@
 			},
 			"additionalProperties": false,
 			"description": "What the report on a red check holds, so that the fix rounds and the pull request name every failing test and not only the end of the output"
+		},
+		"tests": {
+			"description": "The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"files": {
+						"minItems": 1,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "\\S"
+						},
+						"description": "Globs of the test files this entry runs, from the repo root, such as \"src/**/*.spec.ts\""
+					},
+					"run": {
+						"type": "string",
+						"pattern": "\\S",
+						"description": "The shell command that runs some of these test files, with {files} where they go: each file quoted for the shell and relative to the worktree's root, such as \"npx vitest run {files}\". It runs as the check does, in the check's environment with the reserved ports, and its output is read with gate."
+					},
+					"support": {
+						"description": "Globs of the files a test needs beside it, such as fixtures, stand-ins and page objects: each one the Feature changed is copied onto the base with the tests. A Ticket that changes only test and support files gets no Proof run.",
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "\\S"
+						}
+					}
+				},
+				"required": [
+					"files",
+					"run"
+				],
+				"additionalProperties": false,
+				"description": "One runner: its test files and the command that runs them"
+			}
 		},
 		"allowedCommands": {
 			"type": "array",
@@ -401,6 +442,31 @@
 			},
 			"additionalProperties": false
 		},
+		"survey": {
+			"description": "What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it",
+			"type": "object",
+			"properties": {
+				"sourceFiles": {
+					"description": "Globs relative to the repo's root, such as [\"src/**/*.ts\"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.",
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"pattern": "\\S"
+					}
+				},
+				"testFiles": {
+					"description": "Globs relative to the repo's root, such as [\"**/*.spec.ts\"], naming the test files a Survey looks in for a source file's name. Left out, Nightjar guesses from common test names, and the Survey says it guessed.",
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"pattern": "\\S"
+					}
+				}
+			},
+			"additionalProperties": false
+		},
 		"explore": {
 			"description": "An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing",
 			"type": "object",
@@ -503,6 +569,11 @@
 									"pattern": "\\S",
 									"description": "What the agent is told to do, such as \"/some-skill critique\"; it may name any skill. Starting with @, it is a path from the repo's root to a Markdown file that holds the prompt, such as \"@factory/steps/design-review.md\", read from the Feature's worktree when the Step runs; the path must stay inside the repo. Nightjar adds the rule that nobody is at the keyboard."
 								},
+								"description": {
+									"description": "What the Step does, in plain words for a person; nightjar ui shows it on the Step's box. The agent is never given it",
+									"type": "string",
+									"pattern": "\\S"
+								},
 								"point": {
 									"type": "string",
 									"enum": [
@@ -570,6 +641,95 @@
 					"localNetwork": {
 						"description": "true lets the Workflow's Steps reach localhost, and nothing else on the network",
 						"type": "boolean"
+					},
+					"takes": {
+						"description": "Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\".",
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": 2,
+								"maximum": 4
+							},
+							{
+								"minItems": 2,
+								"maxItems": 4,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^(?!\\d+$)[^\\s,]+$"
+								}
+							}
+						]
+					},
+					"capture": {
+						"type": "object",
+						"properties": {
+							"paths": {
+								"default": [],
+								"description": "Paths on the served app to capture on every build, such as \"/\" or \"/settings\"; each Ticket's Session may name more",
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^\\/(?!\\/)\\S*$"
+								}
+							},
+							"viewports": {
+								"default": [
+									{
+										"name": "desktop",
+										"width": 1280,
+										"height": 800
+									},
+									{
+										"name": "phone",
+										"width": 390,
+										"height": 844
+									}
+								],
+								"description": "The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out",
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"name": {
+											"type": "string",
+											"pattern": "^[a-z0-9-]+$",
+											"description": "The viewport's name, in each screenshot's file name, such as phone"
+										},
+										"width": {
+											"type": "integer",
+											"minimum": 200,
+											"maximum": 4000,
+											"description": "Its width in pixels"
+										},
+										"height": {
+											"type": "integer",
+											"minimum": 200,
+											"maximum": 4000,
+											"description": "Its height in pixels"
+										}
+									},
+									"required": [
+										"name",
+										"width",
+										"height"
+									],
+									"additionalProperties": false
+								}
+							},
+							"changed": {
+								"description": "Globs relative to the repo's root, such as [\"src/ui/**\", \"src/**/*.css\"], naming the files of the app's UI: Nightjar captures only when the Feature changes one. Left out, every build captures.",
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "\\S"
+								}
+							}
+						},
+						"additionalProperties": false,
+						"description": "Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve."
 					}
 				},
 				"additionalProperties": false,

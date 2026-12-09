@@ -19,8 +19,13 @@ Asks one read-only Session whether a Feature can be built as written: a missing 
 
 ## Learn from failures: `nightjar retro`
 
-Reads the last 30 days of failed or handed-back Sessions and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build.
+Reads the last 30 days of failed or handed-back Sessions, the Review's issues, the Preflight's questions and your Corrections, and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build. Once a Retro's Feature has merged, the next Retro says whether it helped. Costs at most $5 and runs at most 15 minutes.
 [README: nightjar retro](../../README.md#learn-from-failures-nightjar-retro)
+
+## Find code that is hard to change: `nightjar survey`
+
+Measures your repo from git (its largest files, the ones changed most, the pairs that always change together, the code no test names), and has one read-only Session propose one refactor of the worst of it as a Feature file you can read and build, the other candidates ranked inside it. Name your source and test files with `survey.sourceFiles` and `survey.testFiles` in `factory.json`, or it guesses them and says so. `nightjar survey src/ui` looks at one folder. Costs at most $3.
+[README: nightjar survey](../../README.md#find-code-that-is-hard-to-change-nightjar-survey)
 
 ## Tune the review
 

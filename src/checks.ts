@@ -1,6 +1,6 @@
 // `doctor` and `init` run their checks and list each failure; a build stops at the first. Each failure says how to fix it.
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { makeAdapters, type Adapters } from './adapters.js';
 import {
 	accountLine,
@@ -11,6 +11,7 @@ import {
 } from './account.js';
 import { apiKeyProblem } from './args.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
 import { checkReviewStandards, loadConfig, loadRules, publishOn, type Config } from './config.js';
 import { installs } from './install-commands.js';
@@ -365,6 +366,30 @@ export const publishCheck = check({
 	}
 });
 
+// a warning per Workflow with capture: with no browser each screenshot is listed as not taken, but every build still runs
+export const captureCheck = check({
+	name: 'capture',
+	needs: ['loaded'],
+	unmet: null,
+	run: ({ loaded, person }, o) => {
+		const capturing = Object.entries(loaded.config.workflows ?? {})
+			.filter(([, w]) => w.capture !== undefined)
+			.map(([name]) => name);
+		if (capturing.length === 0) return {};
+		// the build looks for it in the same environment, on the same machine; a Keychain token changes neither PATH nor CHROME_PATH, so the profile's environment is enough
+		const env = profileEnv(o.profile ?? person?.profile, o.env);
+		if (findBrowser(env, o.os.platform) !== null) return {};
+		return {
+			lines: capturing.map((name): Line => ({
+				name: 'capture',
+				status: 'warn',
+				detail: `Workflow ${name}: ${NO_BROWSER}; until then each of its screenshots is listed as not taken.`,
+				summary: null
+			}))
+		};
+	}
+});
+
 // warnings only: an install in allowedCommands cannot fetch in a sandbox, and a test runner allowed only as written cannot run one file, but the build still runs
 export const installsCheck = check({
 	name: 'allowedCommands',
@@ -406,6 +431,42 @@ export const installsCheck = check({
 						];
 			})
 		]);
+		return { lines };
+	}
+});
+
+// a warning only: a `tests` glob that matches no file turns Proof off for its entry without a word, but the build still runs
+export const testsCheck = check({
+	name: 'tests',
+	needs: ['loaded', 'root'],
+	unmet: null,
+	run: async ({ loaded, root }, o) => {
+		const entries = loaded.config.tests ?? [];
+		if (entries.length === 0) return {};
+		const listed = await run(
+			'git',
+			['ls-files', '--cached', '--others', '--exclude-standard'],
+			root,
+			o.env
+		);
+		if (!listed.ok) return {};
+		const present = listed.out.split('\n').filter((file) => file !== '');
+		const lines: Line[] = [];
+		entries.forEach((entry, index) => {
+			for (const key of ['files', 'support'] as const) {
+				const globs = entry[key] ?? [];
+				const missing = globs.filter(
+					(glob) => !present.some((file) => posix.matchesGlob(file, glob))
+				);
+				if (missing.length === 0) continue;
+				lines.push({
+					name: 'tests',
+					status: 'warn',
+					detail: `tests entry ${String(index + 1)} (run "${entry.run}"): ${key} ${missing.map((glob) => `"${glob}"`).join(', ')} match${missing.length === 1 ? 'es' : ''} no file in the checkout, so Proof may never run its tests.`,
+					summary: null
+				});
+			}
+		});
 		return { lines };
 	}
 });
@@ -648,7 +709,9 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	pullChecksCheck,
 	conflictsCheck,
 	publishCheck,
+	captureCheck,
 	installsCheck,
+	testsCheck,
 	leftWorkingCheck,
 	claudeCheck,
 	signingCheck,

@@ -1,7 +1,13 @@
-// Whether a Feature is Stranded: its last local run, whether that run's process lives, and what the Tracker shows.
+// Whether a Feature is Stranded: its latest local Build, whether its run's process lives, and what the Tracker shows.
 import { describe, expect, it } from 'vitest';
 import type { Decision, LogbookEntry, Place } from './logbook.js';
-import { lastRunOf, reasonOf, strandedOf, type LastRun, type TrackerView } from './stranded.js';
+import {
+	reasonOf,
+	strandedOf,
+	unendedBuildOf,
+	type LastBuild,
+	type TrackerView
+} from './stranded.js';
 
 const log = (...decisions: (Decision & Place)[]): LogbookEntry[] =>
 	decisions.map((d, i) => ({
@@ -23,58 +29,89 @@ const DEAD = () => false;
 const LIVE = () => true;
 const WORKING: TrackerView = { signals: ['working'], note: 'building' };
 
-// the last run of `entries`, as a run reads it with the branch's head pushed or not
-function lastRun(entries: readonly LogbookEntry[], pushed = false): LastRun | null {
-	const run = lastRunOf(entries);
-	return run === null ? null : { ...run, pushed };
+// the latest Build of `entries`, as a run reads it with the branch's head pushed or not
+function lastBuild(entries: readonly LogbookEntry[], pushed = false): LastBuild | null {
+	const build = unendedBuildOf(entries);
+	return build === null ? null : { ...build, pushed };
 }
 
-describe('lastRunOf', () => {
-	it('finds no run in a Logbook where no run put working on the Feature', () => {
-		expect(lastRunOf([])).toBeNull();
-		expect(lastRunOf(log(started()))).toBeNull();
+describe('unendedBuildOf', () => {
+	it('finds no Build in a Logbook where no run put working on a Build', () => {
+		expect(unendedBuildOf([])).toBeNull();
+		expect(unendedBuildOf(log(started()))).toBeNull();
 		// a Ticket's working is not the Feature's
-		expect(lastRunOf(log({ kind: 'signal', signal: 'working', on: true, ticket: '2' }))).toBeNull();
+		expect(
+			unendedBuildOf(log(started(), { kind: 'signal', signal: 'working', on: true, ticket: '2' }))
+		).toBeNull();
 	});
 
-	it('reads the last run: its start, its process, its branch, and its entries from its build on', () => {
-		const run = lastRunOf(
+	it('reads the latest Build: its start, its process, its branch, and its entries from its opening on', () => {
+		const build = unendedBuildOf(
 			log(started(), took, letGo, started('feedback'), took, { kind: 'ticketStarted', ticket: '3' })
 		);
-		expect(run).toMatchObject({
+		expect(build).toMatchObject({
 			startedAt: '2026-12-03T14:18:00.000Z',
-			endedAt: null,
 			pid: 4242,
 			branch: 'factory/1-one'
 		});
-		expect(run?.entries.map((e) => e.kind)).toEqual(['buildStarted', 'signal', 'ticketStarted']);
+		expect(build?.entries.map((e) => e.kind)).toEqual(['buildStarted', 'signal', 'ticketStarted']);
 	});
 
-	it('ends a run on working taken off, a write owed as it let go, or a later run taking it in', () => {
-		expect(lastRunOf(log(started(), took, letGo))?.endedAt).toBe('2026-12-03T14:16:00.000Z');
+	it('lets go on working taken off, a write owed as it let go, or a later run taking it in', () => {
+		expect(unendedBuildOf(log(started(), took, letGo))).toBeNull();
 		const owed: Decision = { kind: 'owed', what: 'working', why: 'HTTP 502' };
-		expect(lastRunOf(log(started(), took, owed))?.endedAt).not.toBeNull();
+		expect(unendedBuildOf(log(started(), took, owed))).toBeNull();
 		const repaired: Decision = {
 			kind: 'stranded',
 			started: '2026-12-03T14:15:00.000Z',
 			why: 'it was building Ticket #3',
 			pushed: false
 		};
-		expect(lastRunOf(log(started(), took, repaired))?.endedAt).not.toBeNull();
+		expect(unendedBuildOf(log(started(), took, repaired))).toBeNull();
 	});
 
 	it('names no process for a start logged before the process was kept', () => {
-		expect(lastRunOf(log(started(), { kind: 'signal', signal: 'working', on: true }))?.pid).toBe(
-			null
-		);
+		expect(
+			unendedBuildOf(log(started(), { kind: 'signal', signal: 'working', on: true }))?.pid
+		).toBe(null);
+	});
+
+	it('holds the Feature after an end the run recorded and died before it took working off', () => {
+		const stopped = unendedBuildOf(log(started(), took, { kind: 'stopped' }));
+		expect(stopped).not.toBeNull();
+		const paused = unendedBuildOf(log(started(), took, { kind: 'paused', why: 'the limit' }));
+		expect(paused).not.toBeNull();
+	});
+
+	it('reads the Build a Conflict fix began as the latest, held by what follows its entry', () => {
+		const fix: Decision = {
+			kind: 'conflictFix',
+			round: 1,
+			rounds: 2,
+			conflicting: ['a.ts'],
+			end: 'stopped'
+		};
+		const built = [
+			started(),
+			took,
+			{ kind: 'pullOpened', url: 'https://code.example/pull/1', created: true },
+			letGo
+		] as const;
+		// the fix's working Signal is before its own entry, and nothing lets the Feature go after it
+		const held = unendedBuildOf(log(...built, took, fix));
+		expect(held).toMatchObject({ pid: 4242, branch: 'factory/1-one' });
+		expect(held?.entries.map((e) => e.kind)).toEqual(['conflictFix']);
+		expect(unendedBuildOf(log(...built, took, fix, letGo))).toBeNull();
 	});
 });
 
 describe('strandedOf', () => {
 	const unended = log(started(), took, { kind: 'ticketStarted', ticket: '3' });
 
-	it('calls a Feature Stranded whose run never ended, whose process is gone, and that the Tracker shows working', () => {
-		expect(strandedOf({ lastRun: lastRun(unended, true), alive: DEAD, tracker: WORKING })).toEqual({
+	it('calls a Feature Stranded whose latest Build was never let go, whose process is gone, and that the Tracker shows working', () => {
+		expect(
+			strandedOf({ lastBuild: lastBuild(unended, true), alive: DEAD, tracker: WORKING })
+		).toEqual({
 			startedAt: '2026-12-03T14:15:00.000Z',
 			reason: 'it was building Ticket #3',
 			pushed: true
@@ -84,20 +121,20 @@ describe('strandedOf', () => {
 	it('calls it Stranded with no Signal and a Building or Paused note, or none', () => {
 		for (const note of ['building', 'paused', null] as const) {
 			expect(
-				strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker: { signals: [], note } })
+				strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker: { signals: [], note } })
 			).not.toBeNull();
 		}
 	});
 
 	it('takes working on the Tracker as Stranded whatever the note says, as letting go writes the note first', () => {
 		const tracker: TrackerView = { signals: ['working'], note: 'waiting' };
-		expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).not.toBeNull();
+		expect(strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker })).not.toBeNull();
 	});
 
-	it('leaves a Feature with no local start alone', () => {
-		expect(strandedOf({ lastRun: null, alive: DEAD, tracker: WORKING })).toBeNull();
+	it('leaves a Feature with no local Build alone', () => {
+		expect(strandedOf({ lastBuild: null, alive: DEAD, tracker: WORKING })).toBeNull();
 		expect(
-			strandedOf({ lastRun: lastRun(log(started())), alive: DEAD, tracker: WORKING })
+			strandedOf({ lastBuild: lastBuild(log(started())), alive: DEAD, tracker: WORKING })
 		).toBeNull();
 	});
 
@@ -107,40 +144,40 @@ describe('strandedOf', () => {
 			asked.push(pid);
 			return true;
 		};
-		expect(strandedOf({ lastRun: lastRun(unended), alive, tracker: WORKING })).toBeNull();
+		expect(strandedOf({ lastBuild: lastBuild(unended), alive, tracker: WORKING })).toBeNull();
 		expect(asked).toEqual([4242]);
-		expect(strandedOf({ lastRun: lastRun(unended), alive: LIVE, tracker: WORKING })).toBeNull();
+		expect(strandedOf({ lastBuild: lastBuild(unended), alive: LIVE, tracker: WORKING })).toBeNull();
 	});
 
 	it('judges a run whose start names no process by the pid it is given', () => {
-		const run = lastRun(log(started(), { kind: 'signal', signal: 'working', on: true }));
-		if (run === null) throw new Error('no run');
+		const build = lastBuild(log(started(), { kind: 'signal', signal: 'working', on: true }));
+		if (build === null) throw new Error('no Build');
 		const by = (pid: number | null, alive: (pid: number) => boolean) =>
-			strandedOf({ lastRun: { ...run, pid }, alive, tracker: WORKING });
+			strandedOf({ lastBuild: { ...build, pid }, alive, tracker: WORKING });
 		expect(by(7, (pid) => pid === 7)).toBeNull();
 		expect(by(7, DEAD)).not.toBeNull();
 		// with no process named anywhere, no live process is known to hold it
 		expect(by(null, LIVE)).not.toBeNull();
 	});
 
-	it('leaves a Feature alone whose run ended', () => {
-		const ended = lastRun(log(started(), took, letGo));
-		expect(strandedOf({ lastRun: ended, alive: DEAD, tracker: WORKING })).toBeNull();
+	it('leaves a Feature alone whose run let go', () => {
+		const ended = lastBuild(log(started(), took, letGo));
+		expect(strandedOf({ lastBuild: ended, alive: DEAD, tracker: WORKING })).toBeNull();
 	});
 
 	it('leaves a Feature alone that the Tracker shows handed back, or with the Go and no working', () => {
 		for (const signal of ['needsInfo', 'human'] as const) {
 			const tracker: TrackerView = { signals: ['working', signal], note: 'building' };
-			expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).toBeNull();
+			expect(strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker })).toBeNull();
 		}
 		for (const note of ['building', 'paused', null] as const) {
 			const tracker: TrackerView = { signals: ['go'], note };
-			expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).toBeNull();
+			expect(strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker })).toBeNull();
 		}
 	});
 
 	it('calls it Stranded with the Go and working: a Pause that died between putting the Go back and taking working off', () => {
-		const paused = lastRun(
+		const paused = lastBuild(
 			log(
 				started(),
 				took,
@@ -149,22 +186,42 @@ describe('strandedOf', () => {
 			)
 		);
 		const tracker: TrackerView = { signals: ['go', 'working'], note: 'paused' };
-		expect(strandedOf({ lastRun: paused, alive: DEAD, tracker })).toMatchObject({
+		expect(strandedOf({ lastBuild: paused, alive: DEAD, tracker })).toMatchObject({
 			reason: 'it paused: the plan’s usage limit'
 		});
-		expect(strandedOf({ lastRun: paused, alive: LIVE, tracker })).toBeNull();
+		expect(strandedOf({ lastBuild: paused, alive: LIVE, tracker })).toBeNull();
 	});
 
 	it('leaves a Feature alone with no Signal and a note a run ended on', () => {
 		for (const note of ['waiting', 'pull', 'stopped'] as const) {
 			const tracker: TrackerView = { signals: [], note };
-			expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).toBeNull();
+			expect(strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker })).toBeNull();
 		}
 	});
 });
 
 describe('reasonOf', () => {
 	const reason = (...decisions: (Decision & Place)[]) => reasonOf(log(...decisions));
+
+	it('names a Review round a run ended in', () => {
+		expect(
+			reason(started('go'), took, {
+				kind: 'reviewRound',
+				round: 2,
+				end: 'stopped',
+				declined: []
+			})
+		).toBe('stopped by a person during Review round 2');
+		expect(
+			reason(started('go'), took, {
+				kind: 'reviewRound',
+				round: 1,
+				end: 'thrownAway',
+				why: 'it changed no file',
+				declined: []
+			})
+		).toBe('Review round 1 was thrown away: it changed no file');
+	});
 
 	it('names a stop during a Feedback round', () => {
 		expect(
@@ -182,6 +239,20 @@ describe('reasonOf', () => {
 				why: 'stopped by a person'
 			})
 		).toBe('stopped by a person during the Feedback round');
+	});
+
+	it('names the Proof run of a Ticket as the last thing a run did, with its Ticket', () => {
+		expect(
+			reason(started(), took, {
+				kind: 'proof',
+				base: 'abc1234',
+				proven: 0,
+				notProven: 1,
+				notRun: 0,
+				files: [{ file: 'a.spec.ts', verdict: 'not proven' }],
+				ticket: '3'
+			})
+		).toBe("the Proof run ran a Ticket's tests on the base commit while building Ticket #3");
 	});
 
 	it("names a fault's place and reason", () => {

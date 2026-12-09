@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLogbook } from './fakes/logbook.js';
+import { placeText, type FaultPlace } from './fault.js';
 import { fileLogbook, logbookPath, noteFor, type Logbook, type LogbookEntry } from './logbook.js';
 
 let dir: string;
@@ -195,6 +196,54 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([started, red]);
 	});
 
+	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {
+		const root = join(dir, 'app');
+		const places: FaultPlace[] = [
+			{ kind: 'setup' },
+			{ kind: 'preflight' },
+			{ kind: 'ticket', ticket: '2' },
+			{ kind: 'step', workflow: 'w', ticket: null },
+			{ kind: 'step', workflow: null, ticket: '3' },
+			{ kind: 'review' },
+			{ kind: 'reviewRound', round: 2 },
+			{ kind: 'feedback' },
+			{ kind: 'pull' },
+			{ kind: 'pullFix', round: 1 },
+			{ kind: 'pullFix', round: null },
+			{ kind: 'conflictFix', round: 2 },
+			{ kind: 'conflictFix', round: null }
+		];
+		const faults: LogbookEntry[] = places.map((where) => ({
+			at: at(11),
+			feature: '1',
+			kind: 'fault',
+			place: placeText(where),
+			where,
+			why: 'it broke',
+			passing: false
+		}));
+		const old = {
+			at: at(12),
+			feature: '1',
+			kind: 'fault',
+			place: 'in the Review',
+			why: 'x',
+			passing: true
+		};
+		const logbook = fileLogbook(root);
+		for (const entry of faults) logbook.write(entry);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([...faults, old]);
+	});
+
+	it('reads the `stopped` entry, which carries no field of its own', () => {
+		const root = join(dir, 'app');
+		const stopped: LogbookEntry = { at: at(13), feature: '1', kind: 'stopped' };
+		const logbook = fileLogbook(root);
+		logbook.write(stopped);
+		expect(logbook.read('1')).toEqual([stopped]);
+	});
+
 	it("reads a Review's entry tagged with its axis, and one written before the Review had axes", () => {
 		const root = join(dir, 'app');
 		const old = {
@@ -220,5 +269,116 @@ describe('the Logbook file', () => {
 		logbook.write(standards);
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
 		expect(logbook.read('1')).toEqual([standards, old]);
+	});
+
+	it('reads a hand-back and a fault with their Cause, and ones written before Causes were, or naming one it does not know, with none', () => {
+		const root = join(dir, 'app');
+		const handed: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'the check fails after #2',
+			cause: 'check'
+		};
+		const fault: LogbookEntry = {
+			at: at(12),
+			feature: '1',
+			kind: 'fault',
+			place: 'while setting up the Feature',
+			why: 'EACCES',
+			passing: false,
+			cause: 'machine'
+		};
+		const older = { at: at(13), feature: '1', kind: 'handed', to: 'human', why: 'its note' };
+		const newer = { ...older, at: at(14), cause: 'somethingNewer' };
+		const logbook = fileLogbook(root);
+		logbook.write(handed);
+		logbook.write(fault);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(older)}\n`);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(newer)}\n`);
+		const read = logbook.read('1') ?? [];
+		expect(read.slice(0, 3)).toEqual([handed, fault, older]);
+		// the entry is kept, its Cause read as none, which a reader takes as unknown
+		expect(read[3]).toMatchObject({ kind: 'handed', at: at(14) });
+		expect(read[3]?.kind === 'handed' ? read[3].cause : 'not handed').toBeUndefined();
+	});
+
+	it("reads a Feedback round's entry with the text of what it answered, and one written before it kept any", () => {
+		const root = join(dir, 'app');
+		const old = {
+			at: at(1),
+			feature: '1',
+			kind: 'feedbackRound',
+			end: 'answered',
+			commit: 'c0ffee3',
+			answered: ['comment:1'],
+			left: [],
+			session: 'session-4'
+		};
+		const kept: LogbookEntry = {
+			...old,
+			at: at(2),
+			kind: 'feedbackRound',
+			end: 'answered',
+			feedback: [{ id: 'comment:1', author: 'ann', text: 'Name it escapeHtml.' }]
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(kept);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([kept, old]);
+	});
+
+	it("reads a Preflight's entry with its questions or reason, and one written before it kept them", () => {
+		const root = join(dir, 'app');
+		const old = { at: at(1), feature: '1', kind: 'preflight', answer: 'questions' };
+		const asked: LogbookEntry = {
+			at: at(2),
+			feature: '1',
+			kind: 'preflight',
+			answer: 'questions',
+			questions: ['Which file?']
+		};
+		const out: LogbookEntry = {
+			at: at(3),
+			feature: '1',
+			kind: 'preflight',
+			answer: 'out of reach',
+			reason: 'It needs a database.'
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(asked);
+		logbook.write(out);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([asked, out, old]);
+	});
+
+	it("reads a Review round's entry with its declined issues, and one with none", () => {
+		const root = join(dir, 'app');
+		const declined: LogbookEntry = {
+			at: at(1),
+			feature: '1',
+			kind: 'reviewRound',
+			round: 1,
+			end: 'fixed',
+			declined: [
+				{ file: 'a.ts', line: 3, problem: 'p', axis: 'spec', reason: 'It is right.' },
+				{ file: 'b.ts', problem: 'q', reason: 'It would do harm.' }
+			],
+			session: 's-1'
+		};
+		const none: LogbookEntry = {
+			at: at(2),
+			feature: '1',
+			kind: 'reviewRound',
+			round: 2,
+			end: 'thrownAway',
+			why: 'it changed no file',
+			declined: []
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(declined);
+		logbook.write(none);
+		expect(logbook.read('1')).toEqual([declined, none]);
 	});
 });

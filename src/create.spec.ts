@@ -1,5 +1,5 @@
 // Each Tracker here is real over a fake system, or the in-memory fake; a build reads back what create made.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import { readFeatureFile } from './feature-file.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { GitHubTracker } from './github/tracker.js';
 import { nextTicket } from './plan.js';
+import { RetroRecordSchema } from './prompt.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from './signals.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
@@ -181,9 +182,115 @@ describe('runCreateCommand --dry-run', () => {
 			2
 		);
 		expect(err.join('\n')).toContain(
-			"line 9: Ticket 1's **Takes:** line must be a number from 2 to 4 or 2 to 4 model names"
+			"line 9: Ticket 1's **Takes:** line must be a number from 1 to 4 or 2 to 4 model names"
 		);
 		expect(out).toEqual([]);
+	});
+
+	it('says nothing of Takes for a Ticket whose Takes line is 1, which builds once', async () => {
+		expect(await dryRun(FILE.replace('**Effort:** high', '**Effort:** high\n**Takes:** 1'))).toBe(
+			0
+		);
+		expect(out.join('\n')).not.toContain('take');
+	});
+});
+
+// The Retro's Feature file, with the marker Nightjar adds to it
+const RETRO_FILE = FILE.replace(
+	'Two renderers escape HTML their own way.\n',
+	'Two renderers escape HTML their own way.\n\n<!-- nightjar:retro=retro-2026-11-26 -->\n'
+);
+
+const RECORD = {
+	at: '2026-11-26T12:00:00.000Z',
+	session: 's-retro',
+	window: { from: '2026-10-27T12:00:00.000Z', to: '2026-11-26T12:00:00.000Z', days: 30 },
+	outcome: 'proposed',
+	summary: 'Name the check.',
+	evidence: [],
+	proposals: [],
+	forNightjar: '',
+	plan: '.factory/plans/retro-2026-11-26.md'
+};
+
+describe('a Retro’s Feature', () => {
+	let root: string;
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'nightjar-create-retro-'));
+	});
+	afterEach(() => rmSync(root, { recursive: true, force: true }));
+	const recordPath = () => join(root, '.factory', 'retros', 'retro-2026-11-26.json');
+	const writeRecord = (text = `${JSON.stringify(RECORD)}\n`) => {
+		mkdirSync(join(root, '.factory', 'retros'), { recursive: true });
+		writeFileSync(recordPath(), text);
+	};
+	const recorded = () => RetroRecordSchema.parse(JSON.parse(readFileSync(recordPath(), 'utf8')));
+
+	it('has its id written into the record of the Retro its marker names', async () => {
+		writeRecord();
+		const lines: string[] = [];
+		const made = await makeFeature(
+			new FakeTracker(),
+			readFeatureFile(RETRO_FILE),
+			(line) => lines.push(line),
+			root
+		);
+		expect(recorded()).toEqual({ ...RECORD, feature: made.feature });
+		expect(lines.filter((l) => l.startsWith('warning'))).toEqual([]);
+	});
+
+	it('is made with a warning when the record is missing', async () => {
+		const tracker = new FakeTracker();
+		const lines: string[] = [];
+		const made = await makeFeature(
+			tracker,
+			readFeatureFile(RETRO_FILE),
+			(line) => lines.push(line),
+			root
+		);
+		expect(lines).toContain(
+			'warning: .factory/retros/retro-2026-11-26.json is missing or unreadable, so the Retro is not linked to #1'
+		);
+		expect(made.tickets).toHaveLength(3);
+		expect(existsSync(recordPath())).toBe(false);
+	});
+
+	it('is made with a warning when the record does not parse, and the record is left as it was', async () => {
+		writeRecord('{ not json');
+		const lines: string[] = [];
+		const made = await makeFeature(
+			new FakeTracker(),
+			readFeatureFile(RETRO_FILE),
+			(line) => lines.push(line),
+			root
+		);
+		expect(lines.some((l) => l.startsWith('warning: '))).toBe(true);
+		expect(made.tickets).toHaveLength(3);
+		expect(readFileSync(recordPath(), 'utf8')).toBe('{ not json');
+	});
+
+	it('never reaches outside .factory/retros by a marker’s name', async () => {
+		const plan = readFeatureFile(
+			FILE.replace('their own way.\n', 'their own way.\n\n<!-- nightjar:retro=../../x -->\n')
+		);
+		const lines: string[] = [];
+		await makeFeature(new FakeTracker(), plan, (line) => lines.push(line), root);
+		expect(lines.some((l) => l.startsWith('warning'))).toBe(false);
+		expect(existsSync(join(root, '.factory'))).toBe(false);
+	});
+
+	it('is made as any Feature is without a marker, leaving every record alone', async () => {
+		writeRecord();
+		const lines: string[] = [];
+		await makeFeature(new FakeTracker(), readFeatureFile(FILE), (line) => lines.push(line), root);
+		expect(recorded()).toEqual(RECORD);
+		expect(lines.filter((l) => l.startsWith('warning'))).toEqual([]);
+	});
+
+	it('is made without a warning where no repo is given, as intake makes its Features', async () => {
+		const lines: string[] = [];
+		await makeFeature(new FakeTracker(), readFeatureFile(RETRO_FILE), (line) => lines.push(line));
+		expect(lines.filter((l) => l.startsWith('warning'))).toEqual([]);
 	});
 });
 

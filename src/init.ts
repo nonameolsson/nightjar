@@ -1126,7 +1126,8 @@ async function showDryRun(
 		shown =
 			missing.length === 0
 				? answersFrom(pair, check, allowed, extras).parsed
-				: ({
+				: // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a dry run with answers missing shows what it has, which the schema would refuse
+					({
 						...pair,
 						check,
 						allowedCommands: allowed,
@@ -1484,7 +1485,7 @@ export interface InitHost {
 	readonly stop?: AbortSignal;
 }
 
-const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] [--profile NAME]
+export const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] [--profile NAME]
                      [--check CMD] [--setup CMD] [--quick-check CMD] [--allowed-commands LIST]
                      [--tracker TYPE] [--tracker-repo R] [--tracker-organization O] [--tracker-project P]
                      [--tracker-feature-type T] [--tracker-ticket-type T] [--tracker-path PATH]

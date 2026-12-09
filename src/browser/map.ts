@@ -46,6 +46,12 @@ function mapSelect(id: string | null | undefined, reveal = true): boolean {
 	}
 	return true;
 }
+// tells a screen reader which box's detail now shows, as the panel changes in place
+function mapSay(id: string) {
+	const said = document.querySelector<HTMLElement>('[data-said]');
+	const panel = document.getElementById(id);
+	if (said && panel) said.textContent = 'Showing ' + (panel.getAttribute('aria-label') ?? '');
+}
 function mapShow(view: string) {
 	const loop = mapLoop();
 	if (!loop) return;
@@ -70,6 +76,10 @@ document.addEventListener('click', (e) => {
 		e.preventDefault();
 		mapChosen = box;
 		history.replaceState(null, '', '#' + encodeURIComponent(box));
+		mapSay(box);
+		// a row of the table opens a detail that may sit below the fold: bring it into view
+		const panel = document.getElementById(box);
+		if (a?.closest('.wf-table') && panel) panel.scrollIntoView({ block: 'nearest' });
 	}
 	const b = e.target instanceof Element ? e.target.closest<HTMLElement>('button[data-show]') : null;
 	if (b) {

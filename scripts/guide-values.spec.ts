@@ -10,8 +10,10 @@ import {
 	DEFAULT_POLL_SECONDS,
 	MAX_PARALLEL
 } from '../src/person-config.js';
+import { PASSING_TRIES, waitAfter } from '../src/passing-retry.js';
 import { RETRO_DAYS } from '../src/retro.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
+import { SURVEY_USD } from '../src/survey.js';
 import { UI_PORT } from '../src/ui.js';
 
 const GUIDE = 'docs/guide';
@@ -28,11 +30,25 @@ const label = (signal: Signal) => `\`${DEFAULT_SIGNAL_NAMES[signal]}\``;
 const caseFileKb = String(
 	Math.round(Object.values(SECTION_BYTES).reduce((sum, bytes) => sum + bytes, 0) / 1024)
 );
+// The waits between a passing fault's tries, in minutes, and the try whose stop hands the Feature back, as words.md says them.
+const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
+	String(waitAfter(i + 1) / 60_000)
+).join(' and then ');
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
+const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default a guide page quotes: the page, the constant, and the words the page quotes it in.
 const QUOTED: readonly (readonly [string, string, string])[] = [
 	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
+	['words.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
+	['words.md', 'PASSING_TRIES', `After the ${lastTry} such stop in a row`],
+	['run.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
+	[
+		'troubleshooting.md',
+		'FIRST_WAIT_MS, WAIT_GROWTH',
+		`again on its own, ${retryWaits} minutes later`
+	],
 	['joining.md', 'DEFAULT_DAILY_USD', `$${daily} a day`],
 	['run.md', 'DEFAULT_DAILY_USD', `capped at $${daily}`],
 	['configure.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
@@ -45,6 +61,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['going-further.md', 'DEFAULT_PREFLIGHT.usd', `at most $${String(DEFAULT_PREFLIGHT.usd)}.`],
 	['going-further.md', 'RETRO_DAYS', `last ${String(RETRO_DAYS)} days`],
+	['going-further.md', 'SURVEY_USD', `one folder. Costs at most $${String(SURVEY_USD)}.`],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],
