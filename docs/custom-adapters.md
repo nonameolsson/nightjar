@@ -26,6 +26,7 @@ A Tracker module exports `createTracker`, a Code host module exports `createCode
 | `root`        | The repo's root.                                                                              |
 | `options`     | `options` from `factory.json`, or `{}`.                                                       |
 | `signals`     | The name each Signal has on your Tracker (`go`, `ready`, `working`, `needsInfo`, `human`).    |
+| `mark`        | The name of the Nightjar mark, from `factory.json`'s `mark` (`nightjar` when left out).       |
 | `trusted`     | `trusted` from `factory.json`. Left out, your Tracker's own default applies.                 |
 
 The interfaces are `Tracker` and `CodeHost`, exported as types from `@nonameolsson/nightjar` (`dist/tracker.d.ts` and `dist/code-host.d.ts` hold each method's meaning). A minimal Tracker module, to be filled in with calls to your system:
@@ -183,6 +184,16 @@ To let a client of the run state check that the run builds for the person it sho
 		// the signed-in account, as { name, id }: `name` is the one `me` gives, and `id` is your
 		// Tracker's own id for the person as a string, or null when it has none
 		account: todo('account'),
+```
+
+To show the Nightjar mark on each Feature a build takes (the label or tag a person filters on to find what Nightjar built, named by the `mark` context field), give the Tracker one more optional method. A Tracker without it builds as before and never marks. The mark is no Signal: Nightjar never reads it and never takes it off, so there is no method for either.
+
+```js
+		// puts the mark, under the name `mark` gave when the Tracker was built, on the Feature `id`, as a
+		// label, a tag, whatever your Tracker has. Nightjar calls it each time a build takes the Feature,
+		// so adding a mark the item already has is no fault. Throw when the Tracker refuses: Nightjar
+		// writes the refusal to the Feature's Logbook and the build goes on.
+		addMark: todo('addMark'),
 ```
 
 To let an Exploration read the issues its subject refers to (the agent has no network, so Nightjar reads them), give the Tracker one more optional method. A Tracker without it still explores, with no referenced issues in the prompt.

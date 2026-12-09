@@ -871,6 +871,7 @@ async function startFeature(
 	});
 	await signals.on('working');
 	await signals.off('go');
+	await markFeature(deps, feature.id, note);
 	const settingUp = (tickets?: TicketProgress[]): Doing =>
 		show({
 			ticket: null,
@@ -1366,6 +1367,24 @@ function signalsOf(tracker: Tracker, feature: ItemId, note: Note): FeatureSignal
 		on: (signal, ticket) => set(signal, true, ticket),
 		off: (signal, ticket) => set(signal, false, ticket)
 	};
+}
+
+// The Nightjar mark on a Feature a build took, on a Tracker that has `addMark`. Each take puts it on again, so a Feature built before the mark existed gets it. A refusal is written to the Logbook and the build goes on: the mark is for people to filter on, no Signal, and nothing waits on it, so it is not an owed write. A Rate limit is thrown, so the run Pauses.
+async function markFeature(
+	deps: Pick<Deps, 'tracker' | 'say'>,
+	feature: ItemId,
+	note: Note
+): Promise<void> {
+	const { tracker } = deps;
+	if (tracker.addMark === undefined) return;
+	try {
+		await tracker.addMark(feature);
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		const reason = why(fault);
+		deps.say(`${hash(feature)}: could not put the Nightjar mark on it: ${reason}`);
+		note({ kind: 'markFailed', why: reason });
+	}
 }
 
 type Building = Extract<Doing, { kind: 'building' }>;

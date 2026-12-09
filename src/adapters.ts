@@ -90,6 +90,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const account = tracker.account?.bind(tracker);
 	const referenced = tracker.referenced?.bind(tracker);
 	const explorations = tracker.explorations?.bind(tracker);
+	const addMark = tracker.addMark?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -114,6 +115,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(account === undefined ? {} : { account }),
 		...(referenced === undefined ? {} : { referenced }),
 		...(explorations === undefined ? {} : { explorations }),
+		...(addMark === undefined ? {} : { addMark }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};
 }
@@ -196,7 +198,7 @@ const TRACKERS: {
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
 		return {
-			tracker: new GitHubTracker(named, m.gh, m.config.signals, m.config.trusted),
+			tracker: new GitHubTracker(named, m.gh, m.config.signals, m.config.trusted, m.config.mark),
 			checked: (person) => `gh as ${person} on ${named}`,
 			fix: ghFix,
 			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals),
@@ -359,6 +361,7 @@ export async function makeAdapters(
 		context: {
 			root,
 			signals: config.signals,
+			mark: config.mark,
 			...(config.trusted === undefined ? {} : { trusted: config.trusted })
 		},
 		origin: originUrl,

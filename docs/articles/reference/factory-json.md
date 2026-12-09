@@ -494,6 +494,14 @@ Default: `"factory-explore"`
 
 The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building
 
+## `mark` Unreleased
+
+Type: `string`
+
+Default: `"nightjar"`
+
+The Nightjar mark: the label (GitHub) or tag (Azure DevOps) Nightjar puts on each Feature a build takes and on each draft pull request it opens, so you can filter for Nightjar's work. It never comes off and Nightjar never reads it; it is no Signal. "nightjar" when left out. needs-triage, wontfix and the name of any Signal are refused.
+
 ## `workflows`
 
 Type: `object of object`

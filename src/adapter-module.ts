@@ -15,6 +15,8 @@ export interface AdapterContext {
 	readonly options: Readonly<Record<string, unknown>>;
 	// the name each Signal has on the Tracker
 	readonly signals: SignalNames;
+	// the name of the Nightjar mark, from factory.json's `mark`: what a Tracker's `addMark` adds
+	readonly mark: string;
 	// factory.json's `trusted`; left out, the Tracker's own default applies
 	readonly trusted?: readonly string[];
 }
@@ -35,7 +37,8 @@ const LONE_METHODS = [
 	'rewriteFeature',
 	'account',
 	'referenced',
-	'explorations'
+	'explorations',
+	'addMark'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.

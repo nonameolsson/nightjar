@@ -1723,6 +1723,96 @@ describe('buildFeature', () => {
 		expect(world.tracker.signalsOf('9')).not.toContain('working');
 	});
 
+	describe('the Nightjar mark', () => {
+		it('is on the Feature a build took, and on none of its Tickets', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), setup(world), '1');
+			expect([...world.tracker.marked]).toEqual(['1']);
+		});
+
+		it('is on a lone issue a build took', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			await buildFeature(deps(world), setup(world), '9');
+			expect([...world.tracker.marked]).toEqual(['9']);
+		});
+
+		it('is not on a Feature with the Go that no build has taken', () => {
+			const world = makeWorld();
+			expect(world.tracker.signalsOf('1')).toContain('go');
+			expect([...world.tracker.marked]).toEqual([]);
+		});
+
+		it('stays on when the Feature is handed back, and goes on again the next time a build takes it', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.tracker.signalsOf('1')).not.toContain('working');
+			expect([...world.tracker.marked]).toEqual(['1']);
+
+			// a person deletes it, and gives the Go again: the next take puts it back
+			world.tracker.marked.clear();
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+			expect([...world.tracker.marked]).toEqual(['1']);
+		});
+
+		it('is no Signal: a Feature carrying it by hand is built as any other, and no Signal changes', async () => {
+			const world = makeWorld();
+			world.tracker.marked.add('1');
+			const got = await buildFeature(deps(world), setup(world), '1');
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(world.tracker.signalsOf('1')).toEqual([]);
+		});
+
+		it('builds as before on a Tracker that has no addMark', async () => {
+			const world = makeWorld();
+			const { addMark: _gone, ...older } = world.tracker;
+			const got = await buildFeature({ ...deps(world), tracker: older }, setup(world), '1');
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect([...world.tracker.marked]).toEqual([]);
+			expect(world.logbook.all().filter((e) => e.kind === 'markFailed')).toEqual([]);
+		});
+
+		it('writes a refusal to the Logbook and says it, and the build ends as it would have without the mark', async () => {
+			const plain = makeWorld();
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = makeWorld();
+			const said: string[] = [];
+			world.tracker.addMark = () => Promise.reject(new Error('Resource not accessible'));
+			const got = await buildFeature(
+				{ ...deps(world), say: (line) => said.push(line) },
+				setup(world),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: expected.kind });
+			expect(world.host.pulls).toHaveLength(plain.host.pulls.length);
+			expect(world.tracker.signalsOf('1')).toEqual(plain.tracker.signalsOf('1'));
+			expect(world.logbook.all().filter((e) => e.kind === 'markFailed')).toMatchObject([
+				{ feature: '1', why: 'Resource not accessible' }
+			]);
+			expect(said).toContain('#1: could not put the Nightjar mark on it: Resource not accessible');
+			// it is no owed write: nothing in the Logbook says the run owes it
+			expect(world.logbook.all().filter((e) => e.kind === 'owed')).toEqual([]);
+		});
+
+		it('pauses the run on a Rate limit, as any other write does, and writes no refusal', async () => {
+			const world = makeWorld();
+			world.tracker.addMark = () => Promise.reject(new RateLimit("GitHub's rate limit"));
+			const got = await buildFeature(deps(world), setup(world), '1');
+			expect(got.kind).toBe('paused');
+			expect(world.logbook.all().filter((e) => e.kind === 'markFailed')).toEqual([]);
+		});
+	});
+
 	it('waits for the open blocker of a lone issue and says which one', async () => {
 		const world = makeWorld();
 		world.tracker.add({
