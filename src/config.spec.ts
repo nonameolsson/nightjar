@@ -1236,6 +1236,7 @@ describe('workflows', () => {
 		['tests', ['gaps', 'cover']],
 		['simplify', ['simplify']],
 		['security', ['scan', 'harden']],
+		['deps', ['audit', 'trim']],
 		['changelog', ['changelog']]
 	])(
 		'accepts the %s recipe Nightjar ships, as Steps after all Tickets that run on any machine',
@@ -1263,6 +1264,26 @@ describe('workflows', () => {
 			}
 		}
 	);
+
+	it('checks every licence the deps recipe sees change, and never passes one it could not read', () => {
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/deps.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { deps: recipe } });
+		const [audit, trim] = loadConfig(root).workflows?.deps?.steps ?? [];
+		expect(audit?.prompt).toMatch(/Change no file/);
+		expect(audit?.prompt).toMatch(/no network/);
+		expect(audit?.prompt).toMatch(/direct, transitive or peer/);
+		expect(audit?.prompt).toMatch(/peerDependencies/);
+		expect(audit?.prompt).toMatch(/base branch's lockfile/);
+		expect(audit?.prompt).toMatch(/never treat a licence you could not read as unchanged/);
+		expect(audit?.prompt).toMatch(
+			/every licence change and every unverified licence, even when there is none/
+		);
+		expect(trim?.prompt).toMatch(/never take one off the list/);
+		expect(trim?.prompt).toMatch(/never change a version/);
+		expect(trim?.until).toMatch(/person must decide/);
+	});
 
 	it('refuses a default that names no Workflow', () => {
 		write({ ...VALID, workflows: WORKFLOWS, defaultWorkflow: 'nope' });

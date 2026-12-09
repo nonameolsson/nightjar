@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships seven, in [`templates/workflows/`](../../templates/workflows/): the three below, and four more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships eight, in [`templates/workflows/`](../../templates/workflows/): the three below, and five more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -60,13 +60,14 @@ Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.js
 
 ## More recipes: a bot for each Feature
 
-Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that scans for security holes, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets, needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do. Like every Step, each is advisory: what it leaves goes into the pull request body.
+Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that scans for security holes, one that audits dependencies, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets, needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do. Like every Step, each is advisory: what it leaves goes into the pull request body.
 
 | Recipe | Steps | What it does |
 | --- | --- | --- |
 | [`tests`](../../templates/workflows/tests.json) | `gaps`, then `cover` | `gaps` lists, in the notes folder, the behaviour the diff added or changed that no test covers, as `file:line`, worst first, and changes no file. `cover` writes a test for each, in the repo's own setup, breaks the code on purpose to see each new test fail, and changes only tests. A test that shows the code is wrong stays on the list, marked as a bug, for a person. Up to 3 rounds and $5. |
 | [`simplify`](../../templates/workflows/simplify.json) | `simplify` | Makes the code the diff added or changed simpler without changing what it does: a copy of an existing function, dead code, a wrapper with one caller, deep nesting. It keeps every public name and signature and changes no test, so the tests passing as they are shows nothing changed. Up to $5. |
 | [`security`](../../templates/workflows/security.json) | `scan`, then `harden` | `scan` reads the diff as an attacker would (unchecked input reaching a shell, query, path or deserializer; a missing permission check; a secret in the code; a new dependency or install script; code that does more than its Ticket asks) and lists each finding with its line, worst first. `harden` fixes the ones a Session can, each with a test, and leaves trade-offs and dependency changes for a person. Up to 2 rounds and $5. It holds nothing back: for a scan that must pass, see [below](#a-scan-that-must-pass-doesnt-go-in-a-step). |
+| [`deps`](../../templates/workflows/deps.json) | `audit`, then `trim` | `audit` lists, in the notes folder, each dependency the diff adds, removes, upgrades or downgrades in any manifest or lockfile, worst first, with what it can judge offline: a dependency the Feature does not need, or that an existing one or the standard library covers; a name that looks like a typo of a well-known package; a new install, postinstall or build script; a range looser than the repo's or a pin it does not use; a dev-only package added as a runtime one; a lockfile changed without its manifest, or the reverse. It also compares the licence of every package whose version changes, direct, transitive or peer, with the base branch's, and lists each one that changed and each one it could not read, under a heading of its own even when there are none. It changes no file. `trim` removes a dependency the code does not need, by putting its manifest and lockfile lines back as the base branch has them, or moves one to the right section, and leaves anything that needs a reinstall or a new version, and every licence finding, for a person. Up to 2 rounds and $3. See [below](#deps-and-the-network) for what it cannot check. |
 | [`changelog`](../../templates/workflows/changelog.json) | `changelog` | Adds the Feature to `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) under the unreleased section, in the changelog's own headings and tense. A repo with no changelog, or one a release tool writes, gets no change. Up to $2. |
 
 Copy the file's contents in as one entry of `workflows`, as with `docs`, and pick it with its name:
@@ -75,13 +76,28 @@ Copy the file's contents in as one entry of `workflows`, as with `docs`, and pic
 **Workflow:** tests
 ```
 
+### `deps` and the network
+
+Every Session runs with no network ([What no setting changes](limits.md#what-no-setting-changes)), so no Step can run `npm audit`, `pip-audit`, `osv-scanner` or anything else that fetches advisories or a registry, and none can reinstall or regenerate a lockfile. `deps` works around that honestly: it reads the dependency changes the Feature's own diff makes and judges what the diff, the code and the files already on disk can tell it. It does not know whether a version has a known vulnerability.
+
+Licences are the one thing it checks for every package, not only the ones the Feature names: a dependency or a peer dependency that changes its licence in an upgrade is easy to miss. `audit` reads the old licence from the base branch's lockfile and the new one from the lockfile or the package's files on disk, and lists a licence it could not read as unverified rather than as unchanged, so the pull request body names every package a person has to look at. Where the lockfile records no licence, as `Cargo.lock` and `go.sum` do not, that can be most of them.
+
+`security`'s `scan` also flags a new dependency or install script, as one line among the rest of the diff. `deps` goes deeper on the dependencies alone: each one the diff changes, and whether the Feature needs it at all. Use both, or `deps` alone on a Feature that only changes dependencies.
+
+Pair it with the halves that need the network, which Nightjar runs outside the sandbox:
+
+- A known-vulnerability check that must hold a Feature goes in the `check` command, as `npm audit --audit-level=high` [below](#a-scan-that-must-pass-doesnt-go-in-a-step).
+- A licence rule that must hold a Feature goes there too, as a licence checker with an allow-list of the licences you accept: the check fails on the first package outside it, which `audit` can only report.
+- Dependency updates on a schedule come from the `weekly-deps` template ([Sources](sources.md#shipped-templates)).
+- A dependency bot's red pull requests come to a `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)).
+
 ### Put several in one Workflow
 
 A Feature picks one Workflow, so to run several recipes on every Feature, copy their Steps into one Workflow's `steps`, in the order they should run, and make it your `defaultWorkflow`. Steps after all Tickets run in the order they are listed, all before the review. One order that works:
 
 1. `gaps` and `cover`, from `tests.json`, so what follows runs under the new tests;
 2. `simplify`, from `simplify.json`;
-3. `scan` and `harden`, from `security.json`;
+3. `scan` and `harden`, from `security.json`, then `audit` and `trim`, from `deps.json`;
 4. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
 
 Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
@@ -94,6 +110,7 @@ Some bots other factories run are not about one Feature's diff. Nightjar does th
 | --- | --- |
 | Dependency updates on a schedule | A `schedule` Source with the `weekly-deps` template ([Sources](sources.md#shipped-templates)) |
 | Fixing a dependency bot's red pull request | A `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)) |
+| A vulnerability audit of the dependencies | `npm audit` or another scanner in the `check` command ([below](#a-scan-that-must-pass-doesnt-go-in-a-step)), with the [`deps`](#deps-and-the-network) recipe for what a Feature's diff changes |
 | Turning alerts into issues | A `sentry` or `webhook` Source ([Sources](sources.md)) |
 | A CI doctor that fixes failed checks | `pullChecks`, on Nightjar's own drafts ([Going further](going-further.md#let-nightjar-fix-its-own-red-pull-requests-pullchecks)) |
 | Issue triage: is this ready to build? | `nightjar preflight` ([Check a Feature before the Go](preflight.md)) |
