@@ -3040,8 +3040,8 @@ const sideCountsPart = (counts: SideCounts): Html =>
 	]);
 
 // The Repos section: a repo to a line, its name with the shared part of it before the last `/` left to a screen and the full name on hover, each opening the Fleet with its repo in the URL, which the Fleet's script takes over its stored choice (`/?repo=` alone is all repos). At 760px and below the same repos are a native select, which the page script turns into the same address. Only with more than one repo.
-function repoSection(repos: readonly SideRepo[]): Html {
-	if (repos.length < 2) return html``;
+function repoSection(repos: readonly SideRepo[]): { list: Html; pick: Html } {
+	if (repos.length < 2) return { list: html``, pick: html`` };
 	const to = (name: string) => html`/?repo=${escape(encodeURIComponent(name))}#fleet`;
 	const shortOf = (name: string) => name.slice(name.lastIndexOf('/') + 1);
 	// two repos that share a short name show the part before it too, so they can be told apart
@@ -3054,12 +3054,17 @@ function repoSection(repos: readonly SideRepo[]): Html {
 		(r) =>
 			html`<option value="${escape(r.name)}" data-side-opt="${escape(repoKey(r.name))}">${escape(dup(r.name) ? r.name : shortOf(r.name))}${r.need > 0 ? html` (${r.need} need you)` : html``}</option>`
 	);
-	return html`<p class="side-h" id="side-repos">Repos</p><ul class="side-repos" aria-labelledby="side-repos">${joinHtml(entries)}</ul><select class="side-pick" aria-label="Repos" data-side-repos><option value="">All repos</option>${joinHtml(options)}</select>`;
+	return {
+		list: html`<p class="side-h" id="side-repos">Repos</p><ul class="side-repos" aria-labelledby="side-repos">${joinHtml(entries)}</ul>`,
+		// drawn right after the mark, so it comes first in the compact bar in the source too, and Tab reaches it first
+		pick: html`<select class="side-pick" aria-label="Repos" data-side-repos><option value="">All repos</option>${joinHtml(options)}</select>`
+	};
 }
 
 // The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
 function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	const here = place === 'views';
+	const repos = repoSection(counts.repos ?? []);
 	const views = VIEWS.map(
 		([view, word]) =>
 			html`<li><a href="${here ? '' : '/'}#${view}" data-view="${view}"${here && view === FIRST_VIEW ? ' data-on="true" aria-current="page"' : ''}>${word}${view === 'today' || view === 'fleet' ? countSlot(view, counts) : html``}</a></li>`
@@ -3076,7 +3081,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		out === ''
 			? html``
 			: html`<div class="side-foot"><p class="side-h" id="side-away">Elsewhere</p><ul aria-labelledby="side-away">${out}</ul></div>`;
-	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul>${repoSection(counts.repos ?? [])}<p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul>${repos.list}<p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
 
 const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
@@ -3442,7 +3447,7 @@ export function sessionPage(
 		html`<div id="session-head">${head}</div>${said}${open}<div id="session-view" class="live">${view}</div>${FOLLOW_BAR}`,
 		links,
 		{
-			events: escape(`/sessions/${session.id}/events`),
+			events: escape(`/sessions/${session.id}/events${queryOf(undefined, links.from)}`),
 			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, MORPH_SCRIPT, ...acts],
 			counts,
 			trail

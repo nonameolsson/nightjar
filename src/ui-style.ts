@@ -1368,8 +1368,6 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.side { gap: 12px; }
 	.side a { padding-inline: 8px; }
 	.side-pages { margin-left: 0; }
-	/* the one control a run of many repos needs comes first in the row, so it shows without scrolling */
-	.side-pick { order: -1; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }

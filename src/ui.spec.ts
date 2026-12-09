@@ -5265,6 +5265,10 @@ describe('nightjar ui Session page', () => {
 			await open();
 			const page = (await get('/sessions/sess-1')).text;
 			expect(page).toContain('data-events="/sessions/sess-1/events"');
+			// opened from a view, its events keep that view, so a redraw's link to the Logbook still names it
+			expect((await get('/sessions/sess-1?from=today')).text).toContain(
+				'data-events="/sessions/sess-1/events?from=today"'
+			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
 			const events = await fetch(eventsUrl());
