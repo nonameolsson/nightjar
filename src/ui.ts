@@ -905,6 +905,8 @@ interface PullCard extends FeatureCard {
 	readonly runs?: number;
 	// what the page lacks to tell its state, while it knows it only from a Logbook
 	readonly unsure?: string;
+	// the Waiting on you card it would have, for a Feature that carries needs info or needs a person (docs/adr/0039): its hand-back, which the card, Your move and the drawer say
+	readonly back?: WaitingCard;
 }
 // What a Pull request card says of its open pull request. Each is absent when the Code host cannot say.
 interface PullLines {
@@ -1500,10 +1502,13 @@ function features(
 		const done = run?.done.event.kind === 'pull' ? run.done : undefined;
 		const read =
 			pull.state === 'open' ? code?.cache?.open.find((o) => o.url === pull.url) : undefined;
+		const back = answer.waitsOnYou === true ? waiting.find((w) => w.id === id) : undefined;
 		return {
 			state: 'pull',
 			id,
 			...own(id),
+			// the Tracker's title, which its Waiting on you list gave
+			...(back?.title === undefined ? {} : { title: back.title }),
 			url: pull.url,
 			since: pull.at,
 			...(pull.state === 'open' ? {} : { unsure: pullUnsure(code?.known.reader) }),
@@ -1521,6 +1526,7 @@ function features(
 			progress: done === undefined ? null : runProgress(done),
 			...(done === undefined || run === undefined ? {} : { done, runs: run.runs }),
 			...(done?.stages === undefined ? {} : { stages: done.stages }),
+			...(back === undefined ? {} : { back }),
 			answer
 		};
 	};
@@ -1667,19 +1673,7 @@ function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): Html
 
 // A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
 function waitingCard(card: WaitingCard, links: Links): Html {
-	const back = card.handBack;
-	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
 	const u = unblock(card, links);
-	const cause = causeHtml(card);
-	const why =
-		cause !== '' || known
-			? cause
-			: html`<p class="meta">no reason recorded; see its comments on the Tracker</p>`;
-	const step = nextStepHtml(back, card.id, cause !== '', 'none');
-	const move =
-		step !== '' || card.answer?.stranded !== undefined
-			? step
-			: html`<p class="plain">${escape(remedyText(card, u))}</p>`;
 	return nest(
 		card.why === LAST_FAILED ? html`waiting failed` : html`waiting`,
 		card,
@@ -1694,8 +1688,25 @@ function waitingCard(card: WaitingCard, links: Links): Html {
 		]),
 		joinHtml([waitingAction(card, u, links), runClock(card.done)]),
 		joinHtml([helpHtml(card, u, links), runFold(card.id, card.done)]),
-		joinHtml([causeLabelHtml(card), why, waitingTicketsHtml(card, links), move])
+		handBackHtml(card, links)
 	);
+}
+
+// What a Feature that waits on a person says under its title, on its Waiting card or on its Pull request card: its Cause's label, what it stopped on, its waiting Tickets, and the person's one move
+function handBackHtml(card: WaitingCard, links: Links): Html {
+	const back = card.handBack;
+	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
+	const cause = causeHtml(card);
+	const why =
+		cause !== '' || known
+			? cause
+			: html`<p class="meta">no reason recorded; see its comments on the Tracker</p>`;
+	const step = nextStepHtml(back, card.id, cause !== '', 'none');
+	const move =
+		step !== '' || card.answer?.stranded !== undefined
+			? step
+			: html`<p class="plain">${escape(remedyText(card, unblock(card, links)))}</p>`;
+	return joinHtml([causeLabelHtml(card), why, waitingTicketsHtml(card, links), move]);
 }
 
 // What the drawer's move box says of a waiting Feature after its plain sentence: the whole recorded reason, then every line of its Next step, so nothing its card leaves out is lost
@@ -1913,6 +1924,10 @@ function moveAction(card: Card, links: Links): Html {
 			if (card.state !== 'pull') return html``;
 			const p = card;
 			const link = pullLinkHtml(p.url, html`Open pull request`);
+			if (p.back !== undefined) {
+				const u = unblock(p.back, links);
+				return html`<p>${escape(remedyText(p.back, u))}</p>${waitingMore(p.back)}${link}${waitingAction(p.back, u, links)}`;
+			}
 			if (a.next === 'nightjar')
 				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}`;
 			if (p.open?.changes === true) return html`<p>${CHANGES_REQUESTED}</p>${link}`;
@@ -2075,6 +2090,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${opened}${said}`;
 	// the link and the run's time and cost each a flex item, so they sit apart and the time wraps under the link where the card is narrow
 	const took = runClock(run);
+	const back = card.back;
 	return nest(
 		html`pull`,
 		card,
@@ -2083,10 +2099,11 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 		joinHtml([now, notesHtml(card), runs]),
 		joinHtml([
 			pullLinkHtml(card.url, html`Open pull request`),
+			back === undefined ? html`` : waitingAction(back, unblock(back, links), links),
 			took === '' ? html`` : html`<span>${took}</span>`
 		]),
 		runFold(card.id, run),
-		'',
+		back === undefined ? '' : handBackHtml(back, links),
 		lead
 	);
 }
@@ -2343,10 +2360,13 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 	]);
 }
 
-// What Today's Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks)
+// What Today's Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks), and one whose Feature carries needs info or needs a person
 const asksOfYou = (c: PullCard) =>
 	c.answer?.next === 'you' &&
-	(c.open?.changes === true || c.open?.conflict === true || c.open?.checks === 'red');
+	(c.answer.waitsOnYou === true ||
+		c.open?.changes === true ||
+		c.open?.conflict === true ||
+		c.open?.checks === 'red');
 
 // The most Today's Done shows at once; the page script hides the rest and links the Table
 const DONE_SHOWN = 8;
@@ -2355,8 +2375,10 @@ const DONE_SHOWN = 8;
 const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | '' = '') =>
 	html`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
 
-// Why a pull request in Your move asks more than a review, from what the Code host says of it: a conflict, else red Pull checks, else a request for changes. A pull request the Code host has not said enough of is unknown.
+// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request the Code host has not said enough of is unknown.
 function pullCause(card: PullCard): Cause {
+	if (card.back !== undefined) return cardCause(card.back);
+	if (card.answer?.waitsOnYou === true) return 'unknown';
 	if (card.open?.conflict === true) return 'conflict';
 	if (card.open?.checks === 'red') return 'pullChecks';
 	if (card.open?.changes === true) return 'changes';
@@ -2384,7 +2406,10 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
-		add(cause, yourRow(c, cause, pullLinkHtml(c.url, html`Open pull request`), links));
+		const link = pullLinkHtml(c.url, html`Open pull request`);
+		const back =
+			c.back === undefined ? html`` : waitingAction(c.back, unblock(c.back, links), links);
+		add(cause, yourRow(c, cause, joinHtml([link, back]), links));
 	}
 	const groups = joinHtml(
 		CAUSES.flatMap((cause) => {
