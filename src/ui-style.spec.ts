@@ -117,6 +117,33 @@ describe('the page stylesheet', () => {
 		expect(phone).toContain('.retros tbody th { grid-column: 1 / -1; min-width: 0; }');
 	});
 
+	it('draws the Logbook page without boxes, its rules held to .lb-body so the Workflows pages keep theirs', () => {
+		// the cards lose their border, and This build sits beside the build across a Hairline where the page is wide
+		expect(STYLE).toContain('.lb-body .wf-card { border: 0; border-radius: 0; padding: 0; }');
+		expect(STYLE).toMatch(
+			/@media \(min-width: 1100px\) \{\n\t\.lb-body \{[^}]*\}\n\t\.lb-body > \.wf-side \{[^}]*border-left: 1px solid var\(--line\);/
+		);
+		// the open part's facts are one Muted line, and its panel lays out only while shown, so `hidden` still hides it
+		expect(STYLE).toMatch(/^\.lb-body \.wf-facts \{[^}]*color: var\(--muted\); display: flex;/m);
+		expect(STYLE).toContain('.lb-body .wf-box:not([hidden]) {');
+		expect(STYLE).not.toMatch(/^\.lb-body \.wf-box \{[^}]*display:/m);
+		// every rule of the page's names .lb-body, never a bare .wf- class the Workflows pages share
+		const rules =
+			STYLE.split('/* The Logbook page has no boxes')[1]?.split('.lb-all .book {')[0] ?? '';
+		const selectors = rules
+			.split('\n')
+			.map((line) => line.trim())
+			.filter((line) => line.endsWith('}') && line.includes('{') && !line.startsWith('@'));
+		expect(selectors.length).toBeGreaterThan(10);
+		for (const rule of selectors) expect(rule, rule).toMatch(/^\.lb-body\b/);
+		// on a phone the parts' table stacks rather than scrolls sideways
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain('.lb-body .lb-table { overflow: visible; }');
+		expect(phone).toContain(
+			'.lb-body .lb-table :is(table, tbody) { display: block; min-width: 0; }'
+		);
+	});
+
 	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {
 		expect(STYLE).toMatch(/^\.figure \{[^}]*grid-row: span 4; grid-template-rows: subgrid;/m);
 		expect(STYLE).toMatch(/^\.figure dt \{[^}]*align-self: end;/m);

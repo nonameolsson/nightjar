@@ -3902,7 +3902,7 @@ export function logbookMain(
 		head,
 		lost,
 		standing,
-		html`<div class="wf-body"><div class="wf-main">`,
+		html`<div class="wf-body lb-body"><div class="wf-main">`,
 		runCard(parts, entries),
 		// the whole Logbook, folded: the open part's entries are under the map already
 		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,

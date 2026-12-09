@@ -4148,7 +4148,9 @@ describe('nightjar ui Session page', () => {
 		);
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		const wide = style.split('@media (min-width: 900px) {')[1]?.split('\n}')[0] ?? '';
-		expect(wide).toContain('.tx-view { align-items: start; grid-template-columns:');
+		expect(wide).toContain(
+			'.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }'
+		);
 		expect(style).toContain('.tx-view { display: grid; gap: 16px; }');
 	});
 
@@ -6244,7 +6246,7 @@ describe('nightjar ui Logbook page', () => {
 		const banner = () => {
 			const page = drawn();
 			const from = page.search(/<(div|p) class="lb-standing/);
-			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
 		};
 
 		it('lists the Open issues the hand-back recorded, and the Review rounds used, in the banner', () => {
@@ -6342,7 +6344,7 @@ describe('nightjar ui Logbook page', () => {
 					code
 				);
 				const from = page.search(/<(div|p) class="lb-standing/);
-				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
 			};
 			const recorded = {
 				open: [{ axis: 'spec' as const, text: 'It escapes twice.', fix: 'agent' as const }],
