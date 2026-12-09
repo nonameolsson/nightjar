@@ -36,6 +36,7 @@ import {
 	reviewOutcome
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
+import { firstOpenIssueLine } from './review-choices.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escape, html, joinHtml, scriptElement, splitHtml, withCode, type Html } from './html.js';
 import {
@@ -124,6 +125,7 @@ import {
 	actionOf,
 	buildActions,
 	fromAnotherSite,
+	newestBuilds,
 	NOT_OFFERED,
 	performAction,
 	stillOffered,
@@ -183,6 +185,7 @@ import {
 	stateIcon,
 	standingLine,
 	standingOf as partStandingOf,
+	type DraftRead,
 	type EntriesHtml
 } from './ui-logbook-map.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
@@ -1290,7 +1293,14 @@ function features(
 		for (const i of found.items) {
 			if (i.kind !== 'feature') continue;
 			// the Status note on the Tracker first, then what this run wrote to status.json
-			const handBack = i.note ?? backOf(i.id);
+			const recorded = backOf(i.id);
+			// the Tracker's note lacks the Open issues a run recorded in status.json
+			const handBack =
+				i.note === undefined
+					? recorded
+					: i.note.open === undefined && recorded?.open !== undefined
+						? { ...i.note, open: recorded.open }
+						: i.note;
 			const stopped = view.preflightStopped?.get(i.id);
 			waiting.push({
 				state: 'waiting',
@@ -1645,6 +1655,9 @@ const CAUSE_MAX = 160;
 
 // What a waiting Feature stopped on, as its card leads with it: the recorded reason's first line in Ink (a Stranded Feature's as what its run last recorded), and the whole reason, often a raw log, folded under it when that line does not hold it all; nothing when no reason is recorded
 function causeHtml(card: WaitingCard): Html {
+	// a Feature handed back for its Review says its first Open issue, not the reason's words
+	const open = firstOpenIssueLine(card.handBack?.open);
+	if (open !== null) return html`<p class="cause open-issue">${escape(open)}</p>`;
 	const raw = (card.handBack?.why ?? '').trim();
 	if (raw === '') return html``;
 	const head = raw.split('\n')[0]?.trim() ?? '';
@@ -3479,7 +3492,7 @@ function sessionHead(
 	const state = live ? html` <span class="state" role="status">running</span>` : '';
 	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
-	const act = feature === null ? '' : sessionActionsHtml(feature, actions);
+	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
 	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${act}${runs}${sits}`;
 }
 
@@ -3796,7 +3809,11 @@ export function logbookMain(
 	links: Links = NO_LINKS,
 	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary,
 	// the Tracker's lists: its last read names a Feature .factory/ has no title for
-	tracker?: TrackerLists
+	tracker?: TrackerLists,
+	// the Fleet's actions offered on the Feature's latest Build now: Give the Go is the banner's one button where it is among them; left out, the page writes nothing to the Tracker, and the banner has no button
+	actions?: readonly FleetAction[],
+	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
+	code?: PullsView
 ): Html {
 	const title = titlesOf(view, tracker?.last ?? null).get(book.feature);
 	const sessions = sessionsOfItems(book.items);
@@ -3850,6 +3867,16 @@ export function logbookMain(
 	}
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
+	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
+	const pullUrl = view.latest?.get(book.feature)?.pullUrl;
+	const read = pullUrl == null ? undefined : code?.cache?.open.find((o) => o.url === pullUrl);
+	const draftRead: DraftRead | null =
+		read === undefined
+			? null
+			: {
+					...(read.conflict === true ? { conflict: true as const } : {}),
+					...(read.head === undefined ? {} : { head: read.head })
+				};
 	const standing = standingLine(
 		parts,
 		view.latest?.get(book.feature) ?? null,
@@ -3858,7 +3885,15 @@ export function logbookMain(
 			: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
 		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
 		answerOf(book.feature, view, links, tracker),
-		strandedLine(book.feature, view, tracker)
+		strandedLine(book.feature, view, tracker),
+		view.latest?.get(book.feature)?.handed ?? null,
+		actions === undefined
+			? {}
+			: {
+					button: actions.includes('giveGo') ? sessionActionsHtml(book.feature, ['giveGo']) : '',
+					result: SESSION_ACTION_RESULT
+				},
+		draftRead
 	);
 	return joinHtml([
 		head,
@@ -3940,6 +3975,10 @@ export function logbookPage(
 	tracker?: TrackerLists,
 	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
 	repo?: string,
+	// the Fleet's actions offered on the Feature's latest Build now (`logbookMain`); left out, the page writes nothing and carries no script to post one
+	actions?: readonly FleetAction[],
+	// the Code host's last read (`logbookMain`)
+	code?: PullsView,
 	// what the sidebar counts as of the request; the page's events bring no new ones
 	counts: SideCounts = NO_SIDE_COUNTS
 ): Html {
@@ -3952,7 +3991,7 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker),
+		logbookMain(book, view, links, summaryOf, tracker, actions, code),
 		links,
 		{
 			events,
@@ -3963,7 +4002,10 @@ export function logbookPage(
 				links.from,
 				repo
 			),
-			counts
+			counts,
+			...(actions === undefined
+				? {}
+				: { scripts: [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT, SESSION_ACTIONS_SCRIPT] })
 		}
 	);
 }
@@ -4198,6 +4240,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fleetOptions()
 		);
 	};
+	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, the one button of the Feature page's banner. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
+	const featureActions = (at: string, feature: string): FleetAction[] | undefined => {
+		if (o.signals === undefined) return undefined;
+		const { repos, goes } = fleetRead();
+		const repo = repos.find((r) => r.root === at);
+		const latest =
+			repo === undefined ? undefined : newestBuilds(repo.builds).find((b) => b.feature === feature);
+		if (repo === undefined || latest === undefined) return [];
+		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
+	};
 	const panelsNow = () => drawNow().panels;
 	// what the sidebar of a page that draws no panels counts, as of its request, from the reads the panels are drawn from
 	const sideNow = (): SideCounts =>
@@ -4219,7 +4271,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			factoryNow(),
 			fromView(linksFor(o.root, origin), from),
 			undefined,
-			tracker?.lists()
+			tracker?.lists(),
+			featureActions(o.root, feature),
+			pullsNow()
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
@@ -4228,7 +4282,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			factoryAt(at),
 			fromView(linksOf(at), from),
 			undefined,
-			tracker?.lists()
+			tracker?.lists(),
+			featureActions(at, feature)
 		);
 	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
 	const caseFileNow = async (feature: string, at: string | null): Promise<string | null> => {
@@ -4610,6 +4665,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						undefined,
 						tracker?.lists(),
 						repo,
+						featureActions(at, id),
+						undefined,
 						sideNow()
 					);
 					res.end(req.method === 'HEAD' ? undefined : page);
@@ -4626,6 +4683,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					undefined,
 					tracker?.lists(),
 					undefined,
+					featureActions(o.root, id),
+					pullsNow(),
 					sideNow()
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);

@@ -1,0 +1,73 @@
+// What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts. `nightjar ui` shows them under the Feature page's "Waiting on you" banner and, for Give the Go, on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
+import { AXIS_NAMES } from './prompt.js';
+import type { HandedReview, OpenIssue } from './status-shape.js';
+
+export type ReviewChoiceId = 'giveGo' | 'replyThenGo' | 'byHand' | 'accept';
+
+export interface ReviewChoice {
+	readonly id: ReviewChoiceId;
+	// the choice's name
+	readonly label: string;
+	// what it starts, in one line
+	readonly line: string;
+}
+
+const CHOICES: Readonly<Record<ReviewChoiceId, ReviewChoice>> = {
+	giveGo: {
+		id: 'giveGo',
+		label: 'Give the Go',
+		line: 'Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.'
+	},
+	replyThenGo: {
+		id: 'replyThenGo',
+		label: 'Reply in the Review thread, then Give the Go',
+		line: 'A Feedback round takes your reply first, then the build goes on as Give the Go does.'
+	},
+	byHand: {
+		id: 'byHand',
+		label: 'Fix it by hand',
+		line: 'Push to the branch, then mark the pull request ready.'
+	},
+	accept: {
+		id: 'accept',
+		label: 'Accept',
+		line: 'Mark the pull request ready as it is.'
+	}
+};
+
+// The choices in the order to list them: Give the Go first when every Open issue is a Session's to fix (also when none was recorded), the reply in the Review thread first when any is a person's to settle, so the question is answered before a build is spent.
+export function reviewChoices(
+	open: readonly Pick<OpenIssue, 'fix'>[] = []
+): readonly ReviewChoice[] {
+	const person = open.some((issue) => issue.fix === 'person');
+	return [
+		...(person ? [CHOICES.replyThenGo, CHOICES.giveGo] : [CHOICES.giveGo, CHOICES.replyThenGo]),
+		CHOICES.byHand,
+		CHOICES.accept
+	];
+}
+
+// The line a Fleet row and a Your move card say of a Review hand-back: the first Open issue with its axis, and "+N more" when there are others; null with no Open issue, so the caller keeps its reason line.
+export function firstOpenIssueLine(open: readonly OpenIssue[] | undefined): string | null {
+	const [first, ...rest] = open ?? [];
+	if (first === undefined) return null;
+	const axis = first.axis === undefined ? '' : `${AXIS_NAMES[first.axis]}: `;
+	const more = rest.length === 0 ? '' : ` +${String(rest.length)} more`;
+	return `${axis}${first.text}${more}`;
+}
+
+// The words a Review hand-back's reason starts with (`handReview`, src/build.ts): the only way to tell a hand-back from before Nightjar recorded its Open issues from one for a question or a note.
+const REVIEW_REASONS = [
+	'its Review still asks for changes',
+	'its Review left issues for a person to settle',
+	/^its Review round \d+ was thrown away/
+] as const;
+
+// Whether a Build was handed back for its Review: it recorded what the Review left, or its reason is one of the three `handReview` gives.
+export function handedForReview(reason: string | null, handed: HandedReview | null): boolean {
+	if (handed !== null) return true;
+	if (reason === null) return false;
+	return REVIEW_REASONS.some((r) =>
+		typeof r === 'string' ? reason.startsWith(r) : r.test(reason)
+	);
+}

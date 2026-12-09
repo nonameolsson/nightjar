@@ -216,6 +216,8 @@ describe('the counts of the sidebar, on a page of its own', () => {
 				undefined,
 				undefined,
 				undefined,
+				undefined,
+				undefined,
 				COUNTS
 			),
 			ended: sessionPage({ id: 's-1', runs: [], lines: [], transcript: [] }, links(), {

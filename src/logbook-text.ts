@@ -327,10 +327,26 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'skipped':
 			return { line: `Skipped${why(entry.why)}` };
-		case 'handed':
+		case 'handed': {
+			const open = entry.open ?? [];
+			// a hand-back recorded without Open issues keeps its one line
+			const left =
+				open.length === 0
+					? ''
+					: `. ${count(open.length, 'Open issue')}: ${open
+							.map((issue) => {
+								const axis = issue.axis === undefined ? '' : `${AXIS_NAMES[issue.axis]}: `;
+								const at =
+									issue.path === undefined
+										? ''
+										: ` (${issue.path}${issue.line === undefined ? '' : `:${String(issue.line)}`})`;
+								return `${axis}${issue.text}${at}`;
+							})
+							.join('; ')}`;
 			return {
-				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}`
+				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}${left}`
 			};
+		}
 		case 'owed':
 			return {
 				line: `The Tracker refused the ${OWED_TEXT[entry.what]}, so the run owes it${why(entry.why)}`

@@ -1005,6 +1005,20 @@ header + .meta { margin: 2px 0 0; }
 .lb-standing { align-items: center; display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 8px; margin: 12px 0 0; }
 .lb-standing strong { font-weight: 600; }
 .lb-standing a.act { background: var(--bg); margin-left: 4px; }
+/* a hand-back for its Review: the headline, then each Open issue and the Review rounds used, in the one box; a person's issue is marked by its words, not its colour */
+.lb-standing.lb-has-open { align-items: stretch; flex-direction: column; gap: 6px; }
+.lb-standing .lb-head { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; }
+.lb-open { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.lb-open li { overflow-wrap: anywhere; }
+.lb-open b { font-weight: 600; }
+.lb-open small { color: var(--muted); font-size: 12px; }
+.lb-rounds, .lb-note { color: var(--muted); font-size: 12px; margin: 0; }
+/* the choices: each its name and the line that says what it starts; Give the Go is the one button, whose own row (.sactions) sits inline in its item */
+.lb-choices { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
+.lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.lb-choices li > span { color: var(--muted); font-size: 12px; }
+.lb-choices .sactions { margin: 0; }
+.lb-last { color: var(--muted); font-size: 12px; margin: 0; }
 .lb-done { fill: var(--built); }
 .lb-live { fill: none; stroke: var(--blue); stroke-width: 1.5; }
 .lb-live-half { fill: var(--blue); }

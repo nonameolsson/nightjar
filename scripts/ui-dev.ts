@@ -33,6 +33,7 @@ const SCENARIOS = [
 	'two-builds',
 	'review-round',
 	'conflict-fix',
+	'review-handed',
 	'fleet',
 	'many-repos',
 	'sweep',
@@ -675,7 +676,33 @@ entry('264', 45, {
 	session: 's-264-r2'
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
-entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
+// What the build recorded when it handed #264 back, in `review-handed`: an Open issue a Session should fix and one a person must settle, the Review rounds used, the draft's head commit and what the Review cost. The other scenarios keep a hand-back from before Nightjar recorded it.
+const handedReview = {
+	open: [
+		{
+			axis: 'standards',
+			text: 'the access token is written to the log',
+			path: 'src/sso/callback.ts',
+			line: 41,
+			fix: 'agent'
+		},
+		{
+			axis: 'spec',
+			text: 'a session lasts 30 days: keep that, or sign people out sooner?',
+			path: 'src/sso/session.ts',
+			fix: 'person'
+		}
+	],
+	rounds: { used: 2, limit: 2 },
+	head: 'c0ffee1',
+	reviewUsd: 3.4
+} as const;
+entry('264', 44, {
+	kind: 'handed',
+	to: 'human',
+	why: 'Its Review still asks for changes.',
+	...(scenario === 'review-handed' ? handedReview : {})
+});
 
 // #280's Logbook: a person stopped its build, so the Fleet has a Build of each state
 ran('280', 9, '1', 'build', 's-280-1', 0.4, 'stopped by a person');
@@ -799,6 +826,15 @@ file.happened({
 	startedAt: ago(5 * 60),
 	tickets: { built: 2, total: 2 }
 });
+if (scenario === 'review-handed') {
+	file.happened({
+		kind: 'needs-info',
+		feature: '264',
+		ticket: null,
+		why: 'Its Review still asks for changes.',
+		...handedReview
+	});
+}
 file.happened({
 	kind: 'failed',
 	feature: '270',
@@ -1536,7 +1572,8 @@ const pull = async (
 	if (more.mergedMinutes !== undefined) codeHost.merge({ id, url }, ago(more.mergedMinutes));
 };
 await pull('271', 'Bulk edit', 298, 100);
-await pull('264', 'SSO', 305, 44);
+// in `review-handed` #264's draft conflicts with main, as a draft handed back for its Review may
+await pull('264', 'SSO', 305, 44, scenario === 'review-handed' ? { conflict: true } : {});
 await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
 await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
 await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });

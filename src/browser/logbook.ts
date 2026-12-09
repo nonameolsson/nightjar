@@ -24,6 +24,8 @@ if (events !== undefined)
 				: null;
 		const mapX = panels.querySelector('.wf-map')?.scrollLeft;
 		swapIn(panels, drawn);
+		// the banner's Give the Go is drawn again: the page's actions script (src/browser/session-actions.ts), where it runs, puts back a press waiting for its second and what the last one said
+		if (typeof CustomEvent === 'function') panels.dispatchEvent(new CustomEvent('head-drawn'));
 		if (typeof mapRestore === 'function') mapRestore(mapX);
 		for (const d of panels.querySelectorAll<HTMLDetailsElement>('details[data-key]'))
 			if (opened.includes(d.dataset.key)) d.open = true;

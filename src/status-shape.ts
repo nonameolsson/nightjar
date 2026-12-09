@@ -134,9 +134,38 @@ export type Doing =
 // What the run as a whole is doing: `paused` holds while Sessions still run, `building` when at least one Slot is busy and the run is not paused.
 export type RunState = 'idle' | 'paused' | 'building' | 'off';
 
+// One Open issue (GLOSSARY.md): an issue the last Review of a build raised that no Review round answered, as the build recorded it when it handed the Feature back for its Review.
+export interface OpenIssue {
+	// the Review's axis that found it; left out of an issue a Code host module or a spec built by hand
+	readonly axis?: 'standards' | 'spec';
+	readonly text: string;
+	// the file it sits in, and its line where it has one
+	readonly path?: string;
+	readonly line?: number;
+	// who should fix it: a Session (`agent`, which a Review round or a new build can clear) or a person, who must settle it
+	readonly fix: 'agent' | 'person';
+}
+
+// The Review rounds a build ran, of the `review.fixRounds` it may run.
+export interface ReviewRounds {
+	readonly used: number;
+	readonly limit: number;
+}
+
+// What a build records when it hands a Feature back because its Review still asks for changes (its Review rounds ran out, one was thrown away, or the Review left a person's issues). Every field is optional: older files lack them, and the page never reads the pull request body for them.
+export interface HandedReview {
+	// the Open issues, in the Review's order
+	readonly open?: readonly OpenIssue[];
+	readonly rounds?: ReviewRounds;
+	// the draft's head commit when the Feature was handed back
+	readonly head?: string;
+	// what this run's Review and Review rounds cost
+	readonly reviewUsd?: number;
+}
+
 export type Happened =
 	| { readonly kind: 'built'; readonly feature: string; readonly ticket: string }
-	| {
+	| ({
 			readonly kind: 'needs-info';
 			readonly feature: string;
 			readonly ticket: string | null;
@@ -145,7 +174,7 @@ export type Happened =
 			readonly next?: readonly string[];
 			// why the build handed it back (cause.ts); older files lack it, and a reader takes that as unknown
 			readonly cause?: Cause;
-	  }
+	  } & HandedReview)
 	| {
 			readonly kind: 'failed';
 			readonly feature: string;
@@ -175,7 +204,7 @@ export type Happened =
 export type Event = Happened & { readonly seq: number; readonly at: string };
 
 // Why Nightjar last handed a Feature, or one of its Tickets, to a person, and the Next step its comment gave.
-export interface HandBack {
+export interface HandBack extends HandedReview {
 	readonly feature: string;
 	// null when the Feature itself was handed back
 	readonly ticket: string | null;

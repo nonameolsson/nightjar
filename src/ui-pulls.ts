@@ -34,6 +34,8 @@ const OpenSchema = z.object({
 	openedAt: z.string().optional(),
 	checks: z.enum(['green', 'red', 'running']).optional(),
 	conflict: z.literal(true).optional(),
+	// the commit its head branch points at: the Feature page's banner compares it with the one the hand-back recorded
+	head: z.string().optional(),
 	// a trusted request for changes since the branch's last Feedback round
 	changes: z.literal(true).optional(),
 	// a draft Publish could take out of draft: its body says the Feature was complete and the last Review approved, no person has engaged, and neither its Pull checks nor a conflict stand in the way. Whether a watching run publishes is the repo's `publish` setting.
@@ -120,6 +122,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
 		...(d?.conflicts === 'yes' ? { conflict: true as const } : {}),
+		...(d === undefined || d.headCommit === '' ? {} : { head: d.headCommit }),
 		...(newRequest(p) === null ? {} : { changes: true as const }),
 		...(publish ? { publish: true as const } : {})
 	};

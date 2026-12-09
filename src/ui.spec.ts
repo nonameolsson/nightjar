@@ -29,6 +29,9 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
+import { pullsView, watchPulls } from './ui-pulls.js';
+import { featureMarker } from './build.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
 import { KEY_SCRIPT } from './ui-map.js';
 import { STYLE } from './ui-style.js';
@@ -877,6 +880,44 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).toContain('The Review still asks for changes.');
 			expect(card).not.toContain('check red');
 			expect(card).not.toContain('Old step.');
+		});
+
+		it("says the first Open issue a run recorded in place of the note's reason, and keeps the reason without one", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				open: [
+					{ axis: 'spec', text: 'The empty case is missing', fix: 'agent' },
+					{ axis: 'standards', text: 'Pick a cache size', fix: 'person' },
+					{ axis: 'spec', text: 'A third thing', fix: 'agent' }
+				]
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			// the Tracker's note has no Open issues, so the run's are merged into it
+			expect(card).toContain(
+				'<p class="cause open-issue">Spec: The empty case is missing +2 more</p>'
+			);
+			expect(card).not.toContain('<p class="cause">The Review still asks for changes.</p>');
+		});
+
+		it("keeps the note's reason when the run recorded no Open issues", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes'
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="cause">The Review still asks for changes.</p>');
+			expect(card).not.toContain('open-issue');
 		});
 
 		const handBack = () =>
@@ -4819,7 +4860,8 @@ describe('nightjar ui Session page', () => {
 				effort: null,
 				commit: '0123456789abcdef',
 				pullUrl: 'javascript:alert(1)',
-				running: null
+				running: null,
+				review: false
 			};
 			const links = { ...NO_LINKS, commit: (sha: string) => `https://example.test/commit/${sha}` };
 			const head = headOf(sessionPage(found, links, { where: place }));
@@ -6190,6 +6232,139 @@ describe('nightjar ui Logbook page', () => {
 			`<li class="decision thrownAway failed"><p><time datetime="${minute(1)}">`
 		);
 		expect(page).toContain(`<li class="decision ticketStarted"><p><time datetime="${minute(0)}">`);
+	});
+
+	describe('a Feature handed back because its Review still asks for changes', () => {
+		const handed = (over: Partial<Extract<Decision, { kind: 'handed' }>> = {}) =>
+			note(11, { kind: 'handed', to: 'human', why: 'its Review still asks for changes', ...over });
+		const banner = () => {
+			const page = drawn();
+			const from = page.search(/<(div|p) class="lb-standing/);
+			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+		};
+
+		it('lists the Open issues the hand-back recorded, and the Review rounds used, in the banner', () => {
+			seed();
+			handed({
+				open: [
+					{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
+					{ axis: 'standards', text: 'Pick a cache size.', path: 'src/cache.ts', fix: 'person' }
+				],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234',
+				reviewUsd: 5.5
+			});
+			const shown = banner();
+			expect(shown).toContain(
+				'<strong>Handed back</strong> <span>its Review still asks for changes'
+			);
+			expect(shown).toContain(
+				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
+			);
+			expect(shown).toContain(
+				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
+			);
+			expect(shown).toContain('Review rounds used: 2 of 2');
+		});
+
+		it('keeps today’s headline for a hand-back recorded without Open issues, and lists the choices', () => {
+			seed();
+			handed();
+			const shown = banner();
+			expect(shown).toMatch(
+				/^<div class="lb-standing lb-has-open lb-is-handed"><p class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
+			);
+			expect(shown).not.toContain('class="lb-open"');
+			expect(shown).not.toContain('Review rounds used');
+			expect(shown).toContain('<ul class="lb-choices" aria-label="Your choices">');
+			expect(shown).toContain('<strong>Fix it by hand</strong>');
+			expect(shown).not.toContain('Last run');
+		});
+
+		it('lists the choices after the rounds, with a person’s issue making the reply come first, and last run’s Review cost', () => {
+			seed();
+			handed({
+				open: [{ axis: 'standards', text: 'Pick a cache size.', fix: 'person' }],
+				rounds: { used: 2, limit: 2 },
+				reviewUsd: 5.5
+			});
+			const shown = banner();
+			expect(shown.indexOf('Review rounds used')).toBeLessThan(shown.indexOf('lb-choices'));
+			expect(shown.indexOf('Reply in the Review thread, then Give the Go')).toBeLessThan(
+				shown.indexOf('>Give the Go<')
+			);
+			expect(shown).toContain("Last run's Review and Review rounds: $5.50");
+			// the page writes nothing to the Tracker here, so no button
+			expect(shown).not.toContain('<button');
+		});
+
+		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
+			const conflict = 'The draft conflicts with its base branch';
+			const stale = 'The branch changed after this Review; these may be fixed';
+			// Feature 261's draft on a fake Code host, its branch at `head`, opened in the Logbook and read once as the page reads it
+			const hostRead = async (head: string, conflicts: boolean) => {
+				const host = new FakeCodeHost();
+				host.commitAt = () => head;
+				await host.push('w', 'factory/261-logbook');
+				const pull = await host.createDraft({
+					title: 'Logbook',
+					head: 'factory/261-logbook',
+					base: 'main',
+					body: `Nightjar built #261.\n\n${featureMarker('261')}`
+				});
+				if (conflicts) host.setConflict(pull, 'yes');
+				note(10, { kind: 'pullOpened', url: pull.url, created: true });
+				const watch = watchPulls({
+					root,
+					codeHost: () => Promise.resolve(host),
+					onLists: () => new Set(['261']),
+					changed: () => {},
+					every: () => () => {},
+					now: () => at
+				});
+				await watch.looking();
+				watch.stop();
+				return pullsView(root, watch.known(), at);
+			};
+			const bannerOver = (code: ReturnType<typeof pullsView>) => {
+				const page = logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive }),
+					NO_LINKS,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					code
+				);
+				const from = page.search(/<(div|p) class="lb-standing/);
+				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+			};
+			const recorded = {
+				open: [{ axis: 'spec' as const, text: 'It escapes twice.', fix: 'agent' as const }],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234'
+			};
+
+			it('says the draft conflicts and its branch moved when the Code host reads it so', async () => {
+				seed();
+				const code = await hostRead('def5678', true);
+				handed(recorded);
+				const shown = bannerOver(code);
+				expect(shown).toContain(conflict);
+				expect(shown).toContain(stale);
+			});
+
+			it('says neither when the Code host reads no conflict and the recorded head', async () => {
+				seed();
+				const code = await hostRead('abc1234', false);
+				handed(recorded);
+				const shown = bannerOver(code);
+				expect(shown).toContain('Review rounds used: 2 of 2');
+				expect(shown).not.toContain(conflict);
+				expect(shown).not.toContain(stale);
+			});
+		});
 	});
 
 	it('shows a Feature built before the Logbook as its Sessions, with a quiet note', () => {

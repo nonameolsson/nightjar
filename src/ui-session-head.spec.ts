@@ -17,7 +17,8 @@ const nothing: SessionWhere = {
 	effort: null,
 	commit: null,
 	pullUrl: null,
-	running: null
+	running: null,
+	review: false
 };
 
 const links: Links = {

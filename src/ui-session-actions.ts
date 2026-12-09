@@ -1,16 +1,25 @@
 // The Fleet's own actions on a Session's Build, in the Session page's header (docs/adr/0021): Stop, Give the Go and Take over, offered on the Builds the Fleet's line offers them on (`buildActions`, src/ui-fleet-actions.ts) and posted to the same write the Fleet's lines post to, `POST /fleet/<action>?feature=<id>`, which checks each press again and refuses one from another site. The page adds no write of its own.
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { escape, html, joinHtml, type Html } from './html.js';
+import { reviewChoices } from './review-choices.js';
 import { ACTION_PATH, ACTION_WORDS, FLEET_ACTIONS, type FleetAction } from './ui-fleet-actions.js';
 import { idText } from './view-text.js';
 
-// The buttons, one for each action offered on the Session's Build, Stop last; nothing where none is offered
-export function sessionActionsHtml(feature: string, actions: readonly FleetAction[]): Html | '' {
+// The buttons, one for each action offered on the Session's Build, Stop last; nothing where none is offered. On a Build handed back for its Review, Give the Go's title says what it starts, the banner's line for that choice (src/review-choices.ts).
+export function sessionActionsHtml(
+	feature: string,
+	actions: readonly FleetAction[],
+	reviewHanded = false
+): Html | '' {
 	if (actions.length === 0) return '';
 	const id = escape(idText(feature));
 	const buttons = actions.map((a) => {
 		const words = ACTION_WORDS[a];
-		return html`<button type="button" class="fact${a === 'stop' ? ' stop' : ''}" data-saction="${a}" data-starget="${escape(feature)}" aria-label="${escape(words.button)} ${id}" title="${escape(words.hint)}">${escape(words.button)}</button>`;
+		const hint =
+			a === 'giveGo' && reviewHanded
+				? (reviewChoices().find((c) => c.id === 'giveGo')?.line ?? words.hint)
+				: words.hint;
+		return html`<button type="button" class="fact${a === 'stop' ? ' stop' : ''}" data-saction="${a}" data-starget="${escape(feature)}" aria-label="${escape(words.button)} ${id}" title="${escape(hint)}">${escape(words.button)}</button>`;
 	});
 	return html`<div class="sactions" role="group" aria-label="Actions on the Build of ${id}">${joinHtml(buttons, html` `)}</div>`;
 }

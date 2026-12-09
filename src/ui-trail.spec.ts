@@ -232,6 +232,7 @@ describe('the trail of a Session', () => {
 		commit: null,
 		pullUrl: null,
 		running: null,
+		review: false,
 		...over
 	});
 
