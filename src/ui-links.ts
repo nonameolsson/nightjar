@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { repoFromRemote } from './github/api.js';
 import { escape, html, type Html } from './html.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
+import type { View } from './ui-views.js';
 import { idText } from './view-text.js';
 
 export interface Links {
@@ -19,6 +20,8 @@ export interface Links {
 	// a commit on the Code host; null with no Code host page
 	readonly commit: (sha: string) => string | null;
 	readonly signals: SignalNames;
+	// the view these links are drawn in, which a link to a Logbook or a Session names (`inView`); left out, a link names none and the page it opens starts its trail at the Board
+	readonly from?: View;
 }
 
 export const NO_LINKS: Links = {
@@ -38,11 +41,25 @@ export const EXTERNAL = html`target="_blank" rel="noreferrer noopener"`;
 // a javascript: link in a pull request url would run on click
 export const safeUrl = (url: string) => /^https?:\/\//.test(url);
 
-// A Feature's Logbook page, its id made safe as one part of the path; `repo` names another repo the person's run builds in, whose Logbook the page reads from that repo's recorded root
-export const featureHref = (id: string, repo?: string) =>
-	escape(
-		`/features/${encodeURIComponent(id)}${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
-	);
+// The query of a link to a Logbook or a Session: another repo's Logbook (`repo`), and the view the link came from (`from`), which the page it opens starts its trail at
+export const queryOf = (repo?: string, from?: View) => {
+	const pairs = [
+		...(repo === undefined ? [] : [`repo=${encodeURIComponent(repo)}`]),
+		...(from === undefined ? [] : [`from=${from}`])
+	];
+	return pairs.length === 0 ? '' : `?${pairs.join('&')}`;
+};
+
+// A Feature's Logbook page, its id made safe as one part of the path; `repo` names another repo the person's run builds in, whose Logbook the page reads from that repo's recorded root; `from` is the view the link is in
+export const featureHref = (id: string, repo?: string, from?: View) =>
+	escape(`/features/${encodeURIComponent(id)}${queryOf(repo, from)}`);
+
+// A Session's own page; `from` is the view the link is in, which the Logbook it came from keeps
+export const sessionHref = (id: string, from?: View) =>
+	escape(`/sessions/${encodeURIComponent(id)}${queryOf(undefined, from)}`);
+
+// The same links, for the page of one view: the Logbook and Session links they draw name that view
+export const inView = (links: Links, from: View): Links => ({ ...links, from });
 
 // An id, as a link to its page on the Tracker when the page knows one
 export const idHtml = (id: string, links: Links = NO_LINKS): Html => {

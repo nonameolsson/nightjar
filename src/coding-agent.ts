@@ -36,6 +36,7 @@ import {
 	readFeedbackAnswer,
 	readJudgeAnswer,
 	readPlanAnswer,
+	readRetroAnswer,
 	readPreflightAnswer,
 	readCriteria,
 	readReview,
@@ -53,7 +54,8 @@ import {
 	type JudgedTake,
 	type OnBase,
 	type Page,
-	type RetroFailure,
+	type RetroContext,
+	type RetroFindings,
 	type Question,
 	type Declined,
 	type PreflightAnswer,
@@ -299,18 +301,14 @@ export interface PreflightRequest extends Work {
 }
 
 // The Retro works on no Feature: it reads the main checkout and writes nothing.
-export interface RetroRequest {
+// What it reads is its prompt's context: the window's failures, Review issues, Preflight answers and Corrections.
+export interface RetroRequest extends RetroContext {
 	readonly kind: 'retro';
 	readonly sessionId: string;
 	// the main checkout, whose .factory/logs/ holds the Transcripts it reads
 	readonly folder: string;
 	readonly budgetUsd: number;
 	readonly minutes: number;
-	readonly days: number;
-	// oldest first
-	readonly failures: readonly RetroFailure[];
-	// how many more failed Sessions the window holds than `failures` lists
-	readonly more: number;
 }
 
 // A Survey works on no Feature either: it reads the main checkout and writes nothing.
@@ -449,15 +447,26 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
-// How a Session that proposes a Feature file ends: a Retro's or a Survey's.
+// How a Survey's Session ends: a Feature file, or nothing to propose.
 export type PlanOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
 	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
 
-export type RetroOutcome = PlanOutcome;
 export type SurveyOutcome = PlanOutcome;
+
+// `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
+export type RetroOutcome = Outcome<
+	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
+	| {
+			readonly kind: 'proposed';
+			readonly summary: string;
+			readonly featureFile: string;
+			readonly findings: RetroFindings;
+	  }
+	| { readonly kind: 'nothing'; readonly summary: string; readonly findings: RetroFindings }
+>;
 
 export type ExploreOutcome = Outcome<{
 	readonly kind: 'explored';
@@ -951,48 +960,52 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		);
 	};
 
-	// The Retro and the Survey read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands. Each answers with a Feature file or nothing.
-	const plan = (
-		req: RetroRequest | SurveyRequest,
-		prompt: string,
-		schema: object
-	): Promise<PlanOutcome> =>
+	// The Retro and the Survey read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
+	const readOnly = (req: RetroRequest | SurveyRequest, prompt: string, schema: object) =>
+		request(
+			{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
+			{
+				prompt,
+				sessionId: req.sessionId,
+				schema,
+				tools: REVIEW_TOOLS,
+				settings: reviewSettings(),
+				minutes: req.minutes,
+				plugins: [],
+				...pick()
+			}
+		);
+
+	const retro = (req: RetroRequest): Promise<RetroOutcome> =>
+		outcomeOf(readOnly(req, retroPrompt(req), RETRO_SCHEMA), (output) => {
+			const answer = readRetroAnswer(output);
+			if (answer === null) return null;
+			const findings = {
+				evidence: answer.evidence,
+				proposals: answer.proposals,
+				forNightjar: answer.forNightjar
+			};
+			return answer.outcome === 'proposed'
+				? {
+						kind: 'proposed' as const,
+						summary: answer.summary,
+						featureFile: answer.featureFile,
+						findings
+					}
+				: { kind: 'nothing' as const, summary: answer.summary, findings };
+		});
+
+	const survey = (req: SurveyRequest): Promise<SurveyOutcome> =>
 		outcomeOf(
-			request(
-				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
-				{
-					prompt,
-					sessionId: req.sessionId,
-					schema,
-					tools: REVIEW_TOOLS,
-					settings: reviewSettings(),
-					minutes: req.minutes,
-					plugins: [],
-					...pick()
-				}
-			),
+			readOnly(req, surveyPrompt({ measures: req.measures, path: req.path }), SURVEY_SCHEMA),
 			(output) => {
 				const answer = readPlanAnswer(output);
 				if (answer === null) return null;
 				return answer.outcome === 'proposed'
-					? {
-							kind: 'proposed' as const,
-							summary: answer.summary,
-							featureFile: answer.featureFile
-						}
+					? { kind: 'proposed' as const, summary: answer.summary, featureFile: answer.featureFile }
 					: { kind: 'nothing' as const, summary: answer.summary };
 			}
 		);
-
-	const retro = (req: RetroRequest) =>
-		plan(
-			req,
-			retroPrompt({ days: req.days, failures: req.failures, more: req.more }),
-			RETRO_SCHEMA
-		);
-
-	const survey = (req: SurveyRequest) =>
-		plan(req, surveyPrompt({ measures: req.measures, path: req.path }), SURVEY_SCHEMA);
 
 	// An Exploration runs as a build does, with its tools and the repo's allowedCommands in the sandbox, on the build's defaults; with a serve command running, its commands reach localhost and nothing else.
 	const explore = (req: ExploreRequest) =>

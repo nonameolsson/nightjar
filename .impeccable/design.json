@@ -402,7 +402,7 @@
 			{
 				"name": "accent-bg",
 				"value": "color-mix(in oklab, var(--accent) 20%, transparent)",
-				"purpose": "Text selection, the active view tab and the open Workflow link."
+				"purpose": "Text selection, the sidebar's current entry and the open Workflow link."
 			},
 			{
 				"name": "count-pill",
@@ -413,10 +413,10 @@
 	},
 	"components": [
 		{
-			"name": "View Tab",
+			"name": "Nav Entry",
 			"kind": "nav",
-			"refersTo": "view-tab",
-			"description": "28px text link on the bar; hover steps to Paper Wash, and the active view sits on Focus Blue's 20% wash in Ink at 500.",
+			"refersTo": "nav-entry",
+			"description": "28px text link in the sidebar; hover steps to Paper Wash, and the active view sits on Focus Blue's 20% wash in Ink at 500.",
 			"html": "<nav class=\"ds-views\"><a class=\"ds-tab\" href=\"#\">Today</a><a class=\"ds-tab\" href=\"#\" data-on=\"true\" aria-current=\"page\">Board</a><a class=\"ds-tab\" href=\"#\">Table</a><a class=\"ds-tab\" href=\"#\">Fleet</a></nav>",
 			"css": ".ds-views{display:flex;gap:2px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-tab{align-items:center;border-radius:6px;color:var(--muted);display:inline-flex;height:28px;padding:0 10px;text-decoration:none;transition:background-color 120ms ease-out,color 120ms ease-out}.ds-tab:hover{background:var(--surface-2);color:var(--ink)}.ds-tab[data-on=true]{background:color-mix(in oklab,var(--accent) 20%,transparent);color:var(--ink);font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},

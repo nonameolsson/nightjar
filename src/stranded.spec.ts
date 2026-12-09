@@ -203,6 +203,26 @@ describe('strandedOf', () => {
 describe('reasonOf', () => {
 	const reason = (...decisions: (Decision & Place)[]) => reasonOf(log(...decisions));
 
+	it('names a Review round a run ended in', () => {
+		expect(
+			reason(started('go'), took, {
+				kind: 'reviewRound',
+				round: 2,
+				end: 'stopped',
+				declined: []
+			})
+		).toBe('stopped by a person during Review round 2');
+		expect(
+			reason(started('go'), took, {
+				kind: 'reviewRound',
+				round: 1,
+				end: 'thrownAway',
+				why: 'it changed no file',
+				declined: []
+			})
+		).toBe('Review round 1 was thrown away: it changed no file');
+	});
+
 	it('names a stop during a Feedback round', () => {
 		expect(
 			reason(started('feedback'), took, {

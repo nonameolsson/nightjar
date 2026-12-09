@@ -58,13 +58,17 @@ export interface PlanDeps {
 }
 
 // Writes the Session's Feature file, checks it as `nightjar create` would, and makes it with --create. 0 when it is written (and made), 1 when `nightjar create` would refuse it or the Tracker fails.
-export async function writePlan(
+export function writePlan(
 	d: PlanDeps,
 	prefix: PlanPrefix,
 	text: string,
 	now: Date
 ): Promise<number> {
-	const file = planFile(d.root, prefix, now);
+	return writePlanAt(d, planFile(d.root, prefix, now), text);
+}
+
+// Writes `text` to `file`, from the repo's root, checks it as `nightjar create` would, and makes it with --create, as `writePlan` does; for a Retro, whose file's name its record shares.
+export async function writePlanAt(d: PlanDeps, file: string, text: string): Promise<number> {
 	let plan: FeaturePlan | null = null;
 	let faults: string[] = [];
 	try {
@@ -90,7 +94,7 @@ export async function writePlan(
 	}
 	const { writer, go } = d.create;
 	try {
-		const made = await makeFeature(writer, plan, d.say);
+		const made = await makeFeature(writer, plan, d.say, d.root);
 		const ref = writer.reference(made.feature).text;
 		d.say(
 			`${ref} carries no Signal: assign it to yourself and give it the Go (${go}) to build it.`

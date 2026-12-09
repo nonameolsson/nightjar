@@ -205,6 +205,12 @@ describe('parseArgs', () => {
 		expect(parseArgs(['--effort', '--once'])).toBe('--effort needs a value');
 		expect(parseArgs(['--detach'])).toBe('unknown argument --detach');
 	});
+
+	it('reads a bare word without a digit as a mistyped command, not a Feature id', () => {
+		expect(parseArgs(['doctr'])).toBe('unknown command doctr');
+		expect(parseArgs(['PROJ-123'])).toMatchObject({ mode: 'feature', feature: 'PROJ-123' });
+		expect(parseArgs(['#42'])).toMatchObject({ mode: 'feature', feature: '42' });
+	});
 });
 
 describe('repoFromRemote', () => {

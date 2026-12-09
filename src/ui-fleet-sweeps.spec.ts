@@ -294,8 +294,10 @@ describe('the Fleet’s Sweep grid', () => {
 		}, WAIT);
 		const grid = gridOf(await get(), '40');
 		expect(cell(rowOf(grid, '51'), 'col-links')).toContain('href="https://code.example/pull/100"');
-		expect(rowOf(grid, '50')).toContain('href="/features/50"');
-		expect(rowOf(grid, '51')).toContain(`href="/features/51?repo=${encodeURIComponent(API)}"`);
+		expect(rowOf(grid, '50')).toContain('href="/features/50?from=fleet"');
+		expect(rowOf(grid, '51')).toContain(
+			`href="/features/51?repo=${encodeURIComponent(API)}&#38;from=fleet"`
+		);
 		expect(rowOf(grid, '53')).not.toContain('href="https://code.example');
 	});
 
