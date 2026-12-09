@@ -222,6 +222,23 @@ describe('lookForMerges', () => {
 		expect(looked).toEqual([NOW.toISOString()]);
 	});
 
+	it('makes a held Feature Merged even when its Slot wrote a note after the merge', async () => {
+		const w = world();
+		w.host.merge(await draftOf(w.host), MERGED_AT);
+		const memory = mergesMemory();
+		await lookForMerges(w.deps, w.pass, memory, new Set(['7']));
+		// the Slot's run ends after the merge and writes its own note
+		w.tracker.say('7', {
+			author: 'ann',
+			body: waitingNote('2026-11-01T18:00:00.000Z'),
+			trusted: true
+		});
+		await lookForMerges(w.deps, w.pass, memory);
+		expect(w.tracker.signalsOf('7')).toEqual([]);
+		const read = readStatusNote(w.tracker.note('7') ?? '', NOW.toISOString());
+		expect(read.current?.state).toBe('merged');
+	});
+
 	it('takes the Signals off on a Tracker that keeps no Status note, with no fault', async () => {
 		const w = world();
 		const tracker: Tracker = overriding(w.tracker, { statusNote: undefined });

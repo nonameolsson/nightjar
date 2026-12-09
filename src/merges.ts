@@ -71,12 +71,15 @@ export interface MergesMemory {
 	since: string | null;
 	readonly settled: Set<string>;
 	readonly told: Set<string>;
+	// merged pull requests whose Feature was in a Slot at a look: the Slot's run may write a note after the merge, which must not stand in for the merge
+	readonly held: Set<string>;
 }
 
 export const mergesMemory = (): MergesMemory => ({
 	since: null,
 	settled: new Set(),
-	told: new Set()
+	told: new Set(),
+	held: new Set()
 });
 
 export interface MergesDeps {
@@ -127,7 +130,10 @@ export async function lookForMerges(
 			continue;
 		}
 		try {
-			const got = busy.has(feature) ? 'held' : await endWait(deps, feature, m, me);
+			if (busy.has(feature)) memory.held.add(m.pull.url);
+			const got = busy.has(feature)
+				? 'held'
+				: await endWait(deps, feature, m, me, memory.held.has(m.pull.url));
 			if (got === 'held') whole = false;
 			else memory.settled.add(m.pull.url);
 		} catch (fault) {
@@ -157,12 +163,13 @@ function lazy<T>(make: () => Promise<T>): () => Promise<T> {
 	return () => (got ??= make());
 }
 
-// One merged pull request's Feature: the waiting Signals it carries off, then its Status note saying Merged, written last, so a note that says Merged means every write before it landed. Left alone when the Feature is not the person's, when its note already says Merged and links this pull request, or when a run wrote its note after the merge: that run, not this merge, has the last word. A write the Tracker refuses is thrown.
+// One merged pull request's Feature: the waiting Signals it carries off, then its Status note saying Merged, written last, so a note that says Merged means every write before it landed. Left alone when the Feature is not the person's, when its note already says Merged and links this pull request, or when a run wrote its note after the merge (unless the Feature was in a Slot when the merge was first seen, `wasHeld`): that run has the last word. A write the Tracker refuses is thrown.
 async function endWait(
 	deps: MergesDeps,
 	feature: ItemId,
 	m: MergedNightjarPull,
-	me: () => Promise<string>
+	me: () => Promise<string>,
+	wasHeld: boolean
 ): Promise<Settled> {
 	const { tracker } = deps;
 	const { assignees, signals } = await tracker.standing(feature);
@@ -172,7 +179,10 @@ async function endWait(
 		body = statusNoteOf(await tracker.comments(feature), await me())?.body ?? null;
 		const current = body === null ? null : readStatusNote(body, m.mergedAt).current;
 		if (current?.state === 'merged' && body?.includes(m.pull.url) === true) return 'alone';
-		if (current !== null && Date.parse(current.at) > Date.parse(m.mergedAt)) return 'alone';
+		// a note newer than the merge is a later run's last word, unless that run held the Feature in a Slot when the merge was first seen: its note was written without knowing of the merge
+		if (!wasHeld && current !== null && Date.parse(current.at) > Date.parse(m.mergedAt)) {
+			return 'alone';
+		}
 	}
 	const off = MERGE_TAKES_OFF.filter((s) => signals.includes(s));
 	// a Tracker that keeps no note has nothing to say Merged in: the Signals are all there is
