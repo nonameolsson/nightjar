@@ -64,6 +64,7 @@ describe('nightjar COMMAND --help', () => {
 		['doctor', 'usage: nightjar doctor [FEATURE]'],
 		['preflight', 'usage: nightjar preflight FEATURE'],
 		['retro', 'usage: nightjar retro [--create]'],
+		['survey', 'usage: nightjar survey [PATH] [--create]'],
 		['explore', 'usage: nightjar explore ISSUE'],
 		['mcp', 'usage: nightjar mcp']
 	])('%s --help prints its own usage on stdout and exits 0', async (command, line) => {

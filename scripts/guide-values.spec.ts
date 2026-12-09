@@ -13,6 +13,7 @@ import {
 import { PASSING_TRIES, waitAfter } from '../src/passing-retry.js';
 import { RETRO_DAYS } from '../src/retro.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
+import { SURVEY_USD } from '../src/survey.js';
 import { UI_PORT } from '../src/ui.js';
 
 const GUIDE = 'docs/guide';
@@ -60,6 +61,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['going-further.md', 'DEFAULT_PREFLIGHT.usd', `at most $${String(DEFAULT_PREFLIGHT.usd)}.`],
 	['going-further.md', 'RETRO_DAYS', `last ${String(RETRO_DAYS)} days`],
+	['going-further.md', 'SURVEY_USD', `one folder. Costs at most $${String(SURVEY_USD)}.`],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],

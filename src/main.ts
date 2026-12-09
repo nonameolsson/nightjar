@@ -74,6 +74,7 @@ import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
 import { REPAIR_LEDGER_USAGE, runRepairLedgerCommand } from './repair-ledger-command.js';
 import { runRetroCommand } from './retro.js';
+import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand, UI_USAGE } from './ui-command.js';
@@ -197,7 +198,7 @@ function helpFor(argv: readonly string[]): string | null {
 function usageOfCommand(name: string): string | undefined {
 	return (
 		COMMAND_USAGE[name] ??
-		(['build', 'doctor', 'preflight', 'retro', 'explore'].includes(name)
+		(['build', 'doctor', 'preflight', 'retro', 'survey', 'explore'].includes(name)
 			? usageFor([name])
 			: undefined)
 	);
@@ -295,6 +296,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;

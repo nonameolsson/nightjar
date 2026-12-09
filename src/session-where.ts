@@ -2,7 +2,7 @@
 import type { Build } from './builds.js';
 import type { SessionView } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
-import type { Entry } from './spend.js';
+import { onNoFeature, type Entry } from './spend.js';
 import type { Building } from './status-shape.js';
 import type { ItemId } from './tracker.js';
 import { KIND_TEXT } from './view-text.js';
@@ -15,7 +15,7 @@ export interface RunningSession {
 }
 
 export interface SessionWhere {
-	// the Feature the Session works on; null for a Retro, which works on none, and for a Session nothing names
+	// the Feature the Session works on; null for a Retro or a Survey, which works on none, and for a Session nothing names
 	readonly feature: ItemId | null;
 	// the repo whose .factory/ holds the Session, by the name the Fleet gives it; null where none is known
 	readonly repo: string | null;
@@ -120,9 +120,9 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 					kind: isKind(slot.step) ? slot.step : null
 				}
 			: null;
-	// a Retro works on no Feature
+	// a Retro or a Survey works on no Feature
 	const feature =
-		run === undefined ? (slot?.feature ?? null) : run.kind === 'retro' ? null : run.feature;
+		run === undefined ? (slot?.feature ?? null) : onNoFeature(run.kind) ? null : run.feature;
 	const endedAt = run === undefined ? null : Date.parse(run.at);
 	const builds = feature === null ? [] : input.builds();
 	const build =
