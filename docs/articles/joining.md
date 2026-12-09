@@ -37,6 +37,6 @@ Someone on your team already set up Nightjar, so `factory.json` is committed. He
 - **Change `factory.json` like any code.** It is shared, so open a pull request for it. Run `nightjar doctor` before you commit.
 - **Old issues are safe.** Nightjar ignores every issue until a person gives it the Go, so nothing already in the Tracker gets built by accident.
 
-More detail: [README: Onboard a repo and its existing issues](../../README.md#onboard-a-repo-and-its-existing-issues).
+More detail: [Onboard a repo](onboard.md).
 
 Next: [Troubleshooting](troubleshooting.md)

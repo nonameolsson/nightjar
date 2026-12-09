@@ -1,0 +1,51 @@
+# The Go
+
+Nightjar builds a Feature that is **assigned to you** and carries the **Go** Signal (the label `factory-go` by default). Nothing else starts a build. A person gives the Go, with one exception: a [Source](sources.md) with `"go": true`, below.
+
+## On GitHub
+
+1. Write the Feature as an issue, with its spec in the body.
+2. Add its Tickets as **sub-issues**. Each Ticket holds its acceptance criteria in the body.
+3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready (`ready-for-agent` by default) is on it and everything blocking it is closed or already built on the branch. Only a Ticket's links are read: a **blocked by** link on the Feature itself holds nothing back (a Lone issue's does, as it is its own Ticket). When a Feature needs another Feature's work, put the link on the Ticket that needs it.
+4. Optionally, give a Ticket its own model and effort, in lines in the body:
+
+   ```
+   **Model:** opus
+   **Effort:** high
+   ```
+
+   A Ticket without them uses the defaults from `factory.json`.
+
+5. Assign the Feature to yourself and add the Go label.
+
+## A lone issue
+
+A piece of work that is one Ticket needs no parent. An issue that is assigned to you, carries the Go and has **no sub-issues, open or closed** is built as a Feature of one Ticket. Its body is both the spec and the Ticket: put the acceptance criteria in it, and optional `**Model:**`, `**Effort:**` and `**Workflow:**` lines. `nightjar <id>`, `--once`, `--watch` and `doctor` find it with no new flag. It gets one branch, one commit and one draft pull request that says `Closes #<id>`. The Go alone is enough; a ready Signal on it changes nothing. It waits until every issue blocking it is closed, and the run names each open blocker.
+
+An issue that is a sub-issue of a Feature is never built alone: `nightjar <id>` refuses it and names the parent, and `--once` and `--watch` skip it. An issue whose sub-issues are all closed stays a Feature and builds nothing. A sub-issue that was **removed** rather than closed leaves no trace on GitHub, so Nightjar cannot tell its parent from a lone issue and will build the parent's own body. Close sub-issues; do not remove them. A lone issue is a GitHub feature of Nightjar for now: on Azure DevOps Boards a work item with no children builds nothing.
+
+## On Azure DevOps Boards
+
+1. Write the Feature as a work item of the type `featureType` names, with its spec in the Description.
+2. Add its Tickets as **child** work items. The Build order is: Predecessor links first (step 3), then backlog rank (the Stack Rank or Backlog Priority your process keeps), then, for the children nobody has ranked, the order they were linked to the Feature.
+3. Mark the dependencies with **Predecessor** and **Successor** links: a Ticket waits for its Predecessors.
+4. The `**Model:**` and `**Effort:**` lines work in the Markdown and the HTML editor alike.
+5. Assign the Feature to yourself and add the Go tag. Signals are tags, which appear on first use, so there is nothing to create first.
+
+A work item counts as closed once Azure DevOps has stamped its Closed Date, which it does when the item reaches a closed state of your process; Nightjar reads that date and never the state ([ADR 0002](../adr/0002-signals-are-labels-or-tags-never-states.md)). A known limit follows: a **Removed** work item has no Closed Date, so Nightjar counts it as open. A removed Ticket that still carries the ready Signal is built, and one that blocks others keeps them waiting. Take the ready Signal off a Ticket before you remove it, and the Predecessor links from it.
+
+## A standing Go from a Source
+
+A Source with `"go": true` and an `owner` gives each Feature it makes the Go: intake assigns the Feature to the owner, then adds the Go, and the owner's `--watch` builds it. This is the one place Nightjar gives the Go. Whoever commits such a Source to `factory.json` gives a standing Go, ahead of time, to every Feature it makes ([ADR 0003](../adr/0003-a-source-may-give-a-standing-go.md)). It is bounded by the Source's `maxPerDay`, the [limits](limits.md) of each Ticket, and the owner's own `dailyUsd`.
+
+```json
+"weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps", "go": true, "owner": "ann" }
+```
+
+The owner must be trusted: on `factory.json`'s `trusted` list, or if there is no list, by the Tracker's own default, write access on GitHub or the project's Contributors group on Azure DevOps Boards. `nightjar intake` refuses to start, and `nightjar doctor` fails the Source, while the owner is not trusted, or while the Tracker has no `assign` (a [Tracker module](../custom-adapters.md) written before it). If assigning a Feature fails, intake still answers 201 and leaves the Feature with no Signal, for a person to give the Go.
+
+## While it works, and when it hands back
+
+While it works, Nightjar puts the working Signal (`agent-working`) on the Feature, and on the Ticket it is building, from just before that Ticket's Session starts until the Ticket is built (committed, with its `afterEachTicket` Steps done), handed back, or the run pauses or is stopped. When it cannot build a Ticket it takes the ready Signal off, puts on needs info (`needs-info`) or needs a person (`ready-for-human`), and comments with why. Answer by commenting on the Ticket, put the ready Signal back on it, and give the Go again: the next run continues on the same branch and pull request. Only Trusted comments reach the agent. Nightjar never closes a Ticket and never sets a tracker state.
+
+Next: [Run it](run.md)

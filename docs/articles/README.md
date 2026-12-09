@@ -2,7 +2,7 @@
 
 Nightjar builds your repo's Features while nobody is at the keyboard. You write what you want on your Tracker (GitHub Issues or Azure DevOps Boards), say "go", and Nightjar has Claude Code build it and opens a draft pull request for you to review.
 
-This guide is the short path, and its Configure pages hold every key of `factory.json` and your own settings. The [README](../../README.md) is the full reference for the rest, with every command and flag.
+These Articles are the whole of Nightjar's docs: each starts with the short path, and goes on to every command, flag and key of its topic. The [README](../../README.md) is a short pitch, with the platforms Nightjar runs on.
 
 How it works:
 
@@ -25,13 +25,21 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 ## Write work
 
 - [Write a Feature](write-a-feature.md): you are writing real work for Nightjar
+- [Make Features from Sources](sources.md): you want alerts, webhooks or a schedule to make Features
 - [The Ticket contract](../ticket-contract.md): you want every rule a Feature and its Tickets follow
+- [Onboard a repo](onboard.md): your repo has issues from before Nightjar
 - [Join a repo that uses Nightjar](joining.md): someone else already set it up
 
 ## Run
 
+- [The Go](the-go.md): you want to know what starts a build, on GitHub or Azure DevOps
 - [Run it](run.md): you want Nightjar to build, and to follow along
+- [`nightjar ui`](ui.md): you want the page, its Fleet and its Measures
 - [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
+- [The Logbook](logbook.md): you want to see what a build did, Session by Session
+- [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
+- [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
+- [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
 
 ## Configure
 
@@ -45,4 +53,4 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 ## Help
 
 - [Troubleshooting](troubleshooting.md): something stopped or did not start
-- [Going further](going-further.md): you want alerts, schedules, many repos and more
+- [Going further](going-further.md): you want a bug's cause found, Nightjar in a Claude conversation, many repos and more

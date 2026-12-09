@@ -8,13 +8,15 @@ Give a Feature the Go, have Nightjar build it, and follow along.
    - assign it to yourself;
    - add the label `factory-go`.
 
+   Every rule of the Go, on GitHub and on Azure DevOps Boards, is in [The Go](the-go.md).
+
 2. **Start Nightjar** from anywhere inside the repo. Pick one:
 
    | Command           | What it does                                                     |
    | ----------------- | ---------------------------------------------------------------- |
    | `nightjar build 42` | Builds Feature 42 now.                                           |
    | `nightjar --once` | Builds the oldest Feature in your Queue, then stops.             |
-   | `nightjar --watch`| First explores each issue assigned to you that carries the explore Signal ([find a bug's cause](../../README.md#find-a-bugs-cause-nightjar-explore)), then builds your Queue, oldest first, and keeps looking every 2 minutes, or at once when you press Give the Go in `nightjar ui`. Leave it running overnight. |
+   | `nightjar --watch`| First explores each issue assigned to you that carries the explore Signal ([find a bug's cause](going-further.md#find-a-bugs-cause-nightjar-explore)), then builds your Queue, oldest first, and keeps looking every 2 minutes, or at once when you press Give the Go in `nightjar ui`. Leave it running overnight. |
 
 3. **Follow along**, if you like:
 
@@ -22,7 +24,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
    nightjar ui
    ```
 
-   This opens a page at <http://127.0.0.1:4545>. It shows what is building, your Queue, what is **waiting on you**, and your Shelf. It reads your Tracker itself, so it works even when Nightjar is not running. To open it on your phone, see [Phone](phone.md).
+   This opens a page at <http://127.0.0.1:4545>. It shows what is building, your Queue, what is **waiting on you**, and your Shelf. It reads your Tracker itself, so it works even when Nightjar is not running. See [`nightjar ui`](ui.md), and to open it on your phone, [Phone](phone.md).
 
 4. **Review the draft pull request** when it opens.
 
@@ -31,20 +33,98 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 For each Ticket, in Build order:
 
 1. Starts a Session of Claude Code in a sandbox with no network.
-2. Runs your check. If it fails, the agent gets up to 3 rounds to fix it. A test that fails outside the Feature's files is run again first, and then checked on your base branch: one that fails there too is not the Feature's, and costs no round (see [the README](../../README.md#a-red-check-the-flake-re-run-and-the-base-run)). When the base is red, Nightjar tells you once per repo, as one Feature on your Tracker marked `<!-- nightjar:base-red -->`: it names the failing tests and the base commit, says whether your Code host's checks pass there (then the cause is your machine), and is closed when the base runs green again, unless you gave it the Go to have Nightjar fix the base (see [the report Feature](../../README.md#the-report-feature)).
+2. Runs your check. If it fails, the agent gets up to 3 rounds to fix it. A test that fails outside the Feature's files is run again first, and then checked on your base branch: one that fails there too is not the Feature's, and costs no round (see [A red check](#a-red-check-the-flake-re-run-and-the-base-run)). When the base is red, Nightjar tells you once per repo, as one Feature on your Tracker (see [the report Feature](#the-report-feature)).
 3. Commits the Ticket.
 
 Then it runs a review of the whole change, fixes what the review found, pushes the branch and opens a **draft** pull request. It keeps a **Status note** comment on the Feature up to date throughout.
 
+## Every command
+
+From anywhere inside the repo:
+
+```bash
+nightjar doctor
+```
+
+| Command                | What it does                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `init`                 | Asks for the Tracker and Code host, writes `factory.json`, creates the Signal labels, checks the logins. See [`nightjar init` in full](first-feature.md#nightjar-init-in-full). |
+| `doctor`               | Checks this machine and `factory.json`, lists the Features it would build, builds nothing. Start here, and run it any time something is wrong. `--dry-run` is its old name and still works. |
+| `doctor FEATURE`       | Checks that Feature's open Tickets against the Ticket contract, with no machine check, and prints one line per Ticket: `ok` or each fault. Also reports faults across the Tickets (see [the Ticket contract](../ticket-contract.md)). Writes nothing to the Tracker; exits 1 when any fails. |
+| `retro [--create]`     | Reads the sessions of the last 30 days that failed or were handed back, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](retro.md). |
+| `explore <id>`         | Investigates that issue now, building nothing: one sandboxed Session (at most $3 and 20 minutes, or `explore` in `factory.json`) in a worktree thrown away after it, which posts the cause as one comment. Any open issue will do, a Feature or not. It refuses an issue not assigned to you, without the explore Signal, or already carrying the working Signal. See [Find a bug's cause](going-further.md#find-a-bugs-cause-nightjar-explore). |
+| `--once`               | Builds the oldest Feature assigned to you with the Go, then exits.                                     |
+| `--watch`              | Explores the issues assigned to you with the explore Signal, oldest first, then builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`, or at once when Give the Go is pressed on a Fleet row of `nightjar ui`. |
+| `--poll SECONDS`       | With `--watch` only: looks again after this many seconds (at least 30); beats `pollSeconds`.           |
+| `--parallel N`         | With `--watch` or `--once` only: holds N Slots (1 to 8); beats `parallel`. `doctor` shows the number. |
+| `build <id>`           | Builds that Feature now, by its id on the Tracker (`nightjar build 42`, `#42`, or `nightjar build PROJ-123` from a Tracker module); `build --once` and `build --watch` say the same as `--once` and `--watch`. The bare `nightjar 42` still works. It refuses a Feature not assigned to you, without the Go, or already carrying the working Signal. |
+| `--use-api-key`        | Lets the sessions bill `ANTHROPIC_API_KEY` instead of your Claude plan.                                |
+| `--profile <name>`     | Runs the sessions as that Claude login: `~/.claude-NAME`, a path as the folder itself, or `default` for `~/.claude`. It drops `CLAUDE_CODE_OAUTH_TOKEN`, which would win over the folder, and does not read the Keychain for one, so a profile's login is renewed with `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. `doctor` and every build name the account, organization, plan and config folder first. |
+| `--model <model>`      | The model of every session, the review's included, over a Ticket's own line and `factory.json`.                               |
+| `--effort <level>`     | The effort of every session, the review's included, over a Ticket's own line and `factory.json`.       |
+
+Pick exactly one of `doctor`, `retro`, `--once`, `--watch` or `build` with a Feature id. `--use-api-key`, `--profile`, `--model` and `--effort` combine with any of them; `--poll` only with `--watch`, and `--create` only with `retro`.
+
+The other commands:
+
+- `nightjar create [--dry-run] FILE` makes a Feature from a file ([Write a Feature](write-a-feature.md)).
+- `nightjar contract MODULE` checks an Adapter module ([Another Tracker or Code host](another-tracker.md)).
+- `nightjar ui [--port PORT] [--allow-host NAME]` serves a page about the repo's builds on 127.0.0.1 ([`nightjar ui`](ui.md)).
+- `nightjar logbook FEATURE` prints a Feature's Logbook on the terminal, and `nightjar logbook --session ID [--full]` one Session ([The Logbook](logbook.md)).
+- `nightjar diagnose FEATURE [--out FILE]` prints a Feature's Case file, one Markdown document to paste into a conversation when it is stuck ([Diagnose a stuck Feature](troubleshooting.md#diagnose-a-stuck-feature-nightjar-diagnose)).
+- `nightjar preflight FEATURE` asks whether a Feature can be built before the Go ([Check a Feature before the Go](preflight.md)).
+- `nightjar intake [--port PORT] [--host HOST]` runs the Sources ([Make Features from Sources](sources.md)).
+- `nightjar sweep ID [--go]` makes a Sweep's Features ([One change for many repos](write-a-feature.md#one-change-for-many-repos-a-sweep-azure-devops-boards)).
+- `nightjar mcp` serves the repo's builds to Claude Code ([Talk to Nightjar from Claude Code](going-further.md#talk-to-nightjar-from-claude-code-nightjar-mcp)).
+- `nightjar repair-ledger [--dry-run]` repairs a ledger an older Nightjar wrote ([Repair an older ledger](troubleshooting.md#repair-an-older-ledger-nightjar-repair-ledger)).
+
+## Before it builds
+
+Before building, Nightjar checks the API-key choice, Node, `factory.json`, the Tracker and Code host logins (`gh`, or the Azure DevOps sign-in, and the Azure Repos repo when it is the Code host), that `claude` is installed and signed in, and commit signing, and prints what it found. A build stops at the first check that fails; `doctor` runs every check and lists each result as `ok`, `FAIL` (with how to fix it) or `skip` (when `factory.json` could not be read, so the logins it names are not tried). `doctor` refuses a repo with no check command. Exit code 2 means it refused to start, or a check failed; the message says why.
+
 ## What you get
 
-- One branch per Feature, `factory/42-add-a-dark-mode-toggle`, with one commit per Ticket.
-- One **draft** pull request. It closes the Feature and its Tickets when you merge it.
-- The review's summary as the pull request's first comment.
-- An **Assumptions** section in the pull request body, near the top: the small choices each Ticket's Session made where the Ticket left the answer open, listed by Ticket. Read it first: it is where you check what the agent guessed.
-- A **Tests and check files no Ticket asked to change** section, when the branch edited an existing test or changed a file the check reads without a Ticket naming it. Nothing was refused: look at each to make sure the test was not loosened to pass.
+Read the draft's **Assumptions** first: it is where you check what the agent guessed.
+
+- **One branch** per Feature, `factory/<id>-<title-slug>` (or under `branchPrefix`), with one commit per Ticket, pushed to `origin` on GitHub, or to the repo `factory.json` names on Azure Repos.
+- **One draft pull request** per Feature. On GitHub each built GitHub issue is placed as `Closes #N`, so GitHub closes it on merge; any other Ticket by its plain reference, `AB#N` for an Azure DevOps work item (which the [Azure Boards app](https://learn.microsoft.com/azure/devops/boards/github/) links once it is installed on the repo) or a Tracker module's own text. On Azure Repos each built Ticket from Azure DevOps Boards in the same organization is attached as a linked work item and named `#N`; a Ticket from anywhere else is named in the description by a link to its page, because Azure Repos reads `#N` as one of its own work items. Azure Repos keeps 4000 characters of a description, so a longer one is cut, never its references. When every Ticket is built and the check passes, the Feature itself is placed as a reference too, the same way, so it closes or links with its Tickets. Nightjar never completes or abandons the pull request. It leaves it a draft, and under `--watch` publishes it, taking it out of draft, only when `factory.json` sets `publish` and the Feature is ready (see `publish`). When the review is on, its summary is the pull request's first comment.
+  - The body lists what was built, then an **Assumptions** section: the choices each Ticket's Session made where the Ticket left the answer open and built on rather than asking, by Ticket in the order built, for you to check. A Session names them in its structured answer (a Quick or fix round of the Ticket adds its own), and Nightjar keeps them in the Ticket's commit message as an `Assumptions:` paragraph of `- ` lines, so a Ticket an earlier run built is still listed when a later run rewrites the body. A Ticket that named none is left out, and the section too when none did.
+  - After it comes **Tests and check files no Ticket asked to change**: each test the branch edits or deletes that its base already had, and each file the check reads that the branch changes (`package.json`, `tsconfig*.json`, the config of the common test runners, linters and formatters, `pyproject.toml`, `Makefile` and the like), unless a Ticket or the Feature names it by its path or its file name. A test the branch only adds is not listed, since it weakens none. Nothing is refused and the Review's verdict is unchanged: the list is there so you check that a changed test still holds the code to what it did.
+- **Answers to feedback** on that draft pull request. When the Feature gets the Go again, Nightjar runs one **Feedback round** before the review. It runs if the pull request is still open and has trusted feedback that no commit has answered. Feedback is a review comment (on a line or in the conversation), a review with a body, or a failed check on the head commit. Trust follows the Tracker's rule: `factory.json`'s `trusted` list, else write access on GitHub, or the project's Contributors group on Azure Repos. Feedback from anyone else never reaches the agent. The round goes through the check and its fix rounds and lands as one commit with a `Factory-Feedback:` trailer. The trailer names only the feedback the round answered, and after the push Nightjar replies to each one with that commit. A round whose check stays red, that reports itself blocked, or that answers nothing is thrown away and kept on the branch's `-attempt-feedback` side branch. The Feature then gets needs info and a comment naming each piece left unanswered and why. The pull request body gains a Feedback section: the branch's rounds, their cost, and what the last round left unanswered. Nightjar replies, and the reviewer resolves the thread. A Code host module without `feedback` and `reply` builds as before.
+- **A Feedback round with no Go** under `--watch` and `--once`. When no Feature with the Go waits, Nightjar takes a Feature assigned to you whose open pull request (on its `factory/<id>-…` branch) a trusted reviewer requested changes on after the last `Factory-Feedback:` commit, or after it opened when it has none, and that carries neither working nor needs info. The round runs as above, and its commit also names the request in a `Factory-Feedback-Asked:` trailer. These trailers count the automatic rounds of a pull request: after 5, a request for changes starts no round; the Feature gets needs a person and a comment saying why, and only a new Go starts another. `nightjar doctor` lists such Features as `would answer feedback on #N`. This needs a Code host with `openPulls` besides `feedback` and `reply`; GitHub and Azure Repos have it. On Azure Repos the request is a trusted reviewer's vote of Waiting for author.
+- **`.factory/status.json`**: what Nightjar is doing now and what it did last, rewritten at every change.
+- **`.factory/runs.jsonl`**: one line per session, with its outcome (in words), cost and effort, and an `end` that says how the session ended without the words: `done`, `failed`, `paused`, `stopped`, `questions` or `gaveUp`. A line written before `end` existed has none. A Quick round or a fix round resumes the session of the work it mends and gets a line of its own, with only what that round spent: Claude Code reports a resumed session's whole cost so far, so Nightjar takes the round's own use from its result line (`model_usage_since_last_result`) or, from a Claude Code that does not give it, subtracts what the session's Transcript last reported. A round's `--max-budget-usd` is the round's own, as Claude Code counts it. A ledger written before that counts each round's session again: [`nightjar repair-ledger`](troubleshooting.md#repair-an-older-ledger-nightjar-repair-ledger) repairs it. Each session's Transcript is in `.factory/logs/`: what Claude Code printed, after a first line of Nightjar's own (`"type": "nightjar"`) at the start of each process that holds the prompt it was given, as Claude Code does not print a prompt back.
+- **Worktrees** under `~/.nightjar/worktrees/`, outside your checkout, which is never touched, and one base worktree per repo, `.base`, where a [Base run](#a-red-check-the-flake-re-run-and-the-base-run) checks a base commit. Add `.factory/` to the repo's `.gitignore`.
+- **`.factory/base-runs.json`**: the run's Base runs, one per base commit, while the run lasts.
+- **`.factory/logbook/<id>.jsonl`**: each Feature's Logbook, the decisions Nightjar made between its sessions ([The Logbook](logbook.md)).
+- **`.factory/measures.json`**: what the Code host last said of each pull request opened in the last 180 days (merged or not, when, and its commits), written by `nightjar ui` at most once an hour for its [Measures](ui.md#measures) tab.
+- **`.factory/plans/retro-<date>.md`**: the Feature file a Retro proposes (see [Learn from failures](retro.md)).
 
 Nightjar never merges and never takes a pull request out of draft unless you turn that on (see [Going further](going-further.md)).
+
+## A red check: the Flake re-run and the Base run
+
+Before the first fix round of a piece of work, Nightjar asks whose a red check's failing tests are. It reads them from the check's output (the `gate`'s failing-test pattern, Vitest's by default), so a check that names no failing test goes straight to the fix rounds.
+
+- **The Flake re-run.** When no failing test is in a file the Feature's branch changed, the check runs once more on the same commit. Green, the tests were flaky: no fix round is spent, the Logbook records a `flaky` decision, and the draft lists them under "The check had a flake". A test whose name gives no file counts as in the change, so it gets no re-run.
+- **The Base run.** When the re-run stays red and every failing test is still outside the change, Nightjar runs the check once on the base commit the branch holds (its merge-base with the remote base branch), in a base worktree of its own beside the Feature worktrees (`~/.nightjar/worktrees/<repo>-<hash>/.base`), outside the sandbox. That worktree is checked out detached at the base commit, reset and cleaned between Base runs, and runs `setup` only when it is new or a file setup installs from changed. The Base run gets no re-run of its own: a test the base fails once is the base's. Each failing test is then judged on its own ([ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)):
+  - A test the base fails too is a **Base failure**. A check whose only failing tests are Base failures passes, with no fix round, and the Feature goes on to its next Ticket.
+  - A test the base passes is the Feature's own, even outside its files. The fix rounds run on it, and their prompt says the base passes it and names the Base failures as already red. Whether a round left "the same failure" is judged on the Feature's own failing tests alone.
+  - A Base run that cannot answer (its `setup` fails, its check cannot run, or it names no failing test) leaves the fix rounds as they would be without it.
+
+One Base run serves the whole run: a later Ticket or Feature on the same base commit reuses its answer, one that answers nothing included, and one that arrives while it runs waits for it. Every later check on that base commit is judged against it. The answers are kept per run in `.factory/base-runs.json` and dropped when the run ends, so a later run, on a machine that may have changed, judges afresh. Each Base run a piece of work is judged by is a `baseRun` decision in its Logbook: the base commit, the base's failing tests or why it had no answer, each test's verdict, and whether the answer was shared.
+
+A Feature that ends its build with Base failures is not handed back. Its draft pull request gets a "Red on the base too" section listing the tests and the base commit, and its publish mark says `complete=no`, so `publish` never takes it out of draft, and its Status note's headline says it is built and the check is red on the base too. It gets no needs info, and its Review runs as for any Feature whose Tickets all passed.
+
+### The report Feature
+
+A base that is red reaches you once per repo, not once per Feature. Each Base run the store records is watched by `src/base-report.ts`, which keeps one **report Feature** on your Tracker for the repo. It is made through the Tracker's `createFeature`, with no Go, no Signal and no assignee, and its body starts with the hidden marker `<!-- nightjar:base-red -->`. A second hidden line, `<!-- nightjar:source=base-red key=<repo> -->`, is what the Tracker's marker search finds it by, as it finds a [Source](sources.md)'s Features, so a run finds the report again, on this or any later run, and never makes a second one for the repo. It is written outside the sandbox, as a build's other Tracker calls are, and never from the end of a build.
+
+- **A red Base run** on a commit of the base branch opens the report, or rewrites the one already open when the base commit or the tests changed. Its body names the base branch, the base commit and the failing tests, and what the Code host's checks say of that commit. When they pass, it says the cause is this machine (an OS limit, a tool version), not the code. On a Code host that cannot read a commit's checks (the optional `commitChecks`, which GitHub has and Azure Repos does not), or when that read fails, it says only that the base is red here, and claims nothing about them.
+- **A green Base run** on the head of the base branch closes it through the Tracker's optional `closeFeature`, unless it carries the Go: then it is your Feature, and Nightjar only rewrites its body to say the base is green. On a Tracker without `closeFeature`, or one that refuses, it rewrites the body to say the base is green and leaves it open for you to close.
+- **A Base run that could not answer** changes nothing.
+
+Give the report Feature the Go (and assign it to yourself) to have Nightjar fix the base: it is built like any Feature of one Ticket. A Tracker without `createFeature` and `featuresFrom` gets no report, only a line in the run's output; one without `rewriteFeature` keeps the text the report was made with. Do not name a Source `base-red`: its Features would be taken for the report.
 
 ## When Nightjar needs you
 
@@ -64,15 +144,32 @@ The next run picks up on the same branch and pull request. Only comments from pe
 
 ## Asking for changes on the pull request
 
-Comment on the draft pull request as you would for a colleague, then give the Feature the Go again. Nightjar answers your comments in one **Feedback round**: a new commit, and a reply to each comment. Under `--watch`, a "Request changes" review starts a round on its own.
+Comment on the draft pull request as you would for a colleague, then give the Feature the Go again. Nightjar answers your comments in one **Feedback round**: a new commit, and a reply to each comment. Under `--watch`, a "Request changes" review starts a round on its own. The rules of both are under [What you get](#what-you-get).
 
-## Stopping
+## Stop and restart a run
 
-Press Ctrl-C once to stop. Tickets already built stay on the branch. Nightjar takes the Go off a Feature when it starts on it, so put the Go back before you start again. The next run builds only the Tickets left.
+Ctrl-C once stops the run: the running session ends and the work on its Ticket is thrown away; Ctrl-C again quits at once. On macOS, Nightjar keeps the machine awake while it runs.
+
+To change how a run is set up, such as giving it more Slots with `--parallel N`, stop it with one Ctrl-C and start it again. Nothing already built is lost:
+
+- The Tickets already built stay as commits on the Feature's branch, and its worktree stays.
+- The Ticket being built is built again from the start, so its session counts toward `dailyUsd` twice. Stop just after a Ticket is committed to lose nothing.
+- No draft pull request opens, and the Feature's Status note says it was stopped.
+- Nightjar takes the Go (`factory-go`) off a Feature when it starts building it, so a stopped Feature is not in the Queue. Put the Go back on it, still assigned to you, before you start the run again.
+
+The next run goes on from the Feature's branch, building only the Tickets left.
 
 ## What things cost
 
-Each Ticket may spend up to $15 and 60 minutes, unless the repo's `factory.json` sets [`limits`](configure.md#limits-how-much-a-ticket-may-spend). A whole day in one repo is capped at $60 (the **daily limit**). When it is reached, Nightjar pauses and carries on when there is room again. To change the daily limit, see [Your own settings](settings.md).
+Each Ticket may spend up to $15 and 60 minutes, unless the repo's `factory.json` sets [`limits`](configure.md#limits-how-much-a-ticket-may-spend). A whole day in one repo is capped at $60 (the **daily limit**). When it is reached, Nightjar pauses and carries on when there is room again. To change the daily limit, see [Your own settings](settings.md). Every limit, its default and its key: [Limits](limits.md).
+
+## A Pause on the usage limit
+
+A run that reaches Claude's usage limit pauses, and the Pause belongs to the Claude login, not to the repo (ADR 0019). Nightjar stores it in the login's config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`; `--profile` and `profile` pick another) as `nightjar-pause.json`, so every repo's run on that login, and `nightjar ui` with no run going, sees which limit it was and when it ends. A run you start before that time says it is paused, which limit and until when, and starts no Session: `--watch` waits and goes on at the reset, `--once` and `nightjar <id>` end with exit code 1. A Pause whose reset has passed is forgotten. The daily limit's Pause stays in the repo's `.factory/`. `nightjar ui` finds the login from the terminal's environment and the `profile` in `config.json`; a run started with `--profile` on another login than that is shown only through its own repo's page.
+
+A Pause on the usage limit loses no work (ADR 0019). The Session the limit cut off, in a Ticket's build, a Quick round, a fix round, a Step, a Review round or a Feedback round, leaves the Feature's worktree as it was, and a note beside it in git's own folder for the worktree (`nightjar-cut`) records the Session, what its piece of work had spent and how many fix rounds and Quick rounds it had begun. While that note is there, a run opens the worktree as it stands, without cleaning it or taking in the remote branch. After the reset, the next build goes straight to that piece of work and resumes the same Session (`claude --resume`) with a prompt to go on from where it stopped. It runs under what is left of the same cap, and the fix rounds and Quick rounds go on counting from where they were, so the resumed Session spends no fix round, retry or attempt. The Logbook shows the Pause between the Session's two halves, followed by "Session resumed".
+
+A Session that can no longer be resumed has its work thrown away onto an attempt branch, and its piece of work runs again from the start, as any other Pause's does. That happens when Claude Code no longer has the Session on this machine, or when the build no longer goes to its piece of work next, such as a Ticket that lost its ready Signal. The daily limit's Pause comes before a Session starts, so a Session it holds up is not cut off: work in flight goes as before, unless it was resumed from a cut, which stays kept. A Usage reserve also comes before a Session starts, but it is the Claude login's limit: when it refuses a Quick round or a fix round of work whose Session already ran, that work is kept and its Session resumed after the reset, as for a cut.
 
 ## Keep the login for unattended runs
 
@@ -94,7 +191,7 @@ For a run nobody watches, such as `--watch` overnight, give Claude Code a long-l
 
 That is all on macOS: when `CLAUDE_CODE_OAUTH_TOKEN` is not set, Nightjar reads the token from this Keychain item itself, so it reaches the Sessions in any shell, including one an app starts without your `~/.zshrc`. A token you set yourself wins. On Linux, read it into each new shell instead: add `export CLAUDE_CODE_OAUTH_TOKEN="<the token>"` to your shell's startup file, or read it from your own secret store there.
 
-Run `nightjar doctor`: it names the account the Sessions run as, and ends that line with "token from the Keychain" when it used the Keychain's. `--profile` (or `profile` in your settings) drops this token, does not read the Keychain, and uses that profile's folder. `--use-api-key` does not read the Keychain either. To sign a profile in again, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. See [README: Limits](../../README.md#limits).
+Run `nightjar doctor`: it names the account the Sessions run as, and ends that line with "token from the Keychain" when it used the Keychain's. `--profile` (or `profile` in your settings) drops this token, does not read the Keychain, and uses that profile's folder. `--use-api-key` does not read the Keychain either. To sign a profile in again, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. See [When the run pauses](limits.md#when-the-run-pauses).
 
 ## See what happened
 
@@ -102,12 +199,6 @@ Run `nightjar doctor`: it names the account the Sessions run as, and ends that l
 nightjar logbook 42
 ```
 
-prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript. A Session's page shows its Transcript as Passages, the Coding agent's words and then its Tool calls (a file it read, edited or wrote shows its name first and its folder after, so a cut keeps the name; the tokens a message spent stay on the words' line and in the pane, not on a Tool call's line), with a jump to the first failed Tool call and to any loop it went round; select a line to read it whole beside the timeline, where the Coding agent's words (and a subagent's prompt and answer) are drawn as Markdown, with only `http(s)` links and no raw HTML (the timeline shows the words as plain sentences, and **Copy as text** copies them raw), and a command line, the contents of a file it read and a fenced block in the words are highlighted in greys (strings, comments, numbers and keywords differ by ink strength, weight and italic, not by colour), and a command's output stays plain. In a Tool call that failed, the output lines that look like an error (`error`, `fail` or `failed` as a whole word, or the start of a stack trace) carry the fault mark and the words "looks like an error": that is Nightjar's guess, not a fact from your toolchain, and a Tool call that did not fail is never marked. A long output offers a **Jump to the end of the output** link, reachable with the keyboard, since the error is usually there. Its header says what the Session was and where it sits (its kind and outcome, the repo and branches, which Build of the Feature it belongs to, its try and model) and links to the Feature's Logbook at that Build, the commit and the draft pull request. Where that Build is the Feature's latest, the header also offers the Fleet's **Stop**, **Give the Go** and **Take over**, on the same terms as the Fleet. A Context section shows the prompt the Session was given (folded) and the tools it was allowed, and a Results tab under the timeline shows what the check said of its work: each red check with its gate report, a Flake re-run and a failed Quick command. **Compare with…** under the header lists the other tries of the same Ticket and kind, newest first; pick one to read the two Sessions side by side, each with its own header and its own scrolling timeline. When a Feature is stuck, `nightjar diagnose 42` prints its Case file, to paste into a conversation with Claude Code ([Troubleshooting](troubleshooting.md#still-stuck)).
+prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its page, its Transcript drawn as the Coding agent's words and its Tool calls ([The Logbook](logbook.md)). When a Feature is stuck, `nightjar diagnose 42` prints its Case file, to paste into a conversation with Claude Code ([Troubleshooting](troubleshooting.md#still-stuck)). How well the factory has worked over the last weeks is the [Measures](ui.md#measures) tab of `nightjar ui`.
 
-## See how the factory is doing
-
-The **Measures** tab of `nightjar ui` (`/#measures`) shows the last 7, 30 or 90 days beside the days before them; the period stays in the URL, so `/#measures/90` opens the last 90 days and can be bookmarked, and on the tab the keys 7, 3 and 9 switch between them. Each window opens on what it lost or reworked: the dollars spent on Builds that did not land and on work done again, their share of everything spent, how much of it is yours to fix (all but the Builds that were stopped or failed on a passing fault, such as an overloaded model), and the change from the days before. Beside it, or under it on a narrow window, **Change first** links the one or two rows with the most to fix; each opens its row, which says what to change. Then how many pull requests merged, how many of those needed no commit of yours (Autonomy), the median cost per pull request and the spend per merged pull request (all the spend, failed work included, over the merges), how long a draft takes, and how long a draft then waits on your review to merge; open a figure's name for what it counts. A figure that rests on fewer than three merges or drafts, in either period, gets no arrow: it says "1 merge, too few to compare" instead. Under them, **Lost or reworked** lists, the costliest first, the money spent on Builds that did not land and on work done again, and the frictions behind it, such as tool calls the sandbox refused, with the commands you can allow ready to copy into `allowedCommands`. Open a row to see what is behind it, such as the Builds that did not land grouped by why they ended, each with its Features, and what to change, or that there is nothing to change, or open them all at once; **Flow** follows the Builds that began in the period, how many of them opened a draft and how many merged. The Overview keeps the same total with its share of that month's spend ("$38.77, 52% of $73.88"), with the merges and both costs, under its Last seven days. The tab's "How these are counted" link opens this section. More detail: [README: Run](../../README.md#run).
-
-More detail: [README: Run](../../README.md#run), [README: What you get](../../README.md#what-you-get) and [README: Limits](../../README.md#limits).
-
-Next: [Configure `factory.json`](configure.md)
+Next: [`nightjar ui`](ui.md)

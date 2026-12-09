@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Build } from './builds.js';
 import type { LogbookEntry } from './logbook.js';
@@ -732,7 +733,9 @@ describe('measuresTab', () => {
 		// the keys the buttons already name to a screen reader, shown to the eye; before the first Session there is no period to pick, so no hint either
 		const first = measuresTab(view({ entries: [], pullStates: null }));
 		expect(first).not.toContain('class="keys"');
-		expect(MEASURES_GUIDE).toMatch(/\/docs\/articles\/run\.md#see-how-the-factory-is-doing$/);
+		// the link reaches the Article's own Measures heading
+		expect(MEASURES_GUIDE).toMatch(/\/docs\/articles\/ui\.md#measures$/);
+		expect(readFileSync('docs/articles/ui.md', 'utf8')).toMatch(/^## Measures$/m);
 	});
 
 	it('lists what was lost, opening to the Feature behind it, with no code name on show', () => {

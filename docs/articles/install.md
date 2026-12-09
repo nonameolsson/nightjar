@@ -4,22 +4,7 @@ Get your machine ready and install Nightjar once.
 
 ## What you need
 
-- **macOS, Linux, or WSL2 on Windows.** Native Windows and WSL1 are not supported.
-- **On Linux and WSL2 only:** `bubblewrap` and `socat`, which Claude Code's sandbox needs:
-
-  ```bash
-  sudo apt-get install bubblewrap socat   # Debian, Ubuntu
-  sudo dnf install bubblewrap socat       # Fedora
-  ```
-
-- **Node 24** or later. Your repo does not need to be a Node project.
-- **git**, and a checkout of the repo you want built.
-- **Claude Code** (`claude`), signed in. Nightjar bills your Claude plan.
-- **A sign-in to your Tracker and Code host:**
-  - GitHub: [`gh`](https://cli.github.com/), signed in with `gh auth login`.
-  - Azure DevOps: the [Azure CLI](https://learn.microsoft.com/cli/azure/), signed in with `az login`.
-
-> **Heads up:** if `ANTHROPIC_API_KEY` is set in your shell, Nightjar refuses to start, so you are never billed by surprise. Unset it, or pass `--use-api-key` if you do want to pay through the API.
+In short: macOS, Linux or WSL2, Node 24, git, `gh` or `az` signed in, and `claude` signed in; `nightjar init` checks the rest. Every requirement, with the platforms Nightjar runs on and what each Tracker's sign-in needs, is in the README's [Platforms and requirements](../../README.md#platforms-and-requirements).
 
 ## Steps
 
@@ -37,28 +22,67 @@ Get your machine ready and install Nightjar once.
 
 That's it. Nightjar is a tool on your machine, like `gh` or `claude`. Installing it changes nothing in your repo; `nightjar init` does that, in the next step.
 
+## Which install
+
+Nightjar needs Node, but the repo it builds need not be a Node project. It is a tool you run on a machine, like `gh` or `claude`: it works in worktrees outside your checkout and uses that machine's logins. Only `factory.json` belongs to the repo.
+
+| You are…                                                              | Install                         |
+| --------------------------------------------------------------------- | ------------------------------- |
+| Running it yourself, on any repo (the usual case)                     | Globally, once for your user    |
+| Trying it, or running it now and then                                 | Not at all: use `npx`           |
+| In a Node repo where everyone, or CI, must run the same version       | Pin it as a dev dependency      |
+
+**Globally** keeps `package.json` and `node_modules` out of the repo, so it works the same for a Python, Go or Node project: that is the steps above.
+
+**With `npx`**, nothing is installed; each command fetches the package:
+
+```bash
+npx @nonameolsson/nightjar init
+```
+
+The guide writes its commands as `nightjar …`; with `npx`, put `npx @nonameolsson/nightjar` in its place.
+
+**As a dev dependency**, the version is locked with the repo, so a team and CI all run the same one. Use it in a repo that is a Node project already, and run it as `npx nightjar …`:
+
+```bash
+npm i -D @nonameolsson/nightjar
+```
+
+Whichever you pick, commit `factory.json`, with `.factory/` in `.gitignore` (`init` adds it when run on a terminal).
+
+**From a tarball**, built from a clone of this repo:
+
+```bash
+npm ci
+npm pack
+```
+
+`npm pack` builds `dist/` first and writes `nonameolsson-nightjar-<version>.tgz`. Install that file the same way:
+
+```bash
+npm i -g /path/to/nonameolsson-nightjar-0.0.0.tgz
+```
+
+## In Claude Code
+
+Prefer to stay in Claude Code? Install the plugin and let it walk you through setup:
+
+```
+/plugin marketplace add nonameolsson/nightjar
+/plugin install nightjar@nightjar
+/nightjar:setup
+```
+
+`/nightjar:setup` drives `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)).
+
 ## What `init` adds to your repo
 
 - `factory.json`, and `.factory/` in your `.gitignore`.
-- **A short Nightjar section in your agent file** (`AGENTS.md` or `CLAUDE.md`), so your agents file work the way Nightjar needs. It shows you the section and asks first. [README: the agent file](../../README.md#set-up-nightjar-init).
-- **An offer of the Nightjar skills**, copied into `.claude/skills` on a yes. [README: Write a Feature](../../README.md#write-a-feature).
-
-## Other ways to install
-
-- **Just trying it?** Skip the install and put `npx @nonameolsson/nightjar` wherever this guide says `nightjar`.
-- **A Node repo where everyone must run the same version?** Add it as a dev dependency with `npm i -D @nonameolsson/nightjar` and run `npx nightjar`.
-- **Prefer to stay in Claude Code?** Install the plugin and let it walk you through setup:
-
-  ```
-  /plugin marketplace add nonameolsson/nightjar
-  /plugin install nightjar@nightjar
-  /nightjar:setup
-  ```
+- **A short Nightjar section in your agent file** (`AGENTS.md` or `CLAUDE.md`), so your agents file work the way Nightjar needs. It shows you the section and asks first. [The agent file](first-feature.md#the-agent-file).
+- **An offer of the Nightjar skills**, copied into `.claude/skills` on a yes. [The Nightjar skills](write-a-feature.md#the-nightjar-skills).
 
 ## What you'll see
 
 `nightjar --version` prints a version number. If something on the list above is missing, the next step, `nightjar init`, tells you what and how to fix it before it writes anything.
-
-More detail: [README: Platforms and requirements](../../README.md#platforms-and-requirements) and [README: Install](../../README.md#install).
 
 Next: [Your first Feature](first-feature.md)

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Nightjar builds a repo's Features with nobody at the keyboard: it reads Tickets from a Tracker, has a Coding agent build each one, and opens one draft pull request per Feature on a Code host. Specced in #1, with its tickets as that issue's sub-issues.
 
-Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement calls the reviewer holds the code to: `CODING_STANDARDS.md`. UI colors and design principles: `DESIGN.md` (product context: `PRODUCT.md`). The user's guide: the Articles in `docs/articles/`, short task pages that link into the README, which stays the full reference; `docs/articles/README.md` is their index, and `npm run site` builds them into the docs site. `docs/design/color-scheme.md` is the brand palette for the icon, not the page.
+Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement calls the reviewer holds the code to: `CODING_STANDARDS.md`. UI colors and design principles: `DESIGN.md` (product context: `PRODUCT.md`). The user's docs: the Articles in `docs/articles/`, the one place each command, flag, key and Signal is written; `docs/articles/README.md` is their index, and `npm run site` builds them into the docs site. The README is a pitch (platforms, install, a link to the site), not the reference. `docs/design/color-scheme.md` is the brand palette for the icon, not the page.
 
 ## Build, lint, test
 
@@ -37,7 +37,7 @@ The module map is `docs/architecture.md`. The rules that are not visible from th
 
 ## Keeping docs current
 
-A change that alters what a user or contributor sees (a command, a `factory.json` key, a Signal, a page of `nightjar ui`, a module's role) ships with its docs in the same pull request. Revise the page that describes it, or add a section when none does: the README (the full reference), the matching Article in `docs/articles/`, `docs/architecture.md` for a module-map change, `docs/custom-adapters.md` or `docs/ticket-contract.md` for adapter and ticket changes, and `GLOSSARY.md` for a new term. A decision worth keeping gets an ADR. Before finishing, grep the docs for the old name or behaviour and update every hit.
+A change that alters what a user or contributor sees (a command, a `factory.json` key, a Signal, a page of `nightjar ui`, a module's role) ships with its docs in the same pull request. Revise the page that describes it, or add a section when none does: the matching Article in `docs/articles/` (the user's docs, and the one place to write each thing: link to it rather than repeat it, and list a new Article in `docs/articles/README.md`), the README only for its platforms and install, `docs/architecture.md` for a module-map change, `docs/custom-adapters.md` or `docs/ticket-contract.md` for adapter and ticket changes, and `GLOSSARY.md` for a new term. A decision worth keeping gets an ADR. Before finishing, grep the docs for the old name or behaviour and update every hit.
 
 ## Agent skills
 

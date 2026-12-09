@@ -1,0 +1,19 @@
+# Check a Feature before the Go: `nightjar preflight`
+
+The Preflight a build runs before its first Ticket, on demand. Run it once you have written a Feature and its Tickets, before you give it the Go, to learn whether its Sessions can build it in the sandbox: a library the Tickets need that is not in the lockfile, a command `allowedCommands` does not allow, a decision the Tickets leave open.
+
+```bash
+nightjar preflight 42     # buildable, questions, or out of reach with the reason
+```
+
+## What it does
+
+It runs the same checks a build does, opens the worktree a build of the Feature would use, runs `setup` there, and then one Preflight Session: Read, Glob and Grep only, in the sandbox, on `preflight.usd` and `preflight.minutes` ($1 and 10 by default) and the Preflight's `model` and `effort`. It runs whether or not `preflight.enabled` is set. It changes no Signal, posts no comment and writes no Status note, so the Feature needs neither the Go nor an assignee. It refuses a Ticket (run it on its Feature) and a Feature a run is building now.
+
+## What it answers
+
+It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. The Session is a ledger line like a build's, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
+
+To have every build run it first, set `preflight.enabled` in [`factory.json`](configure.md#every-key); what each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
+
+Next: [Learn from failures](retro.md)

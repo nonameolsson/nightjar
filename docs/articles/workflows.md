@@ -187,7 +187,7 @@ A design review built on a skill, in this case [Impeccable](https://github.com/p
 }
 ```
 
-Every Session runs its commands in Claude Code's sandbox with no network (see [README: Limits](../../README.md#limits)); `localNetwork` opens localhost to a Step, and nothing else. What it holds depends on the machine:
+Every Session runs its commands in Claude Code's sandbox with no network (see [What no setting changes](limits.md#what-no-setting-changes)); `localNetwork` opens localhost to a Step, and nothing else. What it holds depends on the machine:
 
 | Machine | What `localNetwork` does |
 | --- | --- |

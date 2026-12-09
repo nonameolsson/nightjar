@@ -858,9 +858,9 @@ function windowHtml(w: WindowMeasures, note: string | null, fault: string | null
 	return html`<section class="mwin" data-window="${w.days}" aria-label="The last ${w.days} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${changeFirstHtml(w)}${faultHtml(fault)}${headlineHtml(w)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.days)}</section>`;
 }
 
-// Where the user's guide, the Article on running Nightjar, says what each measure counts, opened beside the period switch.
+// Where the user's guide, the Article on `nightjar ui`, says what each measure counts, opened beside the period switch.
 export const MEASURES_GUIDE =
-	'https://github.com/nonameolsson/nightjar/blob/main/docs/articles/run.md#see-how-the-factory-is-doing';
+	'https://github.com/nonameolsson/nightjar/blob/main/docs/articles/ui.md#measures';
 
 const FIRST_RUN = html`<p class="empty firstrun">No Session is recorded yet. The numbers fill in as Nightjar builds: the first draft pull request gives the median cost and time to a pull request, and the first merge gives Autonomy and the spend per merged pull request.</p>`;
 

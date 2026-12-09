@@ -60,8 +60,14 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
-	['going-further.md', 'DEFAULT_PREFLIGHT.usd', `at most $${String(DEFAULT_PREFLIGHT.usd)}.`],
-	['going-further.md', 'RETRO_DAYS', `last ${String(RETRO_DAYS)} days`],
+	[
+		'preflight.md',
+		'DEFAULT_PREFLIGHT',
+		`($${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} by default)`
+	],
+	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
+	['limits.md', 'LIMITS.ticketUsd', `| $${String(LIMITS.ticketUsd)} | \`limits.ticketUsd\` |`],
+	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],

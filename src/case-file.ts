@@ -56,7 +56,7 @@ import {
 	worktreesFor
 } from './worktree.js';
 
-// The sections, as level-2 headings in this order: a contract the diagnose skill reads by, and the README names.
+// The sections, as level-2 headings in this order: a contract the diagnose skill reads by, and docs/articles/troubleshooting.md names.
 export const CASE_FILE_SECTIONS = [
 	'Where it stands',
 	'Logbook',

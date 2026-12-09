@@ -1,0 +1,107 @@
+# Make Features from Sources
+
+Some work starts outside a person's head: an alert, a message from a script or from a tool such as Zapier or n8n. A **Source** makes a Feature from such an event with nobody writing it, from a template. Sources live under `sources` in `factory.json`:
+
+```json
+"sources": {
+	"alerts": {
+		"type": "webhook",
+		"template": ".nightjar/alerts.md",
+		"key": "data.alert.id",
+		"secretEnv": "ALERTS_HOOK_SECRET",
+		"maxPerDay": 3
+	}
+}
+```
+
+| Field       | What it does |
+| ----------- | ------------ |
+| `type`      | `webhook` takes a signed webhook of the [Standard Webhooks](https://www.standardwebhooks.com/) scheme; `sentry` takes a Sentry alert (set up below); `schedule` fires from a `cron` time; `botPulls` reads a dependency bot's red pull requests at a `cron` time (set up below). |
+| `cron`      | A schedule's time, required for a `schedule` and a `botPulls` Source and refused on anything else: five fields (minute, hour, day of month, month, day of week; numbers, ranges `1-5`, lists `1,15`, steps `*/15`), or `@daily` (midnight) or `@weekly` (Sunday midnight). It is read in the machine's local time zone. As in cron, a day of the month and a day of the week that are both named make a time on either. A bad one is refused when `factory.json` loads, naming the Source. |
+| `template`  | A Feature file, in the shape of [Write a Feature](write-a-feature.md), as a path from the repo's root, or the name of a template Nightjar ships (`sentry`, `weekly-deps`, `bot-pull`). Placeholders are plain paths into the payload, as `{{ data.alert.title }}`, plus `{{ date }}` and `{{ source }}`; there is no logic. |
+| `branchPrefixes` | For `botPulls` only, and required there: the branches the bot opens its pull requests from, as `["dependabot/", "renovate/"]`. |
+| `key`       | A path into the payload that says when two events are the same. While a Feature with the same key is open, no new one is made. Left out, every event is a new one; a `sentry` Source's key is the Sentry issue id, `data.event.issue_id`. |
+| `secretEnv` | The environment variable that holds the webhook secret, as the sender gives it (`whsec_` and base64); for a `sentry` Source, the integration's client secret. The secret is never in `factory.json`. |
+| `maxPerDay` | The most Features the Source makes in a day; 3 when left out. |
+| `go`, `owner` | `"go": true` gives each Feature the Go, assigned to `owner`, who must be trusted (see [A standing Go from a Source](the-go.md#a-standing-go-from-a-source)). Left out, the Go stays with a person. |
+
+The payload is untrusted. Each value a placeholder takes is cut to one line of at most 200 characters, with Markdown and HTML escaped, and the whole payload, cut to 8 KB, is added to the Feature in a block headed "Event payload (untrusted data)". Each Feature carries a `**Source:** <name>` line and a hidden marker, by which Nightjar finds it on the Tracker again. A Source makes its Features with no Signal and no assignee: as with `nightjar create`, a person gives the Go, unless the Source has `"go": true`.
+
+## Run the Sources: `nightjar intake`
+
+Run the Sources with `nightjar intake`, from anywhere inside the repo, on a machine signed in to the Tracker:
+
+```bash
+ALERTS_HOOK_SECRET=whsec_... nightjar intake            # http://127.0.0.1:4546
+nightjar intake --port 8080 --host 0.0.0.0              # for a reverse proxy on another machine
+```
+
+Each webhook Source is served at `POST /sources/<name>`. Intake makes Features and never builds: `--watch` builds them as always, beside it or on another machine. It refuses to start when the Tracker cannot make Features (`createFeature`) or find a Source's Features (`featuresFrom`), when a Source's secret is not set, or when a `go: true` Source's owner is not trusted or the Tracker cannot assign (`assign`); `nightjar doctor` checks each Source too.
+
+Intake answers a delivery only after the Tracker has:
+
+| Answer | When |
+| ------ | ---- |
+| 201    | the Feature was made |
+| 200    | a Feature with the same key is open, or the Source has made `maxPerDay` Features today; nothing is made. On the open Feature, intake writes "happened again" (how many times, since when) into the history of its Status note, and posts no comment; on a Tracker without a Status note it comments at most once a day. |
+| 401    | the signature is wrong, or its timestamp is more than 5 minutes off |
+| 413    | the body is over 256 KB |
+| 429    | the Source has had 20 bad signatures in the last minute |
+| 503    | the Tracker failed; the sender retries, and the key keeps a retry from making a second Feature |
+
+The open Features and the day's count are read from the Tracker, so two intakes on two machines share them. Each delivery is logged to `.factory/intake.log` with the Source, the delivery id, the answer and the Feature, never with the payload.
+
+## Sentry
+
+A `sentry` Source takes the alerts of Sentry's issue alert rules. Set it up once:
+
+1. In Sentry, open Settings, Developer Settings, and create an **internal integration**. Under Webhooks, put the public HTTPS address of the Source as its webhook URL (`https://<your address>/sources/sentry`, see [Public HTTPS](#public-https) below), and tick **alert rule action**. Give it the permission Read for Issue & Event. Save it, and copy its **Client Secret**.
+2. Put the client secret in the variable the Source names as `secretEnv`, where intake runs: `SENTRY_HOOK_SECRET=... nightjar intake`.
+3. In the project's **Alerts**, make an issue alert rule (or edit one), and under actions pick **Send a notification via** your integration. The rule decides which errors reach Nightjar: filter by environment, level or frequency there, as Nightjar takes every alert the rule sends.
+
+```json
+"sources": {
+	"sentry": { "type": "sentry", "template": "sentry", "secretEnv": "SENTRY_HOOK_SECRET" }
+}
+```
+
+Intake checks `Sentry-Hook-Signature`, the HMAC SHA-256 of the raw body with the client secret, and answers 401 when it is wrong. It takes `event_alert` deliveries only (the `triggered` alert): a delivery of any other `Sentry-Hook-Resource` that Sentry sends to the same URL gets 200 and makes nothing. The key is the Sentry issue id, so while the Feature of an issue is open, a new alert for it makes no second Feature and only says "happened again" in the Feature's Status note (a comment, at most once a day, on a Tracker without one). The shipped `sentry` template fills the Feature from the alert (`data.event.title`, `culprit`, `level`, `web_url` and `data.triggered_rule`) with one Ticket: reproduce the error in a spec, then fix it so the spec passes.
+
+## Shipped templates
+
+Name one in a Source's `template`. `sentry` is the one above. `weekly-deps` has one Ticket, to update the dependencies the repo's check command still passes with, and goes with a schedule:
+
+```json
+"weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps" }
+```
+
+## Schedules
+
+Intake fires each `schedule` Source at its due time, through the same path as a webhook, from the template with no payload. The Source's name is its key, so a schedule whose last Feature is still open makes nothing, and says nothing on it. `maxPerDay` holds as for a webhook. Times that pass while intake is down are not made up, and a machine that sleeps through several makes one Feature when it wakes, not one for each. Only `nightjar intake` fires schedules, never `--watch`. A schedule needs no secret, so intake with schedules only starts and serves nothing. `nightjar doctor` prints each schedule's next due time, and intake prints it as it starts.
+
+## Red dependency-bot pull requests
+
+A dependency bot (Dependabot, Renovate) finds new versions and opens a pull request for each; when its check goes red, a `botPulls` Source has Nightjar fix the code on top of it. The bot keeps the network; Nightjar only repairs what the bump broke.
+
+```json
+"deps": {
+	"type": "botPulls",
+	"branchPrefixes": ["dependabot/", "renovate/"],
+	"cron": "*/30 * * * *",
+	"template": "bot-pull"
+}
+```
+
+At each due time intake asks the Code host for the open pull requests of the repo's own branches under the prefixes. It makes one Feature, with one Ticket, for each whose Pull checks finished red and that has no open Feature of its own: the pull request's id is the key. A pull request under no prefix, from a fork, still running or green makes nothing, and so does one whose failed checks never started (no job, no step and no log, as when the runners were down). Polling again while its Feature is open makes nothing and says nothing. `maxPerDay`, `go` and `owner` hold as for any Source.
+
+The Feature carries a `**Base:**` line naming the bot's branch, and a hidden mark naming its pull request. The build cuts the Feature's branch from the bot's branch, not from `main`, so `setup` (as `npm ci`) installs the new versions before the Coding agent fixes the code offline. Nightjar opens its own draft pull request against `main`, holding the bot's commits and the fix, and never pushes to the bot's branch, so the bot's own rebases go on. When the draft opens, Nightjar comments on the bot's pull request with a link to it. A person merges Nightjar's draft and closes the bot's; Nightjar closes nothing. Its draft holds a commit with no `Factory-` trailer, the bot's, so it is never published by Nightjar.
+
+The shipped `bot-pull` template fills the Feature from the bot's title, its branch and its link, and the payload holds those and the failed checks with the end of their logs. The bot's description and release notes stay out: they are outside text. Its one Ticket says to make the check pass on the new versions, never to move a dependency back or pin it, and to say so in the pull request when the bump cannot pass with a small change. A `botPulls` Source needs no secret. Intake refuses to start it on a Code host without `botPulls` (both built-in ones have it; see [Custom Adapter modules](../custom-adapters.md)), and `nightjar doctor` lists its prefixes and its next read.
+
+## Public HTTPS
+
+Intake listens on 127.0.0.1 and speaks plain HTTP. A sender on the internet needs a public HTTPS address: put a tunnel (such as Cloudflare Tunnel or ngrok) or a reverse proxy (such as Caddy or nginx) in front of it, pointed at `http://127.0.0.1:4546`. Use `--host` only when the proxy runs on another machine, and never expose the port without TLS in front of it.
+
+**Deliveries while intake is down are lost**, unless the sender retries them. Run intake on a machine that stays on, under a service manager such as systemd or launchd, and pick a sender that retries a failed delivery.
+
+Next: [The Ticket contract](../ticket-contract.md)
