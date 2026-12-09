@@ -50,6 +50,12 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub
 - [Custom Adapter modules](../custom-adapters.md): you are writing that Adapter module
 
+## Reference
+
+- [CLI commands](reference/cli.md): you want every command and its flags
+- [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default
+- [Signals](reference/signals.md): you want each Signal and its default name
+
 ## Help
 
 - [Troubleshooting](troubleshooting.md): something stopped or did not start

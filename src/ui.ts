@@ -2885,7 +2885,7 @@ function elsewhere(links: Links, board = false): Html {
 }
 
 // The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
-const VIEWS = [
+export const VIEWS = [
 	['today', 'Today'],
 	['board', 'Board'],
 	['table', 'Table'],
