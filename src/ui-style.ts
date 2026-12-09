@@ -1021,6 +1021,22 @@ header + .meta { margin: 2px 0 0; }
 .wm-way-cause-off { color: var(--muted); }
 .wf-pause { align-items: flex-start; border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 12px; gap: 8px; margin: 14px 0 0; padding-top: 12px; }
 .wm-pause-mark { border-inline: 2px solid var(--muted); flex: none; height: 9px; margin: 3px 3px 0; width: 7px; }
+/* A Workflow's page has no boxes: the build loop runs across the page, its drawing out to the gutters so more of it shows, and what the Workflow adds and where a person comes in sit under it, each under a Hairline. The Logbook page keeps its cards */
+header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
+.wf-plan { gap: 0; margin-top: 8px; }
+.wf-plan .wf-card { border: 0; border-radius: 0; padding: 0; }
+.wf-plan > .wf-loop { padding: 8px 0 16px; }
+.wf-plan .wf-map { margin: 4px calc(-1 * var(--gut)) 0; padding: 0 var(--gut) 4px; }
+.wf-plan .wf-side { gap: 0; }
+.wf-plan .wf-side > .wf-card { border-top: 1px solid var(--line); padding: 14px 0 16px; }
+.wf-plan .wf-ways { gap: 6px; }
+.wf-plan .wf-facts { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); max-width: 60rem; }
+@media (min-width: 761px) {
+	.wf-plan .wf-table tbody tr { height: 32px; }
+	.wf-plan .wf-table :is(th, td) { padding: 4px 8px; }
+}
+/* the Workflows list: a row a line, its facts' names said once, over the first row, where the columns line up */
+.wf-row { padding: 10px 0; }
 .wm-svg { display: block; overflow: visible; }
 .wm-svg a { cursor: pointer; }
 .wm-svg a:hover .wm-box { stroke: var(--muted); }
@@ -1485,12 +1501,17 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 }
 @media (min-width: 1100px) {
 	.wf-body { align-items: start; grid-template-columns: minmax(0, 1fr) clamp(20rem, 22vw, 28rem); }
+	header > .wf-nav { flex-basis: auto; margin: 0 0 0 auto; }
+	.wf-plan { grid-template-columns: minmax(0, 1fr); }
+	.wf-plan .wf-side { border-top: 1px solid var(--line); gap: 0 32px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.wf-plan .wf-side > .wf-card { border-top: 0; }
 }
 @media (min-width: 1800px) {
 	body { --gut: 32px; }
 }
 @media (min-width: 900px) {
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
+	.wf-row + .wf-row .wf-sum dt { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 	.tx-view { align-items: start; grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr); }
 	.tx-pane { max-height: calc(100dvh - 72px); overflow: auto; position: sticky; top: 0; }
 	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1533,6 +1554,10 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 }
 @media (max-width: 760px) {
 	.fleet tr.fline td.col-title small:not(.why) { display: none; }
+	/* a Workflows row on a phone: each fact a line, its name in Muted before it */
+	.wf-row .wf-sum { gap: 4px; grid-template-columns: minmax(0, 1fr); }
+	.wf-row .wf-sum > div { display: grid; gap: 8px; grid-template-columns: 7.5rem minmax(0, 1fr); }
+	.wf-row .wf-sum dt { margin: 1px 0 0; }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); }
 	.yrow .act { flex-wrap: wrap; margin-top: 4px; }
