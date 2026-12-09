@@ -1,20 +1,21 @@
 // `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, the Review's issues, the Preflight's questions and the Corrections, and proposes changes to the repo's own guidance as a Feature file, which opens with whether the last Retro whose Feature merged helped.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Args } from './args.js';
-import { limitsOf } from './build.js';
 import type { Ready } from './checks.js';
 import type { CodeHost } from './code-host.js';
-import { codingAgent, logsPath, type CodingAgent, type RetroOutcome } from './coding-agent.js';
-import { firstLine, run as git } from './git.js';
-import { makeFeature } from './create.js';
+import { logsPath, type CodingAgent } from './coding-agent.js';
 import {
-	FeatureFileError,
-	firstTicketLine,
-	readFeatureFile,
-	type FeaturePlan
-} from './feature-file.js';
+	planCreate,
+	planLedgerLine,
+	plansPath,
+	withPlanAgent,
+	writePlanAt,
+	type PlanDeps
+} from './plan-file.js';
+import { firstLine, run as git } from './git.js';
+import { firstTicketLine } from './feature-file.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { everyLogbook, isSessionId } from './logbook-reader.js';
 import { MEASURE_DAYS, openedPulls, withinWindow, type PullStates } from './measures.js';
@@ -43,10 +44,8 @@ import {
 	writeRetroRecord
 } from './retro-record.js';
 import { say, why } from './say.js';
-import { runSession } from './session.js';
 import { renderSession } from './session-render.js';
-import { sessionEndOf, type Entry, type LogEntry, type Spend } from './spend.js';
-import type { FeatureWriter, Tracker } from './tracker.js';
+import { onNoFeature, sessionEndOf, type Entry, type Spend } from './spend.js';
 
 export const RETRO_DAYS = MEASURE_DAYS;
 
@@ -70,12 +69,10 @@ const LINE_CHARS = 400;
 const TAIL_CHARS = 3000;
 const DAY_MS = 86_400_000;
 
-export const plansPath = (root: string) => join(root, '.factory', 'plans');
-
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
-// A pause and a person's stop are neither, and a Retro never reads another Retro.
+// A pause and a person's stop are neither, and a Retro never reads another Retro, nor a Survey.
 export function isFailure(e: Entry): boolean {
-	if (e.step === 'retro') return false;
+	if (onNoFeature(e.step)) return false;
 	const end = sessionEndOf(e);
 	return end === 'failed' || end === 'gaveUp' || end === 'questions';
 }
@@ -231,24 +228,7 @@ function recordOf(o: {
 	};
 }
 
-// How the Session ended, in the ledger's words.
-function ledgerLine(got: RetroOutcome): Pick<LogEntry, 'outcome' | 'end' | 'failure'> {
-	switch (got.kind) {
-		case 'proposed':
-			return { outcome: 'proposed', end: 'done' };
-		case 'nothing':
-			return { outcome: 'nothing to propose', end: 'done' };
-		case 'failed':
-			return { outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure };
-		case 'paused':
-			return { outcome: `paused: ${got.why}`, end: 'paused' };
-		case 'aborted':
-			return { outcome: 'stopped by a person', end: 'stopped' };
-	}
-}
-
-export interface RetroDeps {
-	readonly root: string;
+export interface RetroDeps extends PlanDeps {
 	readonly repo: string;
 	readonly agent: Pick<CodingAgent, 'retro'>;
 	// the ledger: what the Retro reads, where its Session's cost is recorded, and the day's spend
@@ -256,10 +236,6 @@ export interface RetroDeps {
 	readonly dailyUsd: number;
 	readonly now: () => Date;
 	readonly newId: () => string;
-	readonly say: (line: string) => void;
-	readonly error: (line: string) => void;
-	// with --create: the Tracker that makes the Feature, and the Go's name, for the line that says how to build it
-	readonly create?: { readonly writer: Tracker & FeatureWriter; readonly go: string };
 	// the Code host, read for the Corrections: which of Nightjar's pull requests merged, and their commits; without `pullState`, there are none
 	readonly codeHost: Pick<CodeHost, 'pullState'>;
 	// the repo's base branch, and a fetch of it from origin, outside the sandbox, so the Session can diff a merge: null when it fetched, else why not
@@ -408,7 +384,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		step: 'retro',
 		session: got.sessionId,
 		costUsd: got.costUsd,
-		...ledgerLine(got),
+		...planLedgerLine(got),
 		durationMs: Math.max(0, end.getTime() - now.getTime())
 	});
 	if (got.kind === 'failed' || got.kind === 'paused') {
@@ -461,83 +437,20 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		record.help === undefined ? answered : withHelp(answered, record.help),
 		name
 	);
-	return written(d, text, file);
-}
-
-// Writes the Session's Feature file, checks it as `nightjar create` would, and makes it with --create.
-async function written(d: RetroDeps, text: string, file: string): Promise<number> {
-	let plan: FeaturePlan | null = null;
-	let faults: string[] = [];
-	try {
-		plan = readFeatureFile(text);
-	} catch (fault) {
-		if (!(fault instanceof FeatureFileError)) throw fault;
-		faults = fault.message.split('\n');
-	}
-	mkdirSync(plansPath(d.root), { recursive: true });
-	writeFileSync(join(d.root, file), text.endsWith('\n') ? text : `${text}\n`);
-	if (plan === null) {
-		d.error(`wrote ${file}, but nightjar create would refuse it:`);
-		for (const line of faults) d.error(`${file}: ${line}`);
-		return 1;
-	}
-	const tickets = plan.tickets.length;
-	d.say(
-		`wrote ${file}: ${plan.feature.title}, ${String(tickets)} Ticket${tickets === 1 ? '' : 's'}`
-	);
-	if (d.create === undefined) {
-		d.say(`read it, then make it with: nightjar create ${file}`);
-		return 0;
-	}
-	const { writer, go } = d.create;
-	try {
-		const made = await makeFeature(writer, plan, d.say, d.root);
-		const ref = writer.reference(made.feature).text;
-		d.say(
-			`${ref} carries no Signal: assign it to yourself and give it the Go (${go}) to build it.`
-		);
-		return 0;
-	} catch (fault) {
-		d.error(why(fault));
-		return 1;
-	}
+	return writePlanAt(d, file, text);
 }
 
 // The command, after the machine's checks a build runs: one Session on the run's login, model and effort, stopped by Ctrl-C.
 export async function runRetroCommand(args: Args, ready: Ready): Promise<number> {
-	const { root, config, adapters } = ready;
+	const { root, adapters } = ready;
 	const error = (line: string) => console.error(`nightjar: ${line}`);
-	let create: RetroDeps['create'];
-	if (args.create === true) {
-		// refused before the Session, which would spend for nothing
-		if (typeof adapters.writer === 'string') {
-			error(adapters.writer);
-			return 2;
-		}
-		create = { writer: adapters.writer, go: config.signals.go };
+	const create = planCreate(args, ready);
+	if (typeof create === 'string') {
+		error(create);
+		return 2;
 	}
-	const stop = new AbortController();
-	const abort = () => stop.abort();
-	process.once('SIGINT', abort);
-	process.once('SIGTERM', abort);
-	const agent = codingAgent(
-		{
-			root,
-			check: config.check,
-			allowedCommands: config.allowedCommands,
-			allowApiKey: args.useApiKey,
-			...(ready.person.useOverage === true ? { useOverage: true } : {}),
-			env: ready.env,
-			...(args.model === undefined ? {} : { model: args.model }),
-			...(args.effort === undefined ? {} : { effort: args.effort }),
-			defaults: { model: config.model, effort: config.effort },
-			limits: limitsOf(config),
-			signal: stop.signal
-		},
-		(req) => runSession(req)
-	);
-	try {
-		return await runRetro({
+	return withPlanAgent(args, ready, (agent) =>
+		runRetro({
 			root,
 			repo: adapters.repo,
 			agent,
@@ -556,9 +469,6 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 				if (got.missing) return 'git is not on the PATH';
 				return firstLine(got.err) || firstLine(got.out) || 'git fetch failed';
 			}
-		});
-	} finally {
-		process.off('SIGINT', abort);
-		process.off('SIGTERM', abort);
-	}
+		})
+	);
 }

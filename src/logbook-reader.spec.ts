@@ -382,9 +382,10 @@ describe('listLogbooks', () => {
 		expect(listLogbooks(root)).toEqual([]);
 	});
 
-	it('lists no Feature for a Retro, which works on none', () => {
-		const retro = { feature: '', ticket: null, branch: '', step: 'retro' as const };
-		record(ledgerPath(root), session(4, { ...retro, outcome: 'proposed' }));
+	it('lists no Feature for a Retro or a Survey, which work on none', () => {
+		const none = { feature: '', ticket: null, branch: '', outcome: 'proposed' };
+		record(ledgerPath(root), session(4, { ...none, step: 'retro' }));
+		record(ledgerPath(root), session(5, { ...none, step: 'survey' }));
 		expect(listLogbooks(root)).toEqual([]);
 	});
 });

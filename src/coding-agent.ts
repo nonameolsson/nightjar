@@ -19,6 +19,7 @@ import {
 	REVIEW_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	SURVEY_SCHEMA,
 	TESTS_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
@@ -37,8 +38,9 @@ import {
 	readExploreAnswer,
 	readFeedbackAnswer,
 	readJudgeAnswer,
-	readPreflightAnswer,
+	readPlanAnswer,
 	readRetroAnswer,
+	readPreflightAnswer,
 	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
@@ -49,6 +51,7 @@ import {
 	standardsPrompt,
 	stepPrompt,
 	stepRoundPrompt,
+	surveyPrompt,
 	type ExploreAnswer,
 	type FeedbackItem,
 	type JudgedTake,
@@ -320,6 +323,20 @@ export interface RetroRequest extends RetroContext {
 	readonly minutes: number;
 }
 
+// A Survey works on no Feature either: it reads the main checkout and writes nothing.
+export interface SurveyRequest {
+	readonly kind: 'survey';
+	readonly sessionId: string;
+	// the main checkout, which it reads
+	readonly folder: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+	// the repo measured from git, as `measuresText` writes it
+	readonly measures: string;
+	// the repo-relative folder or file the Survey looks at, or null for the whole repo
+	readonly path: string | null;
+}
+
 // An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
 export interface ExploreRequest {
 	readonly kind: 'explore';
@@ -450,6 +467,15 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
+// How a Survey's Session ends: a Feature file, or nothing to propose.
+export type PlanOutcome = Outcome<
+	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
+	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
+	| { readonly kind: 'nothing'; readonly summary: string }
+>;
+
+export type SurveyOutcome = PlanOutcome;
+
 // `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
 export type RetroOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
@@ -478,6 +504,7 @@ export interface CodingAgent {
 	judge(req: JudgeRequest): Promise<JudgeOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
+	survey(req: SurveyRequest): Promise<SurveyOutcome>;
 	explore(req: ExploreRequest): Promise<ExploreOutcome>;
 }
 
@@ -966,38 +993,50 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		);
 	};
 
-	// The Retro reads as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
-	const retro = (req: RetroRequest) =>
+	// The Retro and the Survey read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
+	const readOnly = (req: RetroRequest | SurveyRequest, prompt: string, schema: object) =>
+		request(
+			{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
+			{
+				prompt,
+				sessionId: req.sessionId,
+				schema,
+				tools: REVIEW_TOOLS,
+				settings: reviewSettings(),
+				minutes: req.minutes,
+				plugins: [],
+				...pick()
+			}
+		);
+
+	const retro = (req: RetroRequest): Promise<RetroOutcome> =>
+		outcomeOf(readOnly(req, retroPrompt(req), RETRO_SCHEMA), (output) => {
+			const answer = readRetroAnswer(output);
+			if (answer === null) return null;
+			const findings = {
+				evidence: answer.evidence,
+				proposals: answer.proposals,
+				forNightjar: answer.forNightjar
+			};
+			return answer.outcome === 'proposed'
+				? {
+						kind: 'proposed' as const,
+						summary: answer.summary,
+						featureFile: answer.featureFile,
+						findings
+					}
+				: { kind: 'nothing' as const, summary: answer.summary, findings };
+		});
+
+	const survey = (req: SurveyRequest): Promise<SurveyOutcome> =>
 		outcomeOf(
-			request(
-				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
-				{
-					prompt: retroPrompt(req),
-					sessionId: req.sessionId,
-					schema: RETRO_SCHEMA,
-					tools: REVIEW_TOOLS,
-					settings: reviewSettings(),
-					minutes: req.minutes,
-					plugins: [],
-					...pick()
-				}
-			),
+			readOnly(req, surveyPrompt({ measures: req.measures, path: req.path }), SURVEY_SCHEMA),
 			(output) => {
-				const answer = readRetroAnswer(output);
+				const answer = readPlanAnswer(output);
 				if (answer === null) return null;
-				const findings = {
-					evidence: answer.evidence,
-					proposals: answer.proposals,
-					forNightjar: answer.forNightjar
-				};
 				return answer.outcome === 'proposed'
-					? {
-							kind: 'proposed' as const,
-							summary: answer.summary,
-							featureFile: answer.featureFile,
-							findings
-						}
-					: { kind: 'nothing' as const, summary: answer.summary, findings };
+					? { kind: 'proposed' as const, summary: answer.summary, featureFile: answer.featureFile }
+					: { kind: 'nothing' as const, summary: answer.summary };
 			}
 		);
 
@@ -1045,6 +1084,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		judge,
 		preflight,
 		retro,
+		survey,
 		explore,
 		review: async (req) => {
 			const ask = (prompt: string, spec = false) =>

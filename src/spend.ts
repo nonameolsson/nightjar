@@ -69,8 +69,8 @@ export interface Entry {
 	readonly feature: string;
 	readonly ticket: string | null;
 	readonly branch: string;
-	// 'retro' is a Retro, which works on no Feature, so its feature and branch are empty; 'explore' is an Exploration, whose feature is the issue it explored and whose branch is empty
-	readonly step: BuildStep | 'retro' | 'explore';
+	// 'retro' is a Retro and 'survey' a Survey, which work on no Feature, so their feature and branch are empty; 'explore' is an Exploration, whose feature is the issue it explored and whose branch is empty
+	readonly step: BuildStep | 'retro' | 'survey' | 'explore';
 	readonly session: string;
 	readonly costUsd: number;
 	readonly outcome: string;
@@ -92,7 +92,11 @@ export interface Entry {
 	readonly axis?: ReviewAxis;
 }
 
-// A ledger line as a piece of a build's work gives it: the run adds where and when. A Retro is never part of a build.
+// A Retro's or a Survey's step: a Session that works on no Feature, so its line names none and no Feature's total holds it.
+export const onNoFeature = (step: Entry['step']): step is 'retro' | 'survey' =>
+	step === 'retro' || step === 'survey';
+
+// A ledger line as a piece of a build's work gives it: the run adds where and when. A Retro or a Survey is never part of a build.
 export interface LogEntry extends Omit<
 	Entry,
 	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end'

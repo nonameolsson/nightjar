@@ -665,6 +665,86 @@ describe('nightjar retro', () => {
 	});
 });
 
+describe('nightjar survey', () => {
+	const today = () => {
+		const now = new Date();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	};
+
+	// the fields of a ledger line these tests read
+	const LEDGER_LINE = z.object({
+		step: z.string(),
+		feature: z.string(),
+		costUsd: z.number(),
+		outcome: z.string()
+	});
+
+	const lastLine = (root: string) =>
+		LEDGER_LINE.parse(
+			JSON.parse(
+				readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+					.trim()
+					.split('\n')
+					.at(-1) ?? ''
+			)
+		);
+
+	it('measures the repo, reads it in one read-only Session and writes a Feature file that nightjar create accepts', () => {
+		const { root, nightjar, sessions, calls } = world();
+		const file = join('.factory', 'plans', `survey-${today()}.md`);
+		const run = nightjar(['survey']);
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(0);
+		expect(run.stdout).toContain('nightjar: measured 2 tracked text files of the repo from git');
+		expect(run.stdout).toContain(`nightjar: wrote ${file}: Name the check in CLAUDE.md, 1 Ticket`);
+
+		// the one Session got the measures, on the review's tools and settings, at $3
+		const survey = sessions();
+		expect(survey.match(/--session-id/g)).toHaveLength(1);
+		expect(survey).toContain("You run Nightjar's Survey.");
+		expect(survey).toContain('Measured from git over the whole repo: 2 tracked text files');
+		expect(survey).toContain('`factory.json`');
+		expect(survey).toContain('--tools Read,Glob,Grep,Bash');
+		expect(survey).toMatch(/"deny":\[[^\]]*"Edit","Write"\]/);
+		expect(survey).toContain('--max-budget-usd 3.00');
+
+		expect(lastLine(root)).toMatchObject({
+			step: 'survey',
+			feature: '',
+			costUsd: 0.5,
+			outcome: 'proposed'
+		});
+		expect(calls()).not.toMatch(/-X POST/);
+		const dry = nightjar(['create', '--dry-run', file]);
+		expect(dry.status).toBe(0);
+		expect(dry.stdout).toContain('nightjar: would make the Feature Name the check in CLAUDE.md');
+	});
+
+	it('refuses a PATH outside the repo or with no tracked file, before any Session', () => {
+		const { nightjar, sessions } = world();
+		const outside = nightjar(['survey', '..']);
+		expect(outside.status).toBe(2);
+		expect(outside.stderr).toContain('nightjar: no survey: .. is outside the repo');
+		const untracked = nightjar(['survey', 'src']);
+		expect(untracked.status).toBe(2);
+		expect(untracked.stderr).toContain('nightjar: no survey: git tracks no file under src');
+		expect(sessions()).not.toContain('--session-id');
+	});
+
+	it('writes no file when the Session proposes nothing', () => {
+		const { root, nightjar } = world();
+		const run = nightjar(['survey', 'README.md'], { FAKE_CLAUDE_RETRO_NOTHING: '1' });
+		expect(run.status).toBe(0);
+		expect(run.stdout).toContain('nightjar: measured 1 tracked text file of README.md from git');
+		expect(run.stdout).toContain(
+			'nightjar: the survey proposes no refactor: Each failure was a network fault.'
+		);
+		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+		expect(lastLine(root)).toMatchObject({ step: 'survey', outcome: 'nothing to propose' });
+	});
+});
+
 describe('nightjar doctor', () => {
 	it('names each check it passed, and what it would build', () => {
 		const { nightjar, calls } = world();

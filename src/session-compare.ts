@@ -1,11 +1,11 @@
-// Which Sessions a Session may be compared with: the other tries of the same work, by the ledger. Two tries are two Sessions of one Feature, Ticket and kind (and, for a Review, its axis, as two axes are two pieces of work). A Retro works on no Feature and has no other try. Pure over the ledger's lines and the Session's own.
+// Which Sessions a Session may be compared with: the other tries of the same work, by the ledger. Two tries are two Sessions of one Feature, Ticket and kind (and, for a Review, its axis, as two axes are two pieces of work). A Retro or a Survey works on no Feature and has no other try. Pure over the ledger's lines and the Session's own.
 import { isSessionId, type SessionView } from './logbook-reader.js';
-import type { Entry } from './spend.js';
+import { onNoFeature, type Entry } from './spend.js';
 
 // The other tries of the Session's work, one ledger line each, newest first. A Session's work is what its first line says: a fix round resumes the Session it fixes and adds a line of its own kind, so a build resumed by a fix round is still a build, whichever of the two is compared. Its latest line stands for it in the list, as that says how it ended. None for a Session the ledger has no line for.
 export function triesOf(entries: readonly Entry[], session: SessionView): Entry[] {
 	const run = session.runs[0];
-	if (run === undefined || run.kind === 'retro') return [];
+	if (run === undefined || onNoFeature(run.kind)) return [];
 	const first = new Map<string, Entry>();
 	const latest = new Map<string, Entry>();
 	for (const e of entries) {

@@ -62,6 +62,8 @@ To hand it back:
 
 The next run picks up on the same branch and pull request. Only comments from people with write access reach the agent.
 
+In `nightjar ui`, a Feature handed back while its draft pull request is open shows under **Pull request**, not **Waiting on you**: the pull request is where you act. Its card still says why it waits on you, and **Your move** on Today still lists it.
+
 ## Asking for changes on the pull request
 
 Comment on the draft pull request as you would for a colleague, then give the Feature the Go again. Nightjar answers your comments in one **Feedback round**: a new commit, and a reply to each comment. Under `--watch`, a "Request changes" review starts a round on its own.
