@@ -190,6 +190,7 @@ Every mark on the page, with its shape and what it means. A shape means one idea
 | Build: Draft opened | arrow up out of a line | Built Green | opened a draft pull request |
 | Build: Failed | bare cross ✕ | Fault Red | ended in a fault |
 | Build: Stopped | short filled bar ▬ | Shelf Grey | a person stopped it |
+| Build: Paused | hourglass | Shelf Grey | a limit paused it |
 | Mover: you | solid disc | Ink | you move next |
 | Mover: Nightjar | hexagon | Queue Violet | Nightjar moves next |
 | Ticket: built | disc with a check inside | Built Green | built |

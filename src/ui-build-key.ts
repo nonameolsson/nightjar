@@ -39,6 +39,13 @@ export const BUILD_LEADS: Readonly<Record<BuildState, readonly Lead[]>> = {
 		{ standing: 'pull', when: DRAFT },
 		{ standing: 'merged', when: MERGES }
 	],
+	paused: [
+		{ standing: 'queue', when: GO },
+		{ standing: 'pull', when: DRAFT },
+		{ standing: 'merged', when: MERGES },
+		{ standing: 'waiting', when: SIGNAL },
+		{ standing: 'shelf', when: NOTHING }
+	],
 	stopped: [
 		{ standing: 'queue', when: GO },
 		{ standing: 'pull', when: DRAFT },

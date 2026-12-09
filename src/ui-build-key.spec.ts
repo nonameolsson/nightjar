@@ -23,8 +23,7 @@ const ENDS: readonly [BuildState, History][] = [
 	['handedBack', { last: { kind: 'handed', at: day(1) }, pull: DRAFT }],
 	['stopped', { last: { kind: 'stopped', at: day(1) }, pull: null }],
 	['stopped', { last: { kind: 'stopped', at: day(1) }, pull: DRAFT }],
-	// a pause is a Stopped Build until Paused has a state of its own
-	['stopped', { last: { kind: 'paused', at: day(1), why: 'limit' }, pull: null }]
+	['paused', { last: { kind: 'paused', at: day(1), why: 'limit' }, pull: null }]
 ];
 
 const PULLS: readonly (PullFact | undefined)[] = [

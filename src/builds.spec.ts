@@ -240,12 +240,15 @@ describe('the Builds of a repo', () => {
 		expect(of('5')).toMatchObject([{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]);
 	});
 
-	it('reads a paused build as Stopped, saying it was paused', () => {
+	it('reads a paused build as Paused, saying why, and one a person stopped as Stopped', () => {
 		started('6', 0);
 		log('6', 9, { kind: 'paused', why: 'the daily limit was reached' });
 		expect(of('6')).toMatchObject([
-			{ state: 'stopped', reason: 'paused: the daily limit was reached' }
+			{ state: 'paused', reason: 'paused: the daily limit was reached' }
 		]);
+		started('4', 0);
+		log('4', 6, { kind: 'stopped' });
+		expect(of('4')).toMatchObject([{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]);
 	});
 
 	it('reads a build with no end, whose run is gone, as Stopped, and does not read it as Building', () => {

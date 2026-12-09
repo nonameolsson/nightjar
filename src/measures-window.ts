@@ -405,7 +405,12 @@ const REWORK: Partial<Record<Entry['step'], LostKind>> = {
 // Whether a kind of work is rework, with a row of its own in Lost or reworked when its Build landed.
 export const isRework = (step: Entry['step']) => REWORK[step] !== undefined;
 
-const LOST_STATES: ReadonlySet<Build['state']> = new Set(['failed', 'handedBack', 'stopped']);
+const LOST_STATES: ReadonlySet<Build['state']> = new Set([
+	'failed',
+	'handedBack',
+	'stopped',
+	'paused'
+]);
 
 // The Build each Session belongs to: its Feature's latest Build that began at or before it, as `readBuilds` splits the ledger between them.
 function buildOf(builds: ReadonlyMap<ItemId, readonly Build[]>, e: Entry): Build | null {
@@ -511,12 +516,14 @@ function lostIn(
 					feature: build.feature,
 					title: nameOf(build.feature, build.title),
 					session: e.session,
-					state: build.state as 'failed' | 'handedBack' | 'stopped'
+					// a Paused Build is a Stopped one in the Measures: neither is the repo's to fix
+					state: (build.state === 'paused' ? 'stopped' : build.state) as
+						'failed' | 'handedBack' | 'stopped'
 				},
 				e.costUsd,
 				t,
 				unlanded.has(key) ? 0 : 1,
-				build.state === 'stopped'
+				build.state === 'stopped' || build.state === 'paused'
 					? 'stopped'
 					: build.state === 'failed' && build.passingFault === true
 						? 'passing'
@@ -699,7 +706,7 @@ function flow(builds: readonly Build[], states: PullStates, p: Period): Flow {
 		merged,
 		handedBack: count('handedBack'),
 		failed: count('failed'),
-		stopped: count('stopped'),
+		stopped: count('stopped') + count('paused'),
 		building: count('building')
 	};
 }

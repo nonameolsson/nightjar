@@ -737,7 +737,8 @@ describe('the page over what it read of the Tracker', () => {
 			let html = await page();
 			expect(where(html, 'Saved filters')).toEqual(['queue']);
 			// the pause has lifted, or Nightjar is off: nothing is paused now
-			expect(card(html, 'queue', 'Saved filters')).not.toContain('Paused');
+			// (its latest Build still reads Paused, in its Last Build line)
+			expect(card(html, 'queue', 'Saved filters')).not.toContain('<p class="meta notes">');
 			file.doing({ kind: 'paused', why: 'plan usage limit', until: null });
 			html = await page();
 			expect(card(html, 'queue', 'Saved filters')).toContain('<p class="meta notes">Paused</p>');

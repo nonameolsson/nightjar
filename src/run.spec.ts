@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	readRun,
 	watchRun,
+	type BuildState,
 	type BusySlot,
 	type RunRead,
 	type RunView,
@@ -178,6 +179,11 @@ describe('readRun', () => {
 				pullUrl: null
 			}
 		]);
+	});
+
+	it("exports BuildState with 'paused', a Build state of its own beside 'stopped'", () => {
+		const states: BuildState[] = ['stopped', 'paused'];
+		expect(new Set(states).size).toBe(2);
 	});
 
 	it('reads a Build in a Slot as Building, with no duration that the clock would change, so watchRun settles', () => {

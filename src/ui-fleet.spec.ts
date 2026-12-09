@@ -256,7 +256,15 @@ describe('the Fleet', () => {
 		state('6', 'queued', 'Queued', null);
 		// each state's mark has its shape in the stylesheet, so no state is told by its hue alone
 		// a line glyph each (a mask over the hue, never a filled shape), each drawn differently
-		const states = ['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped'];
+		const states = [
+			'queued',
+			'building',
+			'handedBack',
+			'draftOpened',
+			'failed',
+			'stopped',
+			'paused'
+		];
 		const glyphs = states.map((s) => {
 			const rule = page.match(
 				new RegExp(`^\\.bmark\\[data-bstate="${s}"\\]::before \\{(.*)\\}$`, 'm')

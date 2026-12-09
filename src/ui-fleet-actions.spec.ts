@@ -15,7 +15,14 @@ import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
-import { fromAnotherSite, NOT_OFFERED, STOP_ENDED, wakeRoots } from './ui-fleet-actions.js';
+import type { Build } from './builds.js';
+import {
+	fromAnotherSite,
+	NOT_OFFERED,
+	offeredActions,
+	STOP_ENDED,
+	wakeRoots
+} from './ui-fleet-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
 
@@ -185,6 +192,37 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(lineOf(page, '3')).toMatch(/aria-label="Give the Go #3, [^"#][^"]*"/);
 		expect(lineOf(page, '2')).toMatch(/aria-label="Take over #2, [^"#][^"]*"/);
 		expect(page).toContain('<th class="col-act">Actions</th>');
+	});
+
+	it('offers Give the Go and Take over on a Paused latest Build by the rules of Stopped and Queued', () => {
+		const paused: Build = {
+			feature: '9',
+			title: null,
+			kind: 'build',
+			state: 'paused',
+			nth: 1,
+			startedAt: null,
+			durationMs: null,
+			costUsd: 0,
+			base: null,
+			branch: null,
+			lastStep: null,
+			reason: 'paused: the daily limit was reached',
+			pullUrl: null,
+			lastActivityAt: null,
+			sessionUsd: null,
+			capUsd: null
+		};
+		const none = {
+			goes: new Set<string>(),
+			building: new Set<string>(),
+			latest: new Set([paused])
+		};
+		expect(offeredActions(paused, none)).toEqual(['giveGo', 'takeOver']);
+		// never with the Go or a Slot, never on an earlier Build, never on a merged Feature
+		expect(offeredActions(paused, { ...none, goes: new Set(['9']) })).toEqual(['takeOver']);
+		expect(offeredActions(paused, none, { latest: false, merged: false })).toEqual([]);
+		expect(offeredActions(paused, none, { latest: true, merged: true })).toEqual([]);
 	});
 
 	it('does not offer Give the Go on a Build whose Feature has the Go: the Queue holds it already', async () => {

@@ -23,6 +23,8 @@ const LINE_GLYPHS = {
 	stopped: glyph(
 		"<rect x='0.5' y='3' width='9' height='4' rx='1' fill='currentColor' stroke='none'/>"
 	),
+	// an hourglass: two triangles meeting at a point, in an outline
+	paused: glyph("<path d='M1.5 1H8.5L5 5 8.5 9H1.5L5 5Z'/>"),
 	// Merged's Standing mark, a bare check (a Standing mark is filled, but a check has no inside)
 	check: glyph("<path stroke-width='1.8' d='M1 5.5 4 8.5 9 1.5'/>")
 } as const;
@@ -961,6 +963,8 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .bmark[data-bstate="failed"]::before { ${LINE_GLYPHS.failed} }
 .bmark[data-bstate="stopped"] { --bh: var(--gray); }
 .bmark[data-bstate="stopped"]::before { ${LINE_GLYPHS.stopped} }
+.bmark[data-bstate="paused"] { --bh: var(--gray); }
+.bmark[data-bstate="paused"]::before { ${LINE_GLYPHS.paused} }
 .fleetlegend .bmark { margin-right: 0; }
 .lastbuild { font-size: 12px; margin: 4px 0 0; }
 .lastbuild-link { color: var(--ink); text-decoration: none; white-space: nowrap; }

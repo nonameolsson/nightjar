@@ -19,7 +19,7 @@ export type BuildKind = 'build' | 'pullCheckFix' | 'conflictFix' | 'feedbackRoun
 
 // Where a Build is: waiting for a Slot, in one, or how it ended. Handed back means it ended with needs info or needs a person; Draft opened, that it ended with a draft pull request pushed or updated. Whether the draft merged is the Feature's Standing, never the Build's.
 export type BuildState =
-	'queued' | 'building' | 'handedBack' | 'draftOpened' | 'failed' | 'stopped';
+	'queued' | 'building' | 'handedBack' | 'draftOpened' | 'failed' | 'stopped' | 'paused';
 
 export interface Build {
 	readonly feature: ItemId;
@@ -65,7 +65,7 @@ export interface BuildsOptions {
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-type Ended = 'handedBack' | 'draftOpened' | 'failed' | 'stopped';
+type Ended = 'handedBack' | 'draftOpened' | 'failed' | 'stopped' | 'paused';
 
 // A piece of work as the Logbook shows it, before its Sessions are counted.
 interface Piece {
@@ -105,7 +105,7 @@ function fixEnd(
 		case 'faulted':
 			return { state: 'failed', at: e.at, reason: why };
 		case 'paused':
-			return { state: 'stopped', at: e.at, reason: why === null ? 'paused' : `paused: ${why}` };
+			return { state: 'paused', at: e.at, reason: why === null ? 'paused' : `paused: ${why}` };
 		case 'diverged':
 			return { state: 'stopped', at: e.at, reason: 'a person pushed first' };
 		case 'stopped':
@@ -201,7 +201,7 @@ function endOf(piece: Piece): NonNullable<Piece['ended']> | null {
 		case 'handed':
 			return { state: 'handedBack', at: last.at, reason: oneLine(last.why) };
 		case 'paused':
-			return { state: 'stopped', at: last.at, reason: `paused: ${oneLine(last.why)}` };
+			return { state: 'paused', at: last.at, reason: `paused: ${oneLine(last.why)}` };
 		default:
 			return null;
 	}
