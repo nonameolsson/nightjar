@@ -86,6 +86,17 @@
 			}
 			return;
 		}
+		// the jump to the end of a long output scrolls the pane to its last line and moves focus there, so the address of the selected line stays
+		const end = target.closest<HTMLElement>('a[data-end]');
+		if (end) {
+			e.preventDefault();
+			const last = document.getElementById(end.dataset.end ?? '');
+			if (last) {
+				last.scrollIntoView({ block: 'end' });
+				last.focus({ preventScroll: true });
+			}
+			return;
+		}
 		// a jump from the bar selects its Tool call, opening the fold it is in, and takes focus to its line
 		const jump = target.closest<HTMLElement>('a[data-jump]');
 		if (jump) {
