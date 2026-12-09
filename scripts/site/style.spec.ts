@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { STYLE } from '../../src/ui-style.js';
-import { SITE_STYLE } from './style.js';
+import { SITE_STYLE as SHEET } from './style.js';
+
+const SITE_STYLE = SHEET.css;
 
 const root = (scheme: string) =>
 	new RegExp(`^:root \\{ color-scheme: ${scheme};.*$`, 'm').exec(STYLE)?.[0] ?? 'missing';

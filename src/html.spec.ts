@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { serverValues } from './browser-script.js';
-import { escape, html, joinHtml, scriptElement, splitHtml, type Html } from './html.js';
+import {
+	escape,
+	html,
+	joinHtml,
+	scriptElement,
+	splitHtml,
+	styleElement,
+	type Html
+} from './html.js';
+import { withTokens } from './stylesheet.js';
 
 describe('html', () => {
 	it('joins its parts as a template literal does, a number as its digits', () => {
@@ -88,6 +97,23 @@ describe('scriptElement', () => {
 		// never run: the call is here for the type checker, which refuses it
 		// @ts-expect-error -- a string is not a Script
 		const refused = () => scriptElement(text);
+		expect(refused).toBeTypeOf('function');
+	});
+});
+
+describe('styleElement', () => {
+	it('inlines a stylesheet in an element of its own, and nothing in it can end the element early', () => {
+		const out = styleElement(withTokens('p::after { content: "</style><b>"; }'));
+		expect(out).toMatch(/^<style>\n:root \{ color-scheme: light;/);
+		expect(out).toContain('p::after { content: "<\\/style><b>"; }</style>');
+		expect(out.match(/<\/style>/g)).toHaveLength(1);
+	});
+
+	it('takes no text: only src/stylesheet.ts makes a Stylesheet', () => {
+		const text: string = 'body { color: red; }';
+		// never run: the call is here for the type checker, which refuses it
+		// @ts-expect-error -- a string is not a Stylesheet
+		const refused = () => styleElement(text);
 		expect(refused).toBeTypeOf('function');
 	});
 });

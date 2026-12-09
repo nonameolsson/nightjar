@@ -1,27 +1,14 @@
 // The docs site's one stylesheet, inlined in every page. Its colours are the two `:root` token blocks of `nightjar ui`'s stylesheet (src/ui-style.ts), taken from it as they stand, so the site and the page share every colour in both schemes; no colour literal appears outside them. A link is the accent in the light scheme and the blue ink in the dark one, where the accent on the page's background falls short of WCAG AA for running text. The system sans, tabular figures in tables, one Hairline for every rule, a 6px radius, and the mono for code only.
-import { STYLE } from '../../src/ui-style.js';
-
-// A `:root` block of `nightjar ui`'s stylesheet, whole: the light scheme's or the dark one's.
-function tokens(scheme: 'light' | 'dark'): string {
-	const block = new RegExp(`^:root \\{ color-scheme: ${scheme};.*$`, 'm').exec(STYLE)?.[0];
-	if (block === undefined) throw new Error(`src/ui-style.ts has no ${scheme} :root block`);
-	return block;
-}
-
-export const LIGHT = tokens('light');
-export const DARK = tokens('dark');
+import { withTokens } from '../../src/stylesheet.js';
 
 // Where the sidebar fits beside the text; below it the sidebar is the Contents button.
 const SIDEBAR = '860px';
 // Where the on-page headings fit as a third column.
 const WIDE = '1180px';
 
-export const SITE_STYLE = `
-${LIGHT}
-@media (prefers-color-scheme: dark) {
-${DARK}
-}
-:root { --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --radius: 6px; --link: var(--accent); }
+// The tokens come first (`withTokens`); these rules follow them. A literal, so `withTokens` takes it as a string this program wrote.
+export const SITE_STYLE = withTokens(
+	`:root { --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --radius: 6px; --link: var(--accent); }
 @media (prefers-color-scheme: dark) {
 :root { --link: var(--blue-ink); }
 }
@@ -101,4 +88,5 @@ kbd { font: inherit; font-size: 12px; }
 @media (prefers-reduced-motion: no-preference) {
 .nav a, .pager a, .anchor { transition: background-color 0.12s, opacity 0.12s; }
 }
-`;
+` as const
+);

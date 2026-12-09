@@ -1,7 +1,8 @@
-// Markup the page writes, kept apart from text by its type. `html` is a tagged template that takes only markup (an `Html`: from `html` itself, from `escape`, or from `scriptElement` for a page's script), a number, a string this program wrote itself (a literal type), and arrays of those; so text from anywhere else reaches the page only through `escape`, and a value left unescaped is a type error rather than a hole for a Tracker body to put a tag through.
+// Markup the page writes, kept apart from text by its type. `html` is a tagged template that takes only markup (an `Html`: from `html` itself, from `escape`, from `scriptElement` for a page's script, or from `styleElement` for its stylesheet), a number, a string this program wrote itself (a literal type), and arrays of those; so text from anywhere else reaches the page only through `escape`, and a value left unescaped is a type error rather than a hole for a Tracker body to put a tag through.
 // At run time an `Html` is the string it holds, and `html` joins its parts as a template literal does (an array with nothing between its items), so a page is built, tested and sent as a string as before. Why the page is written this way rather than with a framework: docs/adr/0032-the-page-stays-server-drawn-markup-typed-apart-from-text.md.
 
 import type { Script } from './browser-script.js';
+import type { Stylesheet } from './stylesheet.js';
 
 declare const marked: unique symbol;
 export type Html = string & { readonly [marked]: true };
@@ -49,9 +50,9 @@ export const escape = (text: Text): Html =>
 export const scriptElement = (js: Script): Html =>
 	markup(`<script>${js.source.replace(/<\/(script)/gi, '<\\/$1')}</script>`);
 
-// A stylesheet as the page inlines it, in an element of its own; a `</style` in it is written `<\/style`, so nothing in it can end the element early.
-export const styleElement = (css: string): Html =>
-	markup(`<style>${css.replace(/<\/(style)/gi, '<\\/$1')}</style>`);
+// A stylesheet as the page inlines it, in an element of its own; a `</style` in it is written `<\/style`, so nothing in it can end the element early. A `Stylesheet` only src/stylesheet.ts makes, from rules this program wrote, as a `Script` only src/browser-script.ts makes.
+export const styleElement = (sheet: Stylesheet): Html =>
+	markup(`<style>${sheet.css.replace(/<\/(style)/gi, '<\\/$1')}</style>`);
 
 // Markup pieces joined with markup between them.
 export const joinHtml = (parts: readonly Html[], separator: Html | '' = ''): Html =>
