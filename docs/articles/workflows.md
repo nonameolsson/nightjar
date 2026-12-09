@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships eleven, in [`templates/workflows/`](../../templates/workflows/): the four below, and seven more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships twelve, in [`templates/workflows/`](../../templates/workflows/): the four below, and eight more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -141,7 +141,7 @@ Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.js
 
 ## More recipes: a bot for each Feature
 
-Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that hunts for slow code, one that scans for security holes, one that audits dependencies, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets and needs no skill. All but `design-review` need no `serve`, `localNetwork` or `allowedCommands`, so they run on macOS, Linux and WSL2 alike and widen nothing a Session may do; `design-review` looks at the running app, so it needs all three and does not run on every machine ([below](#design-review-needs-the-running-app)). Like every Step, each is advisory: what it leaves goes into the pull request body.
+Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that hunts for slow code, one that scans for security holes, one that audits dependencies, one that reviews the code, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets and needs no skill. All but `design-review` need no `serve`, `localNetwork` or `allowedCommands`, so they run on macOS, Linux and WSL2 alike and widen nothing a Session may do; `design-review` looks at the running app, so it needs all three and does not run on every machine ([below](#design-review-needs-the-running-app)). Like every Step, each is advisory: what it leaves goes into the pull request body.
 
 | Recipe | Steps | What it does |
 | --- | --- | --- |
@@ -150,6 +150,7 @@ Other agent factories run a bot per job: one that writes tests, one that simplif
 | [`performance`](../../templates/workflows/performance.json) | `profile`, then `speed-up` | `profile` reads the diff and the code on its path for what makes it slower or heavier than it needs to be (a query inside a loop, quadratic work, work redone on every call, blocking I/O on a request or UI path, a whole table read into memory, a cache that grows without bound, a missing index, a heavy import in a client bundle, needless re-renders) and lists each with its line, what its cost grows with and how sure it is, worst first. `speed-up` fixes each with the smallest change, keeping behaviour and changing no test, and leaves schema, API and readability trade-offs for a person. Up to 2 rounds and $5. It measures nothing: see [below](#performance-a-reading-not-a-measurement). |
 | [`security`](../../templates/workflows/security.json) | `scan`, then `harden` | `scan` reads the diff as an attacker would (unchecked input reaching a shell, query, path or deserializer; a missing permission check; a secret in the code; a new dependency or install script; code that does more than its Ticket asks) and lists each finding with its line, worst first. `harden` fixes the ones a Session can, each with a test, and leaves trade-offs and dependency changes for a person. Up to 2 rounds and $5. It holds nothing back: for a scan that must pass, see [below](#a-scan-that-must-pass-doesnt-go-in-a-step). |
 | [`deps`](../../templates/workflows/deps.json) | `audit`, then `trim` | `audit` lists, in the notes folder, each dependency the diff adds, removes, upgrades or downgrades in any manifest or lockfile, worst first, with what it can judge offline: a dependency the Feature does not need, or that an existing one or the standard library covers; a name that looks like a typo of a well-known package; a new install, postinstall or build script; a range looser than the repo's or a pin it does not use; a dev-only package added as a runtime one; a lockfile changed without its manifest, or the reverse. It also compares the licence of every package whose version changes, runtime or dev, direct, transitive, peer, optional or bundled, with the base branch's, and each peer and optional range a changed package or the repo declares, and lists each licence that changed or it could not read and each such range that changed, under a heading of its own even when there are none. It changes no file. `trim` removes a dependency the code does not need, by putting its manifest and lockfile lines back as the base branch has them, or moves one to the right section, and leaves anything that needs a reinstall or a new version, and every licence finding, for a person. Up to 2 rounds and $3. See [below](#deps-and-the-network) for what it cannot check. |
+| [`code-review`](../../templates/workflows/code-review.json) | `review`, then `address` | `review` reads the whole Feature's diff as one change, on `opus`, and lists in the notes folder what a reviewer would raise, worst first, each as `file:line` with what is wrong, a suggested fix, and whether a Session can fix it or a person must decide: two names or two helpers for one thing across Tickets, a pattern one Ticket follows and another does not, leftover debug output, commented-out code, a TODO with no issue, an error swallowed or its cause lost, edge cases at the boundaries (empty, null, overflow, concurrency, time zones), a name or comment that does not say what the code does, and what the repo's contribution guide asks for that the diff misses. It leaves out taste and what a formatter or linter enforces, and changes no file. `address` fixes what a Session can, with the smallest change in the repo's style, and leaves the rest for a person. Up to 2 rounds and $5. It is not the Review: see [below](#code-review-fixes-before-the-review). |
 | [`changelog`](../../templates/workflows/changelog.json) | `changelog` | Adds the Feature to `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) under the unreleased section, in the changelog's own headings and tense. A repo with no changelog, or one a release tool writes, gets no change. Up to $2. |
 | [`design-review`](../../templates/workflows/design-review.json) | `critique`, then `polish` | `critique` looks at the screens the diff changed in the running app, at a phone and a desktop width, and lists what is wrong, worst first, as `file:line` where it can: hierarchy, spacing, contrast and accessibility, a layout that breaks at either width, copy, and missing empty, loading and error states. It changes no file. `polish` fixes what a Session can, in the repo's own components and tokens, and leaves design and wording choices for a person. Up to 3 rounds and $8. Its `capture` gives the Review's Spec axis screenshots of the screens. It needs `ports`, the running app and a browser: see [below](#design-review-needs-the-running-app). |
 
@@ -184,6 +185,18 @@ Pair it with the halves that need the network, which Nightjar runs outside the s
 - Dependency updates on a schedule come from the `weekly-deps` template ([Sources](sources.md#shipped-templates)).
 - A dependency bot's red pull requests come to a `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)).
 
+### `code-review` fixes before the Review
+
+Every build already ends with the [Review](configure.md#review), which reads the diff on its two axes and sends a Feature into Review rounds for what a Session can fix. `code-review` does not do that again. It differs in three ways:
+
+- **It fixes, and it runs first.** `review` lists and `address` fixes, all before the Review, so the issues a reviewer would raise and a Session can clear are gone by the time the Review reads the diff. The Review's budget and its rounds go to what is left, and fewer Features come back for a round.
+- **It reads the Feature as one change.** Each Ticket is built on its own, so no build sees that two Tickets named one thing twice or wrote the same helper twice. `review` looks for exactly that, along with the loose ends a build leaves.
+- **It is a second opinion.** `review` runs on `opus`, a different model from the `sonnet` the Tickets build on by default, since a different model finds partly different issues. Set its `model` to another one when your Tickets build on `opus`, or to whatever your repo prefers; `--model` wins over it, as over every Step's.
+
+What `address` leaves, and anything it gets wrong, the Review still sees, and like every Step it holds nothing back.
+
+A repo with a review skill of its own, such as a `/code-review` skill, can name it in the `review` prompt instead of the inline list. Run `nightjar doctor` after: it checks that a headless Session loads the skill, and a skill it cannot find is an error for that Workflow.
+
 ### `design-review` needs the running app
 
 Unlike the other recipes, `design-review` looks at the app as a person would, so its entry has more than Steps:
@@ -208,7 +221,8 @@ A Feature picks one Workflow, so to run several recipes on every Feature, copy t
 3. `profile` and `speed-up`, from `performance.json`, so they speed up the simpler code;
 4. `critique` and `polish`, from `design-review.json`, with its `serve`, `localNetwork`, `allowedCommands` and `capture` copied onto the one Workflow, on a machine where it runs;
 5. `scan` and `harden`, from `security.json`, then `audit` and `trim`, from `deps.json`;
-6. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
+6. `review` and `address`, from `code-review.json`, so they review the code as the Steps above left it;
+7. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
 
 Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
 

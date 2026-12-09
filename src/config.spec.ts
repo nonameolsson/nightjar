@@ -1265,6 +1265,7 @@ describe('workflows', () => {
 		['performance', ['profile', 'speed-up']],
 		['security', ['scan', 'harden']],
 		['deps', ['audit', 'trim']],
+		['code-review', ['review', 'address']],
 		['changelog', ['changelog']]
 	])(
 		'accepts the %s recipe Nightjar ships, as Steps after all Tickets that run on any machine',
@@ -1292,6 +1293,16 @@ describe('workflows', () => {
 			}
 		}
 	);
+
+	it('reviews on a model of its own in the code-review recipe, for a second opinion on the build, and fixes on the default', () => {
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/code-review.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, model: 'sonnet', workflows: { 'code-review': recipe } });
+		const [review, address] = loadConfig(root).workflows?.['code-review']?.steps ?? [];
+		expect(review?.model).toBe('opus');
+		expect(address?.model).toBeUndefined();
+	});
 
 	it('checks every licence the deps recipe sees change, and never passes one it could not read', () => {
 		const recipe: unknown = JSON.parse(
