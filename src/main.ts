@@ -210,7 +210,9 @@ export async function runNightjar(
 	if (argv[0] === 'repair-ledger') return runRepairLedgerCommand(argv.slice(1), host);
 	const args = parseArgs(argv);
 	if (typeof args === 'string') {
-		console.error(`nightjar: ${args}\n\n${USAGE}`);
+		console.error(
+			`nightjar: ${args}\n\n${USAGE.split('\n').slice(2, 4).join('\n')}\n\nRun \`nightjar --help\` for every command.`
+		);
 		return 2;
 	}
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };

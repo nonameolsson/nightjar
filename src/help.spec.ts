@@ -26,7 +26,7 @@ describe('nightjar --help', () => {
 	it('names doctor with a Feature', async () => {
 		await runNightjar(['--help'], { os: { platform: 'linux', kernel: '' } });
 		expect(out.join('\n')).toContain('doctor [FEATURE]');
-		expect(out.join('\n')).toContain('doctor FEATURE');
+		expect(out.join('\n')).toContain('With FEATURE, check that');
 	});
 });
 
