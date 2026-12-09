@@ -75,7 +75,8 @@
 		"pack:check": "tsx scripts/pack-install.ts",
 		"docs:check": "tsx scripts/docs-check.ts",
 		"specs:check": "tsx scripts/specs-changed.ts",
-		"check": "npm run quick && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check && npm run docs:check && npm run specs:check",
+		"design:check": "tsx scripts/design-moves.ts",
+		"check": "npm run quick && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check && npm run docs:check && npm run specs:check && npm run design:check",
 		"prepack": "npm run build",
 		"prepare": "husky"
 	},
