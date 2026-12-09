@@ -569,7 +569,7 @@ describe('nightjar retro', () => {
 		expect(retro).toContain('--tools Read,Glob,Grep,Bash');
 		expect(retro).toContain('"deny":["Bash(git commit *)"');
 		expect(retro).toMatch(/"deny":\[[^\]]*"Edit","Write"\]/);
-		expect(retro).toContain('--max-budget-usd 3.00');
+		expect(retro).toContain('--max-budget-usd 5.00');
 
 		// its cost is a ledger line, so it counts against the day's limit
 		const last = ledger(root).at(-1);

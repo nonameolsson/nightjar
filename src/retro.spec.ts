@@ -242,7 +242,7 @@ describe('nightjar retro', () => {
 		expect(spend.entries()).toHaveLength(1);
 	});
 
-	it('hands one Session each failure with its ref and the end of its Transcript, at $3 and 10 minutes', async () => {
+	it('hands one Session each failure with its ref and the end of its Transcript, at $5 and 15 minutes', async () => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const text = { type: 'text', text: 'No check.' };
 		const said = { type: 'assistant', message: { content: [text] } };
@@ -254,8 +254,8 @@ describe('nightjar retro', () => {
 			kind: 'retro',
 			sessionId: 's-retro',
 			folder: root,
-			budgetUsd: 3,
-			minutes: 10,
+			budgetUsd: 5,
+			minutes: 15,
 			days: 30,
 			more: 0
 		});
@@ -433,7 +433,7 @@ describe('nightjar retro', () => {
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
 	});
 
-	it('gets what is left of the day when that is under $3', async () => {
+	it('gets what is left of the day when that is under $5', async () => {
 		const today = entry({ at: NOW.toISOString(), outcome: 'built', failure: undefined });
 		const { run, asked } = retro([entry(), { ...today, costUsd: 48 }]);
 		await run();
@@ -574,7 +574,7 @@ describe("the Review's issues a Retro reads", () => {
 		const { run, asked, said } = retro([]);
 		expect(await run()).toBe(0);
 		expect(said[0]).toBe(
-			'reading 0 failed or handed-back Sessions, 5 Review issues, 0 Preflight answers and 0 Corrections of the last 30 days in one read-only Session, at most $3.00 and 10 minutes'
+			'reading 0 failed or handed-back Sessions, 5 Review issues, 0 Preflight answers and 0 Corrections of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
 		);
 		expect(asked).toHaveLength(1);
 		const listed = asked[0]?.issues ?? [];
@@ -863,7 +863,7 @@ describe('the Corrections a Retro reads', () => {
 		const { run, asked, said, fetched } = retro([], proposed, { codeHost: host });
 		expect(await run()).toBe(0);
 		expect(said[0]).toBe(
-			'reading 0 failed or handed-back Sessions, 0 Review issues, 0 Preflight answers and 1 Correction of the last 30 days in one read-only Session, at most $3.00 and 10 minutes'
+			'reading 0 failed or handed-back Sessions, 0 Review issues, 0 Preflight answers and 1 Correction of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
 		);
 		expect(host.stateReads.get(one.pull.id)).toBe(1);
 		expect(fetched).toEqual([{ beforeSession: true }]);
