@@ -263,7 +263,8 @@ describe('nightjar ui page', () => {
 			expect(cardOf(page, 'Saved filters')).toMatch(/13m 30s<\/time> <small>est\./);
 			expect(cardOf(page, 'Exports')).not.toContain('est.');
 			expect(cardOf(page, 'Reports')).not.toContain('est.');
-			const rows = (page.split('<tbody>')[1] ?? '').split('<tr');
+			// the Table's own body: the Board's Key holds a table of its own before it
+			const rows = (page.split('<div class="table">')[1]?.split('<tbody>')[1] ?? '').split('<tr');
 			expect(rows.find((r) => r.includes('Saved filters'))).toContain('est.');
 			expect(rows.find((r) => r.includes('Exports'))).not.toContain('est.');
 		});
@@ -5901,4 +5902,85 @@ describe('nightjar ui Steps bar', () => {
 			expect(rules[4]).toContain('var(--ask)');
 		}
 	);
+});
+
+describe('nightjar ui: the latest Build of each card, and the Key that maps Builds to Standings', () => {
+	const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+	const cardOf = (page: string, id: string) =>
+		(atTable(page)[0] ?? '')
+			.split('<article')
+			.slice(1)
+			.find((a) => a.includes(`#${id}`)) ?? '';
+	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
+	// Feature 9: a draft opened, then handed back; Feature 8: a pull request in the recent events, with no Logbook
+	const seed = () => {
+		const book = fileLogbook(root);
+		book.write({
+			at: minute(-30),
+			feature: '9',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/9',
+			workflow: null
+		});
+		book.write({
+			at: minute(-20),
+			feature: '9',
+			kind: 'pullOpened',
+			url: 'https://x.test/9',
+			created: true
+		});
+		book.write({
+			at: minute(-10),
+			feature: '9',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'a question'
+		});
+		status().happened({ kind: 'pull', feature: '8', url: 'https://x.test/8' });
+	};
+
+	it('names the latest Build on a card: its mark and word, linked to that Build in its Logbook', () => {
+		seed();
+		const card = cardOf(panels(), '9');
+		expect(card).toContain(
+			'<p class="meta lastbuild">Last Build <a class="lastbuild-link" href="/features/9#build-1"'
+		);
+		expect(card).toContain(
+			'<i class="bmark" data-bstate="handedBack" aria-hidden="true"></i>Handed back</a>'
+		);
+	});
+
+	it('shows no Last Build line on a card whose Feature has no Build', () => {
+		seed();
+		const card = cardOf(panels(), '8');
+		expect(card).not.toBe('');
+		expect(card).not.toContain('Last Build');
+	});
+
+	it('gives the Table row a short cell after its Standing, and the Overview a line', () => {
+		seed();
+		const page = panels();
+		const row = (atTable(page)[1] ?? '').split('<tr ').find((r) => r.includes('data-id="9"')) ?? '';
+		expect(row).toContain(
+			'<span class="lastbuild short"><a class="lastbuild-link" href="/features/9#build-1"'
+		);
+		expect(row.indexOf('lastbuild')).toBeGreaterThan(row.indexOf('col-state'));
+		expect(page.split('<div class="overview">')[1] ?? '').toContain(
+			'Last Build <a class="lastbuild-link"'
+		);
+	});
+
+	it("shows the Build-state-to-Standing table in the Board's Key and the Fleet's", () => {
+		const page = panels();
+		const keys = page.split('<table class="legend buildkey">').slice(1);
+		expect(keys).toHaveLength(2);
+		for (const key of keys) {
+			const table = key.split('</table>')[0] ?? '';
+			expect(table).toContain('Draft opened</th>');
+			expect(table).toContain('<b>Pull request</b> while its draft is open');
+			expect(table).toContain('<b>Merged</b> once it merges');
+			expect(table).toContain('<b>Waiting on you</b> when a Signal asks for you');
+		}
+	});
 });

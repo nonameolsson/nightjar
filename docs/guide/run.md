@@ -113,6 +113,8 @@ The **Fleet** tab of `nightjar ui` (`/#fleet`) lists one line per Feature, acros
 
 When the two do not plainly agree, the Standing says why after a dot. A Draft opened Build whose pull request you merged reads "Merged · its pull request merged on Dec 2"; one you handed to a person reads "Waiting on you · it carries needs a person". A Queued Build in the Queue, a Building one, a Handed back one waiting on its Signal and a Draft opened one whose draft is open say nothing more.
 
+The Board, Today, the Overview and the Table show the same Build on each Feature's card, in a line "Last Build", its mark and its word, which open that Build in the Feature's Logbook; a Feature with no Build shows no line. The **Key** of the Board and of the Fleet holds a table with a row for each Build state and the Standings it can lead to, each with the fact that decides it: "Draft opened → Pull request while its draft is open; Merged once it merges; Waiting on you when a Signal asks for you".
+
 A Feature on no Mat reads **Not on the Board**, with why: its pull request merged more than 7 days ago, the Tracker lists it nowhere (it is closed, not yours, or carries a Signal the Shelf skips), or the page has not read the Tracker yet.
 
 ## See how the factory is doing

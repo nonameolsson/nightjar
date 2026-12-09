@@ -962,6 +962,16 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .bmark[data-bstate="stopped"] { --bh: var(--gray); }
 .bmark[data-bstate="stopped"]::before { ${LINE_GLYPHS.stopped} }
 .fleetlegend .bmark { margin-right: 0; }
+.lastbuild { font-size: 12px; margin: 4px 0 0; }
+.lastbuild-link { color: var(--ink); text-decoration: none; white-space: nowrap; }
+.lastbuild-link:hover, .lastbuild-link:focus-visible { text-decoration: underline; }
+.lastbuild.short, .col-state .lastbuild { display: block; font-size: 12px; margin-top: 2px; }
+.buildkey { border-collapse: collapse; color: var(--muted); font-size: 12px; margin: 0 0 12px; text-align: left; width: 100%; }
+.buildkey caption { color: var(--ink); font-weight: 500; padding: 0 0 4px; text-align: left; }
+.buildkey th, .buildkey td { padding: 3px 12px 3px 0; vertical-align: top; }
+.buildkey th { color: var(--ink); font-weight: 500; white-space: nowrap; }
+.buildkey ul { list-style: none; margin: 0; padding: 0; }
+.buildkey li b { color: var(--ink); font-weight: 500; }
 .fleetfilters .chips button .bmark { margin-right: 6px; }
 .fleetfilters .fpick { align-items: center; display: inline-flex; gap: 6px; }
 .fleetfilters select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: 12.5px; max-width: 16rem; min-height: 24px; padding: 2px 6px; }

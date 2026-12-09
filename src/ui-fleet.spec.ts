@@ -859,12 +859,15 @@ describe('the Fleet puts problems first', () => {
 		expect(order(page)).toEqual(['71', '72', '73']);
 	});
 
-	it('keeps in the Key only the marks the chips do not name: Stuck and Costly', async () => {
+	it('keeps in the Key, beside the table of Build states and the Standings they lead to, only the marks the chips do not name: Stuck and Costly', async () => {
 		await open();
 		const page = await get();
 		const fleet = page.split('<div class="fleet">')[1] ?? '';
 		const key = /<details class="key"[^>]*>(.*?)<\/details>/.exec(fleet)?.[1] ?? '';
-		expect(key).not.toContain('data-bstate');
+		expect(key).toContain('<table class="legend buildkey">');
+		expect(key.replace(/<table class="legend buildkey">.*?<\/table>/, '')).not.toContain(
+			'data-bstate'
+		);
 		expect(key).toContain('A Build in a Slot that is:');
 	});
 

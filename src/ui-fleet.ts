@@ -6,6 +6,7 @@ import { html, joinHtml, type Html } from './html.js';
 import { escapeHtml as escape } from './markdown.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { sameRepo } from './repo-line.js';
+import { buildKeyHtml } from './ui-build-key.js';
 import type { Standing, StandingBecause } from './standing.js';
 import { OFF_BOARD_WORD, placedStanding, reasonHtml, type Placement } from './ui-reasons.js';
 import type { ChecksWord, DraftWord, SweepRead, SweepRow, SweepsKnown } from './ui-sweeps.js';
@@ -424,12 +425,23 @@ const columnsOf = (input: FleetInput): readonly Column[] =>
 	input.actions === undefined ? COLUMNS : [...COLUMNS, ['col-act', 'Actions']];
 
 // The Key says how a Build and a Standing differ, then holds only the trouble marks: the state chips already name each state beside its mark
-const STATE_KEY = html`<p class="legend fleetaxes">A Build says how Nightjar's last piece of work on a Feature ended. The Standing says where the Feature is now, and is its Mat on the Board.</p><p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
-	(Object.keys(TROUBLE_WORDS) as Trouble[]).map(
-		(t) =>
-			html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
-	)
-)}</p>`;
+const stateKey = (standingWords: FleetInput['standingWords']) =>
+	html`<p class="legend fleetaxes">A Build says how Nightjar's last piece of work on a Feature ended. The Standing says where the Feature is now, and is its Mat on the Board.</p>${buildKeyHtml(BUILD_STATE_WORDS, standingWords)}<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
+		(Object.keys(TROUBLE_WORDS) as Trouble[]).map(
+			(t) =>
+				html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
+		)
+	)}</p>`;
+
+// A Feature's latest Build on its card, in a line of its own: "Last Build", its mark and its word, which open that Build in the Feature's Logbook; the mark and word alone where the page has no Logbook to open. The same cell short, `short`, for a Table row.
+export function lastBuildHtml(b: Build, short = false): Html {
+	const words = BUILD_STATE_WORDS[b.state];
+	const inner = html`<i class="bmark" data-bstate="${b.state}" aria-hidden="true"></i>${words}`;
+	const link = html`<a class="lastbuild-link" href="${featureHref(b.feature)}#${buildAnchor(b.nth)}" title="${escape(`${ordinal(b.nth)} Build: ${words}`)}">${inner}</a>`;
+	return short
+		? html`<span class="lastbuild short">${link}</span>`
+		: html`<p class="meta lastbuild">Last Build ${link}</p>`;
+}
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -761,7 +773,7 @@ export function fleetPanel(input: FleetInput): Html {
 		lines.length === 0
 			? html`<p class="empty">no Builds yet</p>`
 			: html`${filters(lines, input)}<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall aria-pressed="false">Open every Feature</button></div>${joinHtml(shelves)}`;
-	return html`<div class="fleet">${strip(shelved, input)}${keyOf(STATE_KEY)}${sweepGrids(lines, input)}${body}</div>`;
+	return html`<div class="fleet">${strip(shelved, input)}${keyOf(stateKey(input.standingWords))}${sweepGrids(lines, input)}${body}</div>`;
 }
 
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".

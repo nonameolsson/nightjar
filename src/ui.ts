@@ -46,17 +46,20 @@ import {
 	safeUrl,
 	type Links
 } from './ui-links.js';
-import { opensBuild, queuedOnly, readBuilds } from './builds.js';
+import { opensBuild, queuedOnly, readBuilds, withQueued, type Build } from './builds.js';
 import { capsOf } from './session-cap.js';
 import {
+	BUILD_STATE_WORDS,
 	buildAnchor,
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
 	fleetPanel,
+	lastBuildHtml,
 	stampHtml,
 	type FleetLimits,
 	type FleetRepo
 } from './ui-fleet.js';
+import { buildKeyHtml } from './ui-build-key.js';
 import { copyCommandForSession } from './session-copy.js';
 import { NO_WEEK } from './last-week.js';
 import {
@@ -461,7 +464,7 @@ const overviewSection = (s: Standing, count: number | null, body: Html, more: Ht
 	html`<section id="${s}"><h2>${escape(STANDING_WORDS[s])}${count === null ? html`` : html` <i class="tally">${count}</i>`}${more}</h2>${body}</section>`;
 
 const overviewItem = (card: FeatureCard, links: Links, rest: Html | '' = '') =>
-	html`<li>${card.id === '' ? html`` : idHtml(card.id, links)} ${titleHtml(card)}${rest}</li>`;
+	html`<li>${card.id === '' ? html`` : idHtml(card.id, links)} ${titleHtml(card)}${rest}${lastBuildOf(card)}</li>`;
 
 function overviewQueue(all: Features, lists: Lists, links: Links): Html {
 	let body: Html;
@@ -713,6 +716,8 @@ interface FeatureCard {
 	readonly stoppedStages?: readonly BuildStage[];
 	// its Standing and the facts the card shows with it
 	readonly answer?: StandingAnswer;
+	// its latest Build that has begun, which the card names beside its Standing; none for a Feature with no Build
+	readonly lastBuild?: Build;
 }
 // how many finished runs a Feature had in status.json's recent events, and the latest of them
 interface Earlier {
@@ -1099,6 +1104,8 @@ interface Extras {
 	readonly publishes?: boolean;
 	// each Feature's total time and cost, for the Merged cards
 	readonly totals?: ReadonlyMap<string, FeatureTotal>;
+	// the repo's Builds that ended or are in a Slot, read once for the page draw: each card names its Feature's latest
+	readonly builds?: readonly Build[];
 }
 
 // The one list of Features, built from what the reader and the Tracker give.
@@ -1343,6 +1350,18 @@ function features(
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
 	};
+	// the latest Build of each Feature that has begun: a Queued one is no work yet, and has no place in a Logbook to open
+	const lastBuilds = new Map<string, Build>();
+	for (const b of extras.builds ?? []) {
+		if (b.state === 'queued') continue;
+		const seen = lastBuilds.get(b.feature);
+		if (seen === undefined || b.nth > seen.nth) lastBuilds.set(b.feature, b);
+	}
+	// a card with its latest Build, where its Feature has one
+	const named = <C extends FeatureCard>(card: C): C => {
+		const build = lastBuilds.get(card.id);
+		return build === undefined ? card : { ...card, lastBuild: build };
+	};
 	const pullTitles = pullTitlesOf(code);
 	// a card the rule moved off the Shelf keeps its title, and opens as every card does
 	const own = (id: string) => {
@@ -1454,7 +1473,7 @@ function features(
 		reader === 'full' || reader === 'unread'
 			? code?.cache == null
 				? 'unread'
-				: merges
+				: merges.map(named)
 			: 'unavailable';
 	// the latest run first: by its time, then by its place in the recent events
 	const runs = [...latest.keys()];
@@ -1468,15 +1487,18 @@ function features(
 	const moved = (shelfCards?.length ?? 0) - (shelf?.length ?? 0);
 	return {
 		// each with its place among those that stand in the Queue
-		queue: queue?.filter(standsIn('queue')).map((q, i) => placed({ ...q, place: i + 1 })),
-		building: building.map(placed),
-		waiting: [...waiting.filter(standsIn('waiting')).map(placed), ...failed.sort(newest)],
+		queue: queue?.filter(standsIn('queue')).map((q, i) => named(placed({ ...q, place: i + 1 }))),
+		building: building.map((b) => named(placed(b))),
+		waiting: [
+			...waiting.filter(standsIn('waiting')).map((w) => named(placed(w))),
+			...failed.sort(newest).map(named)
+		],
 		waitingRead: found !== undefined,
 		trackerCannotList: found?.trackerCannotList ?? false,
-		pull: pulls.sort(newest),
+		pull: pulls.sort(newest).map(named),
 		merged,
 		// the Tracker's order, newest update first, which its contract suite holds it to
-		shelf: shelf?.map(placed),
+		shelf: shelf?.map((s) => named(placed(s))),
 		shelfTotal: total - moved,
 		shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
 		shelfCannotList: shelved === null,
@@ -1614,6 +1636,10 @@ function runClock(run: Completed | undefined): Html {
 const runFold = (id: string, run: Completed | undefined) =>
 	run === undefined ? html`` : costFold(run.cost, foldKey('card', id, run.event.at), SPLIT_SUMMARY);
 
+// A card's latest Build in a line of its own; nothing for a Feature with no Build
+const lastBuildOf = (card: FeatureCard, short = false): Html =>
+	card.lastBuild === undefined ? html`` : lastBuildHtml(card.lastBuild, short);
+
 // One Feature as a nest in the ledger: who, its egg row, where it stands, its clock; what sits `under` its title, in
 // the Feature column beside the other cells; and what hangs `beneath` the whole row.
 function nest(
@@ -1627,7 +1653,7 @@ function nest(
 	under: Html | '' = ''
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}${lastBuildOf(card)}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -2102,7 +2128,7 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 		merged: group('merged', mergedTally(all), mergedBody(all, links))
 	};
 	return joinHtml([
-		html`<div class="board">${keyOf(joinHtml([LEGEND, STEPS_LEGEND, STANDINGS_KEY]))}<div class="cols"><div class="left">`,
+		html`<div class="board">${keyOf(joinHtml([LEGEND, STEPS_LEGEND, STANDINGS_KEY, buildKeyHtml(BUILD_STATE_WORDS, STANDING_WORDS)]))}<div class="cols"><div class="left">`,
 		html`<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>State</span><span>Time and cost</span></div>`,
 		html`<div class="mats">${joinHtml(BOARD_ORDER.map((s) => mats[s]))}</div>`,
 		html`</div></div></div>`
@@ -2416,7 +2442,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		rows.map((r, i) =>
 			joinHtml([
 				html`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' ? html` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}${lastBuildOf(r.card, true)}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 			])
 		)
 	);
@@ -2461,6 +2487,7 @@ function fleetRepos(
 	root: string,
 	view: FactoryView,
 	all: Features,
+	homeBuilds: readonly Build[],
 	links: Links,
 	tracker: TrackerLists | undefined,
 	fleet: FleetOptions
@@ -2517,11 +2544,7 @@ function fleetRepos(
 				home: true,
 				problem: null,
 				compare: links.compare,
-				builds: readBuilds(k.root, view, {
-					signals: links.signals,
-					queue,
-					capOf: capsOf(k.root)
-				}),
+				builds: withQueued(homeBuilds, view, queue),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf
 			};
@@ -2562,19 +2585,27 @@ function fleetRepos(
 }
 
 // The lists and the one list of Features, each in its one Standing, which every view reads
+// `builds` is the Home repo's Builds that ended or are in a Slot, read once for the draw: the cards name each Feature's latest, and the Fleet adds the Queued ones to them.
 function placedFeatures(
 	root: string,
 	view: FactoryView,
+	links: Links,
 	tracker: TrackerLists | undefined,
 	opens: boolean,
 	code: PullsView | undefined
 ) {
 	const lists = listsOf(view, tracker, opens);
+	const builds = readBuilds(root, view, {
+		signals: links.signals,
+		queue: [],
+		capOf: capsOf(root)
+	});
 	const all = features(view, lists, code, {
 		publishes: publishes(root),
-		totals: featureTotals(root)
+		totals: featureTotals(root),
+		builds
 	});
-	return { lists, all };
+	return { lists, all, builds };
 }
 
 // The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
@@ -2587,9 +2618,9 @@ function fleetNow(
 	code: PullsView | undefined,
 	fleet: FleetOptions
 ): { repos: FleetRepo[]; goes: Set<string> } {
-	const { all } = placedFeatures(root, view, tracker, opens, code);
+	const { all, builds } = placedFeatures(root, view, links, tracker, opens, code);
 	return {
-		repos: fleetRepos(root, view, all, links, tracker, fleet),
+		repos: fleetRepos(root, view, all, builds, links, tracker, fleet),
 		goes: new Set((all.queue ?? []).map((c) => c.id))
 	};
 }
@@ -2606,7 +2637,7 @@ export function renderPanels(
 	code?: PullsView,
 	fleet: FleetOptions = { repos: [], now: new Date() }
 ): Html {
-	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
+	const { lists, all, builds } = placedFeatures(root, view, links, tracker, opens, code);
 	const overview = joinHtml(
 		[
 			week(view),
@@ -2625,7 +2656,7 @@ export function renderPanels(
 `
 	);
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
-	const repos = fleetRepos(root, view, all, links, tracker, fleet);
+	const repos = fleetRepos(root, view, all, builds, links, tracker, fleet);
 	return joinHtml(
 		[
 			header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),

@@ -363,8 +363,20 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 			});
 		});
 	}
+	return withQueued(found, view, o.queue ?? view.status?.queue ?? []);
+}
+
+// `found`, the Builds that ended or are in a Slot, then the Queued Builds of the Features in `queue` that no Slot holds: a page that reads the settled Builds once adds its Queue to them without reading again.
+export function withQueued(
+	settled: readonly Build[],
+	view: FactoryView,
+	queue: NonNullable<BuildsOptions['queue']>
+): Build[] {
+	const found = [...settled];
+	const titles = titlesOf(view);
+	const held = new Set((running(view) ? buildViews(view) : []).map((b) => b.build.feature));
 	const counted = (feature: ItemId) => found.filter((b) => b.feature === feature).length;
-	const queued = (o.queue ?? view.status?.queue ?? []).filter((q) => !slots.has(q.id));
+	const queued = queue.filter((q) => !held.has(q.id));
 	for (const q of queued) {
 		const last = found.findLast((b) => b.feature === q.id);
 		found.push({
