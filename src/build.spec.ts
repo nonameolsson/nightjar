@@ -8902,6 +8902,84 @@ describe('a Feedback round on the draft pull request', () => {
 			await again();
 			expect(rounds(world)).toEqual([]);
 		});
+
+		describe('of an issue with no line on the diff', () => {
+			// the Review's issue sits in README.md, which the diff lacks, so it is a Decision, the first on the pull request
+			async function decision(world: World, pull: Pull): Promise<string> {
+				world.host.setDiff(pull, [{ path: 'src/marks.ts', hunks: [{ from: 1, to: 5 }] }]);
+				await world.host.postReview(pull, {
+					verdict: 'changes',
+					summary: 'One call for a person.',
+					issues: [{ file: 'README.md', problem: PROBLEM, fix: 'person', choices: CHOICES }]
+				});
+				const [question] = await world.host.questions(pull);
+				if (question === undefined) throw new Error('the Review asked no Decision');
+				return question.id;
+			}
+
+			const reply = (world: World, pull: Pull, body: string, trusted = true) =>
+				world.host.give(pull, {
+					kind: 'comment',
+					author: trusted ? 'bea' : 'mallory',
+					body,
+					trusted
+				});
+
+			const comments = (world: World, pull: Pull) =>
+				world.host.pulls.find((p) => p.id === pull.id)?.comments ?? [];
+
+			it('gives the round the pick of the Decision with its issue, every Choice and the note, and answers it in the conversation, naming the commit and the Choice', async () => {
+				const world = makeWorld();
+				const { pull, again } = await opened(world);
+				const question = await decision(world, pull);
+				const id = reply(world, pull, '1b keep the log line');
+
+				await again();
+				const [req] = rounds(world);
+				expect(req?.feedback).toEqual([
+					expect.objectContaining({
+						id,
+						author: 'bea',
+						pick: { question, letter: 'B', note: 'keep the log line' }
+					})
+				]);
+				expect(req?.questions).toEqual([{ id: question, problem: PROBLEM, choices: CHOICES }]);
+				expect(comments(world, pull).at(-1)).toMatch(
+					/^> 1b keep the log line\n\nAnswered in c0ffee\d+: B, Write the entry\./
+				);
+			});
+
+			it('starts a round with no Go once every issue has a pick, and lands it as a commit with no change when only picks asked for it', async () => {
+				const world = makeGitWorld();
+				const { pull, again } = await opened(world);
+				await decision(world, pull);
+				const id = reply(world, pull, '1A');
+				world.feedbackWrites = false;
+				world.feedbackAgent = (req) => ({
+					...answerAll(req),
+					items: [{ id, answered: true, note: 'Nothing needed to change.' }]
+				});
+
+				await again();
+				expect(rounds(world)).toHaveLength(1);
+				expect(
+					git(world, tree(), 'log', '-1', '--format=%s%n%(trailers:key=Factory-Feedback)')
+				).toBe(`Answer feedback on the pull request\nFactory-Feedback: ${id}`);
+				expect(git(world, tree(), 'show', '--name-only', '--format=', 'HEAD')).toBe('');
+				expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			});
+
+			it('reads a pick from an author it does not trust as nothing, and one for a Decision the Review lacks as plain Feedback', async () => {
+				const world = makeWorld();
+				const { pull, again } = await opened(world);
+				await decision(world, pull);
+				reply(world, pull, '1B', false);
+				reply(world, pull, '2B');
+
+				await again();
+				expect(rounds(world).flatMap((r) => r.feedback.map((f) => f.pick))).toEqual([undefined]);
+			});
+		});
 	});
 
 	describe("the round's Logbook entry", () => {

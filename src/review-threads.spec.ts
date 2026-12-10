@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { fromAny } from '@total-typescript/shoehorn';
+import type { Feedback } from './code-host.js';
 import { FOOTER } from './footer.js';
 import { joinAxes, SKIPPED_TEXT, type Review, type ReviewIssue } from './prompt.js';
 import {
+	decisionText,
 	isReviewThread,
 	personReplied,
+	pickedInDecision,
 	placeIssues,
+	readDecision,
 	readPick,
 	readQuestion,
 	resolvedByLaterReview,
@@ -23,7 +27,7 @@ describe("placing a Review's issues", () => {
 			{ file: 'src/a.ts', line: 2, problem: 'Two.', fix: 'person' },
 			{ file: 'src/a.ts', line: 5, problem: 'Three.', fix: 'agent' }
 		];
-		expect(placeIssues(issues, onDiff)).toEqual({ threads: issues, apart: [] });
+		expect(placeIssues(issues, onDiff)).toEqual({ threads: issues, apart: [], decisions: [] });
 	});
 
 	it('leaves an issue with no line, off the diff, in another file, or with a line that is no line number, apart', () => {
@@ -36,7 +40,7 @@ describe("placing a Review's issues", () => {
 			// the Review is the Coding agent's answer, whose line may be anything
 			fromAny({ file: 'src/a.ts', line: '2', problem: 'A string.', fix: 'agent' })
 		];
-		expect(placeIssues(apart, onDiff)).toEqual({ threads: [], apart });
+		expect(placeIssues(apart, onDiff)).toEqual({ threads: [], apart, decisions: [] });
 	});
 });
 
@@ -139,6 +143,126 @@ describe("a person's Choices in a Review thread", () => {
 		['Ba', null]
 	])('reads %j as %j', (body, pick) => {
 		expect(readPick(body, choices)).toEqual(pick);
+	});
+});
+
+describe("a person's Choices in a Decision", () => {
+	const choices = [
+		{ letter: 'A', label: 'Accept', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Write it', consequence: 'The Queue writes it.', recommended: false }
+	];
+	const review = 'https://code.example/pull/1#review-1';
+	const asks = (problem: string, file = 'README.md'): ReviewIssue => ({
+		file,
+		problem,
+		fix: 'person',
+		choices
+	});
+
+	it('numbers the issues that offer Choices and have no place on the diff from 1, in the Review order, and no other', () => {
+		const issues: ReviewIssue[] = [
+			asks('On a line.', 'src/a.ts'),
+			{ file: 'README.md', problem: 'An agent fixes it.', fix: 'agent' },
+			asks('First.'),
+			{ file: 'README.md', problem: 'Open question.', fix: 'person' },
+			asks('Second.', 'src/b.ts')
+		];
+		const placed = placeIssues(
+			issues.map((i) => (i.problem === 'On a line.' ? { ...i, line: 2 } : i)),
+			onDiff
+		);
+		expect(placed.threads.map((t) => t.problem)).toEqual(['On a line.']);
+		expect(placed.decisions.map((d) => [d.decision, d.problem])).toEqual([
+			[1, 'First.'],
+			[2, 'Second.']
+		]);
+		expect(placed.apart.map((i) => i.decision)).toEqual([undefined, 1, undefined, 2]);
+	});
+
+	it('is headed with its number, then asks the issue and how to reply with the number, before the footer', () => {
+		const [decision] = placeIssues([asks('Accept or write?')], onDiff).decisions;
+		expect(decision === undefined ? '' : decisionText(decision, review)).toBe(
+			`**Decision 1**: \`README.md\` ([the Review](${review}))\n\nAccept or write? (a person's to settle)\n\n**A** (recommended): Accept. Nothing changes.\n\n**B**: Write it. The Queue writes it.\n\nReply with 1 and a letter, or in your own words.${FOOTER}`
+		);
+	});
+
+	it('reads its number, its review, the problem and the Choices back, and nothing from a Review thread', () => {
+		const [decision] = placeIssues(
+			[{ ...asks('Accept or write?'), axis: 'spec' }],
+			onDiff
+		).decisions;
+		expect(decision === undefined ? null : readDecision(decisionText(decision, review))).toEqual({
+			number: 1,
+			review,
+			problem: 'Accept or write?',
+			choices
+		});
+		expect(readDecision(threadText({ ...asks('Accept or write?'), line: 3 }))).toBeNull();
+		expect(
+			readQuestion(decisionText({ ...asks('Accept?'), decision: 2, choices }, review))
+		).toBeNull();
+		expect(readDecision('Reply with 2B.')).toBeNull();
+	});
+
+	it('points to its Decision after the issue in the top text, or as the Code host words it', () => {
+		const { apart } = placeIssues([asks('Accept or write?')], onDiff);
+		const review1: Review = { verdict: 'changes', summary: 'One call.', issues: [] };
+		expect(reviewText(review1, apart)).toContain(
+			"- `README.md`: Accept or write? (a person's to settle) See Decision 1."
+		);
+		expect(reviewText(review1, apart, undefined, () => 'In its own thread.')).toContain(
+			"(a person's to settle) In its own thread."
+		);
+	});
+
+	describe('a pick', () => {
+		const decision = (id: string, number: number, picks = choices) => ({
+			id,
+			number,
+			review,
+			problem: 'x',
+			choices: picks
+		});
+		const said = (body: string, trusted = true): Feedback => ({
+			id: 'comment:9',
+			kind: 'comment',
+			author: 'bea',
+			body,
+			at: '2026-11-01T00:00:00Z',
+			trusted
+		});
+
+		it.each([
+			['2B', { letter: 'B', note: '' }],
+			['2 b', { letter: 'B', note: '' }],
+			['2b) but keep the log line', { letter: 'B', note: 'but keep the log line' }],
+			['2 A, thanks', { letter: 'A', note: 'thanks' }],
+			['  2A  ', { letter: 'A', note: '' }]
+		])('reads %j as a pick of Decision 2', (body, pick) => {
+			expect(pickedInDecision(said(body), [decision('comment:2', 2)]).pick).toEqual({
+				question: 'comment:2',
+				...pick
+			});
+		});
+
+		it.each([['B'], ['3B'], ['2C'], ['2 because it reads better'], ['2 Bx'], ['Pick 2B'], ['2']])(
+			'reads %j as no pick',
+			(body) => {
+				expect(pickedInDecision(said(body), [decision('comment:2', 2)]).pick).toBeUndefined();
+			}
+		);
+
+		it('is never an untrusted author', () => {
+			const reply = said('2B', false);
+			expect(pickedInDecision(reply, [decision('comment:2', 2)])).toBe(reply);
+		});
+
+		it('answers the latest Decision of its number among those above it', () => {
+			const above = [decision('comment:2', 2), decision('comment:7', 2), decision('comment:8', 1)];
+			expect(pickedInDecision(said('2A'), above).pick?.question).toBe('comment:7');
+			expect(pickedInDecision(said('2A'), above.slice(0, 1)).pick?.question).toBe('comment:2');
+			expect(pickedInDecision(said('2A'), [])).toEqual(said('2A'));
+		});
 	});
 });
 

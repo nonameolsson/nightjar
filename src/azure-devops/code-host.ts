@@ -409,6 +409,8 @@ interface Located {
 	// set for a comment: its thread and its place in it
 	readonly thread?: number;
 	readonly comment?: number;
+	// set for a comment in a thread Nightjar started to ask a person's issue with Choices, with a file or none: its answer goes in that thread as a reply to a Review thread's does, not quoting it
+	readonly asked?: true;
 }
 
 // A vote Azure Repos noted in a thread of its own.
@@ -436,9 +438,8 @@ function placeOf(thread: Thread): Pick<Feedback, 'path' | 'line' | 'outdated'> {
 	return line == null ? { path, outdated: true } : { path, line };
 }
 
-// The person's issue with Choices a thread on a file asks in its first comment, with that comment's id as a Feedback id names it; null for any other thread.
+// The person's issue with Choices a thread asks in its first comment, on a file or with none, with that comment's id as a Feedback id names it; null for any other thread.
 function askedIn(thread: Thread): (AskedQuestion & { readonly id: string }) | null {
-	if (thread.threadContext?.filePath == null) return null;
 	const [first] = [...(thread.comments ?? [])]
 		.filter((c) => c.isDeleted !== true && !system(c.commentType))
 		.sort((a, b) => a.id - b.id);
@@ -1232,21 +1233,22 @@ export class AzureReposCodeHost implements CodeHost {
 				found.push({
 					feedback: asked === null ? said : pickedIn(said, asked),
 					thread: t.id,
-					comment: c.id
+					comment: c.id,
+					...(asked === null ? {} : { asked: true as const })
 				});
 			}
 		}
 		return found;
 	}
 
-	// The Review threads with Choices of the last review postReview posted: the threads on a file the signed-in identity started after that review's own thread, as postReview starts them in the Review's order.
+	// The threads with Choices of the last review postReview posted: those the signed-in identity started after that review's own thread, as postReview starts them, the Review threads on a line in the Review's order, then those with no file.
 	async questions(pull: Pull): Promise<ChoiceQuestion[]> {
 		const me = await this.me();
 		const threads = await this.threads(pull);
 		const last = this.lastReview(threads, me);
 		if (last === undefined) return [];
 		const asked = [...threads]
-			.filter((t) => t.id > last.id && t.threadContext?.filePath != null)
+			.filter((t) => t.id > last.id)
 			.filter((t) => AzureReposCodeHost.said(t)[0]?.author === me)
 			.sort((a, b) => a.id - b.id)
 			.flatMap((t) => {
@@ -1343,13 +1345,16 @@ export class AzureReposCodeHost implements CodeHost {
 		if (found === undefined) {
 			throw new AzureDevOpsFailure(`Azure DevOps has no ${feedbackId} on pull request ${n}.`);
 		}
-		const { feedback, thread, comment } = found;
+		const { feedback, thread, comment, asked } = found;
 		if (thread === undefined || comment === undefined) {
 			await this.comment(pull, answerText(feedback.body, body));
 			return;
 		}
-		// a line comment's thread is the place for its answer; one in the conversation is quoted, as the thread may hold others
-		const text = feedback.path === undefined ? answerText(feedback.body, body) : withFooter(body);
+		// a line comment's thread, and a thread Nightjar started to ask Choices, is the place for its answer; one in the conversation is quoted, as the thread may hold others
+		const text =
+			feedback.path === undefined && asked !== true
+				? answerText(feedback.body, body)
+				: withFooter(body);
 		await this.api.call(`reply to comment ${feedbackId}`, {
 			method: 'POST',
 			url: this.at(`pullRequests/${n}/threads/${String(thread)}/comments?${API}`),
@@ -1365,13 +1370,14 @@ export class AzureReposCodeHost implements CodeHost {
 		const files =
 			head === undefined ? new Map<string, DiffedFile>() : await this.diffOf(pull, head, named);
 		const onDiff = (file: string, line: number) => files.get(file)?.lines.has(line) === true;
-		const { threads, apart } = placeIssues(review.issues, onDiff);
+		const { threads, apart, decisions } = placeIssues(review.issues, onDiff);
 		// the new review replaces the earlier one, which stays as it was: its threads no person replied in are closed first, with no reply in them
 		const me = await this.me();
 		const live = await this.threads(pull);
 		const earlier = this.earlierReview(pull, live, me);
 		await this.closeEarlierThreads(pull, live, me);
-		const text = reviewText(review, apart, earlier);
+		// an issue with Choices and no line is answered in a thread of its own, which the top text points to
+		const text = reviewText(review, apart, earlier, () => 'Answer it in its own thread.');
 		const top = await this.api.parse(
 			`post the Review on pull request ${n}`,
 			{
@@ -1396,6 +1402,17 @@ export class AzureReposCodeHost implements CodeHost {
 						changeTrackingId: file.change,
 						iterationContext: { firstComparingIteration: 1, secondComparingIteration: head.id }
 					}
+				}
+			});
+		}
+		// each person's issue with Choices that has no line on the diff: a thread with no file, worded as a Review thread with Choices, which a reply answers as it does one on a line
+		for (const issue of decisions) {
+			await this.api.call(`start a Review thread on pull request ${n}`, {
+				method: 'POST',
+				url: this.at(`pullRequests/${n}/threads?${API}`),
+				body: {
+					comments: [{ parentCommentId: 0, content: threadText(issue), commentType: 1 }],
+					status: 'active'
 				}
 			});
 		}
@@ -1431,7 +1448,7 @@ export class AzureReposCodeHost implements CodeHost {
 		return [...reviews].sort((a, b) => a.id - b.id).at(-1);
 	}
 
-	// Closes each open thread on a line that is a Review thread no person replied in, by its status alone.
+	// Closes each open thread on a line that is a Review thread no person replied in, and each open thread with no file that asks Choices and none replied in, by its status alone; a review's own thread, with no file, stays as it was.
 	private async closeEarlierThreads(
 		pull: Pull,
 		threads: readonly Thread[],
@@ -1439,7 +1456,8 @@ export class AzureReposCodeHost implements CodeHost {
 	): Promise<void> {
 		const n = String(pull.id);
 		for (const t of threads) {
-			if (t.threadContext?.filePath == null || !unresolved(t.status)) continue;
+			if (!unresolved(t.status)) continue;
+			if (t.threadContext?.filePath == null && askedIn(t) === null) continue;
 			if (!resolvedByLaterReview(AzureReposCodeHost.said(t), me)) continue;
 			await this.api.call(`close a Review thread on pull request ${n}`, {
 				method: 'PATCH',

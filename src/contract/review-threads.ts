@@ -193,6 +193,42 @@ const TWO_CALLS: Review = {
 	]
 };
 
+// a Review whose person's issues with Choices are not all on a line of the diff: a line in a file the diff lacks, a line between its hunks, and one with a line that is on it; then a person's issue and an agent's with no line and no Choices
+const OFF_THE_DIFF: Review = {
+	verdict: 'changes',
+	summary: 'Calls for a person, some off the diff.',
+	issues: [
+		{
+			file: 'src/c.ts',
+			line: 2,
+			problem: 'Keep the old flag?',
+			fix: 'person',
+			choices: TWO_WAYS
+		},
+		{
+			file: 'src/b.ts',
+			line: 4,
+			problem: 'Accept the gap, or have the Queue write the entry?',
+			fix: 'person',
+			axis: 'spec',
+			choices: TWO_WAYS
+		},
+		{
+			file: 'src/a.ts',
+			line: 30,
+			problem: 'Resume at once, or back off?',
+			fix: 'person',
+			choices: [
+				{ letter: 'A', label: 'Back off', consequence: 'It waits a minute.', recommended: true },
+				{ letter: 'B', label: 'Resume', consequence: 'It goes on at once.', recommended: false },
+				{ letter: 'C', label: 'Ask', consequence: 'It asks a person.', recommended: false }
+			]
+		},
+		{ file: 'src/a.ts', problem: 'Who owns this file?', fix: 'person' },
+		{ file: 'src/a.ts', problem: 'The whole file is slow.', fix: 'agent' }
+	]
+};
+
 // the thread on `place`, as `file:line`
 function at(list: readonly ShownThread[], place: string): ShownThread {
 	return only(
@@ -584,6 +620,156 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 				later.map((q) => [q.problem, q.pick]),
 				[['Keep the old flag?', undefined]],
 				"only the last Review's questions are listed"
+			);
+		}
+	),
+
+	reviewCase(
+		"gives a person's issue with Choices and no line on the diff a place to be answered, in the Review's order, and none to an issue with no Choices, on a line, or an agent's, still listing each off the diff in the top text",
+		async ({ host, bench, pull }) => {
+			const { decisions } = bench;
+			if (decisions === undefined) return;
+			const review = await posted(bench, pull, await host.postReview(pull, OFF_THE_DIFF));
+			holds(review.body, "`src/c.ts:2`: Keep the old flag? (a person's to settle)");
+			holds(review.body, "`src/a.ts:30`: Resume at once, or back off? (a person's to settle)");
+			holds(review.body, "`src/a.ts`: Who owns this file? (a person's to settle)");
+			holds(review.body, '`src/a.ts`: The whole file is slow.');
+			const shown = await decisions(pull);
+			assert.equal(shown.length, 2, 'a place for each of the two issues with Choices off the diff');
+			const [flag, resume] = shown;
+			holds(flag?.body ?? '', "Keep the old flag? (a person's to settle)");
+			holds(flag?.body ?? '', '**A** (recommended): Accept the gap. The entry stays unwritten.');
+			holds(flag?.body ?? '', '**B**: Write the entry. The Queue writes it on each pass.');
+			holds(resume?.body ?? '', "Resume at once, or back off? (a person's to settle)");
+			holds(resume?.body ?? '', '**C**: Ask. It asks a person.');
+			for (const d of shown) {
+				holds(d.body, 'Reply with');
+				assert.ok(endsWithFooter(d.body), `the place ends with the footer:\n${d.body}`);
+			}
+			assert.deepEqual(
+				started(await bench.threads(pull)).map((t) => t.place),
+				['src/b.ts:4'],
+				'the issue on a line of the diff has its Review thread and no more'
+			);
+		}
+	),
+
+	reviewCase(
+		"reads a trusted reply that picks a Choice of a person's issue with no line on the diff as Feedback that picks it, the rest its note, and lists the issue among the questions after the Review threads",
+		async ({ subject, host, bench, pull }) => {
+			const { decide } = bench;
+			if (host.feedback === undefined || host.questions === undefined || decide === undefined) {
+				return;
+			}
+			await host.postReview(pull, OFF_THE_DIFF);
+			const picked = await decide(pull, 1, {
+				author: PERSON,
+				letter: 'b',
+				note: 'but keep the log line',
+				trusted: true
+			});
+			const earlier = await decide(pull, 2, {
+				author: PERSON,
+				letter: 'A',
+				note: '',
+				trusted: true
+			});
+			const latest = await decide(pull, 2, {
+				author: PERSON,
+				letter: 'C',
+				note: '',
+				trusted: true
+			});
+			const untrusted = await decide(pull, 1, {
+				author: 'mallory',
+				letter: 'A',
+				note: '',
+				trusted: false
+			});
+			const missing = await decide(pull, 2, {
+				author: PERSON,
+				letter: 'D',
+				note: '',
+				trusted: true
+			});
+
+			const listed = await host.questions(pull);
+			assert.deepEqual(
+				listed.map((q) => [q.problem, q.choices.map((c) => c.letter)]),
+				[
+					['Accept the gap, or have the Queue write the entry?', ['A', 'B']],
+					['Keep the old flag?', ['A', 'B']],
+					['Resume at once, or back off?', ['A', 'B', 'C']]
+				]
+			);
+			const [thread, flag, resume] = listed;
+			assert.ok(thread !== undefined && flag !== undefined && resume !== undefined);
+			assert.equal(thread.pick, undefined, 'the Review thread has no pick');
+			assert.notEqual(flag.id, resume.id);
+			assert.deepEqual(
+				[flag.pick?.id, flag.pick?.author, flag.pick?.trusted, flag.pick?.pick],
+				[picked, PERSON, true, { question: flag.id, letter: 'B', note: 'but keep the log line' }],
+				"an untrusted author's pick does not count"
+			);
+			assert.deepEqual(
+				[resume.pick?.id, resume.pick?.pick],
+				[latest, { question: resume.id, letter: 'C', note: '' }],
+				'the latest pick wins'
+			);
+
+			const got = await host.feedback(pull);
+			const pickOf = (id: string) => {
+				const found = got.find((f) => f.id === id);
+				assert.ok(found !== undefined, `the feedback holds ${id}`);
+				return found.pick;
+			};
+			assert.equal(pickOf(earlier)?.letter, 'A');
+			assert.equal(pickOf(untrusted), undefined, 'an untrusted reply picks nothing');
+			assert.equal(pickOf(missing), undefined, 'a letter the Decision lacks picks nothing');
+
+			if (host.reply === undefined) return;
+			await host.reply(pull, picked, 'Kept the log line in abc1234.');
+			const said = (await subject.pull(pull)).comments.at(-1) ?? '';
+			holds(said, 'Kept the log line in abc1234.');
+			assert.ok(endsWithFooter(said), `the answer ends with the footer:\n${said}`);
+		}
+	),
+
+	reviewCase(
+		"leaves an earlier Review's places for issues off the diff as they were when a later Review is posted, and lists only the last Review's",
+		async ({ host, bench, pull }) => {
+			const { decisions, decide } = bench;
+			if (decisions === undefined || decide === undefined || host.questions === undefined) return;
+			await host.postReview(pull, OFF_THE_DIFF);
+			const before = await decisions(pull);
+			await decide(pull, 1, { author: PERSON, letter: 'B', note: '', trusted: true });
+
+			await host.postReview(pull, {
+				verdict: 'changes',
+				summary: 'One call left.',
+				issues: [
+					{
+						file: 'src/c.ts',
+						problem: 'Keep the new flag?',
+						fix: 'person',
+						choices: TWO_WAYS
+					}
+				]
+			});
+			const after = await decisions(pull);
+			assert.deepEqual(
+				after.slice(0, before.length),
+				before,
+				"the earlier Review's places are as they were"
+			);
+			assert.equal(after.length, before.length + 1, 'the later Review has a place of its own');
+			holds(after.at(-1)?.body ?? '', 'Keep the new flag?');
+
+			const listed = await host.questions(pull);
+			assert.deepEqual(
+				listed.map((q) => [q.problem, q.pick]),
+				[['Keep the new flag?', undefined]],
+				"only the last Review's issues are listed, and a pick on an earlier place is none of theirs"
 			);
 		}
 	)

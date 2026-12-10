@@ -106,6 +106,25 @@ export function fakeCodeHostSubject(codeHost: FakeCodeHost): CodeHostSubject {
 					return Promise.reject(new Error(`the fake Code host has no thread ${thread}`));
 				}
 				return Promise.resolve(codeHost.replyInThread(pull, found, said));
+			},
+			// a Decision is a conversation comment of the signed-in account, as on GitHub
+			decisions: (pull) =>
+				Promise.resolve(
+					(codeHost.pulls.find((p) => p.id === pull.id)?.comments ?? [])
+						.filter((body) => body.startsWith('**Decision '))
+						.map((body) => ({ body }))
+				),
+			decide: (pull, number, said) => {
+				const note = said.note === '' ? '' : ` ${said.note}`;
+				const body = `${String(number)}${said.letter}${note}`;
+				return Promise.resolve(
+					codeHost.give(pull, {
+						kind: 'comment',
+						author: said.author,
+						body,
+						trusted: said.trusted
+					})
+				);
 			}
 		}
 	};
