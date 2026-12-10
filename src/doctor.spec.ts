@@ -944,7 +944,8 @@ describe('nightjar doctor over Workflows', () => {
 				'security',
 				'deps',
 				'code-review',
-				'changelog'
+				'changelog',
+				'migrate'
 			].map((name) => {
 				const recipe: unknown = JSON.parse(
 					readFileSync(new URL(`../templates/workflows/${name}.json`, import.meta.url), 'utf8')
@@ -960,8 +961,9 @@ describe('nightjar doctor over Workflows', () => {
 		expect(out).toContain('  ok    Workflow security: 2 Steps');
 		expect(out).toContain('  ok    Workflow deps: 2 Steps');
 		expect(out).toContain('  ok    Workflow code-review: 2 Steps');
+		expect(out).toContain('  ok    Workflow migrate: 2 Steps');
 		expect(err.join('\n')).not.toMatch(
-			/Workflow (tests|simplify|performance|accessibility|security|deps|code-review|changelog)/
+			/Workflow (tests|simplify|performance|accessibility|security|deps|code-review|changelog|migrate)/
 		);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
