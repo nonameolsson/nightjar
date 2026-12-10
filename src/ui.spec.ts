@@ -1632,7 +1632,7 @@ describe('nightjar ui board', () => {
 		expect(done).not.toContain('Library');
 		// its pull request at the row's end
 		expect(done).toMatch(
-			/Retries<\/button> <span class="end">(<small>[^<]*<\/small> )?<a class="act ext"/
+			/Retries<\/button> <span class="end">(<small>[^<]*<\/small> )*(<span class="pf [^]*?<\/svg>[^<]*<\/span> )*<a class="act ext"/
 		);
 	});
 
@@ -2538,7 +2538,7 @@ describe('nightjar ui Table', () => {
 		// the Table's rows only: the Fleet's rows are another view's, with their own script-free markup
 		const tableRows =
 			html.split('<div class="table">')[1]?.split('<div class="overview">')[0] ?? '';
-		const rows: Row[] = [...tableRows.matchAll(/<tr ([^>]*)>/g)].map((m) => {
+		const rows: Row[] = [...tableRows.matchAll(/<tr (data-state="[^>]*)>/g)].map((m) => {
 			const dataset: Record<string, string> = {};
 			for (const a of (m[1] ?? '').matchAll(/data-([\w-]+)="([^"]*)"/g))
 				dataset[(a[1] ?? '').replace(/-(\w)/g, (_, c: string) => c.toUpperCase())] = a[2] ?? '';

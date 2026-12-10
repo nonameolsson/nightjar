@@ -1,4 +1,4 @@
-// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, under a health strip, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
+// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Features still in play in every repo the person's run builds in (a settled one, whose draft opened or merged, has left it), under a health strip whose need you, building now and queued are its filters, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import type { ReleaseState } from './code-host.js';
@@ -18,7 +18,6 @@ import {
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
-import { keyOf } from './ui-map.js';
 import { dollars, elapsed, idText, ordinal } from './view-text.js';
 
 const STAMP: Intl.DateTimeFormatOptions = {
@@ -238,6 +237,13 @@ function shelve(lines: readonly Line[]): Shelved[] {
 	return shelved.sort((a, b) => order.indexOf(a.latest) - order.indexOf(b.latest));
 }
 
+// Whether a Feature is still in play on the Fleet: its latest Build did not open its draft, and its draft has not merged. A settled Feature has nothing left for the Fleet to stop or start, so the Fleet leaves it to the Board, the Table and Measures.
+const inPlay = (s: Shelved): boolean =>
+	s.latest.build.state !== 'draftOpened' && s.repo.standingOf(s.latest.build.feature) !== 'merged';
+
+// The Features the Fleet lists, in the problems-first order of their latest Builds
+const shelvedInPlay = (lines: readonly Line[]): Shelved[] => shelve(lines).filter(inPlay);
+
 // When a Build ended: it began, then ran its time; none for one still in a Slot or waiting for one
 function endedAt(b: Build): string | null {
 	if (b.state === 'queued' || b.state === 'building' || b.startedAt === null) return null;
@@ -432,16 +438,6 @@ const columnsOf = (
 ): readonly (readonly ['' | 'col-time' | 'col-cost' | 'col-act', string])[] =>
 	input.actions === undefined ? COLUMNS : [...COLUMNS, ['col-act', 'Actions']];
 
-// The Key holds only the trouble marks: the state chips already name each state beside its mark
-const STATE_KEY = html`<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
-	Object.keys(TROUBLE_WORDS)
-		.filter((t): t is Trouble => Object.hasOwn(TROUBLE_WORDS, t))
-		.map(
-			(t) =>
-				html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
-		)
-)}</p>`;
-
 const DAY_MS = 24 * 60 * 60_000;
 
 // Whether a Build failed within the day before `now`: it ended when it began plus the time it ran.
@@ -457,7 +453,7 @@ const failedCount = (shelved: readonly Shelved[], now: Date): number =>
 
 // The same count, for a page that shows it without the Fleet (the sidebar's), so the two never count apart
 export function failedInLastDay(input: Pick<FleetInput, 'repos' | 'now' | 'limits'>): number {
-	return failedCount(shelve(linesOf(input)), input.now);
+	return failedCount(shelvedInPlay(linesOf(input)), input.now);
 }
 
 // What each problem says of its repo, with the repo's folder written by `code`: as code in the Fleet's note, as plain text where a tag cannot go (an attribute)
@@ -484,7 +480,7 @@ export function needYouByRepo(
 	input: Pick<FleetInput, 'repos' | 'now' | 'limits'>
 ): ReadonlyMap<string, number> {
 	const counts = new Map<string, number>();
-	for (const s of shelve(linesOf(input)))
+	for (const s of shelvedInPlay(linesOf(input)))
 		if (needsYou(s.latest)) counts.set(s.repo.name, (counts.get(s.repo.name) ?? 0) + 1);
 	return counts;
 }
@@ -518,10 +514,10 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 		input.repos.length === 1 ? html`in 1 repo` : html`across ${input.repos.length} repos`;
 	return joinHtml([
 		html`<section class="fleetstrip" aria-label="Fleet health"><div class="stats">`,
+		html`<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false"${needYou > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>need you</span> <b>${needYou}</b></button>`,
 		toggle('building', html`building now`),
 		toggle('queued', html`queued`),
 		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed}</b></div>`,
-		html`<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false"${needYou > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>need you</span> <b>${needYou}</b></button>`,
 		html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>`,
 		html`</div>${noted}</section>`
 	]);
@@ -537,17 +533,9 @@ const RANGES = [
 
 const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever the range';
 
-// The filters: the latest Build's state as chips, the time range, the repo, the Feature and the base branch as menus, and the switch that opens every Feature's history. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
+// The filters past the health strip, folded behind More filters: the time range, the repo, the Feature, the base branch and the Sweep as menus. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
 function filters(lines: readonly Line[], input: FleetInput): Html {
 	const sweeps = input.sweeps?.reads ?? [];
-	const states = joinHtml(
-		Object.keys(BUILD_STATE_WORDS)
-			.filter((s): s is BuildState => Object.hasOwn(BUILD_STATE_WORDS, s))
-			.map(
-				(s) =>
-					html`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
-			)
-	);
 	// one native select, not four chips, so the filter bar stays short; "any" is its value with no limit
 	const ranges = html`<label class="fpick" title="${FILTER_NOTE}"><span class="chips-label">Started</span><select data-ffilter="range">${joinHtml(
 		RANGES.map(([k, name]) => html`<option value="${k}">${name}</option>`)
@@ -583,8 +571,7 @@ function filters(lines: readonly Line[], input: FleetInput): Html {
 					sweeps.map((s): [string, string] => [s.id, `${idText(s.id)} ${s.title}`.trim()])
 				);
 	return joinHtml([
-		html`<div class="filters fleetfilters">`,
-		html`<div class="chips" role="group" aria-label="Latest Build's state">${states}</div>`,
+		html`<details class="fleetfilters" data-key="fleet-filters"><summary data-fold="fleet-filters">More filters</summary>`,
 		html`<div class="chips">${ranges}${menu(
 			html`repo`,
 			html`Repo`,
@@ -596,7 +583,7 @@ function filters(lines: readonly Line[], input: FleetInput): Html {
 			html`Any base`,
 			bases.map((b) => [b, b])
 		)}${sweepMenu}</div>`,
-		html`</div><p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>`
+		html`</details>`
 	]);
 }
 
@@ -760,7 +747,7 @@ function shelf(
 	]);
 }
 
-// The Fleet's panel: the health strip, then a grid for each Sweep, then a shelf per repo, the repo with the worst trouble first, each holding a line per Feature in the problems-first order of its latest Build, on Paper unless it is in trouble, with its Builds as a run of marks and its history beneath for the page script to open. The filters narrow the lines in the browser.
+// The Fleet's panel: the health strip, then a grid for each Sweep, then the count with More filters, then a shelf per repo of the Features in play, the repo with the worst trouble first, each holding a line per Feature in the problems-first order of its latest Build, on Paper unless it is in trouble, with its Builds as a run of marks and its history beneath for the page script to open. The filters narrow the lines in the browser.
 export function fleetPanel(input: FleetInput): Html {
 	const lines = linesOf(input);
 	// each Feature's Sweep, by the Sweeps the page read; a Feature is under one
@@ -777,7 +764,9 @@ export function fleetPanel(input: FleetInput): Html {
 					),
 					latest: new Set(shelve(lines).map((s) => s.latest.build))
 				};
-	const shelved = shelve(lines);
+	const shelved = shelvedInPlay(lines);
+	// the Builds of the Features in play, which the filter menus list
+	const playing = shelved.flatMap((s) => s.lines);
 	// the repos in the order of their first Feature, which is the worst trouble each holds
 	const repos = [...new Set(shelved.map((s) => s.repo))];
 	let start = 0;
@@ -788,18 +777,21 @@ export function fleetPanel(input: FleetInput): Html {
 		return html;
 	});
 	const features = shelved.length === 1 ? html`1 Feature` : html`${shelved.length} Features`;
-	const builds = lines.length === 1 ? html`1 Build` : html`${lines.length} Builds`;
-	const body =
-		lines.length === 0
-			? html`<p class="empty">no Builds yet</p>`
-			: html`${filters(lines, input)}<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall aria-pressed="false">Open every Feature</button></div>${joinHtml(shelves)}`;
-	return html`<div class="fleet">${strip(shelved, input)}${keyOf(STATE_KEY)}${sweepGrids(lines, input)}${body}</div>`;
+	const builds = playing.length === 1 ? html`1 Build` : html`${playing.length} Builds`;
+	let body: Html;
+	if (lines.length === 0) body = html`<p class="empty">no Builds yet</p>`;
+	else if (shelved.length === 0)
+		body = html`<p class="empty">Nothing in play: no Feature is building, queued or waiting on you. Drafts opened and merged are on the Board.</p>`;
+	else
+		body = html`<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall aria-pressed="false">Open every Feature</button><p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>${filters(playing, input)}</div>${joinHtml(shelves)}`;
+	return html`<div class="fleet">${strip(shelved, input)}${sweepGrids(lines, input)}${body}</div>`;
 }
 
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".
 export const FLEET_SCRIPT = joinScripts(
 	serverValues({
-		FLEET_STATES: Object.keys(BUILD_STATE_WORDS),
+		// the states the health strip filters by; one an older page's chips stored is dropped, so no filter hides lines that no toggle shows pressed
+		FLEET_STATES: ['building', 'queued'] satisfies BuildState[],
 		FLEET_RANGES: Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])),
 		FLEET_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
 		FLEET_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),

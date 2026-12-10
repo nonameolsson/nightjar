@@ -940,6 +940,7 @@ describe('nightjar doctor over Workflows', () => {
 				'tests',
 				'simplify',
 				'performance',
+				'accessibility',
 				'security',
 				'deps',
 				'code-review',
@@ -956,12 +957,13 @@ describe('nightjar doctor over Workflows', () => {
 		expect(await start()).toBe(0);
 		expect(out).toContain('  ok    Workflow tests: 2 Steps');
 		expect(out).toContain('  ok    Workflow performance: 2 Steps');
+		expect(out).toContain('  ok    Workflow accessibility: 2 Steps');
 		expect(out).toContain('  ok    Workflow security: 2 Steps');
 		expect(out).toContain('  ok    Workflow deps: 2 Steps');
 		expect(out).toContain('  ok    Workflow code-review: 2 Steps');
 		expect(out).toContain('  ok    Workflow migrate: 2 Steps');
 		expect(err.join('\n')).not.toMatch(
-			/Workflow (tests|simplify|performance|security|deps|code-review|changelog|migrate)/
+			/Workflow (tests|simplify|performance|accessibility|security|deps|code-review|changelog|migrate)/
 		);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
