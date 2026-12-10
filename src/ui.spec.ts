@@ -2258,6 +2258,50 @@ describe('nightjar ui board', () => {
 		expect(named.scroller.attrs.get('aria-label')).toBe('Table');
 	});
 
+	it('brings the view’s own entry into the compact bar’s row, clear of its fade, where the row runs past its edge', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		// a 390px bar: the row holds 300px of the 600 its entries need, and Fleet's entry sits from 400 to 470 at the start
+		const row = {
+			scrollLeft: 0,
+			scrollWidth: 600,
+			clientWidth: 300,
+			classList: { toggle: () => undefined },
+			getBoundingClientRect: () => ({ left: 70, right: 370 })
+		};
+		const at = { fleet: [400, 470], today: [80, 140] } as const;
+		const links = (['today', 'fleet'] as const).map((view) => ({
+			dataset: { view },
+			textContent: view,
+			setAttribute: () => undefined,
+			removeAttribute: () => undefined,
+			closest: (sel: string) => (sel === '.side-in' ? row : null),
+			getBoundingClientRect: () => ({
+				left: at[view][0] - row.scrollLeft,
+				right: at[view][1] - row.scrollLeft
+			})
+		}));
+		runInStandIn(script, {
+			matchMedia: noMedia,
+			location: { hash: '#fleet' },
+			addEventListener: () => undefined,
+			document: {
+				getElementById: () => ({ dataset: {}, setAttribute: () => undefined }),
+				querySelector: (sel: string) => (sel === '.side-in' ? row : null),
+				querySelectorAll: (sel: string) => (sel === '#views [data-view]' ? links : [])
+			},
+			localStorage: { getItem: () => null, setItem: () => undefined },
+			Idiomorph,
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		// the entry's right edge now sits the fade's 32px inside the row's
+		expect(row.scrollLeft).toBe(470 - 370 + 32);
+	});
+
 	it('switches the Measures tab between 7, 30 and 90 days, keeping the pick on the panels so a swap keeps it', async () => {
 		await open();
 		const page = (await get('/')).text;

@@ -2,7 +2,13 @@
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { reviewChoices } from './review-choices.js';
-import { ACTION_PATH, ACTION_WORDS, FLEET_ACTIONS, type FleetAction } from './ui-fleet-actions.js';
+import {
+	ACTION_PATH,
+	ACTION_WORDS,
+	FLEET_ACTIONS,
+	unansweredWhy,
+	type FleetAction
+} from './ui-fleet-actions.js';
 import { idText } from './view-text.js';
 
 // The buttons, one for each action offered on the Session's Build, Stop last; nothing where none is offered. On a Build handed back for its Review, Give the Go's title says what it starts, the banner's line for that choice (src/review-choices.ts).
@@ -33,6 +39,8 @@ export const SESSION_ACTIONS_SCRIPT = joinScripts(
 		SACT_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
 		SACT_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
 		SACT_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
+		SACT_ASK: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].ask])),
+		unansweredWhy,
 		ACTION_PATH
 	}),
 	browserScript('session-actions')

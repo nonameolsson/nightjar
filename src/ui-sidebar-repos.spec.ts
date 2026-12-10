@@ -186,7 +186,9 @@ async function nextPanels(reader: ReadableStreamDefaultReader<Uint8Array>): Prom
 	return panels;
 }
 const stat = (page: string, name: string) =>
-	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>([^<]*)</b>`).exec(page)?.[1];
+	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>(?:<i[^>]*></i>)?([^<]*)</b>`).exec(
+		page
+	)?.[1];
 
 describe('the Repos section of the sidebar', () => {
 	it('is not there when the run builds in one repo', async () => {

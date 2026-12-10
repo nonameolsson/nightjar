@@ -59,9 +59,9 @@ import {
 	buildAnchor,
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
-	failedInLastDay,
 	fleetPanel,
 	needYouByRepo,
+	needYouOf,
 	repoProblemWords,
 	stampHtml,
 	stampText,
@@ -3263,10 +3263,10 @@ function sideCountsNow(
 // Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); or a page of one Feature or Session (`none`), which marks no entry
 type Place = 'views' | 'workflows' | 'none';
 
-// What the sidebar counts beside its entries, each a number the page already shows elsewhere and counts once: Today's is the Your move count (the run header's, Today's first band), the Fleet's is the health strip's "failed in the last 24 hours". Nothing for a count the page does not know yet.
+// What the sidebar counts beside its entries, each a number the page already shows elsewhere and counts once: Today's is the Your move count (the run header's, Today's first band), the Fleet's is the health strip's "need you", the Features whose latest Build waits on the person. Nothing for a count the page does not know yet.
 export interface SideCounts {
 	readonly moves: number;
-	readonly failed: number;
+	readonly need: number;
 	// the run's repos, in the order the Repos section lists them (`sideRepos`); left out, the run has the one repo and the sidebar no Repos section
 	readonly repos?: readonly SideRepo[];
 }
@@ -3282,7 +3282,7 @@ export interface SideRepo {
 	readonly home?: boolean;
 }
 
-const NO_SIDE_COUNTS: SideCounts = { moves: 0, failed: 0 };
+const NO_SIDE_COUNTS: SideCounts = { moves: 0, need: 0 };
 
 // The repos as the section lists them: the Home repo first, then the others by their need-you count, highest first, then by name
 function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof needYouByRepo>[0]) {
@@ -3313,12 +3313,12 @@ function sideCountsOf(
 	const input = { repos, now: fleet.now, limits: fleet.limits ?? DEFAULT_FLEET_LIMITS };
 	return {
 		moves: yourMoveCount(all, lists) ?? 0,
-		failed: failedInLastDay(input),
+		need: needYouOf(input),
 		repos: sideRepos(repos, input)
 	};
 }
 
-// A count's place on an entry of the sidebar: its mark (Waiting on you's amber diamond, Failed's red ring with a cross), and the words a screen reader hears in place of the mark and the number, which are hidden from it.
+// A count's place on an entry of the sidebar: its mark (Waiting on you's amber diamond, on Today's Your move count and on the Fleet's need you), the words a screen reader hears in place of the mark and the number, which are hidden from it, and the same words as the number's tooltip, so two counts side by side say what each counts.
 interface SideSlot {
 	readonly mark: Html;
 	readonly words: (n: number) => string;
@@ -3336,9 +3336,9 @@ const SIDE_SLOTS: Record<SideSlotKey, SideSlot> = {
 		of: (c) => c.moves
 	},
 	fleet: {
-		mark: html`<i class="bmark" data-bstate="failed"></i>`,
-		words: (n) => `${String(n)} failed in the last 24 hours`,
-		of: (c) => c.failed
+		mark: html`<i class="held-mark"></i>`,
+		words: (n) => `${String(n)} need you`,
+		of: (c) => c.need
 	}
 };
 
@@ -3348,7 +3348,7 @@ function countSlot(key: SideSlotKey, counts: SideCounts): Html {
 	const n = slot.of(counts);
 	const body =
 		n > 0
-			? html`<span class="sr">, ${escape(slot.words(n))}</span><span class="cnt" aria-hidden="true">${slot.mark}${n}</span>`
+			? html`<span class="sr">, ${escape(slot.words(n))}</span><span class="cnt" aria-hidden="true" title="${escape(slot.words(n))}">${slot.mark}${n}</span>`
 			: html``;
 	return html`<span data-count="${key}">${body}</span>`;
 }
