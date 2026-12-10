@@ -1629,7 +1629,7 @@ if (scenario === 'causes') {
 	});
 }
 
-// `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
+// `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red and in conflict with main; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
 let sweeps: Parameters<typeof startUi>[0]['sweeps'];
 if (scenario === 'sweep') {
 	const names = {
@@ -1689,6 +1689,7 @@ if (scenario === 'sweep') {
 			pending: false,
 			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
 		});
+		hostOf(names.api).setConflict(apiPull, 'yes');
 		fileLogbook(rootOf(names.api)).write({
 			at: ago(70),
 			feature: '602',
