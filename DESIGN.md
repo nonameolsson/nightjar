@@ -153,7 +153,7 @@ Radius: hair 1px, mark 2px, sm 4px, md 6px, lg 8px, pill 9999px, round 50%
 North Star: "The Colourful Ledger"
 Rules:
 - The Hue-Plus-Shape Rule. State colour never travels alone.
-- The Standing Owns Its Region Rule. A Standing's hue washes the whole region it holds: a Mat's field, its cards' edges, its count, a Table row, a map box.
+- The Standing Owns Its Region Rule. A Standing's hue washes the whole region it holds: a Mat's field, its ledger's edge, its count, a Table row, a map box.
 - The Both Schemes Rule. Every text and state mark meets WCAG AA contrast in the light scheme and in the dark one.
 - The Mono Means Code Rule. Monospace marks what is typed or logged: a Signal's name, a command, a Tool call, a Transcript.
 - The Code In Greys Rule. Code on the Session page is told apart by ink strength, weight and italic, never by a hue: a keyword is the strongest ink in semibold, a string and a number a second ink step (a number in medium weight), a comment the muted ink in italic. One highlighter serves every language and picks none from a file extension; the tokens are `code-keyword`, `code-string`, `code-number` and `code-comment`, each meeting AA in both schemes. Only code is highlighted (a command line, a file's contents), never a program's output or the timeline.
@@ -174,7 +174,7 @@ Don't:
 - Don't add a hue outside the set of the five states plus Focus Blue.
 Do:
 - Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).
-- Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
+- Do let each Standing own its hue across its region: the Mat's wash, its ledger's edge, its count pill, its map boxes.
 - Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - Do give a new Standing or mover a mark that differs in shape from every other.
 - Do draw each fact of an open pull request with its own 14px mark (`.pf` and `factMark`: a conflict a Fault Red square with a bang, Pull checks red a ring with a cross, changes requested an amber diamond with a bang, running a half-filled blue ring, green a disc with a tick), put the three that stand in the way on their hue's wash in Ink, and list them worst first; the Table, the Board's Pull request Mat and the Overview's Pull request section list the pull requests to fix first and count each fact at their head (`pullTally`); Today's Your move gives a Cause that is a pull request's fact (Pull checks red, Merge conflict, Changes requested) that fact's chip on its group's name.
