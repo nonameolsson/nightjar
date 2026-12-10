@@ -306,6 +306,16 @@ Steps share one notes folder, `.factory/notes/` in the worktree, which is never 
 
 `nightjar doctor` looks up each `/skill` a Step's prompt names among the skills a headless Claude session loads, so run it after adding one. A skill that is missing is an error for that Workflow only: a Feature that picks it stops with a comment, and the others build as usual. (A word like `/tmp/notes` is a path, not a skill; a bare `/word` in a prompt is read as one.)
 
+## Helpers: a Session's own help
+
+A **Helper** is a named piece of work a Session hands off, with its own instructions, tools and model; it hands back only its answer, so what it read stays out of the Session's context. It runs inside the Session's sandbox and deny rules, and what it spends counts against the Session's budget.
+
+Nightjar ships a plugin of Helpers, `nightjar-session`, and loads it into its Sessions from its own install: a repo commits nothing to get it. It holds one Helper, `nightjar-session:check-reader`, which reads a red check's saved output and answers with the failing tests and the likely cause. It reads files and searches them and nothing else, on the smallest model. A Step of yours may name it in its prompt.
+
+A repo adds Helpers the way it adds skills: a plugin folder that `factory.json`'s `plugins` lists may hold an `agents/` folder of Helper definitions beside its `skills/`. A Helper's name carries its plugin's (`<plugin>:<helper>`), so yours sits beside Nightjar's and never replaces one. A Step's prompt names the Helpers and skills it wants.
+
+Nightjar's own Helpers and the repo's reach every Session but four: a Ticket's build, its Quick and fix rounds, the Step rounds, the Feedback round, the Review round, the Pull-check fix and the Conflict fix load them. The Preflight, the Review, the Retro and the Survey load no plugin and have no way to hand work off, so the branch under review has no say in how it is reviewed. The judge of the Takes reads as the Review does and loads none either.
+
 ## Build every Ticket more than once
 
 A Workflow can give its Tickets **Takes**: Nightjar builds each Ticket several times from the same commit, keeps the ones whose check is green, and a judge picks the best. Add `takes` to the Workflow, a number from 2 to 4, or a list of 2 to 4 models to build one Take on each, as a Ticket's `**Takes:**` line takes them ([the Ticket contract](../ticket-contract.md)):

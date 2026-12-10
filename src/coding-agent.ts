@@ -70,6 +70,7 @@ import {
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
+import { PACKAGE_DIR } from './version.js';
 import {
 	BUILD_TOOLS,
 	PREFLIGHT_TOOLS,
@@ -142,6 +143,9 @@ export const envOf = (setup: Pick<AgentSetup, 'env' | 'portEnv'>): Env => ({
 });
 
 export const logsPath = (root: string) => join(root, '.factory', 'logs');
+
+// Nightjar's own plugin of Helpers (docs/adr/0018), found in Nightjar's install and never in the repo's worktree: every open Session loads it before the repo's `plugins`.
+export const SESSION_PLUGIN = join(PACKAGE_DIR, 'plugin', 'nightjar-session');
 
 export { ticketLine } from './ticket-contract.js';
 
@@ -581,7 +585,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			budgetUsd: work.budgetUsd,
 			minutes: work.minutes ?? setup.limits.ticketMinutes,
 			log: join(logsPath(setup.root), `${id}.jsonl`),
-			plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
+			plugins: [SESSION_PLUGIN, ...(setup.plugins ?? []).map((p) => join(work.at.folder, p))],
 			allowApiKey: setup.allowApiKey,
 			env: envOf(setup),
 			signal: setup.signal,
@@ -945,6 +949,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				tools: REVIEW_TOOLS,
 				settings: reviewSettings(),
 				minutes: req.minutes ?? setup.limits.reviewMinutes,
+				plugins: [],
 				...pick(setup.review)
 			}),
 			(output) => {
@@ -1106,6 +1111,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						tools: REVIEW_TOOLS,
 						settings: reviewSettings(),
 						minutes: req.minutes ?? setup.limits.reviewMinutes,
+						// the branch under review has no say in how it is reviewed (docs/adr/0013, 0018)
+						plugins: [],
 						...pick(setup.review)
 					}),
 					(output) => {
