@@ -1504,7 +1504,19 @@ export type RetroAnswer = RetroFindings &
 		| { readonly outcome: 'nothing'; readonly summary: string }
 	);
 
-// The Survey's answer: the top candidate's Feature file, or why no candidate is worth one.
+// What a Survey's candidate is, in the Session's words: each kind of code that is hard to change the prompt names, or another.
+export const SURVEY_KINDS = [
+	'logic split across files',
+	'shallow module',
+	'no tests at a boundary',
+	'large file',
+	'other'
+] as const;
+
+// The most candidates a Survey ranks.
+export const SURVEY_CANDIDATES = 5;
+
+// The Survey's answer: every candidate worth a Feature, best first, each with its own Feature file; or why none is worth one.
 export const SURVEY_SCHEMA = {
 	type: 'object',
 	properties: {
@@ -1513,19 +1525,65 @@ export const SURVEY_SCHEMA = {
 			type: 'string',
 			maxLength: 600,
 			description:
-				'The candidates you ranked and the one you propose, or why none is worth a Feature'
+				'What you found and how you ranked the candidates, or why none is worth a Feature'
 		},
-		featureFile: {
-			type: 'string',
-			description: 'The whole Feature file, as Markdown; empty unless the outcome is proposed'
+		candidates: {
+			type: 'array',
+			maxItems: SURVEY_CANDIDATES,
+			description: `Every candidate worth a Feature, best first, 1 to ${String(SURVEY_CANDIDATES)}; empty unless the outcome is proposed`,
+			items: {
+				type: 'object',
+				properties: {
+					title: { type: 'string', maxLength: 200 },
+					kind: { type: 'string', enum: SURVEY_KINDS },
+					files: {
+						type: 'array',
+						items: { type: 'string' },
+						description: 'The repo-relative files it is about, as the measures name them'
+					},
+					why: {
+						type: 'string',
+						maxLength: 600,
+						description: 'Why it ranks here, with the measures as evidence'
+					},
+					adr: {
+						type: ['string', 'null'],
+						description:
+							'The ADR in docs/adr/ it keeps, or names as no longer holding, and which of the two; null for none'
+					},
+					featureFile: {
+						type: 'string',
+						description: 'Its whole Feature file, as Markdown'
+					}
+				},
+				required: ['title', 'kind', 'files', 'why', 'adr', 'featureFile']
+			}
 		}
 	},
-	required: ['outcome', 'summary', 'featureFile']
+	required: ['outcome', 'summary', 'candidates']
 } as const;
 
-export type PlanAnswer =
-	| { readonly outcome: 'proposed'; readonly summary: string; readonly featureFile: string }
-	| { readonly outcome: 'nothing'; readonly summary: string };
+// One candidate a Survey ranked, in the Session's words: its Feature file not yet checked against the Feature file's shape, nor its files against the measures.
+export const SurveyCandidateSchema = z.object({
+	title: z.string(),
+	kind: z.enum(SURVEY_KINDS),
+	files: z.array(z.string()).readonly(),
+	why: z.string(),
+	// the ADR it keeps or names as no longer holding, or null for none
+	adr: z.string().nullable(),
+	featureFile: z.string()
+});
+export type SurveyCandidate = z.infer<typeof SurveyCandidateSchema>;
+
+const SurveyAnswerSchema = z.discriminatedUnion('outcome', [
+	z.object({
+		outcome: z.literal('proposed'),
+		summary: z.string(),
+		candidates: z.array(SurveyCandidateSchema).min(1).max(SURVEY_CANDIDATES).readonly()
+	}),
+	z.object({ outcome: z.literal('nothing'), summary: z.string() })
+]);
+export type SurveyAnswer = z.infer<typeof SurveyAnswerSchema>;
 
 export function readRetroAnswer(output: unknown): RetroAnswer | null {
 	if (!isRecord(output) || typeof output.summary !== 'string') return null;
@@ -1548,13 +1606,10 @@ export function readRetroAnswer(output: unknown): RetroAnswer | null {
 	};
 }
 
-// The Survey's answer read from the Session's structured output; null when it is out of shape.
-export function readPlanAnswer(output: unknown): PlanAnswer | null {
-	if (!isRecord(output) || typeof output.summary !== 'string') return null;
-	if (output.outcome === 'nothing') return { outcome: 'nothing', summary: output.summary };
-	if (output.outcome !== 'proposed' || typeof output.featureFile !== 'string') return null;
-	if (output.featureFile.trim() === '') return null;
-	return { outcome: 'proposed', summary: output.summary, featureFile: output.featureFile };
+// The Survey's answer read from the Session's structured output; null when it is out of shape, a `proposed` one with no candidate or more than five included.
+export function readSurveyAnswer(output: unknown): SurveyAnswer | null {
+	const parsed = SurveyAnswerSchema.safeParse(output);
+	return parsed.success ? parsed.data : null;
 }
 
 // A window of "Did the last Retro help?", ISO, and the builds started in it, the Logbooks' `buildStarted` entries.
@@ -2357,8 +2412,8 @@ export function surveyPrompt(c: SurveyContext): string {
 	const where =
 		c.path === null
 			? ''
-			: ` This Survey looks at ${code(c.path)} only: propose a candidate under it, though you may read the rest of the repo to understand it.`;
-	return `You run Nightjar's Survey. Nightjar builds this repo's Features with nobody at the keyboard, each piece of work in a headless Claude Code Session, and nothing in it steps back to ask where the code has grown hard to change. You do: find that code, rank the candidates, and propose one refactor as a Feature that Nightjar can build.${where}
+			: ` This Survey looks at ${code(c.path)} only: propose candidates under it, though you may read the rest of the repo to understand it.`;
+	return `You run Nightjar's Survey. Nightjar builds this repo's Features with nobody at the keyboard, each piece of work in a headless Claude Code Session, and nothing in it steps back to ask where the code has grown hard to change. You do: find that code, rank the candidates, and propose each one as a refactor, a Feature that Nightjar can build. A person picks which is built.${where}
 
 Nobody is at the keyboard, and no one can answer a question while you run.
 
@@ -2376,17 +2431,20 @@ Look for code that is hard to change:
 
 Rank the candidates, the one whose refactor would make later changes easiest for the least risk first.
 
-- Propose the top candidate only, as one Feature: a refactor builds on one branch, and one candidate per draft pull request stays reviewable. The rest go in its body, ranked, so the next Survey or a person can take them up.
+- Propose every candidate worth a Feature, at most ${String(SURVEY_CANDIDATES)}, best first, each as a Feature of its own with its own Feature file: a refactor builds on one branch, and one candidate per draft pull request stays reviewable. Leave out a candidate not worth a Feature rather than fill the list.
+- Give each candidate its title, its kind (${SURVEY_KINDS.map((k) => `"${k}"`).join(', ')}), the files it is about as the measures name them, why it ranks where it does, and the ADR in ${code('docs/adr/')} it keeps or names as no longer holding, or null for none. Nightjar drops a file the measures do not hold, and a candidate left with no file.
 - A refactor changes no behaviour. Slice it into Tickets that each keep the repo's check green and change no behaviour. Where the code has no tests, the first Ticket writes a characterising test, one that pins down what the code does now, before any Ticket changes it.
 - Never propose undoing a decision recorded in ${code('docs/adr/')} without naming the ADR and saying why it no longer holds.
 - Never propose loosening what a Session may do: Nightjar's deny rules and sandbox are not the repo's to change.
 
 Answer with the structured output:
-- outcome "proposed", a summary, and the whole Feature file in "featureFile", when a candidate is worth a Feature;
-- outcome "nothing", a summary of why, and "featureFile" empty, when no candidate is.
+- outcome "proposed", a summary, and in "candidates" every candidate worth a Feature, 1 to ${String(SURVEY_CANDIDATES)}, best first, each with its whole Feature file in "featureFile", when at least one is;
+- outcome "nothing", a summary of why, and "candidates" empty, when no candidate is.
+
+Each candidate's Feature file stands alone: a person may make any one of them and never the others, so none leans on another.
 
 ${featureFileRules(
-	'why this candidate was chosen, with the measures as evidence (its lines, its commits, the files it changes with, its tests or their lack), then the other candidates under a heading, ranked, one line each with its file and why it ranks there.',
+	'why this candidate is worth a refactor, with the measures as evidence (its lines, its commits, the files it changes with, its tests or their lack).',
 	'Each is one step of the refactor that keeps the check green and changes no behaviour'
 )}
 

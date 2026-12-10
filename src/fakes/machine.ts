@@ -57,7 +57,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
 // prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
-// A Retro's or a Survey's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, its ref F1 labelled navigation
+// A Survey's session (its schema asks for candidates) writes nothing and ranks one candidate on README.md, with a Feature file of one Ticket, or with FAKE_CLAUDE_RETRO_NOTHING
+// proposes nothing. A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, its ref F1 labelled navigation
 // and a For Nightjar text, or with FAKE_CLAUDE_RETRO_NOTHING proposes nothing and labels F1 none. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
 // meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
@@ -91,6 +92,12 @@ case "$*" in
               out='{"answer":"out of reach","questions":[],"reason":"left-pad is not installed."}'
             else
               out='{"answer":"buildable","questions":[],"reason":""}'
+            fi ;;
+          *'"candidates"'*)
+            if [ -n "$FAKE_CLAUDE_RETRO_NOTHING" ]; then
+              out='{"outcome":"nothing","summary":"The code is sound.","candidates":[]}'
+            else
+              out='{"outcome":"proposed","summary":"The README holds the whole guide.","candidates":[{"title":"Split the README","kind":"large file","files":["README.md"],"why":"It is the largest file.","adr":null,"featureFile":"# Split the README\n\nIt is the largest file.\n\n## Ticket 1: Move the install steps out of the README\n\n### Acceptance criteria\n\n- [ ] the README links to the install steps\n"}]}'
             fi ;;
           *featureFile*)
             if [ -n "$FAKE_CLAUDE_RETRO_NOTHING" ]; then

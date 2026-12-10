@@ -1754,7 +1754,7 @@ describe('the Survey', () => {
 		expect(req.log).toBe('/repo/.factory/logs/s-19.jsonl');
 	});
 
-	it('hands it the measures and asks for one behaviour-preserving refactor, the rest ranked', async () => {
+	it('hands it the measures and asks for every candidate worth a behaviour-preserving refactor, ranked, each a Feature file', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).survey(surveyRequest());
 		const { prompt } = defined(sent[0], 'request');
@@ -1762,8 +1762,16 @@ describe('the Survey', () => {
 		expect(prompt).toContain('change no file, and run nothing but git status, diff, log and show');
 		expect(prompt).toContain('`CODING_STANDARDS.md`, and `CLAUDE.md` or `AGENTS.md`');
 		expect(prompt).toContain('A shallow module');
-		expect(prompt).toContain('Propose the top candidate only, as one Feature');
-		expect(prompt).toContain('then the other candidates under a heading, ranked, one line each');
+		expect(prompt).toContain(
+			'Propose every candidate worth a Feature, at most 5, best first, each as a Feature of its own with its own Feature file'
+		);
+		expect(prompt).toContain(
+			'its kind ("logic split across files", "shallow module", "no tests at a boundary", "large file", "other")'
+		);
+		expect(prompt).toContain('or null for none');
+		expect(prompt).toContain('in "candidates" every candidate worth a Feature, 1 to 5, best first');
+		expect(prompt).toContain("Each candidate's Feature file stands alone");
+		expect(prompt).not.toContain('Propose the top candidate only');
 		expect(prompt).toContain("each keep the repo's check green and change no behaviour");
 		expect(prompt).toContain('the first Ticket writes a characterising test');
 		expect(prompt).toContain(
@@ -1805,21 +1813,48 @@ describe('the Survey', () => {
 		expect(defined(sent[0], 'request').prompt).toContain('This Survey looks at `src/ui` only');
 	});
 
-	it('reads a proposed Feature file, and an answer that proposes nothing', async () => {
-		const proposed = { outcome: 'proposed', summary: 'Split it.', featureFile: FEATURE_FILE };
+	const CANDIDATE = {
+		title: 'Split big.ts',
+		kind: 'large file',
+		files: ['src/big.ts'],
+		why: 'It is 4000 lines.',
+		adr: null,
+		featureFile: FEATURE_FILE
+	};
+
+	it('reads the ranked candidates, best first, and an answer that proposes nothing', async () => {
+		const second = {
+			...CANDIDATE,
+			title: 'Test the parser',
+			kind: 'no tests at a boundary',
+			adr: 'Keeps ADR 0032'
+		};
+		const proposed = { outcome: 'proposed', summary: 'Split it.', candidates: [CANDIDATE, second] };
 		expect(
 			await codingAgent(SETUP, fakeSession(done(proposed)).session).survey(surveyRequest())
 		).toEqual({
 			kind: 'proposed',
 			summary: 'Split it.',
-			featureFile: FEATURE_FILE,
+			candidates: [CANDIDATE, second],
 			sessionId: 's-19',
 			costUsd: 2.5
 		});
-		const nothing = { outcome: 'nothing', summary: 'Sound.', featureFile: '' };
+		const nothing = { outcome: 'nothing', summary: 'Sound.', candidates: [] };
 		expect(
 			await codingAgent(SETUP, fakeSession(done(nothing)).session).survey(surveyRequest())
 		).toMatchObject({ kind: 'nothing', summary: 'Sound.' });
+	});
+
+	it.each([
+		['no candidate', []],
+		['six candidates', Array.from({ length: 6 }, () => CANDIDATE)],
+		['a kind it does not know', [{ ...CANDIDATE, kind: 'messy' }]],
+		['a candidate with no Feature file', [{ ...CANDIDATE, featureFile: undefined }]]
+	])('fails a proposed answer with %s, as out of shape', async (_, candidates) => {
+		const answer = { outcome: 'proposed', summary: 'Split it.', candidates };
+		expect(
+			await codingAgent(SETUP, fakeSession(done(answer)).session).survey(surveyRequest())
+		).toMatchObject({ kind: 'failed' });
 	});
 
 	it("runs on the CLI flag's model, else the repo's defaults", async () => {

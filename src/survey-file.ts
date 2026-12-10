@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { z } from 'zod';
 import { plansPath } from './plan-file.js';
+import { SurveyCandidateSchema } from './prompt.js';
 import { why } from './say.js';
 
 const FileMeasureSchema = z.object({
@@ -31,8 +32,8 @@ export const SurveyFileSchema = z.object({
 	// every measured file, not only the top lists'
 	perFile: z.array(FileMeasureSchema).readonly(),
 	together: z.array(TogetherSchema).readonly(),
-	// the refactors the Session ranked, best first; empty until a Survey keeps them
-	candidates: z.array(z.never()).readonly()
+	// the refactors the Session ranked that Nightjar kept, best first, each with only the files the measures hold and a Feature file `nightjar create` takes; empty when the Survey proposed nothing
+	candidates: z.array(SurveyCandidateSchema).readonly()
 });
 
 export type SurveyFile = z.infer<typeof SurveyFileSchema>;

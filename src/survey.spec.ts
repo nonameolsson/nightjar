@@ -17,8 +17,9 @@ import { defined } from './fakes/defined.js';
 import { readFeatureFile } from './feature-file.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
+import type { SurveyCandidate } from './prompt.js';
 import type { Entry } from './spend.js';
-import { readNewestSurvey } from './survey-file.js';
+import { readNewestSurvey, type SurveyFile } from './survey-file.js';
 import { surveyGit, type SurveyGit } from './survey-measures.js';
 import { runSurvey, surveyPath, type SurveyDeps } from './survey.js';
 
@@ -104,13 +105,55 @@ It is the largest file.
 - [ ] a test pins what it renders
 `;
 
-const proposed: SurveyOutcome = {
+const SECOND = `# Test the clock
+
+No test names it.
+
+## Ticket 1: Characterise the clock
+
+### Acceptance criteria
+
+- [ ] a test pins what it reads
+
+## Ticket 2: Move the clock behind an interface
+
+**Blocked by:** 1
+
+### Acceptance criteria
+
+- [ ] the page reads the clock through it
+`;
+
+const TOP: SurveyCandidate = {
+	title: 'Split the page module',
+	kind: 'large file',
+	files: ['src/ui/page.ts'],
+	why: 'It is the largest file.',
+	adr: null,
+	featureFile: FILE
+};
+
+const NEXT: SurveyCandidate = {
+	title: 'Test the clock',
+	kind: 'no tests at a boundary',
+	files: ['src/clock.ts'],
+	why: 'No test names it.',
+	adr: 'Keeps first-use-git.md',
+	featureFile: SECOND
+};
+
+// A Survey's answer of these candidates, best first.
+const ranked = (...candidates: SurveyCandidate[]): SurveyOutcome => ({
 	kind: 'proposed',
 	summary: 'Split the page.',
-	featureFile: FILE,
+	candidates,
 	sessionId: 's-survey',
 	costUsd: 0.75
-};
+});
+
+const proposed = ranked(TOP);
+
+const NO_TICKET = '# A title\n\nNo Ticket.';
 
 // A Survey whose Session answers `answer`, over a ledger of `entries`; what it asked, said and recorded is kept.
 function survey(
@@ -143,6 +186,12 @@ function survey(
 		...over
 	};
 	return { run: () => runSurvey(deps), spend, asked, said, errors };
+}
+
+// The newest Survey file's contents, or null when there is none to read.
+function surveyOf(): SurveyFile | null {
+	const read = readNewestSurvey(repo);
+	return read.kind === 'survey' ? read.survey : null;
 }
 
 const spentToday = (costUsd: number): Entry => ({
@@ -260,17 +309,71 @@ describe('nightjar survey', () => {
 		]);
 	});
 
-	it('writes the file and names each fault when the answer is no Feature file nightjar create takes', async () => {
+	it('writes the first candidate’s Feature file as the plan file, and keeps every candidate in the Survey file', async () => {
+		const { run, said, errors } = survey(ranked(TOP, NEXT));
+		expect(await run()).toBe(0);
+		expect(errors).toEqual([]);
+		expect(readFileSync(join(repo, PLAN), 'utf8')).toBe(FILE);
+		expect(said).toContain(
+			'wrote .factory/plans/survey-2026-11-26.md: Split the page module, 1 Ticket'
+		);
+		expect(surveyOf()?.candidates).toEqual([TOP, NEXT]);
+		expect(surveyOf()?.summary).toBe('Split the page.');
+	});
+
+	it('with --create, makes the first candidate only', async () => {
 		const tracker = new FakeTracker();
-		const bad: SurveyOutcome = { ...proposed, featureFile: '# A title\n\nNo Ticket.' };
-		const { run, errors } = survey(bad, { create: { writer: tracker, go: 'factory-go' } });
-		expect(await run()).toBe(1);
-		expect(errors).toEqual([
-			'wrote .factory/plans/survey-2026-11-26.md, but nightjar create would refuse it:',
-			'.factory/plans/survey-2026-11-26.md: the file holds no Ticket; start each with "## Ticket 1: Title"'
+		const { run } = survey(ranked(TOP, NEXT), { create: { writer: tracker, go: 'factory-go' } });
+		expect(await run()).toBe(0);
+		expect([...tracker.items.values()].map((i) => i.title)).toEqual([
+			'Split the page module',
+			'Characterise the page'
 		]);
-		expect(existsSync(join(repo, PLAN))).toBe(true);
+	});
+
+	it('leaves out a file the measures do not hold, and says so', async () => {
+		const { run, said, errors } = survey(
+			ranked({ ...TOP, files: ['src/ui/page.ts', 'src/gone.ts', 'src/ui/page.ts'] })
+		);
+		expect(await run()).toBe(0);
+		expect(errors).toEqual([]);
+		expect(said).toContain(
+			'candidate 1, "Split the page module": left out src/gone.ts, which the measures do not hold'
+		);
+		expect(surveyOf()?.candidates).toEqual([TOP]);
+	});
+
+	it('drops a candidate with no measured file, or one nightjar create would refuse, naming each and why', async () => {
+		const unmeasured = { ...TOP, title: 'Split the loose file', files: ['src/loose.ts'] };
+		const refused = { ...TOP, title: 'Merge the pages', featureFile: NO_TICKET };
+		const { run, said, errors } = survey(ranked(unmeasured, refused, NEXT));
+		expect(await run()).toBe(0);
+		expect(errors).toEqual([
+			'dropped candidate 1, "Split the loose file": the measures hold none of its files (src/loose.ts)',
+			'dropped candidate 2, "Merge the pages": nightjar create would refuse its Feature file; the file holds no Ticket; start each with "## Ticket 1: Title"'
+		]);
+		// the first kept candidate is the plan file
+		expect(readFileSync(join(repo, PLAN), 'utf8')).toBe(SECOND);
+		expect(said).toContain('wrote .factory/plans/survey-2026-11-26.md: Test the clock, 2 Tickets');
+		expect(surveyOf()?.candidates).toEqual([NEXT]);
+	});
+
+	it('ends as nothing, saying why, when it drops every candidate', async () => {
+		const tracker = new FakeTracker();
+		const { run, said, errors, spend } = survey(
+			ranked({ ...TOP, files: [] }, { ...NEXT, featureFile: NO_TICKET }),
+			{ create: { writer: tracker, go: 'factory-go' } }
+		);
+		expect(await run()).toBe(0);
+		const why =
+			'Nightjar dropped every candidate the Session ranked: candidate 1, "Split the page module", it names no file; candidate 2, "Test the clock", nightjar create would refuse its Feature file; the file holds no Ticket; start each with "## Ticket 1: Title"';
+		expect(errors).toHaveLength(2);
+		expect(said).toContain(`the survey proposes no refactor: ${why}`);
+		expect(readdirSync(join(repo, '.factory', 'plans'))).toEqual(['survey-2026-11-26.json']);
+		expect(surveyOf()).toMatchObject({ summary: why, candidates: [] });
 		expect(tracker.items.size).toBe(0);
+		// the ledger keeps what the Session answered
+		expect(spend.entries().at(-1)).toMatchObject({ step: 'survey', outcome: 'proposed' });
 	});
 
 	it('with --create, makes the Feature with no Signal and its Tickets ready', async () => {
@@ -301,7 +404,7 @@ describe('nightjar survey', () => {
 			costUsd: 0.75,
 			summary: 'Split the page.',
 			together: [],
-			candidates: []
+			candidates: [TOP]
 		});
 		expect(file?.perFile.map((f) => f.file).sort()).toEqual([
 			'docs/adr/first-use-git.md',
@@ -321,13 +424,6 @@ describe('nightjar survey', () => {
 			'edited'
 		);
 		expect(readNewestSurvey(repo)).toMatchObject({ kind: 'survey', name: 'survey-2026-11-26-2' });
-	});
-
-	it('keeps the Survey file even when the Feature file is one nightjar create would refuse', async () => {
-		const bad: SurveyOutcome = { ...proposed, featureFile: '# A title\n\nNo Ticket.' };
-		const { run } = survey(bad);
-		expect(await run()).toBe(1);
-		expect(readNewestSurvey(repo).kind).toBe('survey');
 	});
 
 	it('writes only the Survey file when the Session proposes nothing', async () => {

@@ -368,7 +368,7 @@ One Session, started by a person, that only reads: it reads four sources of the 
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
 
 **Survey**:
-One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and proposes one refactor of code that is hard to change as a Feature file. Nightjar writes the file; a person reads it, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
+One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and ranks up to five refactors of code that is hard to change, each a candidate with a Feature file of its own. Nightjar writes the top one as the plan file and keeps them all in the Survey's file; a person picks one, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
 _Avoid_: architecture review, audit, scan, analysis
 
 **Correction**:
