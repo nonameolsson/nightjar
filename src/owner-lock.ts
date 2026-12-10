@@ -86,6 +86,16 @@ export function takeOwnerLock(o: OwnerLockOptions): OwnerLock {
 		: { kind: 'held', by: holder };
 }
 
+// The run that holds the owner now, read without taking the lock: null when none does, or when the holder's process is dead.
+export function heldOwner(
+	home: string,
+	owner: string,
+	alive: (pid: number) => boolean
+): LockHolder | null {
+	const holder = readHolder(ownerLockPath(home, owner));
+	return holder !== null && alive(holder.pid) ? holder : null;
+}
+
 // What a refused run says: which run has the owner, and how to go on.
 export const ownerLockRefusal = (owner: string, by: LockHolder): string =>
 	`another run already holds the owner ${owner} (tracker.reach "owner"): the run in ${by.repo}, pid ${String(by.pid)}. Stop it, or set tracker.reach to "repo" in factory.json.`;

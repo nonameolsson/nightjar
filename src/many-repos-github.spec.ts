@@ -152,6 +152,17 @@ const sessions = () =>
 		.filter((l) => l.startsWith('-p '));
 
 describe('a run with tracker.reach "owner"', () => {
+	it('creates no label in any repo: `nightjar init` makes them', async () => {
+		world();
+		feature(github.other(OTHER), 'One escape', 'Some words about it.');
+		expect(await run(['--once'])).toBe(0);
+		// POST repos/o/other/labels makes a label; repos/o/other/issues/1/labels puts one on an issue
+		const made = github.calls.filter(
+			(c) => c.method === 'POST' && /^repos\/[^/]+\/[^/]+\/labels$/.test(c.path)
+		);
+		expect(made).toEqual([]);
+	});
+
 	it('builds a Feature with the Go in another repo of the owner in that repo: fetched, set up, checked and drafted there', async () => {
 		world();
 		const other = github.other(OTHER);

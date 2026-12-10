@@ -26,6 +26,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import type { FakeGitHub } from './github/fake-github.js';
 import { runNightjar } from './main.js';
 import type { Os } from './sandbox.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 
 let out: string[];
 let err: string[];
@@ -117,6 +118,105 @@ describe('nightjar doctor', () => {
 			'nightjar: would build #o/other#1 Over there (a lone issue)',
 			`nightjar: would skip #${String(far)} Far away: its \`**Repo:**\` line names \`p/elsewhere\`, which is not a repo of \`o\`, the owner this run builds in`
 		]);
+	});
+
+	describe('with tracker.reach "owner", the Signal labels of each repo that holds Features', () => {
+		const NAMES = Object.values(DEFAULT_SIGNAL_NAMES);
+		const labelsLine = () => out.find((l) => l.includes('Signal labels:')) ?? '';
+		const committed = (repo: FakeGitHub) => repo.commitFile('factory.json', '{}');
+		const labelled = (repo: FakeGitHub, names: readonly string[] = NAMES) => {
+			for (const name of names) repo.addRepoLabel(name);
+		};
+		beforeEach(() => {
+			m = machine();
+			m.writeConfig({ ...GITHUB, tracker: { type: 'github', reach: 'owner' } });
+		});
+
+		it('lists each repo with a factory.json that lacks a Signal label, naming the labels, and no other', async () => {
+			committed(github);
+			labelled(github);
+			const other = github.other('o/other');
+			committed(other);
+			labelled(other, ['factory-go', 'ready-for-agent', 'agent-working', 'ready-for-human']);
+			// a repo with no factory.json holds no Features, so it is not asked for labels
+			github.other('o/bare');
+			// an archived repo takes no label
+			const old = github.other('o/old');
+			committed(old);
+			old.archive();
+			expect(await start()).toBe(0);
+			expect(labelsLine()).toMatch(
+				/^ {2}warn {2}Signal labels: 1 repo of o with a factory\.json lacks a Signal label/
+			);
+			expect(labelsLine()).toContain('run `nightjar init` in each to create them');
+			expect(labelsLine()).toContain('\n        o/other: needs-info, factory-explore');
+			expect(labelsLine()).not.toContain('o/bare');
+			expect(labelsLine()).not.toContain('o/old');
+			expect(labelsLine()).not.toContain('o/r:');
+			expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		});
+
+		it('names every repo that lacks one, each with its own labels', async () => {
+			committed(github);
+			const other = github.other('o/other');
+			committed(other);
+			labelled(other, ['factory-go']);
+			expect(await start()).toBe(0);
+			const line = labelsLine();
+			expect(line).toContain('2 repos of o with a factory.json lack a Signal label');
+			expect(line).toContain(`\n        o/r: ${NAMES.join(', ')}`);
+			expect(line).toContain('\n        o/other: ready-for-agent, ');
+		});
+
+		it('says so when every repo with a factory.json has every Signal label', async () => {
+			committed(github);
+			labelled(github);
+			const other = github.other('o/other');
+			committed(other);
+			// GitHub keeps label names without regard to case
+			labelled(
+				other,
+				NAMES.map((n) => n.toUpperCase())
+			);
+			github.other('o/bare');
+			expect(await start()).toBe(0);
+			expect(out).toContain(
+				'  ok    Signal labels: every Signal label is on 2 repos of o with a factory.json: o/r, o/other'
+			);
+		});
+
+		it('says so when no repo of the owner has a committed factory.json yet', async () => {
+			expect(await start()).toBe(0);
+			expect(out).toContain(
+				'  ok    Signal labels: no repo of o has a committed factory.json yet, so there is none to check'
+			);
+		});
+
+		it('lists the repos of an owner that is an organization through the organization', async () => {
+			committed(github);
+			github.ownedByOrganization();
+			expect(await start()).toBe(0);
+			expect(github.calls.some((c) => c.path === 'orgs/o/repos')).toBe(true);
+			expect(labelsLine()).toContain('o/r: ');
+		});
+
+		it('warns, and fails nothing, when the repos cannot be listed', async () => {
+			// a gh that refuses the listing, as a token without the right to read the owner's repos does
+			const gh: typeof github.gh = (args) =>
+				args.some((a) => a.includes('/repos?'))
+					? Promise.resolve({ ok: false, out: '', err: 'gh: Forbidden (HTTP 403)', missing: false })
+					: github.gh(args);
+			expect(await runNightjar(['doctor'], { os: LINUX, cwd: m.root, env: m.env, gh })).toBe(0);
+			expect(labelsLine()).toMatch(/warn {2}Signal labels: could not read the repos of o: .*403/);
+		});
+
+		it('says nothing of labels where reach is "repo"', async () => {
+			m = machine();
+			m.writeConfig(GITHUB);
+			expect(await start()).toBe(0);
+			expect(labelsLine()).toBe('');
+			expect(github.calls.some((c) => c.path === 'users/o')).toBe(false);
+		});
 	});
 
 	it('is what --dry-run does', async () => {

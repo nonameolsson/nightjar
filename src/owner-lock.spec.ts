@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+	heldOwner,
 	ownerLockPath,
 	ownerLockRefusal,
 	takeOwnerLock,
@@ -37,6 +38,22 @@ const as = (over: Partial<OwnerLockOptions> = {}): OwnerLockOptions => ({
 
 const held = (owner = 'acme'): unknown =>
 	JSON.parse(readFileSync(ownerLockPath(home, owner), 'utf8'));
+
+describe('heldOwner', () => {
+	it('names the live run that holds the owner, and takes no lock itself', () => {
+		takeOwnerLock(as({ pid: 7 }));
+		expect(heldOwner(home, 'acme', (pid) => pid === 7)).toEqual({ pid: 7, repo: 'acme/app' });
+		expect(held()).toEqual({ pid: 7, repo: 'acme/app' });
+	});
+
+	it('is null for a dead holder, an owner nobody holds, and a file that is no holder', () => {
+		takeOwnerLock(as({ pid: 7 }));
+		expect(heldOwner(home, 'acme', () => false)).toBeNull();
+		expect(heldOwner(home, 'other', () => true)).toBeNull();
+		writeFileSync(ownerLockPath(home, 'acme'), 'not json');
+		expect(heldOwner(home, 'acme', () => true)).toBeNull();
+	});
+});
 
 describe('the owner lock', () => {
 	it('is taken when nothing holds the owner, and records the pid and the Home repo', () => {

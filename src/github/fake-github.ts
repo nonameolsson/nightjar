@@ -237,6 +237,11 @@ export class FakeGitHub {
 	private readonly updated = new Map<number, string>();
 	private lastUpdate = 0;
 	private readonly repoLabels = new Set<string>();
+	// the files committed to the default branch, by path
+	private readonly committed = new Map<string, string>();
+	// whether the owner is an organization, as against a user
+	private organization = false;
+	private archived = false;
 	// the commit each branch points at, as pushed
 	private readonly heads = new Map<string, string>();
 	// the commits each branch holds that its base lacks, oldest first, as pushed
@@ -542,6 +547,21 @@ export class FakeGitHub {
 		return [...this.repoLabels];
 	}
 
+	// The repo has `text` committed as `path` on its default branch, as a team's factory.json is.
+	commitFile(path: string, text: string): void {
+		this.committed.set(path, text);
+	}
+
+	// The owner of this repo is an organization, which lists its repos under `orgs/`; by default it is a user.
+	ownedByOrganization(): void {
+		this.organization = true;
+	}
+
+	// The repo is archived, so it takes no label and a listing of the owner's repos marks it.
+	archive(): void {
+		this.archived = true;
+	}
+
 	// The repo's issue statuses become `names`, in order; Done, Not planned and Duplicate close the issue they are set on. With none (null) the repo has no issue statuses, and `planning-statuses` answers 404.
 	setIssueStatuses(names: readonly string[] | null): void {
 		this.planning =
@@ -677,7 +697,24 @@ export class FakeGitHub {
 			return ok({ login: this.person, id: this.personId });
 		}
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
+		const account = this.accountRoute(call);
+		if (account !== undefined) return account;
 		if (method === 'POST' && path === `${repo}/labels`) return this.createLabel(call);
+		if (method === 'GET' && path === `${repo}/labels`) {
+			return ok(
+				page(
+					[...this.repoLabels].map((name) => ({ name })),
+					call.query
+				)
+			);
+		}
+		const file = new RegExp(`^${repo}/contents/(.+)$`).exec(path);
+		if (method === 'GET' && file) {
+			const text = this.committed.get(file[1] ?? '');
+			return text === undefined
+				? NOT_FOUND
+				: ok({ content: Buffer.from(text).toString('base64'), encoding: 'base64' });
+		}
 		const named = new RegExp(`^${repo}/labels/([^/]+)$`).exec(path);
 		if (method === 'GET' && named) {
 			return this.repoLabels.has(decodeURIComponent(named[1] ?? '')) ? ok({}) : NOT_FOUND;
@@ -745,6 +782,29 @@ export class FakeGitHub {
 		if (method === 'DELETE' && label)
 			return this.unlabel(issue, decodeURIComponent(label[1] ?? ''));
 		return NOT_FOUND;
+	}
+
+	// What GitHub says of the owner of this repo and of the repos it lists: `users/o` for the account, and the repos of it (this one and its siblings) under `orgs/o/repos` for an organization, `user/repos` for the signed-in person's own, and `users/o/repos` for another user's.
+	private accountRoute(call: GhCall): Run | undefined {
+		if (call.method !== 'GET') return undefined;
+		const owner = this.repo.split('/')[0] ?? '';
+		const path = call.path.toLowerCase();
+		const mine = owner.toLowerCase();
+		if (path === `users/${mine}`) {
+			return ok({ login: owner, type: this.organization ? 'Organization' : 'User' });
+		}
+		const lists =
+			path === `orgs/${mine}/repos`
+				? this.organization
+				: path === 'user/repos'
+					? mine === this.person.toLowerCase()
+					: path === `users/${mine}/repos` && !this.organization;
+		if (!lists) return path.endsWith('/repos') ? NOT_FOUND : undefined;
+		const all = [this, ...this.siblings.values()].map((fake) => ({
+			full_name: fake.repo,
+			archived: fake.archived
+		}));
+		return ok(page(all, call.query));
 	}
 
 	// GitHub answers 422 for a name the repo has, in the body as well as on stderr.
