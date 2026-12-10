@@ -39,7 +39,7 @@ export const ACTION_WORDS: Readonly<
 		again: 'Press again to stop it, Escape to keep it running',
 		hint: 'End the running Session and free its Slot',
 		working: 'Stopping',
-		done: 'Stop asked: its run is ending the Session',
+		done: 'Stopping',
 		failed: 'Could not stop'
 	},
 	giveGo: {

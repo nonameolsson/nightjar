@@ -1645,7 +1645,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .fleetkey .bmark { margin: 0; }
 .fleet .fleetkey .ringmark { background: var(--muted); border-radius: 50%; display: inline-block; height: 6px; margin: 4px; outline: 1.5px solid var(--ink); outline-offset: 2px; width: 6px; }
 .fleet .fleetkey .fkeys { margin-left: auto; }
-.fleet .fleetkey kbd { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: 11px/1.4 var(--mono); padding: 0 4px; }
+.fleet .fleetkey kbd { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: 11.5px/1.4 var(--mono); padding: 0 4px; }
 .fleet tr.fres button.fdismiss { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; min-height: 24px; padding: 0 4px; text-decoration: underline 1px; text-underline-offset: 3px; }
 .fleet tr.fres button.fdismiss[hidden] { display: none; }
 .fleet tr.fres button.fdismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

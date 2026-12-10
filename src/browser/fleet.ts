@@ -485,10 +485,12 @@ async function fleetAct(button: HTMLElement) {
 	};
 	showFleetResults();
 	const result = await fleetPost(action, target);
-	// a Stop that went through still runs until the run ends its Session, so its row keeps the Building mark until the line turns Stopped
+	// a Stop that went through goes on saying what is on its way, with the Building mark, until the line turns Stopped
+	const ending = result.ok && action === 'stop';
 	fleetResults[key] = {
 		...result,
-		working: result.ok && action === 'stop',
+		...(ending ? { text: String(FLEET_WORKING[action]) + ' ' + named + '…' } : {}),
+		working: ending,
 		...(lstate === undefined ? {} : { lstate })
 	};
 	fleetBusy.delete(key);

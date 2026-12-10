@@ -955,7 +955,7 @@ describe('the Fleet’s page script on a press', () => {
 		answer({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
 		await new Promise((done) => setImmediate(done));
 		await new Promise((done) => setImmediate(done));
-		expect(s.out.textContent).toBe('Stop asked: its run is ending the Session');
+		expect(s.out.textContent).toBe('Stopping #3, Feature 3…');
 		// the Build runs on until its run ends the Session, so the row keeps the Building mark
 		expect(s.out.dataset['working']).toBe('true');
 		// once a live swap draws the line Stopped, the line says it and the row goes
