@@ -1,6 +1,6 @@
 // The Blocking Features reader by what it finds of a Feature's waits on other Features, over a fake Tracker and a fake Code host.
 import { describe, expect, it, vi } from 'vitest';
-import { blockingFeatures } from './blocking-features.js';
+import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import type { Signal } from './signals.js';
@@ -211,6 +211,24 @@ describe('blockingFeatures', () => {
 		]);
 	});
 
+	it('names a blocker as before when the Tracker throws before it answers, as the fake does for an item it lacks', async () => {
+		const { tracker, host } = world();
+		await tracker.block('3', '11');
+		const featureOf = (id: string) => {
+			if (id === '11') throw new Error('no such item');
+			return tracker.featureOf(id);
+		};
+		const found = await blockingFeatures(
+			await tracker.tickets('1'),
+			{ standing: tracker.standing, featureOf },
+			host
+		);
+		expect(found.map((b) => [b.ticket.id, b.blocker, b.state])).toEqual([
+			['2', '11', null],
+			['3', '11', null]
+		]);
+	});
+
 	it('changes no Signal and posts nothing', async () => {
 		const { tracker, host } = world(['go']);
 		await draft(host, '10', 'Other Feature');
@@ -219,5 +237,31 @@ describe('blockingFeatures', () => {
 		await read(tracker, host);
 		expect(JSON.stringify([...tracker.items.values()])).toBe(before);
 		expect(host.pulls.map((p) => p.comments.length)).toEqual(comments);
+	});
+});
+
+describe('everyTicketWaits', () => {
+	it('is false while an open Ticket can still be built', async () => {
+		const { tracker, host } = world();
+		const tickets = await tracker.tickets('1');
+		expect(everyTicketWaits(tickets, await blockingFeatures(tickets, tracker, host))).toBe(false);
+	});
+
+	it('is true when every open Ticket waits, itself or through a Ticket of the Feature that does', async () => {
+		const { tracker, host } = world();
+		// #3 waits for #2, which waits on Feature #10
+		await tracker.block('3', '2');
+		const tickets = await tracker.tickets('1');
+		expect(everyTicketWaits(tickets, await blockingFeatures(tickets, tracker, host))).toBe(true);
+	});
+
+	it('leaves a closed Ticket out, and is false with no open Ticket', async () => {
+		const { tracker, host } = world();
+		tracker.close('3');
+		const tickets = await tracker.tickets('1');
+		expect(everyTicketWaits(tickets, await blockingFeatures(tickets, tracker, host))).toBe(true);
+		tracker.close('2');
+		const none = await tracker.tickets('1');
+		expect(everyTicketWaits(none, [])).toBe(false);
 	});
 });

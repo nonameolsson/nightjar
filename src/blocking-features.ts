@@ -43,6 +43,25 @@ async function standingOf(
 	return { pull, state: signals.some((s) => GIVEN.has(s)) ? 'queued' : 'no-go' };
 }
 
+// Whether no Ticket of `tickets`, the whole of one Feature's, can be built until a Blocking Feature moves: there is an open Ticket, and every open one waits on `blocked`, what the reader found of them, itself or through an open Ticket of the Feature that does.
+export function everyTicketWaits(
+	tickets: readonly Ticket[],
+	blocked: readonly BlockedTicket[]
+): boolean {
+	const open = tickets.filter((t) => t.open);
+	const held = new Set(blocked.map((b) => b.ticket.id));
+	for (let grew = true; grew;) {
+		grew = false;
+		for (const t of open) {
+			if (!held.has(t.id) && t.blockedBy.some((b) => b.open && held.has(b.id))) {
+				held.add(t.id);
+				grew = true;
+			}
+		}
+	}
+	return open.length > 0 && open.every((t) => held.has(t.id));
+}
+
 // Every open Ticket's wait on an open blocker outside `tickets`, the whole of one Feature's Tickets, in the Tickets' order and each Ticket's blockers' order. Each blocker's Feature, and each Blocking Feature's standing, is read once.
 export async function blockingFeatures(
 	tickets: readonly Ticket[],
@@ -56,7 +75,8 @@ export async function blockingFeatures(
 		if (tracker.featureOf === undefined) return null;
 		let found = owners.get(blocker);
 		if (found === undefined) {
-			found = tracker.featureOf(blocker);
+			// a Tracker that throws before it answers fails this blocker alone, as one that rejects does
+			found = Promise.resolve(blocker).then((id) => tracker.featureOf?.(id) ?? null);
 			owners.set(blocker, found);
 		}
 		return found;

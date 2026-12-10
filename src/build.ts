@@ -130,7 +130,17 @@ import type { Failure } from './session.js';
 import { openIssueOf } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
+import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import {
+	blockingHeadline,
+	blockingIds,
+	blockingLine,
+	blockingSteps,
+	blockingStop,
+	type BlockedTicket
+} from './blocking-words.js';
+import {
+	blockedStep,
 	conflictsStep,
 	draftStep,
 	featureAfterRunStep,
@@ -914,6 +924,11 @@ async function startFeature(
 	if (repo !== null && 'fault' in repo) return unbuildable(repo.fault);
 	// a Sweep holds the spec for many repos and is never built (docs/adr/0023); its Features are
 	if (reposOf(feature.body) !== null) return unbuildable(sweepNeverBuilt(id));
+	// what its Tickets wait on outside it, read before any worktree, setup, Preflight or Session: a Feature none of whose Tickets can be built yet is handed back now. That is a notice, not a hold: the Go is off, and the run does not take it again by itself (docs/adr/0007). A Feedback round's build answers its pull request whatever its Tickets wait on.
+	const blocked = await blockingFeatures(tickets, tracker, deps.codeHost);
+	if (started === undefined && everyTicketWaits(tickets, blocked)) {
+		return blockedStop(deps, { feature, note, tickets }, blocked, setup.signals);
+	}
 	const tree = await deps.openWorktree(
 		setup.root,
 		setup.worktrees,
@@ -926,22 +941,24 @@ async function startFeature(
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
-		tickets: noteTickets(feature, tickets, built),
+		tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
 		session: null,
 		pull: null
 	});
 	// the Tickets are planned once the branch says which are built
 	deps.status.doing(settingUp(progress(tickets, built, null)));
+	const picked =
+		started === undefined
+			? 'Nightjar picked this Feature up and is building it.'
+			: 'Nightjar is building this Feature again, for a request for changes on its pull request.';
 	await writeStatusNote(
 		deps,
 		feature,
 		{
 			state: 'building',
-			sentence:
-				started === undefined
-					? 'Nightjar picked this Feature up and is building it.'
-					: 'Nightjar is building this Feature again, for a request for changes on its pull request.',
-			tickets: noteTickets(feature, tickets, built),
+			// a Feature blocked partway says from the start where the build stops, and on what
+			sentence: withStop(picked, blocked),
+			tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
 			pull: null,
 			next: null,
 			session: null
@@ -965,7 +982,18 @@ async function startFeature(
 		);
 	}
 	const workflow = chosen.kind === 'workflow' ? chosen : null;
-	const run = new FeatureRun(deps, setup, feature, tree, tickets, built, workflow, show, started);
+	const run = new FeatureRun(
+		deps,
+		setup,
+		feature,
+		tree,
+		tickets,
+		built,
+		workflow,
+		show,
+		blocked,
+		started
+	);
 	where.now = () => run.whereabouts();
 	return run.build();
 }
@@ -1052,6 +1080,60 @@ async function needsInfoStop(
 	};
 	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
+}
+
+// A Building sentence of a Feature with Tickets that wait on Blocking Features, with where the build stops and on what; as it was when none waits.
+function withStop(sentence: string, blocked: readonly BlockedTicket[]): string {
+	const stop = blockingStop(blocked, hash);
+	if (stop === null) return sentence;
+	// a Ticket's Building sentence ends on its title, with no full stop
+	return `${sentence}${/[.!?]$/.test(sentence) ? '' : '.'} ${stop}`;
+}
+
+// The reason a hand-back records of Tickets that wait on Blocking Features, naming each once.
+const blockedWhy = (blocked: readonly BlockedTicket[]): string => {
+	const ids = blockingIds(blocked).map(hash);
+	return `its Tickets wait on ${ids.length === 1 ? 'another Feature' : 'other Features'}: ${ids.join(', ')}`;
+};
+
+// A Feature every open Ticket of which waits on a Blocking Feature, handed back as soon as the run took it: no worktree, setup, Preflight or Session. Needs info, as any Feature that built nothing; the headline names each Blocking Feature and where it stands, the comment each waiting Ticket's line, and the status and the Logbook record their ids, so the page tells this hand-back from others. The Go stays off: a person gives it again once the Blocking Features moved (docs/adr/0007).
+async function blockedStop(
+	deps: Deps,
+	of: { readonly feature: Feature; readonly note: Note; readonly tickets: readonly Ticket[] },
+	blocked: readonly BlockedTicket[],
+	names: SignalNames
+): Promise<FeatureOutcome> {
+	const { feature, note, tickets } = of;
+	const id = feature.id;
+	const built = new Set<ItemId>();
+	const left = waiting(tickets, built);
+	const next = blockedStep(names, blockingSteps(blocked, hash));
+	const why = blockedWhy(blocked);
+	// the Cause a Feature that built nothing with Tickets waiting has always had
+	const cause: Cause = 'question';
+	const blocking = blockingIds(blocked);
+	deps.status.happened({
+		kind: 'needs-info',
+		feature: id,
+		ticket: null,
+		why,
+		next,
+		cause,
+		blocking
+	});
+	note({ kind: 'handed', to: 'needsInfo', why, cause, blocking });
+	const asking: Asking = {
+		ask: {
+			sentence: blockingHeadline(blocked, hash) ?? 'Nightjar built nothing for this Feature.',
+			cause: `Nightjar built nothing and started no Session: no Ticket of this Feature can be built until another Feature moves. It did not keep the Go, so it will not take this Feature again by itself.\n\n${waitingList(left, hash, blocked)}`,
+			next
+		},
+		cause,
+		tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
+		session: null
+	};
+	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
+	return { kind: 'nothing', waiting: left };
 }
 
 // What a comment that needs a person says, before it names the Logbook.
@@ -1426,18 +1508,25 @@ async function tryStatusNote(
 
 // A Lone issue is its own Ticket, so its note lists none. The others are listed in Build order, `current` the one being built.
 // `links` are the comments that handed Tickets back, by Ticket; a Ticket still waiting links its comment.
+// `blocked`, what the Blocking Features reader found of them, names the Blocking Feature of a Ticket that waits outside the Feature, as the comment's waiting line does.
 export const noteTickets = (
 	feature: Feature,
 	tickets: readonly Ticket[],
 	built: ReadonlySet<ItemId>,
 	current: ItemId | null = null,
-	links: ReadonlyMap<ItemId, string> = new Map()
+	links: ReadonlyMap<ItemId, string> = new Map(),
+	blocked: readonly BlockedTicket[] = []
 ): NoteTicket[] =>
 	feature.lone === true
 		? []
 		: progress(buildOrder(tickets), built, current).map((t) => {
 				const handBack = t.state === 'waiting' ? links.get(t.id) : undefined;
-				return handBack === undefined ? t : { ...t, handBack };
+				const waits = blocked.find(
+					(b) => b.ticket.id === t.id && b.state !== null && t.why === `blocked by #${b.blocker}`
+				);
+				const said =
+					waits === undefined ? t : { ...t, why: `${t.why ?? ''}${blockingLine(waits, hash)}` };
+				return handBack === undefined ? said : { ...said, handBack };
 			});
 
 // The Signal calls on a Feature and its Tickets, each written to the Feature's Logbook once the Tracker has it; with `ticket`, the Signal is that Ticket's. Working put on the Feature names this process, which a later run asks to tell a run still going from one that ended without an outcome (`strandedOf`).
@@ -1598,6 +1687,8 @@ class FeatureRun {
 		private readonly built: Set<ItemId>,
 		private readonly workflow: { readonly name: string; readonly workflow: WorkflowConfig } | null,
 		private readonly show: ShowBuilding,
+		// what the Feature's Tickets wait on outside it, which the Status note, the comment and the draft name
+		private readonly blocked: readonly BlockedTicket[],
 		private readonly started?: Asked
 	) {
 		this.startedAt = deps.now();
@@ -2132,7 +2223,19 @@ class FeatureRun {
 
 	// The Tickets as the Status note lists them, `current` the one being built.
 	private listed(current: ItemId | null = null): NoteTicket[] {
-		return noteTickets(this.feature, this.tickets, this.built, current, this.handBackLinks);
+		return noteTickets(
+			this.feature,
+			this.tickets,
+			this.built,
+			current,
+			this.handBackLinks,
+			this.blocked
+		);
+	}
+
+	// What the Tickets left waiting wait on outside the Feature.
+	private blockedOf(left: readonly Waiting[]): BlockedTicket[] {
+		return this.blocked.filter((b) => left.some((w) => w.id === b.ticket.id));
 	}
 
 	// The Status note while `ticket` builds: Building, which Ticket of the Feature's it is, and the Tickets with their states. It rewrites the note and posts no comment.
@@ -2150,7 +2253,9 @@ class FeatureRun {
 			this.feature,
 			{
 				state: 'building',
-				sentence: this.said(buildingSentence({ ticket: listing, ...take, ...at })),
+				sentence: this.said(
+					withStop(buildingSentence({ ticket: listing, ...take, ...at }), this.blocked)
+				),
 				tickets: listed,
 				pull: null,
 				next: null,
@@ -3267,21 +3372,25 @@ class FeatureRun {
 			const why =
 				last.kind === 'repeated' ? `Tickets keep failing: ${last.why}` : 'it built nothing';
 			const cause = last.kind === 'repeated' ? REPEATED_CAUSE : this.ticketsCause(left);
+			const outside = this.blockedOf(left);
+			const blocking = outside.length === 0 ? {} : { blocking: blockingIds(outside) };
 			this.deps.status.happened({
 				kind: 'needs-info',
 				feature: id,
 				ticket: null,
 				why,
 				next,
-				cause
+				cause,
+				...blocking
 			});
-			this.note({ kind: 'handed', to: 'needsInfo', why, cause });
+			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
+			const waitsOn = last.kind === 'repeated' ? null : blockingHeadline(outside, hash);
 			const nothing: Ask = {
 				sentence:
 					last.kind === 'repeated'
 						? 'Nightjar stopped building this Feature and built nothing.'
-						: 'Nightjar built nothing for this Feature.',
-				cause: `${repeated}${waitingList(left)}`,
+						: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
+				cause: `${repeated}${waitingList(left, hash, this.blocked)}`,
 				next
 			};
 			await this.letGo(this.askEnd('needsInfo', nothing, cause));
@@ -3387,16 +3496,22 @@ class FeatureRun {
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
 			complete && this.workflow?.workflow.output === 'note' ? this.workflow.name : null;
+		// what the Tickets left waiting wait on outside the Feature, which a stop on waiting Tickets names as its cause
+		const blocked = this.blockedOf(left);
+		const waitsOn =
+			red === null && last.kind !== 'repeated'
+				? blockingHeadline(blocked, (n) => tracker.reference(n).text)
+				: null;
 		// one sentence, naming Tickets by the Tracker's reference, so the comment, the Status note and the pull request body read identically
 		const stopped =
 			!paused && (left.length > 0 || red !== null || repeated !== '')
-				? stoppedSentence({
+				? `${stoppedSentence({
 						left,
 						red,
 						repeated: last.kind === 'repeated' ? last.why : null,
 						name: (n) => tracker.reference(n).text,
 						lone: this.feature.lone === true
-					})
+					})}${waitsOn === null ? '' : ` ${waitsOn}`}`
 				: null;
 		const handedFor =
 			stopped ??
@@ -3423,6 +3538,7 @@ class FeatureRun {
 			whole,
 			done,
 			left,
+			blocked: this.blocked,
 			red,
 			flaky: this.flaky,
 			onBase,
@@ -3501,15 +3617,18 @@ class FeatureRun {
 				: last.kind === 'repeated'
 					? REPEATED_CAUSE
 					: this.ticketsCause(left);
+			// a stop with Tickets that wait on Blocking Features records them, whatever else stopped it
+			const blocking = blocked.length === 0 ? {} : { blocking: blockingIds(blocked) };
 			this.deps.status.happened({
 				kind: 'needs-info',
 				feature: id,
 				ticket: null,
 				why,
 				next,
-				cause
+				cause,
+				...blocking
 			});
-			this.note({ kind: 'handed', to: 'needsInfo', why, cause });
+			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
 			const failed =
 				red === null
 					? ''
@@ -3523,7 +3642,8 @@ class FeatureRun {
 							output: red.tail
 						});
 			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
-			const waitingPart = red === null || left.length > 0 ? waitingList(left) : '';
+			const waitingPart =
+				red === null || left.length > 0 ? waitingList(left, hash, this.blocked) : '';
 			ask = {
 				signal: 'needsInfo',
 				cause,
@@ -5851,9 +5971,6 @@ const noteSentence = (workflow: string): string =>
 const pausedSentence = (why: string) =>
 	`${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
 
-const BLOCKED_FROM_OUTSIDE =
-	", a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again.";
-
 // The most failing tests the comment names; more are counted, and the pull request lists them.
 const MOST_FAILING = 5;
 
@@ -5886,11 +6003,20 @@ function whatFailed(o: {
 	return lines.join('\n\n');
 }
 
-// `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host.
-function waitingList(left: readonly Waiting[], name: (id: ItemId) => string = hash): string {
+// `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host. `blocked`, what the Blocking Features reader found, names the Blocking Feature of a Ticket that waits outside the Feature; with none found for it, the line says only that its blocker is outside.
+function waitingList(
+	left: readonly Waiting[],
+	name: (id: ItemId) => string,
+	blocked: readonly BlockedTicket[]
+): string {
 	if (left.length === 0) return 'No Ticket is waiting.';
+	const outside = (w: Waiting) =>
+		blockingLine(
+			blocked.find((b) => b.ticket.id === w.id && b.blocker === w.blocker),
+			name
+		);
 	const line = (w: Waiting) =>
-		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? BLOCKED_FROM_OUTSIDE : ''}`;
+		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}`;
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
@@ -5929,6 +6055,8 @@ function pullBody(p: {
 	// in the order they were built, which is the order of the branch's commits
 	done: readonly Ticket[];
 	left: readonly Waiting[];
+	// what the Tickets wait on outside the Feature, which the Waiting section names
+	blocked: readonly BlockedTicket[];
 	red: { ticket: ItemId; tail: string; stop?: FixStop; broken?: true } | null;
 	// the tests a check showed red that its re-run did not, by the Ticket whose check it was; none for a check that never flaked
 	flaky: readonly { readonly ticket: ItemId | null; readonly tests: readonly string[] }[];
@@ -5993,7 +6121,7 @@ function pullBody(p: {
 		);
 	}
 	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
-	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref)}`);
+	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref, p.blocked)}`);
 	if (p.paused)
 		parts.push(
 			`## Paused\n\nThe run paused because ${p.paused}. It goes on from here when the Feature gets the Go again.`

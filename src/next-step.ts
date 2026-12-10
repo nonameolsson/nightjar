@@ -60,6 +60,12 @@ export const featureStopStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
 ];
 
+// Every open Ticket waits on a Blocking Feature, so nothing was built: the person sees to each one, in `steps` (src/blocking-words.ts words them), then gives this Feature the Go again; Nightjar does not take it again by itself (docs/adr/0007).
+export const blockedStep = (n: SignalNames, steps: readonly string[]): NextStep => [
+	...steps,
+	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
+];
+
 export function featureAfterRunStep(
 	n: SignalNames,
 	why: {

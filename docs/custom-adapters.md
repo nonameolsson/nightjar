@@ -233,7 +233,7 @@ To let `--watch` run Explorations and `nightjar doctor` list them, give the Trac
 		explorations: todo('explorations'),
 ```
 
-To let `nightjar doctor FEATURE` name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, and `doctor` names only the blocking item.
+To let `nightjar doctor FEATURE`, and a build's comment, Status note and draft pull request, name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, bar one thing: a Feature whose every open Ticket waits outside it is still handed back before any Session. `doctor` and the build then name only the blocking item.
 
 ```js
 		// the Feature that owns the item `id`, as { id, title, body }, read now: the item itself

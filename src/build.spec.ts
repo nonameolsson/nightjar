@@ -2078,9 +2078,195 @@ describe('buildFeature', () => {
 		expect(got).toMatchObject({ kind: 'nothing' });
 		expect(askedOf(world, 'build')).toEqual([]);
 		expect(JSON.stringify(got)).toContain('blocked by');
+		// #2 is a Ticket of Feature #1, which has the Go and no pull request yet
 		expect(world.tracker.said('9')[0]).toContain(
-			"#9 Fix the typo: blocked by #2, a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again."
+			'#9 Fix the typo: blocked by #2, a Ticket of Feature #1, which has no pull request yet (queued). Next step: wait for it, then give the Go again.'
 		);
+	});
+
+	describe('a Feature whose Tickets wait on Blocking Features', () => {
+		// Feature #1's #2 is blocked by #11, a Ticket of Feature #10, which has no Go; #3 waits for #2
+		function blockedWorld(): World {
+			const world = makeWorld();
+			world.tracker.add({ id: '11', title: 'Their Ticket' });
+			world.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			const two = world.tracker.items.get('2');
+			if (two) world.tracker.items.set('2', { ...two, blockedBy: ['11'] });
+			return world;
+		}
+
+		// the worktrees the build opened, by branch
+		function opening(world: World, d: Deps = deps(world)): { deps: Deps; opened: string[] } {
+			const opened: string[] = [];
+			return {
+				opened,
+				deps: {
+					...d,
+					openWorktree: (root, worktrees, branch, ...rest) => {
+						opened.push(branch);
+						return d.openWorktree(root, worktrees, branch, ...rest);
+					}
+				}
+			};
+		}
+
+		const WAITS_LINE =
+			'- #2 Share the function: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.';
+
+		it('hands it back with needs info before any worktree, setup, Preflight or Session when every open Ticket waits', async () => {
+			const world = blockedWorld();
+			const { deps: d, opened } = opening(world);
+			const got = await buildFeature(
+				d,
+				setup(world, { setupCommand: 'make deps', preflight: { enabled: true } }),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(world.asked).toEqual([]);
+			expect(world.setups).toEqual([]);
+			expect(opened).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(
+				'**Waiting on you**: Waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			const [asked, ...more] = world.tracker.said('1');
+			expect(more).toEqual([]);
+			expect(asked?.split('\n')[0]).toBe(
+				'**Waiting on you**: Waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			expect(asked).toContain(WAITS_LINE);
+			expect(asked).toContain('- #3 Use it in marks: blocked by #2');
+			expect(asked).toContain('1. Give #10 the Go.\n2. Then hand it back:');
+			// the Status note's Ticket line names the wait too
+			expect(world.tracker.note('1')).toContain(
+				'- #2 Share the function: waiting, blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
+			);
+		});
+
+		it('records the hand-back as Blocking Features, with their ids, in the status and the Logbook', async () => {
+			const world = blockedWorld();
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.happened).toMatchObject([
+				{
+					kind: 'needs-info',
+					feature: '1',
+					ticket: null,
+					why: 'its Tickets wait on another Feature: #10',
+					blocking: ['10']
+				}
+			]);
+			expect(world.logbook.all().filter((e) => e.kind === 'handed')).toMatchObject([
+				{ feature: '1', to: 'needsInfo', blocking: ['10'] }
+			]);
+		});
+
+		it('names every Blocking Feature and where it stands, with a link to its pull request', async () => {
+			const world = blockedWorld();
+			world.tracker.add({ id: '21', title: 'Second Ticket' });
+			world.tracker.add({ id: '20', title: 'Second', signals: ['go'], children: ['21'] });
+			const pull = await world.host.createDraft({
+				title: 'Second',
+				head: branchFor('20', 'Second'),
+				base: 'main',
+				body: 'Built.'
+			});
+			await world.tracker.block('3', '21');
+			await buildFeature(deps(world), setup(world), '1');
+
+			// in the Feature's own order of its Tickets, #3 before #2
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(
+				`**Waiting on you**: Waits on 2 other Features: #20 (draft open), #10 (no Go yet).`
+			);
+			const asked = world.tracker.said('1')[0] ?? '';
+			expect(asked).toContain(WAITS_LINE);
+			expect(asked).toContain(
+				`1. Merge #${String(pull.id)}, then give the Go again.\n2. Give #10 the Go.`
+			);
+			expect(world.happened[0]).toMatchObject({ blocking: ['20', '10'] });
+		});
+
+		it('does not keep the Go, so a later pass of the run does not take it again', async () => {
+			const world = blockedWorld();
+			const d = deps(world);
+			const s = setup(world);
+			const built: string[] = [];
+			const stop = new AbortController();
+			await queue(
+				{
+					tracker: world.tracker,
+					person: 'ann',
+					build: ({ id }) => {
+						built.push(id);
+						return buildFeature(d, s, id);
+					},
+					status: d.status,
+					now: d.now,
+					say: () => undefined,
+					// the run's first idle tick ends it
+					sleep: () => {
+						stop.abort();
+						return Promise.resolve();
+					},
+					signal: stop.signal,
+					signals: DEFAULT_SIGNAL_NAMES
+				},
+				false
+			);
+			expect(built).toEqual(['1']);
+			expect(world.tracker.signalsOf('1')).not.toContain('go');
+		});
+
+		it('builds every Ticket before one that waits, and says from its first Status note where the build stops', async () => {
+			const world = makeWorld();
+			world.tracker.add({ id: '11', title: 'Their Ticket' });
+			world.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			await world.tracker.block('3', '11');
+			const notes: string[] = [];
+			const write = world.tracker.statusNote;
+			world.tracker.statusNote = (id, body) => {
+				notes.push(body);
+				return write(id, body);
+			};
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2']);
+			expect(notes[0]?.split('\n')[1]).toBe(
+				'**Building**: Nightjar picked this Feature up and is building it. The build stops at #3, which waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			const body = world.host.pulls[0]?.body ?? '';
+			expect(body.split('\n')[0]).toBe(
+				'**Waiting on you**: Stopped with 1 Ticket waiting: #3. Waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			expect(body).toContain(
+				'- #3 Use it in marks: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
+			);
+			expect(world.tracker.said('1')[0]).toContain(
+				'- #3 Use it in marks: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
+			);
+			expect(world.happened.find((h) => h.kind === 'needs-info')).toMatchObject({
+				blocking: ['10']
+			});
+		});
+
+		it("keeps today's words on a Tracker without featureOf, and still hands it back before any Session", async () => {
+			const world = blockedWorld();
+			Reflect.deleteProperty(world.tracker, 'featureOf');
+			const { deps: d, opened } = opening(world);
+			await buildFeature(d, setup(world), '1');
+
+			expect(world.asked).toEqual([]);
+			expect(opened).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			const asked = world.tracker.said('1')[0] ?? '';
+			expect(asked.split('\n')[0]).toBe(
+				'**Waiting on you**: Waits on #11, a Ticket outside this Feature.'
+			);
+			expect(asked).toContain(
+				"- #2 Share the function: blocked by #11, a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again."
+			);
+			expect(world.happened[0]).toMatchObject({ blocking: ['11'] });
+		});
 	});
 
 	it("asks for each Ticket's build in the worktree, with the Tickets built before it and the Ticket's budget", async () => {

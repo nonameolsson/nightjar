@@ -66,6 +66,16 @@ describe('next steps', () => {
 		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 	});
 
+	it('sends a person from a Feature whose Tickets all wait to each Blocking Feature first, then to the Go', () => {
+		const got = next.blockedStep(names, [
+			'Give #10 the Go.',
+			'Merge #520, then give the Go again.'
+		]);
+		expect(got.slice(0, 2)).toEqual(['Give #10 the Go.', 'Merge #520, then give the Go again.']);
+		expect(got[2]).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+		expect(got).toHaveLength(3);
+	});
+
 	it('sends a person from a Feature with waiting Tickets to those Tickets first', () => {
 		const got = featureAfterRunStep(names, { waiting: true, red: false });
 		expect(got).toContain('waiting Tickets');

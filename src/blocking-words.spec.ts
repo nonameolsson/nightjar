@@ -2,8 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import {
 	blockingFault,
+	blockingHeadline,
+	blockingIds,
+	blockingLine,
 	blockingNextStep,
 	blockingStateWords,
+	blockingSteps,
+	blockingStop,
 	type BlockedTicket
 } from './blocking-words.js';
 import { checkFeatureTickets } from './doctor-feature.js';
@@ -72,6 +77,103 @@ describe('the state and its Next step, in their words', () => {
 			const b: BlockedTicket = { ...WAITS, state, pull: PULL };
 			expect([blockingStateWords(b, ref), blockingNextStep(b, ref)]).toEqual([words, next]);
 		}
+	});
+});
+
+describe('blockingLine', () => {
+	it('names the Blocking Feature, links its pull request, and gives the state and Next step', () => {
+		expect(blockingLine({ ...WAITS, state: 'draft', pull: PULL }, ref)).toBe(
+			', a Ticket of Feature #471, whose pull request is [#520](https://code.example/pull/520) (draft open). Next step: merge #520, then give the Go again.'
+		);
+		expect(blockingLine(WAITS, ref)).toBe(
+			', a Ticket of Feature #471, which has no pull request yet (no Go yet). Next step: give #471 the Go.'
+		);
+		expect(blockingLine({ ...WAITS, feature: null, state: 'no-feature' }, ref)).toBe(
+			', which is open (#472 has no Feature). Next step: close #472, then give the Go again.'
+		);
+	});
+
+	it("keeps today's words when no state is known", () => {
+		const today =
+			", a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again.";
+		expect(blockingLine(undefined, ref)).toBe(today);
+		expect(blockingLine({ ...WAITS, feature: null, state: null }, ref)).toBe(today);
+	});
+});
+
+describe('blockingHeadline', () => {
+	const other: BlockedTicket = {
+		ticket: { id: '512', title: 'Ours too' },
+		blocker: '481',
+		feature: { id: '480', title: 'Another' },
+		pull: null,
+		state: 'no-go'
+	};
+
+	it('names one Blocking Feature and where it stands, in each state', () => {
+		const said = (over: Partial<BlockedTicket>) => blockingHeadline([{ ...WAITS, ...over }], ref);
+		expect(said({})).toBe('Waits on Feature #471, which has no Go and no pull request yet.');
+		expect(said({ state: 'queued' })).toBe(
+			'Waits on Feature #471, which is queued and has no pull request yet.'
+		);
+		expect(said({ state: 'draft', pull: PULL })).toBe(
+			'Waits on Feature #471, whose draft pull request #520 is open.'
+		);
+		expect(said({ state: 'waiting' })).toBe('Waits on Feature #471, which waits on a person.');
+		expect(said({ state: 'merged-open' })).toBe(
+			'Waits on Feature #471, whose pull request merged but left #472 open.'
+		);
+		expect(said({ feature: null, state: 'no-feature' })).toBe(
+			'Waits on #472, which has no Feature and must close first.'
+		);
+		expect(said({ feature: null, state: null })).toBe(
+			'Waits on #472, a Ticket outside this Feature.'
+		);
+	});
+
+	it('names each of several Blocking Features once, with its state', () => {
+		const draft: BlockedTicket = { ...WAITS, state: 'draft', pull: PULL };
+		expect(blockingHeadline([draft, { ...draft, ticket: other.ticket }, other], ref)).toBe(
+			'Waits on 2 other Features: #471 (draft open), #480 (no Go yet).'
+		);
+		expect(blockingHeadline([draft, { ...other, feature: null, state: 'no-feature' }], ref)).toBe(
+			'Waits on Feature #471 (draft open), #481 (no Feature).'
+		);
+	});
+
+	it('says nothing when nothing waits', () => {
+		expect(blockingHeadline([], ref)).toBeNull();
+		expect(blockingStop([], ref)).toBeNull();
+	});
+});
+
+describe('blockingStop', () => {
+	it('names the Tickets the build stops at, and what they wait on', () => {
+		expect(blockingStop([WAITS], ref)).toBe(
+			'The build stops at #511, which waits on Feature #471, which has no Go and no pull request yet.'
+		);
+		expect(blockingStop([WAITS, { ...WAITS, ticket: { id: '513', title: 'Third' } }], ref)).toBe(
+			'The build stops at #511 and #513, which wait on Feature #471, which has no Go and no pull request yet.'
+		);
+	});
+});
+
+describe('blockingSteps and blockingIds', () => {
+	it('gives each wait its Next step once, as a sentence, and each Blocking Feature its id once', () => {
+		const draft: BlockedTicket = {
+			...WAITS,
+			ticket: { id: '512', title: 'Ours too' },
+			feature: { id: '480', title: 'Another' },
+			state: 'draft',
+			pull: PULL
+		};
+		const lone: BlockedTicket = { ...WAITS, blocker: '490', feature: null, state: 'no-feature' };
+		expect(blockingSteps([WAITS, WAITS, draft, lone], ref)).toEqual([
+			'Give #471 the Go.',
+			'Merge #520, then give the Go again.',
+			'Close #490, then give the Go again.'
+		]);
+		expect(blockingIds([WAITS, WAITS, draft, lone])).toEqual(['471', '480', '490']);
 	});
 });
 
