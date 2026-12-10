@@ -508,6 +508,38 @@ describe('the Fleet', () => {
 		expect(fleetOf(page).split(folded).join('')).not.toContain('data-ffilter=');
 	});
 
+	it('marks what stands in a Pull request Feature’s draft beside its Standing, worst first, as the other views draw it', async () => {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		host.setChecks(pull, {
+			pending: false,
+			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: '' }]
+		});
+		host.setConflict(pull, 'yes');
+		started('12', 0);
+		log('12', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		// handed back after its draft opened, so it is still in play on the Fleet
+		log('12', 10, { kind: 'handed', to: 'human', why: 'the conflict needs a person' });
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'] });
+		await open({
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		await vi.waitFor(async () => {
+			expect(lineOf(await get(), '12')).toContain('class="pf cf"');
+		});
+		const cell = /<td class="col-state">[^]*?<\/td>/.exec(lineOf(await get(), '12'))?.[0] ?? '';
+		expect(cell).toMatch(
+			/^<td class="col-state">Pull request <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span><\/td>$/
+		);
+	});
+
 	it('opens the Feature’s Logbook at the Build, links its draft, and while it builds its branch’s compare view', async () => {
 		world();
 		await open();

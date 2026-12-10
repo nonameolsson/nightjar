@@ -68,6 +68,27 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.facts .pf { white-space: normal; }');
 	});
 
+	it('draws the Fleet’s pull request facts with the one set of marks, set off from the Standing and the draft’s word', () => {
+		// the Sweep grid's own check marks gave way to the facts' marks every view draws
+		expect(STYLE).not.toContain('.cmark');
+		expect(STYLE).toContain('.fleet td.col-state .pfs { margin-left: 6px; }');
+		expect(STYLE).toContain('.fleet td.col-draft .prk { margin-right: 6px;');
+	});
+
+	it('sets the Logbook’s pull request facts on a wrapping line under its link, and spaces the conflict chip from its sentence', () => {
+		expect(STYLE).toContain(
+			'.lb-body .wf-sum .pfs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }'
+		);
+		expect(STYLE).toContain('.lb-body .wf-sum .pfs .pf + .pf { margin-left: 0; }');
+		expect(STYLE).toContain('.lb-note .pf { margin-right: 4px; }');
+	});
+
+	it('marks a Lost row that answered a pull request’s fact in Fault Red, set off from its name', () => {
+		expect(STYLE).toContain(
+			'.lost .what .fm { color: var(--fault); margin-right: 6px; vertical-align: -2px; }'
+		);
+	});
+
 	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'

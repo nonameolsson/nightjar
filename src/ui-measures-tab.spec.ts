@@ -355,6 +355,11 @@ describe('measuresTab', () => {
 		expect(win).toContain(
 			'<span class="name">Conflict fixes</span><span class="meter" aria-hidden="true"></span>'
 		);
+		// a kind that answered a pull request's fact wears that fact's mark before its name, as every view draws it; the others wear none
+		expect(row('lost-30-conflicts')).toMatch(
+			/<span class="what"><svg class="fm"[^]*?<\/svg>Conflict fixes<\/span>/
+		);
+		expect(row('lost-30-review-rounds')).toContain('<span class="what">Review rounds</span>');
 	});
 
 	it('labels the daily chart with the costliest day and the Daily limit, dates it every so often, and says in its table which days passed the limit', () => {

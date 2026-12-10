@@ -495,6 +495,7 @@ tr[hidden] { display: none; }
 .lost .amount b { font-weight: 600; }
 .lost .share { color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
 .lost summary .delta { justify-self: start; }
+.lost .what .fm { color: var(--fault); margin-right: 6px; vertical-align: -2px; }
 /* what of a row's dollars no change to the repo prevents, on a line under the row that ends where its dollars do */
 .lost .notyours { color: var(--muted); font-size: 13px; grid-column: 2 / 5; grid-row: 2; text-align: right; }
 /* as long as the row's share of the window's spend, in Fault Red as the lead's dollars are; the other bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
@@ -1123,6 +1124,11 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .wm-return-head { fill: var(--muted); }
 .wm-head-off { fill: none; stroke: var(--muted); }
 .wm-agent, .wm-nightjar { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+/* a box that answers a fact of the draft wears that fact's mark in its hue, as every view draws it */
+.wm-fact-conflict, .wm-fact-red { color: var(--fault); }
+.wm-off .wm-fact, .wf-row-off .wm-fact { color: var(--muted); }
+span.wm-fact .fm { vertical-align: -2px; }
+.wf-answers { margin: 6px 0 0; }
 .wm-person { fill: var(--ask); stroke: var(--ask); stroke-width: 1.5; }
 .wm-stage { fill: var(--muted); font: 500 12px var(--sans); }
 .wm-bracket, .wm-flow { fill: none; stroke: var(--muted); }
@@ -1138,6 +1144,7 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .lb-open b { font-weight: 600; }
 .lb-open small { color: var(--muted); font-size: 12px; }
 .lb-rounds, .lb-note { color: var(--muted); font-size: 12px; margin: 0; }
+.lb-note .pf { margin-right: 4px; }
 /* the choices: each its name and the line that says what it starts; Give the Go is the one button, whose own row (.sactions) sits inline in its item */
 .lb-choices { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
 .lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
@@ -1199,6 +1206,8 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .lb-body .wf-sum { display: block; }
 .lb-body .wf-sum > div { align-items: baseline; display: grid; gap: 12px; grid-template-columns: 5.5rem minmax(0, 1fr); padding: 2px 0; }
 .lb-body .wf-sum dt { margin: 0; }
+.lb-body .wf-sum .pfs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lb-body .wf-sum .pfs .pf + .pf { margin-left: 0; }
 @media (min-width: 1100px) {
 	.lb-body { gap: 0 24px; }
 	.lb-body > .wf-side { align-self: stretch; border-left: 1px solid var(--line); border-top: 0; margin-top: 0; padding: 8px 0 0 24px; }
@@ -1431,7 +1440,10 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fresult.sresult { margin: 0 0 8px; max-width: 40rem; }
 .fresult[data-ok="false"]::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
 .fleet tr:is(.fline[data-lstate="failed"], [data-bstate="failed"]) td.col-bstate { color: var(--fault); }
-.fleet tr[data-sstate="failed"] td.col-bstate, .fleet tr[data-checks="red"] td.col-checks { color: var(--fault); }
+.fleet tr[data-sstate="failed"] td.col-bstate { color: var(--fault); }
+/* a Pull request line's facts after its Standing, and the Sweep grid's draft mark before its word */
+.fleet td.col-state .pfs { margin-left: 6px; }
+.fleet td.col-draft .prk { margin-right: 6px; vertical-align: -1px; }
 .bmark { --bh: var(--gray); background: var(--bh); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
 .bmark[data-bstate="queued"] { --bh: var(--purple); border-radius: 2px; }
 .bmark[data-bstate="building"] { --bh: var(--blue); background: conic-gradient(var(--bh) 0 50%, transparent 0); border: 1.5px solid var(--bh); }
@@ -1550,11 +1562,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
 .prk.closed { background: linear-gradient(135deg, transparent 42%, var(--gray) 42% 58%, transparent 58%); border-radius: 50%; }
-.cmark, .rmark { display: inline-block; flex: none; margin-right: 6px; vertical-align: -1px; }
-.cmark { background: var(--gray); border-radius: 50%; height: 10px; width: 10px; }
-.cmark[data-checks="green"] { background: var(--built); }
-.cmark[data-checks="red"] { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border: 1.5px solid var(--fault); }
-.cmark[data-checks="running"] { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); }
+.rmark { display: inline-block; flex: none; margin-right: 6px; vertical-align: -1px; }
 .rmark { background: var(--gray); border-radius: 1px; height: 4px; width: 14px; vertical-align: 2px; }
 .rmark[data-release="in-release"] { background: var(--built); }
 .rmark[data-release="not-yet"] { background: none; border: 1.5px dashed var(--gray); height: 6px; vertical-align: 1px; }

@@ -17,6 +17,8 @@ A Workflow lives in `factory.json` under `workflows`, and a Feature picks one wi
 
 A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no Step runs and it builds as usual. A name no Workflow has marks the Feature as needing info, with a comment naming the Workflows that exist.
 
+`nightjar ui`'s Workflows page (`/workflows`) draws each Workflow's build loop as a map of boxes, or as a table, each box opening its detail. The Conflict fix and the Pull-check fix boxes wear the mark the Table gives the fact each answers, a conflict and red Pull checks, and their detail says "Answers" beside that fact's chip; on a box that is off, the mark is grey.
+
 ## Use a shipped Workflow
 
 Nightjar ships fourteen, in [`templates/workflows/`](../../templates/workflows/): the five below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.

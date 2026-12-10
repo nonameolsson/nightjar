@@ -473,6 +473,19 @@ describe('the parts of a build on its Logbook page', () => {
 			expect(card).toContain('4 Sessions');
 		});
 
+		it("puts the pull request's facts under its link, and nothing where none are known", () => {
+			const withPull = book(
+				review(axisRun('standards', 'changes', 0.25)),
+				decision({ kind: 'pullOpened', url: 'https://example.test/o/app/pull/7', created: true })
+			);
+			const stamp = (at: string) => escape(at);
+			const chip = html`<span class="pf chk red">red</span>`;
+			expect(aboutCard(withPull, stamp, false, '', chip)).toContain(
+				'pull/7</a><span class="pfs"><span class="pf chk red">red</span></span>'
+			);
+			expect(aboutCard(withPull, stamp)).not.toContain('class="pfs"');
+		});
+
 		it('counts the cost card once for each Review, and every Session in its time and dollars', () => {
 			const about = aboutCard(
 				book(review(axisRun('standards', 'changes', 0.25), axisRun('spec', 'approve', 0.5))),
@@ -789,6 +802,12 @@ describe('the run card', () => {
 				expect(line.indexOf('Review rounds used')).toBeLessThan(line.indexOf(conflict));
 				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf('lb-choices'));
 				expect(line).not.toContain(stale);
+			});
+
+			it('marks the conflict line with the conflict chip the Table and the Board draw', () => {
+				expect(shown(handed, { conflict: true })).toMatch(
+					/<p class="lb-note"><span class="pf cf"><svg[^]*?<\/svg>conflict<\/span> The draft conflicts/
+				);
 			});
 
 			it('says nothing of a conflict when the draft has none, or the Code host cannot tell', () => {
