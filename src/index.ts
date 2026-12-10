@@ -50,6 +50,7 @@ export type {
 	BotPull,
 	ChangeRequest,
 	Choice,
+	ChoicePick,
 	CodeHost,
 	CommitCheckState,
 	ConflictState,
@@ -66,6 +67,7 @@ export type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ChoiceQuestion,
 	ReleaseState,
 	Review,
 	ReviewIssue
@@ -73,10 +75,15 @@ export type {
 export {
 	isReviewThread,
 	personReplied,
+	pickedIn,
 	placeIssues,
+	questionsWith,
+	readPick,
+	readQuestion,
 	resolvedByLaterReview,
 	reviewText,
 	threadText,
+	type AskedQuestion,
 	type LineIssue,
 	type ThreadComment
 } from './review-threads.js';

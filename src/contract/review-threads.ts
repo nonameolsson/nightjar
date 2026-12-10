@@ -1,6 +1,6 @@
 // The Review threads contract (docs/custom-adapters.md): run over a Code host that has the optional `postReview`.
 import assert from 'node:assert/strict';
-import type { CodeHost, PostedReview, Pull, Review } from '../code-host.js';
+import type { Choice, CodeHost, PostedReview, Pull, Review } from '../code-host.js';
 import { endsWithFooter } from '../footer.js';
 import { has, type ContractCase } from './case.js';
 import type {
@@ -146,6 +146,51 @@ const ONE_LEFT: Review = {
 	verdict: 'changes',
 	summary: 'One bug left.',
 	issues: [{ file: 'src/a.ts', line: 8, problem: 'Still slow.', fix: 'agent' }]
+};
+
+// two Choices for a person's issue, the recommended one first as Nightjar letters them
+const TWO_WAYS: readonly Choice[] = [
+	{
+		letter: 'A',
+		label: 'Accept the gap',
+		consequence: 'The entry stays unwritten.',
+		recommended: true
+	},
+	{
+		letter: 'B',
+		label: 'Write the entry',
+		consequence: 'The Queue writes it on each pass.',
+		recommended: false
+	}
+];
+
+// a Review with two person's issues with Choices on lines of the diff, then an agent's issue and a person's issue with none
+const TWO_CALLS: Review = {
+	verdict: 'changes',
+	summary: 'Two calls for a person.',
+	issues: [
+		{
+			file: 'src/b.ts',
+			line: 4,
+			problem: 'Accept the gap, or have the Queue write the entry?',
+			fix: 'person',
+			axis: 'spec',
+			choices: TWO_WAYS
+		},
+		{ file: 'src/a.ts', line: 2, problem: 'Off by one.', fix: 'agent' },
+		{ file: 'src/a.ts', line: 5, problem: 'Pick a cache size.', fix: 'person' },
+		{
+			file: 'src/a.ts',
+			line: 9,
+			problem: 'Resume at once, or back off?',
+			fix: 'person',
+			choices: [
+				{ letter: 'A', label: 'Back off', consequence: 'It waits a minute.', recommended: true },
+				{ letter: 'B', label: 'Resume', consequence: 'It goes on at once.', recommended: false },
+				{ letter: 'C', label: 'Ask', consequence: 'It asks a person.', recommended: false }
+			]
+		}
+	]
 };
 
 // the thread on `place`, as `file:line`
@@ -444,6 +489,101 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 			assert.deepEqual(
 				(await host.feedback(pull)).map((f) => f.id),
 				[id]
+			);
+		}
+	),
+
+	reviewCase(
+		"reads a trusted reply whose first word is a letter of its Review thread's Choices as Feedback that picks it, the rest of the reply its note; any other reply picks nothing",
+		async ({ host, bench, pull }) => {
+			if (host.feedback === undefined || host.questions === undefined) return;
+			await host.postReview(pull, TWO_CALLS);
+			const threads = await bench.threads(pull);
+			const choices = at(threads, 'src/b.ts:4');
+			const open = at(threads, 'src/a.ts:5');
+			const say = (thread: ShownThread, body: string, author = PERSON, trusted = true) =>
+				bench.reply(pull, thread.id, { author, body, trusted });
+			const picked = await say(choices, 'b) keep the log line');
+			const bare = await say(choices, 'A');
+			const why = await say(choices, 'Because the log is noisy.');
+			const other = await say(choices, 'C: neither');
+			const untrusted = await say(choices, 'B', 'mallory', false);
+			const none = await say(open, 'A');
+			const [question] = await host.questions(pull);
+			assert.ok(question !== undefined, 'the Review thread with Choices is a question');
+			const got = await host.feedback(pull);
+			const pickOf = (id: string) => {
+				const found = got.find((f) => f.id === id);
+				assert.ok(found !== undefined, `the feedback holds ${id}`);
+				return found.pick;
+			};
+			assert.deepEqual(pickOf(picked), {
+				question: question.id,
+				letter: 'B',
+				note: 'keep the log line'
+			});
+			assert.deepEqual(pickOf(bare), { question: question.id, letter: 'A', note: '' });
+			for (const id of [why, other, untrusted, none]) {
+				assert.equal(pickOf(id), undefined, `${id} picks nothing`);
+			}
+		}
+	),
+
+	reviewCase(
+		"lists each person's issue with Choices of the last posted Review in its order, with its latest trusted pick",
+		async ({ host, bench, pull }) => {
+			if (host.feedback === undefined || host.questions === undefined) return;
+			assert.deepEqual(await host.questions(pull), [], 'no Review posted, no questions');
+			await host.postReview(pull, TWO_CALLS);
+			const threads = await bench.threads(pull);
+			const first = at(threads, 'src/b.ts:4');
+			await bench.reply(pull, first.id, { author: PERSON, body: 'a', trusted: true });
+			const latest = await bench.reply(pull, first.id, {
+				author: PERSON,
+				body: 'B: but keep the log line',
+				trusted: true
+			});
+			await bench.reply(pull, first.id, { author: 'mallory', body: 'A', trusted: false });
+			const third = at(threads, 'src/a.ts:9');
+			await bench.reply(pull, third.id, { author: 'mallory', body: 'C', trusted: false });
+
+			const listed = await host.questions(pull);
+			assert.deepEqual(
+				listed.map((q) => [q.problem, q.choices.map((c) => c.letter)]),
+				[
+					['Accept the gap, or have the Queue write the entry?', ['A', 'B']],
+					['Resume at once, or back off?', ['A', 'B', 'C']]
+				]
+			);
+			const [gap, resume] = listed;
+			assert.ok(gap !== undefined && resume !== undefined);
+			assert.deepEqual(gap.choices, TWO_WAYS);
+			assert.notEqual(gap.id, resume.id);
+			const { pick } = gap;
+			assert.deepEqual(
+				[pick?.id, pick?.author, pick?.trusted, pick?.pick],
+				[latest, PERSON, true, { question: gap.id, letter: 'B', note: 'but keep the log line' }]
+			);
+			assert.equal(resume.pick, undefined, 'an untrusted pick is none');
+
+			await host.postReview(pull, {
+				verdict: 'changes',
+				summary: 'One call left.',
+				issues: [
+					{
+						file: 'src/a.ts',
+						line: 40,
+						problem: 'Keep the old flag?',
+						fix: 'person',
+						choices: TWO_WAYS
+					}
+				]
+			});
+			const later = await host.questions(pull);
+			assert.deepEqual(
+				later.map((q) => [q.problem, q.pick]),
+				[['Keep the old flag?', undefined]],
+				"only the last Review's questions are listed"
 			);
 		}
 	)

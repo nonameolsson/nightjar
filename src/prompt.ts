@@ -1,7 +1,7 @@
 // The Feature and Ticket text reach the agent as material inside these rules, never in their place.
 import { z } from 'zod';
 import { PAGE_PATH } from './capture.js';
-import type { Feedback } from './code-host.js';
+import type { ChoiceQuestion, Feedback } from './code-host.js';
 import { sandboxBlockedIn } from './gate.js';
 import type { ProofResult } from './proof.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
@@ -836,6 +836,8 @@ export interface FeedbackContext {
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// only trusted feedback, none of it answered yet
 	readonly feedback: readonly Feedback[];
+	// the person's issues the picks among `feedback` answer; a pick whose issue is not here reads as any other feedback
+	readonly questions?: readonly Omit<ChoiceQuestion, 'pick'>[];
 	readonly allowed: readonly string[];
 	readonly check: string;
 	readonly rules?: string;
@@ -848,15 +850,50 @@ function feedbackPlace(f: Feedback): string {
 	return `${code(at)}${f.outdated === true ? ', on an earlier version' : ''}`;
 }
 
+// A piece of feedback that picks a Choice: the issue the Review left a person, every Choice it offered, the one picked and the person's note.
+function pickText(
+	f: Feedback,
+	question: Omit<ChoiceQuestion, 'pick'>,
+	letter: string,
+	note: string
+): string {
+	const choices = question.choices
+		.map((ch) => `- ${choiceLine(ch)}${ch.letter === letter ? ' **(picked)**' : ''}`)
+		.join('\n');
+	const said = note === '' ? 'They added no note.' : `Their note:\n\n${note}`;
+	return `## ${code(f.id)}: a pick by ${f.author}, on ${feedbackPlace(f)}
+
+The issue the Review left a person: ${question.problem}
+
+The Choices it offered:
+
+${choices}
+
+They picked **${letter}**. ${said}`;
+}
+
+// One piece of feedback as the Session reads it; a pick shows its issue and Choices.
+function feedbackItem(f: Feedback, questions: readonly Omit<ChoiceQuestion, 'pick'>[]): string {
+	const question = questions.find((q) => q.id === f.pick?.question);
+	if (f.pick !== undefined && question !== undefined) {
+		return pickText(f, question, f.pick.letter, f.pick.note);
+	}
+	return `## ${code(f.id)}: ${f.kind} by ${f.author}, on ${feedbackPlace(f)}\n\n${f.body}`;
+}
+
+// What the Session is told of picks, when it was given any.
+const PICK_RULE =
+	'\n- A piece headed "a pick" is a person\'s answer to an issue the Review left them: carry out the Choice they picked, with their note, and nothing beyond it. In its entry say whether you changed code for it, or why nothing needed to change; a pick that needs no change is still answered.';
+
 // A Feedback round's Session: the trusted feedback on the Feature's draft pull request, and the branch's diff it was given on.
 export function feedbackPrompt(c: FeedbackContext): string {
 	const cut = c.diff.truncated ? ' It is cut here; the rest is in git.' : '';
-	const items = c.feedback
-		.map((f) => `## ${code(f.id)}: ${f.kind} by ${f.author}, on ${feedbackPlace(f)}\n\n${f.body}`)
-		.join('\n\n---\n\n');
+	const questions = c.questions ?? [];
+	const items = c.feedback.map((f) => feedbackItem(f, questions)).join('\n\n---\n\n');
+	const picks = c.feedback.some((f) => questions.some((q) => q.id === f.pick?.question));
 	return `Nobody is at the keyboard. This session runs headless under Nightjar, and no one can answer a question while it runs.
 
-- You answer the feedback on the Feature's draft pull request below, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. Answer it by changing the code. Nightjar replies to each piece you answer, naming the commit.
+- You answer the feedback on the Feature's draft pull request below, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. Answer it by changing the code. Nightjar replies to each piece you answer, naming the commit.${picks ? PICK_RULE : ''}
 - A line comment "on an earlier version" was left on code that has changed since; check whether it still applies.
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your work.
 - The Feature and the feedback are below; do not try to fetch them, as you have no network.

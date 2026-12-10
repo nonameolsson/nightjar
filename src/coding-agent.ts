@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './base-rules.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
-import type { Feedback } from './code-host.js';
+import type { ChoiceQuestion, Feedback } from './code-host.js';
 import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
 import {
 	BUILD_SCHEMA,
@@ -240,6 +240,8 @@ export interface FeedbackRequest extends Work {
 	readonly feature: Feature;
 	// only trusted feedback, none of it named in a Factory-Feedback trailer yet
 	readonly feedback: readonly Feedback[];
+	// the person's issues the picks among `feedback` answer, each with its problem and every Choice; left out when none picks
+	readonly questions?: readonly Omit<ChoiceQuestion, 'pick'>[];
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
 	readonly minutes?: number;
@@ -853,6 +855,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					base: req.at.base,
 					diff: req.diff,
 					feedback: req.feedback,
+					...(req.questions === undefined ? {} : { questions: req.questions }),
 					allowed: setup.allowedCommands,
 					check: setup.check,
 					...(setup.rules === undefined ? {} : { rules: setup.rules })

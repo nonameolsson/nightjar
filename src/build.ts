@@ -1980,13 +1980,13 @@ class FeatureRun {
 		return ended;
 	}
 
-	// Each piece of feedback the round answered gets a reply naming its commit, once the commit is pushed.
+	// Each piece of feedback the round answered gets a reply naming its commit, and a pick the Choice it acted on, once the commit is pushed.
 	private async replyToFeedback(pull: Pull): Promise<void> {
 		const { codeHost } = this.deps;
 		const round = this.answered;
 		if (round === null || codeHost.reply === undefined) return;
-		for (const { feedback, note } of round.answered) {
-			await codeHost.reply(pull, feedback.id, replyText(round.commit, note));
+		for (const { feedback, note, choice } of round.answered) {
+			await codeHost.reply(pull, feedback.id, replyText(round.commit, note, choice));
 		}
 	}
 

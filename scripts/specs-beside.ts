@@ -26,7 +26,7 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
-		'the change only re-exports the Choice type beside Review and ReviewIssue; the behaviour it types is specced in src/prompt.spec.ts and src/review-threads.spec.ts'
+		"the change adds types only (the Choice re-export, Feedback's pick, ChoiceQuestion) and the optional questions method on the CodeHost interface; what they carry is specced in src/prompt.spec.ts, src/review-threads.spec.ts and the Review threads contract each Code host's spec runs"
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.

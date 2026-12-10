@@ -18,12 +18,21 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ChoiceQuestion,
 	ReleaseState,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { publishedByNightjar } from '../publish.js';
-import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import {
+	pickedIn,
+	placeIssues,
+	questionsWith,
+	readQuestion,
+	resolvedByLaterReview,
+	reviewText,
+	threadText
+} from '../review-threads.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import type { DiffFile } from '../contract/code-host.js';
@@ -460,9 +469,30 @@ export class FakeCodeHost implements CodeHost {
 			body: failedCheckBody(check.name, check.output)
 		});
 
+	// a trusted reply in a Review thread with Choices that picks one carries its pick
 	feedback = (pull: Pull): Promise<Feedback[]> => {
 		const said = (f: Feedback) => f.body.trim() !== '' && !endsWithFooter(f.body);
-		return Promise.resolve((this.given.get(pull.id) ?? []).filter(said));
+		const picked = (f: Feedback) => {
+			const thread = this.threadOf(pull, f.id);
+			const first = thread?.review === undefined ? undefined : thread.comments[0];
+			if (first === undefined || first.id === f.id) return f;
+			const asked = readQuestion(first.body);
+			return asked === null ? f : pickedIn(f, { id: first.id, choices: asked.choices });
+		};
+		return Promise.resolve((this.given.get(pull.id) ?? []).filter(said).map(picked));
+	};
+
+	// the Review threads with Choices of the pull request's last posted review, in the order it started them
+	questions = async (pull: Pull): Promise<ChoiceQuestion[]> => {
+		const last = this.reviews.findLast((r) => r.pull === pull.id);
+		if (last === undefined) return [];
+		const asked = this.lineThreads.flatMap((t) => {
+			const first = t.comments[0];
+			if (t.pull !== pull.id || t.review !== last.url || first === undefined) return [];
+			const question = readQuestion(first.body);
+			return question === null ? [] : [{ id: first.id, ...question }];
+		});
+		return questionsWith(asked, await this.feedback(pull));
 	};
 
 	reply = (pull: Pull, feedbackId: string, body: string): Promise<void> => {

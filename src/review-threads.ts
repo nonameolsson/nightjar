@@ -1,13 +1,18 @@
 // The build's last Review as a Code host posts it (GLOSSARY.md, Review thread): one review whose top text is the verdict and the summary, with a Review thread for each issue on a line of the diff.
+import type { ChoiceQuestion, Feedback } from './code-host.js';
 import { endsWithFooter, FOOTER, withFooter } from './footer.js';
 import {
 	AXIS_NAMES,
 	axisText,
 	choiceLines,
 	issueLine,
+	MAX_CHOICES,
+	MIN_CHOICES,
+	PERSON_MARK,
 	problemText,
 	REPLY_LINE,
 	REVIEW_AXES,
+	type Choice,
 	type Review,
 	type ReviewIssue
 } from './prompt.js';
@@ -121,4 +126,91 @@ export function threadText(issue: LineIssue): string {
 	const choices = choiceLines(issue.choices);
 	const offer = choices.length === 0 ? '' : `\n\n${choices.join('\n\n')}\n\n${REPLY_LINE}`;
 	return withFooter(`${axis}${problemText(issue)}${offer}`);
+}
+
+// A person's issue with Choices, as `readQuestion` reads it back from the comment that asks it.
+export interface AskedQuestion {
+	// without its axis or the mark that it is a person's to settle
+	readonly problem: string;
+	readonly choices: readonly Choice[];
+}
+
+// One Choice's line as `choiceLine` writes it: its letter, `(recommended)` on the first, then its label and what follows.
+const CHOICE_LINE = /^\*\*([A-Z])\*\* ?(\(recommended\))?: (.*)$/;
+
+const SIGNATURE = FOOTER.trim();
+
+// A Review thread's first comment read back into the problem and the Choices `threadText` wrote in it; null for one that offers no Choices, or that is not Nightjar's (it lacks the footer). A Code host keeps only the words it posted, so this is how it knows a thread's Choices. A label holding `. ` is split at its first one, which leaves the Choice's words whole when joined again.
+export function readQuestion(body: string): AskedQuestion | null {
+	const text = body.replace(/\r\n/g, '\n').trimEnd();
+	if (!endsWithFooter(text)) return null;
+	const blocks = text
+		.slice(0, text.length - SIGNATURE.length)
+		.trim()
+		.split(/\n{2,}/)
+		.map((b) => b.trim());
+	if (blocks.at(-1) !== REPLY_LINE) return null;
+	let first = blocks.length - 1;
+	while (first > 0 && CHOICE_LINE.test(blocks[first - 1] ?? '')) first -= 1;
+	const lines = blocks.slice(first, -1);
+	if (lines.length < MIN_CHOICES || lines.length > MAX_CHOICES || first === 0) return null;
+	const choices: Choice[] = [];
+	for (const [n, line] of lines.entries()) {
+		const [, letter = '', recommended, rest = ''] = CHOICE_LINE.exec(line) ?? [];
+		if (letter !== String.fromCharCode(65 + n)) return null;
+		const cut = rest.indexOf('. ');
+		choices.push({
+			letter,
+			label: cut === -1 ? rest.trim() : rest.slice(0, cut).trim(),
+			consequence: cut === -1 ? '' : rest.slice(cut + 2).trim(),
+			recommended: recommended !== undefined
+		});
+	}
+	const axes = Object.values(AXIS_NAMES).map((name) => `**${name}**: `);
+	let problem = blocks.slice(0, first).join('\n\n');
+	const axis = axes.find((a) => problem.startsWith(a));
+	if (axis !== undefined) problem = problem.slice(axis.length);
+	if (problem.endsWith(` ${PERSON_MARK}`)) problem = problem.slice(0, -PERSON_MARK.length - 1);
+	return { problem: problem.trim(), choices };
+}
+
+// A reply's first word, a letter, then `.`, `)`, `:` or `,` or nothing, then the rest of the reply.
+const PICK = /^([a-z])[.):,]?(?=\s|$)\s*([\s\S]*)$/i;
+
+// The Choice a reply picks, and the rest of it as the note: its first word is one of `choices`' letters, in either case, optionally followed by `.`, `)`, `:` or `,`. Null for any other reply, which is Feedback as before.
+export function readPick(
+	body: string,
+	choices: readonly Choice[]
+): { readonly letter: string; readonly note: string } | null {
+	const said = PICK.exec(body.trim());
+	if (said === null) return null;
+	const letter = (said[1] ?? '').toUpperCase();
+	if (!choices.some((c) => c.letter === letter)) return null;
+	return { letter, note: (said[2] ?? '').trim() };
+}
+
+// A reply in the thread of `question`, with its pick set when it is trusted and picks one of the question's Choices; else as it was. An untrusted author's reply never picks.
+export function pickedIn(
+	reply: Feedback,
+	question: { readonly id: string; readonly choices: readonly Choice[] }
+): Feedback {
+	if (!reply.trusted) return reply;
+	const pick = readPick(reply.body, question.choices);
+	return pick === null ? reply : { ...reply, pick: { question: question.id, ...pick } };
+}
+
+// Each asked question with its latest trusted pick among `feedback`, by time, the later of two at one moment as `feedback` lists them.
+export function questionsWith(
+	asked: readonly (AskedQuestion & { readonly id: string })[],
+	feedback: readonly Feedback[]
+): ChoiceQuestion[] {
+	return asked.map((q) => {
+		const picks = feedback.filter((f) => f.trusted && f.pick?.question === q.id);
+		const latest = picks.reduce<Feedback | undefined>(
+			(last, f) => (last === undefined || f.at >= last.at ? f : last),
+			undefined
+		);
+		const { id, problem, choices } = q;
+		return { id, problem, choices, ...(latest === undefined ? {} : { pick: latest }) };
+	});
 }

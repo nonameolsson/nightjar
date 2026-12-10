@@ -6,6 +6,8 @@ import {
 	isReviewThread,
 	personReplied,
 	placeIssues,
+	readPick,
+	readQuestion,
 	resolvedByLaterReview,
 	reviewText,
 	threadText,
@@ -107,6 +109,36 @@ describe("a person's Choices in a Review thread", () => {
 		expect(thread === undefined ? '' : threadText(thread)).toBe(
 			`Accept or write? (a person's to settle)\n\n**A** (recommended): Accept. Nothing changes.\n\n**B**: Write it. The Queue writes it.\n\nReply with a letter, or in your own words.${FOOTER}`
 		);
+	});
+
+	it('reads the problem and the Choices back from the thread, with or without an axis, and nothing from a thread with none', () => {
+		const read = {
+			problem: 'Accept or write?',
+			choices: [choices[0], { ...choices[1], label: 'Write it' }]
+		};
+		expect(readQuestion(threadText({ ...call, line: 3 }))).toEqual(read);
+		expect(readQuestion(threadText({ ...call, line: 3, axis: 'spec' }))).toEqual(read);
+		const { choices: _none, ...open } = call;
+		expect(readQuestion(threadText({ ...open, line: 3 }))).toBeNull();
+		expect(
+			readQuestion(
+				'**A** (recommended): x. y\n\n**B**: z. w\n\nReply with a letter, or in your own words.'
+			)
+		).toBeNull();
+	});
+
+	it.each([
+		['b) keep the log line', { letter: 'B', note: 'keep the log line' }],
+		['B: but keep it', { letter: 'B', note: 'but keep it' }],
+		['a.', { letter: 'A', note: '' }],
+		['  A  ', { letter: 'A', note: '' }],
+		['B, but keep the log line', { letter: 'B', note: 'but keep the log line' }],
+		['C', null],
+		['Because it reads better.', null],
+		['(B)', null],
+		['Ba', null]
+	])('reads %j as %j', (body, pick) => {
+		expect(readPick(body, choices)).toEqual(pick);
 	});
 });
 

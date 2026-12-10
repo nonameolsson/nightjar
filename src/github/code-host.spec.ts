@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Pull } from '../code-host.js';
+import type { Choice, Pull, Review } from '../code-host.js';
+import { FOOTER } from '../footer.js';
 import type { Run } from '../git.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure } from './api.js';
@@ -698,6 +699,52 @@ describe('GitHubCodeHost follows a pull request that changed', () => {
 		github.review(pull.id, { login: 'bea', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
 		const { got } = await asked(() => host.openPulls('factory/'));
 		expect(got[0]?.changesRequested.map((r) => r.author)).toEqual(['bea']);
+	});
+});
+
+describe('GitHubCodeHost.questions', () => {
+	const CHOICES: Choice[] = [
+		{ letter: 'A', label: 'Accept', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Write it', consequence: 'The Queue writes it.', recommended: false }
+	];
+	const ASKING: Review = {
+		verdict: 'changes',
+		summary: 'One call.',
+		issues: [
+			{ file: 'src/a.ts', line: 2, problem: 'Accept or write?', fix: 'person', choices: CHOICES }
+		]
+	};
+
+	it("reads the threads of the signed-in account's last review, past a person's review with the footer and the empty review of a reply", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await host.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		github.files(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 3 }] }]);
+		expect(await host.questions(pull)).toEqual([]);
+		await host.postReview(pull, ASKING);
+		const [thread] = github.lineThreads(pull.id);
+		if (thread === undefined) throw new Error('the review started no thread');
+		github.grant('bea', 'write');
+		const pick = github.replyTo(thread.id, 'bea', 'b, write it after all');
+		github.review(pull.id, { login: 'bea', body: `Copied.${FOOTER}` });
+		github.review(pull.id, { login: 'ann', body: '' });
+
+		const [question, ...more] = await host.questions(pull);
+		expect(more).toEqual([]);
+		expect(question).toMatchObject({
+			id: `comment:${String(thread.id)}`,
+			problem: 'Accept or write?',
+			choices: CHOICES,
+			pick: {
+				id: `comment:${String(pick)}`,
+				pick: { question: `comment:${String(thread.id)}`, letter: 'B', note: 'write it after all' }
+			}
+		});
 	});
 });
 

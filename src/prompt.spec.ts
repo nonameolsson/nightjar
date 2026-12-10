@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import type { Feedback } from './code-host.js';
 import { gateReport } from './gate.js';
 import {
 	BUILD_SCHEMA,
@@ -442,6 +443,63 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
 			'The commands you may run in Bash: none, and git status'
 		);
+	});
+});
+
+describe('feedbackPrompt with a picked Choice', () => {
+	const diff = { text: '', truncated: false };
+	const shared = { feature, base: 'main', diff, allowed: [], check: 'make check' };
+	const question = {
+		id: 'comment:7',
+		problem: 'Accept the gap, or write the entry?',
+		choices: [
+			{ letter: 'A', label: 'Accept the gap', consequence: 'It stays.', recommended: true },
+			{
+				letter: 'B',
+				label: 'Write the entry',
+				consequence: 'The Queue writes it.',
+				recommended: false
+			}
+		]
+	};
+	const pick = (note: string): Feedback => ({
+		id: 'comment:9',
+		kind: 'comment',
+		author: 'bea',
+		body: `B ${note}`,
+		at: '2026-10-31T00:09:00.000Z',
+		trusted: true,
+		path: 'src/a.ts',
+		line: 3,
+		pick: { question: 'comment:7', letter: 'B', note }
+	});
+
+	it('shows the issue, every Choice with the picked one marked, and the note, and says to carry out the pick and nothing beyond it', () => {
+		const prompt = feedbackPrompt({
+			...shared,
+			feedback: [pick('keep the log line')],
+			questions: [question]
+		});
+		expect(prompt).toContain('## `comment:9`: a pick by bea, on `src/a.ts:3`');
+		expect(prompt).toContain(
+			'The issue the Review left a person: Accept the gap, or write the entry?'
+		);
+		expect(prompt).toContain('- **A** (recommended): Accept the gap. It stays.\n');
+		expect(prompt).toContain('- **B**: Write the entry. The Queue writes it. **(picked)**');
+		expect(prompt).toContain('They picked **B**. Their note:\n\nkeep the log line');
+		expect(prompt).toContain(
+			'carry out the Choice they picked, with their note, and nothing beyond it'
+		);
+		expect(prompt).toContain('or why nothing needed to change');
+	});
+
+	it('says there is no note when the reply was the letter alone, and reads a pick of an issue it was not given as any feedback', () => {
+		expect(feedbackPrompt({ ...shared, feedback: [pick('')], questions: [question] })).toContain(
+			'They picked **B**. They added no note.'
+		);
+		const plain = feedbackPrompt({ ...shared, feedback: [pick('now')] });
+		expect(plain).toContain('## `comment:9`: comment by bea, on `src/a.ts:3`\n\nB now');
+		expect(plain).not.toContain('a pick');
 	});
 });
 

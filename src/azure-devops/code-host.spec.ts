@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CodeHost, NightjarDraft, Pull } from '../code-host.js';
 import { withFooter } from '../footer.js';
 import { run, type Env, type Run } from '../git.js';
+import { threadText } from '../review-threads.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
 import {
 	AzureReposCodeHost,
@@ -568,6 +569,47 @@ describe('AzureReposCodeHost.postReview', () => {
 			'unknown',
 			'unknown'
 		]);
+	});
+});
+
+describe('AzureReposCodeHost.questions', () => {
+	const choices = [
+		{ letter: 'A', label: 'Accept', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Write it', consequence: 'The Queue writes it.', recommended: false }
+	];
+	const issue = {
+		file: 'src/a.ts',
+		line: 3,
+		problem: 'Accept or write?',
+		fix: 'person',
+		choices
+	} as const;
+
+	it("lists the Review threads the signed-in identity started after its last review's own thread, and never one a person started with the same words", async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 9 }] }]);
+		expect(await host.questions(pull)).toEqual([]);
+		await host.postReview(pull, { verdict: 'changes', summary: 'One call.', issues: [issue] });
+		ado.join('bea@contoso.com', { contributor: true });
+		ado.sayOnPull(pull.id, 'bea@contoso.com', threadText(issue), {
+			on: { path: 'src/a.ts', line: 5 },
+			status: 'active'
+		});
+		const [, asked] = ado.pullThreads(pull.id);
+		if (asked === undefined) throw new Error('the review started no thread');
+		const reply = ado.replyOnPull(pull.id, asked.id, 'bea@contoso.com', 'a.');
+
+		const listed = await host.questions(pull);
+		const id = `comment:${String(asked.id)}.1`;
+		expect(listed.map((q) => [q.id, q.problem, q.choices])).toEqual([
+			[id, 'Accept or write?', choices]
+		]);
+		expect(listed[0]?.pick).toMatchObject({
+			id: `comment:${String(asked.id)}.${String(reply)}`,
+			trusted: true,
+			pick: { question: id, letter: 'A', note: '' }
+		});
 	});
 });
 

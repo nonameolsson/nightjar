@@ -1,5 +1,14 @@
 // A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered. The Session runs through the Session runner, so a Passing fault gets another Try.
-import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
+import type {
+	ChangeRequest,
+	Choice,
+	CodeHost,
+	Feedback,
+	OpenPull,
+	Pull,
+	PullCommit,
+	ChoiceQuestion
+} from './code-host.js';
 import type { CodingAgent, FeedbackOutcome } from './coding-agent.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
@@ -26,7 +35,12 @@ export type FeedbackRoundEnd =
 			readonly pull: Pull;
 			// the commit's short id, which each reply names
 			readonly commit: string;
-			readonly answered: readonly { readonly feedback: Feedback; readonly note: string }[];
+			// what each reply answers: a pick names the Choice it acted on; an earlier pick on the same issue, answered with the latest, gets no reply of its own
+			readonly answered: readonly {
+				readonly feedback: Feedback;
+				readonly note: string;
+				readonly choice?: Choice;
+			}[];
 			readonly left: readonly Unanswered[];
 	  }
 	// thrown away, the attempt kept on `side` when it left anything
@@ -94,6 +108,55 @@ async function unanswered(
 	return (await codeHost.feedback(pull)).filter((f) => f.trusted && !answered.has(f.id));
 }
 
+// The person's issue and the Choice a piece of Feedback picks.
+interface Picked {
+	readonly question: Omit<ChoiceQuestion, 'pick'>;
+	readonly choice: Choice;
+}
+
+// How a round reads the picks among its Feedback (GLOSSARY.md, Choice).
+interface Picks {
+	// what the Session is given: every piece but an earlier pick on an issue that has a later one
+	readonly given: readonly Feedback[];
+	// the piece whose answer stands for this one's: for an earlier pick, the latest pick on its issue; for anything else, itself
+	readonly actsFor: (f: Feedback) => Feedback;
+	// the issue and the Choice a piece picks; undefined for one that picks none, or picks on an issue the last Review does not hold
+	readonly picked: (f: Feedback) => Picked | undefined;
+	// the issues the given picks answer, in the Review's order, without their picks
+	readonly questions: readonly Omit<ChoiceQuestion, 'pick'>[];
+}
+
+// The picks among `todo`, of the person's issues `listed`: on each issue the latest pick is the one acted on, and an earlier one is answered with it. A pick on an issue `listed` lacks is Feedback as any other.
+function picksIn(todo: readonly Feedback[], listed: readonly ChoiceQuestion[]): Picks {
+	const byId = new Map(listed.map((q) => [q.id, q]));
+	const picked = (f: Feedback): Picked | undefined => {
+		const q = f.pick === undefined ? undefined : byId.get(f.pick.question);
+		const choice = q?.choices.find((c) => c.letter === f.pick?.letter);
+		if (q === undefined || choice === undefined) return undefined;
+		const { id, problem, choices } = q;
+		return { question: { id, problem, choices }, choice };
+	};
+	const latest = new Map<string, Feedback>();
+	for (const f of todo) {
+		const id = picked(f)?.question.id;
+		if (id === undefined) continue;
+		const had = latest.get(id);
+		if (had === undefined || f.at >= had.at) latest.set(id, f);
+	}
+	const actsFor = (f: Feedback) => {
+		const id = picked(f)?.question.id;
+		return id === undefined ? f : (latest.get(id) ?? f);
+	};
+	return {
+		given: todo.filter((f) => actsFor(f) === f),
+		actsFor,
+		picked,
+		questions: listed
+			.filter((q) => latest.has(q.id))
+			.map(({ id, problem, choices }) => ({ id, problem, choices }))
+	};
+}
+
 export async function feedbackRound(ctx: FeedbackRoundContext): Promise<FeedbackRoundEnd> {
 	const { codeHost, tree, feature, setup } = ctx;
 	if (codeHost.feedback === undefined || codeHost.reply === undefined) return NONE;
@@ -103,6 +166,16 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	if (todo.length === 0) return NONE;
 	const day = ctx.dailyPause();
 	if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
+
+	// the person's issues of the last Review, read only when a piece picks one of their Choices
+	const listed =
+		codeHost.questions !== undefined && todo.some((f) => f.pick !== undefined)
+			? await codeHost.questions(pull)
+			: [];
+	const picks = picksIn(todo, listed);
+	const { given, actsFor, picked } = picks;
+	// a round whose every piece is a pick may land with no change: agreeing with the code as it is needs none
+	const onlyPicks = todo.every((f) => picked(f) !== undefined);
 
 	const cap = setup.limits.ticketUsd;
 	const before = await tree.head();
@@ -115,7 +188,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const saidIn = (answer: FeedbackOutcome | Stopped) =>
 		new Map(answer.kind === 'answered' ? answer.items.map((i) => [i.id, i]) : []);
 	const answeredIn = (answer: FeedbackOutcome | Stopped) =>
-		todo.filter((f) => saidIn(answer).get(f.id)?.answered === true);
+		given.filter((f) => saidIn(answer).get(f.id)?.answered === true);
 	if (resumed !== null)
 		ctx.say(
 			`${name}: ${String(todo.length)} unanswered on ${pull.url}, resuming session ${resumed.session}`
@@ -140,7 +213,8 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 				at: tree.at,
 				sessionId: t.sessionId,
 				feature,
-				feedback: todo,
+				feedback: given,
+				...(picks.questions.length === 0 ? {} : { questions: picks.questions }),
 				diff,
 				...(resumed === null ? {} : { cut: resumed.session }),
 				budgetUsd: t.budgetUsd,
@@ -158,7 +232,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 					return { outcome: 'blocked', end: 'gaveUp' };
 				case 'answered':
 					return {
-						outcome: `answered ${String(answeredIn(answer).length)} of ${String(todo.length)}`,
+						outcome: `answered ${String(answeredIn(answer).length)} of ${String(given.length)}`,
 						end: 'done'
 					};
 			}
@@ -170,9 +244,11 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const earlier = resumed?.summaries ?? [];
 
 	const said = saidIn(got);
-	const isAnswered = (f: Feedback) => said.get(f.id)?.answered === true;
+	// an earlier pick on an issue stands or falls with the latest, which the Session answered
+	const saidOf = (f: Feedback) => said.get(actsFor(f).id);
+	const isAnswered = (f: Feedback) => saidOf(f)?.answered === true;
 	const noteOf = (f: Feedback) => {
-		const note = said.get(f.id)?.note.trim() ?? '';
+		const note = saidOf(f)?.note.trim() ?? '';
 		return note === '' ? 'the Session said nothing of it' : note;
 	};
 	// the round's Logbook entry: what it answered and what it left, each with its reason
@@ -210,7 +286,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		// a piece the Session declined keeps its own reason; the rest fall with the round
 		const left = todo.map((f) => ({
 			feedback: f,
-			why: said.has(f.id) && !isAnswered(f) ? noteOf(f) : why
+			why: saidOf(f) !== undefined && !isAnswered(f) ? noteOf(f) : why
 		}));
 		ctx.note({ kind: 'thrownAway', branch: side, why, session: got.sessionId });
 		record('thrownAway', { left, why });
@@ -282,16 +358,21 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	}
 	const summary = summaries.join('\n\n');
 	const ids = yes.map((f) => f.id);
-	const commit = await tree.commitFeedback(ids, summary, got.sessionId, ctx.asked);
+	const commit = await tree.commitFeedback(ids, summary, got.sessionId, ctx.asked, onlyPicks);
 	if (commit === null) return failed('it said it answered feedback but changed no file');
 	ctx.say(`${name}: ${commit} answers ${ids.join(', ')}`);
 	const left = todo.filter((f) => !isAnswered(f)).map((f) => ({ feedback: f, why: noteOf(f) }));
 	record('answered', { answered: yes, left, commit });
+	// one reply for each piece the Session was given: an earlier pick shares the latest's thread and its answer
+	const replied = yes.filter((f) => actsFor(f) === f);
 	return {
 		kind: 'answered',
 		pull,
 		commit,
-		answered: yes.map((f) => ({ feedback: f, note: noteOf(f) })),
+		answered: replied.map((f) => {
+			const choice = picked(f)?.choice;
+			return { feedback: f, note: noteOf(f), ...(choice === undefined ? {} : { choice }) };
+		}),
 		left
 	};
 }
@@ -334,8 +415,11 @@ export function feedbackLine(u: Unanswered): string {
 	return `- \`${f.id}\` by ${f.author}${at}: ${u.why}`;
 }
 
-// What a reply to answered feedback says; the Code host adds the footer.
-export const replyText = (commit: string, note: string) => `Answered in ${commit}: ${note}`;
+// What a reply to answered feedback says, naming the Choice a pick acted on; the Code host adds the footer.
+export const replyText = (commit: string, note: string, choice?: Choice) =>
+	choice === undefined
+		? `Answered in ${commit}: ${note}`
+		: `Answered in ${commit}: ${choice.letter}, ${choice.label.replace(/\.+$/, '')}. ${note}`;
 
 // What a Feature whose round was thrown away tells a person: why, in the sentence the comment and the Status note open with, and each piece left unanswered. The pull request's Feedback section holds the rest.
 export function thrownAwayAsk(

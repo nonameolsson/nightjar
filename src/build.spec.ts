@@ -67,8 +67,8 @@ import type {
 import type { Env } from './git.js';
 import { CHECK_OUTPUT } from './check.js';
 import { gateReport } from './gate.js';
-import type { CodeHost, Feedback, Pull } from './code-host.js';
-import { FakeCodeHost } from './fakes/code-host.js';
+import type { Choice, CodeHost, Feedback, Pull } from './code-host.js';
+import { FakeCodeHost, type FakeLineThread } from './fakes/code-host.js';
 import { fakeCapture, type FakeCapture } from './fakes/capture.js';
 import { FOOTER } from './footer.js';
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
@@ -191,6 +191,8 @@ interface World {
 	fixAgent: (req: FixRequest) => FixOutcome;
 	// what the scripted agent does in a Feedback round; the default changes a file and answers every piece
 	feedbackAgent: (req: FeedbackRequest) => FeedbackOutcome;
+	// whether a Feedback round leaves a changed file; the default does
+	feedbackWrites: boolean;
 	// what the scripted agent answers in a Conflict fix, after it wrote each conflicting file; the default says it resolved them
 	conflictsAgent: (req: ConflictsRequest) => ConflictsOutcome;
 	// what the scripted agent's Spec axis of the Review says; the default approves
@@ -430,6 +432,7 @@ function worldOf(o: {
 			costUsd: 2
 		}),
 		reviewRoundWrites: true,
+		feedbackWrites: true,
 		judgeAgent: (req) => ({
 			kind: 'picked',
 			winner: req.takes.at(-1)?.k ?? 0,
@@ -561,7 +564,7 @@ function deps(world: World): Deps {
 			step: (req) => answer(req, () => world.stepAgent(req)),
 			feedback: (req) =>
 				answer(req, () => {
-					write(world, req.at.folder, `feedback-${req.sessionId}.txt`);
+					if (world.feedbackWrites) write(world, req.at.folder, `feedback-${req.sessionId}.txt`);
 					return world.feedbackAgent(req);
 				}),
 			// the Session writes each conflicting file, as one that resolves it does
@@ -8762,6 +8765,143 @@ describe('a Feedback round on the draft pull request', () => {
 		expect(body(world)).toContain(
 			`- \`${gone}\` by ann on \`src/marks.ts\` (an earlier version): The line is gone.`
 		);
+	});
+
+	describe('a picked Choice', () => {
+		const CHOICES: Choice[] = [
+			{
+				letter: 'A',
+				label: 'Accept the gap',
+				consequence: 'The entry stays unwritten.',
+				recommended: true
+			},
+			{
+				letter: 'B',
+				label: 'Write the entry',
+				consequence: 'The Queue writes it on each pass.',
+				recommended: false
+			}
+		];
+		const PROBLEM = 'Accept the gap, or have the Queue write the entry?';
+
+		// the Review the Code host holds last: a person's issue with Choices, in a Review thread on src/marks.ts:3
+		async function asked(world: World, pull: Pull): Promise<FakeLineThread> {
+			world.host.setDiff(pull, [{ path: 'src/marks.ts', hunks: [{ from: 1, to: 5 }] }]);
+			await world.host.postReview(pull, {
+				verdict: 'changes',
+				summary: 'One call for a person.',
+				issues: [
+					{ file: 'src/marks.ts', line: 3, problem: PROBLEM, fix: 'person', choices: CHOICES }
+				]
+			});
+			const thread = world.host.lineThreads.at(-1);
+			if (thread === undefined) throw new Error('the Review started no thread');
+			return thread;
+		}
+
+		// bea, a trusted person, replies in the thread
+		const say = (world: World, pull: Pull, thread: FakeLineThread, body: string, trusted = true) =>
+			world.host.replyInThread(pull, thread, {
+				author: trusted ? 'bea' : 'mallory',
+				body,
+				trusted
+			});
+
+		const questionOf = (thread: FakeLineThread) => thread.comments[0]?.id ?? '';
+
+		it('gives the round each pick with its issue, every Choice and the note', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const thread = await asked(world, pull);
+			const id = say(world, pull, thread, 'b) keep the log line');
+
+			await again();
+			const [req] = rounds(world);
+			expect(req?.feedback).toEqual([
+				expect.objectContaining({
+					id,
+					author: 'bea',
+					pick: { question: questionOf(thread), letter: 'B', note: 'keep the log line' }
+				})
+			]);
+			expect(req?.questions).toEqual([
+				{ id: questionOf(thread), problem: PROBLEM, choices: CHOICES }
+			]);
+		});
+
+		it('lands a round of picks alone that changes no file as a commit with no change, its trailer naming them, and replies naming the commit and the Choice', async () => {
+			const world = makeGitWorld();
+			const { pull, again } = await opened(world);
+			const thread = await asked(world, pull);
+			const id = say(world, pull, thread, 'A');
+			world.feedbackWrites = false;
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [{ id, answered: true, note: 'Nothing needed to change: the gap is accepted.' }]
+			});
+
+			await again();
+			expect(rounds(world)).toHaveLength(1);
+			expect(git(world, tree(), 'log', '-1', '--format=%s%n%(trailers:key=Factory-Feedback)')).toBe(
+				`Answer feedback on the pull request\nFactory-Feedback: ${id}`
+			);
+			expect(git(world, tree(), 'show', '--name-only', '--format=', 'HEAD')).toBe('');
+			expect(world.host.threads.map((t) => [t.pull, t.id])).toEqual([[pull.id, id]]);
+			expect(world.host.threads[0]?.body).toMatch(
+				/^Answered in [0-9a-f]{7,}: A, Accept the gap\. Nothing needed to change: the gap is accepted\./
+			);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(loggedOf(world, 'feedbackRound')).toMatchObject([{ end: 'answered', answered: [id] }]);
+		});
+
+		it('throws away a round of a pick and other Feedback that changes no file, and gives needs info', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const thread = await asked(world, pull);
+			say(world, pull, thread, 'B');
+			lineComment(world, pull);
+			const before = subjects(world);
+			world.feedbackWrites = false;
+
+			await again();
+			expect(rounds(world)).toHaveLength(1);
+			expect(subjects(world)).toEqual(before);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+			expect(world.tracker.said('1').at(-1)).toContain(
+				'it said it answered feedback but changed no file'
+			);
+			expect(world.host.threads).toEqual([]);
+		});
+
+		it('acts on the latest of two picks on one issue, names both answered, and replies once in the thread', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const thread = await asked(world, pull);
+			const first = say(world, pull, thread, 'A');
+			const latest = say(world, pull, thread, 'B: but keep the log line');
+
+			await again();
+			const [req] = rounds(world);
+			expect(req?.feedback.map((f) => [f.id, f.pick?.letter])).toEqual([[latest, 'B']]);
+			expect(newest(world)).toContain(`Factory-Feedback: ${first}, ${latest}\n`);
+			expect(loggedOf(world, 'feedbackRound')).toMatchObject([
+				{ end: 'answered', answered: [first, latest], left: [] }
+			]);
+			expect(world.host.threads.map((t) => t.id)).toEqual([latest]);
+			expect(world.host.threads[0]?.body).toMatch(
+				new RegExp(`^Answered in c0ffee\\d+: B, Write the entry\\. Changed it for ${latest}\\.`)
+			);
+		});
+
+		it('gives a pick from an author it does not trust to no round', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const thread = await asked(world, pull);
+			say(world, pull, thread, 'B', false);
+
+			await again();
+			expect(rounds(world)).toEqual([]);
+		});
 	});
 
 	describe("the round's Logbook entry", () => {

@@ -23,13 +23,22 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ChoiceQuestion,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { firstLine, pushFault, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
-import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import {
+	pickedIn,
+	placeIssues,
+	questionsWith,
+	readQuestion,
+	resolvedByLaterReview,
+	reviewText,
+	threadText
+} from '../review-threads.js';
 import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
@@ -235,6 +244,7 @@ const PostedReviewSchema = z.looseObject({ html_url: z.string() });
 
 // A review as the list of a pull request's reviews gives it, with its link.
 const ListedReviewSchema = z.looseObject({
+	id: z.int(),
 	html_url: z.string(),
 	body: z.string().nullable(),
 	// a deleted account is null
@@ -327,8 +337,12 @@ const LineCommentSchema = z.looseObject({
 	line: z.int().nullable().optional(),
 	subject_type: z.string().optional(),
 	in_reply_to_id: z.int().nullable().optional(),
+	// the review it came in, which names the Review a Review thread's first comment belongs to
+	pull_request_review_id: z.int().nullable().optional(),
 	pull_request_url: z.string().optional()
 });
+
+type LineComment = z.infer<typeof LineCommentSchema>;
 
 const ReviewSchema = z.looseObject({
 	id: z.int(),
@@ -1147,25 +1161,65 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	private async lineComments(pull: Pull): Promise<Feedback[]> {
+		return this.lineFeedback(await this.listLineComments(pull));
+	}
+
+	private listLineComments(pull: Pull): Promise<LineComment[]> {
 		const n = String(pull.id);
-		const raw = await this.api.everyPage(
+		return this.api.everyPage(
 			`list the line comments on pull request #${n}`,
 			`repos/${this.repo}/pulls/${n}/comments`,
 			z.array(LineCommentSchema),
 			(page) => page
 		);
+	}
+
+	// Each line comment a person wrote; a trusted reply in a Review thread with Choices that picks one carries its pick.
+	private async lineFeedback(raw: readonly LineComment[]): Promise<Feedback[]> {
+		const byId = new Map(raw.map((c) => [c.id, c]));
 		const found: Feedback[] = [];
 		for (const c of raw.filter(hasWords)) {
 			// a comment on a whole file has no line and is no older version
 			const gone = c.line == null && c.subject_type !== 'file';
-			found.push({
+			const said: Feedback = {
 				...(await this.said('comment', c.id, c, c.created_at)),
 				path: c.path,
 				...(c.line == null ? {} : { line: c.line }),
 				...(gone ? { outdated: true as const } : {})
-			});
+			};
+			const first = c.in_reply_to_id == null ? undefined : byId.get(c.in_reply_to_id);
+			const asked = first === undefined ? null : readQuestion(first.body ?? '');
+			found.push(
+				first === undefined || asked === null
+					? said
+					: pickedIn(said, { id: `comment:${String(first.id)}`, choices: asked.choices })
+			);
 		}
 		return found;
+	}
+
+	// The Review threads with Choices of the last review postReview posted: the line comments that review holds, each the first of its thread.
+	async questions(pull: Pull): Promise<ChoiceQuestion[]> {
+		const me = await this.login();
+		const n = String(pull.id);
+		const reviews = await this.api.everyPage(
+			`list the reviews of pull request #${n}`,
+			`repos/${this.repo}/pulls/${n}/reviews`,
+			z.array(ListedReviewSchema),
+			(page) => page
+		);
+		const last = reviews
+			.filter((r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? ''))
+			.at(-1);
+		if (last === undefined) return [];
+		const raw = await this.listLineComments(pull);
+		const asked = raw.flatMap((c) => {
+			if (c.pull_request_review_id !== last.id || c.in_reply_to_id != null) return [];
+			const question = readQuestion(c.body ?? '');
+			return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
+		});
+		if (asked.length === 0) return [];
+		return questionsWith(asked, await this.lineFeedback(raw));
 	}
 
 	private async conversation(pull: Pull): Promise<Feedback[]> {

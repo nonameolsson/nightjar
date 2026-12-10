@@ -1044,6 +1044,40 @@ describe('a Feedback round', () => {
 		expect([req?.budgetUsd, req?.minutes]).toEqual([15, 60]);
 	});
 
+	it("gives a pick with its issue's problem and every Choice, the picked one marked, and the note", async () => {
+		const { sent, session } = fakeSession(done(answered));
+		const pick = {
+			id: 'comment:20',
+			kind: 'comment' as const,
+			author: 'bea',
+			body: 'B, keep the log line',
+			at: '2026-10-31T00:05:00.000Z',
+			trusted: true,
+			path: 'src/marks.ts',
+			line: 3,
+			pick: { question: 'comment:19', letter: 'B', note: 'keep the log line' }
+		};
+		await codingAgent(SETUP, session).feedback({
+			...feedbackRequest(),
+			feedback: [pick],
+			questions: [
+				{
+					id: 'comment:19',
+					problem: 'Accept the gap, or write the entry?',
+					choices: [
+						{ letter: 'A', label: 'Accept', consequence: 'It stays.', recommended: true },
+						{ letter: 'B', label: 'Write it', consequence: 'It is written.', recommended: false }
+					]
+				}
+			]
+		});
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('## `comment:20`: a pick by bea, on `src/marks.ts:3`');
+		expect(prompt).toContain('Accept the gap, or write the entry?');
+		expect(prompt).toContain('- **B**: Write it. It is written. **(picked)**');
+		expect(prompt).toContain('Their note:\n\nkeep the log line');
+	});
+
 	it('reads what it answered and why it left the rest', async () => {
 		const { session } = fakeSession(done(answered));
 		expect(await codingAgent(SETUP, session).feedback(feedbackRequest())).toEqual({

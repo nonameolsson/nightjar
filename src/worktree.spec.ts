@@ -796,6 +796,22 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await again.built()).toEqual(new Set(['2']));
 	});
 
+	it('commits a Feedback round that changed no file when asked to, as a round of picked Choices is, with its trailer', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		const short = await tree.commitFeedback(
+			['comment:9'],
+			'Kept it as it is.',
+			's2',
+			undefined,
+			true
+		);
+		expect(short).toMatch(/^[0-9a-f]{7,}$/);
+		expect(world.subjects(tree)).toEqual(['Answer feedback on the pull request', 'Share it (#2)']);
+		expect(await tree.answeredFeedback()).toEqual(new Set(['comment:9']));
+	});
+
 	it('commits a Review round as its own commit, naming its round and its Session, and says when it changed no file', async () => {
 		const { world, tree } = await fresh();
 		world.write(tree, 'a.txt');

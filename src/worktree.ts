@@ -403,12 +403,13 @@ export interface Worktree {
 	commitPullFix(round: number, summary: string, session: string): Promise<boolean>;
 	// The feedback the branch's own commits answered, as their Factory-Feedback trailers name it.
 	answeredFeedback(): Promise<Set<string>>;
-	// One commit of what a Feedback round left, naming the feedback it answered and, for a round with no Go, the request for changes that started it; its short id, or null when it changed no file.
+	// One commit of what a Feedback round left, naming the feedback it answered and, for a round with no Go, the request for changes that started it; its short id, or null when it changed no file. With `empty`, as a round whose every piece is a picked Choice is, a round that changed no file still makes the commit, with no change in it.
 	commitFeedback(
 		answered: readonly string[],
 		summary: string,
 		session: string,
-		asked?: string
+		asked?: string,
+		empty?: boolean
 	): Promise<string | null>;
 	// One commit of what a Review round left, the `round`th of its build; false when it changed no file.
 	commitReview(round: number, summary: string, session: string): Promise<boolean>;
@@ -508,9 +509,16 @@ export class GitWorktree implements Worktree {
 		return got.out;
 	}
 
-	// Nightjar's check is the gate on what a Session left, so the repo's own commit hooks, written for people, neither refuse nor slow this commit.
-	private commit(message: string): Promise<string> {
-		return this.git(['commit', '-q', '--no-verify', '-m', message]);
+	// Nightjar's check is the gate on what a Session left, so the repo's own commit hooks, written for people, neither refuse nor slow this commit. `empty` makes one with no change in it.
+	private commit(message: string, empty = false): Promise<string> {
+		return this.git([
+			'commit',
+			'-q',
+			'--no-verify',
+			...(empty ? ['--allow-empty'] : []),
+			'-m',
+			message
+		]);
 	}
 
 	// In git's own folder for the worktree, so neither `git clean` nor a commit touches it.
@@ -893,12 +901,14 @@ export class GitWorktree implements Worktree {
 		answered: readonly string[],
 		summary: string,
 		session: string,
-		asked?: string
+		asked?: string,
+		empty = false
 	): Promise<string | null> {
 		await this.git(['add', '-A']);
-		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return null;
+		const changed = (await this.git(['diff', '--cached', '--name-only'])).trim() !== '';
+		if (!changed && !empty) return null;
 		const message = feedbackCommitMessage(answered, summary, session, asked);
-		await this.commit(message);
+		await this.commit(message, !changed);
 		return (await this.git(['rev-parse', '--short', 'HEAD'])).trim();
 	}
 
