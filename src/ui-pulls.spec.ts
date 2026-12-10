@@ -108,6 +108,12 @@ const mat = (html: string, state: string) =>
 		.split(`<section class="mat" data-state="${state}"`)[1]
 		?.split('<section')[0] ?? '';
 
+// What the drawer holds of one Feature, which the page keeps out of sight
+function drawerOf(html: string, id: string): string {
+	const part = html.split('<div class="drawers" hidden>')[1]?.split(`<div data-drawer="${id}">`)[1];
+	return part?.split('<div data-drawer=')[0] ?? '';
+}
+
 function cardOf(html: string, state: string, text: string): string {
 	const cards = mat(html, state).split('<article').slice(1);
 	return cards.find((c) => c.includes(text)) ?? '';
@@ -187,10 +193,13 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(published).toContain('<i class="prk published"></i>published</span>');
 		expect(published).toContain('>Open pull request</a>');
 		expect(published).not.toContain('draft pull request');
+		// a row says only the worst fact, a conflict before red Pull checks; the drawer says them all
 		const failing = cardOf(html, 'pull', 'Import');
-		// each fact by its mark, a conflict before red Pull checks: what stands in the way first
-		expect(failing).toMatch(
-			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+		// a row says only the worst fact, a conflict before red Pull checks; the drawer says each by its mark, what stands in the way first
+		expect(failing).toMatch(/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/);
+		expect(failing).not.toContain('Pull checks red');
+		expect(drawerOf(html, '3')).toMatch(
+			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span><span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
 		);
 		const running = cardOf(html, 'pull', 'Search');
 		expect(running).toMatch(
@@ -285,7 +294,9 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const lists = await read(tracker({ '5': 'Alpha', '6': 'Bravo', '7': 'Charlie' }));
 		const known = await look(host);
 		const html = page(known, lists);
-		expect(cardOf(html, 'pull', 'Alpha')).toContain('changes requested: give the Go');
+		// the row says it short; the drawer says what to do
+		expect(cardOf(html, 'pull', 'Alpha')).toContain('changes requested</span>');
+		expect(drawerOf(html, '5')).toContain('changes requested: give the Go');
 		// an account nobody trusts, and a request a Feedback round answered since
 		expect(cardOf(html, 'pull', 'Bravo')).not.toContain('changes requested');
 		expect(cardOf(html, 'pull', 'Charlie')).not.toContain('changes requested');
@@ -341,11 +352,93 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(mat(html, 'waiting')).not.toContain('Nine');
 		expect(mat(html, 'waiting')).not.toContain('Ten');
 		const ten = cardOf(html, 'pull', 'Ten');
-		expect(ten).toContain('<p class="causelabel">Review not satisfied</p>');
+		expect(ten).toContain('class="entry pull handed"');
+		// its Cause beside Waiting on you's diamond (docs/adr/0042), its reason under it
+		expect(ten).toContain(
+			'<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>Review not satisfied</p>'
+		);
 		expect(ten).toContain('its Review left 1 issue for a person to settle');
-		expect(ten).toContain('<p class="mover you"');
 		expect(ten).toContain('>Open pull request</a>');
-		expect(cardOf(html, 'pull', 'Nine')).toContain('<p class="causelabel">Cause unknown</p>');
+		// the drawer says it is the person's move
+		expect(drawerOf(html, '10')).toContain('<p class="mover you"');
+		expect(cardOf(html, 'pull', 'Nine')).toContain('</i>Cause unknown</p>');
+		// Waiting on you's head says the two stand in Pull request, so its count never reads as nothing waiting
+		expect(mat(html, 'waiting')).toContain('+2 handed back, in Pull request</p>');
+	});
+});
+
+describe('a Pull request row, two lines', () => {
+	it('says only the worst fact the Code host gave, a conflict before red Pull checks before a request for changes before checks running', async () => {
+		const host = new FakeCodeHost();
+		const all = await drafted(host, '2');
+		host.setChecks(all, {
+			pending: false,
+			failed: [{ check: 'CI', job: 'test', step: 'Run', logTail: '' }]
+		});
+		host.requestChanges(all, { author: 'bob', trusted: true });
+		const asked = await drafted(host, '3');
+		host.setChecks(asked, { pending: true, failed: [] });
+		host.requestChanges(asked, { author: 'bob', trusted: true });
+		const quiet = await drafted(host, '4');
+		host.setChecks(quiet, { pending: true, failed: [] });
+		const lists = await read(tracker({ '2': 'Red', '3': 'Asked', '4': 'Quiet' }));
+		const html = page(await look(host), lists);
+		const red = cardOf(html, 'pull', 'Red');
+		expect(red).toMatch(
+			/<span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+		);
+		expect(red).not.toContain('changes requested');
+		const asking = cardOf(html, 'pull', 'Asked');
+		expect(asking).toMatch(
+			/<span class="pf ask"><svg class="fm"[^]*?<\/svg>changes requested<\/span>/
+		);
+		expect(asking).not.toContain('Pull checks running');
+		expect(cardOf(html, 'pull', 'Quiet')).toMatch(
+			/<span class="pf chk running"><svg class="fm"[^]*?<\/svg>Pull checks running<\/span>/
+		);
+		// each row: its draft mark and how long ago it opened, the exact time in the tooltip, and the pull request as a link in its line
+		expect(red).toContain('<i class="prk draft"></i>draft</span>');
+		expect(red).toMatch(
+			/<time class="in" data-since="[^"]+" data-ago datetime="[^"]+" title="opened [^"]+"><\/time>/
+		);
+		expect(red).toContain('<a class="act ext plain"');
+	});
+
+	it('counts the Open issues of a Review hand-back on its row, and lists them in the drawer', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '10');
+		const t = new FakeTracker('ann', () => at).add({
+			id: '10',
+			title: 'Ten',
+			assignees: ['ann'],
+			signals: ['human']
+		});
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8
+		});
+		file.happened({
+			kind: 'needs-info',
+			feature: '10',
+			ticket: null,
+			why: 'its Review left issues for a person to settle',
+			cause: 'review',
+			open: [
+				{ axis: 'standards', text: 'Specs test behaviour: it asserts a call count', fix: 'person' },
+				{ axis: 'spec', text: 'The note stays true after a merge', fix: 'person' }
+			]
+		});
+		const html = page(await look(host), await read(t));
+		const ten = cardOf(html, 'pull', 'Ten');
+		expect(ten).toContain('<p class="cause">2 Open issues (Standards, Spec)</p>');
+		expect(ten).not.toContain('it asserts a call count');
+		const drawer = drawerOf(html, '10');
+		expect(drawer).toContain('<ul class="open-issues">');
+		expect(drawer).toContain('it asserts a call count');
+		expect(drawer).toContain('The note stays true after a merge');
 	});
 });
 
