@@ -196,6 +196,23 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([started, red]);
 	});
 
+	it("reads a refused status write, the Feature's or a Ticket's, and skips one with no Standing it writes", () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const feature: LogbookEntry = {
+			at: at(7),
+			feature: '1',
+			kind: 'mirrorFailed',
+			standing: 'building',
+			why: 'o/app has no issue status In progress.'
+		};
+		const ticket: LogbookEntry = { ...feature, standing: 'pull', ticket: '2' };
+		logbook.write(feature);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...feature, standing: 'done' })}\n`);
+		logbook.write(ticket);
+		expect(logbook.read('1')).toEqual([feature, ticket]);
+	});
+
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {
 		const root = join(dir, 'app');
 		const places: FaultPlace[] = [
