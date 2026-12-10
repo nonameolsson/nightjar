@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-10T09:00:46Z",
+	"generatedAt": "2026-12-10T09:32:34Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -511,13 +511,13 @@
 	],
 	"narrative": {
 		"northStar": "The Colourful Ledger",
-		"overview": "The page is one design, drawn on warm paper greys and light or dark by the machine's own scheme: there is no theme to pick and no switch in the bar. It reads like a ledger: one card or one line per Feature, a hairline for every rule, the platform sans at 13px with tabular figures so clocks and tallies hold still on a live update. A person glancing at it learns where each Feature stands, and whose move it is, from the colour of the region it sits in, its marks and a Standing's words, then reads the text to confirm.\n\nEach Standing owns its hue across a region: a Mat is washed in it, its cards are edged in it, its count is a pill filled with it. A Workflow map's box is washed in the hue of who runs it, and a Logbook part's box in the hue of how it stands. The five state hues and Focus Blue are still the only hues; they are used broadly, not sparingly. Blue for focus and selection stays. The page is dense and glanceable, colourful by Standing and far from a dashboard's chrome: it rejects the removed night-shift HUD look, so no banner image, no glow, no corner brackets, no uppercase tracked labels and no coloured left edge.\n\nThe same stylesheet draws every page: Today, the Board, the Table, the Overview and the Fleet, the Feature drawer, the Session page, the Logbook page and the Workflows pages. A person who moves from the Board to a Logbook stays in one tool.",
+		"overview": "The page is one design, drawn on warm paper greys and light or dark by the machine's own scheme: there is no theme to pick and no switch in the sidebar. It reads like a ledger: one row per Feature, a hairline for every rule, the platform sans at 13px with tabular figures so clocks and tallies hold still on a live update. A person glancing at it learns where each Feature stands, and whose move it is, from the colour of the region it sits in, its marks and a Standing's words, then reads the text to confirm.\n\nEach Standing owns its hue across a region: a Mat is washed in it, its ledger is edged in it, its count is a pill filled with it. A Workflow map's box is washed in the hue of who runs it, and a Logbook part's box in the hue of how it stands. The five state hues and Focus Blue are still the only hues; they are used broadly, not sparingly. Blue for focus and selection stays. The page is dense and glanceable, colourful by Standing and far from a dashboard's chrome: it rejects the removed night-shift HUD look, so no banner image, no glow, no corner brackets, no uppercase tracked labels and no coloured left edge.\n\nThe same stylesheet draws every page: Today, the Board, the Table, the Overview and the Fleet, the Feature drawer, the Session page, the Logbook page and the Workflows pages. A person who moves from the Board to a Logbook stays in one tool.",
 		"keyCharacteristics": [
 			"White ground in the light scheme and near-black (#191919) in the dark one, with warm grey surfaces, one hairline colour for every rule",
 			"Six Mats, one per Standing, side by side on a wide Board and stacked with what needs the person first on a narrow one",
-			"Each Standing owns its hue across its region (a washed Mat, edged cards, a filled count); a mark of its own shape and its words go with it",
+			"Each Standing owns its hue across its region (a washed Mat, an edged ledger, a filled count); a mark of its own shape and its words go with it",
 			"The platform sans at 13px with tabular figures; monospace only for code, commands and Transcripts",
-			"A 6px radius on controls, 8px on cards and boxes, pills for chips and the state tag",
+			"A 6px radius on controls and ledgers, 8px on Mats, bands and boxes, pills for chips and the state tag",
 			"Flat: depth is a hairline border, with one shadow only under the modal drawer"
 		],
 		"rules": [
@@ -528,7 +528,7 @@
 			},
 			{
 				"name": "The Standing Owns Its Region Rule",
-				"body": "A Standing's hue washes the whole region it holds: a Mat's field, its cards' edges, its count, a Table row, a map box.",
+				"body": "A Standing's hue washes the whole region it holds: a Mat's field, its ledger's edge, its count, a Table row, a map box.",
 				"section": "colors"
 			},
 			{
@@ -574,7 +574,7 @@
 		],
 		"dos": [
 			"Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).",
-			"Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.",
+			"Do let each Standing own its hue across its region: the Mat's wash, its ledger's edge, its count pill, its map boxes.",
 			"Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.",
 			"Do give a new Standing or mover a mark that differs in shape from every other.",
 			"Do draw one sidebar on every page (a 176px column from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero.",
