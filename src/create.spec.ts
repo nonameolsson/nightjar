@@ -1,4 +1,5 @@
 // Each Tracker here is real over a fake system, or the in-memory fake; a build reads back what create made.
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -192,6 +193,66 @@ describe('runCreateCommand --dry-run', () => {
 			0
 		);
 		expect(out.join('\n')).not.toContain('take');
+	});
+
+	describe('a Feature’s Workflow', () => {
+		const withLine = (name: string) =>
+			FILE.replace(
+				'Two renderers escape HTML their own way.\n',
+				`Two renderers escape HTML their own way.\n\n**Workflow:** ${name}\n`
+			);
+		// a checkout at `dir` whose factory.json has the Workflows bug and docs
+		const checkout = (extra: Record<string, unknown> = {}) => {
+			spawnSync('git', ['init', '-q', dir]);
+			const workflow = { steps: [], prompt: 'Build it.' };
+			writeFileSync(
+				join(dir, 'factory.json'),
+				JSON.stringify({
+					tracker: { type: 'github', repo: 'o/r' },
+					codeHost: { type: 'github', repo: 'o/r' },
+					check: 'make check',
+					allowedCommands: [],
+					workflows: { bug: workflow, docs: workflow },
+					...extra
+				})
+			);
+		};
+		const dryIn = (text: string) => {
+			writeFileSync(join(dir, 'plan.md'), text);
+			return runCreateCommand(['--dry-run', 'plan.md'], dir);
+		};
+
+		it('names the Workflow its line picks, by factory.json’s own name', async () => {
+			checkout();
+			expect(await dryIn(withLine('Bug'))).toBe(0);
+			expect(out[0]).toBe(
+				'nightjar: would make the Feature Share one HTML escape, on the Workflow bug'
+			);
+		});
+
+		it('names the repo’s defaultWorkflow for a Feature with no line', async () => {
+			checkout({ defaultWorkflow: 'docs' });
+			expect(await dryIn(FILE)).toBe(0);
+			expect(out[0]).toBe(
+				'nightjar: would make the Feature Share one HTML escape, on the default Workflow docs'
+			);
+		});
+
+		it('refuses a line naming a Workflow factory.json does not have, listing those it has', async () => {
+			checkout();
+			expect(await dryIn(withLine('design'))).toBe(2);
+			expect(err.join('\n')).toBe(
+				"nightjar: plan.md: the Feature's `**Workflow:**` line names `design`, which is no Workflow. The Workflows known: `bug`, `docs`."
+			);
+			expect(out).toEqual([]);
+		});
+
+		it('names a line as written, unchecked, where no factory.json is read', async () => {
+			expect(await dryIn(withLine('design'))).toBe(0);
+			expect(out[0]).toBe(
+				'nightjar: would make the Feature Share one HTML escape, on the Workflow design, unchecked with no factory.json'
+			);
+		});
 	});
 });
 
