@@ -1409,7 +1409,10 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fresult.sresult { margin: 0 0 8px; max-width: 40rem; }
 .fresult[data-ok="false"]::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
 .fleet tr:is(.fline[data-lstate="failed"], [data-bstate="failed"]) td.col-bstate { color: var(--fault); }
-.fleet tr[data-sstate="failed"] td.col-bstate, .fleet tr[data-checks="red"] td.col-checks { color: var(--fault); }
+.fleet tr[data-sstate="failed"] td.col-bstate { color: var(--fault); }
+/* a Pull request line's facts after its Standing, and the Sweep grid's draft mark before its word */
+.fleet td.col-state .pfs { margin-left: 6px; }
+.fleet td.col-draft .prk { margin-right: 6px; vertical-align: -1px; }
 .bmark { --bh: var(--gray); background: var(--bh); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
 .bmark[data-bstate="queued"] { --bh: var(--purple); border-radius: 2px; }
 .bmark[data-bstate="building"] { --bh: var(--blue); background: conic-gradient(var(--bh) 0 50%, transparent 0); border: 1.5px solid var(--bh); }
@@ -1528,11 +1531,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
 .prk.closed { background: linear-gradient(135deg, transparent 42%, var(--gray) 42% 58%, transparent 58%); border-radius: 50%; }
-.cmark, .rmark { display: inline-block; flex: none; margin-right: 6px; vertical-align: -1px; }
-.cmark { background: var(--gray); border-radius: 50%; height: 10px; width: 10px; }
-.cmark[data-checks="green"] { background: var(--built); }
-.cmark[data-checks="red"] { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border: 1.5px solid var(--fault); }
-.cmark[data-checks="running"] { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); }
+.rmark { display: inline-block; flex: none; margin-right: 6px; vertical-align: -1px; }
 .rmark { background: var(--gray); border-radius: 1px; height: 4px; width: 14px; vertical-align: 2px; }
 .rmark[data-release="in-release"] { background: var(--built); }
 .rmark[data-release="not-yet"] { background: none; border: 1.5px dashed var(--gray); height: 6px; vertical-align: 1px; }

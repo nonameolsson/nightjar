@@ -68,6 +68,13 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.facts .pf { white-space: normal; }');
 	});
 
+	it('draws the Fleet’s pull request facts with the one set of marks, set off from the Standing and the draft’s word', () => {
+		// the Sweep grid's own check marks gave way to the facts' marks every view draws
+		expect(STYLE).not.toContain('.cmark');
+		expect(STYLE).toContain('.fleet td.col-state .pfs { margin-left: 6px; }');
+		expect(STYLE).toContain('.fleet td.col-draft .prk { margin-right: 6px;');
+	});
+
 	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'

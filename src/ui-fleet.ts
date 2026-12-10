@@ -18,6 +18,7 @@ import {
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
+import { factChip, factMark, type PullMark } from './ui-pull-facts.js';
 import { dollars, elapsed, idText, ordinal } from './view-text.js';
 
 const STAMP: Intl.DateTimeFormatOptions = {
@@ -75,6 +76,8 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
+	// the facts of a Feature's open pull request, worst first, as the other views draw them; none where the page knows none
+	readonly pullFactsOf?: (feature: string) => readonly PullMark[];
 }
 
 // The person's two limits (their own config, beside `parallel`): how long a Building Build may write nothing before it is Stuck, and what share of its cap its running work may pass before it is Costly.
@@ -358,6 +361,8 @@ function featureLines(
 ): Html {
 	const { repo, build: b, troubles } = s.latest;
 	const standing = repo.standingOf(b.feature);
+	// in Pull request, what stands in its pull request's way, by its mark, as the other views draw it
+	const facts = standing === 'pull' ? (repo.pullFactsOf?.(b.feature) ?? []) : [];
 	const title = titleOf(b.feature, b.title, input);
 	const book = logbookHref(repo, b.feature);
 	const name =
@@ -411,7 +416,14 @@ function featureLines(
 		html`<td>${idHtml(b.feature, input.links)}</td>`,
 		html`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span>${subtitle}</div></td>`,
 		html`<td class="col-run">${runHtml(s)}</td>`,
-		html`<td${standing === null ? '' : ' class="col-state"'}>${standing === null ? html`` : escape(input.standingWords[standing])}</td>`,
+		html`<td${standing === null ? '' : ' class="col-state"'}>${standing === null ? html`` : escape(input.standingWords[standing])}${
+			facts.length === 0
+				? html``
+				: html` <span class="pfs">${joinHtml(
+						facts.map((k) => factChip(k)),
+						html` `
+					)}</span>`
+		}</td>`,
 		html`<td class="col-time">${time}</td>`,
 		html`<td class="cost" title="What its ${count} cost">${escape(dollars(spent))}</td>`,
 		context === null
@@ -641,7 +653,7 @@ function gridRow(
 	const checks =
 		row.checks === null
 			? NONE
-			: html`<i class="cmark" data-checks="${row.checks}" aria-hidden="true"></i>${CHECKS_WORDS[row.checks]}`;
+			: html`<span class="pf chk ${row.checks}">${factMark(row.checks)}${CHECKS_WORDS[row.checks]}</span>`;
 	// the release cell speaks only of a merged change; a draft not merged has none to move
 	const release =
 		row.release === null
