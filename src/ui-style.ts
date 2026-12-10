@@ -1474,6 +1474,8 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet .fleetcount .meta { margin: 0; }
 button.fclear { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; min-height: 24px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
 button.fclear[hidden] { display: none; }
+/* Clear filters among the chips is a link-style button, so a chip's hover wash would drop its Focus Blue below 4.5:1: its hover thickens the underline instead */
+.chips button.fclear:hover { background: none; text-decoration-thickness: 2px; }
 button.fclear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet tr.fline .trouble { margin-left: 6px; }
 button.fopen { align-items: center; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; height: 24px; justify-content: center; padding: 0; width: 24px; }
@@ -1582,7 +1584,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .fleetkey { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 14px; margin: 0 0 6px; }
 .fleet .fleetkey > span { align-items: center; display: inline-flex; gap: 6px; }
 .fleet .fleetkey .bmark { margin: 0; }
-.fleet .fleetkey .ringmark { border: 1.5px solid var(--ink); border-radius: 3px; display: inline-block; height: 12px; width: 12px; }
+.fleet .fleetkey .ringmark { background: var(--gray); border: 1.5px solid var(--ink); border-radius: 2px; box-shadow: inset 0 0 0 2px var(--bg); display: inline-block; height: 12px; width: 12px; }
 .fleet .fleetkey .fkeys { margin-left: auto; }
 .fleet .fnone .fclear { margin-left: 8px; }
 /* a Feature's id is a link to the Tracker, so it carries a faint underline at rest, not colour alone */

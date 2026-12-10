@@ -801,11 +801,19 @@ describe('the Fleet’s page script on a press', () => {
 	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
 		const said: Record<string, string> = {};
 		const out = { hidden: true, textContent: '', dataset: said };
-		const pressed: Record<string, string> = { faction: action, ftarget: '3' };
+		const pressed: Record<string, string> = {
+			faction: action,
+			ftarget: '3',
+			fnamed: '#3, Feature 3'
+		};
 		const button = {
 			dataset: pressed,
 			disabled: false,
 			textContent: '',
+			label: '',
+			setAttribute(name: string, value: string) {
+				if (name === 'aria-label') this.label = value;
+			},
 			closest: (sel: string) => (sel === 'tr' ? row : null)
 		};
 		const row: Row = {
@@ -916,6 +924,8 @@ describe('the Fleet’s page script on a press', () => {
 			expect(s.posted).toEqual([]);
 			expect(s.button.textContent).toBe(ask);
 			expect(s.button.dataset['armed']).toBe('true');
+			// a screen reader hears the ask, as the label says it with the Feature
+			expect(s.button.label).toBe(`${ask} #3, Feature 3`);
 			s.elsewhere();
 			expect(s.button.dataset['armed']).toBe('false');
 			await s.once();

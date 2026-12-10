@@ -45,6 +45,9 @@ function showArmed() {
 		// the selector holds the attribute, so it is there
 		const action = b.dataset.faction ?? '';
 		b.textContent = (armed ? FLEET_ASK[action] : FLEET_BUTTON[action]) ?? '';
+		// the label a screen reader hears says the ask too, as the words on the button do
+		if (b.dataset.fnamed !== undefined && b.setAttribute)
+			b.setAttribute('aria-label', b.textContent + ' ' + b.dataset.fnamed);
 	}
 }
 // what each press said, by the line it was made on, kept across a live swap

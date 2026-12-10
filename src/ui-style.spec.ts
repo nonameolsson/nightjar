@@ -223,6 +223,8 @@ describe('the page stylesheet', () => {
 		expect(touch).toContain('button.stat,');
 		expect(touch).toMatch(/button\.fopen::before \{[^}]*inset: -10px;/);
 		expect(touch).toMatch(/\.fleet \.buildrun \.bhit::before \{[^}]*inset: -10px 0;/);
+		// Clear filters keeps its Focus Blue on Paper when hovered among the chips
+		expect(STYLE).toMatch(/^\.chips button\.fclear:hover \{ background: none;/m);
 	});
 
 	it('draws the opens-elsewhere arrow only on a link that opens elsewhere, and keeps the compact bar’s words for a screen reader inside its row', () => {
