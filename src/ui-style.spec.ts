@@ -2,8 +2,73 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STYLE } from './ui-style.js';
 
+// Selectors of rules that set `display` on a table row without `:not([hidden])`: such a rule, if it outranks
+// `tr[hidden] { display: none; }`, puts a filtered row back. The check is syntactic: one rule per line, at any
+// @media depth; it does not weigh specificity or order.
+function rowDisplayFaults(css: string): string[] {
+	const faults: string[] = [];
+	for (const line of css.split('\n')) {
+		const rule = /^\s*([^@{}][^{}]*?)\s*\{([^{}]*)\}\s*$/.exec(line);
+		if (!rule) continue;
+		const [, selectorList, decls] = rule;
+		const display = /(?:^|[;\s])display\s*:\s*([^;]*)/.exec(decls ?? '');
+		if (!display) continue;
+		for (const selector of splitTop(selectorList ?? '', /,/)) {
+			const compound = lastCompound(selector);
+			if (!/^tr(?![\w-])/.test(compound)) continue;
+			if (compound.includes(':not([hidden])')) continue;
+			if (
+				display[1]?.trim() === 'none' &&
+				compound.replace(/:not\([^)]*\)/g, '').includes('[hidden]')
+			)
+				continue;
+			faults.push(selector.trim());
+		}
+	}
+	return faults;
+}
+
+// Split at the characters `sep` matches, outside parentheses and brackets.
+function splitTop(text: string, sep: RegExp): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let start = 0;
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i] ?? '';
+		if (c === '(' || c === '[') depth++;
+		else if (c === ')' || c === ']') depth--;
+		else if (depth === 0 && sep.test(c)) {
+			parts.push(text.slice(start, i));
+			start = i + 1;
+		}
+	}
+	parts.push(text.slice(start));
+	return parts;
+}
+
+function lastCompound(selector: string): string {
+	const compounds = splitTop(selector, /[\s>+~]/).filter((part) => part !== '');
+	return compounds[compounds.length - 1] ?? '';
+}
+
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
+	it('lets no rule set display on a table row without :not([hidden]), which would bring back a filtered row', () => {
+		expect(rowDisplayFaults('.table tbody tr { display: grid; }')).toEqual(['.table tbody tr']);
+		expect(rowDisplayFaults('.table tbody tr:not([hidden]) { display: grid; }')).toEqual([]);
+		expect(rowDisplayFaults('tr[hidden] { display: none; }')).toEqual([]);
+		expect(rowDisplayFaults('.a td, .b > tr.x { display: flex; }')).toEqual(['.b > tr.x']);
+		expect(rowDisplayFaults('tr > td { display: block; }')).toEqual([]);
+		expect(rowDisplayFaults('.t tr { color: red; }')).toEqual([]);
+		expect(rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr { display: grid; }\n}')).toEqual([
+			'.t tr'
+		]);
+		expect(
+			rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr:not([hidden]) { display: grid; }\n}')
+		).toEqual([]);
+		expect(rowDisplayFaults(STYLE)).toEqual([]);
+	});
+
 	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and nothing else decides', () => {
 		expect(STYLE).toMatch(/^:root \{ color-scheme: light;/m);
 		expect(STYLE).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');
