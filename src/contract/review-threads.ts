@@ -274,6 +274,52 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 	),
 
 	reviewCase(
+		"lists a person's Choices in the first comment of its Review thread, then how to reply, ending with the footer",
+		async ({ host, bench, pull }) => {
+			await host.postReview(pull, {
+				verdict: 'changes',
+				summary: 'One call for a person.',
+				issues: [
+					{
+						file: 'src/b.ts',
+						line: 5,
+						problem: 'Accept the gap, or have the Queue write the entry?',
+						fix: 'person',
+						choices: [
+							{
+								letter: 'A',
+								label: 'Accept the gap',
+								consequence: 'The entry stays unwritten.',
+								recommended: true
+							},
+							{
+								letter: 'B',
+								label: 'Write the entry',
+								consequence: 'The Queue writes it on each pass.',
+								recommended: false
+							}
+						]
+					}
+				]
+			});
+			const thread = only(started(await bench.threads(pull)), 'Review thread');
+			assert.equal(thread.place, 'src/b.ts:5');
+			holds(
+				thread.problem,
+				"Accept the gap, or have the Queue write the entry? (a person's to settle)"
+			);
+			holds(thread.problem, '**A** (recommended): Accept the gap. The entry stays unwritten.');
+			holds(thread.problem, '**B**: Write the entry. The Queue writes it on each pass.');
+			holds(thread.problem, 'Reply with a letter, or in your own words.');
+			assert.ok(
+				thread.problem.indexOf('**A**') < thread.problem.indexOf('**B**') &&
+					thread.problem.indexOf('**B**') < thread.problem.indexOf('Reply with a letter'),
+				`the Choices come in order, then the reply line:\n${thread.problem}`
+			);
+		}
+	),
+
+	reviewCase(
 		"never reads Nightjar's Review threads or its review as Feedback, nor as a person engaging",
 		async ({ host, pull }) => {
 			const before = await engaged(host, pull);

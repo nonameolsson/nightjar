@@ -58,6 +58,28 @@ describe('the Review section of a pull request', () => {
 		);
 	});
 
+	it("lists a person's Choices under its issue in the open list, and an issue with none as before", () => {
+		const call: ReviewIssue = {
+			file: 'src/cache.ts',
+			problem: 'Pick a size.',
+			fix: 'person',
+			choices: [
+				{ letter: 'A', label: 'Small', consequence: 'Fits in memory.', recommended: true },
+				{ letter: 'B', label: 'Large', consequence: 'Needs a disk.', recommended: false }
+			]
+		};
+		const open = { file: 'src/open.ts', problem: 'Keep it?', fix: 'person' as const };
+		const section = reviewSection([review({ ...changes, issues: [call, open] })]);
+		expect(section).toContain(
+			[
+				"### Still open\n\n- `src/cache.ts`: Pick a size. (a person's to settle)",
+				'  - **A** (recommended): Small. Fits in memory.',
+				'  - **B**: Large. Needs a disk.',
+				"- `src/open.ts`: Keep it? (a person's to settle)"
+			].join('\n')
+		);
+	});
+
 	it('lists nothing as open when a round fixed the issues and no Review read the result', () => {
 		expect(reviewSection([review(changes), fixed])).not.toContain('Still open');
 	});

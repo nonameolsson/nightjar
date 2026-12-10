@@ -85,6 +85,31 @@ describe("a Review's text", () => {
 	});
 });
 
+describe("a person's Choices in a Review thread", () => {
+	const choices = [
+		{ letter: 'A', label: 'Accept', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Write it.', consequence: 'The Queue writes it.', recommended: false }
+	];
+	const call: ReviewIssue = {
+		file: 'src/a.ts',
+		line: 3,
+		problem: 'Accept or write?',
+		fix: 'person',
+		choices
+	};
+
+	it('carries the Choices from the issue to its thread', () => {
+		expect(placeIssues([call], onDiff).threads).toEqual([call]);
+	});
+
+	it('lists a line for each Choice, then how to reply, before the footer', () => {
+		const [thread] = placeIssues([call], onDiff).threads;
+		expect(thread === undefined ? '' : threadText(thread)).toBe(
+			`Accept or write? (a person's to settle)\n\n**A** (recommended): Accept. Nothing changes.\n\n**B**: Write it. The Queue writes it.\n\nReply with a letter, or in your own words.${FOOTER}`
+		);
+	});
+});
+
 describe("a Review's text on its two axes", () => {
 	const style: ReviewIssue = {
 		file: 'README.md',

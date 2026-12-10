@@ -257,6 +257,24 @@ export const REVIEW_SCHEMA = {
 						enum: ISSUE_FIXERS,
 						description:
 							'"agent" when a Session can fix it in the code; "person" when it needs a decision or a trade-off only a person can make'
+					},
+					options: {
+						type: 'array',
+						description:
+							'Only on a "person" issue that is a choice between known ways: 2 to 4 Choices, exactly one with "recommended" true. Leave it out for an open question and for an "agent" issue.',
+						items: {
+							type: 'object',
+							properties: {
+								label: { type: 'string', maxLength: 80 },
+								consequence: {
+									type: 'string',
+									maxLength: 200,
+									description: 'One sentence on what follows from this Choice'
+								},
+								recommended: { type: 'boolean' }
+							},
+							required: ['label', 'consequence', 'recommended']
+						}
 					}
 				},
 				required: ['file', 'problem', 'fix']
@@ -306,12 +324,27 @@ export interface ReviewCriterion {
 	readonly evidence: string;
 }
 
+// One of the 2 to 4 ways a Review offers to settle a person's issue (GLOSSARY.md, Choice). Nightjar letters them from A, the recommended one first; the Review's own answer carries no letters.
+export interface Choice {
+	readonly letter: string;
+	readonly label: string;
+	// one sentence on what follows from it
+	readonly consequence: string;
+	readonly recommended: boolean;
+}
+
+// The fewest and most Choices an issue may offer.
+export const MIN_CHOICES = 2;
+export const MAX_CHOICES = 4;
+
 // One thing a Review asks to change: where it sits, what is wrong, who should fix it, and the axis that found it.
 export interface ReviewIssue {
 	readonly file: string;
 	readonly line?: number;
 	readonly problem: string;
 	readonly fix: IssueFixer;
+	// the Choices on a person's issue; left out of an agent's, and of a person's with none offered
+	readonly choices?: readonly Choice[];
 	// left out of a Review that ran on no axes, as one a Code host module or a spec builds by hand
 	readonly axis?: ReviewAxis;
 }
@@ -388,7 +421,24 @@ export function joinAxes(axes: Readonly<Record<ReviewAxis, AxisReview>>): Review
 export const agentIssues = (issues: readonly ReviewIssue[]): ReviewIssue[] =>
 	issues.filter((i) => i.fix === 'agent');
 
-// The Review's answer, with the verdict Nightjar decides; a `verdict` the model gives anyway is ignored. An issue with no valid `fix` is a Session's to fix, so it is never dropped.
+// The Choices of a person's issue, lettered from A with the recommended one first, from the Review's `options`. None when there are fewer than 2, more than 4, an entry that is not a label and a sentence, or not exactly one recommended: the issue then stays, with no Choices.
+function readChoices(options: unknown): Choice[] {
+	if (!Array.isArray(options)) return [];
+	if (options.length < MIN_CHOICES || options.length > MAX_CHOICES) return [];
+	const read: { label: string; consequence: string; recommended: boolean }[] = [];
+	for (const o of options) {
+		if (!isRecord(o) || typeof o.label !== 'string' || typeof o.consequence !== 'string') return [];
+		const label = o.label.trim();
+		const consequence = o.consequence.trim();
+		if (label === '' || consequence === '') return [];
+		read.push({ label, consequence, recommended: o.recommended === true });
+	}
+	if (read.filter((o) => o.recommended).length !== 1) return [];
+	const ordered = [...read.filter((o) => o.recommended), ...read.filter((o) => !o.recommended)];
+	return ordered.map((o, n) => ({ letter: String.fromCharCode(65 + n), ...o }));
+}
+
+// The Review's answer, with the verdict Nightjar decides; a `verdict` the model gives anyway is ignored. An issue with no valid `fix` is a Session's to fix, so it is never dropped, and neither is one whose Choices are malformed or on an agent's issue: those are dropped alone.
 export function readReview(output: unknown): Review | null {
 	if (!isRecord(output) || typeof output.summary !== 'string' || !Array.isArray(output.issues)) {
 		return null;
@@ -397,7 +447,16 @@ export function readReview(output: unknown): Review | null {
 		if (!isRecord(i) || typeof i.file !== 'string' || typeof i.problem !== 'string') return [];
 		const line = typeof i.line === 'number' ? { line: i.line } : {};
 		const fix: IssueFixer = i.fix === 'person' ? 'person' : 'agent';
-		return [{ file: i.file, ...line, problem: i.problem, fix }];
+		const choices = fix === 'person' ? readChoices(i.options) : [];
+		return [
+			{
+				file: i.file,
+				...line,
+				problem: i.problem,
+				fix,
+				...(choices.length === 0 ? {} : { choices })
+			}
+		];
 	});
 	return { verdict: verdictOf(issues), summary: output.summary, issues };
 }
@@ -1026,9 +1085,22 @@ export const problemText = (i: { readonly problem: string; readonly fix?: IssueF
 const issueText = (i: ReviewIssue) =>
 	`${code(i.line === undefined ? i.file : `${i.file}:${String(i.line)}`)}: ${problemText(i)}`;
 export const issueLine = (i: ReviewIssue) => `- ${issueText(i)}`;
-// An issue as a line of a list that holds both axes' issues: it names its axis, when it has one.
-export const axisIssueLine = (i: ReviewIssue) =>
-	i.axis === undefined ? issueLine(i) : `- ${AXIS_NAMES[i.axis]}: ${issueText(i)}`;
+// What a Review thread tells a person under its Choices.
+export const REPLY_LINE = 'Reply with a letter, or in your own words.';
+
+// One Choice as a line: its letter, `(recommended)` on the one the Review advises, then its label and what follows.
+export const choiceLine = (c: Choice) =>
+	`**${c.letter}**${c.recommended ? ' (recommended)' : ''}: ${c.label.replace(/\.+$/, '')}. ${c.consequence}`;
+
+// An issue's Choices, a line each; none for an issue with none.
+export const choiceLines = (choices: readonly Choice[] | undefined): string[] =>
+	(choices ?? []).map(choiceLine);
+
+// An issue as a line of a list that holds both axes' issues: it names its axis, when it has one, with its Choices as a list under it.
+export const axisIssueLine = (i: ReviewIssue) => {
+	const line = i.axis === undefined ? issueLine(i) : `- ${AXIS_NAMES[i.axis]}: ${issueText(i)}`;
+	return [line, ...choiceLines(i.choices).map((c) => `  - ${c}`)].join('\n');
+};
 // An issue a Review round declined, as a line of a list with its reason under it.
 export const declinedLine = (d: Declined) => `${issueLine(d)}\n  Reason: ${d.reason}`;
 
@@ -1087,7 +1159,7 @@ function declinedEarlier(declined: readonly Declined[]): string {
 
 // How either axis answers: Nightjar decides the verdict from the issues, and each issue says who fixes it.
 const reviewAnswer = (person: string) =>
-	`Answer with the structured output: a short summary, and one issue per problem with its file and line. Nightjar approves the branch only when neither axis lists an issue, so list only what should change before a person merges it, and leave out praise and taste. Give each issue "fix": "agent" when a Session can fix it in the code with nothing left to decide; "person" when fixing it needs a decision or a trade-off that belongs to a person, such as ${person}, or a cost only a person can weigh. A Review round fixes the "agent" issues; the "person" issues go to the person on the draft pull request. ${PLAIN}`;
+	`Answer with the structured output: a short summary, and one issue per problem with its file and line. Nightjar approves the branch only when neither axis lists an issue, so list only what should change before a person merges it, and leave out praise and taste. Give each issue "fix": "agent" when a Session can fix it in the code with nothing left to decide; "person" when fixing it needs a decision or a trade-off that belongs to a person, such as ${person}, or a cost only a person can weigh. A Review round fixes the "agent" issues; the "person" issues go to the person on the draft pull request. When a "person" issue is a choice between known ways, not an open question, offer 2 to 4 of them in "options": each a short label and one sentence on what follows from it, exactly one marked "recommended" (the way you advise; Nightjar shows it first, as A). Leave "options" out for an open question, and never give it on an "agent" issue. ${PLAIN}`;
 
 // The Review's Standards axis: the diff against the rules the base branch has. It sees neither the Feature nor its Tickets, so it judges the code, not the intent.
 export function standardsPrompt(

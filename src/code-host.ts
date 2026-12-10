@@ -2,7 +2,7 @@
 import type { Review } from './prompt.js';
 import type { TicketReference } from './tracker.js';
 
-export type { Review, ReviewIssue } from './prompt.js';
+export type { Choice, Review, ReviewIssue } from './prompt.js';
 
 // A Review a Code host posted as a code review.
 export interface PostedReview {

@@ -49,6 +49,7 @@ export { evidenceContract } from './contract/evidence.js';
 export type {
 	BotPull,
 	ChangeRequest,
+	Choice,
 	CodeHost,
 	CommitCheckState,
 	ConflictState,

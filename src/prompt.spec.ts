@@ -283,6 +283,56 @@ describe('readReview', () => {
 		expect(review?.issues).toEqual([{ file: 'a.ts', problem: 'p', fix: 'agent' }]);
 	});
 
+	describe('Choices', () => {
+		const option = (label: string, recommended = false) => ({
+			label,
+			consequence: `${label} follows.`,
+			recommended
+		});
+		const read = (fix: string, options: unknown) =>
+			readReview({ summary: 's', issues: [{ file: 'a.ts', problem: 'p', fix, options }] })?.issues;
+
+		it("letters a person's options from A, the recommended one first", () => {
+			const issues = read('person', [option('x'), option('y', true), option('z')]);
+			expect(issues).toEqual([
+				{
+					file: 'a.ts',
+					problem: 'p',
+					fix: 'person',
+					choices: [
+						{ letter: 'A', label: 'y', consequence: 'y follows.', recommended: true },
+						{ letter: 'B', label: 'x', consequence: 'x follows.', recommended: false },
+						{ letter: 'C', label: 'z', consequence: 'z follows.', recommended: false }
+					]
+				}
+			]);
+		});
+
+		it('drops the Choices of an agent issue and keeps the issue', () => {
+			expect(read('agent', [option('x', true), option('y')])).toEqual([
+				{ file: 'a.ts', problem: 'p', fix: 'agent' }
+			]);
+		});
+
+		it.each([
+			['fewer than 2', [option('x', true)]],
+			['more than 4', [option('a', true), option('b'), option('c'), option('d'), option('e')]],
+			['none recommended', [option('x'), option('y')]],
+			['two recommended', [option('x', true), option('y', true)]],
+			['an entry with no sentence', [option('x', true), { label: 'y', recommended: false }]],
+			['not a list', 'A or B']
+		])('drops a set of %s whole and keeps the issue as a person’s with none', (_why, options) => {
+			expect(read('person', options)).toEqual([{ file: 'a.ts', problem: 'p', fix: 'person' }]);
+		});
+
+		it('asks for options on an issue in the schema, and says when to offer them', () => {
+			const { properties } = REVIEW_SCHEMA.properties.issues.items;
+			expect(properties.options.items.required).toEqual(['label', 'consequence', 'recommended']);
+			expect(REVIEW_SCHEMA.properties.issues.items.required).not.toContain('options');
+			expect(standardsPrompt('main', 'Tabs.')).toContain('offer 2 to 4 of them in "options"');
+		});
+	});
+
 	it('decides the verdict itself: approve exactly when there is no issue, whatever the answer says', () => {
 		expect(readReview({ verdict: 'changes', summary: 's', issues: [] })?.verdict).toBe('approve');
 		const listed = [{ file: 'a.ts', problem: 'p', fix: 'person' }];

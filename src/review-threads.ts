@@ -3,8 +3,10 @@ import { endsWithFooter, FOOTER, withFooter } from './footer.js';
 import {
 	AXIS_NAMES,
 	axisText,
+	choiceLines,
 	issueLine,
 	problemText,
+	REPLY_LINE,
 	REVIEW_AXES,
 	type Review,
 	type ReviewIssue
@@ -18,6 +20,8 @@ export interface LineIssue {
 	readonly fix: ReviewIssue['fix'];
 	// the Review's axis that found it, which its thread names
 	readonly axis?: ReviewIssue['axis'];
+	// the Choices a person's issue offers, which its thread lists
+	readonly choices?: ReviewIssue['choices'];
 }
 
 export interface PlacedIssues {
@@ -41,8 +45,15 @@ export function placeIssues(
 	for (const issue of issues) {
 		const { line } = issue;
 		if (isLine(line) && onDiff(issue.file, line)) {
-			const { file, problem, fix, axis } = issue;
-			threads.push({ file, line, problem, fix, ...(axis === undefined ? {} : { axis }) });
+			const { file, problem, fix, axis, choices } = issue;
+			threads.push({
+				file,
+				line,
+				problem,
+				fix,
+				...(axis === undefined ? {} : { axis }),
+				...(choices === undefined ? {} : { choices })
+			});
 		} else {
 			apart.push(issue);
 		}
@@ -104,8 +115,10 @@ export const personReplied = (comments: readonly ThreadComment[], me: string): b
 export const resolvedByLaterReview = (comments: readonly ThreadComment[], me: string): boolean =>
 	isReviewThread(comments, me) && !personReplied(comments, me);
 
-// A Review thread's first comment: the axis that found the issue, when it has one, then its problem, marked when it is a person's to settle, ending with the footer, so it is never Feedback.
-export const threadText = (issue: LineIssue): string =>
-	withFooter(
-		`${issue.axis === undefined ? '' : `**${AXIS_NAMES[issue.axis]}**: `}${problemText(issue)}`
-	);
+// A Review thread's first comment: the axis that found the issue, when it has one, then its problem, marked when it is a person's to settle, then a line for each Choice and how to reply when it offers any, ending with the footer, so it is never Feedback.
+export function threadText(issue: LineIssue): string {
+	const axis = issue.axis === undefined ? '' : `**${AXIS_NAMES[issue.axis]}**: `;
+	const choices = choiceLines(issue.choices);
+	const offer = choices.length === 0 ? '' : `\n\n${choices.join('\n\n')}\n\n${REPLY_LINE}`;
+	return withFooter(`${axis}${problemText(issue)}${offer}`);
+}
