@@ -114,7 +114,7 @@ const lineOf = (html: string, feature: string): string =>
 
 // a repo with a Build of each state and each kind
 function world() {
-	// 1: a build that opened a draft, then a Pull-check fix that pushed
+	// 1: a build that opened a draft, then a Pull-check fix that paused, so the Feature is still in play
 	started('1', 0);
 	session('1', 10, 'build', 1, 9);
 	log('1', 30, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
@@ -122,7 +122,7 @@ function world() {
 	log(
 		'1',
 		60,
-		{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'pushed' },
+		{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'paused', why: 'the daily cap' },
 		{ session: 'fix1' }
 	);
 	// 2: failed
