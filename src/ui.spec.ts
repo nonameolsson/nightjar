@@ -367,9 +367,12 @@ describe('nightjar ui page', () => {
 		expect(card(board, 'Billing')).toContain('class="eggs"');
 		expect(card(board, 'Unknown')).toContain('>count unknown<');
 		expect(card(board, 'Unknown')).not.toContain('class="eggs"');
-		// the ledger holds 3 built sessions, but the branch is 3 of the Feature's 4
-		expect(card(board, 'Done one')).toContain('3 of 4 Tickets built by the end of this run');
-		expect(card(board, 'Old one')).toContain('>count unknown<');
+		// the ledger holds 3 built sessions, but the branch is 3 of the Feature's 4; a Pull request row leaves its Tickets to the drawer
+		const drawer = (id: string) =>
+			page.split(`<div data-drawer="${id}">`)[1]?.split('<div data-drawer=')[0] ?? '';
+		expect(card(board, 'Done one')).not.toContain('Tickets built');
+		expect(drawer('9')).toContain('3 of 4 Tickets built by the end of this run');
+		expect(drawer('5')).toContain('>count unknown<');
 		// each row holds its Tickets built for the glance to compare, and nothing when the count is unknown
 		expect(row('Billing')).toContain('data-built="2"');
 		expect(row('Unknown')).toContain('data-built=""');
@@ -1563,13 +1566,13 @@ describe('nightjar ui board', () => {
 		expect(cards).toHaveLength(1);
 		expect(cards[0]).toContain('pull/42"');
 		expect(cards[0]).not.toContain('pull/41"');
-		expect(cards[0]).toContain('latest of 3 recent runs');
-		expect(
-			board
-				.split('<article')
-				.slice(1)
-				.find((a) => a.includes('Exports'))
-		).toContain('1 recent run');
+		// its runs are counted in its drawer, and a lone run is not counted at all
+		expect(cards[0]).not.toContain('recent run');
+		const drawers = page.split('<div class="drawers" hidden>')[1] ?? '';
+		const drawerOf = (title: string) =>
+			drawers.split('<div data-drawer=').find((d) => d.includes(title)) ?? '';
+		expect(drawerOf('Retries')).toContain('built in 3 recent runs');
+		expect(drawerOf('Exports')).not.toContain('recent run');
 		// newest first: the latest run of #132 came after #147's
 		expect(board.indexOf('Retries')).toBeLessThan(board.indexOf('Exports'));
 		expect(page).toContain('<h2>Pull request</h2><i class="tally">2</i>');
@@ -1889,11 +1892,12 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const board = page.split('<div class="board">')[1]?.split('<div class="table">')[0] ?? '';
-		expect(board.match(/<time class="took">14m 00s<\/time>/g)).toHaveLength(2);
-		expect(board.match(/class="took"/g)).toHaveLength(2);
-		// a Pull request card's time and cost are one item of its clock, set apart from Open pull request
-		expect(board).toMatch(
-			/>Open pull request<\/a><span><time class="took">14m 00s<\/time> \$\d+\.\d\d<\/span><\/div>/
+		// the Waiting on you card shows it; a Pull request row leaves its last run's time and cost to the drawer
+		expect(board.match(/<time class="took">14m 00s<\/time>/g)).toHaveLength(1);
+		expect(board.match(/class="took"/g)).toHaveLength(1);
+		const drawer = page.split('<div data-drawer="31">')[1]?.split('<div data-drawer=')[0] ?? '';
+		expect(drawer).toMatch(
+			/<p class="meta">last run <time class="took">14m 00s<\/time> \$\d+\.\d\d<\/p>/
 		);
 	});
 
@@ -7030,10 +7034,13 @@ describe('nightjar ui cost by stage and model', () => {
 			...(withModels ? { models } : {})
 		});
 	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
-	const cardOf = (page: string, id: string) => {
+	const boardCardOf = (page: string, id: string) => {
 		const cards = (atTable(page)[0] ?? '').split('<article').slice(1);
 		return cards.find((a) => a.includes(`#${id}`)) ?? '';
 	};
+	// a Pull request row leaves its cost split to the drawer
+	const cardOf = (page: string, id: string) =>
+		page.split(`<div data-drawer="${id}">`)[1]?.split('<div data-drawer=')[0] ?? '';
 	const rowOf = (page: string, id: string) => {
 		const rows = (atTable(page)[1] ?? '').split('<tr ');
 		return rows.find((r) => r.includes(`data-id="${id}"`)) ?? '';
@@ -7042,13 +7049,14 @@ describe('nightjar ui cost by stage and model', () => {
 		status().happened({ kind: 'pull', feature: id, url: `https://x.test/${id}` });
 	};
 
-	it("opens a Completed Feature's cost into its stages and its models, on its card and its row, folded", () => {
+	it("opens a Completed Feature's cost into its stages and its models, in its drawer and its row, folded", () => {
 		line('7', 'build', 'a', 3, true);
 		line('7', 'fix', 'a', 1, true);
 		line('7', 'review', 'r', 0.5, true);
 		pulled('7');
 		const page = panels();
 
+		expect(boardCardOf(page, '7')).not.toContain('<details class="cost"');
 		const card = cardOf(page, '7');
 		expect(card).toContain('<details class="cost" data-key="card:7:');
 		expect(card).toContain('<summary data-fold="card:7:');
@@ -7195,11 +7203,18 @@ describe('nightjar ui Steps bar', () => {
 	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
 	const boardOf = (page: string) => atTable(page)[0] ?? '';
 	const tableOf = (page: string) => atTable(page)[1] ?? '';
-	const cardOf = (page: string, id: string) =>
+	const boardCardOf = (page: string, id: string) =>
 		boardOf(page)
 			.split('<article')
 			.slice(1)
 			.find((a) => a.includes(`#${id}`)) ?? '';
+	// a Pull request row leaves its Steps bar to the drawer, so a finished build's bar is read there
+	const cardOf = (page: string, id: string) => {
+		const card = boardCardOf(page, id);
+		return card.startsWith(' class="entry pull')
+			? (page.split(`<div data-drawer="${id}">`)[1]?.split('<div data-drawer=')[0] ?? '')
+			: card;
+	};
 	const rowOf = (page: string, id: string) =>
 		tableOf(page)
 			.split('<tr ')
@@ -7212,7 +7227,7 @@ describe('nightjar ui Steps bar', () => {
 	const pulled = (id: string) =>
 		status().happened({ kind: 'pull', feature: id, url: `https://x.test/${id}` });
 
-	it('shows a hard build on its card and its row: a segment per stage, in order, each named in words and a tooltip', () => {
+	it('shows a hard build in its drawer and its row: a segment per stage, in order, each named in words and a tooltip', () => {
 		line('7', 'build', 'a', 'failed: overloaded', 'passing');
 		line('7', 'build', 'b', 'built');
 		line('7', 'fix', 'b', 'round 1');
@@ -7231,6 +7246,7 @@ describe('nightjar ui Steps bar', () => {
 			segment('notNeeded', 'Feedback: not needed, no Session'),
 			'</ol>'
 		].join('');
+		expect(boardCardOf(page, '7')).not.toContain('stepsbar');
 		expect(cardOf(page, '7')).toContain(`<div class="eggcell">`);
 		expect(cardOf(page, '7')).toContain(bar);
 		expect(rowOf(page, '7')).toMatch(/<td class="progress">.*<ol class="stepsbar"/);
