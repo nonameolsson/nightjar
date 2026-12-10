@@ -234,6 +234,20 @@ function gitHubReviews(github: FakeGitHub): ReviewBench {
 			if (said.trusted) github.grant(said.author, 'write');
 			const id = github.replyTo(Number(thread), said.author, said.body);
 			return Promise.resolve(`comment:${String(id)}`);
+		},
+		// a Decision is a conversation comment headed `Decision N`, picked by another conversation comment
+		decisions: (pull) =>
+			Promise.resolve(
+				github
+					.said(pull.id)
+					.filter((body) => body.startsWith('**Decision '))
+					.map((body) => ({ body }))
+			),
+		decide: (pull, number, said) => {
+			if (said.trusted) github.grant(said.author, 'write');
+			const note = said.note === '' ? '' : ` ${said.note}`;
+			const id = github.say(pull.id, said.author, `${String(number)}${said.letter}${note}`).id;
+			return Promise.resolve(`comment:${String(id)}`);
 		}
 	};
 }

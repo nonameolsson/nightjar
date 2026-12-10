@@ -1,12 +1,14 @@
-// The Review section of a pull request body: each Review of the build and each Review round after it, in order, then what is still open, then the issues the rounds declined with their reasons. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
+// The Review section of a pull request body: each Review of the build and each Review round after it, in order, then what is still open, then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it), then the issues the rounds declined with their reasons. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
 import {
 	AXIS_NAMES,
 	axisIssueLine,
 	declinedLine,
 	REVIEW_AXES,
+	settledLine,
 	type Declined,
 	type Review,
-	type ReviewCriterion
+	type ReviewCriterion,
+	type Settled
 } from './prompt.js';
 import { dollars } from './view-text.js';
 
@@ -48,7 +50,8 @@ function criterionLine(c: ReviewCriterion): string {
 export function reviewSection(
 	sessions: readonly ReviewSession[],
 	declined: readonly Declined[] = [],
-	posted?: string
+	posted?: string,
+	settled: readonly Settled[] = []
 ): string {
 	let reviews = 0;
 	const lastReview = sessions.findLastIndex((s) => s.kind === 'review');
@@ -73,8 +76,11 @@ export function reviewSection(
 			.join('; ');
 		return `${head}\n\nOn ${link}: ${each}.`;
 	});
-	const issues = open(sessions);
+	// a settled issue is decided, so it is no longer open
+	const decided = new Set(settled.map((s) => s.problem));
+	const issues = open(sessions).filter((i) => !decided.has(i.problem));
 	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(axisIssueLine).join('\n')}`);
+	if (settled.length > 0) blocks.push(`### Settled\n\n${settled.map(settledLine).join('\n')}`);
 	if (declined.length > 0) {
 		blocks.push(`### Issues declined\n\n${declined.map(declinedLine).join('\n')}`);
 	}

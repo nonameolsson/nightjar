@@ -307,8 +307,9 @@ class MemoryWorktree implements Worktree {
 		);
 	}
 
-	private commit(commit: Omit<Commit, 'files'>): boolean {
-		if (this.folder.dirty.size === 0) return false;
+	// `empty` makes a commit with no change in it, as `git commit --allow-empty` does
+	private commit(commit: Omit<Commit, 'files'>, empty = false): boolean {
+		if (this.folder.dirty.size === 0 && !empty) return false;
 		this.folder.commits.push({ ...commit, files: this.folder.dirty });
 		this.folder.dirty = new Map();
 		return true;
@@ -466,10 +467,28 @@ class MemoryWorktree implements Worktree {
 			)
 		);
 
+	// each answered id to the short id `commitFeedback` gave its commit
+	feedbackCommits = (): Promise<ReadonlyMap<string, string>> =>
+		Promise.resolve(
+			new Map(
+				this.folder.commits.flatMap((c, at) =>
+					feedbackIds(trailersOf(c.message).get(FEEDBACK_TRAILER) ?? '').map(
+						(id) => [id, `c0ffee${String(at + 1)}`] as const
+					)
+				)
+			)
+		);
+
 	// a short id made of the commit's place on the branch, as git's is made of its hash
-	commitFeedback(answered: readonly string[], summary: string, session: string, asked?: string) {
+	commitFeedback(
+		answered: readonly string[],
+		summary: string,
+		session: string,
+		asked?: string,
+		empty = false
+	) {
 		const message = feedbackCommitMessage(answered, summary, session, asked);
-		const made = this.commit({ message });
+		const made = this.commit({ message }, empty);
 		return Promise.resolve(made ? `c0ffee${String(this.folder.commits.length)}` : null);
 	}
 

@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './base-rules.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
-import type { Feedback } from './code-host.js';
+import type { ChoiceQuestion, Feedback } from './code-host.js';
 import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
 import {
 	BUILD_SCHEMA,
@@ -63,6 +63,7 @@ import {
 	type TestNamed,
 	type Question,
 	type Declined,
+	type Settled,
 	type PreflightAnswer,
 	type Review,
 	type ReviewAxis,
@@ -240,6 +241,8 @@ export interface FeedbackRequest extends Work {
 	readonly feature: Feature;
 	// only trusted feedback, none of it named in a Factory-Feedback trailer yet
 	readonly feedback: readonly Feedback[];
+	// the person's issues the picks among `feedback` answer, each with its problem and every Choice; left out when none picks
+	readonly questions?: readonly Omit<ChoiceQuestion, 'pick'>[];
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
 	readonly minutes?: number;
@@ -285,6 +288,8 @@ export interface ReviewRequest extends Work {
 	readonly tickets: readonly Ticket[];
 	// the issues of this axis a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
+	// the person's issues a person settled by picking a Choice, which the Review is told not to raise again; left out when none is settled
+	readonly settled?: readonly Settled[];
 	// the build's per-file Proof results, given to the Spec axis only; the Standards axis is never given them
 	readonly proofs?: readonly ProofResult[];
 	// the Spec axis only, on the build's first Review: the screenshots the capture took, and the pages it did not; never on the Standards axis or after a Review round
@@ -853,6 +858,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					base: req.at.base,
 					diff: req.diff,
 					feedback: req.feedback,
+					...(req.questions === undefined ? {} : { questions: req.questions }),
 					allowed: setup.allowedCommands,
 					check: setup.check,
 					...(setup.rules === undefined ? {} : { rules: setup.rules })
@@ -1122,7 +1128,15 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
 				return ask(
-					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.evidence, req.proofs),
+					specPrompt(
+						req.feature,
+						req.at.base,
+						req.tickets,
+						req.declined,
+						req.evidence,
+						req.proofs,
+						req.settled
+					),
 					true
 				);
 			}
@@ -1146,7 +1160,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				};
 			}
 			if (rules === null) return { kind: 'skipped', sessionId: req.sessionId, costUsd: 0 };
-			return ask(standardsPrompt(req.at.base, rules, req.declined));
+			return ask(standardsPrompt(req.at.base, rules, req.declined, req.settled));
 		}
 	};
 }

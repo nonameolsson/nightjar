@@ -77,6 +77,12 @@ export interface ShownThread {
 	readonly resolved: boolean;
 }
 
+// Where a person's issue with Choices and no line on the diff is answered, as a person sees it: a `Decision N` comment on GitHub, a thread with no file on Azure Repos.
+export interface ShownDecision {
+	// the comment that asks it, as Nightjar wrote it
+	readonly body: string;
+}
+
 // What a harness adds for a Code host that has `postReview`.
 export interface ReviewBench {
 	// the pull request's diff becomes `files`, as the host shows it
@@ -90,6 +96,19 @@ export interface ReviewBench {
 		pull: Pull,
 		thread: string,
 		said: { readonly author: string; readonly body: string; readonly trusted: boolean }
+	) => Promise<string>;
+	// Optional, both or neither, so a harness written before them still loads and the cases that need them are left out. `decisions` is the places the pull request has for an issue with Choices and no line on the diff, oldest first, so the Review's order; none of Nightjar's other comments is one.
+	readonly decisions?: (pull: Pull) => Promise<readonly ShownDecision[]>;
+	// `said.author`, a person other than the one the Adapter is signed in as, picks Choice `letter`, in either case, of the `number`th of `decisions`, counting from 1, then writes `note` when it is not empty, in the words the Code host takes it in: a conversation comment `2B note` on GitHub, a reply `B note` in the thread on Azure Repos. Resolves to the id the Code host's feedback reads the reply back by.
+	readonly decide?: (
+		pull: Pull,
+		number: number,
+		said: {
+			readonly author: string;
+			readonly letter: string;
+			readonly note: string;
+			readonly trusted: boolean;
+		}
 	) => Promise<string>;
 }
 

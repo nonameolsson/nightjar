@@ -23,13 +23,27 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ChoiceQuestion,
+	QuestionScope,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { firstLine, pushFault, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
-import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import {
+	decisionText,
+	pickedIn,
+	pickedInDecision,
+	placeIssues,
+	questionsWith,
+	readDecision,
+	readQuestion,
+	resolvedByLaterReview,
+	reviewText,
+	threadText,
+	type AskedDecision
+} from '../review-threads.js';
 import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
@@ -235,6 +249,7 @@ const PostedReviewSchema = z.looseObject({ html_url: z.string() });
 
 // A review as the list of a pull request's reviews gives it, with its link.
 const ListedReviewSchema = z.looseObject({
+	id: z.int(),
 	html_url: z.string(),
 	body: z.string().nullable(),
 	// a deleted account is null
@@ -320,6 +335,8 @@ const ConversationCommentSchema = z.looseObject({
 	author_association: z.string().optional()
 });
 
+type ConversationComment = z.infer<typeof ConversationCommentSchema>;
+
 const LineCommentSchema = z.looseObject({
 	...ConversationCommentSchema.shape,
 	path: z.string(),
@@ -327,8 +344,12 @@ const LineCommentSchema = z.looseObject({
 	line: z.int().nullable().optional(),
 	subject_type: z.string().optional(),
 	in_reply_to_id: z.int().nullable().optional(),
+	// the review it came in, which names the Review a Review thread's first comment belongs to
+	pull_request_review_id: z.int().nullable().optional(),
 	pull_request_url: z.string().optional()
 });
+
+type LineComment = z.infer<typeof LineCommentSchema>;
 
 const ReviewSchema = z.looseObject({
 	id: z.int(),
@@ -722,7 +743,7 @@ export class GitHubCodeHost implements CodeHost {
 		);
 		const lines = new Map(files.map((f) => [f.filename, newSideLines(f.patch)]));
 		const onDiff = (file: string, line: number) => lines.get(file)?.has(line) === true;
-		const { threads, apart } = placeIssues(review.issues, onDiff);
+		const { threads, apart, decisions } = placeIssues(review.issues, onDiff);
 		// the new review replaces the earlier one, which stays as it was: its threads no person replied in are resolved first, with no reply in them
 		const earlier = await this.earlierReview(pull);
 		await this.resolveEarlierThreads(pull);
@@ -744,6 +765,8 @@ export class GitHubCodeHost implements CodeHost {
 				PostedReviewSchema
 			)
 		);
+		// each person's issue with Choices that has no line on the diff gets a Decision comment, which names the review it is from
+		for (const issue of decisions) await this.comment(pull, decisionText(issue, posted.html_url));
 		return { url: posted.html_url };
 	}
 
@@ -1147,38 +1170,120 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	private async lineComments(pull: Pull): Promise<Feedback[]> {
+		return this.lineFeedback(await this.listLineComments(pull));
+	}
+
+	private listLineComments(pull: Pull): Promise<LineComment[]> {
 		const n = String(pull.id);
-		const raw = await this.api.everyPage(
+		return this.api.everyPage(
 			`list the line comments on pull request #${n}`,
 			`repos/${this.repo}/pulls/${n}/comments`,
 			z.array(LineCommentSchema),
 			(page) => page
 		);
+	}
+
+	// Each line comment a person wrote; a trusted reply in a Review thread with Choices that picks one carries its pick.
+	private async lineFeedback(raw: readonly LineComment[]): Promise<Feedback[]> {
+		const byId = new Map(raw.map((c) => [c.id, c]));
 		const found: Feedback[] = [];
 		for (const c of raw.filter(hasWords)) {
 			// a comment on a whole file has no line and is no older version
 			const gone = c.line == null && c.subject_type !== 'file';
-			found.push({
+			const said: Feedback = {
 				...(await this.said('comment', c.id, c, c.created_at)),
 				path: c.path,
 				...(c.line == null ? {} : { line: c.line }),
 				...(gone ? { outdated: true as const } : {})
-			});
+			};
+			const first = c.in_reply_to_id == null ? undefined : byId.get(c.in_reply_to_id);
+			const asked = first === undefined ? null : readQuestion(first.body ?? '');
+			found.push(
+				first === undefined || asked === null
+					? said
+					: pickedIn(said, { id: `comment:${String(first.id)}`, choices: asked.choices })
+			);
 		}
 		return found;
 	}
 
-	private async conversation(pull: Pull): Promise<Feedback[]> {
+	// The person's issues with Choices of the last review postReview posted (of every one, for `every`, oldest first): the Review threads that review holds, each the line comment that starts it, in the Review's order, then the Decision comments it was posted with, by their numbers.
+	async questions(pull: Pull, scope: QuestionScope = 'last'): Promise<ChoiceQuestion[]> {
+		const me = await this.login();
 		const n = String(pull.id);
-		const raw = await this.api.everyPage(
+		const reviews = await this.api.everyPage(
+			`list the reviews of pull request #${n}`,
+			`repos/${this.repo}/pulls/${n}/reviews`,
+			z.array(ListedReviewSchema),
+			(page) => page
+		);
+		const mine = reviews.filter(
+			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+		);
+		const chosen = scope === 'every' ? mine : mine.slice(-1);
+		if (chosen.length === 0) return [];
+		const raw = await this.listLineComments(pull);
+		const conversation = await this.listConversation(pull);
+		const everyDecision = await this.decisionsIn(conversation);
+		const asked = chosen.flatMap((review) => {
+			const threads = raw.flatMap((c) => {
+				if (c.pull_request_review_id !== review.id || c.in_reply_to_id != null) return [];
+				const question = readQuestion(c.body ?? '');
+				return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
+			});
+			const decisions = everyDecision
+				.filter((d) => d.review === review.html_url)
+				.sort((a, b) => a.number - b.number);
+			return [...threads, ...decisions];
+		});
+		if (asked.length === 0) return [];
+		const feedback = [
+			...(await this.lineFeedback(raw)),
+			...(await this.conversationFeedback(conversation))
+		];
+		return questionsWith(asked, feedback);
+	}
+
+	private listConversation(pull: Pull): Promise<ConversationComment[]> {
+		const n = String(pull.id);
+		return this.api.everyPage(
 			`list the comments on pull request #${n}`,
 			`repos/${this.repo}/issues/${n}/comments`,
 			z.array(ConversationCommentSchema),
 			(page) => page
 		);
+	}
+
+	// The Decision comments among the conversation comments, oldest first: those the signed-in account wrote.
+	private async decisionsIn(
+		raw: readonly ConversationComment[]
+	): Promise<(AskedDecision & { readonly id: string })[]> {
+		const found: (AskedDecision & { readonly id: string })[] = [];
+		for (const c of raw) {
+			const asked = readDecision(c.body ?? '');
+			if (asked !== null && c.user?.login === (await this.login())) {
+				found.push({ id: `comment:${String(c.id)}`, ...asked });
+			}
+		}
+		return found;
+	}
+
+	private async conversation(pull: Pull): Promise<Feedback[]> {
+		return this.conversationFeedback(await this.listConversation(pull));
+	}
+
+	// Each conversation comment a person wrote; a trusted one that picks a Choice of a Decision above it carries its pick.
+	private async conversationFeedback(raw: readonly ConversationComment[]): Promise<Feedback[]> {
 		const found: Feedback[] = [];
-		for (const c of raw.filter(hasWords)) {
-			found.push(await this.said('comment', c.id, c, c.created_at));
+		// GitHub lists a pull request's comments oldest first; a comment picks only among the Decisions above it
+		const above: (AskedDecision & { readonly id: string })[] = [];
+		for (const c of raw) {
+			const asked = readDecision(c.body ?? '');
+			if (asked !== null && c.user?.login === (await this.login())) {
+				above.push({ id: `comment:${String(c.id)}`, ...asked });
+			} else if (hasWords(c)) {
+				found.push(pickedInDecision(await this.said('comment', c.id, c, c.created_at), above));
+			}
 		}
 		return found;
 	}

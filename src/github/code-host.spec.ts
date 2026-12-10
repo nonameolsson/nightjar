@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Pull } from '../code-host.js';
+import type { Choice, Pull, Review } from '../code-host.js';
+import { FOOTER } from '../footer.js';
 import type { Run } from '../git.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure } from './api.js';
@@ -698,6 +699,133 @@ describe('GitHubCodeHost follows a pull request that changed', () => {
 		github.review(pull.id, { login: 'bea', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
 		const { got } = await asked(() => host.openPulls('factory/'));
 		expect(got[0]?.changesRequested.map((r) => r.author)).toEqual(['bea']);
+	});
+});
+
+describe('GitHubCodeHost.questions', () => {
+	const CHOICES: Choice[] = [
+		{ letter: 'A', label: 'Accept', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Write it', consequence: 'The Queue writes it.', recommended: false }
+	];
+	const ASKING: Review = {
+		verdict: 'changes',
+		summary: 'One call.',
+		issues: [
+			{ file: 'src/a.ts', line: 2, problem: 'Accept or write?', fix: 'person', choices: CHOICES }
+		]
+	};
+
+	it("reads the threads of the signed-in account's last review, past a person's review with the footer and the empty review of a reply", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await host.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		github.files(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 3 }] }]);
+		expect(await host.questions(pull)).toEqual([]);
+		await host.postReview(pull, ASKING);
+		const [thread] = github.lineThreads(pull.id);
+		if (thread === undefined) throw new Error('the review started no thread');
+		github.grant('bea', 'write');
+		const pick = github.replyTo(thread.id, 'bea', 'b, write it after all');
+		github.review(pull.id, { login: 'bea', body: `Copied.${FOOTER}` });
+		github.review(pull.id, { login: 'ann', body: '' });
+
+		const [question, ...more] = await host.questions(pull);
+		expect(more).toEqual([]);
+		expect(question).toMatchObject({
+			id: `comment:${String(thread.id)}`,
+			problem: 'Accept or write?',
+			choices: CHOICES,
+			pick: {
+				id: `comment:${String(pick)}`,
+				pick: { question: `comment:${String(thread.id)}`, letter: 'B', note: 'write it after all' }
+			}
+		});
+	});
+
+	describe("for a person's issue with no line on the diff", () => {
+		const APART: Review = {
+			verdict: 'changes',
+			summary: 'Two calls.',
+			issues: [
+				{ file: 'README.md', problem: 'Keep the flag?', fix: 'person', choices: CHOICES },
+				{ file: 'src/a.ts', line: 90, problem: 'Wrap it?', fix: 'person', choices: CHOICES },
+				{ file: 'README.md', problem: 'Who owns it?', fix: 'person' }
+			]
+		};
+
+		async function reviewed() {
+			const github = new FakeGitHub('o/r', 'ann');
+			const host = new GitHubCodeHost('o/r', github.gh, noGit);
+			const pull = await host.createDraft({
+				title: 'T',
+				head: 'factory/1-a',
+				base: 'main',
+				body: 'b'
+			});
+			github.files(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 3 }] }]);
+			const { url } = await host.postReview(pull, APART);
+			github.grant('bea', 'write');
+			return { github, host, pull, url };
+		}
+
+		it('posts one pull request comment headed Decision N for each, numbered from 1 in the Review order, naming its review', async () => {
+			const { github, pull, url } = await reviewed();
+			const [first, second, ...more] = github.said(pull.id);
+			expect(more).toEqual([]);
+			expect(first).toBe(
+				`**Decision 1**: \`README.md\` ([the Review](${url}))\n\nKeep the flag? (a person's to settle)\n\n**A** (recommended): Accept. Nothing changes.\n\n**B**: Write it. The Queue writes it.\n\nReply with 1 and a letter, or in your own words.${FOOTER}`
+			);
+			expect(second).toMatch(/^\*\*Decision 2\*\*: `src\/a\.ts:90` \(/);
+			expect(second).toContain('Reply with 2 and a letter, or in your own words.');
+		});
+
+		it('points to each Decision in the review text, and to none for an issue with no Choices', async () => {
+			const { github, pull } = await reviewed();
+			const [review] = github.postedReviews(pull.id);
+			expect(review?.body).toContain(
+				"`README.md`: Keep the flag? (a person's to settle) See Decision 1."
+			);
+			expect(review?.body).toContain(
+				"`src/a.ts:90`: Wrap it? (a person's to settle) See Decision 2."
+			);
+			expect(review?.body).toMatch(/`README\.md`: Who owns it\? \(a person's to settle\)\n/);
+		});
+
+		it('reads N and a letter in a trusted conversation comment as a pick of that Decision, and nothing else', async () => {
+			const { github, host, pull } = await reviewed();
+			const [, second] = await host.questions(pull);
+			const said = (login: string, body: string) =>
+				`comment:${String(github.say(pull.id, login, body).id)}`;
+			const early = said('bea', '2 a');
+			const picked = said('bea', '2B but keep it');
+			const plain = said('bea', 'B');
+			const outsider = said('mallory', '1A');
+			const feedback = await host.feedback(pull);
+			const pickOf = (id: string) => feedback.find((f) => f.id === id)?.pick;
+			expect(pickOf(picked)).toEqual({ question: second?.id, letter: 'B', note: 'but keep it' });
+			expect(pickOf(early)).toEqual({ question: second?.id, letter: 'A', note: '' });
+			expect(pickOf(plain)).toBeUndefined();
+			expect(pickOf(outsider)).toBeUndefined();
+			const [first, again] = await host.questions(pull);
+			expect(first?.pick).toBeUndefined();
+			expect(again?.pick?.id).toBe(picked);
+		});
+
+		it("answers a pick in the conversation, quoting it, and leaves Nightjar's own Decision comments out of the feedback", async () => {
+			const { github, host, pull } = await reviewed();
+			const pick = `comment:${String(github.say(pull.id, 'bea', '1A').id)}`;
+			expect((await host.feedback(pull)).map((f) => f.id)).toEqual([pick]);
+			await host.reply(pull, pick, 'Done in abc1234.');
+			const last = github.said(pull.id).at(-1) ?? '';
+			expect(last).toContain('> 1A');
+			expect(last).toContain('Done in abc1234.');
+			expect(last.endsWith(FOOTER)).toBe(true);
+		});
 	});
 });
 

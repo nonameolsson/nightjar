@@ -1,8 +1,8 @@
 // The Code host seam (docs/adr/0001): the build loop calls nothing else there.
-import type { Review } from './prompt.js';
+import type { Choice, Review } from './prompt.js';
 import type { TicketReference } from './tracker.js';
 
-export type { Review, ReviewIssue } from './prompt.js';
+export type { Choice, Review, ReviewIssue } from './prompt.js';
 
 // A Review a Code host posted as a code review.
 export interface PostedReview {
@@ -90,7 +90,34 @@ export interface Feedback {
 	readonly line?: number;
 	// a line comment on a line the head commit no longer has; it comes with `path` and no `line`
 	readonly outdated?: true;
+	// set on a trusted reply that picks one of the Choices of the person's issue it answers (GLOSSARY.md, Choice); left out of anything else
+	readonly pick?: ChoicePick;
 }
+
+// A reply that picks a Choice: the person's issue it answers, the Choice's letter, and the rest of the reply.
+export interface ChoicePick {
+	// the person's issue's id on the Code host, as `ChoiceQuestion.id` gives it
+	readonly question: string;
+	// the Choice's letter, `A` onward, in upper case whatever the reply wrote
+	readonly letter: string;
+	// the rest of the reply, empty when there is none
+	readonly note: string;
+}
+
+// A person's issue with Choices on the last Review Nightjar posted, as the Code host reads it back.
+export interface ChoiceQuestion {
+	// the id of the comment that asks it, as a Feedback id is written (`comment:123`); a pick's `question` names it
+	readonly id: string;
+	// the issue's problem, without its axis or the mark that it is a person's to settle
+	readonly problem: string;
+	// lettered from A, the recommended one first
+	readonly choices: readonly Choice[];
+	// the latest trusted Feedback that picks one of its Choices; left out while none does
+	readonly pick?: Feedback;
+}
+
+// Which Reviews' person's issues `questions` lists: those of the last Review posted, or of every one.
+export type QuestionScope = 'last' | 'every';
 
 // A commit on a pull request's branch, as the Code host shows it.
 export interface PullCommit {
@@ -194,8 +221,10 @@ export interface CodeHost {
 	pullState?(pull: Pull): Promise<PullState>;
 	// optional, so a Code host module written before it still loads: whether the merged pull request's commits are on the repo's newest `release/` branch, read now; the Fleet's Sweep grid shows it, and a Code host without it leaves the release cell blank. Read-only: it never moves a change into a release branch.
 	releaseState?(pull: Pull): Promise<ReleaseState>;
-	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict, then the Standards and Spec axes side by side, each with its summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment names the issue's axis, then its problem ending with the footer (`threadText`, which marks an issue whose `fix` is `person` as a person's to settle); every other issue goes in the top text as `file:line`, under its axis (`placeIssues`). The verdict is Nightjar's, approve exactly when both axes finished and found no issue, and changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
+	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict, then the Standards and Spec axes side by side, each with its summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment names the issue's axis, then its problem ending with the footer (`threadText`, which marks an issue whose `fix` is `person` as a person's to settle); every other issue goes in the top text as `file:line`, under its axis (`placeIssues`); one of them that is a person's with Choices also gets a place to be answered, which the top text points to: a top-level pull request comment headed `Decision N` (`decisionText`) on GitHub, a thread with no file on Azure Repos. The verdict is Nightjar's, approve exactly when both axes finished and found no issue, and changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
 	postReview?(pull: Pull, review: Review): Promise<PostedReview>;
+	// optional, so a Code host module written before it still loads: each person's issue with Choices on the last Review `postReview` posted on the pull request, in the Review's order, with its latest trusted pick (`ChoiceQuestion`). The Review threads on a line come first, then the Decisions by their numbers. The Code host reads a pick from a trusted reply in the issue's Review thread (or its thread with no file) whose first word is one of its letters, in either case, optionally followed by `.`, `)`, `:` or `,` (`readPick`), and from a trusted conversation comment whose first word is a Decision's number and one of its letters (`2B`, `2 b`; `pickedInDecision`), and sets it on that reply's Feedback too. A Code host without it reads no picks, and its Feedback rounds answer a reply with a letter as any other Feedback. `scope` is `last` by default; with `every` it lists the person's issues of every Review Nightjar posted on the pull request, oldest Review first, each Review's in the order above, which is how a settled issue (`Settled`) is read after later Reviews replaced it as the last.
+	questions?(pull: Pull, scope?: QuestionScope): Promise<ChoiceQuestion[]>;
 	// optional, so a Code host module written before it still loads: the merged pull requests whose head is `branch`, newest first; a Code host without it leaves a branch whose pull request merged as it is, and the next build goes on from its old commits
 	mergedPulls?(branch: string): Promise<MergedPull[]>;
 	// optional, so a Code host module written before it still loads: what the Code host's own checks say of `commit`, read now (`CommitCheckState`), as the report of a red base asks it to tell a failure only this machine has from one the base has everywhere. Read-only. A caller treats a Code host without it, and a read that rejects, as "can't tell".

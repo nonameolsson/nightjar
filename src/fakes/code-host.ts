@@ -18,12 +18,26 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ChoiceQuestion,
+	QuestionScope,
 	ReleaseState,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { publishedByNightjar } from '../publish.js';
-import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import {
+	decisionText,
+	pickedIn,
+	pickedInDecision,
+	placeIssues,
+	questionsWith,
+	readDecision,
+	readQuestion,
+	resolvedByLaterReview,
+	reviewText,
+	threadText,
+	type AskedDecision
+} from '../review-threads.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import type { DiffFile } from '../contract/code-host.js';
@@ -460,9 +474,50 @@ export class FakeCodeHost implements CodeHost {
 			body: failedCheckBody(check.name, check.output)
 		});
 
+	// a trusted reply in a Review thread with Choices that picks one carries its pick, and so does a trusted conversation comment that picks a Choice of a Decision above it
 	feedback = (pull: Pull): Promise<Feedback[]> => {
 		const said = (f: Feedback) => f.body.trim() !== '' && !endsWithFooter(f.body);
-		return Promise.resolve((this.given.get(pull.id) ?? []).filter(said));
+		const picked = (f: Feedback) => {
+			const thread = this.threadOf(pull, f.id);
+			const first = thread?.review === undefined ? undefined : thread.comments[0];
+			if (first === undefined || first.id === f.id) return f;
+			const asked = readQuestion(first.body);
+			return asked === null ? f : pickedIn(f, { id: first.id, choices: asked.choices });
+		};
+		const above: (AskedDecision & { readonly id: string })[] = [];
+		const found: Feedback[] = [];
+		for (const f of this.given.get(pull.id) ?? []) {
+			const conversation = f.kind === 'comment' && f.path === undefined;
+			const asked = conversation && f.author === SIGNED_IN ? readDecision(f.body) : null;
+			if (asked !== null) above.push({ id: f.id, ...asked });
+			else if (said(f)) found.push(conversation ? pickedInDecision(f, above) : picked(f));
+		}
+		return Promise.resolve(found);
+	};
+
+	// the person's issues with Choices of the pull request's last posted review (of every one, oldest first, for `every`): the Review threads in the order it started them, then its Decisions by their numbers
+	questions = async (pull: Pull, scope: QuestionScope = 'last'): Promise<ChoiceQuestion[]> => {
+		const posted = this.reviews.filter((r) => r.pull === pull.id);
+		const chosen = scope === 'every' ? posted : posted.slice(-1);
+		const asked = chosen.flatMap((review) => {
+			const threads = this.lineThreads.flatMap((t) => {
+				const first = t.comments[0];
+				if (t.pull !== pull.id || t.review !== review.url || first === undefined) return [];
+				const question = readQuestion(first.body);
+				return question === null ? [] : [{ id: first.id, ...question }];
+			});
+			const decisions = (this.given.get(pull.id) ?? [])
+				.flatMap((f) => {
+					const decided =
+						f.kind === 'comment' && f.author === SIGNED_IN ? readDecision(f.body) : null;
+					return decided === null || decided.review !== review.url
+						? []
+						: [{ id: f.id, ...decided }];
+				})
+				.sort((a, b) => a.number - b.number);
+			return [...threads, ...decisions];
+		});
+		return asked.length === 0 ? [] : questionsWith(asked, await this.feedback(pull));
 	};
 
 	reply = (pull: Pull, feedbackId: string, body: string): Promise<void> => {
@@ -518,7 +573,7 @@ export class FakeCodeHost implements CodeHost {
 		const files = this.diffs.get(pull.id) ?? [];
 		const onDiff = (file: string, line: number) =>
 			files.some((f) => f.path === file && f.hunks.some((h) => h.from <= line && line <= h.to));
-		const { threads, apart } = placeIssues(review.issues, onDiff);
+		const { threads, apart, decisions } = placeIssues(review.issues, onDiff);
 		// the new review replaces the earlier one: the earlier Review's threads no person replied in are resolved, with no reply in them
 		const earlier = this.reviews.findLast((r) => r.pull === pull.id);
 		for (const t of this.lineThreads) {
@@ -547,6 +602,15 @@ export class FakeCodeHost implements CodeHost {
 				line: issue.line,
 				comments: [{ id, author: SIGNED_IN, body }],
 				resolved: false
+			});
+		}
+		// each Decision is a conversation comment of the signed-in account, which names the review it is from
+		for (const issue of decisions) {
+			this.record(pull, {
+				kind: 'comment',
+				author: SIGNED_IN,
+				body: decisionText(issue, url),
+				trusted: true
 			});
 		}
 		return Promise.resolve({ url });

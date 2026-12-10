@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Declined, Review, ReviewIssue } from './prompt.js';
+import type { Declined, Review, ReviewIssue, Settled } from './prompt.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
 
 const ISSUE: ReviewIssue = {
@@ -58,6 +58,28 @@ describe('the Review section of a pull request', () => {
 		);
 	});
 
+	it("lists a person's Choices under its issue in the open list, and an issue with none as before", () => {
+		const call: ReviewIssue = {
+			file: 'src/cache.ts',
+			problem: 'Pick a size.',
+			fix: 'person',
+			choices: [
+				{ letter: 'A', label: 'Small', consequence: 'Fits in memory.', recommended: true },
+				{ letter: 'B', label: 'Large', consequence: 'Needs a disk.', recommended: false }
+			]
+		};
+		const open = { file: 'src/open.ts', problem: 'Keep it?', fix: 'person' as const };
+		const section = reviewSection([review({ ...changes, issues: [call, open] })]);
+		expect(section).toContain(
+			[
+				"### Still open\n\n- `src/cache.ts`: Pick a size. (a person's to settle)",
+				'  - **A** (recommended): Small. Fits in memory.',
+				'  - **B**: Large. Needs a disk.',
+				"- `src/open.ts`: Keep it? (a person's to settle)"
+			].join('\n')
+		);
+	});
+
 	it('lists nothing as open when a round fixed the issues and no Review read the result', () => {
 		expect(reviewSection([review(changes), fixed])).not.toContain('Still open');
 	});
@@ -95,6 +117,50 @@ describe('the Review section of a pull request', () => {
 
 	it('lists no declined issues when there are none', () => {
 		expect(reviewSection([review(approve)])).not.toContain('Issues declined');
+	});
+
+	describe('with issues a person settled', () => {
+		const PICKED: Settled = {
+			problem: 'Pick a size.',
+			choice: { letter: 'B', label: 'Large.', consequence: 'Needs a disk.', recommended: false },
+			note: 'but cap it',
+			by: 'bea',
+			commit: 'abc1234'
+		};
+		const SETTLED = [PICKED];
+		const call: ReviewIssue = { file: 'src/cache.ts', problem: 'Pick a size.', fix: 'person' };
+
+		it('lists each after those still open, with its Choice, who picked it and the commit', () => {
+			const section = reviewSection([review(changes)], [], undefined, SETTLED);
+			expect(section).toContain(
+				'### Settled\n\n- Pick a size.\n  Picked B: Large (by bea, in abc1234)\n  Note: but cap it'
+			);
+			expect(section.indexOf('### Still open')).toBeLessThan(section.indexOf('### Settled'));
+		});
+
+		it('leaves a settled issue out of those still open', () => {
+			const section = reviewSection(
+				[review({ ...changes, issues: [ISSUE, call] })],
+				[],
+				undefined,
+				SETTLED
+			);
+			expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.\n\n###');
+			expect(section.split('### Settled')[0]).not.toContain('Pick a size.');
+		});
+
+		it('lists no open issues when the only one is settled, and no note when there is none', () => {
+			const section = reviewSection([review({ ...changes, issues: [call] })], [], undefined, [
+				{ ...PICKED, note: '' }
+			]);
+			expect(section).not.toContain('Still open');
+			expect(section).toContain('Picked B: Large (by bea, in abc1234)');
+			expect(section).not.toContain('Note:');
+		});
+
+		it('lists none when none is settled', () => {
+			expect(reviewSection([review(changes)])).not.toContain('Settled');
+		});
 	});
 
 	describe('with the link to the posted review', () => {
