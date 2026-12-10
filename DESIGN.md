@@ -176,6 +176,7 @@ Do:
 - Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
 - Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - Do give a new Standing or mover a mark that differs in shape from every other.
+- Do draw each fact of an open pull request with its own 14px mark (`.pf` and `factMark`: a conflict a Fault Red square with a bang, Pull checks red a ring with a cross, changes requested an amber diamond with a bang, running a half-filled blue ring, green a disc with a tick), put the three that stand in the way on their hue's wash in Ink, and list them worst first.
 - Do draw one sidebar on every page (a 176px column from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero.
 - Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
 - Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.
