@@ -3182,9 +3182,9 @@ describe('nightjar ui audit fixes', () => {
 
 	// the rules inside the Board's container query, as lines
 	const wide = (style: string) =>
-		style.split('@container board (min-width: 1200px) {\n')[1]?.split('\n}')[0] ?? '';
+		style.split('@container board (min-width: 1080px) {\n')[1]?.split('\n}')[0] ?? '';
 
-	it('stands the six Mats side by side from 1200px of Board width, in flow order, and stacks them below it', async () => {
+	it('stands the six Mats side by side from 1080px of Board width, in flow order, and stacks them below it', async () => {
 		const { page, style } = await css();
 		// the container is the Board's own area, so what stands beside it counts
 		expect(rule(style, '.left')).toContain('container: board / inline-size');
@@ -3679,11 +3679,13 @@ describe('nightjar ui audit fixes', () => {
 		expect(style).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');
 	});
 
-	it('has one stylesheet and no theme: no switch, no data-theme, no theme script or kept choice, no banner', async () => {
+	it('has one stylesheet, no banner, and one theme script in the head, which sets a held theme before the body is drawn', async () => {
 		const { page } = await css();
 		expect(page.match(/<style/g)).toHaveLength(1);
-		for (const gone of ['data-theme', 'id="themes"', 'nightjar-theme', 'banner', 'THEMES'])
-			expect(page, gone).not.toContain(gone);
+		for (const gone of ['id="themes"', 'banner', 'THEMES']) expect(page, gone).not.toContain(gone);
+		const head = page.split('</head>')[0] ?? '';
+		expect(head.match(/<script data-head>/g)).toHaveLength(1);
+		expect(head).toContain("localStorage.getItem('nightjar-theme')");
 		expect(page).not.toContain('background-image');
 		expect(page).not.toContain('data:image/webp');
 	});
@@ -3691,7 +3693,7 @@ describe('nightjar ui audit fixes', () => {
 	it('sets the body background once, to a token and no image', async () => {
 		const { style } = await css();
 		const body = rule(style, 'body');
-		expect(body).toContain('background-color: var(--bg)');
+		expect(body).toContain('background-color: var(--canvas)');
 		expect(body).not.toContain('gradient');
 		expect(body).not.toContain('url(');
 	});

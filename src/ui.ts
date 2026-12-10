@@ -38,7 +38,16 @@ import {
 import { AXIS_NAMES } from './prompt.js';
 import { firstOpenIssueLine } from './review-choices.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import { escape, html, joinHtml, scriptElement, splitHtml, withCode, type Html } from './html.js';
+import {
+	escape,
+	html,
+	headScriptElement,
+	joinHtml,
+	scriptElement,
+	splitHtml,
+	withCode,
+	type Html
+} from './html.js';
 import {
 	EXTERNAL,
 	featureHref,
@@ -229,10 +238,13 @@ export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
 
 // What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
+// The theme switch's script runs here, in the head, so a held theme is set before the body is drawn (src/browser/theme.ts)
+const THEME_SCRIPT = browserScript('theme');
 const APP_HEAD = joinHtml([
 	html`<link rel="manifest" href="${MANIFEST_PATH}">`,
-	html`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">`,
-	html`<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191919">`
+	html`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f5f3">`,
+	html`<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131312">`,
+	headScriptElement(THEME_SCRIPT)
 ]);
 
 export interface Ui {
@@ -3401,7 +3413,20 @@ function repoSection(repos: readonly SideRepo[]): { list: Html; pick: Html } {
 	};
 }
 
-// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
+// The theme switch at the sidebar's foot: System (the machine's scheme), Light or Dark, kept in the browser (src/browser/theme.ts); each a pressed button with its words for a screen reader and its title
+const THEMES = [
+	['system', 'System'],
+	['light', 'Light'],
+	['dark', 'Dark']
+] as const;
+const THEME_SWITCH = html`<div class="theme" role="group" aria-label="Theme">${joinHtml(
+	THEMES.map(
+		([key, word]) =>
+			html`<button type="button" data-theme-set="${key}" aria-pressed="${key === 'system' ? 'true' : 'false'}" title="${word} theme"><span class="sr">${word}</span></button>`
+	)
+)}</div>`;
+
+// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere, and the theme switch. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
 function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	const here = place === 'views';
 	const repos = repoSection(counts.repos ?? []);
@@ -3417,8 +3442,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.issues, html`Tracker`, `Open the Features and Tickets on ${onTracker(links)}`),
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
-	const foot =
-		out === '' ? html`` : html`<div class="side-foot"><ul aria-label="Elsewhere">${out}</ul></div>`;
+	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${THEME_SWITCH}</div>`;
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
 

@@ -4,10 +4,16 @@ import { STYLE } from './ui-style.js';
 
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
-	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and nothing else decides', () => {
+	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and the same two under a theme the switch holds', () => {
 		expect(STYLE).toMatch(/^:root \{ color-scheme: light;/m);
 		expect(STYLE).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');
-		expect(STYLE).not.toContain('data-theme');
+		// a held theme's tokens are the scheme's, word for word, so the two never drift
+		const block = (re: RegExp) => re.exec(STYLE)?.[1] ?? 'missing';
+		const light = block(/^:root \{ color-scheme: light; (--canvas.*?) --sans:/m);
+		expect(block(/^:root\[data-theme="light"\] \{ color-scheme: light; (.*) \}$/m)).toBe(light);
+		expect(block(/^:root\[data-theme="dark"\] \{ color-scheme: dark; (.*) \}$/m)).toBe(
+			block(/^:root \{ color-scheme: dark; (.*) \}$/m)
+		);
 	});
 
 	it('has no banner and draws no image but the data: icon mask', () => {
@@ -61,7 +67,7 @@ describe('the page stylesheet', () => {
 	});
 
 	it('puts Pull request’s tally on a line of its own where the Board’s Mats are columns, and hides it on a folded Mat', () => {
-		const columns = STYLE.split('@container board (min-width: 1200px) {')[1]?.split('\n}')[0] ?? '';
+		const columns = STYLE.split('@container board (min-width: 1080px) {')[1]?.split('\n}')[0] ?? '';
 		expect(columns).toContain('.mat .facts-tally { order: 1; width: 100%; }');
 		expect(STYLE).toContain('.mat[data-folded="true"] .facts-tally { display: none; }');
 		// a card’s facts wrap inside a narrow Mat
@@ -270,7 +276,7 @@ describe('the page stylesheet', () => {
 	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
 		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
 		expect(STYLE).toMatch(
-			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border-top: 1px solid var\(--line\);/m
+			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border: 1px solid var\(--line\);/m
 		);
 	});
 

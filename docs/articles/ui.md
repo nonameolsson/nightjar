@@ -10,7 +10,7 @@ nightjar ui [--port PORT] [--allow-host NAME]
 
 `nightjar ui` serves the page on 127.0.0.1 (default port 4545). It listens on 127.0.0.1 only, and answers only a request whose `Host` is that address or `localhost`; `--allow-host NAME` adds one lowercase DNS name (no scheme, port, wildcard or IP address) for a proxy that carries a private network to it, as `tailscale serve` does, and then also takes a write whose `Origin` is `https://NAME`. The page has no sign-in: whoever the proxy lets through can give the Go, so keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
 
-The page is a light list on warm paper greys that follows the machine's light or dark scheme.
+The page is one panel on a warm neutral canvas, with the views down a sidebar at its left. At the sidebar's foot, a switch picks its theme: **System** (the default) follows the machine's light or dark scheme, **Light** and **Dark** hold one. The browser keeps the choice, so each browser has its own.
 
 ## What the page shows
 

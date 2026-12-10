@@ -1,0 +1,7 @@
+{
+	// Every page's head: the theme, set before the body is drawn (`THEME_SCRIPT` in src/ui.ts).
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": ["theme.ts"]
+}
