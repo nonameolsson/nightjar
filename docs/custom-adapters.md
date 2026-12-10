@@ -317,6 +317,8 @@ To let a trusted request for changes start a Feedback round under `--watch` with
 
 Nightjar compares the times: a trusted request later than the last commit with a `Factory-Feedback` trailer starts a round. A commit's time and a review's must be on one clock, so that a request made before a commit is earlier than it and one made after its push is later.
 
+A Code host that also has `questions(pull)` (each person's issue with Choices of the last Review, with its latest trusted pick) starts a round on picks too: once every issue it returns has a pick, and one pick's `at` is later than the last commit with a `Factory-Feedback` trailer, the Queue takes the Feature with no Go, and the round's `Factory-Feedback-Asked` trailer names the last pick's id. Without `questions`, only a request for changes starts a round.
+
 To let Nightjar publish its own draft pull request (`publish: true` in `factory.json`, [ADR 0006](adr/0006-nightjar-may-publish-its-own-pull-request.md)), give a Code host that has `nightjarDrafts` one more optional method. Without it, or without `nightjarDrafts`, every pull request stays a draft and `nightjar doctor` warns.
 
 ```js

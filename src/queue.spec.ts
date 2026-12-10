@@ -3057,6 +3057,82 @@ describe('dryRun', () => {
 	});
 });
 
+describe('--once with picks on every person’s issue', () => {
+	const pick = (id: string, at: string) => ({
+		id,
+		kind: 'comment' as const,
+		author: 'bea',
+		body: 'A',
+		at,
+		trusted: true
+	});
+	const choices = [
+		{ letter: 'A', label: 'Accept', consequence: 'It stays.', recommended: true },
+		{ letter: 'B', label: 'Write', consequence: 'It is written.', recommended: false }
+	];
+
+	// Feature 30 with an open pull request holding one question per entry of `picks` (null: no pick yet) and `commits`
+	async function run(
+		picks: readonly ({ id: string; at: string } | null)[],
+		commits: OpenPull['commits'] = []
+	) {
+		const w = world();
+		await w.tracker.removeSignal('2', 'go');
+		await w.tracker.removeSignal('4', 'go');
+		w.tracker.add({ id: '30', title: 'Asked', assignees: ['ann'], children: ['31'] });
+		w.tracker.add({ id: '31', title: 'Ticket 31' });
+		const asked: { id: string; asked: string }[] = [];
+		const open: OpenPull = {
+			pull: { id: 30, url: 'https://example.test/o/app/pull/30' },
+			branch: branchFor('30', 'Asked'),
+			body: `Nightjar built it.\n\n${featureMarker('30')}`,
+			commits,
+			changesRequested: []
+		};
+		w.deps = {
+			...w.deps,
+			feedback: {
+				pulls: () => Promise.resolve([open]),
+				answer: ({ id }, by) => {
+					asked.push({ id, asked: by });
+					return Promise.resolve({ kind: 'nothing', waiting: [] });
+				},
+				questions: () =>
+					Promise.resolve(
+						picks.map((p, n) => ({
+							id: `comment:${String(n)}`,
+							problem: 'Which?',
+							choices,
+							...(p === null ? {} : { pick: pick(p.id, p.at) })
+						}))
+					)
+			}
+		};
+		await queue(w.deps, true);
+		return asked;
+	}
+
+	const early = '2026-10-30T08:00:00Z';
+	const late = '2026-10-30T09:00:00Z';
+
+	it('starts a round once every question has a pick, naming the last pick', async () => {
+		const asked = await run([
+			{ id: 'comment:7', at: early },
+			{ id: 'comment:8', at: late }
+		]);
+		expect(asked).toEqual([{ id: '30', asked: 'comment:8' }]);
+	});
+
+	it('starts nothing while a question has no pick', async () => {
+		expect(await run([{ id: 'comment:7', at: early }, null])).toEqual([]);
+	});
+
+	it('starts nothing on picks a Feedback commit is later than', async () => {
+		const commits = [{ message: 'Answer\n\nFactory-Feedback: comment:7', at: late }];
+		expect(await run([{ id: 'comment:7', at: early }], commits)).toEqual([]);
+	});
+});
+
 describe('dryRun with Publish', () => {
 	it('lists a draft it would publish as it lists feedback it would answer, and publishes nothing', async () => {
 		const w = world();

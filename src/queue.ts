@@ -22,13 +22,13 @@ import {
 import { RateLimit } from './rate-limit.js';
 import {
 	nightjarPulls,
-	type ChangeRequest,
+	type ChoiceQuestion,
 	type CodeHost,
 	type NightjarDraft,
 	type OpenPull
 } from './code-host.js';
 import type { ExploreEnd } from './explore.js';
-import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
+import { AUTOMATIC_ROUNDS, feedbackHistory, newPicks, newRequest } from './feedback-round.js';
 import {
 	BuildFault,
 	faultAsk,
@@ -276,6 +276,17 @@ export interface FeedbackPass {
 	) => Promise<FeatureOutcome>;
 	// how many automatic Feedback rounds `open` may get, from its repo's factory.json (limits.feedbackRounds); AUTOMATIC_ROUNDS when left out
 	readonly rounds?: (open: OpenPull) => number;
+	// the person's issues with Choices of `open`'s last Review and their picks; left out when its Code host reads none, and then only a request for changes starts a round
+	readonly questions?: QuestionsOf;
+}
+
+// Reads the person's issues with Choices of an open pull request's last Review.
+type QuestionsOf = (open: OpenPull) => Promise<ChoiceQuestion[]>;
+
+// How the Code host reads the Choices on an open pull request, or undefined when it reads none.
+function questionsOf(codeHost: CodeHost): QuestionsOf | undefined {
+	const read = codeHost.questions?.bind(codeHost);
+	return read === undefined ? undefined : (open) => read(open.pull);
 }
 
 // Nightjar's open pull requests, or null when the Code host cannot list them or cannot answer their feedback.
@@ -294,7 +305,9 @@ export function feedbackPass(
 	rounds: number = AUTOMATIC_ROUNDS
 ): FeedbackPass | null {
 	const pulls = openPullsOf(codeHost);
-	return pulls === null ? null : { pulls, answer, rounds: () => rounds };
+	if (pulls === null) return null;
+	const questions = questionsOf(codeHost);
+	return { pulls, answer, rounds: () => rounds, ...(questions === undefined ? {} : { questions }) };
 }
 
 // A revisit pass: the Code host's open drafts on Nightjar's branches, and one fix of a draft it takes.
@@ -1043,30 +1056,60 @@ export async function fixNamed(
 	return didWork(got) ? got : null;
 }
 
-// A Feature with no Go whose open pull request a trusted reviewer asked changes of since its last Feedback round.
+// What starts a Feedback round with no Go: a trusted request for changes, or the picks of the Choices of the last Review.
+interface RoundStart {
+	// the id its commit's `Factory-Feedback-Asked` trailer names: the request's review, or the last pick
+	readonly id: string;
+	readonly author: string;
+	// whether picks started it, rather than a request for changes
+	readonly picks: boolean;
+}
+
+// A Feature with no Go whose open pull request a trusted reviewer asked changes of, or whose Review's person's issues with Choices all have a pick, since its last Feedback round.
 interface AskedFeature {
 	readonly feature: Named;
 	readonly open: OpenPull;
-	// the newest such request
-	readonly request: ChangeRequest;
+	// the newest request, or the last pick
+	readonly start: RoundStart;
 	readonly signals: readonly Signal[];
-	// the Feedback rounds a request for changes started on the pull request, counted from its branch's trailers
+	// the Feedback rounds a request or the picks started on the pull request, counted from its branch's trailers
 	readonly rounds: number;
 	// the most it may get, from its repo's factory.json
 	readonly limit: number;
 }
 
-// The Features a trusted request for changes may start a Feedback round on, oldest pull request first: each assigned to the person, with no Go, not being worked on and not waiting on needs info, and on the branch its title names.
+// What starts a round on `open`: a trusted request for changes since its last Feedback round, else the picks on every person's issue of its last Review when some is since then; null for neither. A fault in reading the Choices is said, and a request still starts one.
+async function startOf(
+	deps: Pick<QueueDeps, 'say'>,
+	open: OpenPull,
+	questions: QuestionsOf | undefined
+): Promise<RoundStart | null> {
+	const request = newRequest(open);
+	if (request !== null) return { id: request.id, author: request.author, picks: false };
+	if (questions === undefined) return null;
+	try {
+		const pick = newPicks(await questions(open), open.commits);
+		return pick === null ? null : { id: pick.id, author: pick.author, picks: true };
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		deps.say(`could not read the Choices on ${open.pull.url}: ${why(fault)}`);
+		return null;
+	}
+}
+
+// The Features a trusted request for changes, or the picks of every Choice of the last Review, may start a Feedback round on, oldest pull request first: each assigned to the person, with no Go, not being worked on and not waiting on needs info, and on the branch its title names.
 async function askedFeatures(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'feedback' | 'branchPrefixes'>,
-	pulls: readonly OpenPull[]
+	pulls: readonly OpenPull[],
+	questions: QuestionsOf | undefined = deps.feedback?.questions
 ): Promise<AskedFeature[]> {
 	const limitOf = deps.feedback?.rounds ?? (() => AUTOMATIC_ROUNDS);
 	const found: AskedFeature[] = [];
 	for (const open of [...pulls].sort((a, b) => a.pull.id - b.pull.id)) {
-		const request = newRequest(open);
 		const id = featureOfBody(open.body);
-		if (request === null || id === undefined) continue;
+		if (id === undefined) continue;
+		const start = await startOf(deps, open, questions);
+		if (start === null) continue;
 		try {
 			const { assignees, signals } = await deps.tracker.standing(id);
 			if (!assignees.some((a) => samePerson(a, deps.person))) continue;
@@ -1077,7 +1120,7 @@ async function askedFeatures(
 			if (!isFeatureBranch(open.branch, id, title, deps.branchPrefixes ?? [BRANCH_PREFIX]))
 				continue;
 			const rounds = feedbackHistory(open.commits).automatic;
-			found.push({ feature: { id, title }, open, request, signals, rounds, limit: limitOf(open) });
+			found.push({ feature: { id, title }, open, start, signals, rounds, limit: limitOf(open) });
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${id} of ${open.pull.url}: ${why(fault)}`);
@@ -1088,7 +1131,13 @@ async function askedFeatures(
 
 const atLimit = (a: AskedFeature) => a.rounds >= a.limit;
 
-const askedKey = (a: AskedFeature) => `${String(a.open.pull.id)} ${a.request.id}`;
+const askedKey = (a: AskedFeature) => `${String(a.open.pull.id)} ${a.start.id}`;
+
+// what the run says as it starts the round, and what the Feature's comment says at the limit
+const startedBy = (a: AskedFeature) =>
+	a.start.picks
+		? `${a.start.author} picked a Choice on every person's issue of the Review on ${a.open.pull.url}`
+		: `${a.start.author} asked for changes on ${a.open.pull.url}`;
 
 const limitWhy = (a: AskedFeature) =>
 	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
@@ -1096,11 +1145,11 @@ const limitWhy = (a: AskedFeature) =>
 // A request for changes past the limit starts no round: the Feature gets needs a person and a comment saying why, once; a Feature that carries needs a person already is left alone.
 async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	const { id } = a.feature;
-	const { author } = a.request;
+	const { author } = a.start;
 	const { url } = a.open.pull;
 	if (a.signals.includes('human')) return;
 	const because = limitWhy(a);
-	deps.say(`#${id}: ${author} asked for changes on ${url}, and ${because}; handed to a person`);
+	deps.say(`#${id}: ${startedBy(a)}, and ${because}; handed to a person`);
 	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
 	try {
 		await deps.tracker.addSignal(id, 'human');
@@ -1111,7 +1160,9 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 			feature,
 			{
 				ask: {
-					sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
+					sentence: a.start.picks
+						? `Nightjar did not act on the Choices ${author} picked on its pull request.`
+						: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
 					cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
 					pull: { url },
 					next
@@ -1434,8 +1485,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			// the request is taken once per run, so a Slot that finds no ports puts it back
 			untake: () => asked.delete(askedKey(a)),
 			run: async (say, portEnv) => {
-				say(`#${a.feature.id}: ${a.request.author} asked for changes on ${a.open.pull.url}`);
-				const answer = (f: Named) => feedback.answer(f, a.request.id, say, portEnv);
+				say(`#${a.feature.id}: ${startedBy(a)}`);
+				const answer = (f: Named) => feedback.answer(f, a.start.id, say, portEnv);
 				return builtEnd(a.feature, await buildOne({ ...deps, say }, a.feature, answer));
 			}
 		};
@@ -1782,7 +1833,10 @@ export async function dryRun(
 		return other === null ? '' : ` in ${other}`;
 	};
 	const pulls = deps.codeHost === undefined ? null : openPullsOf(deps.codeHost);
-	const asked = pulls === null ? [] : await askedFeatures(deps, await pulls());
+	const asked =
+		pulls === null || deps.codeHost === undefined
+			? []
+			: await askedFeatures(deps, await pulls(), questionsOf(deps.codeHost));
 	const resolving = deps.conflicts === undefined ? [] : await resolvable(deps, deps.conflicts);
 	const publishing = deps.publish === undefined ? [] : await publishable(deps, deps.publish);
 	if (

@@ -405,6 +405,20 @@ export function newRequest(
 	return later.at(-1) ?? null;
 }
 
+// The pick that starts a Feedback round with no Go (GLOSSARY.md, Choice): the latest of the picks, once every person's issue with Choices of the last Review has one and at least one is later than the branch's last Feedback round, or after the pull request opened when it has had none. Null while some issue has no pick, or every pick is answered already, and for a Review with no such issue. A time that cannot be read is never later.
+export function newPicks(
+	questions: readonly Pick<ChoiceQuestion, 'pick'>[],
+	commits: readonly PullCommit[]
+): Feedback | null {
+	const picks = questions.map((q) => q.pick);
+	const given = picks.filter((p): p is Feedback => p !== undefined);
+	if (given.length === 0 || given.length < picks.length) return null;
+	const { lastAt } = feedbackHistory(commits);
+	const since = lastAt === null ? -Infinity : Date.parse(lastAt);
+	if (!given.some((p) => Date.parse(p.at) > since)) return null;
+	return given.reduce((last, p) => (Date.parse(p.at) >= Date.parse(last.at) ? p : last));
+}
+
 // One piece of feedback as a line of a list: its id, its author, and where it sits.
 export function feedbackLine(u: Unanswered): string {
 	const f = u.feedback;
