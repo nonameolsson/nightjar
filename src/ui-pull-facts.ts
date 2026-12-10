@@ -5,31 +5,23 @@ import { escape, html, type Html } from './html.js';
 export type PullMark = 'conflict' | 'red' | 'changes' | 'running' | 'green';
 
 // A fact's 14px mark: a square with a bang for a conflict, a ring with a cross for red Pull checks, a diamond with a bang for changes asked for, a half-filled ring while they run, a disc with a tick once green
-export function factMark(kind: PullMark): Html {
-	const svg = (body: Html) =>
-		html`<svg class="fm" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${body}</svg>`;
+export const factMark = (kind: PullMark): Html =>
+	html`<svg class="fm" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${factShapes(kind)}</svg>`;
+
+// The mark's shapes on a 14 by 14 grid, for a drawing that places them itself, such as a Workflow's map
+export function factShapes(kind: PullMark): Html {
 	const bang = html`<path class="fm-on" d="M7 3.8V7.6M7 9.6V10.2"/>`;
 	switch (kind) {
 		case 'conflict':
-			return svg(
-				html`<rect class="fm-fill" x="1.5" y="1.5" width="11" height="11" rx="2"/>${bang}`
-			);
+			return html`<rect class="fm-fill" x="1.5" y="1.5" width="11" height="11" rx="2"/>${bang}`;
 		case 'red':
-			return svg(
-				html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-line" d="M4.9 4.9L9.1 9.1M9.1 4.9L4.9 9.1"/>`
-			);
+			return html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-line" d="M4.9 4.9L9.1 9.1M9.1 4.9L4.9 9.1"/>`;
 		case 'changes':
-			return svg(
-				html`<rect class="fm-fill" x="2.75" y="2.75" width="8.5" height="8.5" rx="1" transform="rotate(45 7 7)"/>${bang}`
-			);
+			return html`<rect class="fm-fill" x="2.75" y="2.75" width="8.5" height="8.5" rx="1" transform="rotate(45 7 7)"/>${bang}`;
 		case 'running':
-			return svg(
-				html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-fill" d="M7 1.75A5.25 5.25 0 0 1 7 12.25Z"/>`
-			);
+			return html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-fill" d="M7 1.75A5.25 5.25 0 0 1 7 12.25Z"/>`;
 		case 'green':
-			return svg(
-				html`<circle class="fm-fill" cx="7" cy="7" r="6"/><path class="fm-on" d="M4.3 7.2L6.2 9L9.7 5.2"/>`
-			);
+			return html`<circle class="fm-fill" cx="7" cy="7" r="6"/><path class="fm-on" d="M4.3 7.2L6.2 9L9.7 5.2"/>`;
 	}
 }
 

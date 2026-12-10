@@ -1124,6 +1124,11 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .wm-return-head { fill: var(--muted); }
 .wm-head-off { fill: none; stroke: var(--muted); }
 .wm-agent, .wm-nightjar { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+/* a box that answers a fact of the draft wears that fact's mark in its hue, as every view draws it */
+.wm-fact-conflict, .wm-fact-red { color: var(--fault); }
+.wm-off .wm-fact, .wf-row-off .wm-fact { color: var(--muted); }
+span.wm-fact .fm { vertical-align: -2px; }
+.wf-answers { margin: 6px 0 0; }
 .wm-person { fill: var(--ask); stroke: var(--ask); stroke-width: 1.5; }
 .wm-stage { fill: var(--muted); font: 500 12px var(--sans); }
 .wm-bracket, .wm-flow { fill: none; stroke: var(--muted); }
