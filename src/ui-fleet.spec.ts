@@ -9,6 +9,7 @@ import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
+import { stampHtml, stampText } from './ui-fleet.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
@@ -930,5 +931,16 @@ describe('the Fleet puts problems first', () => {
 		expect(state('75')).toContain(
 			'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
 		);
+	});
+});
+
+describe('stampText', () => {
+	it('writes an instant as the page does, in plain text for a tooltip, and the stamp wraps the same words', () => {
+		const iso = '2026-10-31T09:18:00.000Z';
+		const text = stampText(iso);
+		expect(text).not.toBe(iso);
+		expect(stampHtml(iso)).toBe(`<time datetime="${iso}">${text}</time>`);
+		// a time that does not read stays as it came
+		expect(stampText('soon')).toBe('soon');
 	});
 });

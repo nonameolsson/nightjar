@@ -244,6 +244,13 @@ tr[data-group="pull"] .gm { border-radius: 0; clip-path: polygon(50% 0, 100% 100
 .under > .causelabel { color: var(--ink); font-weight: 650; margin: 0 0 2px; }
 .raw p, .move .cause { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .move .cause { font-size: 12.5px; }
+.move .open-issues { font-size: 12.5px; list-style: disc; margin: 2px 0 6px; padding-left: 1.4em; }
+.move .open-issues li { overflow-wrap: anywhere; padding: 1px 0; }
+.move .open-issues b { font-weight: 600; }
+.move .pullfacts { border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding-top: 8px; }
+.move .pullfacts p { color: var(--muted); font-size: 12px; margin: 0; }
+.move .pullfacts .eggcell { align-items: center; border-top: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; padding-top: 2px; }
+.move .pullfacts .facts { color: var(--muted); }
 .move .nexts { margin-bottom: 6px; }
 .nexts .first { color: var(--ink); font-size: 12.5px; margin-top: 4px; text-wrap: pretty; }
 .nexts .first > span { color: var(--muted); font-weight: 500; margin-right: 2px; }
@@ -1232,12 +1239,12 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
 .mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
-/* The Board: each Mat's Features as one ledger on Paper inside the Mat's wash, not a card each. One row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's words and the next mover on a second line, its clock and action at the row's end, its Tickets' marks and count in one strip under it. Each row keeps its Mat's hue as a 2px edge at its start and the ledger's edge takes it too, so the Standing still owns its region. A Mat with nothing in it says none on its wash, with no ledger. The first row's Hairline is clipped by the ledger's edge */
+/* The Board: each Mat's Features as one ledger on Paper inside the Mat's wash, not a card each. One row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's words and the next mover on a second line, its clock and action at the row's end, its Tickets' marks and count in one strip under it. The ledger's edge takes the Mat's hue, so the Standing still owns its region; a row draws no coloured edge of its own. A Mat with nothing in it says none on its wash, with no ledger. The first row's Hairline is clipped by the ledger's edge */
 .mat .lines { background: var(--bg); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 6px; display: block; margin-top: 4px; overflow: hidden; padding: 0; }
 .mat .lines:not(:has(.entry)) { background: none; border: 0; margin-top: 0; }
 .mat .lines > :not(.entry) { margin: 0; padding: 6px 12px; }
 .mat .lines:not(:has(.entry)) > .empty { padding: 4px 2px; }
-.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { align-items: baseline; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--h); gap: 3px 16px; grid-template-areas: "who clock" "now clock" "under under" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; margin-top: -1px; padding: 8px 12px 8px 14px; }
+.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { align-items: baseline; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line); gap: 3px 16px; grid-template-areas: "who clock" "now clock" "under under" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; margin-top: -1px; padding: 8px 12px 8px 14px; }
 .mat[data-state] .entry:hover { background: var(--surface-2); border-color: var(--line); }
 .mat .entry > .who { column-gap: 6px; font-size: 13.5px; }
 .mat .entry > .who > b { display: inline; flex-basis: auto; font-size: 12px; margin: 0; }
@@ -1249,6 +1256,8 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .mat .clock { align-self: start; }
 /* a Shelf row's only words are who moves next: they stand before its date and Go */
 .mat[data-state="shelf"] .entry { grid-template-areas: "who now clock" "eggs eggs eggs"; grid-template-columns: minmax(0, 1fr) auto auto; }
+/* a Feature handed back in Pull request reads its Cause before its Answer, as a Waiting on you row does */
+.mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock"; grid-template-columns: minmax(0, 1fr); }
 .mat[data-state="shelf"] .now { align-self: start; }
 .mat .under > p { color: var(--muted); }
 .mat .under > :is(.causelabel, .cause) { color: var(--ink); }
@@ -1265,6 +1274,16 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .mat .under > :is(.causelabel, .cause) { display: inline; }
 .mat .under > .causelabel { margin-right: 6px; }
 .mat .under > .nexts { margin: 2px 0 0; }
+/* a Pull request row is two lines: its title, then draft or published, the one worst fact and how long ago it opened, set apart by space alone, so no separator is left at a line's start or end; its one action under them. Its runs, time and cost, Tickets and Steps bar are in the drawer */
+.facts.status { gap: 2px 12px; }
+.facts.status .unsure { color: var(--muted); }
+/* a Feature handed back with its pull request open (docs/adr/0042) leads with its Cause beside Waiting on you's diamond, its why under it in Muted, then Answer before the pull request */
+.ask-mark { background: var(--ask); border-radius: 1px; display: inline-block; flex: none; height: 8px; margin: 0 8px 1px 1px; transform: rotate(45deg); vertical-align: middle; width: 8px; }
+.mat .entry.pull .under > p { font-size: 12px; }
+.mat .entry.pull .under > .causelabel { display: block; font-weight: 600; margin: 0; }
+.mat .entry.pull .under > .cause { color: var(--muted); display: block; font-weight: 400; padding-left: 17px; }
+.mat .lines > p.also { color: var(--ink); font-size: 12px; font-weight: 500; }
+.mat .lines:not(:has(.entry)) > p.also { padding: 4px 2px 0; }
 /* inside the Pull request and Merged Mats a row needs no Standing word of its own: the Mat's head says it, and its facts lead the line */
 .mat:is([data-state="pull"], [data-state="merged"]) .now > .label { display: none; }
 /* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. */
@@ -1277,10 +1296,10 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .band[data-band="yours"] .tab::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .band[data-band="running"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .band[data-band="done"] .tab::before { content: none; }
-/* Done and Running: each one ledger on Paper, as Your move is, not a grid of cards: a row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's mark and words, when and its pull request's facts on a second line in Muted, its pull request link, time and cost at the row's end (Running: what it builds now on the second line, its Tickets and Steps bar on a third). Each row keeps its own Standing's hue as a 2px edge at its start, as the card kept it on its edge. A row the window hides takes no room; the first row's Hairline is clipped by the ledger's edge */
+/* Done and Running: each one ledger on Paper, as Your move is, not a grid of cards: a row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's mark and words, when and its pull request's facts on a second line in Muted, its pull request link, time and cost at the row's end (Running: what it builds now on the second line, its Tickets and Steps bar on a third). A row says its Standing by its mark and words, with no coloured edge. A row the window hides takes no room; the first row's Hairline is clipped by the ledger's edge */
 .band:is([data-band="done"], [data-band="running"]) .lines { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; display: block; margin-top: 6px; overflow: hidden; padding: 0; }
 .band:is([data-band="done"], [data-band="running"]) .lines > .empty { padding: 8px 14px; }
-.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { align-items: center; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--h); gap: 2px 16px; grid-template-areas: "who clock" "now clock"; grid-template-columns: minmax(0, 1fr) auto; margin-top: -1px; padding: 7px 14px; }
+.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { align-items: center; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line); gap: 2px 16px; grid-template-areas: "who clock" "now clock"; grid-template-columns: minmax(0, 1fr) auto; margin-top: -1px; padding: 7px 14px; }
 .band:is([data-band="done"], [data-band="running"]) .entry:hover { background: var(--surface-2); border-color: var(--line); }
 .band:is([data-band="done"], [data-band="running"]) .entry > .who { column-gap: 6px; }
 .band:is([data-band="done"], [data-band="running"]) .entry > .who > b { display: inline; flex-basis: auto; padding-right: 0; }
@@ -1302,6 +1321,9 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 /* a Merged row's pull request, on Today and on the Board, is a plain link in its line, not a button: its row is done, so nothing on it asks to be pressed; 24px tall, so it stays a target */
 :is(.band[data-band="done"], .mat[data-state="merged"]) .now .merged-pr a.act { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: 24px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
 :is(.band[data-band="done"], .mat[data-state="merged"]) .now .merged-pr a.act:hover { background: none; text-decoration-color: currentColor; }
+/* a pull request link that is not the row's main action reads as a link in its line, as on the Table and the Overview */
+.entry a.act.plain { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: 24px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.entry a.act.plain:hover { background: none; text-decoration-color: currentColor; }
 /* a Today card reads top to bottom, as on the wide Board: its clock or action under its title, the mover's room on the id line, and a waiting card's Answer after its reason and Next step */
 .band .lines { align-items: start; }
 .band .entry { --h: var(--blue); grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
@@ -1591,7 +1613,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.clock { text-align: left; }
 	/* a column is too narrow for a row's clock beside its title: it stands under the row's line, a waiting row's action after its reason */
 	.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { grid-template-areas: "who" "now" "clock" "under" "eggs"; grid-template-columns: minmax(0, 1fr); padding: 8px 10px 8px 12px; }
-	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under) { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
+	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under), .mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
+	/* a Mat with nothing in it takes half a column, so the Mats that hold Features get the room */
+	.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }
 	/* a Shelf row's who moves next stands at the end of its date and Go */
 	.mat[data-state="shelf"] .entry { grid-template-areas: "who who" "clock now" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; }
 	.mat .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
@@ -1668,7 +1692,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
 	.band:is([data-band="done"], [data-band="running"]) .clock { flex-wrap: wrap; margin-top: 4px; }
 	.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { grid-template-areas: "who" "now" "clock" "under" "eggs"; grid-template-columns: minmax(0, 1fr); padding: 8px 10px 8px 12px; }
-	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under) { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
+	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under), .mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
 	.mat .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; text-align: left; }
 	.mat[data-state="shelf"] .entry { grid-template-areas: "who who" "clock now" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; }
 	.mat .clock a.act { margin-left: 0; }

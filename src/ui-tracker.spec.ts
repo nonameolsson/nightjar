@@ -474,7 +474,11 @@ describe('the page over what it read of the Tracker', () => {
 			expect(pull).toContain('<h2>Pull request</h2><i class="tally">1</i>');
 			expect(pull).toContain('pull/8"');
 			expect(pull).not.toContain('pull/7"');
-			expect(pull).toContain('latest of 2 recent runs');
+			// its runs are counted in the drawer, which says what the row leaves out
+			expect(pull).not.toContain('recent runs');
+			expect(html.split('<div data-drawer="7">')[1]?.split('<div data-drawer=')[0]).toContain(
+				'built in 2 recent runs'
+			);
 			expect(html).not.toContain('Exports');
 			const [, rest = ''] = html.split('<div class="table">');
 			const table = rest.split('<div class="overview">')[0] ?? '';
@@ -758,9 +762,12 @@ describe('the page over what it read of the Tracker', () => {
 			const html = await page();
 			expect(where(html, 'Reports')).toEqual(['pull']);
 			const pull = card(html, 'pull', 'Reports');
-			expect(pull).toContain('state unknown: this Code host does not list pull requests');
+			// the row says the state is unknown, why in its tooltip; how long ago it opened, the time in its tooltip
+			expect(pull).toContain(
+				'<span class="unsure" title="state unknown: this Code host does not list pull requests">state unknown</span>'
+			);
 			expect(pull).toContain('href="https://code.example/pull/7"');
-			expect(pull).toContain(`opened <time datetime="${minute(10)}">`);
+			expect(pull).toContain(`data-since="${minute(10)}" data-ago`);
 			expect(mat(html, 'shelf')).toContain('<h2>Shelf</h2><i class="tally">1</i>');
 			expect(mat(html, 'pull')).toContain('<h2>Pull request</h2><i class="tally">1</i>');
 		});

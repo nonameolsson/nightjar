@@ -64,6 +64,7 @@ import {
 	needYouByRepo,
 	repoProblemWords,
 	stampHtml,
+	stampText,
 	type FleetLimits,
 	type FleetRepo,
 	type RepoProblem
@@ -102,6 +103,7 @@ import type {
 	Doing,
 	FeaturePull,
 	HandBack,
+	OpenIssue,
 	Queued,
 	TicketCounts,
 	TicketProgress,
@@ -154,6 +156,7 @@ import {
 	type Upcoming
 } from './ui-tracker.js';
 import {
+	ago,
 	buildViews,
 	countdown,
 	dollars,
@@ -732,9 +735,10 @@ function overviewPull(all: Features, links: Links): Html {
 }
 
 // A link to a pull request, a draft unless `text` says otherwise; a url that is not http stays text
-const pullLinkHtml = (url: string, text: Html = html`draft pull request`) =>
+// `plain`: an underlined link in its line, not a box, where the row's main action is another or nothing on the row asks to be pressed
+const pullLinkHtml = (url: string, text: Html = html`draft pull request`, plain = false) =>
 	safeUrl(url)
-		? html`<a class="act ext" href="${escape(url)}" ${EXTERNAL}>${text}</a>`
+		? html`<a class="act ext${plain ? ' plain' : ''}" href="${escape(url)}" ${EXTERNAL}>${text}</a>`
 		: escape(url);
 
 // What a Pull request card says it is asked: a person who asked for changes waits for the Go
@@ -1791,11 +1795,17 @@ function handBackHtml(card: WaitingCard, links: Links): Html {
 }
 
 // What the drawer's move box says of a waiting Feature after its plain sentence: the whole recorded reason, then every line of its Next step, so nothing its card leaves out is lost
-function waitingMore(card: WaitingCard): Html {
+// `issues`: its Review's Open issues listed too, as a Pull request row counts them only
+function waitingMore(card: WaitingCard, issues = false): Html {
 	const raw = (card.handBack?.why ?? '').trim();
 	const said = card.answer?.stranded === undefined ? raw : `Last recorded: ${raw}`;
 	const reason = raw === '' ? html`` : html`<p class="cause">${escape(said)}</p>`;
-	return joinHtml([reason, nextStepHtml(card.handBack, card.id, raw !== '', 'open')]);
+	const open = issues ? (card.handBack?.open ?? []) : [];
+	const list =
+		open.length === 0
+			? html``
+			: html`<ul class="open-issues">${joinHtml(open.map((o) => html`<li>${o.axis === undefined ? html`` : html`<b>${escape(AXIS_NAMES[o.axis])}</b> `}${escape(o.text)}</li>`))}</ul>`;
+	return joinHtml([reason, list, nextStepHtml(card.handBack, card.id, raw !== '', 'open')]);
 }
 
 // Where the Feature's last build stopped, as a line under its reason
@@ -1828,10 +1838,14 @@ function nest(
 	beneath: Html | '' = '',
 	under: Html | '' = '',
 	lead: Html | '' = '',
-	steps: Html | '' = ''
+	steps: Html | '' = '',
+	quiet = false
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id, links)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}${steps}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	// a quiet row (Pull request) leaves its Steps bar to the drawer and says who moves next only when it is not the person, the Mat's usual mover
+	const bar = quiet ? html`` : stepsBar(card, true);
+	const mover = quiet && card.answer?.next === 'you' ? html`` : moverHtml(card);
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id, links)}</div><div class="eggcell">${eggs}${bar}${steps}</div><div class="now">${mover}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -2005,14 +2019,15 @@ function moveAction(card: Card, links: Links): Html {
 			if (card.state !== 'pull') return html``;
 			const p = card;
 			const link = pullLinkHtml(p.url, html`Open pull request`);
+			const facts = pullDrawerFacts(p);
 			if (p.back !== undefined) {
 				const u = unblock(p.back, links);
-				return html`<p>${escape(remedyText(p.back, u))}</p>${waitingMore(p.back)}${link}${waitingAction(p.back, u, links)}`;
+				return html`<p>${escape(remedyText(p.back, u))}</p>${waitingMore(p.back, true)}${waitingTicketsHtml(p.back, links)}${waitingAction(p.back, u, links)}${link}${facts}`;
 			}
 			if (a.next === 'nightjar')
-				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}`;
-			if (p.open?.changes === true) return html`<p>${CHANGES_REQUESTED}</p>${link}`;
-			return html`<p>Review the pull request, then merge it.</p>${link}`;
+				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}${facts}`;
+			if (p.open?.changes === true) return html`<p>${CHANGES_REQUESTED}</p>${link}${facts}`;
+			return html`<p>Review the pull request, then merge it.</p>${link}${facts}`;
 		}
 		case 'merged':
 			return html`<p>Its pull request merged.</p>`;
@@ -2147,47 +2162,107 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 	);
 }
 
-// A Feature whose draft pull request a Logbook shows opened: its link, when it opened, and the run that opened it while the recent events hold it
-function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Html {
-	const run = card.done;
-	const runs =
-		card.runs === undefined ? html`` : html`<p class="meta runs">${runsText(card.runs)}</p>`;
-	// when it opened, and how long it has stood in Pull request, which counts from the opening
-	const age = inStanding(card.since);
-	const opened =
-		card.since === ''
-			? html``
-			: html`<p class="meta"><small>opened ${stampHtml(card.since)}${age === '' ? html`` : html`, ${age} ago`}</small></p>`;
-	// what stands in the way first (pullBits), split by the row's gap, as the Mat lists those to fix first
+// The one fact a Pull request row says of its pull request: the worst the Code host said, from what stops a merge to what only waits; null when nothing is wrong or nothing is known
+// pullBits lists the facts worst first, so the first with a mark is the worst; in its short words, as a row's line is narrow, the drawer saying the whole
+function worstBit(lines: PullLines | undefined): PullBit | null {
+	return pullBits(lines, true).find((b) => b.kind !== undefined) ?? null;
+}
+
+// How long ago a pull request opened, in one unit the browser keeps current ("2h ago"), the exact time in its tooltip; nothing where the page does not know
+const openedAgo = (iso: string) =>
+	Number.isNaN(Date.parse(iso))
+		? html``
+		: html`<time class="in" data-since="${escape(iso)}" data-ago datetime="${escape(iso)}" title="opened ${escape(stampText(iso))}"></time>`;
+
+// A Pull request row's second line: draft or published by its mark, the one worst fact, and how long ago it opened; while the page knows it only from a Logbook, that its state is unknown, the reason in the tooltip and the drawer
+function pullStatusHtml(card: PullCard): Html {
 	const bits = pullBits(card.open);
-	const said =
-		card.unsure !== undefined
-			? html`<p class="meta">${escape(card.unsure)}</p>`
-			: bits.length === 0
-				? html``
-				: html`<p class="meta facts">${joinHtml(
-						bits.map((b) => b.html),
-						html` `
-					)}</p>`;
-	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${opened}${said}`;
-	// the link and the run's time and cost each a flex item, so they sit apart and the time wraps under the link where the card is narrow
-	const took = runClock(run);
+	const kind = bits.find((b) => b.text === 'draft' || b.text === 'published');
+	const worst = worstBit(card.open);
+	const unsure =
+		card.unsure === undefined
+			? []
+			: [html`<span class="unsure" title="${escape(card.unsure)}">state unknown</span>`];
+	const age = openedAgo(card.since);
+	const items = [
+		...(kind === undefined ? [] : [kind.html]),
+		...unsure,
+		...(worst === null ? [] : [worst.html]),
+		...(age === '' ? [] : [age])
+	];
+	return items.length === 0 ? html`` : html`<p class="meta facts status">${joinHtml(items)}</p>`;
+}
+
+// What a Review hand-back says on a Pull request row: how many Open issues it left and on which axes; the issues themselves are in the drawer and on the Feature's page
+function openIssuesSummary(open: readonly OpenIssue[]): string {
+	const axes = [
+		...new Set(open.flatMap((o) => (o.axis === undefined ? [] : [AXIS_NAMES[o.axis]])))
+	];
+	const n = open.length;
+	return `${String(n)} Open ${n === 1 ? 'issue' : 'issues'}${axes.length === 0 ? '' : ` (${axes.join(', ')})`}`;
+}
+
+// A hand-back on a Pull request row (docs/adr/0042): its Cause's label beside Waiting on you's diamond, then one short line of why (its Open issues counted, else its reason's first line, cut); the whole reason, the Open issues and the Next step are in the drawer
+function pullBackHtml(back: WaitingCard): Html {
+	const label = html`<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>${escape(causeWords(cardCause(back)).label)}</p>`;
+	const open = back.handBack?.open ?? [];
+	const raw = (back.handBack?.why ?? '').trim().split('\n')[0]?.trim() ?? '';
+	const line =
+		open.length > 0
+			? openIssuesSummary(open)
+			: raw.length > CAUSE_MAX
+				? `${raw.slice(0, CAUSE_MAX - 1).trimEnd()}…`
+				: raw;
+	return joinHtml([label, line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`]);
+}
+
+// A Feature whose pull request is open, as a Board row and a Done row: its title, then one line of the worst fact and how long ago it opened, then its one action. A Feature handed back with it open leads with its Cause, and Answer comes first. Its runs, time and cost, Tickets and Steps bar are in the drawer.
+function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Html {
 	const back = card.back;
+	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${pullStatusHtml(card)}`;
+	const actions =
+		back === undefined
+			? pullLinkHtml(card.url, html`Open pull request`, true)
+			: joinHtml([
+					waitingAction(back, unblock(back, links), links),
+					pullLinkHtml(card.url, html`Open pull request`, true)
+				]);
 	return nest(
-		html`pull`,
+		back === undefined ? html`pull` : html`pull handed`,
 		card,
 		links,
-		run === undefined ? html`` : progressHtml(card.progress),
-		joinHtml([now, notesHtml(card), runs]),
-		joinHtml([
-			pullLinkHtml(card.url, html`Open pull request`),
-			back === undefined ? html`` : waitingAction(back, unblock(back, links), links),
-			took === '' ? html`` : html`<span>${took}</span>`
-		]),
-		runFold(card.id, run),
-		back === undefined ? '' : handBackHtml(back, links),
-		lead
+		html``,
+		joinHtml([now, notesHtml(card)]),
+		actions,
+		'',
+		back === undefined ? '' : pullBackHtml(back),
+		lead,
+		'',
+		true
 	);
+}
+
+// What the drawer adds for a Pull request Feature, all its row leaves out: when it opened, everything the Code host said, its runs, the last run's time and cost, its Tickets and the cost split
+function pullDrawerFacts(card: PullCard): Html {
+	const opened =
+		card.since === '' ? html`` : html`<p class="meta">opened ${stampHtml(card.since)}</p>`;
+	const said =
+		card.unsure === undefined
+			? pullBits(card.open).length === 0
+				? html``
+				: html`<p class="meta facts">${joinHtml(pullBits(card.open).map((b) => b.html))}</p>`
+			: html`<p class="meta">${escape(card.unsure)}</p>`;
+	const runs =
+		card.runs === undefined || card.runs < 2
+			? html``
+			: html`<p class="meta runs" title="counted from the recent events only">built in ${card.runs} recent runs</p>`;
+	const took = runClock(card.done);
+	const clock = took === '' ? html`` : html`<p class="meta">last run ${took}</p>`;
+	const tickets =
+		card.done === undefined
+			? html``
+			: html`<div class="eggcell">${progressHtml(card.progress)}${stepsBar(card)}</div>`;
+	return html`<div class="pullfacts">${opened}${said}${runs}${clock}${tickets}${runFold(card.id, card.done)}</div>`;
 }
 
 // A Feature whose pull request merged: when and how long ago, the link, and what all its Sessions took, where the ledger has them
@@ -2286,12 +2361,19 @@ const STANDINGS_KEY = html`<dl class="legend standings">${joinHtml(STANDINGS.map
 const STARTS_FOLDED: Standing = 'merged';
 
 // A Mat: its dot, name, count, for Pull request how many of its cards have each fact (by its mark), and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
-function group(state: Standing, count: number | null, body: Html, tally: Html | '' = ''): Html {
+// `also`: a line under the Mat's head, before its Features, as Waiting on you's count of those handed back that stand in Pull request
+function group(
+	state: Standing,
+	count: number | null,
+	body: Html,
+	tally: Html | '' = '',
+	also: Html | '' = ''
+): Html {
 	const word = escape(STANDING_WORDS[state]);
 	const folded = state === STARTS_FOLDED;
 	const shown = count === null ? html`` : html`<i class="tally">${count}</i>`;
 	const fold = html`<button type="button" class="fold" data-mat="${state}" aria-expanded="${folded ? 'false' : 'true'}" aria-controls="mat-${state}" aria-label="${word} Features"></button>`;
-	return html`<section class="mat" data-state="${state}" data-folded="${folded ? 'true' : 'false'}"><div class="tab"><h2>${word}</h2>${shown}${tally === '' ? html`` : html`<span class="facts-tally">${tally}</span>`}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${body}</div></section>`;
+	return html`<section class="mat" data-state="${state}" data-folded="${folded ? 'true' : 'false'}"><div class="tab"><h2>${word}</h2>${shown}${tally === '' ? html`` : html`<span class="facts-tally">${tally}</span>`}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${also}${body}</div></section>`;
 }
 
 const copyable = (command: string) =>
@@ -2402,6 +2484,14 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): Html {
 
 const LEGEND = html`<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>waiting</span><span><span class="mover you"><i class="mv"></i></span>you move next</span><span><span class="mover nightjar"><i class="mv"></i></span>Nightjar moves next</span></p>`;
 
+// Waiting on you's head says how many Features handed back to the person stand in Pull request (docs/adr/0042), so its count never reads as nothing waiting while one does
+function handedInPull(all: Features): Html | '' {
+	const n = all.pull.filter((c) => c.back !== undefined).length;
+	return n === 0
+		? ''
+		: html`<p class="also"><i class="ask-mark" aria-hidden="true"></i>+${n} handed back, in Pull request</p>`;
+}
+
 function board(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
 	const on = running(view);
 	const { known } = lists;
@@ -2427,7 +2517,13 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 	const shelfCards = joinHtml((all.shelf ?? []).map((c) => shelfCard(c, links)));
 	const shelf = shelfEmpty(all, lists) ?? joinHtml([shelfCards, shelfMore(all, lists, links)]);
 	const mats: Record<Standing, Html> = {
-		waiting: group('waiting', waitingTally(all, lists), html`${note}${cards}`),
+		waiting: group(
+			'waiting',
+			waitingTally(all, lists),
+			html`${note}${cards}`,
+			'',
+			handedInPull(all)
+		),
 		building: group('building', on ? all.building.length : null, building),
 		pull: group(
 			'pull',
@@ -3361,6 +3457,7 @@ const SCRIPT = joinScripts(
 	serverValues({
 		two,
 		elapsed,
+		ago,
 		countdown,
 		idText,
 		VIEWS: VIEWS.map(([v]) => v),

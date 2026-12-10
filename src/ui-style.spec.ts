@@ -227,6 +227,13 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
+		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
+		expect(STYLE).toMatch(
+			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border-top: 1px solid var\(--line\);/m
+		);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {
@@ -250,5 +257,18 @@ describe('the page stylesheet', () => {
 		expect(colors('light')).toEqual(tokens('light'));
 		expect(colors('dark')).toEqual(tokens('dark'));
 		expect(Object.keys(tokens('light')).length).toBeGreaterThan(10);
+	});
+
+	it('reads a handed-back Pull request row its Cause before its action at every width, and leaves no separator in its status line', () => {
+		const areas =
+			/\.mat\[data-state="pull"\] \.entry\.handed[^{]*\{[^}]*grid-template-areas: "who" "now" "under" "clock"/g;
+		// the stacked Board, and the wide Board's columns and the narrow screen
+		expect(STYLE.match(areas)?.length).toBeGreaterThanOrEqual(3);
+		expect(STYLE).not.toMatch(/\.facts\.status[^{]*::before/);
+		expect(STYLE).toMatch(/\.ask-mark \{[^}]*background: var\(--ask\)[^}]*rotate\(45deg\)/);
+	});
+
+	it('gives an empty Mat half a column on the wide Board, so the Mats that hold Features get the room', () => {
+		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
 	});
 });
