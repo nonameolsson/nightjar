@@ -790,7 +790,8 @@ export function fleetPanel(input: FleetInput): Html {
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".
 export const FLEET_SCRIPT = joinScripts(
 	serverValues({
-		FLEET_STATES: Object.keys(BUILD_STATE_WORDS),
+		// the states the health strip filters by; one an older page's chips stored is dropped, so no filter hides lines that no toggle shows pressed
+		FLEET_STATES: ['building', 'queued'] satisfies BuildState[],
 		FLEET_RANGES: Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])),
 		FLEET_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
 		FLEET_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),

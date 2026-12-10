@@ -648,12 +648,12 @@ describe('the Fleet’s filters', () => {
 			})
 		});
 		gone.load();
-		// only the known state is kept, and no menu hides every line behind an "Any"; a state the strip has no toggle for, as an older page's chips stored, still narrows, and the count and Clear filters say a filter is on
-		expect(gone.features()).toEqual(['11', '21']);
+		// a state the strip has no toggle for, as an older page's chips stored, is dropped with the unknown one, and no menu hides every line behind an "Any"
+		expect(gone.features()).toEqual(ALL);
 		expect(menu(gone, 'repo').value).toBe('');
 		expect(gone.pressed()).toEqual([]);
-		expect(gone.shown.textContent).toBe('Showing 2 of 6 Features');
-		expect(gone.clear.hidden).toBe(false);
+		expect(gone.shown.textContent).toBe('');
+		expect(gone.clear.hidden).toBe(true);
 		expect(menu(gone, 'range').value).toBe('any');
 		// an opened Feature the Fleet still lists stays open
 		expect(gone.opened()).toEqual(['11']);
