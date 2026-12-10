@@ -759,6 +759,19 @@ describe('nightjar ui reads the Tracker', () => {
 	const mat = (html: string, state: string) =>
 		board(html).split(`<section class="mat" data-state="${state}"`)[1]?.split('<section')[0] ?? '';
 
+	it('names the repo of a Queued Feature that lives outside the Home repo after its title, and no repo for one of the Home repo', async () => {
+		const tracker = fakeTracker().add({
+			id: 'o/other#7',
+			title: 'Billing export',
+			assignees: ['ann'],
+			signals: ['go']
+		});
+		await openOn(readsOf(tracker));
+		const queue = mat(await read(), 'queue');
+		expect(queue).toContain('<small class="listrepo" title="o/other">o/other</small>');
+		expect(queue.match(/class="listrepo"/g)).toHaveLength(1);
+	});
+
 	it('shows the Queue and Waiting on you while nightjar is off, and when it read them', async () => {
 		const tracker = fakeTracker();
 		const before = structuredClone([...tracker.items.values()]);

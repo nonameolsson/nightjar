@@ -56,6 +56,25 @@ const shelfTracker = () =>
 		.add({ id: '9', title: 'Theirs', assignees: ['bob'] });
 
 describe('readUpcoming', () => {
+	it('places a Feature that lives in another repo on that repo, unless its Repo line names one', async () => {
+		const tracker = new FakeTracker('ann', () => at)
+			.add({ id: 'o/other#7', title: 'Billing', assignees: ['ann'], signals: ['go'] })
+			.add({
+				id: 'o/other#8',
+				title: 'Reports',
+				body: '**Repo:** o/third',
+				assignees: ['ann'],
+				signals: ['go']
+			})
+			.add({ id: '9', title: 'Home', assignees: ['ann'], signals: ['go'] });
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		const repos = new Map(got.queue.map((q) => [q.id, q.repo]));
+		expect(repos.get('o/other#7')).toBe('o/other');
+		expect(repos.get('o/other#8')).toBe('o/third');
+		expect(repos.get('9')).toBeUndefined();
+		expect(repos.size).toBe(3);
+	});
+
 	it('reads the Queue and Waiting on you, with Ticket counts, and writes nothing', async () => {
 		const tracker = fakeTracker();
 		const before = structuredClone([...tracker.items.values()]);

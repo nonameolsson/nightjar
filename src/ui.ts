@@ -9,7 +9,7 @@ import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, onNoFeature, type Entry } from './spend.js';
-import { inProject, namesRepo } from './repo-line.js';
+import { inProject, namesRepo, repoOfItem } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig, publishOn } from './config.js';
 import {
@@ -1680,8 +1680,17 @@ function features(
 
 const UNTITLED = '<span class="untitled">title not read yet</span>';
 
-// A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
+// A Feature's title, then in Muted the repo it lives in when that is not the Tracker's own (an id `owner/name#N`, docs/adr/0026): cut with an ellipsis, whole in its `title`. A Feature of the Home repo, whose id is its number, has none.
 function titleHtml(card: FeatureCard): Html {
+	const repo = repoOfItem(card.id);
+	const title = titleButton(card);
+	return repo === null
+		? title
+		: html`${title} <small class="listrepo" title="${escape(repo)}">${escape(repo)}</small>`;
+}
+
+// A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
+function titleButton(card: FeatureCard): Html {
 	const { id, title } = card;
 	const reads = card.opens === true;
 	if (id === '' || (!reads && card.answer === undefined))
@@ -4178,7 +4187,13 @@ function countText(sessions: readonly LoggedSession[], building: boolean): Html 
 }
 
 // The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.
-export function logbookSection(book: LogbookView, links: Links = NO_LINKS, building = false): Html {
+export function logbookSection(
+	book: LogbookView,
+	links: Links = NO_LINKS,
+	building = false,
+	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
+	repo?: string
+): Html {
 	const sessions = sessionsOfItems(book.items);
 	const head = '<h3>Logbook</h3>';
 	if (book.items.length === 0) {
@@ -4198,7 +4213,7 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS, build
 	return joinHtml([
 		html`<section class="logbook">${head}<p class="meta">${countText(sessions, building)}</p>${note}`,
 		html`<ol class="book" aria-label="Logbook">${items}</ol>`,
-		html`<p class="more"><a class="open" href="${featureHref(book.feature)}" target="_blank" rel="noopener">Open the Logbook page</a></p></section>`
+		html`<p class="more"><a class="open" href="${featureHref(book.feature, repo)}" target="_blank" rel="noopener">Open the Logbook page</a></p></section>`
 	]);
 }
 
@@ -4360,6 +4375,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// Another repo the person's runs build in, by the name the Fleet gives it: only a recorded repo's root is ever read, never a path from the request. Null for a name no record holds.
 	const otherRoot = (name: string): string | null =>
 		(o.repos?.() ?? []).find((r) => r.root !== o.root && r.name === name)?.root ?? null;
+	// The recorded repo a Feature of another repo of the GitHub owner lives and is built in, by its id `owner/name#N`; null for a Feature of the Home repo, or of a repo no run has recorded
+	const homeOf = (id: string): { readonly name: string; readonly root: string } | null => {
+		const named = repoOfItem(id)?.toLowerCase();
+		if (named === undefined) return null;
+		return (
+			(o.repos?.() ?? []).find((r) => r.root !== o.root && r.name.toLowerCase() === named) ?? null
+		);
+	};
 	const factoryAt = (at: string) =>
 		readFactory(at, {
 			...(o.alive === undefined ? {} : { alive: o.alive }),
@@ -4812,9 +4835,18 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing
 			const links = linksFor(o.root, origin);
-			const answered = featureAnswer(searchOf(req.url), o.feature, links, (id) =>
-				logbookSection(readLogbook(o.root, id), links, liveBuild(factoryNow(), id) !== null)
-			);
+			const answered = featureAnswer(searchOf(req.url), o.feature, links, (id) => {
+				// a Feature built in another repo of the owner has its Logbook in that repo
+				const built = homeOf(id);
+				return built === null
+					? logbookSection(readLogbook(o.root, id), links, liveBuild(factoryNow(), id) !== null)
+					: logbookSection(
+							readLogbook(built.root, id),
+							links,
+							liveBuild(factoryAt(built.root), id) !== null,
+							built.name
+						);
+			});
 			void answered.then(({ status, body }) => {
 				res.writeHead(status, {
 					'content-type': 'text/html; charset=utf-8',
@@ -4866,7 +4898,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const id = featureId(raw);
 			const wantsCaseFile = events === CASE_FILE_NAME;
 			// `?repo=<name>`: the Logbook of a Build in another repo the run builds in, read from that repo's recorded root
-			const repo = searchOf(req.url).get('repo');
+			// a Feature of another repo of the owner (an id `owner/name#N`, docs/adr/0026) is built, and recorded, in that repo, so its Logbook is read there when the run has recorded the repo
+			const repo =
+				searchOf(req.url).get('repo') ?? (id === null ? null : (homeOf(id)?.name ?? null));
 			const at = repo === null ? null : otherRoot(repo);
 			// `?from=<view>`: the view the link was in, where the page's trail starts; none, or one the page does not have, starts it at the Board
 			const from = viewOf(searchOf(req.url).get('from'));

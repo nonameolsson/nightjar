@@ -22,6 +22,13 @@ export function repoOf(body: string): Repo | null {
 	return { repo };
 }
 
+const QUALIFIED_ITEM = /^([^/\s#]+\/[^/\s#]+)#\d+$/;
+
+// The repo an item lives in when its id names one: on GitHub with `tracker.reach` "owner" (docs/adr/0026) an issue of another repo of the owner is `owner/name#N`, while one of the Tracker's own repo is its number alone. Null for a number, and for an id of any other form.
+export function repoOfItem(id: string): string | null {
+	return QUALIFIED_ITEM.exec(id)?.[1] ?? null;
+}
+
 const REPOS_LINE = /^(?:\*\*)?Repos:(?:\*\*)?[ \t]*(.*?)\s*$/im;
 
 export type Repos = { readonly repos: readonly string[] } | { readonly fault: string };
