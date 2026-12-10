@@ -19,6 +19,15 @@ const TogetherSchema = z.object({
 	shares: z.tuple([z.number(), z.number()]).readonly()
 });
 
+// A candidate the person made a Feature from the Survey tab: its rank, from 1, the Feature it made on the Tracker, and when, as an ISO time
+const MadeSchema = z.object({
+	rank: z.number().int().min(1),
+	feature: z.string(),
+	at: z.string()
+});
+
+export type SurveyMade = z.infer<typeof MadeSchema>;
+
 export const SurveyFileSchema = z.object({
 	// when the Session answered, as an ISO time
 	at: z.string(),
@@ -33,7 +42,9 @@ export const SurveyFileSchema = z.object({
 	perFile: z.array(FileMeasureSchema).readonly(),
 	together: z.array(TogetherSchema).readonly(),
 	// the refactors the Session ranked that Nightjar kept, best first, each with only the files the measures hold and a Feature file `nightjar create` takes; empty when the Survey proposed nothing
-	candidates: z.array(SurveyCandidateSchema).readonly()
+	candidates: z.array(SurveyCandidateSchema).readonly(),
+	// which candidate made which Feature, as the Survey tab's Make this the Feature recorded it; left out until one is made
+	made: z.array(MadeSchema).readonly().optional()
 });
 
 export type SurveyFile = z.infer<typeof SurveyFileSchema>;
@@ -61,6 +72,17 @@ export function writeSurveyFile(root: string, name: string, survey: SurveyFile):
 	mkdirSync(plansPath(root), { recursive: true });
 	writeFileSync(join(root, surveyFile(name)), `${JSON.stringify(survey, null, '\t')}\n`);
 }
+
+// Records in the Survey file of `name` that a candidate made a Feature, read afresh so nothing else in it is lost; throws where the file cannot be read as a Survey file.
+export function recordMade(root: string, name: string, made: SurveyMade): void {
+	const file = join(root, surveyFile(name));
+	const survey = SurveyFileSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+	writeSurveyFile(root, name, { ...survey, made: [...(survey.made ?? []), made] });
+}
+
+// The Feature a candidate made, by its rank from 1; undefined for one not made.
+export const madeOf = (survey: SurveyFile, rank: number): SurveyMade | undefined =>
+	survey.made?.find((m) => m.rank === rank);
 
 // What the newest Survey file holds: none when there is no file, unreadable (with why) when the newest does not parse or its shape is refused, else the Survey.
 export type SurveyRead =

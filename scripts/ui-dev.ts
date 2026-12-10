@@ -1948,6 +1948,8 @@ const ui = await startUi({
 	...(scenario === 'fleet' || scenario === 'many-repos' || scenario === 'sweep'
 		? { signals: () => Promise.resolve(tracker) }
 		: {}),
+	// the Survey's cards make their Feature on the fake Tracker, so Make this the Feature is drawn and a press links the Feature it made
+	...(scenario === 'survey' ? { features: () => Promise.resolve(tracker) } : {}),
 	...(sweeps === undefined ? {} : { sweeps })
 });
 const stop = async (code: number) => {

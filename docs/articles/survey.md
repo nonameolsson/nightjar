@@ -40,9 +40,17 @@ The top candidate Nightjar kept is the Feature file, written as a Retro's is ([L
 
 - **The head**: what was surveyed (the whole repo, or `PATH`), the window in days, when, what it cost, how many files were measured and how many candidates there are, then the session's summary.
 - **The scatter**: every measured file by its lines across, on a log scale, and its commits in the window up, with a dashed line at each median. A file no test names is drawn hollow. Each candidate's files are solid discs numbered by its rank, and a number links to that candidate's card. A key sits under it, and a screen reader hears a sentence of what it shows.
-- **A card per candidate**, in the session's order: its rank, title and kind, why it ranks there, the ADR it keeps or names as no longer holding, a row per file (its lines, its commits, whether a test names it, and the file it changed with most and in how many commits), and its Tickets, folded, as its Feature file names them.
+- **A card per candidate**, in the session's order: its rank, title and kind, why it ranks there, the ADR it keeps or names as no longer holding, a row per file (its lines, its commits, whether a test names it, and the file it changed with most and in how many commits), its Tickets, folded, as its Feature file names them, and **Make this the Feature**.
 - **The measures as tables**: the files over both medians (large and busy), the pairs that change together, and the files no test names, at most 20 rows each.
 
 With no Survey yet, the tab says so and names `nightjar survey`; when the newest file cannot be read, it says why.
+
+### Make this the Feature
+
+You pick which candidate is built; Nightjar never does. **Make this the Feature** on a card makes that candidate's Feature file a Feature and its Tickets on the Tracker `factory.json` names, as `nightjar create` would: each Ticket marked ready, linked to its blockers, and the Feature with no Signal and assigned to no one, so nothing builds until you give it the Go. It is any candidate's, not only the top one's, which is all `--create` makes.
+
+The page makes the Feature only when you press the button, and refuses a request from another site, as the Fleet's actions do. The request names the Survey and the candidate's rank, never a file: the page reads the Feature file from the Survey's own file, checks it as `nightjar create` does (a `**Workflow:**` line must name a Workflow `factory.json` has), and refuses a rank the Survey does not hold. The Feature made is recorded in `.factory/plans/survey-<date>.json`, and the card then links it on the Tracker in place of the button; a second press for that candidate is refused. Only the newest Survey's candidates can be made, as only it shows.
+
+When the Tracker fails part way, the card says so in words, with what was made before it, and nothing is recorded, so the button stays. Nothing made is undone: close what you do not want on the Tracker before you press again. A Tracker that cannot make a Feature (a [Tracker module](../custom-adapters.md) without `createFeature`, `createTicket` and `block`) gets no button, and each card says why.
 
 Next: [Limits](limits.md)

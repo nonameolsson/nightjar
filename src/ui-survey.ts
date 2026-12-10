@@ -1,10 +1,19 @@
-// The Survey tab of `nightjar ui` (`/#survey`): the newest Survey's file, `.factory/plans/survey-<date>.json`, drawn as a head of what was surveyed and the Session's summary, a scatter of every measured file by its lines and its commits, a card per candidate in the Session's order, and the measures as tables. Nightjar draws every figure, from the file's measures; the Session wrote only words, and each reaches the page through `escape` (docs/adr/0032). The scatter is SVG drawn here, so it shows without the page's script.
+// The Survey tab of `nightjar ui` (`/#survey`): the newest Survey's file, `.factory/plans/survey-<date>.json`, drawn as a head of what was surveyed and the Session's summary, a scatter of every measured file by its lines and its commits, a card per candidate in the Session's order, and the measures as tables. Nightjar draws every figure, from the file's measures; the Session wrote only words, and each reaches the page through `escape` (docs/adr/0032). The scatter is SVG drawn here, so it shows without the page's script. Each card ends in Make this the Feature (src/ui-survey-make.ts), or the Feature it made, or why the page cannot make one.
+import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { readFeatureFile } from './feature-file.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import type { SurveyCandidate } from './prompt.js';
 import { why } from './say.js';
-import { surveyFile, type SurveyFile, type SurveyRead } from './survey-file.js';
+import { madeOf, surveyFile, type SurveyFile, type SurveyRead } from './survey-file.js';
 import { SURVEY_TOP } from './survey-measures.js';
+import { idHtml, NO_LINKS, type Links } from './ui-links.js';
+import {
+	candidateKey,
+	MAKE_WORDS,
+	noPresses,
+	SURVEY_MAKE_PATH,
+	type MakePresses
+} from './ui-survey-make.js';
 import { dollars } from './view-text.js';
 
 type Measure = SurveyFile['perFile'][number];
@@ -205,26 +214,77 @@ function fileRow(file: string, s: SurveyFile, measureOf: ReadonlyMap<string, Mea
 	return html`<tr><th scope="row">${code(file)}</th><td class="n">${m.lines}</td><td class="n">${m.commits}</td><td>${testWords(m.tested)}</td><td class="with">${changesWith}</td></tr>`;
 }
 
-// A candidate's Tickets, the titles its Feature file holds, folded away; why where the file cannot be read.
-function ticketsHtml(c: SurveyCandidate, key: Html): Html {
-	let titles: string[];
+// The candidate's Feature file's Ticket titles, or why it cannot be read
+function ticketTitles(c: SurveyCandidate): string[] | { readonly fault: string } {
 	try {
-		titles = readFeatureFile(c.featureFile).tickets.map((t) => t.title);
+		return readFeatureFile(c.featureFile).tickets.map((t) => t.title);
 	} catch (fault) {
-		return html`<p class="meta">Its Feature file cannot be read: ${escape(why(fault))}</p>`;
+		return { fault: why(fault) };
 	}
+}
+
+// A candidate's Tickets, the titles its Feature file holds, folded away; why where the file cannot be read.
+function ticketsHtml(titles: string[] | { readonly fault: string }, key: Html): Html {
+	if (!Array.isArray(titles))
+		return html`<p class="meta">Its Feature file cannot be read: ${escape(titles.fault)}</p>`;
 	if (titles.length === 0) return html`<p class="meta">Its Feature file has no Tickets.</p>`;
 	const items = joinHtml(titles.map((t) => html`<li>${escape(t)}</li>`));
 	return html`<details class="stickets" data-key="${key}"><summary data-fold="${key}">${plural(titles.length, 'Ticket')}</summary><ol>${items}</ol></details>`;
 }
 
-// One candidate's card: its rank, title and kind, why it ranks there, the ADR it keeps or names as no longer holding, a row per file with Nightjar's measures, and its Tickets folded away.
+// What the cards can do about making a Feature, as the page holds it now
+export interface SurveyMaking {
+	// true where the page can make a Feature on the Tracker, else why it cannot, which a card says in place of its button
+	readonly can: true | string;
+	readonly presses: MakePresses;
+	// where a made Feature's id links to on the Tracker
+	readonly links: Links;
+}
+
+// Why a page that holds no Tracker draws no button
+export const NO_MAKER = 'this page holds no Tracker to make it on';
+
+export const NO_MAKING: SurveyMaking = {
+	can: NO_MAKER,
+	presses: noPresses(),
+	links: NO_LINKS
+};
+
+// The end of a card: the Feature the candidate made, linked to the Tracker; else Make this the Feature, and what its last failed press said; else why the page cannot make it. Nothing where its Feature file cannot be read, which the card says above.
+function makeHtml(
+	name: string,
+	rank: number,
+	s: SurveyFile,
+	readable: boolean,
+	making: SurveyMaking
+): Html {
+	const made = madeOf(s, rank);
+	if (made !== undefined) {
+		const go = escape(making.links.signals.go);
+		return html`<div class="smake"><p class="smade">Made the Feature ${idHtml(made.feature, making.links)} on <time datetime="${escape(made.at)}">${when(made.at)}</time>. It carries no Signal: give it the Go (<code>${go}</code>) to build it.</p></div>`;
+	}
+	if (!readable) return html``;
+	if (making.can !== true)
+		return html`<div class="smake"><p class="meta">The page cannot make this the Feature: ${escape(making.can)}.</p></div>`;
+	const key = escape(candidateKey(name, rank));
+	const busy = making.presses.making.has(candidateKey(name, rank));
+	const failed = making.presses.failed.get(candidateKey(name, rank));
+	const button = html`<button type="button" class="fact" data-smake="${rank}" data-survey="${escape(name)}" data-smkey="${key}"${busy ? html` disabled` : html``} title="Make this candidate's Feature and its Tickets on the Tracker, with no Signal">${escape(busy ? MAKE_WORDS.making : MAKE_WORDS.button)}</button>`;
+	const result =
+		failed === undefined
+			? html`<p class="fresult" data-smresult="${key}" role="status" hidden></p>`
+			: html`<p class="fresult" data-smresult="${key}" data-ok="false" role="status">${escape(MAKE_WORDS.failed)}: ${escape(failed)}</p>`;
+	return html`<div class="smake">${button}${result}</div>`;
+}
+
+// One candidate's card: its rank, title and kind, why it ranks there, the ADR it keeps or names as no longer holding, a row per file with Nightjar's measures, its Tickets folded away, and Make this the Feature or the Feature it made.
 function cardHtml(
 	name: string,
 	c: SurveyCandidate,
 	rank: number,
 	s: SurveyFile,
-	measureOf: ReadonlyMap<string, Measure>
+	measureOf: ReadonlyMap<string, Measure>,
+	making: SurveyMaking
 ): Html {
 	const adr =
 		c.adr === null
@@ -233,14 +293,22 @@ function cardHtml(
 	const rows = joinHtml(c.files.map((f) => fileRow(f, s, measureOf)));
 	const files = html`<div class="swide"><table><caption class="sr">The files of candidate ${rank}</caption><thead><tr><th scope="col">File</th><th scope="col" class="n">Lines</th><th scope="col" class="n">Commits</th><th scope="col">Named by a test</th><th scope="col">Changes most with</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 	const key = html`${escape(name)}-${rank}-tickets`;
-	return html`<li class="scard" id="${cardId(rank)}" tabindex="-1"><div class="schead"><span class="srank"><span class="sr">Rank </span>${rank}</span><h4>${escape(c.title)}</h4><span class="skind">${escape(c.kind)}</span></div><p class="swhy">${escape(c.why)}</p>${adr}${files}${ticketsHtml(c, key)}</li>`;
+	const titles = ticketTitles(c);
+	return html`<li class="scard" id="${cardId(rank)}" tabindex="-1"><div class="schead"><span class="srank"><span class="sr">Rank </span>${rank}</span><h4>${escape(c.title)}</h4><span class="skind">${escape(c.kind)}</span></div><p class="swhy">${escape(c.why)}</p>${adr}${files}${ticketsHtml(titles, key)}${makeHtml(name, rank, s, Array.isArray(titles), making)}</li>`;
 }
 
-function cardsHtml(name: string, s: SurveyFile, measureOf: ReadonlyMap<string, Measure>): Html {
+function cardsHtml(
+	name: string,
+	s: SurveyFile,
+	measureOf: ReadonlyMap<string, Measure>,
+	making: SurveyMaking
+): Html {
 	const head = html`<h3>Candidates <small>in the Session's order, best first</small></h3>`;
 	if (s.candidates.length === 0)
 		return html`<section class="scands">${head}<p class="empty">The Session proposed no refactor; its summary above says why.</p></section>`;
-	const cards = joinHtml(s.candidates.map((c, i) => cardHtml(name, c, i + 1, s, measureOf)));
+	const cards = joinHtml(
+		s.candidates.map((c, i) => cardHtml(name, c, i + 1, s, measureOf, making))
+	);
 	return html`<section class="scands">${head}<ol class="scards">${cards}</ol></section>`;
 }
 
@@ -308,8 +376,14 @@ function measuresHtml(s: SurveyFile): Html {
 	return html`<section class="smeasures"><h3>The measures <small>from git, over the last ${plural(s.days, 'day')}</small></h3>${large}${together}${none}</section>`;
 }
 
-// The Survey tab: the newest Survey, or that there is none yet and the command that makes one, or why the newest cannot be read.
-export function surveyTab(read: SurveyRead): Html {
+// The page script's half of Make this the Feature, src/browser/survey.ts, with where a press posts and the button's words written ahead of it.
+export const SURVEY_SCRIPT = joinScripts(
+	serverValues({ SURVEY_MAKE_PATH, SURVEY_WORDS: MAKE_WORDS }),
+	browserScript('survey')
+);
+
+// The Survey tab: the newest Survey, or that there is none yet and the command that makes one, or why the newest cannot be read. `making` is what its cards can do about making a Feature.
+export function surveyTab(read: SurveyRead, making: SurveyMaking = NO_MAKING): Html {
 	const run = code('nightjar survey');
 	switch (read.kind) {
 		case 'none':
@@ -321,7 +395,7 @@ export function surveyTab(read: SurveyRead): Html {
 		case 'survey': {
 			const s = read.survey;
 			const measureOf = new Map(s.perFile.map((f) => [f.file, f]));
-			return html`<div class="survey">${headHtml(read.name, s)}${scatterHtml(s)}${cardsHtml(read.name, s, measureOf)}${measuresHtml(s)}</div>`;
+			return html`<div class="survey">${headHtml(read.name, s)}${scatterHtml(s)}${cardsHtml(read.name, s, measureOf, making)}${measuresHtml(s)}</div>`;
 		}
 	}
 }

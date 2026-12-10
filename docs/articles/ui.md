@@ -105,7 +105,7 @@ Merges and Autonomy ask the Code host which of those pull requests merged, when,
 
 ## Survey
 
-The **Survey** tab (`/#survey`) shows the newest Survey that `nightjar survey` wrote: where the code is large, busy and untested, and every candidate the Survey ranked, each on a card. What it draws is in [The Survey tab](survey.md#the-survey-tab).
+The **Survey** tab (`/#survey`) shows the newest Survey that `nightjar survey` wrote: where the code is large, busy and untested, and every candidate the Survey ranked, each on a card. A card's **Make this the Feature** makes that candidate a Feature on the Tracker with no Signal, only when you press it ([Make this the Feature](survey.md#make-this-the-feature)). What it draws is in [The Survey tab](survey.md#the-survey-tab).
 
 ## A Feature's page: Copy Case file
 

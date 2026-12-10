@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readNewestSurvey, surveyName, writeSurveyFile, type SurveyFile } from './survey-file.js';
+import {
+	madeOf,
+	readNewestSurvey,
+	recordMade,
+	surveyName,
+	writeSurveyFile,
+	type SurveyFile
+} from './survey-file.js';
 
 const NOW = new Date(2026, 10, 26, 12);
 
@@ -28,6 +35,35 @@ const plans = (name: string, text: string) => {
 	mkdirSync(join(root, '.factory', 'plans'), { recursive: true });
 	writeFileSync(join(root, '.factory', 'plans', name), text);
 };
+
+describe('recordMade', () => {
+	it('records which candidate made which Feature, keeping the rest of the file, and madeOf reads it back', () => {
+		writeSurveyFile(root, 'survey-2026-11-26', SURVEY);
+		recordMade(root, 'survey-2026-11-26', { rank: 2, feature: '12', at: NOW.toISOString() });
+		recordMade(root, 'survey-2026-11-26', { rank: 1, feature: '14', at: NOW.toISOString() });
+		const read = readNewestSurvey(root);
+		if (read.kind !== 'survey') throw new Error(read.kind);
+		expect(read.survey).toEqual({
+			...SURVEY,
+			made: [
+				{ rank: 2, feature: '12', at: NOW.toISOString() },
+				{ rank: 1, feature: '14', at: NOW.toISOString() }
+			]
+		});
+		expect(madeOf(read.survey, 1)?.feature).toBe('14');
+		expect(madeOf(read.survey, 3)).toBeUndefined();
+		// a file written before a candidate could be made reads as none made
+		expect(madeOf(SURVEY, 1)).toBeUndefined();
+	});
+
+	it('throws, and writes nothing, where the file is not a Survey file', () => {
+		plans('survey-2026-11-26.json', '{ not json');
+		expect(() =>
+			recordMade(root, 'survey-2026-11-26', { rank: 1, feature: '1', at: NOW.toISOString() })
+		).toThrow();
+		expect(readNewestSurvey(root)).toMatchObject({ kind: 'unreadable' });
+	});
+});
 
 describe('readNewestSurvey', () => {
 	it('answers none with no plans folder or no Survey file', () => {

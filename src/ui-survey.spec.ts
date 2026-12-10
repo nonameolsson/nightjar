@@ -1,15 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defined } from './fakes/defined.js';
 import { ownLogin } from './fakes/login.js';
+import { FakeTracker } from './fakes/tracker.js';
 import { plansPath } from './plan-file.js';
 import { readFactory } from './status-reader.js';
 import { readNewestSurvey, writeSurveyFile, type SurveyFile } from './survey-file.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
-import { NO_LINKS } from './ui-links.js';
-import { median, surveyTab } from './ui-survey.js';
+import { NO_LINKS, type Links } from './ui-links.js';
+import { median, surveyTab, type SurveyMaking } from './ui-survey.js';
+import { noPresses, type FeatureMaker } from './ui-survey-make.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -230,6 +233,92 @@ describe('the Survey tab', () => {
 	});
 });
 
+describe('Make this the Feature on a card', () => {
+	const links: Links = {
+		...NO_LINKS,
+		tracker: 'GitHub',
+		issue: (id) => `https://github.com/o/app/issues/${id}`
+	};
+	const making = (over: Partial<SurveyMaking> = {}): SurveyMaking => ({
+		can: true,
+		presses: noPresses(),
+		links,
+		...over
+	});
+	// a card's markup, up to the next card or the end of the list
+	const cardOf = (tab: string, rank: number) =>
+		(tab.split(`id="survey-${String(rank)}" tabindex="-1">`)[1] ?? '')
+			.split('<li class="scard"')[0]
+			?.split('</ol></section>')[0] ?? '';
+	const tab = (m: SurveyMaking, survey: SurveyFile = SURVEY) =>
+		surveyTab({ kind: 'survey', name: NAME, survey }, m);
+
+	it('draws the button on each card, naming the Survey and the candidate’s rank, never a file', () => {
+		const drawn = tab(making());
+		expect(drawn).toContain(
+			`<button type="button" class="fact" data-smake="2" data-survey="${NAME}" data-smkey="${NAME}#2" title="Make this candidate's Feature and its Tickets on the Tracker, with no Signal">Make this the Feature</button><p class="fresult" data-smresult="${NAME}#2" role="status" hidden></p>`
+		);
+		expect(count(drawn, 'data-smake=')).toBe(2);
+		// under the card's Tickets
+		const card = cardOf(drawn, 1);
+		expect(card.indexOf('data-smake')).toBeGreaterThan(card.indexOf('class="stickets"'));
+	});
+
+	it('links the Feature a candidate made in place of its button', () => {
+		const made = { ...SURVEY, made: [{ rank: 2, feature: '12', at: at.toISOString() }] };
+		const drawn = tab(making(), made);
+		expect(count(drawn, 'data-smake=')).toBe(1);
+		expect(drawn).not.toContain('data-smake="2"');
+		expect(drawn).toContain(
+			'<p class="smade">Made the Feature <a class="ext" href="https://github.com/o/app/issues/12" target="_blank" rel="noreferrer noopener" title="Open #12 on GitHub">#12</a> on '
+		);
+		expect(drawn).toContain('It carries no Signal: give it the Go (<code>factory-go</code>)');
+	});
+
+	it('draws no button where the Tracker cannot make a Feature, and says why', () => {
+		const drawn = tab(making({ can: 'factory.json: tracker: ./mine.js makes no Features' }));
+		expect(drawn).not.toContain('data-smake=');
+		expect(drawn).toContain(
+			'<p class="meta">The page cannot make this the Feature: factory.json: tracker: ./mine.js makes no Features.</p>'
+		);
+		// a page that holds no Tracker draws none either
+		expect(tabOf()).not.toContain('data-smake=');
+		expect(tabOf()).toContain('The page cannot make this the Feature: this page holds no Tracker');
+	});
+
+	it('says on the card why the last press failed, in words', () => {
+		const presses = noPresses();
+		presses.failed.set(
+			`${NAME}#1`,
+			'gh: Bad <b>Gateway</b>; made before it: #3. Nothing was undone.'
+		);
+		const card = cardOf(tab(making({ presses })), 1);
+		expect(card).toContain(
+			`<p class="fresult" data-smresult="${NAME}#1" data-ok="false" role="status">Could not make the Feature: gh: Bad &#60;b&#62;Gateway&#60;/b&#62;; made before it: #3. Nothing was undone.</p>`
+		);
+		// the button stays, to press again
+		expect(card).toContain('data-smake="1"');
+	});
+
+	it('draws a press in flight as a button that cannot be pressed again', () => {
+		const presses = noPresses();
+		presses.making.add(`${NAME}#1`);
+		expect(cardOf(tab(making({ presses })), 1)).toMatch(
+			/data-smake="1"[^>]* disabled [^>]*>Making the Feature<\/button>/
+		);
+	});
+
+	it('draws no button where the candidate’s Feature file cannot be read', () => {
+		const broken = {
+			...SURVEY,
+			candidates: [{ ...defined(SURVEY.candidates[0], 'a candidate'), featureFile: 'no title' }]
+		};
+		const drawn = tab(making(), broken);
+		expect(drawn).toContain('Its Feature file cannot be read');
+		expect(drawn).not.toContain('data-smake=');
+	});
+});
+
 describe('the Survey tab as the page draws it', () => {
 	const panels = () =>
 		renderPanels(root, readFactory(root, { alive: () => true, now: () => at }), NO_LINKS);
@@ -275,5 +364,131 @@ describe('the Survey tab as the page draws it', () => {
 		while (!drawn.includes('id="survey-1"')) drawn = await nextPanels(reader);
 		expect(drawn).toContain('<h4>Test the PDF</h4>');
 		await reader.cancel();
+	});
+});
+
+describe('Make this the Feature as the page takes it', () => {
+	const config = () =>
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'make check',
+				allowedCommands: []
+			})
+		);
+	const open = async (maker: FeatureMaker | string | null) => {
+		config();
+		writeSurveyFile(root, NAME, SURVEY);
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			...(maker === null ? {} : { features: () => Promise.resolve(maker) })
+		});
+		return ui;
+	};
+	const address = () => `http://127.0.0.1:${String(ui?.port)}`;
+	const page = async () => (await fetch(`${address()}/`)).text();
+	// a POST as a browser or another program sends it, with the headers it chooses
+	const post = (
+		path: string,
+		headers: Record<string, string> = {}
+	): Promise<{ status: number; body: string }> =>
+		new Promise((done, fail) => {
+			const req = request(
+				{ host: '127.0.0.1', port: ui?.port ?? 0, path, method: 'POST', headers },
+				(res) => {
+					let body = '';
+					res.setEncoding('utf8');
+					res.on('data', (chunk: string) => (body += chunk));
+					res.on('end', () => done({ status: res.statusCode ?? 0, body }));
+				}
+			);
+			req.on('error', fail);
+			req.end();
+		});
+	const own = () => ({ origin: address(), 'sec-fetch-site': 'same-origin' });
+	// what the Survey file records the candidates made
+	const madeNow = () => {
+		const read = readNewestSurvey(root);
+		return read.kind === 'survey' ? read.survey.made : read.kind;
+	};
+	const make = (rank: string, headers: Record<string, string> = own()) =>
+		post(`/survey/make?survey=${NAME}&rank=${rank}`, headers);
+
+	it('makes the candidate’s Feature and its Tickets with no Signal, then links it on the card in place of the button, and refuses a second press', async () => {
+		const tracker = new FakeTracker('ann', () => at);
+		await open(tracker);
+		await vi.waitFor(async () => expect(await page()).toContain('data-smake="1"'));
+		const answer = await make('1');
+		expect(answer.status).toBe(200);
+		expect(JSON.parse(answer.body)).toEqual({ ok: true, feature: '1' });
+		expect(tracker.items.get('1')).toMatchObject({ title: 'Pull tax out', signals: [] });
+		expect([...tracker.items.values()].map((i) => i.title)).toEqual([
+			'Pull tax out',
+			'Pin the totals',
+			'Move <img src=x> tax'
+		]);
+		const drawn = await page();
+		// linked to the Tracker factory.json names
+		expect(drawn).toContain(
+			'<p class="smade">Made the Feature <a class="ext" href="https://github.com/o/app/issues/1" '
+		);
+		expect(madeNow()).toEqual([{ rank: 1, feature: '1', at: at.toISOString() }]);
+		expect(drawn).not.toContain('data-smake="1"');
+		expect(drawn).toContain('data-smake="2"');
+		const again = await make('1');
+		expect(again.status).toBe(409);
+		expect(tracker.items.size).toBe(3);
+	});
+
+	it('refuses a press from another site, or of a rank the Survey does not hold, and makes nothing', async () => {
+		const tracker = new FakeTracker('ann', () => at);
+		await open(tracker);
+		const others: Record<string, string>[] = [
+			{ origin: 'https://evil.example' },
+			{ 'sec-fetch-site': 'cross-site' },
+			{ origin: 'http://127.0.0.1:1' }
+		];
+		for (const headers of others) expect((await make('1', headers)).status).toBe(403);
+		expect((await make('3')).status).toBe(404);
+		expect((await make('0')).status).toBe(404);
+		expect((await post(`/survey/make?survey=${NAME}`, own())).status).toBe(404);
+		// only a POST makes anything
+		expect((await fetch(`${address()}/survey/make?survey=${NAME}&rank=1`)).status).toBe(404);
+		expect(tracker.items.size).toBe(0);
+		expect(madeNow()).toBeUndefined();
+	});
+
+	it('draws no button with a Tracker that cannot make a Feature, says why, and refuses a press', async () => {
+		await open('factory.json: tracker: ./mine.js makes no Features');
+		await vi.waitFor(async () =>
+			expect(await page()).toContain(
+				'The page cannot make this the Feature: factory.json: tracker: ./mine.js makes no Features.'
+			)
+		);
+		expect(await page()).not.toContain('data-smake=');
+		expect((await make('1')).status).toBe(409);
+	});
+
+	it('draws no button on a page that holds no Tracker, and makes nothing', async () => {
+		await open(null);
+		expect(await page()).not.toContain('data-smake=');
+		expect((await make('1')).status).toBe(404);
+	});
+
+	it('shows a failed Tracker write on the card, in words, and records nothing', async () => {
+		const tracker = new FakeTracker('ann', () => at);
+		tracker.createFeature = () => Promise.reject(new Error('gh: Bad Gateway (HTTP 502)'));
+		await open(tracker);
+		const answer = await make('2');
+		expect(answer.status).toBe(502);
+		expect(await page()).toContain(
+			'Could not make the Feature: gh: Bad Gateway (HTTP 502); made before it: nothing. Nothing was undone.</p>'
+		);
+		expect(madeNow()).toBeUndefined();
 	});
 });

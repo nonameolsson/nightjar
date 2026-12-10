@@ -708,6 +708,10 @@ tr[hidden] { display: none; }
 .survey .swhy { line-height: 1.5; margin: 8px 0 0; max-width: 70ch; text-wrap: pretty; }
 .survey .sadr { color: var(--muted); font-size: 13px; margin: 4px 0 0; max-width: 70ch; text-wrap: pretty; }
 .survey .sadr span { color: var(--ink); font-weight: 500; margin-right: 4px; }
+/* Make this the Feature, under the Tickets; the Feature it made, or why the page cannot make it, in its place */
+.survey .smake { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 10px 0 2px; }
+.survey .smake p { font-size: 13px; margin: 0; max-width: 70ch; text-wrap: pretty; }
+.survey .smake .fresult { max-width: 70ch; }
 /* the card's files and the measures: Hairline-ruled rows with tabular figures, as the Retros' tables are */
 .survey table { font-size: 13px; margin-top: 8px; width: auto; }
 .survey tbody tr { height: auto; }
