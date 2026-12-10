@@ -63,6 +63,7 @@ import {
 } from './queue.js';
 import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
+import { ownerLockRefusal, takeOwnerLock } from './owner-lock.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
 import { RunStatus } from './run-status.js';
@@ -164,7 +165,7 @@ export interface Host {
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
 	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
 	readonly now?: () => Date;
-	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
+	// whether a pid is alive, for `nightjar logbook --follow` and an owner-wide run's lock; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
 	readonly followPoll?: () => Promise<void>;
@@ -299,6 +300,29 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
+	// An owner-wide run (docs/adr/0026) holds its owner for its whole life, so no second one on this machine races it to a Feature. A lock a dead run left is taken over; a refusal names the run that holds the owner.
+	const { ownerReach } = ready.adapters;
+	if (ownerReach === undefined) return runReady(args, host, env, ready);
+	const lock = takeOwnerLock({
+		home: env.HOME ?? homedir(),
+		owner: ownerReach,
+		repo: ready.adapters.repoName ?? ready.adapters.repo,
+		pid: process.pid,
+		alive: host.alive ?? pidAlive
+	});
+	if (lock.kind === 'held') {
+		console.error(`nightjar: ${ownerLockRefusal(ownerReach, lock.by)}`);
+		return ended(2);
+	}
+	try {
+		return await runReady(args, host, env, ready);
+	} finally {
+		lock.release();
+	}
+}
+
+// What a --once, --watch or `nightjar <id>` run does once the machine's checks passed and it holds what it must.
+async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise<Built> {
 	const { root, config, adapters } = ready;
 	const clock = host.now ?? (() => new Date());
 	const wait = host.sleep ?? sleep;

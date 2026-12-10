@@ -45,6 +45,14 @@ describe('makeAdapters', () => {
 		expect((await tracker.comments('1')).map((c) => c.trusted)).toEqual([true]);
 	});
 
+	it('names the owner whose repos one run is for only where the GitHub Tracker has reach "owner"', async () => {
+		const reach = async (tracker: Config['tracker']) =>
+			(await makeAdapters(config({ tracker }), dir, env())).ownerReach;
+		expect(await reach({ type: 'github', repo: 'o/r', reach: 'owner' })).toBe('o');
+		expect(await reach({ type: 'github', repo: 'o/r', reach: 'repo' })).toBeUndefined();
+		expect(await reach({ type: 'github', repo: 'o/r' })).toBeUndefined();
+	});
+
 	it("trusts only the config's trusted list when it has one", async () => {
 		const { tracker } = await makeAdapters(config({ trusted: ['ann'] }), dir, env());
 		expect((await tracker.comments('1')).map((c) => c.trusted)).toEqual([false]);

@@ -57,6 +57,8 @@ export interface Adapters {
 	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
 	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
 	readonly sibling?: (repo: string) => SiblingRepo;
+	// the GitHub owner whose repos one run is for, where the Home repo's `tracker.reach` is "owner" (docs/adr/0026); left out otherwise
+	readonly ownerReach?: string;
 }
 
 // Another repo of the Home repo's project on its Code host.
@@ -153,6 +155,8 @@ interface TrackerBundle {
 	readonly organization?: string;
 	// the link to an item's page, for a Code host that cannot read the Tracker's own reference
 	readonly page?: (id: string) => string;
+	// set for GitHub with `reach: "owner"`: the owner of the Tracker's repo
+	readonly ownerReach?: string;
 }
 
 type TrackerSpec<K extends TrackerKind> = Extract<Config['tracker'], { type: K }>;
@@ -222,7 +226,8 @@ const TRACKERS: {
 			cannotCreate: null,
 			cannotSweep:
 				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
-			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`
+			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`,
+			...(spec.reach === 'owner' ? { ownerReach: named.split('/')[0] ?? named } : {})
 		};
 	}
 };
@@ -425,6 +430,7 @@ export async function makeAdapters(
 		writer,
 		sweeper,
 		...(t.checkIssueStatuses === undefined ? {} : { checkIssueStatuses: t.checkIssueStatuses }),
-		...(host.sibling === undefined ? {} : { sibling: host.sibling })
+		...(host.sibling === undefined ? {} : { sibling: host.sibling }),
+		...(t.ownerReach === undefined ? {} : { ownerReach: t.ownerReach })
 	};
 }

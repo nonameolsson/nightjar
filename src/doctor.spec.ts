@@ -83,12 +83,20 @@ describe('nightjar doctor', () => {
 				'  ok    factory.json: read',
 				'  ok    Tracker: gh as ann on o/r',
 				'  ok    Code host: o/r',
+				'  ok    reach: repo, one run for o/r',
 				`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude`,
 				'  ok    git signing: commits unsigned',
 				'nightjar: would build #1 One escape'
 			])
 		);
 		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+	});
+
+	it('says the reach of a Home repo that sets tracker.reach to "owner"', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, tracker: { type: 'github', reach: 'owner' } });
+		expect(await start()).toBe(0);
+		expect(out).toContain('  ok    reach: owner, one run for the repos of o, under a lock on o');
 	});
 
 	it('is what --dry-run does', async () => {

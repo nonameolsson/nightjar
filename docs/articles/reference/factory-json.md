@@ -34,6 +34,12 @@ Type: `string`
 
 owner/name on GitHub; when left out, read from the origin remote
 
+### `tracker.reach` Unreleased
+
+Type: `"repo" | "owner"`
+
+Which repos one run builds in: "repo" (the default) builds in the Home repo alone; "owner" lets one run build in every repo of the Home repo's owner that commits its own factory.json, and takes a lock so only one such run holds the owner on a machine. Only the Home repo's value counts.
+
 ### `tracker.organization`
 
 Type: `string`

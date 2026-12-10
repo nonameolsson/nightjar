@@ -294,6 +294,21 @@ export const codeHostCheck = check({
 	}
 });
 
+// Says which repos a run on the GitHub Tracker is for (`tracker.reach`, docs/adr/0026); a line for GitHub alone, as no other Tracker has the key.
+export const reachCheck = check({
+	name: 'reach',
+	needs: ['adapters', 'loaded'],
+	unmet: null,
+	run: ({ adapters, loaded }) => {
+		if (loaded.config.tracker.type !== 'github') return { lines: [] };
+		const detail =
+			adapters.ownerReach === undefined
+				? `repo, one run for ${adapters.repo}`
+				: `owner, one run for the repos of ${adapters.ownerReach}, under a lock on ${adapters.ownerReach}`;
+		return { detail, summary: null };
+	}
+});
+
 // With `issueStatus` on and a Tracker whose statuses can be read (GitHub), the repo must hold the statuses Nightjar writes. A `fail` line, not a thrown fault: a status that cannot be written never stops a build, which says so and goes on.
 export const issueStatusCheck = check({
 	name: 'issueStatus',
@@ -725,6 +740,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	adaptersCheck,
 	trackerCheck,
 	codeHostCheck,
+	reachCheck,
 	issueStatusCheck,
 	pullChecksCheck,
 	conflictsCheck,

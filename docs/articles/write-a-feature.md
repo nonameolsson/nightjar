@@ -125,6 +125,19 @@ On Azure Repos, one run builds in every repo of its project, so a person who wor
 - Each repo keeps its own `.factory/`: the ledger, the Logbooks and `status.json` of a fetched repo sit in its clone. The Queue and Waiting on you stay in the Home repo's. The run records each repo it builds in, the Home repo included, in `~/.nightjar/repos.json`; a client lists them with `readRepos()` from `@nonameolsson/nightjar/run` and reads each with `readRun(root)`. `nightjar ui` and the terminal's live block still show the Home repo alone.
 - With Pull checks, Conflict fix, Publish or Feedback rounds on, the run looks at the drafts of every repo it has fetched, each as its own `factory.json` sets them.
 
+## One run for every repo of an owner (GitHub)
+
+On GitHub, `tracker.reach` in the Home repo's `factory.json` says which repos one run is for ([ADR 0026](../adr/0026-on-github-a-feature-builds-in-the-repo-it-lives-in.md)):
+
+```json
+"tracker": { "type": "github", "reach": "owner" }
+```
+
+- `"repo"`, the default, is one run for the Home repo. Nothing changes, and the run takes no lock.
+- `"owner"` is one run for the repos of the Home repo's owner (a user or an organization). Only the Home repo's value counts: a `reach` in another repo's `factory.json` is not read. A value other than these two is refused at the config check, with the two it takes.
+
+A run with `"owner"` takes a lock for the owner, a file under `~/.nightjar/locks/` that holds the run's pid and its Home repo, and gives it back when the run ends. A second `"owner"` run on the same machine for the same owner refuses to start and names the run that holds the owner (its Home repo and pid); a run for another owner starts. A lock whose process has died, as after a crash or a kill, is taken over. The lock guards one machine: runs on two machines are guarded only by the working Signal, as before. `nightjar doctor` says the reach on its `reach` line.
+
 ## One change for many repos: a Sweep (Azure DevOps Boards)
 
 A Feature builds in exactly one repo, so the same change for fifty repos is fifty Features. Write it once as a **Sweep** and let Nightjar make them ([ADR 0023](../adr/0023-a-sweep-is-one-feature-per-repo.md)). A Sweep is a work item of the type one level above `featureType` on the project's backlog (an Epic over Features), with the spec in its body, a `**Repos:**` line listing the repos, and the Tickets every repo gets as its children:
