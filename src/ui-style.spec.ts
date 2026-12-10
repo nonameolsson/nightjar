@@ -40,6 +40,34 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('sets a pull request’s facts that stand in the way on their hue’s wash in Ink, the mark in the hue, and gives each Standing’s head row in the Table its own mark', () => {
+		expect(STYLE).toMatch(
+			/^\.pf:is\(\.cf, \.red, \.ask\) \{ --f: var\(--fault\); background: color-mix\(in oklab, var\(--f\) var\(--wash-strong\), var\(--bg\)\);[^}]*color: var\(--ink\);/m
+		);
+		expect(STYLE).toContain('.pf.ask { --f: var(--ask); }');
+		expect(STYLE).toContain('.pf:is(.cf, .red) .fm { color: var(--fault); }');
+		// a head row's mark differs in shape for each Standing, as the Overview's do
+		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
+			expect(STYLE).toContain(`tr[data-group="${state}"] .gm {`);
+		expect(STYLE).toContain(
+			'tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }'
+		);
+		// on a phone a head row is a line of its own, not a grid of cells
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain(
+			'.table tbody tr.group:not([hidden]) { display: block; height: auto; }'
+		);
+		expect(phone).toContain('.table tbody tr[data-state]:not([hidden]) {');
+	});
+
+	it('puts Pull request’s tally on a line of its own where the Board’s Mats are columns, and hides it on a folded Mat', () => {
+		const columns = STYLE.split('@container board (min-width: 1200px) {')[1]?.split('\n}')[0] ?? '';
+		expect(columns).toContain('.mat .facts-tally { order: 1; width: 100%; }');
+		expect(STYLE).toContain('.mat[data-folded="true"] .facts-tally { display: none; }');
+		// a card’s facts wrap inside a narrow Mat
+		expect(STYLE).toContain('.facts .pf { white-space: normal; }');
+	});
+
 	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'

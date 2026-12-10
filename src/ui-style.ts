@@ -201,6 +201,40 @@ td.col-state .mover { margin-left: 10px; }
 .chk.red, .cf { color: var(--fault); }
 .chk.running { color: var(--blue-ink); }
 .now .facts .ask { color: var(--ask); font-weight: 500; }
+/* a fact of an open pull request: its own mark, so a conflict, red Pull checks and changes asked for read apart from green ones at a glance; those that stand in the way sit on their hue's wash, in Ink, with the mark in the hue */
+.pf { align-items: center; display: inline-flex; gap: 4px; vertical-align: middle; white-space: nowrap; }
+.pf.ask { color: var(--ask); }
+.fm { flex: none; }
+.fm-fill { fill: currentColor; }
+.fm-ring { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.fm-line { fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.5; }
+.fm-on { fill: none; stroke: var(--on-fill); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
+.pf:is(.cf, .red, .ask) { --f: var(--fault); background: color-mix(in oklab, var(--f) var(--wash-strong), var(--bg)); border: 1px solid color-mix(in oklab, var(--f) var(--edge), var(--bg)); border-radius: 4px; color: var(--ink); font-weight: 500; line-height: 18px; padding: 0 6px 0 3px; }
+.pf.ask { --f: var(--ask); }
+.pf:is(.cf, .red) .fm { color: var(--fault); }
+.pf.ask .fm { color: var(--ask); }
+.pfs .pf + .pf { margin-left: 8px; }
+/* a card's facts wrap inside a narrow Mat, the mark at the first line's start */
+.facts .pf { white-space: normal; }
+.facts .pf .fm { align-self: flex-start; margin-top: 2px; }
+.facts .pf:is(.cf, .red, .ask) { line-height: 18px; }
+/* Pull request's head: how many cards have each fact, the mark and the number, on the line beside the count */
+.facts-tally { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-variant-numeric: tabular-nums; gap: 4px; }
+.facts-tally .pf:is(.cf, .red, .ask) { padding: 0 5px 0 3px; }
+.mat[data-folded="true"] .facts-tally { display: none; }
+/* the head row of each Standing in the Table's own order: its mark, name and count, and for Pull request how many of each fact */
+.table tbody tr.group { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); height: 28px; }
+.table tbody tr.group th { border-bottom: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); padding: 4px 8px; }
+.table tbody tr.group:not([data-lead="true"]) th { border-top: 8px solid var(--bg); }
+.gh { align-items: center; color: var(--ink); display: flex; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; gap: 4px 8px; }
+.gm { background: var(--h); border-radius: 50%; flex: none; height: 10px; width: 10px; }
+tr[data-group="shelf"] .gm { background: none; border: 1.5px solid var(--h); }
+tr[data-group="queue"] .gm { border-radius: 2px; }
+tr[data-group="building"] .gm { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
+tr[data-group="waiting"] .gm { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+tr[data-group="pull"] .gm { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.gn { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 500; }
+.gt { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-weight: 400; gap: 2px 8px; margin-left: 8px; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
 .under { grid-area: under; }
 .under > p { font-size: 12.5px; margin-top: 2px; text-wrap: pretty; }
@@ -301,11 +335,11 @@ td.col-outcome a.act { flex: none; }
 td.col-title a.book-link { flex: none; margin-left: 0; }
 td.col-state::before { background: var(--h); border-radius: 50%; content: ""; display: inline-block; height: 7px; margin-right: 8px; vertical-align: 1px; width: 7px; }
 tr { --h: var(--blue); }
-tr[data-state="waiting"] { --h: var(--ask); }
-tr[data-state="queue"] { --h: var(--purple); }
-tr[data-state="shelf"] { --h: var(--gray); }
-tr[data-state="pull"] { --h: var(--built); }
-tr[data-state="merged"] { --h: var(--ink); }
+tr:is([data-state="waiting"], [data-group="waiting"]) { --h: var(--ask); }
+tr:is([data-state="queue"], [data-group="queue"]) { --h: var(--purple); }
+tr:is([data-state="shelf"], [data-group="shelf"]) { --h: var(--gray); }
+tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }
+tr:is([data-state="merged"], [data-group="merged"]) { --h: var(--ink); }
 tr[data-failed] { --h: var(--fault); }
 tr[data-failed] :is(td.col-state, td.col-outcome) { color: var(--fault); }
 :is(th, td).col-time, td.cost, th.col-cost { text-align: right; }
@@ -1294,6 +1328,8 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .cgroup h3 { align-items: center; color: var(--muted); display: flex; font-size: 12px; font-weight: 600; gap: 4px; margin: 0; padding: 8px 14px 0; }
 .cgroup h3 .tally { background: none; color: var(--muted); font-weight: 600; min-width: 0; padding: 0; }
 .cgroup h3 .tally::before { content: "· " / ""; }
+/* a pull request's Cause wears its fact's chip, in Ink at the head's size */
+.cgroup h3 .pf { font-size: 12px; font-weight: 600; }
 .cgroup .yrow:first-child { padding-top: 3px; }
 .cgroup .rows { display: grid; }
 .yrow { align-items: center; display: grid; gap: 2px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 7px 14px; }
@@ -1559,6 +1595,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.mat .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 	.mat .clock a.act { margin-left: 0; }
 	.stepsbar { flex-wrap: wrap; }
+	/* a column is too narrow for Pull request's tally beside its name: it takes a line of its own under the head */
+	.mat .tab:has(.facts-tally) { flex-wrap: wrap; padding-bottom: 2px; }
+	.mat .facts-tally { order: 1; width: 100%; }
 }
 @media (min-width: 1100px) {
 	.wf-body { align-items: start; grid-template-columns: minmax(0, 1fr) clamp(20rem, 22vw, 28rem); }
@@ -1644,7 +1683,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.table thead tr { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 14px; padding: 2px 8px; }
 	.table thead tr::before { color: var(--muted); content: "Sort" / ""; font-size: 12px; }
 	.table thead th { border: 0; padding: 0; }
-	.table tbody tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "id title title title" "state state time cost" "out out out out" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: 6px 8px; }
+	.table tbody tr.group:not([hidden]) { display: block; height: auto; }
+	.table tbody tr.group th { display: block; }
+	.table tbody tr[data-state]:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "id title title title" "state state time cost" "out out out out" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: 6px 8px; }
 	.table tbody td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
 	.table tbody td:empty { display: none; }
 	.table tbody td:nth-child(1) { grid-area: id; }
@@ -1694,7 +1735,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.sweepgrid tbody td.col-release { grid-area: release; }
 	.sweepgrid tbody td.col-links { grid-area: links; }
 	/* the Overview's Pull request and Merged rows: where the facts and the pull request do not fit beside the title they start the next line together, from the left, not hanging at the right */
-	.overview :is(#pull, #merged) li > .end { margin-left: 0; }
+	.overview :is(#pull, #merged) li > .end { flex-wrap: wrap; margin-left: 0; row-gap: 4px; white-space: normal; }
 	.overview :is(#pull, #merged) li > button.open { flex: 1 1 auto; }
 	.split dl div { grid-template-columns: 1fr; }
 	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
