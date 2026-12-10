@@ -1,5 +1,7 @@
 // `nightjar ui`'s own read of the Tracker (docs/adr/0009): the Queue, Waiting on you and the Shelf, read-only, so all are known while Nightjar is off; and one Feature for its detail panel.
 import { makeAdapters, type Seams } from './adapters.js';
+import { blockingFeatures } from './blocking-features.js';
+import type { BlockedTicket } from './blocking-words.js';
 import { featureOfBody } from './build.js';
 import type { Remote } from './case-file-remote.js';
 import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
@@ -372,18 +374,35 @@ export interface FeatureDetail {
 	readonly tickets: readonly Ticket[];
 	// the Ticket contract check of its open Tickets, the one `nightjar doctor` runs
 	readonly checks: TicketChecks;
+	// what each open Ticket that waits on another Feature waits on, as the Blocking Features reader (src/blocking-features.ts) found it; empty when the page can read no Code host, as the check's wording then names only the blocker
+	readonly blocking: readonly BlockedTicket[];
+}
+
+// What the Blocking Features reader needs of the page: the Tracker, whole as the page opens it, and the Code host.
+export interface BlockingReach {
+	readonly tracker: Pick<Tracker, 'featureOf' | 'standing'>;
+	readonly codeHost: Pick<CodeHost, 'openPull' | 'mergedPulls' | 'branchPrefixes'>;
 }
 
 // One read of a Feature and its Tickets, put in Build order as src/plan.ts orders them, and checked against the Ticket contract.
-// `workflows` are the names of the Workflows factory.json defines.
+// `workflows` are the names of the Workflows factory.json defines. With `reach`, a Ticket that waits on another Feature names that Blocking Feature, its pull request and where it stands, in the Ticket's line and in the check's fault; without, only the blocker, as before.
 export async function readFeature(
 	tracker: FeatureReader,
 	id: ItemId,
-	workflows: readonly string[]
+	workflows: readonly string[],
+	reach?: BlockingReach
 ): Promise<FeatureDetail> {
 	const [feature, tickets] = await Promise.all([tracker.feature(id), tracker.tickets(id)]);
-	const checks = checkTickets(feature, tickets, workflows, (i) => tracker.reference(i).text);
-	return { feature, tickets: buildOrder(tickets), checks };
+	const blocking =
+		reach === undefined ? [] : await blockingFeatures(tickets, reach.tracker, reach.codeHost);
+	const checks = checkTickets(
+		feature,
+		tickets,
+		workflows,
+		(i) => tracker.reference(i).text,
+		blocking
+	);
+	return { feature, tickets: buildOrder(tickets), checks, blocking };
 }
 
 // A page's Tracker with the Workflows factory.json names, which the Ticket contract check holds a Feature's Workflow line against.
@@ -396,8 +415,8 @@ export function detailFrom(
 	page: () => Promise<DetailTracker>
 ): (id: ItemId) => Promise<FeatureDetail> {
 	return async (id) => {
-		const { tracker, workflows } = await page();
-		return readFeature(tracker, id, workflows);
+		const { tracker, workflows, hosts } = await page();
+		return readFeature(tracker, id, workflows, hosts);
 	};
 }
 

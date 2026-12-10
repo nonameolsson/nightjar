@@ -19,6 +19,7 @@ import { readLogbook } from './logbook-reader.js';
 import {
 	listsFrom,
 	openOnce,
+	readFeature,
 	readUpcoming,
 	TRACKER_EVERY_MS,
 	watchTracker,
@@ -26,7 +27,7 @@ import {
 	type TrackerLists,
 	type Upcoming
 } from './ui-tracker.js';
-import { ticketCommitMessage } from './worktree.js';
+import { branchFor, ticketCommitMessage } from './worktree.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -1041,5 +1042,46 @@ describe('the page over what it read of the Tracker', () => {
 				expect(overview).toContain(head);
 			}
 		});
+	});
+});
+
+describe('readFeature and the Blocking Features', () => {
+	// Feature #1's Ticket #2 waits on #11, a Ticket of Feature #10, whose draft is open
+	const world = async () => {
+		const tracker = new FakeTracker('ann')
+			.add({ id: '11', title: 'Their Ticket' })
+			.add({ id: '10', title: 'Other Feature', signals: ['go'], children: ['11'] })
+			.add({ id: '2', title: 'Ours', signals: ['ready'], blockedBy: ['11'] })
+			.add({ id: '1', title: 'Our Feature', assignees: ['ann'], children: ['2'] });
+		const codeHost = new FakeCodeHost();
+		const pull = await codeHost.createDraft({
+			title: 'Other Feature',
+			head: branchFor('10', 'Other Feature'),
+			base: 'main',
+			body: 'Built.'
+		});
+		return { tracker, codeHost, pull };
+	};
+
+	it('names each waiting Ticket’s Blocking Feature and its pull request, and the check’s fault too', async () => {
+		const { tracker, codeHost, pull } = await world();
+		const detail = await readFeature(tracker, '1', [], { tracker, codeHost });
+		expect(detail.blocking).toEqual([
+			{
+				ticket: { id: '2', title: 'Ours' },
+				blocker: '11',
+				feature: { id: '10', title: 'Other Feature' },
+				pull: { reference: `#${String(pull.id)}`, url: pull.url },
+				state: 'draft'
+			}
+		]);
+		expect(detail.checks.tickets.get('2')?.join(' ')).toContain('Feature #10');
+	});
+
+	it('reads none without a Tracker and Code host to read them through', async () => {
+		const { tracker } = await world();
+		const detail = await readFeature(tracker, '1', []);
+		expect(detail.blocking).toEqual([]);
+		expect(detail.checks.tickets.get('2')?.join(' ')).toContain('It is blocked by #11');
 	});
 });

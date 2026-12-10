@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { FakeCodeHost } from '../src/fakes/code-host.js';
 import { featureMarker } from '../src/build.js';
-import { ticketCommitMessage } from '../src/worktree.js';
+import { branchFor, ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
 import { promptLine } from '../src/session.js';
@@ -47,7 +47,8 @@ const SCENARIOS = [
 	'preflight-stopped',
 	'long-session',
 	'measures',
-	'causes'
+	'causes',
+	'blocked'
 ] as const;
 
 const usage = (): never => {
@@ -1037,6 +1038,20 @@ if (scenario === 'causes') {
 	});
 	entry('517', 40, { kind: 'signal', signal: 'working', on: true, pid: 2 ** 22 });
 }
+// `blocked`: Feature #530 is on the Shelf, and its Ticket #531 waits on #472, a Ticket of Feature #471, whose draft pull request is open (it is made below, with the Code host stand-in); so the drawer of #530 (`--get '/feature?id=530'`) names #471 and its pull request.
+if (scenario === 'blocked') {
+	tracker
+		.add({ id: '472', title: 'Save a view' })
+		.add({ id: '471', title: 'Saved views', assignees: ['ann'], children: ['472'] })
+		.add({
+			id: '531',
+			title: 'Export a view as CSV',
+			signals: ['ready'],
+			blockedBy: ['472'],
+			body: '### Acceptance criteria\n\n- [ ] a view downloads as a CSV'
+		})
+		.add({ id: '530', title: 'Export views', assignees: ['ann'], children: ['531'] });
+}
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');
 tracker
@@ -1250,7 +1265,12 @@ if (
 			tickets: [{ id: '1', title: 'Render an invoice', state: 'building' }]
 		});
 	}
-} else if (scenario === 'idle' || scenario === 'preflight-stopped' || scenario === 'causes') {
+} else if (
+	scenario === 'idle' ||
+	scenario === 'preflight-stopped' ||
+	scenario === 'causes' ||
+	scenario === 'blocked'
+) {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
 	// Claude's five-hour usage limit, reached three hours before it resets, with the weekly window warning beneath it
@@ -1584,9 +1604,15 @@ const pull = async (
 	title: string,
 	id: number,
 	openedMinutes: number,
-	more: { readonly mergedMinutes?: number; readonly conflict?: true; readonly draft?: false } = {}
+	more: {
+		readonly mergedMinutes?: number;
+		readonly conflict?: true;
+		readonly draft?: false;
+		// the branch, where it is not `factory/<id>`: a Blocking Feature's is found by the name src/worktree.ts's `branchFor` gives it
+		readonly head?: string;
+	} = {}
 ) => {
-	const head = `factory/${feature}`;
+	const head = more.head ?? `factory/${feature}`;
 	await codeHost.push(`/dev/${feature}`, head);
 	const made = await codeHost.createDraft({
 		title,
@@ -1626,6 +1652,10 @@ for (const p of pastPulls) {
 	);
 }
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
+// `blocked`: Feature #471's draft, which #530's Ticket waits on
+if (scenario === 'blocked') {
+	await pull('471', 'Saved views', 340, 90, { head: branchFor('471', 'Saved views') });
+}
 // `causes`: two more drafts that ask of the person, one with red Pull checks and one with a request for changes (#269's conflict is above); no run watches, so the person moves next
 if (scenario === 'causes') {
 	const asking = async (
