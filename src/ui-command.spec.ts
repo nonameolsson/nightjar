@@ -169,16 +169,22 @@ describe('nightjar ui', () => {
 		});
 		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
 		const url = `http://127.0.0.1:${String(servedPort())}`;
-		await vi.waitFor(async () =>
-			expect(await (await fetch(`${url}/`)).text()).toContain('data-smake="1"')
+		// the first drawing of the page reads the repo, which takes longer than waitFor's 1 s on a busy machine
+		await vi.waitFor(
+			async () => expect(await (await fetch(`${url}/`)).text()).toContain('data-smake="1"'),
+			{ timeout: 10_000 }
 		);
 		const answer = await fetch(`${url}/survey/make?survey=${name}&rank=1`, { method: 'POST' });
 		expect(answer.status).toBe(200);
 		// the Feature and its one Ticket: the Ticket is ready, the Feature carries no Signal
 		expect(github.labelsOf(1)).toEqual([]);
 		expect(github.labelsOf(2)).toEqual(['ready-for-agent']);
-		expect(await (await fetch(`${url}/`)).text()).toContain(
-			'Made the Feature <a class="ext" href="https://github.com/o/app/issues/1" '
+		await vi.waitFor(
+			async () =>
+				expect(await (await fetch(`${url}/`)).text()).toContain(
+					'Made the Feature <a class="ext" href="https://github.com/o/app/issues/1" '
+				),
+			{ timeout: 10_000 }
 		);
 		stop.abort();
 		expect(await done).toBe(0);
