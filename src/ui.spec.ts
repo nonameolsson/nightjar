@@ -40,6 +40,7 @@ import {
 	listsFrom,
 	TRACKER_EVERY_MS,
 	type ReadingTracker,
+	type TrackerLists,
 	type Upcoming
 } from './ui-tracker.js';
 import { Idiomorph, runInStandIn } from './fakes/browser.js';
@@ -7745,5 +7746,78 @@ describe('a pull request’s facts on every view', () => {
 		const onTable = chip.exec(table)?.[0];
 		expect(onTable).toBeDefined();
 		expect(chip.exec(fleet)?.[0]).toBe(onTable);
+	});
+});
+
+describe('the "Waits on Feature" line on the Board’s cards', () => {
+	// the Shelf's #1, the Queue's #2 and #4 (which a build has claimed), and Waiting on you's #3, as the Tracker read them
+	const lists = (blocking?: ReadonlyMap<string, readonly string[]>): TrackerLists => ({
+		last: {
+			queue: [
+				{ id: '2', title: 'Share views' },
+				{ id: '4', title: 'Print views' }
+			],
+			waiting: [{ kind: 'feature', id: '3', title: 'Audit log', why: 'needs info' }],
+			trackerCannotList: false,
+			shelf: {
+				features: [
+					{ id: '1', title: 'Export views', body: '', hasTickets: true, updated: at.toISOString() }
+				],
+				total: 1
+			},
+			person: 'ann',
+			at: at.toISOString(),
+			...(blocking === undefined ? {} : { blocking })
+		},
+		fault: null
+	});
+	const board = (html: string) => html.split('<div class="table">')[0] ?? '';
+	const mat = (html: string, state: string) =>
+		board(html).split(`<section class="mat" data-state="${state}"`)[1]?.split('<section')[0] ?? '';
+	const panels = (tracker: TrackerLists) =>
+		renderPanels(root, readFactory(root, { alive: () => true, now: () => at }), NO_LINKS, tracker);
+	const BLOCKING = new Map([
+		['1', ['10']],
+		['2', ['10']],
+		['3', ['10', '11']],
+		['4', ['10']]
+	]);
+
+	it('names the Blocking Feature on a Shelf, a Queue and a Waiting on you card', () => {
+		const html = panels(lists(BLOCKING));
+		expect(mat(html, 'shelf')).toContain('<p class="meta waits">Waits on Feature #10</p>');
+		expect(mat(html, 'queue')).toContain('<p class="meta waits">Waits on Feature #10</p>');
+		expect(mat(html, 'queue')).toContain('Share views');
+	});
+
+	it('names two Blocking Features as "Waits on Features #10, #11"', () => {
+		const waiting = mat(panels(lists(BLOCKING)), 'waiting');
+		expect(waiting).toContain('Audit log');
+		expect(waiting).toContain('<p class="meta waits">Waits on Features #10, #11</p>');
+	});
+
+	it('puts the line on no Building card', () => {
+		status().doing({
+			kind: 'building',
+			feature: '4',
+			title: 'Print views',
+			ticket: '1',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: 's1',
+			startedAt: at.toISOString(),
+			tickets: [{ id: '1', title: 'Only', state: 'building' }]
+		});
+		const html = panels(lists(BLOCKING));
+		expect(mat(html, 'building')).toContain('Print views');
+		expect(mat(html, 'building')).not.toContain('Waits on');
+		// the Queue's own card of #4 is the Building card now
+		expect(mat(html, 'queue')).not.toContain('Print views');
+	});
+
+	it('draws no line where no Blocking Feature was read', () => {
+		expect(board(panels(lists()))).not.toContain('Waits on');
+		expect(board(panels(lists(new Map())))).not.toContain('Waits on');
 	});
 });

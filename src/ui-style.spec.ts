@@ -29,6 +29,18 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/[,{]?\s?\.md a\.ext[^{]*\{ text-decoration: underline; \}/);
 	});
 
+	it('underlines the id in a card’s "Waits on Feature" line as a title’s is, and keeps the line’s ink as the Muted facts', () => {
+		expect(STYLE).toContain(
+			':is(.who, .col-title, .waits) button.open { text-decoration: underline 1px color-mix('
+		);
+		expect(STYLE).toContain(
+			':is(.who, .col-title, .waits) button.open:hover { text-decoration-color: currentColor; }'
+		);
+		// the line is a Muted fact among the others: no rule of its own sets its ink
+		expect(STYLE).not.toMatch(/^\.waits\b/m);
+		expect(STYLE).not.toMatch(/^p\.waits\b/m);
+	});
+
 	it('sets a Shelf card’s date apart from its Give the Go, and a Pull request card’s link apart from its time, on the Board and on Today', () => {
 		expect(STYLE).toContain(
 			'.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px;'

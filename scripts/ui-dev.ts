@@ -1038,7 +1038,7 @@ if (scenario === 'causes') {
 	});
 	entry('517', 40, { kind: 'signal', signal: 'working', on: true, pid: 2 ** 22 });
 }
-// `blocked`: Feature #530 is on the Shelf, and its Ticket #531 waits on #472, a Ticket of Feature #471, whose draft pull request is open (it is made below, with the Code host stand-in); so the drawer of #530 (`--get '/feature?id=530'`) names #471 and its pull request.
+// `blocked`: Feature #530 is on the Shelf, and its Ticket #531 waits on #472, a Ticket of Feature #471, whose draft pull request is open (it is made below, with the Code host stand-in); so the drawer of #530 (`--get '/feature?id=530'`) names #471 and its pull request. One card of each kind that carries "Waits on Feature #N" stands on the Board: #530 on the Shelf, #540 in the Queue, #550 in Waiting on you (it waits on #471, which is on the page, and on #480, Bob's, which is not: its id links to the Tracker), and #560 in Pull request, a draft with a Ticket built and one that waits; #471 itself is in Pull request and waits on none.
 if (scenario === 'blocked') {
 	tracker
 		.add({ id: '472', title: 'Save a view' })
@@ -1050,7 +1050,37 @@ if (scenario === 'blocked') {
 			blockedBy: ['472'],
 			body: '### Acceptance criteria\n\n- [ ] a view downloads as a CSV'
 		})
-		.add({ id: '530', title: 'Export views', assignees: ['ann'], children: ['531'] });
+		.add({ id: '530', title: 'Export views', assignees: ['ann'], children: ['531'] })
+		.add({ id: '541', title: 'Copy a link to a view', signals: ['ready'], blockedBy: ['472'] })
+		.add({
+			id: '540',
+			title: 'Share views',
+			assignees: ['ann'],
+			signals: ['go'],
+			children: ['541']
+		})
+		.add({ id: '481', title: 'Chart a view' })
+		.add({ id: '480', title: 'Team reports', assignees: ['bob'], children: ['481'] })
+		.add({ id: '551', title: 'Print a view', signals: ['ready'], blockedBy: ['472'] })
+		.add({ id: '552', title: 'Print a chart', signals: ['ready'], blockedBy: ['481'] })
+		.add({
+			id: '550',
+			title: 'Print views',
+			assignees: ['ann'],
+			signals: ['needsInfo'],
+			children: ['551', '552']
+		})
+		.add({ id: '561', title: 'Rename a view', open: false })
+		.add({ id: '562', title: 'Rename a view in a link', signals: ['ready'], blockedBy: ['472'] })
+		.add({ id: '560', title: 'Rename views', assignees: ['ann'], children: ['561', '562'] });
+	await tracker.statusNote(
+		'550',
+		waitingNote(
+			'550',
+			'Waits on Features #471, whose draft pull request #340 is open, and #480, which has no Go and no pull request yet. Nightjar built nothing for this Feature.',
+			['Merge #340, then give the Go again.', 'Give #480 the Go.']
+		)
+	);
 }
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');
@@ -1652,9 +1682,10 @@ for (const p of pastPulls) {
 	);
 }
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
-// `blocked`: Feature #471's draft, which #530's Ticket waits on
+// `blocked`: Feature #471's draft, which the Tickets of #530, #540, #550 and #560 wait on; and #560's own draft, partial as its Ticket #562 waits
 if (scenario === 'blocked') {
 	await pull('471', 'Saved views', 340, 90, { head: branchFor('471', 'Saved views') });
+	await pull('560', 'Rename views', 341, 50);
 }
 // `causes`: two more drafts that ask of the person, one with red Pull checks and one with a request for changes (#269's conflict is above); no run watches, so the person moves next
 if (scenario === 'causes') {

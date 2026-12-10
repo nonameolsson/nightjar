@@ -124,6 +124,8 @@ export interface Upcoming {
 	readonly at: string;
 	// what the Tracker shows of each Feature a run took on this machine and left unended that is on neither the Queue nor Waiting on you, and is the person's and no Ticket's: its Signals, and what its Status note says. One the Tracker could not say is left out. Absent when there is none, and in a hand-made read.
 	readonly taken?: ReadonlyMap<ItemId, Taken>;
+	// the Blocking Features each Feature of the Queue, Waiting on you, the Shelf and the open pull requests waits on, by its id and each once, as the Blocking Features reader (src/blocking-features.ts) found them; a Feature that waits on none, or whose Tickets could not be read, is left out. Absent when there is none, when the page holds no Tracker and Code host whole, and in a hand-made read.
+	readonly blocking?: ReadonlyMap<ItemId, readonly ItemId[]>;
 }
 
 // A Feature as the Tracker shows it to the page, when a run took it and left it: its title with the Signals and the Status note `strandedOf` judges.
@@ -224,14 +226,23 @@ export async function readUpcoming(
 	});
 	// the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, which no run left Stranded
 	const listed = new Set([...queue, ...waiting].map((f) => f.id));
-	const [counts, taken] = await Promise.all([
+	// the Features a card marks "Waits on Feature #N" can stand on: the Shelf's with Tickets or alone, and those with an open pull request, which stand in Pull request
+	const subjects = [
+		...new Set([
+			...listed,
+			...(shelf?.features ?? []).filter((f) => f.hasTickets || f.lone === true).map((f) => f.id),
+			...pulls.keys()
+		])
+	];
+	const [counts, taken, blocking] = await Promise.all([
 		countsOf(tracker, [...queue, ...waiting]),
 		takenOf(
 			tracker,
 			person,
 			candidates.filter((id) => !listed.has(id)),
 			now
-		)
+		),
+		blockingOf(page.hosts, subjects)
 	]);
 	// left out when the Tracker cannot count, as the run writes it
 	const withCount = <T extends { readonly id: ItemId }>(item: T): T =>
@@ -247,8 +258,69 @@ export async function readUpcoming(
 		shelf: shelf ?? null,
 		person,
 		at: now().toISOString(),
-		...(taken.size === 0 ? {} : { taken })
+		...(taken.size === 0 ? {} : { taken }),
+		...(blocking.size === 0 ? {} : { blocking })
 	};
+}
+
+// How many Features' Tickets the page reads at once for the Blocking Features, so a long Shelf is read at the Tracker's pace and not all at once (docs/adr/0009)
+const BLOCKING_READS = 4;
+
+// Calls to `read` kept by their argument for the life of the returned function, so what many cards name is read once.
+function once<K, V>(read: (key: K) => Promise<V>): (key: K) => Promise<V> {
+	const kept = new Map<K, Promise<V>>();
+	return (key) => {
+		let found = kept.get(key);
+		if (found === undefined) {
+			found = read(key);
+			kept.set(key, found);
+		}
+		return found;
+	};
+}
+
+// The reads the Blocking Features reader makes, each kept for one read of the lists, so a Blocking Feature that several cards name has its Feature, Signals and pull requests read once. A read that failed stays failed until the next read of the lists.
+function sharedReach({ tracker, codeHost }: NonNullable<PageTracker['hosts']>): BlockingReach {
+	const featureOf = tracker.featureOf?.bind(tracker);
+	const mergedPulls = codeHost.mergedPulls?.bind(codeHost);
+	return {
+		tracker: {
+			standing: once((id: ItemId) => tracker.standing(id)),
+			...(featureOf === undefined ? {} : { featureOf: once(featureOf) })
+		},
+		codeHost: {
+			openPull: once((branch: string) => codeHost.openPull(branch)),
+			...(mergedPulls === undefined ? {} : { mergedPulls: once(mergedPulls) }),
+			...(codeHost.branchPrefixes === undefined ? {} : { branchPrefixes: codeHost.branchPrefixes })
+		}
+	};
+}
+
+// The Blocking Features of each Feature in `ids` that has some, read from its Tickets, a few Features at a time. Like the counts, a nicety: a Feature whose Tickets cannot be read is left out, and a Tracker with no `featureOf`, or a page with no Tracker and Code host whole, gives none, as no Blocking Feature can then be told from the blocking Ticket.
+async function blockingOf(
+	hosts: PageTracker['hosts'],
+	ids: readonly ItemId[]
+): Promise<Map<ItemId, ItemId[]>> {
+	const found = new Map<ItemId, ItemId[]>();
+	if (hosts === undefined || hosts.tracker.featureOf === undefined || ids.length === 0)
+		return found;
+	const reach = sharedReach(hosts);
+	let next = 0;
+	const worker = async () => {
+		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
+			try {
+				const tickets = await hosts.tracker.tickets(id);
+				const waits = await blockingFeatures(tickets, reach.tracker, reach.codeHost);
+				const features = new Set(waits.flatMap((w) => (w.feature === null ? [] : [w.feature.id])));
+				features.delete(id);
+				if (features.size > 0) found.set(id, [...features]);
+			} catch {
+				// left out: the card shows no mark
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(BLOCKING_READS, ids.length) }, worker));
+	return found;
 }
 
 // What each waiting Feature's Status note says (docs/adr/0012): a read of its comments, so the card is right after a restart or on another machine. Like the counts, a nicety: a Feature with no note in the Waiting on you state, or whose comments cannot be read, is left out.
