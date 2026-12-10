@@ -212,6 +212,13 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
+		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
+		expect(STYLE).toMatch(
+			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border-top: 1px solid var\(--line\);/m
+		);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {
