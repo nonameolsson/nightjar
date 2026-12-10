@@ -306,6 +306,23 @@ function outputPre(
 	return html`<p class="tx-jump"><a href="#${end}" data-end="${end}">Jump to the end of the output <small>${escape(count(lines.length, 'line', 'lines'))}</small></a></p><pre${className}>${joinHtml(shown, html`\n`)}</pre>`;
 }
 
+// A Helper's Moves, nested under the `Agent` call that started them and set apart from the Session's own: what it said, each call it made, and in full what came back.
+function helperMoves(call: ToolCall): Html {
+	const moves = call.helper ?? [];
+	if (moves.length === 0) return html``;
+	const items = moves.map((m) =>
+		m.kind === 'text'
+			? html`<li class="said"><p dir="auto">${escape(m.text)}</p></li>`
+			: m.kind === 'tool'
+				? html`<li class="call"><code>${escape(m.text)}</code>${m.refused === true ? html` <span class="tag">refused</span>` : ''}</li>`
+				: html`<li class="out${m.failed === true ? ' failed' : ''}"><details><summary>${m.failed === true ? 'Failed' : 'Output'}</summary><pre dir="auto">${escape(m.text)}</pre></details></li>`
+	);
+	return section(
+		html`Helper's moves`,
+		html`<ol class="tx-helper" aria-label="Helper's moves">${joinHtml(items)}</ol>`
+	);
+}
+
 // What a Tool call holds, whole, as its kind reads best: an edit or a write as its change, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
 function callBody(call: ToolCall): Html {
 	const result = (log: boolean) =>
@@ -325,7 +342,7 @@ function callBody(call: ToolCall): Html {
 		return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, call.result === '' ? nothing : outputPre(call, ' class="tx-code"', readLines(call.result)))}`;
 	if (call.kind === 'subagent') {
 		const prompt = field(call, 'prompt');
-		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : wordsProse(prompt))}${section(html`Answer`, call.result === '' ? nothing : wordsProse(call.result))}`;
+		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : wordsProse(prompt))}${helperMoves(call)}${section(html`Answer`, call.result === '' ? nothing : wordsProse(call.result))}`;
 	}
 	return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, result(false))}`;
 }

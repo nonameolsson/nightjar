@@ -842,6 +842,13 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log .call b { color: var(--ink); font-weight: 600; }
 .log .call.change b { color: var(--built); }
 .log .call .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 11.5px var(--sans); margin-inline-start: 6px; padding: 0 8px; }
+.log .call > .helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: 4px 0 2px; padding: 4px 8px; }
+.log .helper .said p { color: var(--ink); font: 12px/1.5 var(--sans); margin: 2px 0; }
+.tx-helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: 0 0 12px; padding: 6px 10px; }
+.tx-helper li { padding: 2px 0; }
+.tx-helper .said p { margin: 2px 0; }
+.tx-helper .call { color: var(--muted); font: 12px/1.6 var(--mono); }
+.tx-helper .out.failed summary { color: var(--fault); }
 .log .out { padding-inline-start: 13px; }
 .log .out > span { align-items: center; display: inline-flex; font-size: 11.5px; gap: 6px; min-height: 20px; }
 .log .out > span small { color: var(--muted); font-size: inherit; }

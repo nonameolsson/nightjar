@@ -11,7 +11,14 @@ export interface SessionLine {
 	readonly refused?: true;
 	// a result the tool reported as an error (a command that exited non-zero, an edit that did not apply); set only when true
 	readonly failed?: true;
+	// the id of an `Agent` call, set on that call's own line when a Helper's Moves in the transcript name it
+	readonly id?: string;
+	// set on a line a Helper wrote: the id of the `Agent` call that started it. Absent on the Session's own lines, and on a Helper's line whose parent names no call in the transcript
+	readonly helper?: string;
 }
+
+// The tool names the Coding agent has called a hand-off by
+const AGENT_TOOLS = new Set(['Agent', 'Task']);
 
 // a Tool call is cut to this many characters so it stays one line
 const CALL_MAX = 200;
@@ -32,7 +39,8 @@ const MAIN_ARGUMENTS = [
 
 const Line = z.looseObject({
 	type: z.string(),
-	message: z.looseObject({ content: z.unknown() }).optional()
+	message: z.looseObject({ content: z.unknown() }).optional(),
+	parent_tool_use_id: z.string().nullable().optional()
 });
 const Blocks = z.array(z.looseObject({ type: z.string() }));
 const Text = z.looseObject({ text: z.string() });
@@ -99,30 +107,70 @@ export function refusedIds(lines: readonly string[]): Set<string> {
 	return ids;
 }
 
-function shown(raw: string, mode: SessionMode, refused: ReadonlySet<string>): SessionLine[] {
+// The ids of the `Agent` calls a Helper's Moves name as their parent: the calls they nest under. An `Agent` call nothing names is not among them, so a transcript without Helpers renders as it always did.
+function agentCallIds(lines: readonly string[]): Set<string> {
+	const ids = new Set<string>();
+	const parents = new Set<string>();
+	for (const raw of lines) {
+		const parent = Line.safeParse(parsed(raw));
+		if (parent.success && typeof parent.data.parent_tool_use_id === 'string') {
+			parents.add(parent.data.parent_tool_use_id);
+		}
+	}
+	for (const raw of lines) {
+		const line = Line.safeParse(parsed(raw));
+		if (!line.success || line.data.type !== 'assistant') continue;
+		const blocks = Blocks.safeParse(line.data.message?.content);
+		if (!blocks.success) continue;
+		for (const block of blocks.data) {
+			const got = block.type === 'tool_use' ? ToolUse.safeParse(block) : undefined;
+			if (
+				got?.success &&
+				got.data.id !== undefined &&
+				parents.has(got.data.id) &&
+				AGENT_TOOLS.has(got.data.name)
+			) {
+				ids.add(got.data.id);
+			}
+		}
+	}
+	return ids;
+}
+
+function shown(
+	raw: string,
+	mode: SessionMode,
+	refused: ReadonlySet<string>,
+	agents: ReadonlySet<string>
+): SessionLine[] {
 	const line = Line.safeParse(parsed(raw));
 	if (!line.success) return [];
 	const { type } = line.data;
 	if (type !== 'assistant' && !(type === 'user' && mode === 'full')) return [];
 	const blocks = Blocks.safeParse(line.data.message?.content);
 	if (!blocks.success) return [];
+	const parent = line.data.parent_tool_use_id;
+	const nest: { helper?: string } =
+		typeof parent === 'string' && agents.has(parent) ? { helper: parent } : {};
 	const out: SessionLine[] = [];
 	for (const block of blocks.data) {
 		if (type === 'assistant' && block.type === 'text') {
 			const got = Text.safeParse(block);
 			if (got.success && oneLine(got.data.text) !== '') {
-				out.push({ kind: 'text', text: oneLine(got.data.text) });
+				out.push({ kind: 'text', text: oneLine(got.data.text), ...nest });
 			}
 		} else if (type === 'assistant' && block.type === 'tool_use') {
 			const got = ToolUse.safeParse(block);
 			if (got.success) {
 				const text = call(got.data.name, got.data.input);
 				const { id } = got.data;
-				out.push(
-					id !== undefined && refused.has(id)
-						? { kind: 'tool', text, refused: true }
-						: { kind: 'tool', text }
-				);
+				out.push({
+					kind: 'tool',
+					text,
+					...(id !== undefined && refused.has(id) ? { refused: true as const } : {}),
+					...(id !== undefined && agents.has(id) ? { id } : {}),
+					...nest
+				});
 			}
 		} else if (type === 'user' && block.type === 'tool_result') {
 			const got = ToolResult.safeParse(block);
@@ -130,7 +178,12 @@ function shown(raw: string, mode: SessionMode, refused: ReadonlySet<string>): Se
 			const failed = got.success && got.data.is_error === true;
 			// an empty result says nothing, but an empty failure still says the call failed
 			if (text === '' && !failed) continue;
-			out.push({ kind: 'result', text: cut(text, RESULT_MAX), ...(failed ? { failed } : {}) });
+			out.push({
+				kind: 'result',
+				text: cut(text, RESULT_MAX),
+				...(failed ? { failed } : {}),
+				...nest
+			});
 		}
 	}
 	return out;
@@ -142,5 +195,6 @@ export function renderSession(
 	mode: SessionMode = 'summary'
 ): SessionLine[] {
 	const refused = refusedIds(lines);
-	return lines.flatMap((raw) => shown(raw, mode, refused));
+	const agents = agentCallIds(lines);
+	return lines.flatMap((raw) => shown(raw, mode, refused, agents));
 }
