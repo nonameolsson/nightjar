@@ -6361,6 +6361,25 @@ describe('nightjar ui Logbook page', () => {
 				expect(shown).toContain(stale);
 			});
 
+			it("marks the conflict in the banner and under This build's pull request link", async () => {
+				seed();
+				const code = await hostRead('abc1234', true);
+				handed(recorded);
+				expect(bannerOver(code)).toContain('<span class="pf cf">');
+				const page = logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive }),
+					NO_LINKS,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					code
+				);
+				const side = page.slice(page.indexOf('<div class="wf-side">'));
+				expect(side).toMatch(/<\/a><span class="pfs"><span class="pf cf">/);
+			});
+
 			it('says neither when the Code host reads no conflict and the recorded head', async () => {
 				seed();
 				const code = await hostRead('abc1234', false);

@@ -1131,6 +1131,7 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .lb-open b { font-weight: 600; }
 .lb-open small { color: var(--muted); font-size: 12px; }
 .lb-rounds, .lb-note { color: var(--muted); font-size: 12px; margin: 0; }
+.lb-note .pf { margin-right: 4px; }
 /* the choices: each its name and the line that says what it starts; Give the Go is the one button, whose own row (.sactions) sits inline in its item */
 .lb-choices { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
 .lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
@@ -1192,6 +1193,8 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .lb-body .wf-sum { display: block; }
 .lb-body .wf-sum > div { align-items: baseline; display: grid; gap: 12px; grid-template-columns: 5.5rem minmax(0, 1fr); padding: 2px 0; }
 .lb-body .wf-sum dt { margin: 0; }
+.lb-body .wf-sum .pfs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lb-body .wf-sum .pfs .pf + .pf { margin-left: 0; }
 @media (min-width: 1100px) {
 	.lb-body { gap: 0 24px; }
 	.lb-body > .wf-side { align-self: stretch; border-left: 1px solid var(--line); border-top: 0; margin-top: 0; padding: 8px 0 0 24px; }

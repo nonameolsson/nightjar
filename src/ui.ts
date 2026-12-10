@@ -3994,7 +3994,12 @@ export function logbookMain(
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
 	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
-	const pullUrl = view.latest?.get(book.feature)?.pullUrl;
+	// or, where no Build of the Feature is known, the pull request its Logbook last records opening
+	const pullUrl =
+		view.latest?.get(book.feature)?.pullUrl ??
+		book.items
+			.flatMap((i) => (i.kind === 'decision' && i.entry.kind === 'pullOpened' ? [i.entry.url] : []))
+			.at(-1);
 	const read = pullUrl == null ? undefined : code?.cache?.open.find((o) => o.url === pullUrl);
 	const draftRead: DraftRead | null =
 		read === undefined
@@ -4036,7 +4041,20 @@ export function logbookMain(
 			book,
 			stampHtml,
 			doing !== null,
-			sideSteps(book, doing, stepsEndedOf(view, book.feature))
+			sideSteps(book, doing, stepsEndedOf(view, book.feature)),
+			joinHtml(
+				pullBits(
+					read === undefined
+						? undefined
+						: {
+								...(read.checks === undefined ? {} : { checks: read.checks }),
+								...(read.conflict === true ? { conflict: true } : {}),
+								...(read.changes === true ? { changes: true } : {})
+							},
+					true
+				).map((b) => b.html),
+				html` `
+			)
 		)}</div>`,
 		html`</div>`
 	]);
