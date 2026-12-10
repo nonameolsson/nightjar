@@ -1081,6 +1081,20 @@ if (scenario === 'blocked') {
 			['Merge #340, then give the Go again.', 'Give #480 the Go.']
 		)
 	);
+	// what the hand-back recorded, so its Waiting on you card says "Another Feature has to merge first" (and not "answer what it asked"), its Next step worded for the card
+	file.happened({
+		kind: 'needs-info',
+		feature: '550',
+		ticket: null,
+		why: 'its Tickets wait on other Features: #471, #480',
+		next: [
+			'Merge #340, then give the Go again.',
+			'Give #480 the Go.',
+			'Then hand it back: on this Feature, remove `needs-info` and add `go` (keep it assigned to you). Nightjar builds the Feature again.'
+		],
+		cause: 'question',
+		blocking: ['471', '480']
+	});
 }
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');

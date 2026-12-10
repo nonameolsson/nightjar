@@ -1795,6 +1795,9 @@ function causeHtml(card: WaitingCard): Html {
 	// a Feature handed back for its Review says its first Open issue, not the reason's words
 	const open = firstOpenIssueLine(card.handBack?.open);
 	if (open !== null) return html`<p class="cause open-issue">${escape(open)}</p>`;
+	// a Feature handed back for its Blocking Features says what they ask of the person; the drawer holds the recorded reason
+	const blocked = blockedSentence(card);
+	if (blocked !== null) return html`<p class="cause">${escape(blocked)}</p>`;
 	const raw = (card.handBack?.why ?? '').trim();
 	if (raw === '') return html``;
 	const head = raw.split('\n')[0]?.trim() ?? '';
@@ -2475,12 +2478,28 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
+// The sentence of a Feature handed back with needs info because Tickets of it wait on Blocking Features, which names each one its build recorded: "Another Feature has to merge first: see to Feature #471, then give the Go again."; null for any other waiting Feature, which needs info alone does not tell from
+function blockedSentence(card: WaitingCard): string | null {
+	const ids = card.handBack?.blocking ?? [];
+	const first = card.waitingTickets[0];
+	if (ids.length === 0 || card.answer?.stranded !== undefined) return null;
+	if ((first?.why ?? card.why) !== NEEDS_INFO) return null;
+	const names = ids.map(idText);
+	const last = names.at(-1) ?? '';
+	const one = names.length === 1;
+	const list = one ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
+	return `${one ? 'Another Feature has' : 'Other Features have'} to merge first: see to ${one ? 'Feature' : 'Features'} ${list}, then give the Go again.`;
+}
+
 // What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
 function remedyText(card: WaitingCard, u: Unblock | null): string {
 	// the card's label says what the next run does; this says why
 	if (card.answer?.stranded !== undefined)
 		return 'The run that took it ended without saying how the Feature stands.';
 	if (u === null) return 'Look into why the last build failed, then give the Go again.';
+	// needs info for a Blocking Feature is no question to answer
+	const blocked = blockedSentence(card);
+	if (blocked !== null) return blocked;
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
@@ -2635,10 +2654,17 @@ function pullCause(card: PullCard): Cause {
 }
 
 // One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason and the Next step), its Cause's one-sentence move, and the card's own action
-function yourRow(card: FeatureCard, cause: Cause, action: Html, links: Links): Html {
+// `move` is a sentence of the Feature's own that stands in for its Cause's: a Feature handed back for its Blocking Features is no question to answer
+function yourRow(
+	card: FeatureCard,
+	cause: Cause,
+	action: Html,
+	links: Links,
+	move: string | null = null
+): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
-	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(causeWords(cause).move)}</p>${act}</article>`;
+	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(move ?? causeWords(cause).move)}</p>${act}</article>`;
 }
 
 // A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
@@ -2666,14 +2692,26 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
 	for (const c of all.waiting) {
 		const cause = cardCause(c);
-		add(cause, yourRow(c, cause, waitingAction(c, unblock(c, links), links), links));
+		add(
+			cause,
+			yourRow(c, cause, waitingAction(c, unblock(c, links), links), links, blockedSentence(c))
+		);
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
 		const link = pullLinkHtml(c.url, html`Open pull request`);
 		const back =
 			c.back === undefined ? html`` : waitingAction(c.back, unblock(c.back, links), links);
-		add(cause, yourRow(c, cause, joinHtml([link, back]), links));
+		add(
+			cause,
+			yourRow(
+				c,
+				cause,
+				joinHtml([link, back]),
+				links,
+				c.back === undefined ? null : blockedSentence(c.back)
+			)
+		);
 	}
 	const groups = joinHtml(
 		CAUSES.flatMap((cause) => {

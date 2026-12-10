@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { blockingSteps, type BlockedTicket } from './blocking-words.js';
 import * as next from './next-step.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 
@@ -275,6 +276,33 @@ describe('a Next step as a page words it', () => {
 		expect(next.pageStepLine(next.pullChecksStep(names)[0] ?? '', { shown: true })).toMatch(
 			/^Read the failing Pull checks on the pull request and fix/
 		);
+	});
+
+	it('words each Next step line of a Feature handed back for a Blocking Feature so it says what each id is on a card', () => {
+		const wait: BlockedTicket = {
+			ticket: { id: '511', title: 'Ours' },
+			blocker: '472',
+			feature: { id: '471', title: 'Theirs' },
+			pull: { reference: '#520', url: 'https://code.example/pull/520' },
+			state: 'no-go'
+		};
+		const on = (b: Partial<BlockedTicket>) => {
+			const [line = ''] = blockingSteps([{ ...wait, ...b }], (id) => `#${id}`);
+			return next.pageStepLine(line, { shown: true });
+		};
+		expect(on({ state: 'no-go' })).toBe('Give Feature #471 the Go.');
+		expect(on({ state: 'queued' })).toBe('Wait for the Blocking Feature, then give the Go again.');
+		expect(on({ state: 'draft' })).toBe('Merge pull request #520, then give the Go again.');
+		expect(on({ state: 'waiting' })).toBe('See to Feature #471, which waits on a person.');
+		expect(on({ state: 'merged-open' })).toBe('Close #472, then give the Go again.');
+		expect(on({ state: 'no-feature', feature: null })).toBe('Close #472, then give the Go again.');
+		expect(on({ state: 'no-go', feature: null })).toBe('Give its Feature the Go.');
+		expect(on({ state: 'draft', pull: null })).toBe(
+			'Merge its pull request, then give the Go again.'
+		);
+		// the line that hands the Feature back is the Signals' own, and stays
+		const back = next.blockedStep(names, [])[0] ?? '';
+		expect(next.pageStepLine(back, { shown: true })).toBe(back);
 	});
 
 	it('keeps a line that is true on the page too, and any line it does not know, as it is', () => {

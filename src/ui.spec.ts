@@ -1769,6 +1769,101 @@ describe('nightjar ui board', () => {
 		expect(help).not.toContain('could not go on');
 	});
 
+	it('says "Another Feature has to merge first" on the card and in the drawer of a Feature handed back for its Blocking Features, with its Next step worded for the card, and keeps the answer sentence for other needs info', () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.happened({
+			kind: 'needs-info',
+			feature: '3',
+			ticket: null,
+			why: 'its Tickets wait on another Feature: #471',
+			next: [
+				'Merge #520, then give the Go again.',
+				'Then hand it back: on this Feature, remove `needs-info` and add `go` (keep it assigned to you). Nightjar builds the Feature again.'
+			],
+			cause: 'question',
+			blocking: ['471']
+		});
+		file.happened({
+			kind: 'needs-info',
+			feature: '4',
+			ticket: null,
+			why: 'its Tickets wait on other Features: #471, #480, #481',
+			next: ['Give #480 the Go.'],
+			cause: 'question',
+			blocking: ['471', '480', '481']
+		});
+		file.happened({
+			kind: 'needs-info',
+			feature: '5',
+			ticket: null,
+			why: 'the Preflight has questions',
+			cause: 'question'
+		});
+		const tracker: TrackerLists = {
+			last: {
+				queue: [],
+				waiting: [
+					{ kind: 'feature', id: '3', title: 'Webhooks', why: 'needs info' },
+					{ kind: 'feature', id: '4', title: 'Exports', why: 'needs info' },
+					{ kind: 'feature', id: '5', title: 'Imports', why: 'needs info' }
+				],
+				trackerCannotList: false,
+				shelf: { features: [], total: 0 },
+				person: 'ann',
+				at: at.toISOString()
+			},
+			fault: null
+		};
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			tracker
+		);
+		const mat =
+			page
+				.split('<div class="table">')[0]
+				?.split('<section class="mat" data-state="waiting"')[1]
+				?.split('<section')[0] ?? '';
+		const cardOf = (title: string) =>
+			mat
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
+		const rowOf = (title: string) =>
+			page
+				.split('<article class="yrow"')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
+		const drawerOf = (id: string) =>
+			page.split(`<div data-drawer="${id}">`)[1]?.split('<section class="where">')[0] ?? '';
+		const one = 'Another Feature has to merge first: see to Feature #471, then give the Go again.';
+		const several =
+			'Other Features have to merge first: see to Features #471, #480 and #481, then give the Go again.';
+		expect(cardOf('Webhooks')).toContain(`<p class="cause">${one}</p>`);
+		expect(cardOf('Webhooks')).not.toContain('its Tickets wait on');
+		expect(drawerOf('3')).toContain(`<p>${one}</p>`);
+		expect(cardOf('Exports')).toContain(`<p class="cause">${several}</p>`);
+		expect(drawerOf('4')).toContain(`<p>${several}</p>`);
+		// the Next step's line says what each id is, as the card shows it on its own
+		expect(cardOf('Webhooks')).toContain(
+			'<span>Next step</span> Merge pull request #520, then give the Go again.'
+		);
+		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
+		// Today's Your move row says it too, and not "Answer the questions"
+		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
+		expect(rowOf('Imports')).toContain(
+			'<p class="move">Answer the questions on the Tracker, then give the Go again.</p>'
+		);
+		// other needs info keeps its sentence
+		expect(drawerOf('5')).toContain(
+			'<p>Nightjar could not go on without an answer: answer what it asked, then give the Go again.</p>'
+		);
+		expect(cardOf('Imports')).not.toContain('Another Feature');
+		expect(drawerOf('5')).not.toContain('Another Feature');
+	});
+
 	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
