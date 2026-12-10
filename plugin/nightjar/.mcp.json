@@ -1,0 +1,8 @@
+{
+	"mcpServers": {
+		"nightjar": {
+			"command": "nightjar",
+			"args": ["mcp"]
+		}
+	}
+}

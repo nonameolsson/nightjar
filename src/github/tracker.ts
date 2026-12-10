@@ -1,7 +1,13 @@
 // GitHub Issues as a Tracker: a Feature is an issue with sub-issues; blocking links are issue dependencies.
 import { z } from 'zod';
 import { firstLine } from '../git.js';
-import { featureSignals, signalsFrom, type Signal, type SignalNames } from '../signals.js';
+import {
+	DEFAULT_MARK,
+	featureSignals,
+	signalsFrom,
+	type Signal,
+	type SignalNames
+} from '../signals.js';
 import { loneTicket } from '../ticket-making.js';
 import type {
 	Account,
@@ -101,7 +107,9 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		gh: GhRunner,
 		private readonly names: SignalNames,
 		// factory.json's trusted list; when set it replaces the write-access default
-		trusted?: readonly string[]
+		trusted?: readonly string[],
+		// the Nightjar mark's name, factory.json's `mark`
+		private readonly mark: string = DEFAULT_MARK
 	) {
 		this.api = new GitHubApi(repo, gh);
 		this.trust = new GitHubTrust(this.api, trusted);
@@ -452,6 +460,18 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			`repos/${this.repo}/issues/${n}/labels`,
 			'-f',
 			`labels[]=${label}`
+		]);
+	}
+
+	// The Nightjar mark as an issue label; GitHub takes a label the issue already has without a fault, and makes a label the repo lacks.
+	async addMark(id: ItemId): Promise<void> {
+		const n = issue(id);
+		await this.api.call(`label #${n} ${this.mark}`, [
+			'-X',
+			'POST',
+			`repos/${this.repo}/issues/${n}/labels`,
+			'-f',
+			`labels[]=${this.mark}`
 		]);
 	}
 

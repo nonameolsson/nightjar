@@ -40,6 +40,34 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('sets a pull request’s facts that stand in the way on their hue’s wash in Ink, the mark in the hue, and gives each Standing’s head row in the Table its own mark', () => {
+		expect(STYLE).toMatch(
+			/^\.pf:is\(\.cf, \.red, \.ask\) \{ --f: var\(--fault\); background: color-mix\(in oklab, var\(--f\) var\(--wash-strong\), var\(--bg\)\);[^}]*color: var\(--ink\);/m
+		);
+		expect(STYLE).toContain('.pf.ask { --f: var(--ask); }');
+		expect(STYLE).toContain('.pf:is(.cf, .red) .fm { color: var(--fault); }');
+		// a head row's mark differs in shape for each Standing, as the Overview's do
+		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
+			expect(STYLE).toContain(`tr[data-group="${state}"] .gm {`);
+		expect(STYLE).toContain(
+			'tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }'
+		);
+		// on a phone a head row is a line of its own, not a grid of cells
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain(
+			'.table tbody tr.group:not([hidden]) { display: block; height: auto; }'
+		);
+		expect(phone).toContain('.table tbody tr[data-state]:not([hidden]) {');
+	});
+
+	it('puts Pull request’s tally on a line of its own where the Board’s Mats are columns, and hides it on a folded Mat', () => {
+		const columns = STYLE.split('@container board (min-width: 1200px) {')[1]?.split('\n}')[0] ?? '';
+		expect(columns).toContain('.mat .facts-tally { order: 1; width: 100%; }');
+		expect(STYLE).toContain('.mat[data-folded="true"] .facts-tally { display: none; }');
+		// a card’s facts wrap inside a narrow Mat
+		expect(STYLE).toContain('.facts .pf { white-space: normal; }');
+	});
+
 	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'
@@ -117,6 +145,33 @@ describe('the page stylesheet', () => {
 		expect(phone).toContain('.retros tbody th { grid-column: 1 / -1; min-width: 0; }');
 	});
 
+	it('draws the Logbook page without boxes, its rules held to .lb-body so the Workflows pages keep theirs', () => {
+		// the cards lose their border, and This build sits beside the build across a Hairline where the page is wide
+		expect(STYLE).toContain('.lb-body .wf-card { border: 0; border-radius: 0; padding: 0; }');
+		expect(STYLE).toMatch(
+			/@media \(min-width: 1100px\) \{\n\t\.lb-body \{[^}]*\}\n\t\.lb-body > \.wf-side \{[^}]*border-left: 1px solid var\(--line\);/
+		);
+		// the open part's facts are one Muted line, and its panel lays out only while shown, so `hidden` still hides it
+		expect(STYLE).toMatch(/^\.lb-body \.wf-facts \{[^}]*color: var\(--muted\); display: flex;/m);
+		expect(STYLE).toContain('.lb-body .wf-box:not([hidden]) {');
+		expect(STYLE).not.toMatch(/^\.lb-body \.wf-box \{[^}]*display:/m);
+		// every rule of the page's names .lb-body, never a bare .wf- class the Workflows pages share
+		const rules =
+			STYLE.split('/* The Logbook page has no boxes')[1]?.split('.lb-all .book {')[0] ?? '';
+		const selectors = rules
+			.split('\n')
+			.map((line) => line.trim())
+			.filter((line) => line.endsWith('}') && line.includes('{') && !line.startsWith('@'));
+		expect(selectors.length).toBeGreaterThan(10);
+		for (const rule of selectors) expect(rule, rule).toMatch(/^\.lb-body\b/);
+		// on a phone the parts' table stacks rather than scrolls sideways
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain('.lb-body .lb-table { overflow: visible; }');
+		expect(phone).toContain(
+			'.lb-body .lb-table :is(table, tbody) { display: block; min-width: 0; }'
+		);
+	});
+
 	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {
 		expect(STYLE).toMatch(/^\.figure \{[^}]*grid-row: span 4; grid-template-rows: subgrid;/m);
 		expect(STYLE).toMatch(/^\.figure dt \{[^}]*align-self: end;/m);
@@ -140,6 +195,28 @@ describe('the page stylesheet', () => {
 		);
 		expect(touch).toMatch(/\.days > summary \{ min-height: 44px; \}/);
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
+	});
+
+	it('draws the Fleet’s More filters as a chip with a chevron that turns when it opens, 44px tall to a finger, and a later shelf’s column heads at no height', () => {
+		expect(STYLE).toMatch(
+			/^\.fleet \.fleetfilters > summary \{[^}]*border-radius: 9999px;[^}]*min-height: 24px;/m
+		);
+		expect(STYLE).toMatch(
+			/^\.fleet \.fleetfilters\[open\] > summary::after \{[^}]*rotate\(-135deg\)/m
+		);
+		expect(STYLE).toMatch(/^\.fleet \.fleetfilters\[open\] \{ flex-basis: 100%; \}/m);
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toContain('.fleet .fleetfilters > summary,');
+		expect(STYLE).toMatch(
+			/^\.fleet \.shelf:not\(\[hidden\]\) ~ \.shelf > \.scroll > table > thead th \{[^}]*height: 0;/m
+		);
+	});
+
+	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
+		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
+		expect(STYLE).toMatch(
+			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border-top: 1px solid var\(--line\);/m
+		);
 	});
 
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {

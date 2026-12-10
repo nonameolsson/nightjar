@@ -112,9 +112,12 @@ const lineOf = (html: string, feature: string): string =>
 		.map((row) => row.split('</tr>')[0] ?? '')
 		.find((row) => row.includes(`data-feature="${feature}"`)) ?? '';
 
+// the page from the Fleet's own markup on
+const fleetOf = (page: string) => page.split('<div class="fleet">')[1] ?? '';
+
 // a repo with a Build of each state and each kind
 function world() {
-	// 1: a build that opened a draft, then a Pull-check fix that pushed
+	// 1: a build that opened a draft, then a Pull-check fix that paused, so the Feature is still in play
 	started('1', 0);
 	session('1', 10, 'build', 1, 9);
 	log('1', 30, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
@@ -122,7 +125,7 @@ function world() {
 	log(
 		'1',
 		60,
-		{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'pushed' },
+		{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'paused', why: 'the daily cap' },
 		{ session: 'fix1' }
 	);
 	// 2: failed
@@ -193,15 +196,15 @@ describe('the Fleet', () => {
 		const run = /<span class="buildrun">(.*?)<\/span><\/td>/.exec(lineOf(page, '1'))?.[1] ?? '';
 		expect([...run.matchAll(/data-bstate="(\w+)"/g)].map((m) => m[1])).toEqual([
 			'draftOpened',
-			'draftOpened'
+			'paused'
 		]);
 		expect(run).toContain(
-			'href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened"'
+			'href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Paused"'
 		);
 		expect(run.split('data-last').length - 1).toBe(1);
 		// each mark sits in a link the size of a fingertip, the mark itself hidden from a screen reader
 		expect(run).toContain(
-			'<a class="bhit" data-last href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened" title="2nd Build, the latest, Pull-check fix: Draft opened"><i class="bmark" data-bstate="draftOpened" aria-hidden="true"></i></a>'
+			'<a class="bhit" data-last href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Paused" title="2nd Build, the latest, Pull-check fix: Paused"><i class="bmark" data-bstate="paused" aria-hidden="true"></i></a>'
 		);
 		// a Feature with one Build draws no run: its one mark would repeat the state beside it
 		expect(lineOf(page, '5')).toContain('<td class="col-run"></td>');
@@ -228,7 +231,7 @@ describe('the Fleet', () => {
 		const fix = rowOf(page, '1', 2);
 		expect(fix).toContain('data-kind="pullCheckFix"');
 		expect(fix).toContain('Pull-check fix <small>2nd Build</small>');
-		expect(fix).toContain('Draft opened');
+		expect(fix).toContain('Paused');
 		expect(fix).toContain('<time class="took">5m 00s</time>');
 		expect(fix).toContain('$0.25');
 	});
@@ -401,12 +404,11 @@ describe('the Fleet', () => {
 		world();
 		await open();
 		const page = await get();
-		expect(page).toMatch(
-			/<div class="fleetcount chips"><p class="meta">6 Features, 7 Builds<\/p><button type="button" data-fall aria-pressed="false">Open every Feature<\/button><\/div>/
+		expect(page).toContain(
+			'<div class="fleetcount chips"><p class="meta">6 Features, 7 Builds</p><button type="button" data-fall aria-pressed="false">Open every Feature</button>'
 		);
-		const filters =
-			/<div class="filters fleetfilters">.*?<p class="meta" data-fshown><\/p>/.exec(page)?.[0] ??
-			'';
+		const filters = /<details class="fleetfilters".*?<\/details>/.exec(page)?.[0] ?? '';
+		expect(filters).not.toBe('');
 		expect(filters).not.toContain('data-fall');
 	});
 
@@ -423,7 +425,8 @@ describe('the Fleet', () => {
 		expect(rowOf(page, '2', 1)).toContain('data-standing="waiting"');
 	});
 
-	it('reads a merged draft as Merged by its Standing, though its Build’s state is Draft opened', async () => {
+	// a Feature whose draft a person merged after its Pull-check fix gave up, so its latest Build is Handed back; one whose latest Build opened its draft; and, unless `alone`, one that failed
+	async function settled(alone: boolean) {
 		const host = new FakeCodeHost();
 		const pull = await host.createDraft({
 			title: 'Feature 12',
@@ -433,19 +436,75 @@ describe('the Fleet', () => {
 		});
 		started('12', 0);
 		log('12', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		log('12', 40, {
+			kind: 'pullFix',
+			round: 2,
+			rounds: 2,
+			failing: [],
+			end: 'gaveUp',
+			why: 'the checks still fail'
+		});
 		host.merge(pull, new Date(at.getTime() - 24 * 60 * 60_000).toISOString());
+		started('13', 0);
+		log('13', 30, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/13', created: true });
+		if (!alone) {
+			started('14', 0);
+			log('14', 12, { kind: 'fault', place: 'while building', why: 'no', passing: false });
+		}
 		const mine = new FakeTracker('ann', () => at);
 		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
 		await open({
 			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
 			codeHost: () => Promise.resolve(host)
 		});
+	}
+
+	it('lists no Feature whose latest Build opened its draft or whose draft merged: those are settled, and the Board shows them', async () => {
+		await settled(false);
+		// the merged one drops once its Standing reads Merged from the Code host
 		await vi.waitFor(async () => {
-			expect(rowOf(await get(), '12', 1)).toContain('data-standing="merged"');
+			expect(await get()).toContain('<p class="meta">1 Feature, 1 Build</p>');
 		});
-		const row = rowOf(await get(), '12', 1);
-		expect(row).toContain('Draft opened');
-		expect(lineOf(await get(), '12')).toContain('<td class="col-state">Merged</td>');
+		const page = await get();
+		expect(lineOf(page, '14')).toContain('Failed');
+		for (const f of ['12', '13']) {
+			expect(lineOf(page, f)).toBe('');
+			expect(fleetOf(page)).not.toContain(`data-fbuilds="o/app ${f}"`);
+			// nor do the filter menus offer it
+			expect(fleetOf(page)).not.toContain(`<option value="${f}">`);
+		}
+		expect(rowsIn(page)).toBe(1);
+	});
+
+	it('says nothing is in play when every Feature is settled', async () => {
+		await settled(true);
+		await vi.waitFor(async () => {
+			expect(await get()).toContain(
+				'<p class="empty">Nothing in play: no Feature is building, queued or waiting on you. Drafts opened and merged are on the Board.</p>'
+			);
+		});
+		const page = await get();
+		expect(rowsIn(page)).toBe(0);
+		expect(page).not.toContain('<p class="empty">no Builds yet</p>');
+		expect(page).not.toContain('<div class="fleetcount');
+		expect(page).not.toContain('<details class="fleetfilters"');
+	});
+
+	it('folds the Started, Repo, Feature, Base and Sweep menus behind More filters, in the count’s row', async () => {
+		world();
+		await open();
+		const page = await get();
+		const count =
+			/<div class="fleetcount chips">(.*?)<\/div><section class="shelf"/.exec(page)?.[1] ?? '';
+		expect(count).toContain(
+			'<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p><details class="fleetfilters" data-key="fleet-filters"><summary data-fold="fleet-filters">More filters</summary><div class="chips">'
+		);
+		const folded = /<details class="fleetfilters".*?<\/details>/.exec(count)?.[0] ?? '';
+		for (const menu of ['range', 'repo', 'feature', 'base'])
+			expect(folded).toContain(`data-ffilter="${menu}"`);
+		// the fold starts shut, and no menu stands outside it
+		expect(folded).not.toContain(' open');
+		expect(fleetOf(page).split(folded).join('')).not.toContain('data-ffilter=');
 	});
 
 	it('opens the Feature’s Logbook at the Build, links its draft, and while it builds its branch’s compare view', async () => {
@@ -605,9 +664,9 @@ describe('the Fleet puts problems first', () => {
 		/data-trouble="([^"]*)"/.exec(rowOf(html, feature, 1))?.[1] ?? null;
 
 	it('orders the rows Failed, Handed back, Stuck, Costly, Building, Queued, then the rest newest first', async () => {
-		// the rest: a draft opened at minute 40 and a Build a person stopped at minute 20
+		// the rest: a Build paused at minute 40 and a Build a person stopped at minute 20
 		started('27', 40);
-		log('27', 50, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/27', created: true });
+		log('27', 50, { kind: 'paused', why: 'the daily cap' });
 		started('28', 20);
 		log('28', 25, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON });
 		started('22', 0);
@@ -805,13 +864,12 @@ describe('the Fleet puts problems first', () => {
 		expect(order(page)).toEqual(['71', '72', '73']);
 	});
 
-	it('keeps in the Key only the marks the chips do not name: Stuck and Costly', async () => {
+	it('draws no Key: each state and trouble says its word beside its mark', async () => {
+		world();
 		await open();
 		const page = await get();
-		const fleet = page.split('<div class="fleet">')[1] ?? '';
-		const key = /<details class="key"[^>]*>(.*?)<\/details>/.exec(fleet)?.[1] ?? '';
-		expect(key).not.toContain('data-bstate');
-		expect(key).toContain('A Build in a Slot that is:');
+		expect(fleetOf(page)).not.toContain('A Build in a Slot that is:');
+		expect(fleetOf(page)).not.toContain('fleetlegend');
 	});
 
 	it('draws no shelf heading over the one repo: the run header names it and the strip holds its spend', async () => {
@@ -823,15 +881,21 @@ describe('the Fleet puts problems first', () => {
 		);
 	});
 
-	it('gives Stuck and Costly each a mark of its own shape in the stylesheet and the Key, so no hue tells them alone', async () => {
+	it('gives Stuck and Costly each a mark of its own shape in the stylesheet and its word beside the state in the line, so no hue tells them alone', async () => {
+		const file = slots();
+		live(file, '74', { began: 100, logged: 140 });
+		live(file, '75', { began: 170, logged: 178, spent: 14 });
 		await open();
 		const page = await get();
 		expect(page).toContain('.tmark[data-trouble="stuck"] { background: linear-gradient(90deg');
 		expect(page).toContain('.tmark[data-trouble="costly"] { background: linear-gradient(90deg');
-		expect(page).toContain(
+		const state = (f: string) =>
+			/<td class="col-bstate"[^>]*>(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';
+		expect(state('74')).toContain('Building');
+		expect(state('74')).toContain(
 			'<i class="tmark" data-trouble="stuck" aria-hidden="true"></i>Stuck</span>'
 		);
-		expect(page).toContain(
+		expect(state('75')).toContain(
 			'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
 		);
 	});

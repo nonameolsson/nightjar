@@ -213,6 +213,67 @@ describe('AzureReposCodeHost', () => {
 	});
 });
 
+describe('AzureReposCodeHost.markPull', () => {
+	const setUp = (mark?: string) => {
+		const ado = world();
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const host = new AzureReposCodeHost(
+			api,
+			{
+				project: 'Fabrikam',
+				repo: 'app',
+				referencesAs: 'text',
+				...(mark === undefined ? {} : { mark })
+			},
+			noGit
+		);
+		const draft = (head: string) =>
+			host.createDraft({ title: 'A Feature', head, base: 'main', body: 'The body' });
+		return { ado, host, draft };
+	};
+
+	it('puts the nightjar label on the pull request and on no other', async () => {
+		const { ado, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		const theirs = await draft('feature/by-a-person');
+		await host.markPull(mine);
+		expect(ado.labelsOf(mine.id)).toEqual(['nightjar']);
+		expect(ado.labelsOf(theirs.id)).toEqual([]);
+	});
+
+	it('puts the name factory.json gives', async () => {
+		const { ado, host, draft } = setUp('built-by-nightjar');
+		const mine = await draft('factory/1-a');
+		await host.markPull(mine);
+		expect(ado.labelsOf(mine.id)).toEqual(['built-by-nightjar']);
+	});
+
+	it('is no fault when the pull request already has the label, whatever its case', async () => {
+		const { ado, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		await host.markPull(mine);
+		await host.markPull(mine);
+		expect(ado.labelsOf(mine.id)).toEqual(['nightjar']);
+		const other = await draft('factory/2-b');
+		await new AzureDevOpsApi('contoso', ado.signIn(), ado.request).call('label it by hand', {
+			method: 'POST',
+			url:
+				'https://dev.azure.com/contoso/Fabrikam/_apis/git/repositories/app/pullRequests/' +
+				`${String(other.id)}/labels?api-version=7.1`,
+			body: { name: 'Nightjar' }
+		});
+		await host.markPull(other);
+		expect(ado.labelsOf(other.id)).toEqual(['Nightjar']);
+	});
+
+	it('names the pull request in the fault when Azure DevOps refuses', async () => {
+		const { ado, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		ado.failNext(/\/labels\?/, 403);
+		await expect(host.markPull(mine)).rejects.toThrow(/read the labels of pull request/);
+	});
+});
+
 // A Code host over the fake, where opening a draft pushes its branch first.
 function drafting() {
 	const ado = world();

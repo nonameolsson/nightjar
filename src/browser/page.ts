@@ -128,14 +128,37 @@ function applyTable() {
 	const rows = Array.from(document.querySelectorAll<HTMLElement>('tr[data-state]'));
 	const parent = rows[0] && rows[0].parentNode;
 	rows.sort((a, b) => compareRows(a, b, tableState.sort, tableState.dir, now));
+	// each Standing's head row goes before its rows while the Table keeps its own order, with the count shown; a column's sort mixes the Standings, so the heads hide
+	const heads = new Map<string, HTMLElement>();
+	for (const h of document.querySelectorAll<HTMLElement>('tr[data-group]'))
+		if (h.dataset.group !== undefined) heads.set(h.dataset.group, h);
+	const counts = new Map<string, number>();
 	let shown = 0;
+	let last: string | undefined;
 	for (const row of rows) {
 		row.hidden =
 			(tableState.states.length > 0 &&
 				(row.dataset.state === undefined || !tableState.states.includes(row.dataset.state))) ||
 			!outcomeOf(row, tableState.outcome);
-		if (!row.hidden) shown += 1;
+		const state = row.dataset.state ?? '';
+		if (!row.hidden) {
+			shown += 1;
+			counts.set(state, (counts.get(state) ?? 0) + 1);
+		}
+		const head = heads.get(state);
+		if (parent && head && tableState.sort === null && state !== last) parent.appendChild(head);
+		last = state;
 		if (parent) parent.appendChild(row);
+	}
+	let lead = true;
+	for (const head of document.querySelectorAll<HTMLElement>('tr[data-group]')) {
+		const n = counts.get(head.dataset.group ?? '') ?? 0;
+		head.hidden = tableState.sort !== null || n === 0;
+		// the first head shown has no gap above it
+		attr(head, 'data-lead', String(lead && !head.hidden));
+		if (!head.hidden) lead = false;
+		const count = 'querySelector' in head ? head.querySelector('[data-group-count]') : null;
+		if (count) count.textContent = String(n);
 	}
 	const filtered = tableState.states.length > 0 || tableState.outcome !== 'any';
 	for (const n of document.querySelectorAll('[data-shown]'))

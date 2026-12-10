@@ -10,7 +10,7 @@
 		{
 			"name": "nightjar",
 			"source": "./plugin/nightjar",
-			"description": "Nightjar's skills: /nightjar:setup walks first use to a draft pull request, and /nightjar:feature writes an idea onto the repo's Tracker as a Feature and its Tickets, and /nightjar:diagnose finds why a Feature is stuck from its Case file."
+			"description": "Nightjar's skills: /nightjar:setup walks first use to a draft pull request, and /nightjar:feature writes an idea onto the repo's Tracker as a Feature and its Tickets, and /nightjar:diagnose finds why a Feature is stuck from its Case file; it also starts nightjar mcp, so Claude Code can ask what Nightjar builds."
 		},
 		{
 			"name": "nightjar-status",

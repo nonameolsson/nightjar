@@ -9,8 +9,9 @@ usage: nightjar <command> [options]
 
 START
   nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [...]
-      Write factory.json, create the Signal labels, check the logins, then
-      make your first Feature and build it once you give it the Go.
+      Write factory.json, create the Signal labels and the Nightjar mark's
+      label, check the logins, then make your first Feature and build it once
+      you give it the Go.
       --yes         ask nothing
       --dry-run     only show what it would do
       --no-tour     skip the first Feature

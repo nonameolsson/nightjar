@@ -378,6 +378,62 @@ describe('AzureBoardsTracker', () => {
 	});
 });
 
+describe('AzureBoardsTracker.addMark', () => {
+	const markedBy = (mark?: string) => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', ANN);
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const tracker = new AzureBoardsTracker(
+			api,
+			{ project: 'Fabrikam', featureType: 'Product Backlog Item' },
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			mark
+		);
+		return { ado, tracker };
+	};
+
+	it('tags the work item with nightjar, beside its Signals, and tags no other item', async () => {
+		const { ado, tracker } = markedBy();
+		const feature = ado.workItem({
+			type: 'Product Backlog Item',
+			title: 'Feature',
+			tags: [DEFAULT_SIGNAL_NAMES.go]
+		});
+		const ticket = ado.workItem({ type: 'Task', title: 'Ticket' });
+		ado.addChild(feature, ticket);
+		await tracker.addMark(String(feature));
+		expect(ado.tagsOf(feature)).toEqual([DEFAULT_SIGNAL_NAMES.go, 'nightjar']);
+		expect(ado.tagsOf(ticket)).toEqual([]);
+	});
+
+	it('tags it with the name factory.json gives', async () => {
+		const { ado, tracker } = markedBy('built-by-nightjar');
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		await tracker.addMark(String(feature));
+		expect(ado.tagsOf(feature)).toEqual(['built-by-nightjar']);
+	});
+
+	it('is no fault when the work item already has the tag, whatever its case, and writes nothing', async () => {
+		const { ado, tracker } = markedBy();
+		const feature = ado.workItem({
+			type: 'Product Backlog Item',
+			title: 'Feature',
+			tags: ['Nightjar']
+		});
+		await tracker.addMark(String(feature));
+		await tracker.addMark(String(feature));
+		expect(ado.tagsOf(feature)).toEqual(['Nightjar']);
+		expect(ado.asked.filter((c) => c.method === 'PATCH')).toEqual([]);
+	});
+
+	it('names the work item in the fault when Azure DevOps refuses', async () => {
+		const { ado, tracker } = markedBy();
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		ado.failNext(/workitems\/\d+\?/, 403);
+		await expect(tracker.addMark(String(feature))).rejects.toThrow(/tag work item/);
+	});
+});
+
 describe('AzureBoardsTracker explorations', () => {
 	it('shows the explore Signal as a tag, set and cleared as the other Signals are', async () => {
 		const { ado, tracker } = setUp();

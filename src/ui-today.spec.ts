@@ -142,7 +142,12 @@ const groupsOf = (part: string) =>
 		.slice(1)
 		.map((g) => ({
 			cause: /data-cause="(\w+)"/.exec(g)?.[1],
-			heading: />([^<>]+) <i class="tally">(\d+)<\/i><\/h3>/.exec(g)?.slice(1),
+			// its words, past a pull request Cause's mark and chip
+			heading: /^(.+) (\d+)$/
+				.exec(
+					(/<h3[^>]*>([^]*?)<\/h3>/.exec(g)?.[1] ?? '').replace(/<svg[^]*?<\/svg>|<[^>]+>/g, '')
+				)
+				?.slice(1),
 			ids: ids(g)
 		}));
 
@@ -181,6 +186,15 @@ describe('Today', () => {
 			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
 		};
 		const GREEN = { pending: false, failed: [] };
+
+		it("draws a pull request Cause with its fact's mark and chip, as the Table and the Board do, and leaves the other Causes plain", async () => {
+			const html = await page();
+			const yours = bandOf(html, 'yours');
+			expect(yours).toMatch(
+				/<h3 id="cause-conflict"><span class="pf cf"><svg class="fm"[^]*?<\/svg>Merge conflict<\/span> <i class="tally">1<\/i><\/h3>/
+			);
+			expect(yours).toContain('<h3 id="cause-unknown">Cause unknown <i class="tally">1</i></h3>');
+		});
 
 		it('shows one group per Cause present, each with its label and count, in the order of the Cause list and unknown last', async () => {
 			const t = tracker();

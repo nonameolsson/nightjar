@@ -178,11 +178,13 @@ describe('nightjar FEATURE', () => {
 		const run = nightjar(['1'], { FAKE_CLAUDE_EXPIRED: '1' });
 		expect(run.stdout + run.stderr).toContain('claude auth login');
 		expect(run.stdout + run.stderr).not.toContain('ended with success');
-		// the claim and the Go come off as the build starts, and the pause puts the Go back; no other label moves
+		// the claim and the Go come off as the build starts, and the pause puts the Go back; no other label moves, but the Nightjar mark goes on the Feature the build took
 		const labels = calls()
 			.split('\n')
 			.filter((l) => /-X (POST|DELETE) repos\/o\/r\/issues\/\d+\/labels/.test(l));
-		expect(labels.filter((l) => !/agent-working|factory-go/.test(l))).toEqual([]);
+		expect(labels.filter((l) => !/agent-working|factory-go/.test(l))).toEqual([
+			'api -X POST repos/o/r/issues/1/labels -f labels[]=nightjar'
+		]);
 		expect(labels.filter((l) => l.includes('factory-go')).at(-1)).toBe(
 			'api -X POST repos/o/r/issues/1/labels -f labels[]=factory-go'
 		);

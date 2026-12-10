@@ -1,57 +1,32 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-
-// Modules that predate this check and are covered by another file's spec. Add one only with that reason; give a new module its own spec.
-const GRANDFATHERED = new Set([
-	'src/adapter-module.ts',
-	'src/ask.ts',
-	'src/azure-devops/text.ts',
-	'src/azure-devops/trust.ts',
-	'src/check-output.ts',
-	'src/feature-faults.ts',
-	'src/feedback-round.ts',
-	'src/footer.ts',
-	'src/github/api.ts',
-	'src/github/trust.ts',
-	'src/log-tail.ts',
-	'src/main.ts',
-	'src/review-round.ts',
-	'src/signals.ts',
-	'src/skills.ts',
-	'src/tracker.ts'
-]);
-
-// Stand-ins, contract suites (run by each adapter's spec), barrels and fakes are tested through what uses them.
-const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
+import { GRANDFATHERED, hasBehaviour, isSource, NO_SPEC_CHANGE, specOf } from './specs-beside.js';
 
 const sources = () =>
 	execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', 'src'], {
 		encoding: 'utf8'
 	})
 		.split('\0')
-		.filter((p) => p.endsWith('.ts') && !p.endsWith('.spec.ts') && !EXEMPT.test(p));
-
-// A module whose exports are all types has no behaviour of its own to spec.
-const hasBehaviour = (path: string) =>
-	readFileSync(path, 'utf8')
-		.split('\n')
-		.some((line) => line.startsWith('export ') && !/^export (type|interface) /.test(line));
+		.filter(isSource);
 
 describe('specs beside code (CODING_STANDARDS.md)', () => {
-	const modules = sources().filter((p) => existsSync(p) && hasBehaviour(p));
+	const modules = sources().filter((p) => existsSync(p) && hasBehaviour(readFileSync(p, 'utf8')));
 
 	it('gives every module with behaviour its own *.spec.ts', () => {
-		const missing = modules.filter(
-			(p) => !GRANDFATHERED.has(p) && !existsSync(p.replace(/\.ts$/, '.spec.ts'))
-		);
+		const missing = modules.filter((p) => !GRANDFATHERED.has(p) && !existsSync(specOf(p)));
 		expect(missing).toEqual([]);
 	});
 
 	it('drops a grandfathered module once it has a spec or is gone', () => {
-		const stale = [...GRANDFATHERED].filter(
-			(p) => !modules.includes(p) || existsSync(p.replace(/\.ts$/, '.spec.ts'))
-		);
+		const stale = [...GRANDFATHERED].filter((p) => !modules.includes(p) || existsSync(specOf(p)));
 		expect(stale).toEqual([]);
+	});
+
+	it('gives each module that needs no spec change a reason, and drops it once it is gone', () => {
+		const bare = Object.entries(NO_SPEC_CHANGE)
+			.filter(([p, why]) => why.trim() === '' || !modules.includes(p))
+			.map(([p]) => p);
+		expect(bare).toEqual([]);
 	});
 });

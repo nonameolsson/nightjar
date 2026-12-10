@@ -467,17 +467,19 @@ describe('the Fleet’s Sweep filter', () => {
 		const html = await get();
 		const s = sandbox(html);
 		s.load();
-		expect(s.features()).toEqual(expect.arrayContaining(['50', '51', '52', '54', '60', '99']));
+		// 51's draft merged, so it has no line on the Fleet, though its Sweep's grid still has its row
+		expect(s.features().sort()).toEqual(['50', '52', '54', '60', '99']);
+		expect(html).toMatch(/<tr data-sstate="draftOpened" data-feature="51"/);
 		expect(s.gridsShown()).toEqual(['40', '42']);
 		s.choose('40');
-		expect(s.features().sort()).toEqual(['50', '51', '52', '54']);
+		expect(s.features().sort()).toEqual(['50', '52', '54']);
 		expect(s.gridsShown()).toEqual(['40']);
-		expect(s.shown.textContent).toBe('Showing 4 of 6 Features');
+		expect(s.shown.textContent).toBe('Showing 3 of 5 Features');
 		s.choose('42');
 		expect(s.features()).toEqual(['60']);
 		expect(s.gridsShown()).toEqual(['42']);
 		s.choose('');
-		expect(s.features()).toHaveLength(6);
+		expect(s.features()).toHaveLength(5);
 		expect(s.gridsShown()).toEqual(['40', '42']);
 		expect(s.shown.textContent).toBe('');
 	});

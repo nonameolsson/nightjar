@@ -30,6 +30,7 @@ import { firstLine, pushFault, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
@@ -53,6 +54,8 @@ export interface GitHubCodeHostOptions {
 	readonly now?: () => number;
 	// the prefixes of Nightjar's branches (branchPrefixesOf); `factory/` alone when left out
 	readonly branchPrefixes?: readonly string[];
+	// the Nightjar mark's name, factory.json's `mark`; `nightjar` when left out
+	readonly mark?: string;
 }
 
 // How long a kept answer about something that changes without touching the pull request lasts, when the glance could not be read: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
@@ -426,6 +429,7 @@ export class GitHubCodeHost implements CodeHost {
 	private readonly trust: GitHubTrust;
 	private readonly trustedChecks: readonly string[];
 	private readonly kept: Kept;
+	private readonly mark: string;
 
 	constructor(
 		readonly repo: string,
@@ -438,6 +442,7 @@ export class GitHubCodeHost implements CodeHost {
 		this.trustedChecks = (options.trustedChecks ?? []).map((slug) => slug.toLowerCase());
 		this.kept = new Kept(options.now ?? Date.now);
 		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
+		this.mark = options.mark ?? DEFAULT_MARK;
 	}
 
 	readonly branchPrefixes: readonly string[];
@@ -686,6 +691,18 @@ export class GitHubCodeHost implements CodeHost {
 			`repos/${this.repo}/issues/${n}/comments`,
 			'-f',
 			`body=${body}`
+		]);
+	}
+
+	// The Nightjar mark as a label: a pull request is an issue on GitHub. GitHub takes a label the pull request already has without a fault, and makes a label the repo lacks.
+	async markPull(pull: Pull): Promise<void> {
+		const n = String(pull.id);
+		await this.api.call(`label pull request #${n} ${this.mark}`, [
+			'-X',
+			'POST',
+			`repos/${this.repo}/issues/${n}/labels`,
+			'-f',
+			`labels[]=${this.mark}`
 		]);
 	}
 

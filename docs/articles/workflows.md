@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships nine, in [`templates/workflows/`](../../templates/workflows/): the three below, and six more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships thirteen, in [`templates/workflows/`](../../templates/workflows/): the four below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -38,6 +38,87 @@ Copy the `bug` entry from [`templates/workflows/bug.json`](../../templates/workf
 ```
 
 Then write `**Workflow:** bug` in the Feature.
+
+### `migrate`: move the code to a new library, version or API
+
+For a Feature that moves the code from one thing to another: a major upgrade (React 18 to 19, Node 20 to 24, Python 3.9 to 3.12), a swap (moment to date-fns, Jest to Vitest, request to `fetch`), or moving off a deprecated internal API. Each Ticket is one slice of the migration, and two Steps after the last Ticket finish what the Tickets left. It needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do.
+
+Its `prompt`, added to every Ticket's Session, has the agent:
+
+- change only what its Ticket's slice covers (a module, a package, one API), and keep behaviour the same;
+- leave the check passing at the end of the Ticket, so the branch can ship after each one. The old and the new may live side by side until the last Ticket, through a thin adapter where the slice meets code still on the old API;
+- use the new API the way its own docs and types say, not through a compatibility layer, unless the Ticket asks for one;
+- change no test's assertions except where the new API forces it, and say which and why in its final answer, with what still uses the old API, as `file:line`. That answer is the commit message, so a later Ticket reads it in `git log`; when the uses outnumber what fits, it names the folders and a count.
+
+Then two `afterAllTickets` Steps:
+
+- `leftovers` searches the whole repo, not only the diff, for what still uses the old: imports, calls, types, mocks, config, build and CI files, manifests, docs, and the adapters the Tickets added. It lists each in the notes folder as `file:line`, mechanical first (it has a direct counterpart in the new API), then those that need a decision. It changes no file.
+- `finish` moves each mechanical item to the new API, removes the adapters nothing calls any more, and leaves on the list what needs a decision: a behaviour that differs, an old feature with no counterpart, a change to a public interface, an assertion the move would change, or the old dependency's removal. It has `until: "the list in the notes folder is empty, or only items a person must decide remain"`, `maxRounds: 3` and a `budgetUsd` of 5. When the notes are missing, as on a later run on another machine, it searches the repo itself. What it leaves goes into the pull request body.
+
+Copy it from [`templates/workflows/migrate.json`](../../templates/workflows/migrate.json), and pick it with `**Workflow:** migrate`.
+
+### `migrate` and the network: the new version comes from outside
+
+A Session has no network ([What no setting changes](limits.md#what-no-setting-changes)), so no Ticket can install the new version, and a lockfile edited by hand will not install: its entries carry download addresses and hashes only the registry knows. `setup` (as `npm ci`) installs from the lockfile on the branch, outside the sandbox, once before a run's first Ticket, and again on a later run only when a lockfile, `.nvmrc` or `mise.toml` changed since; never between two Tickets of one run ([`setup`](configure.md#setup-install-what-the-build-needs)). So the prompt has every Ticket leave the manifest's versions, the lockfile and the toolchain files alone, and a Ticket that finds the new version not installed asks for it rather than building.
+
+Make the bump first, on a branch of its own, and have the Feature build on top of it with a `**Base:**` line, as a [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) does:
+
+1. On a branch from `main`, make the version change with the network: `npm install date-fns`, `npm install react@19 react-dom@19`, a new `.nvmrc` or `mise.toml` (with `setup` installing the toolchain it names, as `mise install && npm ci`), or the like. Commit the manifest and the lockfile, and push the branch.
+2. Name it in the Feature: `**Base:** deps/date-fns`. The build cuts the Feature's branch from it, `setup` installs the new version, and the Tickets change the code offline. The draft pull request opens against `main` and holds the bump's commits and the migration; the Review and the Steps read only what Nightjar added on top ([The Ticket contract](../ticket-contract.md)).
+
+A dependency bot's pull request is such a branch already. A swap adds the new package beside the old, so the check passes on that branch and each Ticket moves one slice. A major upgrade of one package replaces it, so the check may be red on that branch: then Ticket 1 makes it pass with the smallest changes the new version forces, and the Tickets after it move off what the new version deprecates. Moving off an internal API needs no bump and no `**Base:**` line. Removing the old package from the manifest and lockfile needs a reinstall, so `finish` leaves it on the list for a person, after the merge.
+
+The agent cannot read the new version's release notes or migration guide online either. It works from what is in the repo and installed: the Feature's body, the new version's type definitions, changelog and docs under `node_modules` or the vendor directory, and the errors and deprecation warnings the check prints. Paste the parts of the guide the migration needs into the Feature's spec, or commit the guide to the repo (on the bump branch, say) and name its path there.
+
+### Slice a migration into Tickets
+
+One Ticket per package or module, in a Build order from the leaves up: the code that depends on nothing else of the migration first, the code that calls it after. The Feature's shape is the usual one ([Write a Feature](write-a-feature.md)):
+
+```markdown
+# Move from moment to date-fns
+
+**Workflow:** migrate
+**Base:** deps/date-fns
+
+moment is in maintenance mode and is most of our bundle. Move every
+use to date-fns 4, installed on deps/date-fns beside moment. Dates
+must format and parse exactly as they do now, in every locale we ship.
+
+From the date-fns migration notes: format tokens differ (`YYYY` is
+`yyyy`, `DD` is `dd`, `Do` is `do`); date-fns never mutates and takes
+a native Date; durations are `intervalToDuration` and `formatDuration`.
+
+## Ticket 1: Move src/lib/dates to date-fns
+
+Rewrite the date helpers on date-fns. Their signatures stay the same.
+
+### Acceptance criteria
+
+- [ ] src/lib/dates imports nothing from moment
+- [ ] its specs pass unchanged
+
+## Ticket 2: Move src/reports to date-fns
+
+**Blocked by:** 1
+
+### Acceptance criteria
+
+- [ ] src/reports imports nothing from moment, through src/lib/dates or directly
+
+## Ticket 3: Move src/ui to date-fns
+
+**Blocked by:** 1
+
+### Acceptance criteria
+
+- [ ] src/ui imports nothing from moment
+```
+
+`leftovers` and `finish` then catch the uses no Ticket named, such as a test helper, a config file or a doc, and leave `moment` in `package.json` on the list for you to remove.
+
+### `migrate` beside `weekly-deps` and `botPulls`
+
+They bump versions; `migrate` changes the code to the new API. The [`weekly-deps` template](sources.md#shipped-templates) and a [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) each make a Feature with one Ticket, for a bump that passes, or passes after a small fix. When a bump needs more than that, such as a bot's red major upgrade, write a `migrate` Feature whose `**Base:**` line names the bot's branch, and slice the work into Tickets.
 
 ### `exploration`: answer a question, change no code
 
@@ -60,14 +141,17 @@ Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.js
 
 ## More recipes: a bot for each Feature
 
-Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that hunts for slow code, one that scans for security holes, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets and needs no skill. All but `design-review` need no `serve`, `localNetwork` or `allowedCommands`, so they run on macOS, Linux and WSL2 alike and widen nothing a Session may do; `design-review` looks at the running app, so it needs all three and does not run on every machine ([below](#design-review-needs-the-running-app)). Like every Step, each is advisory: what it leaves goes into the pull request body.
+Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that hunts for slow code, one that audits accessibility, one that scans for security holes, one that audits dependencies, one that reviews the code, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets and needs no skill. All but `design-review` need no `serve`, `localNetwork` or `allowedCommands`, so they run on macOS, Linux and WSL2 alike and widen nothing a Session may do; `design-review` looks at the running app, so it needs all three and does not run on every machine ([below](#design-review-needs-the-running-app)). Like every Step, each is advisory: what it leaves goes into the pull request body.
 
 | Recipe | Steps | What it does |
 | --- | --- | --- |
 | [`tests`](../../templates/workflows/tests.json) | `gaps`, then `cover` | `gaps` lists, in the notes folder, the behaviour the diff added or changed that no test covers, as `file:line`, worst first, and changes no file. `cover` writes a test for each, in the repo's own setup, breaks the code on purpose to see each new test fail, and changes only tests. A test that shows the code is wrong stays on the list, marked as a bug, for a person. Up to 3 rounds and $5. |
 | [`simplify`](../../templates/workflows/simplify.json) | `simplify` | Makes the code the diff added or changed simpler without changing what it does: a copy of an existing function, dead code, a wrapper with one caller, deep nesting. It keeps every public name and signature and changes no test, so the tests passing as they are shows nothing changed. Up to $5. |
 | [`performance`](../../templates/workflows/performance.json) | `profile`, then `speed-up` | `profile` reads the diff and the code on its path for what makes it slower or heavier than it needs to be (a query inside a loop, quadratic work, work redone on every call, blocking I/O on a request or UI path, a whole table read into memory, a cache that grows without bound, a missing index, a heavy import in a client bundle, needless re-renders) and lists each with its line, what its cost grows with and how sure it is, worst first. `speed-up` fixes each with the smallest change, keeping behaviour and changing no test, and leaves schema, API and readability trade-offs for a person. Up to 2 rounds and $5. It measures nothing: see [below](#performance-a-reading-not-a-measurement). |
+| [`accessibility`](../../templates/workflows/accessibility.json) | `a11y-audit`, then `a11y-fix` | `a11y-audit` reads the UI code the diff changed, in any framework (an interactive element that is not a native control or that a keyboard cannot reach, a control or image with no accessible name or alt text, a field with no label, wrong ARIA, focus removed, trapped or lost, skipped headings, colour as the only signal, contrast below AA that the code's colours or tokens show, animation with no `prefers-reduced-motion`, a fixed size that breaks at 200% zoom or 320px, an update with no live region) and lists each with its line, the WCAG 2.2 success criterion it breaks, who it blocks and how sure it is, worst first. It changes no file. `a11y-fix` fixes each with the smallest change, preferring a native element over ARIA, adds a test per fix where the repo has accessibility tests, and leaves new colours, layouts and copy for a person. Up to 2 rounds and $5. It reads the code, not the rendered page: see [below](#accessibility-the-code-not-the-rendered-page). |
 | [`security`](../../templates/workflows/security.json) | `scan`, then `harden` | `scan` reads the diff as an attacker would (unchecked input reaching a shell, query, path or deserializer; a missing permission check; a secret in the code; a new dependency or install script; code that does more than its Ticket asks) and lists each finding with its line, worst first. `harden` fixes the ones a Session can, each with a test, and leaves trade-offs and dependency changes for a person. Up to 2 rounds and $5. It holds nothing back: for a scan that must pass, see [below](#a-scan-that-must-pass-doesnt-go-in-a-step). |
+| [`deps`](../../templates/workflows/deps.json) | `audit`, then `trim` | `audit` lists, in the notes folder, each dependency the diff adds, removes, upgrades or downgrades in any manifest or lockfile, worst first, with what it can judge offline: a dependency the Feature does not need, or that an existing one or the standard library covers; a name that looks like a typo of a well-known package; a new install, postinstall or build script; a range looser than the repo's or a pin it does not use; a dev-only package added as a runtime one; a lockfile changed without its manifest, or the reverse. It also compares the licence of every package whose version changes, runtime or dev, direct, transitive, peer, optional or bundled, with the base branch's, and each peer and optional range a changed package or the repo declares, and lists each licence that changed or it could not read and each such range that changed, under a heading of its own even when there are none. It changes no file. `trim` removes a dependency the code does not need, by putting its manifest and lockfile lines back as the base branch has them, or moves one to the right section, and leaves anything that needs a reinstall or a new version, and every licence finding, for a person. Up to 2 rounds and $3. See [below](#deps-and-the-network) for what it cannot check. |
+| [`code-review`](../../templates/workflows/code-review.json) | `review`, then `address` | `review` reads the whole Feature's diff as one change, on `opus`, and lists in the notes folder what a reviewer would raise, worst first, each as `file:line` with what is wrong, a suggested fix, and whether a Session can fix it or a person must decide: two names or two helpers for one thing across Tickets, a pattern one Ticket follows and another does not, leftover debug output, commented-out code, a TODO with no issue, an error swallowed or its cause lost, edge cases at the boundaries (empty, null, overflow, concurrency, time zones), a name or comment that does not say what the code does, and what the repo's contribution guide asks for that the diff misses. It leaves out taste and what a formatter or linter enforces, and changes no file. `address` fixes what a Session can, with the smallest change in the repo's style, and leaves the rest for a person. Up to 2 rounds and $5. It is not the Review: see [below](#code-review-fixes-before-the-review). |
 | [`changelog`](../../templates/workflows/changelog.json) | `changelog` | Adds the Feature to `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) under the unreleased section, in the changelog's own headings and tense. A repo with no changelog, or one a release tool writes, gets no change. Up to $2. |
 | [`design-review`](../../templates/workflows/design-review.json) | `critique`, then `polish` | `critique` looks at the screens the diff changed in the running app, at a phone and a desktop width, and lists what is wrong, worst first, as `file:line` where it can: hierarchy, spacing, contrast and accessibility, a layout that breaks at either width, copy, and missing empty, loading and error states. It changes no file. `polish` fixes what a Session can, in the repo's own components and tokens, and leaves design and wording choices for a person. Up to 3 rounds and $8. Its `capture` gives the Review's Spec axis screenshots of the screens. It needs `ports`, the running app and a browser: see [below](#design-review-needs-the-running-app). |
 
@@ -86,6 +170,41 @@ A repo with a benchmark command can add it: put the command in the Workflow's `a
 It differs from `simplify`, which also keeps behaviour but aims at simpler code, not faster code: `simplify` folds a duplicate, `speed-up` moves a query out of a loop. Run both, `simplify` first, as below.
 
 The repo-wide version, a scheduled performance pass over the whole codebase like other factories' daily performance bots, is a `schedule` Source whose Feature picks this Workflow ([below](#bots-that-start-work-not-finish-it)).
+
+### `accessibility`: the code, not the rendered page
+
+The `accessibility` recipe reads the code; it does not look at the rendered page. Its Steps have no `serve` and drive no browser, so it runs on macOS, Linux and WSL2 alike, but it cannot see computed contrast (a colour set at run time, or text over an image), the real focus order, or what a screen reader announces. `a11y-audit` lists what the markup, components, styles and tokens show, and leaves out what it cannot tie to a line of the diff.
+
+A repo that wants the rendered page checked too can add `design-review`'s running app and screenshots: [Serve the app and reach localhost](#serve-the-app-and-reach-localhost) and [Screenshots as Evidence: `capture`](#screenshots-as-evidence-capture). The two differ in what they read: [`design-review`](#design-review-needs-the-running-app) looks at the rendered screens, and checks accessibility among hierarchy, layout and copy; `accessibility` goes deeper on the code, with a WCAG criterion for each finding, and runs on every machine.
+
+An accessibility check that must hold a Feature, such as axe in the test suite or a lint plugin like eslint-plugin-jsx-a11y, belongs in the `check` command, not a Step: see [A scan that must pass doesn't go in a Step](#a-scan-that-must-pass-doesnt-go-in-a-step).
+
+### `deps` and the network
+
+Every Session runs with no network ([What no setting changes](limits.md#what-no-setting-changes)), so no Step can run `npm audit`, `pip-audit`, `osv-scanner` or anything else that fetches advisories or a registry, and none can reinstall or regenerate a lockfile. `deps` works around that honestly: it reads the dependency changes the Feature's own diff makes and judges what the diff, the code and the files already on disk can tell it. It does not know whether a version has a known vulnerability.
+
+Licences are the one thing it checks for every package, not only the ones the Feature names: a dependency or a peer dependency that changes its licence in an upgrade is easy to miss. `audit` reads the old licence from the base branch's lockfile and the new one from the lockfile or the package's files on disk, and lists a licence it could not read as unverified rather than as unchanged, so the pull request body names every package a person has to look at. It checks `devDependencies`, and what only they bring in, as closely as runtime ones: a licence can bind a build tool or a test helper too, so it never skips one for being dev-only. A peer's licence can change without its installed version changing, when a package widens the range it accepts, and the same goes for an optional one, so `audit` also compares the `peerDependencies` and `optionalDependencies` ranges of each changed package, and of the repo's own manifest, with the base branch's: it checks the licence of the version the lockfile resolves, and lists a package whose new range admits versions not on disk, such as a new major, as unverified, naming the versions it newly admits. A peer whose `optional` flag in `peerDependenciesMeta` changed counts as a changed peer too: one that became required is now installed, bringing its licence into the tree, and one that became optional may no longer be. An optional package built for another platform is never on disk, so its lockfile entry is the only place `audit` can read its licence. A bundled package ships inside another package's tarball, listed in its `bundledDependencies`, with no line in your manifest, and its version can change when the package that bundles it upgrades: `audit` compares the bundled list and each bundled package's version and licence with the base branch's, from the lockfile's in-bundle entries or the files under the bundling package's `node_modules`. Where the lockfile records no licence, as `Cargo.lock` and `go.sum` do not, that can be most of them.
+
+`security`'s `scan` also flags a new dependency or install script, as one line among the rest of the diff. `deps` goes deeper on the dependencies alone: each one the diff changes, and whether the Feature needs it at all. Use both, or `deps` alone on a Feature that only changes dependencies.
+
+Pair it with the halves that need the network, which Nightjar runs outside the sandbox:
+
+- A known-vulnerability check that must hold a Feature goes in the `check` command, as `npm audit --audit-level=high` [below](#a-scan-that-must-pass-doesnt-go-in-a-step).
+- A licence rule that must hold a Feature goes there too, as a licence checker with an allow-list of the licences you accept: the check fails on the first package outside it, which `audit` can only report.
+- Dependency updates on a schedule come from the `weekly-deps` template ([Sources](sources.md#shipped-templates)).
+- A dependency bot's red pull requests come to a `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)).
+
+### `code-review` fixes before the Review
+
+Every build already ends with the [Review](configure.md#review), which reads the diff on its two axes and sends a Feature into Review rounds for what a Session can fix. `code-review` does not do that again. It differs in three ways:
+
+- **It fixes, and it runs first.** `review` lists and `address` fixes, all before the Review, so the issues a reviewer would raise and a Session can clear are gone by the time the Review reads the diff. The Review's budget and its rounds go to what is left, and fewer Features come back for a round.
+- **It reads the Feature as one change.** Each Ticket is built on its own, so no build sees that two Tickets named one thing twice or wrote the same helper twice. `review` looks for exactly that, along with the loose ends a build leaves.
+- **It is a second opinion.** `review` runs on `opus`, a different model from the `sonnet` the Tickets build on by default, since a different model finds partly different issues. Set its `model` to another one when your Tickets build on `opus`, or to whatever your repo prefers; `--model` wins over it, as over every Step's.
+
+What `address` leaves, and anything it gets wrong, the Review still sees, and like every Step it holds nothing back.
+
+A repo with a review skill of its own, such as a `/code-review` skill, can name it in the `review` prompt instead of the inline list. Run `nightjar doctor` after: it checks that a headless Session loads the skill, and a skill it cannot find is an error for that Workflow.
 
 ### `design-review` needs the running app
 
@@ -109,9 +228,11 @@ A Feature picks one Workflow, so to run several recipes on every Feature, copy t
 1. `gaps` and `cover`, from `tests.json`, so what follows runs under the new tests;
 2. `simplify`, from `simplify.json`;
 3. `profile` and `speed-up`, from `performance.json`, so they speed up the simpler code;
-4. `critique` and `polish`, from `design-review.json`, with its `serve`, `localNetwork`, `allowedCommands` and `capture` copied onto the one Workflow, on a machine where it runs;
-5. `scan` and `harden`, from `security.json`;
-6. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
+4. `a11y-audit` and `a11y-fix`, from `accessibility.json`;
+5. `critique` and `polish`, from `design-review.json`, with its `serve`, `localNetwork`, `allowedCommands` and `capture` copied onto the one Workflow, on a machine where it runs;
+6. `scan` and `harden`, from `security.json`, then `audit` and `trim`, from `deps.json`;
+7. `review` and `address`, from `code-review.json`, so they review the code as the Steps above left it;
+8. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
 
 Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
 
@@ -123,9 +244,11 @@ Some bots other factories run are not about one Feature's diff. Nightjar does th
 | --- | --- |
 | Dependency updates on a schedule | A `schedule` Source with the `weekly-deps` template ([Sources](sources.md#shipped-templates)) |
 | Fixing a dependency bot's red pull request | A `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)) |
+| A vulnerability audit of the dependencies | `npm audit` or another scanner in the `check` command ([below](#a-scan-that-must-pass-doesnt-go-in-a-step)), with the [`deps`](#deps-and-the-network) recipe for what a Feature's diff changes |
 | Turning alerts into issues | A `sentry` or `webhook` Source ([Sources](sources.md)) |
 | A CI doctor that fixes failed checks | `pullChecks`, on Nightjar's own drafts ([Going further](going-further.md#let-nightjar-fix-its-own-red-pull-requests-pullchecks)) |
 | Issue triage: is this ready to build? | `nightjar preflight` ([Check a Feature before the Go](preflight.md)) |
+| A migration bot that moves the repo to a new library or API | A Feature that picks the [`migrate`](#migrate-move-the-code-to-a-new-library-version-or-api) Workflow, built on the bump's branch |
 | A refactor or duplicate-code finder over the whole repo | `nightjar survey` ([Find code that is hard to change](survey.md)) |
 | Learning from failed runs | `nightjar retro` ([Learn from failures](retro.md)) |
 

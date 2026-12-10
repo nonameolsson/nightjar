@@ -694,19 +694,35 @@ function overviewMerged(all: Features, links: Links): Html {
 
 function overviewPull(all: Features, links: Links): Html {
 	const li = (c: PullCard) => {
-		// its cost and what the Code host said of it in one Muted run, which sits at the row's end
-		const facts = [
-			...(c.done === undefined ? [] : [escape(dollars(c.done.costUsd))]),
-			...(pullSaid(c) === '' ? [] : [escape(pullSaid(c))])
-		];
-		const said = facts.length === 0 ? html`` : html`<small>${joinHtml(facts, html` · `)}</small> `;
-		return overviewItem(c, links, notesText(c), html`${said}${pullCardLink(c)}`);
+		// its cost in Muted, then each fact of its pull request by its mark, worst first, as the Table and the Board draw them; draft or published is left to the link, which says it
+		const facts =
+			c.unsure === undefined
+				? pullBits(c.open, true)
+						.filter((b) => b.kind !== undefined)
+						.map((b) => b.html)
+				: [html`<small>${escape(c.unsure)}</small>`];
+		const cost =
+			c.done === undefined ? [] : [html`<small>${escape(dollars(c.done.costUsd))}</small>`];
+		const said = joinHtml([...cost, ...facts], html` `);
+		return overviewItem(
+			c,
+			links,
+			notesText(c),
+			html`${said === '' ? html`` : html`${said} `}${pullCardLink(c)}`
+		);
 	};
+	// those to fix first, and the head counts each fact by its mark
+	const tally = pullTally(all.pull);
 	const body =
 		all.pull.length === 0
 			? html`<p class="empty">none</p>`
-			: html`<ul>${joinHtml(all.pull.map(li))}</ul>`;
-	return overviewSection('pull', all.pull.length, body);
+			: html`<ul>${joinHtml(byHealth(all.pull).map(li))}</ul>`;
+	return overviewSection(
+		'pull',
+		all.pull.length,
+		body,
+		tally === '' ? '' : html`<span class="gt">${tally}</span>`
+	);
 }
 
 // A link to a pull request, a draft unless `text` says otherwise; a url that is not http stays text
@@ -719,32 +735,118 @@ const pullLinkHtml = (url: string, text: Html = html`draft pull request`, plain 
 // What a Pull request card says it is asked: a person who asked for changes waits for the Go
 const CHANGES_REQUESTED = 'changes requested: give the Go';
 
-// The facts of an open pull request, each as its markup and in plain words; the mark and the word of draft or published differ in shape as well as in hue
-function pullBits(lines: PullLines | undefined): PullBit[] {
+// The facts of an open pull request, each as its markup and in plain words (`short`, the Table's, names changes asked for without the step, which its tooltip keeps), what stands in the way first: a conflict, red Pull checks, changes asked for, Pull checks running, green ones, then draft or published. Each fact has a mark of its own shape as well as its hue (factMark), so no hue alone tells them apart; the mark and the word of draft or published differ in shape as well as in hue
+function pullBits(lines: PullLines | undefined, short = false): PullBit[] {
 	if (lines === undefined) return [];
 	const bits: PullBit[] = [];
+	const fact = (kind: PullMark, text: string = PULL_FACT_WORDS[kind]) =>
+		bits.push({
+			html: html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${escape(text)}</span>`,
+			text,
+			kind
+		});
+	if (lines.conflict === true) fact('conflict');
+	if (lines.checks === 'red') fact('red');
+	if (lines.changes === true) fact('changes', short ? PULL_FACT_WORDS.changes : CHANGES_REQUESTED);
+	if (lines.checks === 'running') fact('running');
+	if (lines.checks === 'green') fact('green');
 	if (lines.draft !== undefined) {
 		const word = lines.draft ? 'draft' : 'published';
 		const mark = html`<i class="prk ${word}"></i>`;
 		bits.push({ html: html`<span class="kind">${mark}${word}</span>`, text: word });
 	}
-	if (lines.checks !== undefined) {
-		const text = html`Pull checks ${lines.checks}`;
-		bits.push({ html: html`<span class="chk ${lines.checks}">${text}</span>`, text });
-	}
-	if (lines.conflict === true) {
-		bits.push({ html: html`<span class="cf">conflict</span>`, text: 'conflict' });
-	}
-	if (lines.changes === true) {
-		const text = CHANGES_REQUESTED;
-		bits.push({ html: html`<span class="ask">${text}</span>`, text });
-	}
 	return bits;
+}
+
+// What a fact of an open pull request says, and how it stands in the way: a conflict and red Pull checks are the Coding agent's to fix, changes asked for wait on the person, running ones on the Code host, green ones on nobody
+type PullMark = 'conflict' | 'red' | 'changes' | 'running' | 'green';
+
+// A fact's 14px mark: a square with a bang for a conflict, a ring with a cross for red Pull checks, a diamond with a bang for changes asked for, a half-filled ring while they run, a disc with a tick once green
+function factMark(kind: PullMark): Html {
+	const svg = (body: Html) =>
+		html`<svg class="fm" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${body}</svg>`;
+	const bang = html`<path class="fm-on" d="M7 3.8V7.6M7 9.6V10.2"/>`;
+	switch (kind) {
+		case 'conflict':
+			return svg(
+				html`<rect class="fm-fill" x="1.5" y="1.5" width="11" height="11" rx="2"/>${bang}`
+			);
+		case 'red':
+			return svg(
+				html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-line" d="M4.9 4.9L9.1 9.1M9.1 4.9L4.9 9.1"/>`
+			);
+		case 'changes':
+			return svg(
+				html`<rect class="fm-fill" x="2.75" y="2.75" width="8.5" height="8.5" rx="1" transform="rotate(45 7 7)"/>${bang}`
+			);
+		case 'running':
+			return svg(
+				html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-fill" d="M7 1.75A5.25 5.25 0 0 1 7 12.25Z"/>`
+			);
+		case 'green':
+			return svg(
+				html`<circle class="fm-fill" cx="7" cy="7" r="6"/><path class="fm-on" d="M4.3 7.2L6.2 9L9.7 5.2"/>`
+			);
+	}
+}
+
+// A fact's class and its word in a count, "2 conflict", "1 Pull checks green"
+const PULL_FACT_CLASS = {
+	conflict: 'cf',
+	red: 'chk red',
+	changes: 'ask',
+	running: 'chk running',
+	green: 'chk green'
+} as const satisfies Readonly<Record<PullMark, string>>;
+const PULL_FACT_WORDS = {
+	conflict: 'conflict',
+	red: 'Pull checks red',
+	changes: 'changes requested',
+	running: 'Pull checks running',
+	green: 'Pull checks green'
+} as const satisfies Readonly<Record<PullMark, string>>;
+
+// Where an open pull request stands, worst first, so the Table lists those to fix before those that are ready: to fix (a conflict or red Pull checks), changes asked for, checks running, ready (green), then unknown
+const PULL_HEALTH = ['fix', 'changes', 'running', 'ready', 'unknown'] as const;
+type PullHealth = (typeof PULL_HEALTH)[number];
+function pullHealth(lines: PullLines | undefined): PullHealth {
+	if (lines === undefined) return 'unknown';
+	if (lines.conflict === true || lines.checks === 'red') return 'fix';
+	if (lines.changes === true) return 'changes';
+	if (lines.checks === 'running') return 'running';
+	if (lines.checks === 'green') return 'ready';
+	return 'unknown';
+}
+
+// Pull request's cards, those to fix first, then changes asked for, running checks, green ones and unknown; the sort is stable, so each keeps the order it had
+const byHealth = (cards: readonly PullCard[]) =>
+	[...cards].sort(
+		(a, b) => PULL_HEALTH.indexOf(pullHealth(a.open)) - PULL_HEALTH.indexOf(pullHealth(b.open))
+	);
+
+// How many of Pull request's cards have each fact, by its mark, worst first: "1 conflict", or, `brief`, the Board's narrow Mat, the mark and the number with the words for a screen reader and a tooltip
+function pullTally(cards: readonly PullCard[], brief = false): Html {
+	return joinHtml(
+		(['conflict', 'red', 'changes', 'running', 'green'] as const).flatMap((kind) => {
+			const n = cards.filter(
+				(c) => c.unsure === undefined && pullBits(c.open).some((b) => b.kind === kind)
+			).length;
+			if (n === 0) return [];
+			const words = `${String(n)} ${PULL_FACT_WORDS[kind]}`;
+			return [
+				brief
+					? html`<span class="pf ${PULL_FACT_CLASS[kind]}" title="${escape(words)}">${factMark(kind)}<span aria-hidden="true">${n}</span><span class="sr">${escape(words)}</span></span>`
+					: html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${escape(words)}</span>`
+			];
+		}),
+		html` `
+	);
 }
 
 interface PullBit {
 	readonly html: Html;
 	readonly text: string;
+	readonly kind?: PullMark;
 }
 
 // A Pull request card's pull request link: a draft, unless the Code host says it was published
@@ -2100,10 +2202,9 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 }
 
 // The one fact a Pull request row says of its pull request: the worst the Code host said, from what stops a merge to what only waits; null when nothing is wrong or nothing is known
+// pullBits lists the facts worst first, so the first with a mark is the worst; in its short words, as a row's line is narrow, the drawer saying the whole
 function worstBit(lines: PullLines | undefined): PullBit | null {
-	const bits = pullBits(lines);
-	const find = (cls: string) => bits.find((b) => b.html.includes(`class="${cls}`)) ?? null;
-	return find('cf') ?? find('chk red') ?? find('ask') ?? find('chk running') ?? find('chk green');
+	return pullBits(lines, true).find((b) => b.kind !== undefined) ?? null;
 }
 
 // How long ago a pull request opened, in one unit the browser keeps current ("2h ago"), the exact time in its tooltip; nothing where the page does not know
@@ -2298,14 +2399,20 @@ const STANDINGS_KEY = html`<dl class="legend standings">${joinHtml(STANDINGS.map
 // Merged starts folded; the page's script keeps what the person chose in the browser
 const STARTS_FOLDED: Standing = 'merged';
 
-// A Mat: its dot, name, count and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
+// A Mat: its dot, name, count, for Pull request how many of its cards have each fact (by its mark), and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
 // `also`: a line under the Mat's head, before its Features, as Waiting on you's count of those handed back that stand in Pull request
-function group(state: Standing, count: number | null, body: Html, also: Html | '' = ''): Html {
+function group(
+	state: Standing,
+	count: number | null,
+	body: Html,
+	tally: Html | '' = '',
+	also: Html | '' = ''
+): Html {
 	const word = escape(STANDING_WORDS[state]);
 	const folded = state === STARTS_FOLDED;
 	const shown = count === null ? html`` : html`<i class="tally">${count}</i>`;
 	const fold = html`<button type="button" class="fold" data-mat="${state}" aria-expanded="${folded ? 'false' : 'true'}" aria-controls="mat-${state}" aria-label="${word} Features"></button>`;
-	return html`<section class="mat" data-state="${state}" data-folded="${folded ? 'true' : 'false'}"><div class="tab"><h2>${word}</h2>${shown}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${also}${body}</div></section>`;
+	return html`<section class="mat" data-state="${state}" data-folded="${folded ? 'true' : 'false'}"><div class="tab"><h2>${word}</h2>${shown}${tally === '' ? html`` : html`<span class="facts-tally">${tally}</span>`}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${also}${body}</div></section>`;
 }
 
 const copyable = (command: string) =>
@@ -2445,13 +2552,24 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 	else if (!all.waitingRead) note = none(html`not read yet`);
 	else if (all.trackerCannotList) note = none(html`not available from this Tracker`);
 	else if (cards === '') note = none(html`none`);
-	const pulls = joinHtml(all.pull.map((c) => pullRequestCard(c, links)));
+	const pulls = joinHtml(byHealth(all.pull).map((c) => pullRequestCard(c, links)));
 	const shelfCards = joinHtml((all.shelf ?? []).map((c) => shelfCard(c, links)));
 	const shelf = shelfEmpty(all, lists) ?? joinHtml([shelfCards, shelfMore(all, lists, links)]);
 	const mats: Record<Standing, Html> = {
-		waiting: group('waiting', waitingTally(all, lists), html`${note}${cards}`, handedInPull(all)),
+		waiting: group(
+			'waiting',
+			waitingTally(all, lists),
+			html`${note}${cards}`,
+			'',
+			handedInPull(all)
+		),
 		building: group('building', on ? all.building.length : null, building),
-		pull: group('pull', all.pull.length, pulls === '' ? none(html`none`) : pulls),
+		pull: group(
+			'pull',
+			all.pull.length,
+			pulls === '' ? none(html`none`) : pulls,
+			pullTally(all.pull, true)
+		),
 		queue: group('queue', known ? (all.queue?.length ?? null) : null, queued),
 		shelf: group('shelf', shelfTally(all, lists), shelf),
 		merged: group('merged', mergedTally(all), mergedBody(all, links))
@@ -2497,8 +2615,23 @@ function yourRow(card: FeatureCard, cause: Cause, action: Html, links: Links): H
 }
 
 // A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
-const causeGroup = (cause: Cause, rows: readonly Html[]): Html =>
-	html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${escape(causeWords(cause).label)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
+const causeGroup = (cause: Cause, rows: readonly Html[]): Html => {
+	const label = escape(causeWords(cause).label);
+	// a Cause the Code host told of a pull request wears that fact's mark and chip, as the Table and the Board draw it
+	const fact = CAUSE_FACT[cause];
+	const name =
+		fact === undefined
+			? label
+			: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
+	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${name} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
+};
+
+// The Causes that are a fact of a pull request, by that fact's mark
+const CAUSE_FACT: Partial<Readonly<Record<Cause, PullMark>>> = {
+	pullChecks: 'red',
+	conflict: 'conflict',
+	changes: 'changes'
+};
 
 // Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause in the order of the Cause list (the person's own first, unknown last). Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
@@ -2711,6 +2844,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		// the step the person can take on the Tracker, kept beside the outcome so a cut-off outcome never hides it
 		readonly action?: Html;
 		readonly progress: Progress | null;
+		// a Pull request row's open pull request, worst first
+		readonly health?: PullHealth;
 	}
 	// the cell's dollars, opening into the split when there is one
 	const costCell = (r: Row) => {
@@ -2799,13 +2934,25 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	}
 	for (const card of all.pull) {
 		const said = [pullSaid(card), ...notesOf(card)].filter((s) => s !== '').join(', ');
-		const runs = card.runs === undefined ? html`` : html`, ${runsText(card.runs)}`;
+		const runs = card.runs === undefined ? html`` : html` <small>${runsText(card.runs)}</small>`;
+		// each fact by its mark, so a conflict or red Pull checks stand out from green ones without reading; what the page cannot tell stays words
+		const facts =
+			card.unsure === undefined
+				? joinHtml(
+						// draft or published is left to the link, which says it
+						pullBits(card.open, true)
+							.filter((b) => b.kind !== undefined)
+							.map((b) => b.html),
+						html` `
+					)
+				: html`<small>${escape(card.unsure)}</small>`;
 		rows.push({
 			card,
 			state: 'pull',
+			health: pullHealth(card.open),
 			...ranFor(card.done),
 			outcome: said,
-			outcomeText: html`<small>${escape(said)}${runs}</small>`,
+			outcomeText: html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`,
 			// the pull request is the row's action, kept in view as a waiting row's Answer is
 			action: pullCardLink(card),
 			progress: card.progress
@@ -2839,11 +2986,26 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		)
 	);
 	// what needs the person first, as the stacked Board; the sort is stable, so each Standing keeps its own order
-	rows.sort((a, b) => PERSON_FIRST.indexOf(a.state) - PERSON_FIRST.indexOf(b.state));
+	// and within Pull request, those to fix before those that are ready
+	const healthRank = (r: Row) => (r.health === undefined ? 0 : PULL_HEALTH.indexOf(r.health));
+	rows.sort(
+		(a, b) =>
+			PERSON_FIRST.indexOf(a.state) - PERSON_FIRST.indexOf(b.state) || healthRank(a) - healthRank(b)
+	);
+	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark
+	const groupHead = (state: Standing, lead: boolean) => {
+		const mine = rows.filter((r) => r.state === state);
+		const tally =
+			state === 'pull'
+				? pullTally(mine.flatMap((r) => (r.card.state === 'pull' ? [r.card] : [])))
+				: html``;
+		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
+	};
 	const body = joinHtml(
 		rows.map((r, i) =>
 			joinHtml([
-				html`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
+				i > 0 && rows[i - 1]?.state === r.state ? html`` : groupHead(r.state, i === 0),
+				html`<tr data-state="${r.state}"${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
 				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id, links)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 			])
 		)
@@ -3989,7 +4151,7 @@ export function logbookMain(
 		head,
 		lost,
 		standing,
-		html`<div class="wf-body"><div class="wf-main">`,
+		html`<div class="wf-body lb-body"><div class="wf-main">`,
 		runCard(parts, entries),
 		// the whole Logbook, folded: the open part's entries are under the map already
 		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,

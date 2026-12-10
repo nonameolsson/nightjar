@@ -22,3 +22,7 @@ Give the Go starts the Build at once on a running `--watch`, not after its next 
 The buttons are labelled **Give the Go** (first written as Retry) and **Take over** (first written as Hand back), because Retry already means a Step or Session retry and Hand back reads as the person handing the work to Nightjar, when Nightjar is the one that hands back. The Build's state keeps the word Handed back. The text above keeps the names it was decided under.
 
 Give the Go and Take over are offered only on a Feature's latest Build, as they act on the Feature and not on the Build, and never on a Feature whose pull request has merged. Take over stays on a Draft opened Build: a Feature that needs a person is left alone by Nightjar, so it is how a person keeps a draft for themselves.
+
+## Settled Features leave the Fleet
+
+The Fleet lists only the Features still in play. A Feature whose latest Build opened its draft, or whose draft merged, is settled: the Fleet has nothing to stop or start on it, and its line made the Fleet a history rather than the place to find what needs you. It is on the Board, the Table and Measures, and its Builds on its Logbook page. Take over on a Draft opened Build stays where it was decided: the Session page's header offers it on the same terms, and the write checks it against the same rule.
