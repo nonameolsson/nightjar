@@ -1,0 +1,19 @@
+{
+	"steps": [
+		{
+			"name": "a11y-audit",
+			"description": "Reads the UI code the Feature's diff changed and lists each accessibility problem, worst first, with the WCAG success criterion it breaks and who it blocks. Measures no rendered page and changes no file.",
+			"point": "afterAllTickets",
+			"prompt": "Read the UI code this Feature's diff changed for accessibility problems, and list what you find. This is a reading of the code, not a measurement of the rendered page: open no browser. Change no file.\n\n1. Read the Feature's diff and find the UI code it added or changed, in any framework: markup, components, templates and styles. Read the components, styles and design tokens they use. Skip a file the diff does not touch.\n2. Look for: an interactive element that is not a native control, such as a clickable div or span, or one a keyboard cannot reach or operate; a control, input or icon button with no accessible name; an image with no alt text, or a decorative image that is not hidden from assistive technology; a form field with no label, or an error not tied to its field; an ARIA role or attribute that is wrong, redundant, or points at an id that does not exist; focus that is removed (outline: none with no replacement), trapped, or lost when a dialog opens or closes; heading levels that skip, or landmarks that are missing; colour as the only way something is shown; text or UI colours whose contrast you can work out from the code, from literal colours or design tokens, and that falls below WCAG AA; animation with no prefers-reduced-motion handling; a fixed size that breaks at 200% zoom or at 320px width; a dynamic update with no live region.\n3. For each finding, write one item: the code (as file:line), the WCAG 2.2 success criterion it breaks and its level, who it blocks (keyboard, screen reader, low vision, motion sensitivity), how sure you are, and whether a Session can fix it in the code or a person must decide, such as a new colour, a changed layout or new copy. Leave out a finding you cannot tie to a line of the diff.\n4. Put the items in one Markdown file in the notes folder, worst first: by WCAG level (A before AA), then by how badly a user is blocked, what stops someone using the screen before what only makes it harder. Write an empty list, with a line saying nothing was found, when nothing was.\n5. Change no file outside the notes folder. Fixing is the next Step's work."
+		},
+		{
+			"name": "a11y-fix",
+			"description": "Fixes each problem the audit listed with the smallest change, in the repo's own components and style, and leaves what needs a design decision on the list for a person.",
+			"point": "afterAllTickets",
+			"prompt": "Fix what the a11y-audit Step found, using the list in the notes folder.\n\n1. Read the list in the notes folder. When it is missing, as on a later run on another machine, work from the Feature's diff alone: read the UI code it changed and find the accessibility problems yourself.\n2. Fix each item a Session can fix in the code, with the smallest change that closes it, in the repo's own components and style. Prefer a native element over ARIA: a button rather than a div with role=\"button\", a label rather than aria-label. Add no dependency.\n3. Where the repo already has accessibility tests, such as axe, jest-axe, Testing Library queries by role or name, or Playwright's accessibility checks, add one test for each fix in that setup, beside the code's other tests, that fails without it. Where it has none, add none.\n4. Leave an item that needs a design decision, such as a new colour, a changed layout or new copy, on the list, marked as needing a decision, and say why.\n5. Take an item off the list once it is fixed. In your final answer, say which items you fixed and which are left.",
+			"until": "the list in the notes folder is empty, or only items a person must decide remain",
+			"maxRounds": 2,
+			"budgetUsd": 5
+		}
+	]
+}
