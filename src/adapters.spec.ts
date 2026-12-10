@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { importModule } from './adapter-module.js';
 import { makeAdapters } from './adapters.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { ConfigError, type Config } from './config.js';
@@ -32,6 +33,7 @@ const config = (over: Partial<Config>): Config => ({
 	allowedCommands: [],
 	signals: DEFAULT_SIGNAL_NAMES,
 	mark: DEFAULT_MARK,
+	issueStatus: false,
 	...over
 });
 
@@ -839,6 +841,47 @@ describe('makeAdapters and addMark', () => {
 		moduleFile('bad.mjs', `export const createTracker = () => (${trackerBody('addMark: 1,')});`);
 		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
 			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose addMark is not a function'
+		);
+	});
+});
+
+describe('makeAdapters and mirrorStanding', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos, calling the module with what it was given', async () => {
+		moduleFile(
+			'mirrors.mjs',
+			`export const written = []; export const createTracker = () => (${trackerBody('mirrorStanding: async (id, standing) => { written.push([id, standing]); },')});`
+		);
+		signedInAz();
+		const adapters = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './mirrors.mjs' },
+				codeHost: { ...repos, organization: 'other' }
+			}),
+			dir,
+			env()
+		);
+		await adapters.tracker.mirrorStanding?.('7', 'building');
+		const loaded = await importModule('./mirrors.mjs', dir);
+		expect(loaded.written).toEqual([['7', 'building']]);
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off, so it never writes a status', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('mirrorStanding' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose mirrorStanding is not a function', async () => {
+		moduleFile(
+			'bad.mjs',
+			`export const createTracker = () => (${trackerBody('mirrorStanding: 1,')});`
+		);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose mirrorStanding is not a function'
 		);
 	});
 });

@@ -19,6 +19,7 @@ const config = (over: Partial<Config>): Config => ({
 	allowedCommands: [],
 	signals: DEFAULT_SIGNAL_NAMES,
 	mark: DEFAULT_MARK,
+	issueStatus: false,
 	...over
 });
 

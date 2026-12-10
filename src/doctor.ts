@@ -70,11 +70,19 @@ export async function runDoctor(options: Omit<CheckOptions, 'failFast'>): Promis
 	// a broken Workflow or Source stops no build, but doctor says so in its code
 	if (failed > 0) {
 		const broken = checked.lines.filter((l) => l.status === 'fail');
+		// a line of neither a Workflow nor a Source is `issueStatus`'s: its write fails, and no build stops
+		const own = broken.filter((l) => l.only === undefined && l.source === undefined);
+		if (own.length === broken.length) {
+			console.error(
+				'nightjar: issueStatus cannot be written; fix it, then run `nightjar doctor` again.'
+			);
+			return 2;
+		}
 		const sources = broken.filter((l) => l.source !== undefined).length;
 		const what =
 			sources === 0
 				? 'a Workflow'
-				: sources === broken.length
+				: sources === broken.length - own.length
 					? 'a Source'
 					: 'a Workflow or Source';
 		console.error(`nightjar: ${what} cannot run; fix it, then run \`nightjar doctor\` again.`);
