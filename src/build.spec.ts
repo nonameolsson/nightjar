@@ -2249,6 +2249,32 @@ describe('buildFeature', () => {
 			});
 		});
 
+		it('records no Blocking Features when a Ticket handed back with a question, a red check or repeated failures stopped the run too', async () => {
+			const asks = makeWorld();
+			asks.tracker.add({ id: '11', title: 'Their Ticket' });
+			asks.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			await asks.tracker.block('3', '11');
+			// #2 asks a question, and #3 waits on Feature #10: the question is the cause the page shows
+			asks.acts['2'] = 'ask';
+			await buildFeature(deps(asks), setup(asks), '1');
+			const handed = asks.happened.find((h) => h.kind === 'needs-info' && h.ticket === null);
+			expect(handed).toBeDefined();
+			expect(handed).not.toHaveProperty('blocking');
+			const logged = asks.logbook.all().filter((e) => e.kind === 'handed');
+			expect(logged.length).toBeGreaterThan(0);
+			for (const entry of logged) expect(entry).not.toHaveProperty('blocking');
+
+			const red = makeWorld();
+			red.tracker.add({ id: '11', title: 'Their Ticket' });
+			red.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			await red.tracker.block('3', '11');
+			red.checkOk = false;
+			await buildFeature(deps(red), setup(red), '1');
+			const stopped = red.happened.find((h) => h.kind === 'needs-info' && h.ticket === null);
+			expect(stopped).toBeDefined();
+			expect(stopped).not.toHaveProperty('blocking');
+		});
+
 		it("keeps today's words on a Tracker without featureOf, and still hands it back before any Session", async () => {
 			const world = blockedWorld();
 			Reflect.deleteProperty(world.tracker, 'featureOf');

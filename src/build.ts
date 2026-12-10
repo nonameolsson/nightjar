@@ -2238,6 +2238,17 @@ class FeatureRun {
 		return this.blocked.filter((b) => left.some((w) => w.id === b.ticket.id));
 	}
 
+	// The Blocking Features a hand-back records as its cause: only when waiting on them is all that stopped the run, as the page says "Another Feature has to merge first" of it. A red check, repeated failures, or a Ticket this run handed back with a question or a note stopped it too, and its own cause stands.
+	private blockingRecord(
+		left: readonly Waiting[],
+		stoppedBy: { red: boolean; repeated: boolean }
+	): { blocking?: ItemId[] } {
+		if (stoppedBy.red || stoppedBy.repeated) return {};
+		if (left.some((t) => this.ticketCauses.has(t.id))) return {};
+		const outside = this.blockedOf(left);
+		return outside.length === 0 ? {} : { blocking: blockingIds(outside) };
+	}
+
 	// The Status note while `ticket` builds: Building, which Ticket of the Feature's it is, and the Tickets with their states. It rewrites the note and posts no comment.
 	private async noteBuilding(
 		ticket: Ticket,
@@ -3373,7 +3384,10 @@ class FeatureRun {
 				last.kind === 'repeated' ? `Tickets keep failing: ${last.why}` : 'it built nothing';
 			const cause = last.kind === 'repeated' ? REPEATED_CAUSE : this.ticketsCause(left);
 			const outside = this.blockedOf(left);
-			const blocking = outside.length === 0 ? {} : { blocking: blockingIds(outside) };
+			const blocking = this.blockingRecord(left, {
+				red: false,
+				repeated: last.kind === 'repeated'
+			});
 			this.deps.status.happened({
 				kind: 'needs-info',
 				feature: id,
@@ -3617,8 +3631,11 @@ class FeatureRun {
 				: last.kind === 'repeated'
 					? REPEATED_CAUSE
 					: this.ticketsCause(left);
-			// a stop with Tickets that wait on Blocking Features records them, whatever else stopped it
-			const blocking = blocked.length === 0 ? {} : { blocking: blockingIds(blocked) };
+			// a stop records Blocking Features only when waiting on them is all that stopped it
+			const blocking = this.blockingRecord(left, {
+				red: red !== null,
+				repeated: last.kind === 'repeated'
+			});
 			this.deps.status.happened({
 				kind: 'needs-info',
 				feature: id,
