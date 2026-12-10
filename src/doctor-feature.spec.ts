@@ -1,8 +1,8 @@
 // `nightjar doctor FEATURE` by its output, over a machine of stand-ins and a fake GitHub.
-import { fromAny } from '@total-typescript/shoehorn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { machine, type Machine } from './fakes/machine.js';
-import { GitHubCodeHost } from './github/code-host.js';
+import { GitHubCodeHost, type GitRunner } from './github/code-host.js';
+import { failed } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { runNightjar } from './main.js';
 import { branchFor } from './worktree.js';
@@ -146,7 +146,8 @@ describe('nightjar doctor FEATURE', () => {
 
 		it('names the Blocking Feature, links its draft pull request, says where it stands and what to do', async () => {
 			const github = blockedByOther(['factory-go']);
-			const host = new GitHubCodeHost('o/r', github.gh, fromAny({}));
+			const noGit: GitRunner = () => Promise.resolve(failed('no git here'));
+			const host = new GitHubCodeHost('o/r', github.gh, noGit);
 			const pull = await host.createDraft({
 				title: 'Other',
 				head: branchFor('5', 'Other'),
