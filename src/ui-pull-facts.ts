@@ -61,3 +61,19 @@ export const PULL_MARKS = [
 // A fact as the page draws it: its mark and its words (by default its own), on its hue's wash where it stands in the way
 export const factChip = (kind: PullMark, text: string = PULL_FACT_WORDS[kind]): Html =>
 	html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${escape(text)}</span>`;
+
+// What the Code host's last read says of an open pull request, as its marks, worst first: none where it says nothing that has one
+export function marksOf(read: {
+	readonly conflict?: boolean;
+	readonly checks?: 'red' | 'running' | 'green';
+	readonly changes?: boolean;
+}): PullMark[] {
+	const has: Readonly<Record<PullMark, boolean>> = {
+		conflict: read.conflict === true,
+		red: read.checks === 'red',
+		changes: read.changes === true,
+		running: read.checks === 'running',
+		green: read.checks === 'green'
+	};
+	return PULL_MARKS.filter((m) => has[m]);
+}

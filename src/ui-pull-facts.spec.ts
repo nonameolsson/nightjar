@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { factChip, factMark, PULL_FACT_CLASS, PULL_MARKS } from './ui-pull-facts.js';
+import { factChip, factMark, marksOf, PULL_FACT_CLASS, PULL_MARKS } from './ui-pull-facts.js';
 
 describe('the facts of an open pull request', () => {
 	it('draws each fact with a mark of its own shape, so no hue alone tells them apart', () => {
@@ -28,5 +28,15 @@ describe('the facts of an open pull request', () => {
 			'chk red',
 			'ask'
 		]);
+	});
+
+	it('reads what the Code host says of a pull request as its marks, worst first', () => {
+		expect(marksOf({ checks: 'green', changes: true, conflict: true })).toEqual([
+			'conflict',
+			'changes',
+			'green'
+		]);
+		expect(marksOf({ checks: 'red' })).toEqual(['red']);
+		expect(marksOf({ conflict: false, changes: false })).toEqual([]);
 	});
 });

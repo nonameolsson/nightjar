@@ -74,6 +74,7 @@ import {
 	PULL_FACT_CLASS,
 	PULL_FACT_WORDS,
 	PULL_MARKS,
+	marksOf,
 	type PullMark
 } from './ui-pull-facts.js';
 import { copyCommandForSession } from './session-copy.js';
@@ -4523,7 +4524,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			followed.state === 'going'
 				? (buildOfSession(readStatus(statusPath(at)), followed.session.id) ?? null)
 				: null;
-		return sessionWhere({
+		const where = sessionWhere({
 			session: followed.session,
 			entries: readEntries(ledgerPath(at)),
 			builds: () => readBuilds(at, factoryAt(at), {}),
@@ -4532,6 +4533,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			repo: o.repos?.().find((r) => r.root === at)?.name ?? lastRepo(ledgerPath(at)),
 			home: at === o.root
 		});
+		// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
+		const read =
+			at === o.root && where.pullUrl !== null
+				? pullsNow().cache?.open.find((p) => p.url === where.pullUrl)
+				: undefined;
+		return read === undefined ? where : { ...where, pullFacts: marksOf(read) };
 	};
 	// The Feature's Logbook, which the results tab reads for the Session's work; empty for a Session that works on no Feature.
 	const bookOf = (at: string, where: SessionWhere): readonly LogbookEntry[] =>
