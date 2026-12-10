@@ -69,11 +69,15 @@ Intake checks `Sentry-Hook-Signature`, the HMAC SHA-256 of the raw body with the
 
 ## Shipped templates
 
-Name one in a Source's `template`. `sentry` is the one above. `weekly-deps` has one Ticket, to update the dependencies the repo's check command still passes with, and goes with a schedule:
+Name one in a Source's `template`. `sentry` is the one above. `weekly-deps` goes with a schedule, and has one Ticket: move the code off the APIs that the installed versions of its dependencies mark as deprecated, so the next update has less to change:
 
 ```json
 "weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps" }
 ```
+
+It updates no dependency. A Session has no network, so it can't fetch a new version, and a lockfile edited by hand does not install. `setup` installs from the lockfile on the branch, outside the sandbox, once before a run's first Ticket, never between two Tickets ([`setup`](configure.md#setup-install-what-the-build-needs)). Its Ticket works from the versions already installed: the deprecation warnings the check prints, and the deprecated tags, changelogs and docs of the packages under `node_modules` or the vendor directory. It leaves the manifest and the lockfile as they are. A week with nothing to replace hands the Feature back as a Session that changed no file: close it.
+
+The updates themselves come from a dependency bot (Dependabot, Renovate) on its own schedule, which has the network. A [`botPulls` Source](#red-dependency-bot-pull-requests) has Nightjar fix the bot's pull requests that go red. A larger move, such as a major upgrade, is a Feature for the [`migrate` Workflow](workflows.md#migrate-move-the-code-to-a-new-library-version-or-api).
 
 ## Schedules
 
