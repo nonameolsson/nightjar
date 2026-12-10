@@ -2,6 +2,7 @@
 declare function two(n: number): string;
 declare function countdown(ms: number): string;
 declare function elapsed(ms: number): string;
+declare function ago(ms: number): string;
 declare function idText(id: string): string;
 declare const VIEWS: readonly string[];
 declare const FIRST_VIEW: string;
