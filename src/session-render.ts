@@ -189,6 +189,11 @@ function shown(
 	return out;
 }
 
+// A line as plain text for a view that draws no nesting (the Retro's tail, the live status tail): a Helper's line carries a mark, so what a Helper read is told from what the Session did.
+export const HELPER_MARK = '[Helper] ';
+export const markedText = (line: SessionLine): string =>
+	line.helper === undefined ? line.text : `${HELPER_MARK}${line.text}`;
+
 // What a view shows of a Transcript, in order. A line that does not parse, or a kind this does not know, is skipped. A tool call the `result` line lists as refused is marked so.
 export function renderSession(
 	lines: readonly string[],

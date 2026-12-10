@@ -231,6 +231,8 @@ interface World {
 	checkOk: boolean;
 	// what a red check prints, read by the real gate report with no gate set, or by the run's number (1 for the first check); unset, a red check reports one lint line
 	checkOutput: string | ((run: number) => string) | undefined;
+	// a red check and a red quick command whose whole output could not be saved to a file, so their results name none
+	outputUnsaved: boolean;
 	// a failing check that never ran, as a missing command makes
 	checkBroken: boolean;
 	// the run's Base runs, which two builds on one world share as two Slots do
@@ -458,6 +460,7 @@ function worldOf(o: {
 		models: undefined,
 		checkOk: true,
 		checkOutput: undefined,
+		outputUnsaved: false,
 		checkBroken: false,
 		baseRuns: baseRuns(undefined, turns),
 		baseTurns: turns,
@@ -636,7 +639,7 @@ function deps(world: World): Deps {
 					excerpt: red.excerpt,
 					fingerprint: red.fingerprint,
 					failing: red.failing,
-					saved: CHECK_OUTPUT,
+					...(world.outputUnsaved ? {} : { saved: CHECK_OUTPUT }),
 					...(red.cut ? { cut: true as const } : {})
 				});
 			}
@@ -654,7 +657,7 @@ function deps(world: World): Deps {
 				return Promise.resolve({
 					ok: false,
 					tail: red.report,
-					saved: QUICK_OUTPUT,
+					...(world.outputUnsaved ? {} : { saved: QUICK_OUTPUT }),
 					...(red.cut ? { cut: true as const } : {})
 				});
 			}
@@ -3775,6 +3778,22 @@ describe('buildFeature', () => {
 		expect(first).not.toHaveProperty('whole');
 	});
 
+	it('names no file for the check reader when the report cut the output and the whole of it was not saved', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.outputUnsaved = true;
+		world.checkOutput = [
+			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
+			' FAIL  src/a.spec.ts > a > adds',
+			'AssertionError: expected 3 to be 4'
+		].join('\n');
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [first] = askedOf(world, 'fix');
+		expect(first?.tail).toMatch(/lines cut from the middle/);
+		expect(first).not.toHaveProperty('whole');
+	});
+
 	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
 		const world = makeWorld();
 		world.checkOk = false;
@@ -6273,6 +6292,33 @@ describe('the Pull-check pass in --watch', () => {
 		// then Feature 10, built as before
 		expect(rest.map((r) => r.kind)).toEqual(['build', 'review']);
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
+	});
+
+	it("offers the check reader to a fix round after the Pull-check fix whose check's output was cut, and not to the Pull-check fix", async () => {
+		const world = makeWorld();
+		await redDraft(world);
+		world.checkOk = false;
+		world.checkOutput = [
+			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
+			' FAIL  src/a.spec.ts > a > adds',
+			'AssertionError: expected 3 to be 4'
+		].join('\n');
+		const fixed = world.fixAgent;
+		world.fixAgent = (req) => {
+			if (req.of.kind === 'build') world.checkOk = true;
+			return fixed(req);
+		};
+		await queue(watch(world), false);
+
+		const fixes = askedOf(world, 'fix');
+		const pullFix = fixes.find((f) => f.of.kind === 'pullChecks');
+		const after = fixes.find((f) => f.of.kind === 'build');
+		// the Pull-check fix's prompt holds only the Code host's log tail, with no file of the whole output
+		expect(pullFix).toBeDefined();
+		expect(pullFix).not.toHaveProperty('whole');
+		// the fix round after it ran the check, whose report cut the output and names the file
+		expect(after?.tail).toMatch(/lines cut from the middle/);
+		expect(after?.whole).toBe(CHECK_OUTPUT);
 	});
 
 	it('puts the Nightjar mark on the red draft it fixed, one from before the mark existed', async () => {
@@ -13348,6 +13394,21 @@ describe('Quick rounds', () => {
 			await buildFeature(ran(world).deps, quickSetup(world), '1');
 
 			expect(quickRounds(world)[0]?.whole).toBe(QUICK_OUTPUT);
+		});
+
+		it('not when its report cut the output and the whole of it was not saved', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.outputUnsaved = true;
+			world.quickOutput = Array.from(
+				{ length: 3000 },
+				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
+			).join('\n');
+			fixed(world);
+			await buildFeature(ran(world).deps, quickSetup(world), '1');
+
+			expect(quickRounds(world)[0]?.tail).toMatch(/lines cut from the middle/);
+			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
 		});
 
 		it('not when its report holds the whole output', async () => {
