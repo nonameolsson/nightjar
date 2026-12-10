@@ -421,6 +421,11 @@ describe('transcriptView', () => {
 			expect(bar).toContain(
 				'<li data-loop="2"><span class="tx-loop">loop 2</span> <span class="tx-loop-text">npm test · failed 3 times with the same output</span>'
 			);
+			// the loops sit in a fold, closed, keyed so a running Session's push keeps it open
+			expect(bar).toContain(
+				'<details class="tx-loops-fold" data-key="loops"><summary>2 loops <small>each with its Tool calls</small></summary><ol class="tx-loops">'
+			);
+			expect(bar).not.toContain('<details class="tx-loops-fold" data-key="loops" open');
 			// each Tool call of a loop is marked on its line, in words, and one in two loops names both
 			expect(page).toContain(
 				'<li id="call-1" class="tx-call" data-kind="command" data-failed="true" data-loop="1 2">'

@@ -188,11 +188,89 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(published).toContain('>Open pull request</a>');
 		expect(published).not.toContain('draft pull request');
 		const failing = cardOf(html, 'pull', 'Import');
-		expect(failing).toContain('<span class="chk red">Pull checks red</span>');
-		expect(failing).toContain('<span class="cf">conflict</span>');
+		// each fact by its mark, a conflict before red Pull checks: what stands in the way first
+		expect(failing).toMatch(
+			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+		);
 		const running = cardOf(html, 'pull', 'Search');
-		expect(running).toContain('<span class="chk running">Pull checks running</span>');
+		expect(running).toMatch(
+			/<span class="pf chk running"><svg class="fm"[^]*?<\/svg>Pull checks running<\/span>/
+		);
 		expect(running).not.toContain('conflict');
+	});
+
+	it("lists the Table's pull requests to fix first, each fact by its mark, under a head row that counts them", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const busy = await drafted(host, '3');
+		host.setChecks(busy, { pending: true, failed: [] });
+		const clash = await drafted(host, '4');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import', '4': 'Search' }));
+		const html = page(await look(host), lists);
+		const table = html.split('<div class="table">')[1] ?? '';
+		// the conflict, then the checks running, then the green ones, whatever the Queue order
+		expect(
+			[...table.matchAll(/<tr data-state="pull" data-health="(\w+)"[^>]*data-id="(\d+)"/g)].map(
+				(m) => `${m[2] ?? ''} ${m[1] ?? ''}`
+			)
+		).toEqual(['4 fix', '3 running', '2 ready']);
+		const head = /<tr class="group" data-group="pull"[^]*?<\/tr>/.exec(table)?.[0] ?? '';
+		expect(head).toContain('Pull request <span class="gn" data-group-count>3</span>');
+		expect(head).toMatch(/<span class="pf cf"><svg[^]*?<\/svg>1 conflict<\/span>/);
+		expect(head).toMatch(
+			/<span class="pf chk running"><svg[^]*?<\/svg>1 Pull checks running<\/span>/
+		);
+		expect(head).toMatch(/<span class="pf chk green"><svg[^]*?<\/svg>1 Pull checks green<\/span>/);
+		// the row's facts by their marks; draft is left to its link, which says it
+		const row = table.split('<tr ').find((r) => r.includes('data-id="4"')) ?? '';
+		expect(row).toMatch(/<span class="pf cf"><svg[^]*?<\/svg>conflict<\/span>/);
+		expect(row).not.toContain('class="kind"');
+		expect(row).toContain('draft pull request');
+	});
+
+	it("lists the Board's pull requests to fix first, and counts each fact by its mark in the Mat's head", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const clash = await drafted(host, '3');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import' }));
+		const html = page(await look(host), lists);
+		const pulls = mat(html, 'pull');
+		// the conflict first, whatever the order the Code host listed them in
+		expect(pulls.indexOf('Import')).toBeLessThan(pulls.indexOf('Export'));
+		const head = /<div class="tab">[^]*?<\/div>/.exec(pulls)?.[0] ?? '';
+		expect(head).toMatch(
+			/<span class="pf cf" title="1 conflict"><svg[^]*?<\/svg><span aria-hidden="true">1<\/span><span class="sr">1 conflict<\/span><\/span>/
+		);
+		expect(head).toContain('<span class="sr">1 Pull checks green</span>');
+		expect(head).not.toContain('Pull checks red');
+	});
+
+	it("lists the Overview's pull requests to fix first, each fact by its mark at the row's end, under a head that counts them", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const clash = await drafted(host, '3');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import' }));
+		const html = page(await look(host), lists);
+		const section =
+			(html.split('<div class="overview">')[1] ?? '')
+				.split('<section id="pull">')[1]
+				?.split('</section>')[0] ?? '';
+		expect(section.indexOf('Import')).toBeLessThan(section.indexOf('Export'));
+		const head = /<h2>[^]*?<\/h2>/.exec(section)?.[0] ?? '';
+		expect(head).toMatch(/<span class="gt"><span class="pf cf"><svg[^]*?<\/svg>1 conflict<\/span>/);
+		expect(head).toContain('1 Pull checks green</span>');
+		const row = section.split('<li>').find((r) => r.includes('Import')) ?? '';
+		expect(row).toMatch(
+			/<span class="end"><span class="pf cf"><svg[^]*?<\/svg>conflict<\/span> <a class="act ext"/
+		);
+		// draft is left to the link, which says it
+		expect(row).not.toContain('class="kind"');
 	});
 
 	it('says changes requested: give the Go for a trusted request nothing has answered', async () => {
