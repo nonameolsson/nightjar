@@ -1,4 +1,4 @@
-// GitHub Issues as a Tracker: a Feature is an issue with sub-issues; blocking links are issue dependencies.
+// GitHub Issues as a Tracker: a Feature is an issue with sub-issues; blocking links are issue dependencies. With `tracker.reach` "owner" (docs/adr/0026) it reads the issues of every repo of its repo's owner: one of its own repo is named by its number, one of another repo as `owner/name#N`.
 import { z } from 'zod';
 import { firstLine } from '../git.js';
 import {
@@ -40,6 +40,7 @@ import {
 	GitHubFailure,
 	IssueSchema,
 	PAGE,
+	repoOfApiUrl,
 	type GhRunner,
 	type RawIssue
 } from './api.js';
@@ -89,25 +90,28 @@ const MIRRORED_STATUSES = ['Todo', 'In progress', 'In review'] as const;
 // A write answers the issue with its status, which a repo without issue statuses leaves out.
 const StatusWrittenSchema = IssueSchema.extend({ status: IssueStatusSchema.nullish() });
 
-// The issue number an id names; GitHub has no other kind of id.
-function issue(id: ItemId): string {
-	if (!/^\d+$/.test(id)) throw new GitHubFailure(`${id} is no GitHub issue number.`);
-	return id;
+// GitHub keeps names without regard to case.
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+const ownerOf = (repo: string): string => repo.split('/')[0] ?? repo;
+
+// An issue as the Tracker reaches it: its repo and number, how a person names it (`#N` in the Tracker's own repo, `owner/name#N` in another), and its API path.
+interface Place {
+	readonly repo: string;
+	readonly n: string;
+	readonly ref: string;
+	readonly path: string;
 }
+
+// `owner/name#N`, an issue of another repo of the owner
+const QUALIFIED = /^([^/\s#]+\/[^/\s#]+)#(\d+)$/;
 
 // A lone issue has no sub-issues, open or closed, and no parent; with no summary GitHub cannot tell, so it is none.
 const isLone = (raw: RawIssue): boolean =>
 	raw.sub_issues_summary?.total === 0 && !raw.parent_issue_url;
 
-const toFeature = (raw: RawIssue): Feature => ({
-	id: String(raw.number),
-	title: raw.title,
-	body: raw.body ?? '',
-	...(isLone(raw) ? { lone: true as const } : {})
-});
-
 // the number an issue URL ends in
-const parentOf = (url: string): ItemId => url.slice(url.lastIndexOf('/') + 1);
+const numberOf = (url: string): number => Number(url.slice(url.lastIndexOf('/') + 1));
 
 // null where GitHub gave no summary, or one without the closed count; a lone issue is one Ticket
 function countOf(raw: RawIssue): TicketCount | null {
@@ -121,23 +125,93 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	private readonly api: GitHubApi;
 	readonly loneIssues = true;
 	private readonly counts = new Map<ItemId, TicketCount>();
-	private readonly trust: GitHubTrust;
+	// the rule for whose words count, by the repo whose write access it reads
+	private readonly trustByRepo = new Map<string, GitHubTrust>();
 	// the signed-in login, read once, for the Status note
 	private login: Promise<string> | null = null;
-	// the repo's Todo, In progress and In review, read once, for the issue status mirror
-	private statuses: Promise<ReadonlyMap<string, IssueStatus>> | null = null;
+	// each repo's Todo, In progress and In review, read once, for the issue status mirror
+	private readonly statuses = new Map<string, Promise<ReadonlyMap<string, IssueStatus>>>();
+	// the owner whose repos it reads, with `reach` "owner"; null when it reads its own repo alone
+	private readonly owner: string | null;
 
 	constructor(
 		readonly repo: string,
-		gh: GhRunner,
+		private readonly gh: GhRunner,
 		private readonly names: SignalNames,
 		// factory.json's trusted list; when set it replaces the write-access default
-		trusted?: readonly string[],
+		private readonly trusted?: readonly string[],
 		// the Nightjar mark's name, factory.json's `mark`
-		private readonly mark: string = DEFAULT_MARK
+		private readonly mark: string = DEFAULT_MARK,
+		// factory.json's tracker.reach: "owner" reads the issues of every repo of the repo's owner (docs/adr/0026)
+		reach: 'repo' | 'owner' = 'repo'
 	) {
 		this.api = new GitHubApi(repo, gh);
-		this.trust = new GitHubTrust(this.api, trusted);
+		this.owner = reach === 'owner' ? ownerOf(repo) : null;
+	}
+
+	// The issue an id names: a number is one of the Tracker's own repo; with reach "owner", `owner/name#N` is one of another repo of the owner.
+	private at(id: ItemId): Place {
+		if (/^\d+$/.test(id)) return this.place(this.repo, id);
+		const full = QUALIFIED.exec(id);
+		if (full !== null && this.owner !== null) {
+			const [, repo = '', n = ''] = full;
+			if (same(repo, this.repo)) return this.place(this.repo, n);
+			if (same(ownerOf(repo), this.owner)) return this.place(repo, n);
+			throw new GitHubFailure(
+				`${id} is an issue of ${ownerOf(repo)}, and this run reads the repos of ${this.owner} alone.`
+			);
+		}
+		throw new GitHubFailure(`${id} is no GitHub issue number.`);
+	}
+
+	private place(repo: string, n: string): Place {
+		return {
+			repo,
+			n,
+			ref: same(repo, this.repo) ? `#${n}` : `${repo}#${n}`,
+			path: `repos/${repo}/issues/${n}`
+		};
+	}
+
+	// The id of issue `number` of `repo`, as `at` reads it back: its number alone in the Tracker's own repo, and in any repo when it reads that one alone.
+	private idOf(repo: string, number: number): ItemId {
+		return this.owner === null || same(repo, this.repo)
+			? String(number)
+			: `${repo}#${String(number)}`;
+	}
+
+	// The id of an issue GitHub gave, in the repo its address names, else in `asked`, the repo the call was made of.
+	private idOfRaw(raw: RawIssue, asked: string): ItemId {
+		return this.idOf(this.repoOfRaw(raw, asked), raw.number);
+	}
+
+	private repoOfRaw(raw: RawIssue, asked: string): string {
+		return (raw.repository_url === undefined ? null : repoOfApiUrl(raw.repository_url)) ?? asked;
+	}
+
+	// The repo the item lives in, `owner/name`.
+	livesIn(id: ItemId): string {
+		return this.at(id).repo;
+	}
+
+	private toFeature(raw: RawIssue, asked: string): Feature {
+		return {
+			id: this.idOfRaw(raw, asked),
+			title: raw.title,
+			body: raw.body ?? '',
+			...(isLone(raw) ? { lone: true as const } : {})
+		};
+	}
+
+	// Write access on `repo` decides, unless factory.json's trusted list does.
+	private trustOf(repo: string): GitHubTrust {
+		const key = repo.toLowerCase();
+		let trust = this.trustByRepo.get(key);
+		if (trust === undefined) {
+			trust = new GitHubTrust(new GitHubApi(repo, this.gh), this.trusted);
+			this.trustByRepo.set(key, trust);
+		}
+		return trust;
 	}
 
 	private signalsOf(raw: RawIssue): Signal[] {
@@ -175,7 +249,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return waitingFrom((signal) => this.featuresWith(person, this.names[signal]));
 	}
 
-	// The open issues assigned to `person` that carry the explore Signal and not the working Signal, oldest first. A pull request that carries the label is no issue to explore.
+	// The open issues assigned to `person` that carry the explore Signal and not the working Signal, oldest first. A pull request that carries the label is no issue to explore. An Exploration runs in the Tracker's own repo, so only its issues are listed.
 	async explorations(person: string): Promise<WaitingExploration[]> {
 		const query = new URLSearchParams({
 			state: 'open',
@@ -249,43 +323,65 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return found;
 	}
 
+	// The open issues of every repo of the owner assigned to the signed-in login, as GitHub's one list across repos gives them (`GET /issues`), kept to the owner and to those `person` is an assignee of.
+	private async acrossOwner<T extends RawIssue>(
+		person: string,
+		params: Record<string, string>,
+		schema: z.ZodType<T[]>
+	): Promise<T[]> {
+		const query = new URLSearchParams({ filter: 'assigned', state: 'open', ...params });
+		const raw = await this.api.everyPage(
+			`list the issues assigned to ${person} across ${this.owner ?? this.repo}`,
+			`issues?${query.toString()}`,
+			schema,
+			(page) => page
+		);
+		return raw.filter((i) => {
+			const repo = i.repository_url === undefined ? null : repoOfApiUrl(i.repository_url);
+			return (
+				repo !== null &&
+				same(ownerOf(repo), this.owner ?? '') &&
+				(i.assignees ?? []).some((a) => same(a.login, person))
+			);
+		});
+	}
+
 	// the open Features assigned to `person` that carry the label, oldest first
 	private async featuresWith(person: string, label: string): Promise<Feature[]> {
-		const query = new URLSearchParams({
-			state: 'open',
-			labels: label,
-			assignee: person,
-			sort: 'created',
-			direction: 'asc',
-			per_page: '100'
-		});
-		const raw = await this.api.parse(
-			'list the assigned issues',
-			[`repos/${this.repo}/issues?${query.toString()}`],
-			z.array(IssueSchema)
-		);
+		const raw =
+			this.owner === null
+				? await this.api.parse(
+						'list the assigned issues',
+						[
+							`repos/${this.repo}/issues?${new URLSearchParams({ state: 'open', labels: label, assignee: person, sort: 'created', direction: 'asc', per_page: '100' }).toString()}`
+						],
+						z.array(IssueSchema)
+					)
+				: await this.acrossOwner(
+						person,
+						{ labels: label, sort: 'created', direction: 'asc' },
+						z.array(IssueSchema)
+					);
 		for (const i of raw) this.remember(i);
 		return raw
 			.filter(
 				(i) => i.pull_request === undefined && ((i.sub_issues_summary?.total ?? 0) > 0 || isLone(i))
 			)
-			.map(toFeature);
+			.map((i) => this.toFeature(i, this.repo));
 	}
 
 	// Every page of the person's open issues, newest update first, so the total counts them all; a Signal is a label the list cannot leave out, so it is read here.
 	async shelf(person: string, max: number): Promise<Shelf> {
-		const query = new URLSearchParams({
-			state: 'open',
-			assignee: person,
-			sort: 'updated',
-			direction: 'desc'
-		});
-		const raw = await this.api.everyPage(
-			`list the issues assigned to ${person}`,
-			`repos/${this.repo}/issues?${query.toString()}`,
-			z.array(UpdatedIssueSchema),
-			(page) => page
-		);
+		const params = { sort: 'updated', direction: 'desc' };
+		const raw =
+			this.owner === null
+				? await this.api.everyPage(
+						`list the issues assigned to ${person}`,
+						`repos/${this.repo}/issues?${new URLSearchParams({ state: 'open', assignee: person, ...params }).toString()}`,
+						z.array(UpdatedIssueSchema),
+						(page) => page
+					)
+				: await this.acrossOwner(person, params, z.array(UpdatedIssueSchema));
 		const shelved = raw.filter(
 			(i) =>
 				i.pull_request === undefined &&
@@ -295,7 +391,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		for (const i of shelved) this.remember(i);
 		return {
 			features: shelved.slice(0, max).map((i) => ({
-				...toFeature(i),
+				...this.toFeature(i, this.repo),
 				hasTickets: (i.sub_issues_summary?.total ?? 0) > 0,
 				updated: i.updated_at
 			})),
@@ -306,7 +402,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	// the sub-issue summary of every issue the lists gave, so counting a listed Feature costs no call
 	private remember(raw: RawIssue): void {
 		const count = countOf(raw);
-		const id = String(raw.number);
+		const id = this.idOfRaw(raw, this.repo);
 		if (count === null) this.counts.delete(id);
 		else this.counts.set(id, count);
 	}
@@ -318,13 +414,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			let count = this.counts.get(id) ?? null;
 			if (count === null) {
 				try {
-					const n = issue(id);
-					const raw = await this.api.parse(
-						`read issue #${n}`,
-						[`repos/${this.repo}/issues/${n}`],
-						IssueSchema
-					);
-					count = countOf(raw);
+					count = countOf(await this.read(this.at(id)));
 				} catch {
 					count = null;
 				}
@@ -334,23 +424,21 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return found;
 	}
 
+	private read(at: Place): Promise<RawIssue> {
+		return this.api.parse(`read issue ${at.ref}`, [at.path], IssueSchema);
+	}
+
 	async feature(id: ItemId): Promise<Feature> {
-		const n = issue(id);
-		return toFeature(
-			await this.api.parse(`read issue #${n}`, [`repos/${this.repo}/issues/${n}`], IssueSchema)
-		);
+		const at = this.at(id);
+		return this.toFeature(await this.read(at), at.repo);
 	}
 
 	async standing(id: ItemId): Promise<Standing> {
-		const n = issue(id);
-		const raw = await this.api.parse(
-			`read issue #${n}`,
-			[`repos/${this.repo}/issues/${n}`],
-			IssueSchema
-		);
+		const at = this.at(id);
+		const raw = await this.read(at);
 		const parent =
 			raw.sub_issues_summary?.total === 0 && raw.parent_issue_url
-				? parentOf(raw.parent_issue_url)
+				? this.idOf(repoOfApiUrl(raw.parent_issue_url) ?? at.repo, numberOf(raw.parent_issue_url))
 				: undefined;
 		return {
 			assignees: (raw.assignees ?? []).map((a) => a.login),
@@ -360,59 +448,59 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	}
 
 	async tickets(featureId: ItemId): Promise<Ticket[]> {
-		const n = issue(featureId);
-		const self = await this.api.parse(
-			`read issue #${n}`,
-			[`repos/${this.repo}/issues/${n}`],
-			IssueSchema
-		);
+		const at = this.at(featureId);
+		const self = await this.read(at);
 		// a lone issue is its own Ticket, ready by being given the Go
 		if (isLone(self)) {
+			const id = this.idOf(at.repo, self.number);
 			return [
 				loneTicket(
-					{ id: n, title: self.title, body: self.body ?? '' },
+					{ id, title: self.title, body: self.body ?? '' },
 					this.signalsOf(self),
-					await this.blockedBy(n),
+					await this.blockedBy(id),
 					self.state === 'open'
 				)
 			];
 		}
 		const children = await this.api.parse(
-			`list the sub-issues of #${n}`,
-			[`repos/${this.repo}/issues/${n}/sub_issues?${PAGE}`],
+			`list the sub-issues of ${at.ref}`,
+			[`${at.path}/sub_issues?${PAGE}`],
 			z.array(IssueSchema)
 		);
 		const tickets: Ticket[] = [];
 		for (const child of children) {
+			const id = this.idOfRaw(child, at.repo);
 			tickets.push({
-				id: String(child.number),
+				id,
 				title: child.title,
 				body: child.body ?? '',
 				open: child.state === 'open',
 				signals: this.signalsOf(child),
-				blockedBy: await this.blockedBy(String(child.number))
+				blockedBy: await this.blockedBy(id)
 			});
 		}
 		return tickets;
 	}
 
 	private async blockedBy(id: ItemId) {
-		const n = issue(id);
+		const at = this.at(id);
 		const raw = await this.api.parse(
-			`list what blocks #${n}`,
-			[`repos/${this.repo}/issues/${n}/dependencies/blocked_by?${PAGE}`],
+			`list what blocks ${at.ref}`,
+			[`${at.path}/dependencies/blocked_by?${PAGE}`],
 			z.array(IssueSchema)
 		);
-		return raw.map((i) => ({ id: String(i.number), open: i.state === 'open' }));
+		return raw.map((i) => ({ id: this.idOfRaw(i, at.repo), open: i.state === 'open' }));
 	}
 
+	// Each comment's author is trusted by factory.json's trusted list, else by write access to the repo the issue lives in.
 	async comments(id: ItemId): Promise<Comment[]> {
-		const n = issue(id);
+		const at = this.at(id);
 		const raw = await this.api.parse(
-			`list the comments on #${n}`,
-			[`repos/${this.repo}/issues/${n}/comments?${PAGE}`],
+			`list the comments on ${at.ref}`,
+			[`${at.path}/comments?${PAGE}`],
 			z.array(CommentSchema)
 		);
+		const trust = this.trustOf(at.repo);
 		const comments: Comment[] = [];
 		for (const c of raw) {
 			const author = c.user?.login ?? '';
@@ -420,34 +508,31 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 				author,
 				body: c.body ?? '',
 				at: c.created_at,
-				trusted: await this.trust.isTrusted(author, c.author_association)
+				trusted: await trust.isTrusted(author, c.author_association)
 			});
 		}
 		return comments;
 	}
 
-	// The issues (or pull requests) the body and comments refer to as `#12`, `o/r#12` or a link, each read with its comments. Only these are read: what they refer to is not followed. A reference GitHub does not answer for is skipped, and the tries are capped, as anyone may write a thousand references.
+	// The issues (or pull requests) the body and comments refer to as `#12`, `o/r#12` or a link, in the repo the issue lives in, each read with its comments. Only these are read: what they refer to is not followed. A reference GitHub does not answer for is skipped, and the tries are capped, as anyone may write a thousand references.
 	async referenced(id: ItemId, max: number): Promise<ReferencedItem[]> {
-		const n = issue(id);
-		const subject = await this.feature(n);
-		const texts = [subject.body, ...(await this.comments(n)).map((c) => c.body)];
-		const candidates = [...new Set(texts.flatMap((text) => referencesIn(text, this.repo)))].filter(
-			(r) => r !== n
+		const at = this.at(id);
+		const subject = await this.feature(id);
+		const texts = [subject.body, ...(await this.comments(id)).map((c) => c.body)];
+		const candidates = [...new Set(texts.flatMap((text) => referencesIn(text, at.repo)))].filter(
+			(r) => r !== at.n
 		);
 		const found: ReferencedItem[] = [];
 		for (const ref of candidates.slice(0, max * REFERENCE_TRIES)) {
 			if (found.length >= max) break;
 			try {
-				const raw = await this.api.parse(
-					`read issue #${ref}`,
-					[`repos/${this.repo}/issues/${ref}`],
-					IssueSchema
-				);
+				const raw = await this.read(this.place(at.repo, ref));
+				const refId = this.idOf(at.repo, raw.number);
 				found.push({
-					id: String(raw.number),
+					id: refId,
 					title: raw.title,
 					body: raw.body ?? '',
-					comments: await this.comments(ref)
+					comments: await this.comments(refId)
 				});
 			} catch {
 				// one that cannot be read is left out, and the next is read in its place
@@ -457,32 +542,32 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	}
 
 	trusts(person: string): Promise<boolean> {
-		return this.trust.isTrusted(person);
+		return this.trustOf(this.repo).isTrusted(person);
 	}
 
 	// GitHub drops an assignee it cannot assign without a word, so the answer is read for them.
 	async assign(id: ItemId, person: string): Promise<void> {
-		const n = issue(id);
+		const at = this.at(id);
 		const got = await this.api.parse(
-			`assign #${n} to ${person}`,
-			['-X', 'POST', `repos/${this.repo}/issues/${n}/assignees`, '-f', `assignees[]=${person}`],
+			`assign ${at.ref} to ${person}`,
+			['-X', 'POST', `${at.path}/assignees`, '-f', `assignees[]=${person}`],
 			IssueSchema
 		);
-		const held = (got.assignees ?? []).some((a) => a.login.toLowerCase() === person.toLowerCase());
+		const held = (got.assignees ?? []).some((a) => same(a.login, person));
 		if (!held) {
 			throw new GitHubFailure(
-				`GitHub did not assign #${n} to ${person}, who cannot be assigned issues on ${this.repo}.`
+				`GitHub did not assign ${at.ref} to ${person}, who cannot be assigned issues on ${at.repo}.`
 			);
 		}
 	}
 
 	async addSignal(id: ItemId, signal: Signal): Promise<void> {
-		const n = issue(id);
+		const at = this.at(id);
 		const label = this.names[signal];
-		await this.api.call(`label #${n} ${label}`, [
+		await this.api.call(`label ${at.ref} ${label}`, [
 			'-X',
 			'POST',
-			`repos/${this.repo}/issues/${n}/labels`,
+			`${at.path}/labels`,
 			'-f',
 			`labels[]=${label}`
 		]);
@@ -490,34 +575,39 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 
 	// The Nightjar mark as an issue label; GitHub takes a label the issue already has without a fault, and makes a label the repo lacks.
 	async addMark(id: ItemId): Promise<void> {
-		const n = issue(id);
-		await this.api.call(`label #${n} ${this.mark}`, [
+		const at = this.at(id);
+		await this.api.call(`label ${at.ref} ${this.mark}`, [
 			'-X',
 			'POST',
-			`repos/${this.repo}/issues/${n}/labels`,
+			`${at.path}/labels`,
 			'-f',
 			`labels[]=${this.mark}`
 		]);
 	}
 
-	// The repo's issue statuses Nightjar writes (Todo, In progress, In review), by name. Read once per Tracker; a read that failed is not kept, so the next asks again. Throws a GitHubFailure naming what the repo lacks.
-	issueStatuses(): Promise<ReadonlyMap<string, IssueStatus>> {
-		this.statuses ??= this.readStatuses().catch((fault: unknown) => {
-			this.statuses = null;
-			throw fault;
-		});
-		return this.statuses;
+	// The issue statuses Nightjar writes (Todo, In progress, In review) of `repo`, the Tracker's own by default, by name. Read once per repo; a read that failed is not kept, so the next asks again. Throws a GitHubFailure naming what the repo lacks.
+	issueStatuses(repo: string = this.repo): Promise<ReadonlyMap<string, IssueStatus>> {
+		const key = repo.toLowerCase();
+		let read = this.statuses.get(key);
+		if (read === undefined) {
+			read = this.readStatuses(repo).catch((fault: unknown) => {
+				this.statuses.delete(key);
+				throw fault;
+			});
+			this.statuses.set(key, read);
+		}
+		return read;
 	}
 
-	private async readStatuses(): Promise<ReadonlyMap<string, IssueStatus>> {
+	private async readStatuses(repo: string): Promise<ReadonlyMap<string, IssueStatus>> {
 		const listed = await this.api.find(
 			'list the issue statuses',
-			[`repos/${this.repo}/planning-statuses`],
+			[`repos/${repo}/planning-statuses`],
 			z.array(IssueStatusSchema)
 		);
 		if (listed === null) {
 			throw new GitHubFailure(
-				`${this.repo} has no issue statuses (GitHub answered 404 to planning-statuses). Turn issue statuses on for the repo (a public preview feature), or take issueStatus out of factory.json.`
+				`${repo} has no issue statuses (GitHub answered 404 to planning-statuses). Turn issue statuses on for the repo (a public preview feature), or take issueStatus out of factory.json.`
 			);
 		}
 		const found = new Map<string, IssueStatus>();
@@ -528,7 +618,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		const missing = MIRRORED_STATUSES.filter((name) => !found.has(name));
 		if (missing.length > 0) {
 			throw new GitHubFailure(
-				`The issue statuses of ${this.repo} lack ${missing.join(' and ')} (it has ${listed.map((s) => s.name).join(', ') || 'none'}). Add ${missing.length === 1 ? 'it' : 'them'} to the repo's issue statuses, or take issueStatus out of factory.json.`
+				`The issue statuses of ${repo} lack ${missing.join(' and ')} (it has ${listed.map((s) => s.name).join(', ') || 'none'}). Add ${missing.length === 1 ? 'it' : 'them'} to the repo's issue statuses, or take issueStatus out of factory.json.`
 			);
 		}
 		return found;
@@ -536,50 +626,51 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 
 	// Writes the issue's own status (docs/adr/0043). Only Todo, In progress and In review are ever sent, never Done, Not planned or Duplicate, which would close the issue. A closed issue is left alone: a status of another category would reopen it.
 	async mirrorStanding(id: ItemId, standing: MirroredStanding): Promise<void> {
-		const n = issue(id);
+		const at = this.at(id);
 		// a Tracker module's caller may pass what the type forbids
 		if (!Object.hasOwn(STATUS_OF, standing)) {
-			throw new GitHubFailure(`${standing} is no Standing to write to #${n}'s status.`);
+			throw new GitHubFailure(`${standing} is no Standing to write to ${at.ref}'s status.`);
 		}
 		const name = STATUS_OF[standing];
-		const status = (await this.issueStatuses()).get(name);
-		if (status === undefined) throw new GitHubFailure(`${this.repo} has no issue status ${name}.`);
-		const path = `repos/${this.repo}/issues/${n}`;
-		const now = await this.api.parse(`read issue #${n}`, [path], IssueSchema);
+		const status = (await this.issueStatuses(at.repo)).get(name);
+		if (status === undefined) throw new GitHubFailure(`${at.repo} has no issue status ${name}.`);
+		const now = await this.read(at);
 		if (now.state === 'closed') return;
 		// GitHub takes the status's name, not its id (docs.github.com/en/rest/issues/issues#update-an-issue)
 		const written = await this.api.parse(
-			`set the status of #${n} to ${name}`,
-			['-X', 'PATCH', path, '-f', `status=${status.name}`],
+			`set the status of ${at.ref} to ${name}`,
+			['-X', 'PATCH', at.path, '-f', `status=${status.name}`],
 			StatusWrittenSchema
 		);
 		// a status GitHub did not take is no write
 		const left = written.status?.name;
 		if (left !== undefined && left !== status.name) {
-			throw new GitHubFailure(`GitHub left #${n} in ${left} after it was asked to set ${name}.`);
+			throw new GitHubFailure(
+				`GitHub left ${at.ref} in ${left} after it was asked to set ${name}.`
+			);
 		}
 	}
 
 	async removeSignal(id: ItemId, signal: Signal): Promise<void> {
-		const n = issue(id);
+		const at = this.at(id);
 		const label = this.names[signal];
 		const got = await this.api.raw([
 			'-X',
 			'DELETE',
-			`repos/${this.repo}/issues/${n}/labels/${encodeURIComponent(label)}`
+			`${at.path}/labels/${encodeURIComponent(label)}`
 		]);
 		if (!got.ok && !/404|Label does not exist/.test(got.err + got.out)) {
-			throw new GitHubFailure(`gh could not take ${label} off #${n}: ${firstLine(got.err)}`);
+			throw new GitHubFailure(`gh could not take ${label} off ${at.ref}: ${firstLine(got.err)}`);
 		}
 	}
 
 	// The comment's own address, which GitHub answers with.
 	async comment(id: ItemId, body: string): Promise<string | undefined> {
-		const n = issue(id);
-		const made = await this.api.call(`comment on #${n}`, [
+		const at = this.at(id);
+		const made = await this.api.call(`comment on ${at.ref}`, [
 			'-X',
 			'POST',
-			`repos/${this.repo}/issues/${n}/comments`,
+			`${at.path}/comments`,
 			'-f',
 			`body=${body}`
 		]);
@@ -589,11 +680,11 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 
 	// Every page of the comments is read, so a note made among more than one page's worth is still found.
 	async statusNote(id: ItemId, body: string): Promise<void> {
-		const n = issue(id);
+		const at = this.at(id);
 		const me = await this.signedIn();
 		const listed = await this.api.everyPage(
-			`list the comments on #${n}`,
-			`repos/${this.repo}/issues/${n}/comments`,
+			`list the comments on ${at.ref}`,
+			`${at.path}/comments`,
 			z.array(CommentSchema.extend({ id: z.number() })),
 			(page) => page
 		);
@@ -605,10 +696,10 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			await this.comment(id, body);
 			return;
 		}
-		await this.api.call(`edit the Status note on #${n}`, [
+		await this.api.call(`edit the Status note on ${at.ref}`, [
 			'-X',
 			'PATCH',
-			`repos/${this.repo}/issues/comments/${String(found.id)}`,
+			`repos/${at.repo}/issues/comments/${String(found.id)}`,
 			'-f',
 			`body=${body}`
 		]);
@@ -616,34 +707,25 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 
 	// Closed as completed, the way a person closes an issue that is done. One already closed is left as it is, so an issue a person ruled out as not planned stays so.
 	async closeFeature(id: ItemId): Promise<void> {
-		const n = issue(id);
-		const path = `repos/${this.repo}/issues/${n}`;
-		const raw = await this.api.parse(`read issue #${n}`, [path], IssueSchema);
+		const at = this.at(id);
+		const raw = await this.read(at);
 		if (raw.state === 'closed') return;
 		const closed = await this.api.parse(
-			`close #${n} as completed`,
-			['-X', 'PATCH', path, '-f', 'state=closed', '-f', 'state_reason=completed'],
+			`close ${at.ref} as completed`,
+			['-X', 'PATCH', at.path, '-f', 'state=closed', '-f', 'state_reason=completed'],
 			IssueSchema
 		);
 		if (closed.state !== 'closed') {
-			throw new GitHubFailure(`GitHub left #${n} still open after it was asked to close it.`);
+			throw new GitHubFailure(`GitHub left ${at.ref} still open after it was asked to close it.`);
 		}
 	}
 
 	// The title and body only; the state, the labels and the assignees stay as they are.
 	async rewriteFeature(id: ItemId, { title, body }: ItemText): Promise<void> {
-		const n = issue(id);
+		const at = this.at(id);
 		await this.api.parse(
-			`rewrite #${n}`,
-			[
-				'-X',
-				'PATCH',
-				`repos/${this.repo}/issues/${n}`,
-				'-f',
-				`title=${title}`,
-				'-f',
-				`body=${body}`
-			],
+			`rewrite ${at.ref}`,
+			['-X', 'PATCH', at.path, '-f', `title=${title}`, '-f', `body=${body}`],
 			IssueSchema
 		);
 	}
@@ -657,26 +739,33 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return this.login;
 	}
 
+	// `#N` for an issue of the Tracker's own repo, `owner/name#N` for one of another repo.
 	reference(id: ItemId): TicketReference {
-		return { id, text: `#${issue(id)}` };
+		return { id, text: this.at(id).ref };
 	}
 
-	async createFeature({ title, body }: ItemText): Promise<ItemId> {
+	// A Feature is opened in the Tracker's own repo.
+	async createFeature(text: ItemText): Promise<ItemId> {
+		return this.idOf(this.repo, await this.open(this.repo, text));
+	}
+
+	private async open(repo: string, { title, body }: ItemText): Promise<number> {
 		const made = await this.api.parse(
 			`open the issue ${title}`,
-			['-X', 'POST', `repos/${this.repo}/issues`, '-f', `title=${title}`, '-f', `body=${body}`],
+			['-X', 'POST', `repos/${repo}/issues`, '-f', `title=${title}`, '-f', `body=${body}`],
 			IssueSchema
 		);
-		return String(made.number);
+		return made.number;
 	}
 
+	// A Ticket is opened in the repo its Feature lives in.
 	async createTicket(featureId: ItemId, ticket: ItemText): Promise<ItemId> {
-		const id = await this.createFeature(ticket);
-		const n = issue(featureId);
-		await this.api.call(`make #${id} a sub-issue of #${n}`, [
+		const feature = this.at(featureId);
+		const id = this.idOf(feature.repo, await this.open(feature.repo, ticket));
+		await this.api.call(`make ${this.at(id).ref} a sub-issue of ${feature.ref}`, [
 			'-X',
 			'POST',
-			`repos/${this.repo}/issues/${n}/sub_issues`,
+			`${feature.path}/sub_issues`,
 			'-F',
 			`sub_issue_id=${String(await this.databaseId(id))}`
 		]);
@@ -684,11 +773,11 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	}
 
 	async block(id: ItemId, blocker: ItemId): Promise<void> {
-		const n = issue(id);
-		await this.api.call(`mark #${n} blocked by #${issue(blocker)}`, [
+		const at = this.at(id);
+		await this.api.call(`mark ${at.ref} blocked by ${this.at(blocker).ref}`, [
 			'-X',
 			'POST',
-			`repos/${this.repo}/issues/${n}/dependencies/blocked_by`,
+			`${at.path}/dependencies/blocked_by`,
 			'-F',
 			`issue_id=${String(await this.databaseId(blocker))}`
 		]);
@@ -696,13 +785,9 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 
 	// GitHub's own id of issue `id`, which the sub-issue and dependency calls take.
 	private async databaseId(id: ItemId): Promise<number> {
-		const n = issue(id);
-		const raw = await this.api.parse(
-			`read issue #${n}`,
-			[`repos/${this.repo}/issues/${n}`],
-			IssueSchema
-		);
-		if (raw.id === undefined) throw new GitHubFailure(`GitHub gave no id for #${n}.`);
+		const at = this.at(id);
+		const raw = await this.read(at);
+		if (raw.id === undefined) throw new GitHubFailure(`GitHub gave no id for ${at.ref}.`);
 		return raw.id;
 	}
 }

@@ -34,7 +34,8 @@ export async function dryRunReady(
 			: {
 					own,
 					others: true,
-					recorded: recordedRepos(ready.env?.HOME ?? homedir()).map((r) => r.name)
+					recorded: recordedRepos(ready.env?.HOME ?? homedir()).map((r) => r.name),
+					...(adapters.ownerReach === undefined ? {} : { owner: true })
 				};
 	const publish = publishPass(config.publish, adapters.codeHost, config.conflicts);
 	// the pass's own fix never runs in a dry run; only its drafts are listed

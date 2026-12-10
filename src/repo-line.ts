@@ -74,7 +74,7 @@ export function inProject(named: string, own: string): string | null {
 	return [...parts.slice(0, -1), wanted.at(-1) ?? ''].join('/');
 }
 
-// Which repos a run builds in (docs/adr/0022): its Home repo, and with an Azure Repos Code host every other repo of the Home repo's project.
+// Which repos a run builds in (docs/adr/0022): its Home repo, and with an Azure Repos Code host every other repo of the Home repo's project; on GitHub with `tracker.reach` "owner" (docs/adr/0026), every other repo of the Home repo's owner.
 export interface RepoReach {
 	// the Home repo, as its Code host names it
 	readonly own: string;
@@ -82,6 +82,8 @@ export interface RepoReach {
 	readonly others: boolean;
 	// the repos the person's runs have built in, as ~/.nightjar/ records them
 	readonly recorded: readonly string[];
+	// GitHub with `tracker.reach` "owner": the others are the repos of own's owner, and a Feature with no `**Repo:**` line builds in the repo it lives in, so it is never skipped for lacking one
+	readonly owner?: boolean;
 }
 
 // A run that builds in its one repo, as before ADR 0022: it skips a Feature that names another.
@@ -102,12 +104,12 @@ export function manyRepos(reach: RepoReach, bodies: readonly string[]): boolean 
 	return reach.recorded.some(other) || bodies.some((b) => otherRepo(b, reach) !== null);
 }
 
-// Why a run skips a Feature with this body, or null when it keeps it. It keeps a Feature whose `**Repo:**` line names a repo it builds in, or names no repo (a fault the build hands back, as it does a bad `**Base:**` line). With no line, it keeps the Feature unless it builds in more than one repo (`many`), as it never guesses which. A run that does not know its repo's name (`reach` null) keeps every Feature.
+// Why a run skips a Feature with this body, or null when it keeps it. It keeps a Feature whose `**Repo:**` line names a repo it builds in, or names no repo (a fault the build hands back, as it does a bad `**Base:**` line). With no line, it keeps the Feature unless it builds in more than one repo (`many`), as it never guesses which; on GitHub with `tracker.reach` "owner" it keeps it, as the Feature builds in the repo it lives in. A run that does not know its repo's name (`reach` null) keeps every Feature.
 export function skipWhy(body: string, reach: RepoReach | null, many = false): string | null {
 	if (reach === null) return null;
 	const named = repoOf(body);
 	if (named === null) {
-		return many
+		return many && reach.owner !== true
 			? 'it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
 			: null;
 	}
@@ -117,5 +119,6 @@ export function skipWhy(body: string, reach: RepoReach | null, many = false): st
 	}
 	if (inProject(named.repo, reach.own) !== null) return null;
 	const project = reach.own.split('/').slice(0, -1).join('/');
-	return `its \`**Repo:**\` line names \`${named.repo}\`, which is not a repo of \`${project}\`, the project this run builds in`;
+	const what = reach.owner === true ? 'owner' : 'project';
+	return `its \`**Repo:**\` line names \`${named.repo}\`, which is not a repo of \`${project}\`, the ${what} this run builds in`;
 }

@@ -99,6 +99,26 @@ describe('nightjar doctor', () => {
 		expect(out).toContain('  ok    reach: owner, one run for the repos of o, under a lock on o');
 	});
 
+	it('lists the Features of every repo of the owner with reach "owner", and would skip one that names a repo of another owner', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, tracker: { type: 'github', reach: 'owner' } });
+		const lone = (title: string, body: string) => ({
+			title,
+			body,
+			state: 'open' as const,
+			labels: ['factory-go'],
+			assignees: ['ann']
+		});
+		github.other('o/other').issue(lone('Over there', 'Some words.'));
+		const far = github.issue(lone('Far away', '**Repo:** p/elsewhere'));
+		expect(await start()).toBe(0);
+		expect(out.filter((l) => l.startsWith('nightjar:'))).toEqual([
+			'nightjar: would build #1 One escape',
+			'nightjar: would build #o/other#1 Over there (a lone issue)',
+			`nightjar: would skip #${String(far)} Far away: its \`**Repo:**\` line names \`p/elsewhere\`, which is not a repo of \`o\`, the owner this run builds in`
+		]);
+	});
+
 	it('is what --dry-run does', async () => {
 		expect(await doctor({ argv: ['--dry-run'] })).toBe(0);
 		expect(out).toContain('nightjar: would build #1 One escape');

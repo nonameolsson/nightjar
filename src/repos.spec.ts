@@ -126,6 +126,60 @@ describe('whether a repo’s factory.json agrees with the Home repo’s', () => 
 	});
 });
 
+// GitHub with tracker.reach "owner" (docs/adr/0026)
+describe('whether a GitHub repo’s factory.json agrees with the Home repo’s', () => {
+	const GH_HOME: Config = {
+		...HOME,
+		tracker: { type: 'github', repo: 'o/r', reach: 'owner' },
+		codeHost: { type: 'github', repo: 'o/r' }
+	};
+	const mine = (change: Partial<Config> = {}): Config => ({
+		...GH_HOME,
+		tracker: { type: 'github' },
+		codeHost: { type: 'github' },
+		...change
+	});
+
+	it('agrees when it names the same Signals and itself, or no repo, as its Code host; its tracker.repo of the owner and its reach are its own', () => {
+		expect(disagreement(GH_HOME, mine(), 'o/other')).toBeNull();
+		expect(
+			disagreement(GH_HOME, mine({ codeHost: { type: 'github', repo: 'O/Other' } }), 'o/other')
+		).toBeNull();
+		expect(
+			disagreement(
+				GH_HOME,
+				mine({ tracker: { type: 'github', repo: 'o/issues', reach: 'repo' } }),
+				'o/other'
+			)
+		).toBeNull();
+	});
+
+	it.each([
+		[
+			'a Tracker of another owner',
+			mine({ tracker: { type: 'github', repo: 'p/issues' } }),
+			"its factory.json's tracker.repo names the owner `p`, and the run builds in the repos of `o`"
+		],
+		[
+			'a Code host on another repo',
+			mine({ codeHost: { type: 'github', repo: 'o/r' } }),
+			"its factory.json's codeHost names `o/r`, not this repo"
+		],
+		[
+			'Azure Repos as its Code host',
+			mine({ codeHost: { ...HOME.codeHost } }),
+			"its factory.json's codeHost is `azure-devops`, not GitHub"
+		],
+		[
+			'another Signal name',
+			mine({ signals: { ...DEFAULT_SIGNALS, go: 'build-it' } }),
+			"its factory.json names the go Signal `build-it`, and the Home repo's names `factory-go`"
+		]
+	])('does not when it names %s', (_name, own, why) => {
+		expect(disagreement(GH_HOME, own, 'o/other')).toBe(why);
+	});
+});
+
 describe('the ledgers of every repo a run builds in', () => {
 	let home: string;
 	beforeEach(() => {

@@ -9,10 +9,11 @@ import { firstLine, run, type Env } from './git.js';
 import { SIGNALS } from './signals.js';
 import { BRANCH_PREFIX } from './worktree.js';
 import { ledgerPath, readEntries, record } from './ledger.js';
-import { inProject, namesRepo, otherRepo, type RepoReach } from './repo-line.js';
+import { inProject, namesRepo, otherRepo, repoOf, type RepoReach } from './repo-line.js';
 import { cloneFolder, recordedRepos, recordRepo } from './repo-record.js';
 import { why } from './say.js';
 import type { SpendStore } from './spend.js';
+import type { Tracker } from './tracker.js';
 import { defaultBranch } from './worktree.js';
 
 // What a repo's work is made of: its checkout, its own factory.json and its Code host.
@@ -26,6 +27,8 @@ export interface RepoParts {
 	readonly rules: string | null;
 	// the Workflows that cannot run in this repo, by name, with the reason
 	readonly workflowProblems: Readonly<Record<string, string>>;
+	// the run's Tracker as a build here names its items, where that differs from the Home repo's (SiblingRepo.tracker); left out, the run's own
+	readonly tracker?: Tracker;
 }
 
 // The work of one repo: its Setup and the Deps a build there runs on.
@@ -44,11 +47,15 @@ export interface RunReposOptions {
 	readonly env: Env;
 	// another repo of the Home repo's project; left out, the run builds in its Home repo alone
 	readonly sibling?: (repo: string) => SiblingRepo;
+	// GitHub with `tracker.reach` "owner" (docs/adr/0026): the other repos are those of the Home repo's owner, and a Feature builds in the repo it lives in unless its `**Repo:**` line names another
+	readonly owner?: boolean;
 	// a repo's Setup and Deps, the run's own with the repo's parts in them
 	readonly make: (parts: RepoParts) => Pick<RepoWork, 'setup' | 'deps'>;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+const ownerOf = (repo: string) => repo.split('/')[0] ?? repo;
 
 // A `trusted` list as it is read: without regard to case or order, and left out apart from any list, even an empty one.
 const loginsOf = (trusted: readonly string[] | undefined) =>
@@ -77,6 +84,10 @@ export function disagreement(home: Config, own: Config, name: string): string | 
 			return `its factory.json names the featureType \`${ot.featureType}\`, and ${theirs} \`${ht.featureType}\``;
 		}
 	}
+	// on GitHub the repo's tracker.repo and tracker.reach are its own (docs/adr/0026): only its owner must be the run's, the owner of `name`
+	if (ot.type === 'github' && ot.repo !== undefined && !same(ownerOf(ot.repo), ownerOf(name))) {
+		return `its factory.json's tracker.repo names the owner \`${ownerOf(ot.repo)}\`, and the run builds in the repos of \`${ownerOf(name)}\``;
+	}
 	if (JSON.stringify(loginsOf(own.trusted)) !== JSON.stringify(loginsOf(home.trusted))) {
 		return `its factory.json has ${listed(own.trusted)}, and the Home repo's has ${listed(home.trusted)}`;
 	}
@@ -91,6 +102,15 @@ export function disagreement(home: Config, own: Config, name: string): string | 
 		return `its factory.json names the branchPrefix \`${own.branchPrefix ?? BRANCH_PREFIX}\`, and ${theirs} \`${home.branchPrefix ?? BRANCH_PREFIX}\``;
 	}
 	const host = own.codeHost;
+	if (ht.type === 'github') {
+		if (host.type !== 'github')
+			return `its factory.json's codeHost is \`${host.type}\`, not GitHub`;
+		// left out, the codeHost is the repo's own origin, which is this repo
+		if (host.repo !== undefined && !same(host.repo, name)) {
+			return `its factory.json's codeHost names \`${host.repo}\`, not this repo`;
+		}
+		return null;
+	}
 	if (host.type !== 'azure-devops') {
 		return `its factory.json's codeHost is \`${host.type}\`, not Azure Repos`;
 	}
@@ -114,12 +134,18 @@ export class RunRepos {
 	readonly reach = (): RepoReach => ({
 		own: this.o.home.name,
 		others: this.o.sibling !== undefined,
-		recorded: recordedRepos(this.o.homeDir).map((r) => r.name)
+		recorded: recordedRepos(this.o.homeDir).map((r) => r.name),
+		...(this.o.owner === true ? { owner: true } : {})
 	});
 
-	// The work of the repo a Feature with this body builds in: the Home repo's, or another repo's, fetched afresh. A repo whose factory.json is missing, cannot be read or disagrees with the Home repo's gives the Home repo's work with the reason as its refusal. A fault in git is thrown.
-	async forFeature(body: string): Promise<RepoWork> {
-		const other = otherRepo(body, this.reach());
+	// The work of the repo a Feature with this body builds in: the Home repo's, or another repo's, fetched afresh. With `livesIn`, the repo the Feature lives in, a Feature with no `**Repo:**` line builds there (docs/adr/0026). A repo whose factory.json is missing, cannot be read or disagrees with the Home repo's gives the Home repo's work with the reason as its refusal. A fault in git is thrown.
+	async forFeature(body: string, livesIn: string | null = null): Promise<RepoWork> {
+		const reach = this.reach();
+		if (repoOf(body) === null && livesIn !== null && reach.owner === true) {
+			const full = inProject(livesIn, reach.own);
+			return full === null || namesRepo(full, reach.own) ? this.home : this.open(full, true);
+		}
+		const other = otherRepo(body, reach);
 		if (other === null) return this.home;
 		return this.open(other, true);
 	}
@@ -194,7 +220,8 @@ export class RunRepos {
 			repo: repo.repo,
 			baseBranch: (await defaultBranch(root, this.o.env)) ?? 'main',
 			rules,
-			workflowProblems: {}
+			workflowProblems: {},
+			...(repo.tracker === undefined ? {} : { tracker: repo.tracker })
 		};
 		return { ...parts, name: repo.repoName, ...this.o.make(parts) };
 	}

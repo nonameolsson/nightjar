@@ -401,8 +401,14 @@ const gone = (feedbackId: string, n: string) =>
 // Everything after it in a body is the references Nightjar placed.
 const REFERENCES_MARK = '<!-- nightjar:references -->';
 
-// A GitHub issue, #N, gets `Closes` so GitHub closes it on merge; any other Tracker's reference, such as AB#N, stays as written.
-const placed = (r: TicketReference) => (/^#\d+$/.test(r.text) ? `Closes ${r.text}` : r.text);
+// A GitHub issue gets `Closes` so GitHub closes it on merge: `#N`, and one of `repo` named in full, as `#N`; one of another repo stays `owner/name#N`, which GitHub closes too. Any other Tracker's reference, such as AB#N, stays as written.
+function placed(r: TicketReference, repo: string): string {
+	if (/^#\d+$/.test(r.text)) return `Closes ${r.text}`;
+	const full = /^([^/\s#]+\/[^/\s#]+)#(\d+)$/.exec(r.text);
+	if (full === null) return r.text;
+	const [, named = '', n = ''] = full;
+	return named.toLowerCase() === repo.toLowerCase() ? `Closes #${n}` : `Closes ${r.text}`;
+}
 
 const toPull = (raw: z.infer<typeof PullSchema>): Pull => ({ id: raw.number, url: raw.html_url });
 
@@ -678,7 +684,7 @@ export class GitHubCodeHost implements CodeHost {
 
 	async placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void> {
 		const { text, lines } = split(await this.body(pull));
-		const added = references.map(placed).filter((l) => !lines.includes(l));
+		const added = references.map((r) => placed(r, this.repo)).filter((l) => !lines.includes(l));
 		if (added.length === 0) return;
 		await this.setBody(pull, join(text, [...lines, ...added]));
 	}

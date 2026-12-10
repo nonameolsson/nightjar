@@ -169,6 +169,18 @@ describe('GitHubCodeHost', () => {
 		expect(lines).toEqual(['AB#7', 'PROJ-123', 'Closes #2']);
 	});
 
+	it('closes an issue of another repo as owner/name#N, and one of its own repo named in full as #N (docs/adr/0026)', async () => {
+		const pull = onePull('Body');
+		const host = new GitHubCodeHost('o/r', fakeGh(...pull.routes).gh, noGit);
+		await host.placeReferences(PULL, [
+			{ id: 'o/other#4', text: 'o/other#4' },
+			{ id: '5', text: 'O/R#5' },
+			{ id: '6', text: '#6' }
+		]);
+		const lines = pull.body().split('<!-- nightjar:references -->\n')[1]?.split('\n');
+		expect(lines).toEqual(['Closes o/other#4', 'Closes #5', 'Closes #6']);
+	});
+
 	it('comments on the pull request', async () => {
 		const { gh, calls } = fakeGh(on('POST', 'repos/o/r/issues/9/comments', ok({})));
 		await new GitHubCodeHost('o/r', gh, noGit).comment(PULL, 'A review');

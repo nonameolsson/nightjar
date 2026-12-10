@@ -16,7 +16,14 @@ import {
 import type { CodeHost } from './code-host.js';
 import { CONFIG_FILE, ConfigError, type Config } from './config.js';
 import { run, type Env } from './git.js';
-import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
+import {
+	GitHubApi,
+	ghFix,
+	ghRunner,
+	repoFromRemote,
+	siblingRemote as gitHubSiblingRemote,
+	type GhRunner
+} from './github/api.js';
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
@@ -27,6 +34,7 @@ import {
 	canSweep,
 	FEATURE_WRITER_METHODS,
 	type FeatureWriter,
+	type ItemId,
 	type SweepMaker,
 	type TicketReference,
 	type Tracker
@@ -55,10 +63,12 @@ export interface Adapters {
 	readonly checkIssueStatuses?: () => Promise<string>;
 	// the Tracker as one that also reads a Sweep and makes a Feature under it (docs/adr/0023), or why it cannot
 	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
-	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
+	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: Azure Repos does, and GitHub with `tracker.reach` "owner" (docs/adr/0026)
 	readonly sibling?: (repo: string) => SiblingRepo;
 	// the GitHub owner whose repos one run is for, where the Home repo's `tracker.reach` is "owner" (docs/adr/0026); left out otherwise
 	readonly ownerReach?: string;
+	// the repo an item lives in, in full, where the Tracker reads the items of many repos (GitHub with `tracker.reach` "owner"); left out otherwise
+	readonly livesIn?: (id: ItemId) => string;
 }
 
 // Another repo of the Home repo's project on its Code host.
@@ -71,6 +81,8 @@ export interface SiblingRepo {
 	readonly repoName: string;
 	// where git fetches the repo from, for a run that has not fetched it yet
 	readonly remote: () => Promise<string>;
+	// the run's Tracker as a build in this repo names its items, where that differs from the Home repo's: on GitHub an issue of the Home repo is `owner/name#N` here, and one of this repo `#N`
+	readonly tracker?: Tracker;
 }
 
 // How a check's failure is said with its fix; one whose message says it already is kept as it is.
@@ -157,6 +169,10 @@ interface TrackerBundle {
 	readonly page?: (id: string) => string;
 	// set for GitHub with `reach: "owner"`: the owner of the Tracker's repo
 	readonly ownerReach?: string;
+	// set for GitHub with `reach: "owner"`: the repo an issue lives in
+	readonly livesIn?: (id: ItemId) => string;
+	// set for GitHub: the repo whose issues `#N` names
+	readonly issuesRepo?: string;
 }
 
 type TrackerSpec<K extends TrackerKind> = Extract<Config['tracker'], { type: K }>;
@@ -207,15 +223,18 @@ const TRACKERS: {
 	},
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
+		const reach = spec.reach ?? 'repo';
 		const tracker = new GitHubTracker(
 			named,
 			m.gh,
 			m.config.signals,
 			m.config.trusted,
-			m.config.mark
+			m.config.mark,
+			reach
 		);
 		return {
 			tracker,
+			issuesRepo: named,
 			checkIssueStatuses: async () => {
 				await tracker.issueStatuses();
 				return `${named} has the issue statuses Todo, In progress and In review`;
@@ -227,10 +246,22 @@ const TRACKERS: {
 			cannotSweep:
 				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
 			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`,
-			...(spec.reach === 'owner' ? { ownerReach: named.split('/')[0] ?? named } : {})
+			...(reach === 'owner'
+				? { ownerReach: named.split('/')[0] ?? named, livesIn: (id: ItemId) => tracker.livesIn(id) }
+				: {})
 		};
 	}
 };
+
+// The Tracker as a build in the GitHub repo `repo` names its items: `#N`, an issue of `issuesRepo`, in full, and one of `repo` itself as `#N`, so the draft's text and its `Closes` lines name each issue where it lives.
+function namedFrom(tracker: Tracker, issuesRepo: string, repo: string): Tracker {
+	return referencing(tracker, (r) => {
+		const own = /^#(\d+)$/.exec(r.text);
+		if (own !== null) return { ...r, text: `${issuesRepo}#${own[1] ?? ''}` };
+		const full = /^([^/\s#]+\/[^/\s#]+)#(\d+)$/.exec(r.text);
+		return full !== null && sameName(full[1] ?? '', repo) ? { ...r, text: `#${full[2] ?? ''}` } : r;
+	});
+}
 
 type HostBundle = Pick<
 	Adapters,
@@ -261,22 +292,51 @@ const CODE_HOSTS: {
 		checkedTail: '',
 		fit: null
 	}),
-	github: async (spec, m) => {
+	github: async (spec, m, t) => {
 		const repo = spec.repo ?? (await m.fromOrigin('codeHost.repo'));
-		return {
-			codeHost: new GitHubCodeHost(
-				repo,
+		// trustedChecks is each repo's own; trusted agrees across them, as the Tracker they share reads it (docs/adr/0026)
+		const hostOf = (name: string, trustedChecks: readonly string[] | undefined) =>
+			new GitHubCodeHost(
+				name,
 				m.gh,
 				(args, cwd, input) => run('git', args, cwd, m.env, input === undefined ? {} : { input }),
 				{
 					trusted: m.config.trusted,
-					trustedChecks: spec.trustedChecks,
+					trustedChecks,
 					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
 					mark: m.config.mark
 				}
-			),
+			);
+		const { ownerReach, issuesRepo } = t;
+		// with `tracker.reach` "owner", every other repo of the owner (docs/adr/0026)
+		const sibling =
+			ownerReach === undefined || issuesRepo === undefined
+				? undefined
+				: (name: string): SiblingRepo => {
+						const full = `${ownerReach}/${name}`;
+						return {
+							codeHost: (own) => {
+								const theirs = own?.codeHost;
+								return hostOf(full, theirs?.type === 'github' ? theirs.trustedChecks : undefined);
+							},
+							repo: full,
+							repoName: full,
+							// in the form origin is in, so the login that fetches the Home repo fetches this one
+							remote: async () => {
+								const origin = await m.origin();
+								return (
+									(origin === null ? null : gitHubSiblingRemote(origin, name)) ??
+									`https://github.com/${full}.git`
+								);
+							},
+							tracker: namedFrom(t.tracker, issuesRepo, full)
+						};
+					};
+		return {
+			codeHost: hostOf(repo, spec.trustedChecks),
 			repo,
 			repoName: repo,
+			...(sibling === undefined ? {} : { sibling }),
 			// the branch is pushed and the pull request opened as the person gh is signed in as
 			reachCodeHost: async () => {
 				await new GitHubApi(repo, m.gh).call('read the signed-in user', ['user']);
@@ -431,6 +491,7 @@ export async function makeAdapters(
 		sweeper,
 		...(t.checkIssueStatuses === undefined ? {} : { checkIssueStatuses: t.checkIssueStatuses }),
 		...(host.sibling === undefined ? {} : { sibling: host.sibling }),
-		...(t.ownerReach === undefined ? {} : { ownerReach: t.ownerReach })
+		...(t.ownerReach === undefined ? {} : { ownerReach: t.ownerReach }),
+		...(t.livesIn === undefined ? {} : { livesIn: t.livesIn })
 	};
 }

@@ -4,7 +4,7 @@
 
 Nightjar builds a repo's Features with nobody at the keyboard. It reads a Feature's Tickets from a Tracker, has a Coding agent (Claude Code) build each one on a single branch, and opens one draft pull request per Feature on a Code host.
 
-Today the Tracker is GitHub Issues or Azure DevOps Boards, and the Code host is GitHub or Azure Repos, chosen apart. The words used here (Feature, Ticket, Signal, Go, …) are defined in [GLOSSARY.md](GLOSSARY.md).
+Today the Tracker is GitHub Issues or Azure DevOps Boards, and the Code host is GitHub or Azure Repos, chosen apart. One run can build in many repos: every repo of an Azure DevOps project, or on GitHub, with `tracker.reach` set to `"owner"`, every repo of the owner that commits a `factory.json`, each Feature in the repo it lives in. The words used here (Feature, Ticket, Signal, Go, …) are defined in [GLOSSARY.md](GLOSSARY.md).
 
 Write down what you want, in small Tickets anyone could check, give it the Go before you leave, and come back to a draft pull request to review. The Coding agent works in a sandbox with no network, on your own Claude plan and under a daily cap you set, and the merge stays yours.
 

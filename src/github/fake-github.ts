@@ -601,11 +601,71 @@ export class FakeGitHub {
 		this.glanceRefused = true;
 	}
 
+	// the other repos of the owner this fake holds, by their full name in lower case
+	private readonly siblings = new Map<string, FakeGitHub>();
+
+	// Another repo, `owner/name`, beside this one on the same GitHub, signed in as the same person: a call on it reaches its own fake, which this one's `gh` answers too, and the list of the person's issues across repos (`GET issues`) holds its issues. Made once; asked again, the same one is given.
+	other(repo: string): FakeGitHub {
+		const key = repo.toLowerCase();
+		let found = this.siblings.get(key);
+		if (found === undefined) {
+			found = new FakeGitHub(repo, this.person);
+			this.siblings.set(key, found);
+		}
+		return found;
+	}
+
 	readonly gh: GhRunner = (args) => {
 		const call = readCall(args);
 		this.calls.push(call);
-		return Promise.resolve(this.answer(call));
+		return Promise.resolve(this.route(call));
 	};
+
+	// A call on another repo goes to that repo's fake; the list across repos reads them all.
+	private route(call: GhCall): Run {
+		const named = /^repos\/([^/]+\/[^/]+)(?:\/|$)/.exec(call.path)?.[1];
+		const graphqlRepo =
+			call.path === 'graphql' &&
+			typeof call.fields.owner === 'string' &&
+			typeof call.fields.name === 'string'
+				? `${call.fields.owner}/${call.fields.name}`
+				: undefined;
+		const sibling = this.siblings.get((named ?? graphqlRepo ?? '').toLowerCase());
+		if (sibling !== undefined)
+			return this.signedOut ? sibling.signedOutRun() : sibling.answer(call);
+		if (call.method === 'GET' && call.path === 'issues' && !this.signedOut) {
+			return ok(this.acrossRepos(call.query));
+		}
+		return this.answer(call);
+	}
+
+	private signedOutRun(): Run {
+		return failed('To get started with GitHub CLI, please run:  gh auth login');
+	}
+
+	// `GET /issues`: the open issues of every repo assigned to the signed-in person (`filter=assigned`, the default), with the labels named, sorted by when made or last updated, newest first by default, a page at a time.
+	private acrossRepos(query: URLSearchParams) {
+		const filter = query.get('filter') ?? 'assigned';
+		const state = query.get('state') ?? 'open';
+		const labels = (query.get('labels') ?? '').split(',').filter((l) => l !== '');
+		const sort = query.get('sort') === 'updated' ? 'updated' : 'created';
+		const found = [this, ...this.siblings.values()].flatMap((fake) =>
+			[...fake.issues.values()]
+				.filter(
+					(i) =>
+						(filter !== 'assigned' || i.assignees.includes(this.person)) &&
+						(state === 'all' || i.state === state) &&
+						labels.every((l) => i.labels.includes(l))
+				)
+				.map((i) => ({
+					at: sort === 'updated' ? fake.updatedAt(i.number) : fake.createdAt(i.number),
+					shown: fake.render(i)
+				}))
+		);
+		found.sort((a, b) => a.at.localeCompare(b.at));
+		if (query.get('direction') !== 'asc') found.reverse();
+		return page(found, query).map((f) => f.shown);
+	}
 
 	private answer(call: GhCall): Run {
 		const { method, path } = call;
@@ -1325,6 +1385,7 @@ export class FakeGitHub {
 			title: issue.title,
 			body: issue.body,
 			state: issue.state,
+			repository_url: `https://api.github.com/repos/${this.repo}`,
 			state_reason: issue.state === 'closed' ? (issue.stateReason ?? 'completed') : null,
 			created_at: this.createdAt(issue.number),
 			updated_at: this.updatedAt(issue.number),

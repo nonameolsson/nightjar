@@ -469,7 +469,8 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 			signal: stop.signal
 		};
 		const deps: Deps = {
-			tracker: adapters.tracker,
+			// the run's Tracker, naming its items as this repo's drafts name them
+			tracker: parts.tracker ?? adapters.tracker,
 			codeHost: parts.codeHost,
 			codingAgent: codingAgent(setup, session),
 			runCheck: (command, cwd, env) =>
@@ -517,6 +518,7 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 		homeDir,
 		env,
 		...(adapters.sibling === undefined ? {} : { sibling: adapters.sibling }),
+		...(adapters.ownerReach === undefined ? {} : { owner: true }),
 		make: workOf
 	});
 	// whether the run may build in other repos than its Home repo, so its passes look at each
@@ -608,12 +610,15 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 				publish: (draft) => publishAcross.owner(draft).publish(draft)
 			}
 		: publishOf(repos.home);
-	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go
+	// the build of one Feature, in the repo its `**Repo:**` line names, else on GitHub with reach "owner" the repo it lives in, with the request for changes that started it when it has no Go
 	const build = async (feature: Named, say: Say, portEnv?: PortEnv, started?: Asked) => {
 		building.add(feature);
 		try {
 			const work = spans
-				? await repos.forFeature((await adapters.tracker.feature(feature.id)).body)
+				? await repos.forFeature(
+						(await adapters.tracker.feature(feature.id)).body,
+						adapters.livesIn?.(feature.id) ?? null
+					)
 				: repos.home;
 			status.place(feature.id, work.root);
 			if (work !== repos.home && work.setup.refused === undefined) {
