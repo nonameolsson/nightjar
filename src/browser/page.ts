@@ -461,8 +461,20 @@ function revealSide(link: HTMLElement) {
 	const box = row.getBoundingClientRect();
 	// the fade's width, as the style draws it
 	const fade = 32;
-	if (at.right > box.right - fade) row.scrollLeft += at.right - box.right + fade;
-	else if (at.left < box.left + fade) row.scrollLeft -= box.left + fade - at.left;
+	if (at.right > box.right - fade) {
+		let by = at.right - box.right + fade;
+		// an entry the scroll would leave cut at the left edge (Today's count alone, which reads as a count of the view beside it) goes out of sight whole, where the view's own entry stays clear of the fade
+		const entries: Iterable<HTMLElement> =
+			'querySelectorAll' in row ? row.querySelectorAll<HTMLElement>('a, select') : [];
+		for (const entry of entries) {
+			const r = entry.getBoundingClientRect();
+			if (r.right - by <= box.left || r.left - by >= box.left + fade) continue;
+			const more = r.right - by - box.left;
+			if (at.left - by - more >= box.left + fade) by += more;
+			break;
+		}
+		row.scrollLeft += by;
+	} else if (at.left < box.left + fade) row.scrollLeft -= box.left + fade - at.left;
 	sideEdge();
 }
 function show(view: string) {
@@ -533,7 +545,7 @@ function tick() {
 new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	const drawn: unknown = JSON.parse(e.data);
 	if (typeof drawn !== 'string') return;
-	// a swap that changes the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link loses its focus; put focus back on its twin
+	// a swap that changes the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link loses its focus; put focus back on its twin. A Fleet line's action is put back by the Fleet's own script (`restoreFleetFocus`), on its own line, as two lines' buttons share their action
 	const active = document.activeElement;
 	const was = active instanceof HTMLElement ? active : null;
 	const data: DOMStringMap = (was && was.dataset) || {};
@@ -548,7 +560,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'fchip',
 			'fopen',
 			'ffilter',
-			'faction',
+			'fbatch',
 			'help',
 			'copy',
 			'feature',

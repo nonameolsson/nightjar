@@ -17,6 +17,8 @@ declare const FLEET_DONE: Readonly<Record<string, string>>;
 declare const FLEET_FAILED: Readonly<Record<string, string>>;
 declare const FLEET_BUTTON: Readonly<Record<string, string>>;
 declare const FLEET_ASK: Readonly<Record<string, string | undefined>>;
+declare const FLEET_AGAIN: Readonly<Record<string, string | undefined>>;
+declare const FLEET_WORKING: Readonly<Record<string, string | undefined>>;
 declare const FLEET_ALL: { readonly show: string; readonly hide: string };
 declare function unansweredWhy(status: number): string;
 declare const ACTION_PATH: string;

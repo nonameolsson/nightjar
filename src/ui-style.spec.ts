@@ -245,8 +245,13 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.fleetstrip \.spend ul \{[^}]*position: absolute;/m);
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toContain('button.stat,');
-		expect(touch).toMatch(/button\.fopen::before \{[^}]*inset: -10px;/);
-		expect(touch).toMatch(/\.fleet \.buildrun \.bhit::before \{[^}]*inset: -10px 0;/);
+		// a line's open button and its marks are 44px tall to a finger, as are its id and About the Fleet
+		expect(touch).toMatch(/button\.fopen, \.fleet \.buildrun \.bhit \{[^}]*height: 44px;/);
+		expect(touch).toMatch(
+			/\.fleet td\.col-id a\.ext, \.fleet a\.fabout, [^{]*\{ min-height: 44px; \}/
+		);
+		// every action one width, Stop as wide as the rest
+		expect(STYLE).not.toMatch(/\.fleet td\.col-act button\.fact\.stop \{[^}]*width: auto/);
 		// Clear filters keeps its Focus Blue on Paper when hovered among the chips
 		expect(STYLE).toMatch(/^\.chips button\.fclear:hover \{ background: none;/m);
 	});

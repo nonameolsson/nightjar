@@ -1,6 +1,7 @@
 // What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Build, BuildState } from './builds.js';
+import type { Cause } from './cause.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { requestStop } from './stop-request.js';
@@ -17,28 +18,45 @@ export type SignalAction = Exclude<FleetAction, 'stop'>;
 export const isFleetAction = (name: string): name is FleetAction =>
 	FLEET_ACTIONS.some((action) => action === name);
 
-// The button's words, what it asks on the first press (each acts only on a second: Stop ends a running Session, Give the Go starts paid work, Take over takes the Go off and needs a person to give it back), what the row says once the action went through, and what it says when it did not
+// The button's words, what it asks on the first press (each acts only on a second: Stop ends a running Session, Give the Go starts paid work, Take over takes the Go off and needs a person to give it back) and what a screen reader hears with the ask, what the line's result row says while the press is on its way (before the Feature's id), once the action went through, and when it did not
 export const ACTION_WORDS: Readonly<
-	Record<FleetAction, { button: string; ask: string; hint: string; done: string; failed: string }>
+	Record<
+		FleetAction,
+		{
+			button: string;
+			ask: string;
+			again: string;
+			hint: string;
+			working: string;
+			done: string;
+			failed: string;
+		}
+	>
 > = {
 	stop: {
 		button: 'Stop',
 		ask: 'Stop it?',
+		again: 'Press again to stop it, Escape to keep it running',
 		hint: 'End the running Session and free its Slot',
+		working: 'Stopping',
 		done: 'Stopping',
 		failed: 'Could not stop'
 	},
 	giveGo: {
 		button: 'Give the Go',
 		ask: 'Give the Go?',
+		again: 'Press again to give the Go, Escape to leave it',
 		hint: 'Put the Go on the Feature so Nightjar builds it again',
+		working: 'Giving the Go to',
 		done: 'Go given',
 		failed: 'Could not give the Go'
 	},
 	takeOver: {
 		button: 'Take over',
 		ask: 'Take it over?',
+		again: 'Press again to take it over, Escape to leave it',
 		hint: 'Put needs a person on the Feature and take the Go off, so Nightjar leaves it to you',
+		working: 'Taking over',
 		done: 'Taken over',
 		failed: 'Could not take over'
 	}
@@ -99,6 +117,32 @@ export function offeredActions(
 	return actions;
 }
 
+// The action a Cause's move names (src/cause.ts), which a line draws as the one to press: Give the Go where the move ends in giving the Go again, Take over where it asks the person to build the Feature themselves; none where the move is work on the pull request or a choice between two
+export const CAUSE_ACTION: Readonly<Record<Cause, FleetAction | null>> = {
+	question: 'giveGo',
+	outOfReach: 'takeOver',
+	review: null,
+	check: 'giveGo',
+	pullChecks: null,
+	conflict: 'giveGo',
+	changes: null,
+	note: null,
+	machine: 'giveGo',
+	passing: 'giveGo',
+	stranded: 'giveGo',
+	unknown: null
+};
+
+// The action a line suggests among those it offers: Stop on a Costly Build, whose reason row's move is to stop it now; else the one its Cause's move names; none where it offers that action not, or names none
+export function suggestedAction(
+	offered: readonly FleetAction[],
+	cause: Cause | undefined,
+	costly: boolean
+): FleetAction | null {
+	const named = costly ? 'stop' : cause === undefined ? null : CAUSE_ACTION[cause];
+	return named !== null && offered.includes(named) ? named : null;
+}
+
 // What Nightjar says of a Signal action its Feature's lines do not offer now, and what the page adds, whose lines may be older than the Fleet
 export const NOT_OFFERED_NOW =
 	'the Feature is not in a state this is offered on now, so nothing changed';
@@ -110,7 +154,7 @@ export interface ActionRepo {
 	readonly standingOf: (feature: ItemId) => string | null;
 }
 
-// Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it; a Feature with no Build offers none.
+// Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it. A Feature with no Build offers none, but Give the Go where it waits on the person with no Go: the Fleet's notice offers it to undo a Take over that took a Queued line, and with it the Feature's only Build, off the Fleet.
 export function stillOffered(
 	action: SignalAction,
 	feature: ItemId,
@@ -118,6 +162,12 @@ export function stillOffered(
 	goes: ReadonlySet<ItemId>
 ): boolean {
 	const { latest, context } = fleetLines(repos, goes);
+	if (!latest.some(({ build }) => build.feature === feature))
+		return (
+			action === 'giveGo' &&
+			!goes.has(feature) &&
+			repos.some((r) => r.standingOf(feature) === 'waiting')
+		);
 	return latest.some(
 		({ build, repo }) =>
 			build.feature === feature && lineActions(build, repo, context).includes(action)

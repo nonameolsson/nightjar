@@ -145,6 +145,10 @@ _Avoid_: re-run, backoff, Pause (the whole run waits in one)
 The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Features still in play across every repo their run builds in on their own machine (a Feature whose latest Build opened its draft, or whose draft merged, is settled and has left it), one line per Feature on its repo's shelf with its Builds beneath, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
 _Avoid_: fleet view, control room, dashboard, runs view
 
+**Need you**:
+The Fleet's count of its Features in play that want the person now, which its health strip, its repos in the sidebar and the sidebar's Fleet entry show beside Waiting on you's amber diamond, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. So it differs from Your move's count only in that: it adds Stuck and Costly Builds and a Failed one Your move has not placed, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
+_Avoid_: needs attention, attention, problems, alerts
+
 **Standing**:
 Where a Feature stands in its life, as the page works it out from its Signals, its run and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. A Feature with needs info or needs a person whose pull request the Code host says is open stands in Pull request, not Waiting on you, and waits on the person there (docs/adr/0039).
 _Avoid_: status, stage, phase, column, state
