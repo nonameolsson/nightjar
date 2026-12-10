@@ -17,29 +17,43 @@ export type SignalAction = Exclude<FleetAction, 'stop'>;
 export const isFleetAction = (name: string): name is FleetAction =>
 	FLEET_ACTIONS.some((action) => action === name);
 
-// The button's words, what the row says once the action went through, and what it says when it did not
+// The button's words, what it asks on the first press (each acts only on a second: Stop ends a running Session, Give the Go starts paid work, Take over takes the Go off and needs a person to give it back), what the row says once the action went through, and what it says when it did not
 export const ACTION_WORDS: Readonly<
-	Record<FleetAction, { button: string; hint: string; done: string; failed: string }>
+	Record<FleetAction, { button: string; ask: string; hint: string; done: string; failed: string }>
 > = {
 	stop: {
 		button: 'Stop',
+		ask: 'Stop it?',
 		hint: 'End the running Session and free its Slot',
 		done: 'Stopping',
 		failed: 'Could not stop'
 	},
 	giveGo: {
 		button: 'Give the Go',
+		ask: 'Give the Go?',
 		hint: 'Put the Go on the Feature so Nightjar builds it again',
 		done: 'Go given',
 		failed: 'Could not give the Go'
 	},
 	takeOver: {
 		button: 'Take over',
+		ask: 'Take it over?',
 		hint: 'Put needs a person on the Feature and take the Go off, so Nightjar leaves it to you',
 		done: 'Taken over',
 		failed: 'Could not take over'
 	}
 };
+
+// Why a press went wrong when the page's server answered without saying why, by its answer's status, in words that say what to do next and never the bare number; `0` is no answer at all. It runs in the browser as written, so it reads nothing outside itself.
+export function unansweredWhy(status: number): string {
+	if (status === 0)
+		return 'the page did not answer. Check that nightjar ui still runs in its terminal, then reload the page and press again';
+	if (status === 403)
+		return 'the page refused it, as it takes a press only from its own address. Open the address nightjar ui printed and press again';
+	if (status >= 500)
+		return 'the page hit a fault. Its terminal says what; reload the page and press again';
+	return 'the page could not take it. Reload the page and press again';
+}
 
 // The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Give the Go on one that ended without a draft, by the person's own hand or by a Pause, Take over on one that is waiting, running, failed or done
 const OFFERED: Readonly<Record<FleetAction, readonly BuildState[]>> = {

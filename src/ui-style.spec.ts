@@ -212,6 +212,35 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('draws the Fleet’s strip switches as chips at rest, the facts beside them as plain text, and opens the spend below the strip', () => {
+		expect(STYLE).toMatch(
+			/^button\.stat \{[^}]*border: 1px solid var\(--line\);[^}]*border-radius: 9999px;/m
+		);
+		expect(STYLE).not.toMatch(/button\.stat b \{[^}]*underline/);
+		expect(STYLE).toMatch(/^button\.stat\.need b \{[^}]*font-size: 16px;/m);
+		expect(STYLE).toMatch(/^\.fleetstrip \.spend ul \{[^}]*position: absolute;/m);
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toContain('button.stat,');
+		expect(touch).toMatch(/button\.fopen::before \{[^}]*inset: -10px;/);
+		expect(touch).toMatch(/\.fleet \.buildrun \.bhit::before \{[^}]*inset: -10px 0;/);
+	});
+
+	it('draws the opens-elsewhere arrow only on a link that opens elsewhere, and keeps the compact bar’s words for a screen reader inside its row', () => {
+		expect(STYLE).toMatch(/^a\.act\.ext::after, /m);
+		expect(STYLE).not.toMatch(/^a\.act::after/m);
+		const compact = STYLE.split('@media (max-width: 1099px) {')[1]?.split('\n}')[0] ?? '';
+		expect(compact).toMatch(/\.side-in \{[^}]*overflow-x: auto;[^}]*position: relative;/);
+	});
+
+	it('stacks a Fleet line on a phone with its id and title on one line and why it ended before its buttons', () => {
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain(
+			'grid-template-areas: "state state time cost" "id title title title" "sub sub sub sub" "run run stand stand" "act act act act";'
+		);
+		expect(phone).toContain('.fleet .scroll > table > tbody > tr.fwhy { display: none; }');
+		expect(STYLE).toMatch(/^\.fleet tr\.fline td\.col-title \.whyline \{ display: none; \}/m);
+	});
+
 	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
 		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
 		expect(STYLE).toMatch(

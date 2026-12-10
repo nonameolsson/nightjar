@@ -17,7 +17,12 @@ import type { Entry } from './spend.js';
 import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { sessionPage, startUi, type Ui, type UiOptions } from './ui.js';
-import { buildActions, type ActionRepo, type FleetAction } from './ui-fleet-actions.js';
+import {
+	buildActions,
+	unansweredWhy,
+	type ActionRepo,
+	type FleetAction
+} from './ui-fleet-actions.js';
 import { NO_LINKS } from './ui-links.js';
 import { SESSION_ACTIONS_SCRIPT } from './ui-session-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
@@ -603,8 +608,11 @@ describe('the Session page’s script on a press', () => {
 		}
 	});
 
-	it('takes over on the first press', async () => {
+	it('takes over on the second press, as the Fleet does: the first asks', async () => {
 		const s = stage(ok, 'takeOver');
+		await s.once();
+		expect(s.posted).toEqual([]);
+		expect(s.button.textContent).toBe('Take it over?');
 		await s.once();
 		expect(s.posted).toEqual(['POST /fleet/takeOver?feature=3']);
 		expect(s.out.textContent).toBe('Taken over');
@@ -639,7 +647,8 @@ describe('the Session page’s script on a press', () => {
 		expect(refused.out.dataset['ok']).toBe('false');
 		const gone = stage(() => Promise.reject(new Error('offline')), 'takeOver');
 		await gone.once();
-		expect(gone.out.textContent).toBe('Could not take over: the page did not answer');
+		await gone.once();
+		expect(gone.out.textContent).toBe(`Could not take over: ${unansweredWhy(0)}`);
 		expect(gone.button.disabled).toBe(false);
 	});
 });

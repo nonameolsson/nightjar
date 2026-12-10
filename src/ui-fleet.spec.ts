@@ -9,7 +9,10 @@ import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
-import { stampHtml, stampText } from './ui-fleet.js';
+import { causeWords } from './cause.js';
+import { slug } from '../scripts/site/reader.js';
+import { readFileSync } from 'node:fs';
+import { FLEET_ARTICLE, stampHtml, stampText } from './ui-fleet.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
@@ -200,15 +203,17 @@ describe('the Fleet', () => {
 			'paused'
 		]);
 		expect(run).toContain(
-			'href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Paused"'
+			'href="/features/1?from=fleet#build-2" tabindex="-1" aria-label="2nd Build, the latest, Pull-check fix: Paused"'
 		);
 		expect(run.split('data-last').length - 1).toBe(1);
-		// each mark sits in a link the size of a fingertip, the mark itself hidden from a screen reader
+		// each mark sits in a link the size of a fingertip, the mark itself hidden from a screen reader, and out of the Tab order, as the opened Builds hold the same links
 		expect(run).toContain(
-			'<a class="bhit" data-last href="/features/1?from=fleet#build-2" aria-label="2nd Build, the latest, Pull-check fix: Paused" title="2nd Build, the latest, Pull-check fix: Paused"><i class="bmark" data-bstate="paused" aria-hidden="true"></i></a>'
+			'<a class="bhit" data-last href="/features/1?from=fleet#build-2" tabindex="-1" aria-label="2nd Build, the latest, Pull-check fix: Paused" title="2nd Build, the latest, Pull-check fix: Paused"><i class="bmark" data-bstate="paused" aria-hidden="true"></i></a>'
 		);
-		// a Feature with one Build draws no run: its one mark would repeat the state beside it
-		expect(lineOf(page, '5')).toContain('<td class="col-run"></td>');
+		// a Feature with one Build draws its one mark, ringed, so the column is never blank
+		const one = /<span class="buildrun">(.*?)<\/span><\/td>/.exec(lineOf(page, '5'))?.[1] ?? '';
+		expect([...one.matchAll(/data-bstate="(\w+)"/g)].map((m) => m[1])).toEqual(['building']);
+		expect(one).toContain('<a class="bhit" data-last ');
 		// its history row holds its Builds newest first, hidden until the person opens it
 		const history =
 			page.split('<tr class="fbuilds" data-fbuilds="o/app 1"')[1]?.split('</table>')[0] ?? '';
@@ -244,8 +249,8 @@ describe('the Fleet', () => {
 		const state = (feature: string, state: string, word: string, reason: string | null) => {
 			const row = rowOf(page, feature, 1);
 			expect(row).toContain(`data-bstate="${state}" aria-hidden="true"></span>${word}</td>`);
-			if (reason !== null)
-				expect(row).toContain(`<span class="clip" title="${reason}">${reason}</span>`);
+			// the opened Builds hold the reason whole, wrapped, not cut to one line
+			if (reason !== null) expect(row).toContain(`<span class="said">${reason}</span>`);
 		};
 		state('2', 'failed', 'Failed', 'out of budget');
 		state('3', 'handedBack', 'Handed back', 'the Preflight asked 2 questions');
@@ -264,7 +269,9 @@ describe('the Fleet', () => {
 		])
 			expect(page).toContain(`.bmark[data-bstate="${s}"]`);
 		// the Handed back Build counts in the health strip as one that needs the person
-		expect(page).toMatch(/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
+		expect(page).toMatch(
+			/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>[1-9]/
+		);
 	});
 
 	it('says a Review hand-back’s first Open issue with its axis and “+N more” in the Feature’s line, and keeps the reason without one', async () => {
@@ -302,17 +309,85 @@ describe('the Fleet', () => {
 		fault('8', 40, 'gh could not add the label');
 		await open();
 		const page = await get();
-		expect(rowOf(page, '8', 3)).toContain(
-			'<span class="clip" title="gh could not add the label">gh could not add the label</span>'
-		);
+		expect(rowOf(page, '8', 3)).toContain('<span class="said">gh could not add the label</span>');
 		expect(rowOf(page, '8', 2)).toContain('>out of budget</span>');
 		expect(rowOf(page, '8', 1)).toContain(
-			'<span class="clip same" title="gh could not add the label">Same reason as the 3rd Build</span>'
+			'<span class="said same" title="gh could not add the label">Same reason as the 3rd Build</span>'
 		);
-		// the line names its latest Build's reason on hover, not in a column of its own
-		expect(lineOf(page, '8')).toContain(
-			'<td class="col-bstate" title="gh could not add the label">'
+		// the line says its latest Build's reason in a row of its own beneath it, not on hover
+		expect(lineOf(page, '8')).toContain('<td class="col-bstate"><div class="cell">');
+		const why = /<tr class="fwhy" data-fwhy="[^"]* 8" data-lstate="failed">(.*?)<\/tr>/.exec(
+			page
+		)?.[1];
+		expect(why).toBe(
+			'<td colspan="2"></td><td colspan="5"><div class="whyline"><small class="why" title="gh could not add the label">gh could not add the label</small></div></td>'
 		);
+	});
+
+	it('names the Cause a Build was handed back for and its move under the line, so the line says what to do next', async () => {
+		started('8', 0);
+		log('8', 5, {
+			kind: 'fault',
+			place: 'the commit for Ticket 1',
+			why: 'git commit failed: error: 1Password: agent returned an error',
+			passing: false,
+			cause: 'machine'
+		});
+		// a Build no entry ended and no live process holds: its run ended without an outcome, which is the Stranded Cause
+		started('9', 10);
+		await open({ alive: () => false });
+		const page = await get();
+		const whyOf = (f: string) =>
+			new RegExp(`<tr class="fwhy" data-fwhy="[^"]* ${f}"[^>]*>(.*?)</tr>`).exec(page)?.[1] ?? '';
+		const machine = causeWords('machine');
+		expect(whyOf('8')).toContain(
+			`<small class="why" title="git commit failed: error: 1Password: agent returned an error"><b>${machine.label}:</b> git commit failed: error: 1Password: agent returned an error</small><small class="fmove">${machine.move}</small>`
+		);
+		const stranded = causeWords('stranded');
+		expect(whyOf('9')).toContain(
+			`<b>${stranded.label}:</b> the run that took it ended without an outcome`
+		);
+		expect(whyOf('9')).toContain(`<small class="fmove">${stranded.move}</small>`);
+		// the opened Build says the Cause with the whole reason
+		expect(rowOf(page, '8', 1)).toContain(
+			`<span class="said"><b>${machine.label}:</b> git commit failed: error: 1Password: agent returned an error</span>`
+		);
+		// the stacked line holds the same words in its title cell, which only a phone shows
+		expect(lineOf(page, '8')).toContain(`<small class="fmove">${machine.move}</small>`);
+	});
+
+	it('says what the run of marks means on one line, links the Fleet’s Article, and has words for filters that leave no line', async () => {
+		world();
+		await open();
+		const page = await get();
+		const key = /<p class="fleetkey">(.*?)<\/p>/.exec(page)?.[1] ?? '';
+		// only the states a run draws, each by its mark and word, in the order a Build goes
+		expect([...key.matchAll(/data-bstate="(\w+)"/g)].map((m) => m[1])).toEqual([
+			'queued',
+			'building',
+			'handedBack',
+			'draftOpened',
+			'failed',
+			'stopped',
+			'paused'
+		]);
+		expect(key).toContain('ringed: the latest');
+		expect(key).toContain('j and k move between Features, o opens one');
+		expect(page).toContain(`<a class="fabout ext" href="${FLEET_ARTICLE}"`);
+		expect(page).toContain('>About the Fleet</a>');
+		expect(page).toContain(
+			'<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>'
+		);
+	});
+
+	it('links the Fleet’s Article at a heading `nightjar ui`’s Article has', () => {
+		const [page, anchor] = FLEET_ARTICLE.split('#');
+		expect(page).toBe('https://nonameolsson.github.io/nightjar/ui/');
+		const headings = readFileSync(join(process.cwd(), 'docs', 'articles', 'ui.md'), 'utf8')
+			.split('\n')
+			.filter((l) => l.startsWith('#'))
+			.map((l) => slug(l.replace(/^#+\s*/, '')));
+		expect(headings).toContain(anchor);
 	});
 
 	it('counts Features in the health strip by their latest Build, so three failures of one Feature count once', async () => {
@@ -330,8 +405,9 @@ describe('the Fleet', () => {
 		fault('8', 40);
 		await open();
 		const page = await get();
+		// with Failed's mark beside the figure, so the red is never all that says it
 		expect(page).toMatch(
-			/data-stat="failed"[^>]*><span>failed in the last 24 hours<\/span> <b>1<\/b>/
+			/data-stat="failed"[^>]*><span>failed in the last 24 hours<\/span> <b><i class="bmark" data-bstate="failed" aria-hidden="true"><\/i>1<\/b>/
 		);
 	});
 
@@ -339,7 +415,10 @@ describe('the Fleet', () => {
 		world();
 		await open();
 		const page = await get();
-		expect(page).toMatch(/data-stat="needyou"[^>]*><span>need you<\/span> <b>2<\/b>/);
+		// its figure beside Waiting on you's amber diamond
+		expect(page).toMatch(
+			/data-stat="needyou"[^>]*><span>need you<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>2<\/b>/
+		);
 		for (const f of ['2', '3']) expect(lineOf(page, f)).toContain(' data-need ');
 		for (const f of ['1', '4', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-need');
 	});
@@ -355,8 +434,16 @@ describe('the Fleet', () => {
 			'<button type="button" class="stat" data-stat="queued" data-fchip="queued" aria-pressed="false">'
 		);
 		expect(page).toMatch(
-			/<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false" data-ask title="[^"]+">/
+			/<button type="button" class="stat need" data-stat="needyou" data-fneed aria-pressed="false" data-ask title="[^"]+">/
 		);
+		// the switches stand in a group of their own, apart from the two facts that are no switch
+		const strip =
+			/<div class="ftoggles"[^>]*>(.*?)<\/div><div class="facts">(.*?)<\/div><\/div>/.exec(page);
+		expect(strip?.[1]).toContain('data-fneed');
+		expect(strip?.[1]).toContain('data-fchip="queued"');
+		expect(strip?.[2]).toContain('data-stat="failed"');
+		expect(strip?.[2]).toContain('data-stat="spent"');
+		expect(strip?.[2]).not.toContain('<button');
 	});
 
 	it('says under a Failed or Handed back Feature’s title why its latest Build ended, in place of its kind', async () => {
@@ -391,11 +478,20 @@ describe('the Fleet', () => {
 		expect(queued).toContain('<td class="cost"></td>');
 	});
 
-	it('says on a Feature’s line when its latest Build ended, or how long it has run, under Ended', async () => {
+	it('says on a Feature’s line when its latest Build ended, or how long it has run, under When', async () => {
 		world();
 		await open();
 		const page = await get();
-		expect(page).toContain('<th class="col-time">Ended</th>');
+		expect(page).toContain('<th class="col-time">When</th>');
+		// one that ended today says how long ago, which the page counts, with the day and time in its tooltip; one that ended before today says the day and time
+		const ended = /<td class="col-time">(.*?)<\/td>/.exec(lineOf(page, '2'))?.[1] ?? '';
+		const end = /datetime="([^"]+)"/.exec(ended)?.[1] ?? '';
+		expect(end).not.toBe('');
+		if (new Date(end).toDateString() === at.toDateString())
+			expect(ended).toBe(
+				`<time data-since="${end}" data-ago datetime="${end}" title="${stampText(end)}"></time>`
+			);
+		else expect(ended).toBe(`<time datetime="${end}">${stampText(end)}</time>`);
 		expect(lineOf(page, '5')).toContain(
 			`<td class="col-time">running <time data-since="${t(90)}"></time></td>`
 		);
@@ -405,8 +501,9 @@ describe('the Fleet', () => {
 		world();
 		await open();
 		const page = await get();
+		// in words that say what its press does: it shows every Feature's Builds, and once pressed hides them
 		expect(page).toContain(
-			'<div class="fleetcount chips"><p class="meta">6 Features, 7 Builds</p><button type="button" data-fall aria-pressed="false">Open every Feature</button>'
+			'<div class="fleetcount chips"><p class="meta">6 Features, 7 Builds</p><button type="button" data-fall>Show every Feature\'s Builds</button>'
 		);
 		const filters = /<details class="fleetfilters".*?<\/details>/.exec(page)?.[0] ?? '';
 		expect(filters).not.toBe('');
@@ -421,8 +518,11 @@ describe('the Fleet', () => {
 			/<td class="col-state">([^<]*)<\/td>/.exec(lineOf(page, feature))?.[1];
 		expect(standing('1')).toBe('Pull request');
 		expect(standing('2')).toBe('Waiting on you');
-		expect(standing('5')).toBe('Building');
-		expect(standing('6')).toBe('Queue');
+		// where the Standing says what the state says already (Building, Queue) its cell is blank, so the column says only what differs
+		expect(standing('5')).toBeUndefined();
+		expect(standing('6')).toBeUndefined();
+		expect(lineOf(page, '5')).toContain('data-standing="building"');
+		expect(lineOf(page, '6')).toContain('data-standing="queue"');
 		expect(rowOf(page, '2', 1)).toContain('data-standing="waiting"');
 	});
 
@@ -496,9 +596,14 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		const count =
-			/<div class="fleetcount chips">(.*?)<\/div><section class="shelf"/.exec(page)?.[1] ?? '';
+			/<div class="fleetcount chips">(.*?)<\/div>(?:<p class="fleetkey">.*?<\/p>)?<section class="shelf"/.exec(
+				page
+			)?.[1] ?? '';
 		expect(count).toContain(
-			'<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p><details class="fleetfilters" data-key="fleet-filters"><summary data-fold="fleet-filters">More filters</summary><div class="chips">'
+			'<details class="fleetfilters" data-key="fleet-filters"><summary data-fold="fleet-filters">More filters</summary><div class="chips">'
+		);
+		expect(count).toContain(
+			'<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>'
 		);
 		const folded = /<details class="fleetfilters".*?<\/details>/.exec(count)?.[0] ?? '';
 		for (const menu of ['range', 'repo', 'feature', 'base'])
@@ -532,7 +637,11 @@ describe('the Fleet', () => {
 			expect(lineOf(await get(), '3')).toContain('>Audit log</a>');
 		});
 		const page = await get();
-		expect(lineOf(page, '2')).toContain('title="Open the Logbook of #2">#2</a>');
+		// one with no title known says so in Muted, not its id a second time beside the id's own cell
+		expect(lineOf(page, '2')).toContain(
+			'<span class="clip" title="#2: title not read yet"><a class="open" href="/features/2?from=fleet" title="Open the Logbook of #2"><span class="untitled">title not read yet</span></a></span>'
+		);
+		expect(lineOf(page, '2')).not.toContain('>#2</a></span>');
 		for (const feature of ['1', '2', '3', '4', '5', '6'])
 			expect(lineOf(page, feature)).not.toContain('>Logbook</a>');
 	});

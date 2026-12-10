@@ -15,7 +15,13 @@ import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
-import { fromAnotherSite, NOT_OFFERED, STOP_ENDED, wakeRoots } from './ui-fleet-actions.js';
+import {
+	fromAnotherSite,
+	NOT_OFFERED,
+	STOP_ENDED,
+	unansweredWhy,
+	wakeRoots
+} from './ui-fleet-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
 
@@ -808,11 +814,15 @@ describe('the Fleet’s page script on a press', () => {
 			querySelectorAll: (sel) => (sel === 'button[data-faction]' ? [button] : [])
 		};
 		const posted: string[] = [];
+		// the timers the script set, which a spec runs by hand: the one that calls off an ask left alone
+		const timers: (() => void)[] = [];
 		const context = createContext({
 			document: {
 				querySelectorAll: (sel: string) =>
 					sel === 'tr[data-fline]' ? [row] : sel === 'button[data-faction]' ? [button] : []
 			},
+			setTimeout: (run: () => void) => timers.push(run),
+			clearTimeout: () => undefined,
 			localStorage: { getItem: () => null, setItem: () => undefined },
 			fetch: (url: string, init: { method: string }) => {
 				posted.push(`${init.method} ${url}`);
@@ -832,12 +842,16 @@ describe('the Fleet’s page script on a press', () => {
 			context['pressed'] = { closest: () => null };
 			runInContext('fleetClick(pressed)', context);
 		};
-		// Stop and Give the Go ask to be pressed again; Take over goes on the first press
+		// every action asks to be pressed again
 		const press = async () => {
 			await once();
-			if (action !== 'takeOver') await once();
+			await once();
 		};
-		return { out, button, posted, press, once, elsewhere };
+		const key = (name: string) => {
+			context['key'] = { key: name, target: null };
+			runInContext('fleetKey(key)', context);
+		};
+		return { out, button, posted, press, once, elsewhere, key, timers };
 	}
 
 	it('posts the action and the Feature to the page, and the row says the Go was given', async () => {
@@ -888,10 +902,11 @@ describe('the Fleet’s page script on a press', () => {
 		expect(ended.out.dataset['ok']).toBe('false');
 	});
 
-	it('asks for a second press before it stops a Build or gives the Go, and a click elsewhere calls it off', async () => {
+	it('asks for a second press before it stops a Build, gives the Go or takes it over, and a click elsewhere calls it off', async () => {
 		for (const [action, ask] of [
 			['stop', 'Stop it?'],
-			['giveGo', 'Give the Go?']
+			['giveGo', 'Give the Go?'],
+			['takeOver', 'Take it over?']
 		] as const) {
 			const s = stage(
 				() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
@@ -909,20 +924,40 @@ describe('the Fleet’s page script on a press', () => {
 		}
 	});
 
-	it('takes over on the first press: it only hands the Feature to the person', async () => {
-		const s = stage(
-			() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
-			'takeOver'
+	it('calls off an ask left alone after a while, or on Escape, and posts nothing', async () => {
+		const s = stage(() =>
+			Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) })
 		);
 		await s.once();
-		expect(s.posted).toEqual(['POST /fleet/takeOver?feature=3']);
+		expect(s.button.dataset['armed']).toBe('true');
+		for (const run of s.timers.splice(0)) run();
+		expect(s.button.dataset['armed']).toBe('false');
+		expect(s.button.textContent).toBe('Give the Go');
+		await s.once();
+		expect(s.button.dataset['armed']).toBe('true');
+		s.key('Escape');
+		expect(s.button.dataset['armed']).toBe('false');
+		expect(s.posted).toEqual([]);
 	});
 
-	it('shows a page that does not answer as a fault too', async () => {
+	it('shows a page that does not answer as a fault too, saying what to do next', async () => {
 		const s = stage(() => Promise.reject(new Error('offline')));
 		await s.press();
-		expect(s.out.textContent).toBe('Could not give the Go: the page did not answer');
+		expect(s.out.textContent).toBe(`Could not give the Go: ${unansweredWhy(0)}`);
+		expect(s.out.textContent).toContain('nightjar ui still runs');
 		expect(s.out.dataset['ok']).toBe('false');
 		expect(s.button.disabled).toBe(false);
+	});
+
+	it('says what to do next where the page answered with no reason, never the bare status', async () => {
+		for (const status of [403, 500, 404]) {
+			const s = stage(() =>
+				Promise.resolve({ ok: false, status, json: () => Promise.reject(new Error('no body')) })
+			);
+			await s.press();
+			expect(s.out.textContent).toBe(`Could not give the Go: ${unansweredWhy(status)}`);
+			expect(s.out.textContent).not.toContain(String(status));
+			expect(s.out.textContent).toMatch(/press again/);
+		}
 	});
 });
