@@ -1382,8 +1382,6 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
 .bmark[data-bstate="stopped"] { --bh: var(--gray); background: transparent; border: 1.5px solid var(--bh); border-radius: 1px; }
 .bmark[data-bstate="paused"] { --bh: var(--gray); background: linear-gradient(90deg, var(--bh) 0 35%, transparent 35% 65%, var(--bh) 65%); border-radius: 0; }
-.fleetlegend .bmark { margin-right: 0; }
-.fleetfilters .chips button .bmark { margin-right: 6px; }
 .fleetfilters .fpick { align-items: center; display: inline-flex; gap: 6px; }
 .fleetfilters select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: 12.5px; max-width: 16rem; min-height: 24px; padding: 2px 6px; }
 .fleetfilters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1429,7 +1427,6 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .tmark[data-trouble="stuck"] { background: linear-gradient(90deg, var(--th) 0 35%, transparent 35% 65%, var(--th) 65%); }
 .tmark[data-trouble="costly"] { background: linear-gradient(90deg, var(--th) 0 80%, transparent 80%); border: 1.5px solid var(--th); border-radius: 2px; height: 8px; vertical-align: 0; width: 14px; }
 .fleet .trouble { font-weight: 500; margin-left: 8px; white-space: nowrap; }
-.fleetlegend .tmark { margin-right: 0; }
 .fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
 .fleet td.col-repo .clip { color: var(--muted); }
 button.stat { background: none; border: 1px solid transparent; border-radius: 9999px; color: inherit; cursor: pointer; font: inherit; margin: -3px -8px; min-height: 24px; padding: 2px 8px; }
@@ -1469,6 +1466,8 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 8.5rem; width: 8.5rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 8.5rem; width: 8.5rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
+/* one row of column heads for the Fleet: a later shelf keeps its heads for a screen reader and for the widths that line the shelves up, drawn as a hairline */
+.fleet .shelf:not([hidden]) ~ .shelf > .scroll > table > thead th { font-size: 0; height: 0; line-height: 0; padding-block: 0; }
 .fleet tr.fline td.col-title { width: auto; }
 .fleet .shelf h3 { margin: 12px 0 4px; }
 /* a Build's or a Sweep row's Logbook, pull request and compare are plain links, as the Table's: nothing waits to be pressed there */
@@ -1478,11 +1477,17 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet table.builds tbody tr { height: 28px; }
 .fleet table.builds :is(th, td) { padding-block: 2px; }
 .fleet tr.fbuilds > td { padding: 0 8px 8px 38px; }
-/* the filters: the state chips and the selects tighter, as the Table's */
-.fleet .fleetfilters { gap: 0 16px; }
-.fleet .fleetfilters .chips { gap: 4px; margin: 0 0 6px; }
-.fleet .fleetfilters .chips button { padding: 1px 10px; }
-.fleet .fleetcount { margin: 8px 0 6px; }
+/* the filters past the health strip: folded behind one chip, and opened onto a line of their own */
+.fleet .fleetfilters > summary { align-items: center; border: 1px solid var(--line); border-radius: 9999px; color: var(--muted); cursor: pointer; display: inline-flex; font-size: 12.5px; gap: 6px; list-style: none; min-height: 24px; padding: 1px 10px; }
+.fleet .fleetfilters > summary::-webkit-details-marker { display: none; }
+.fleet .fleetfilters > summary::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; margin-top: -3px; transform: rotate(45deg); width: 5px; }
+.fleet .fleetfilters[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.fleet .fleetfilters > summary:hover { background: var(--surface-2); }
+.fleet .fleetfilters > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fleet .fleetfilters[open] { flex-basis: 100%; }
+.fleet .fleetfilters[open] > summary { color: var(--ink); }
+.fleet .fleetfilters .chips { gap: 6px 16px; margin: 8px 0 0; }
+.fleet .fleetcount { margin: 10px 0 6px; row-gap: 6px; }
 .fleet .fleetcount button { padding: 1px 10px; }
 .outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
@@ -1584,7 +1589,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .trail a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .trail a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }

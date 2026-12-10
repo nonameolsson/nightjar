@@ -169,6 +169,21 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
 	});
 
+	it('draws the Fleet’s More filters as a chip with a chevron that turns when it opens, 44px tall to a finger, and a later shelf’s column heads at no height', () => {
+		expect(STYLE).toMatch(
+			/^\.fleet \.fleetfilters > summary \{[^}]*border-radius: 9999px;[^}]*min-height: 24px;/m
+		);
+		expect(STYLE).toMatch(
+			/^\.fleet \.fleetfilters\[open\] > summary::after \{[^}]*rotate\(-135deg\)/m
+		);
+		expect(STYLE).toMatch(/^\.fleet \.fleetfilters\[open\] \{ flex-basis: 100%; \}/m);
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toContain('.fleet .fleetfilters > summary,');
+		expect(STYLE).toMatch(
+			/^\.fleet \.shelf:not\(\[hidden\]\) ~ \.shelf > \.scroll > table > thead th \{[^}]*height: 0;/m
+		);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {

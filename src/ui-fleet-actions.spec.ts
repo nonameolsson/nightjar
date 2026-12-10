@@ -171,14 +171,15 @@ const post = (
 const origin = () => `http://127.0.0.1:${String(ui?.port)}`;
 
 describe('the Fleet’s Give the Go and Take over', () => {
-	it('offers Give the Go on a Failed, Handed back or Stopped Build whose Feature has no Go and is not building, and Take over on a Queued, Building, Failed or Draft opened one', async () => {
+	it('offers Give the Go on a Failed, Handed back or Stopped Build whose Feature has no Go and is not building, and Take over on a Queued, Building or Failed one', async () => {
 		world();
 		await open(tracker());
 		const page = await get();
 		expect(offered(lineOf(page, '2'))).toEqual(['giveGo', 'takeOver']);
 		expect(offered(lineOf(page, '3'))).toEqual(['giveGo']);
 		expect(offered(lineOf(page, '4'))).toEqual(['giveGo']);
-		expect(offered(lineOf(page, '1'))).toEqual(['takeOver']);
+		// a Feature whose draft opened is settled: it has no line to offer Take over on
+		expect(lineOf(page, '1')).toBe('');
 		expect(offered(lineOf(page, '5'))).toEqual(['takeOver', 'stop']);
 		expect(offered(lineOf(page, '6'))).toEqual(['takeOver']);
 		// each button names its Feature by id and title to a screen reader, and the Actions column heads them
@@ -230,7 +231,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(offered(lineOf(page, '5'))).toEqual(['takeOver', 'stop']);
 	});
 
-	it('offers no Give the Go or Take over on a Build whose Feature has merged, though its Build says Draft opened', async () => {
+	it('offers no Give the Go or Take over on a Feature whose draft has merged: it has no line, and a press posted by hand is refused', async () => {
 		const host = new FakeCodeHost();
 		const pull = await host.createDraft({
 			title: 'Feature 12',
@@ -239,23 +240,30 @@ describe('the Fleet’s Give the Go and Take over', () => {
 			body: `Nightjar built #12.\n\n${featureMarker('12')}`
 		});
 		world();
+		// a person merged the draft after its Pull-check fix gave up, so its latest Build says Handed back
 		started('12', 0);
 		log('12', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		log('12', 40, {
+			kind: 'pullFix',
+			round: 2,
+			rounds: 2,
+			failing: [],
+			end: 'gaveUp',
+			why: 'the checks still fail'
+		});
 		host.merge(pull, new Date(at.getTime() - 24 * 60 * 60_000).toISOString());
 		const mine = tracker();
 		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
 		await open(mine, mine, { codeHost: () => Promise.resolve(host) });
 		const page = await vi.waitFor(async () => {
 			const html = await get();
-			expect(rowOf(html, '12', 1)).toContain('data-standing="merged"');
+			expect(lineOf(html, '12')).toBe('');
 			return html;
 		});
-		expect(rowOf(page, '12', 1)).toContain('Draft opened');
-		expect(offered(lineOf(page, '12'))).toEqual([]);
-		// and a press posted for it by hand is refused, as its line offers nothing
+		expect(offered(lineOf(page, '2'))).toEqual(['giveGo', 'takeOver']);
+		expect((await post('/fleet/giveGo?feature=12')).status).toBe(409);
 		expect((await post('/fleet/takeOver?feature=12')).status).toBe(409);
-		// a Feature that has not merged keeps Take over on its draft
-		expect(offered(lineOf(page, '1'))).toEqual(['takeOver']);
+		expect(mine.signalsOf('12')).toEqual([]);
 	});
 
 	it('does not offer Take over on a Handed back or Stopped Build, which already waits on the person', async () => {
