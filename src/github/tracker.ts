@@ -359,6 +359,18 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		};
 	}
 
+	// The issue itself when it has sub-issues, else its sub-issue parent; none for an issue with neither, such as a lone issue.
+	async featureOf(id: ItemId): Promise<Feature | null> {
+		const n = issue(id);
+		const raw = await this.api.parse(
+			`read issue #${n}`,
+			[`repos/${this.repo}/issues/${n}`],
+			IssueSchema
+		);
+		if ((raw.sub_issues_summary?.total ?? 0) > 0) return toFeature(raw);
+		return raw.parent_issue_url ? this.feature(parentOf(raw.parent_issue_url)) : null;
+	}
+
 	async tickets(featureId: ItemId): Promise<Ticket[]> {
 		const n = issue(featureId);
 		const self = await this.api.parse(

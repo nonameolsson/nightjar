@@ -367,6 +367,16 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		return { assignees: name === null ? [] : [name], signals: this.signalsOf(item) };
 	}
 
+	// The work item itself when it is of `featureType`, else the item its Hierarchy-Reverse link names; none for an item with neither.
+	async featureOf(id: ItemId): Promise<Feature | null> {
+		const item = await this.item(workItem(id));
+		if (same(text(item.fields['System.WorkItemType']), this.settings.featureType)) {
+			return this.toFeature(item);
+		}
+		const [parent] = linked(item, PARENT);
+		return parent === undefined ? null : this.toFeature(await this.item(parent));
+	}
+
 	async tickets(featureId: ItemId): Promise<Ticket[]> {
 		const order = linked(await this.item(workItem(featureId)), CHILD);
 		return this.ticketsOf(order, await this.items(order, true));

@@ -233,6 +233,16 @@ To let `--watch` run Explorations and `nightjar doctor` list them, give the Trac
 		explorations: todo('explorations'),
 ```
 
+To let `nightjar doctor FEATURE` name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, and `doctor` names only the blocking item.
+
+```js
+		// the Feature that owns the item `id`, as { id, title, body }, read now: the item itself
+		// when it is a Feature (it has Tickets, or is of the type that plays the Feature), else its
+		// parent (GitHub: the sub-issue parent; Azure DevOps: the Hierarchy-Reverse link); null for
+		// an item with neither, such as a lone issue or a Ticket with no parent
+		featureOf: todo('featureOf'),
+```
+
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.
 
 To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.

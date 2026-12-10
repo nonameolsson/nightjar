@@ -106,6 +106,20 @@ describe('AzureBoardsTracker', () => {
 		}
 	});
 
+	it('names the Feature that owns a work item by its Hierarchy-Reverse link, itself for one of featureType, none for neither', async () => {
+		const { ado, tracker } = setUp();
+		const epic = ado.workItem({ type: 'Epic', title: 'Above' });
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		const ticket = ado.workItem({ type: 'Task', title: 'Ticket' });
+		const alone = ado.workItem({ type: 'Task', title: 'No parent' });
+		ado.addChild(epic, feature);
+		ado.addChild(feature, ticket);
+		const owner = { id: String(feature), title: 'Feature', body: '' };
+		expect(await tracker.featureOf(String(ticket))).toEqual(owner);
+		expect(await tracker.featureOf(String(feature))).toEqual(owner);
+		expect(await tracker.featureOf(String(alone))).toBeNull();
+	});
+
 	it('references a Ticket as AB#<id>, which the Azure Boards app links from a pull request', () => {
 		const { tracker } = setUp();
 		expect(tracker.reference('42')).toEqual({ id: '42', text: 'AB#42' });

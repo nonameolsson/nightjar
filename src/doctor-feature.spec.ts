@@ -1,8 +1,11 @@
 // `nightjar doctor FEATURE` by its output, over a machine of stand-ins and a fake GitHub.
+import { fromAny } from '@total-typescript/shoehorn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { machine, type Machine } from './fakes/machine.js';
+import { GitHubCodeHost } from './github/code-host.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { runNightjar } from './main.js';
+import { branchFor } from './worktree.js';
 
 let out: string[];
 let err: string[];
@@ -100,7 +103,7 @@ describe('nightjar doctor FEATURE', () => {
 		const noWrites = (github: FakeGitHub) =>
 			expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 
-		it('fails a Ticket blocked by an open issue outside the Feature', async () => {
+		it('fails a Ticket blocked by an open issue of no Feature outside it, and says to close that issue', async () => {
 			const github = feature([GOOD, GOOD]);
 			const outside = github.issue({
 				title: 'Elsewhere',
@@ -112,12 +115,68 @@ describe('nightjar doctor FEATURE', () => {
 			github.block(3, outside);
 			expect(await doctor(github, ['doctor', '1'])).toBe(1);
 			expect(out[1]).toBe('nightjar: #2: ok');
-			expect(out[2]).toMatch(/^nightjar: #3: It is blocked by #5, which is open and not a Ticket/);
-			expect(out[2]).toContain(
-				"it waits until that Ticket closes, when its Feature's pull request merges; merge that, then give the Go again."
+			expect(out[2]).toBe(
+				'nightjar: #3: It waits on #5, which is open (#5 has no Feature). Next step: close #5, then give the Go again.'
 			);
 			expect(out).toHaveLength(3);
 			noWrites(github);
+		});
+
+		// Feature #5, titled Other, with its open Ticket #6, which blocks this Feature's #3.
+		function blockedByOther(labels: readonly string[]): FakeGitHub {
+			const github = feature([GOOD, GOOD]);
+			const other = github.issue({
+				title: 'Other',
+				body: '',
+				state: 'open',
+				labels,
+				assignees: ['ann']
+			});
+			const theirs = github.issue({
+				title: 'Theirs',
+				body: GOOD,
+				state: 'open',
+				labels: ['ready-for-agent'],
+				assignees: []
+			});
+			github.addSubIssue(other, theirs);
+			github.block(3, theirs);
+			return github;
+		}
+
+		it('names the Blocking Feature, links its draft pull request, says where it stands and what to do', async () => {
+			const github = blockedByOther(['factory-go']);
+			const host = new GitHubCodeHost('o/r', github.gh, fromAny({}));
+			const pull = await host.createDraft({
+				title: 'Other',
+				head: branchFor('5', 'Other'),
+				base: 'main',
+				body: 'Built.'
+			});
+			const writes = github.calls.length;
+			expect(await doctor(github, ['doctor', '1'])).toBe(1);
+			const ref = `#${String(pull.id)}`;
+			expect(out[2]).toBe(
+				`nightjar: #3: It waits on #6, a Ticket of Feature #5, whose pull request is ${ref} at ${pull.url} (draft open). Next step: merge ${ref}, then give the Go again.`
+			);
+			expect(github.calls.slice(writes).filter((c) => c.method !== 'GET')).toEqual([]);
+		});
+
+		it('says a Blocking Feature has no pull request yet and no Go, and to give it the Go', async () => {
+			const github = blockedByOther([]);
+			expect(await doctor(github, ['doctor', '1'])).toBe(1);
+			expect(out[2]).toBe(
+				'nightjar: #3: It waits on #6, a Ticket of Feature #5, which has no pull request yet (no Go yet). Next step: give #5 the Go.'
+			);
+			noWrites(github);
+		});
+
+		it('says a Blocking Feature that waits on a person is the one to see to', async () => {
+			const github = blockedByOther(['factory-go', 'needs-info']);
+			expect(await doctor(github, ['doctor', '1'])).toBe(1);
+			expect(out[2]).toBe(
+				'nightjar: #3: It waits on #6, a Ticket of Feature #5, which has no pull request yet (waits on a person). Next step: see to #5, which waits on a person.'
+			);
 		});
 
 		it('passes a blocker that is closed or among the Feature’s Tickets', async () => {

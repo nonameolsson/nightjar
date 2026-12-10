@@ -33,7 +33,7 @@ Check, on the Tracker:
 - Is the Feature **assigned to you**?
 - Does the **Feature** (not a Ticket) carry the Go, `factory-go`?
 - Does each Ticket carry `ready-for-agent`?
-- Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed.
+- Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. `nightjar doctor 42` names the Feature it waits on, that Feature's pull request, where it stands, and what to do next.
 - Did you stop a run earlier? Nightjar takes the Go off when it starts a Feature: put it back.
 
 `nightjar doctor` lists what it would build, and `nightjar doctor 42` says what a Feature's Tickets lack.
