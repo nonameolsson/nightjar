@@ -262,6 +262,7 @@ The page has these views, each at its own address:
 - Overview: `/#overview`
 - Fleet: `/#fleet`
 - Measures: `/#measures`
+- Survey: `/#survey` Unreleased
 
 ## `nightjar sweep`
 

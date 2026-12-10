@@ -115,6 +115,8 @@ import { buildOfSession, featureStart, readStatus, statusPath } from './status.j
 import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
+import { readNewestSurvey } from './survey-file.js';
+import { surveyTab } from './ui-survey.js';
 import {
 	pullFacts,
 	pullsView,
@@ -3238,6 +3240,8 @@ function drawPanels(
 					: {})
 			}),
 			measuresTab(measures),
+			// the newest Survey, read again on each drawing, so one written while the page is open shows at the next
+			surveyTab(readNewestSurvey(root)),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
 			drawers(all, links)
 		],

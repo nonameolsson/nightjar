@@ -57,8 +57,8 @@ const hrefs = (nav: string) => [...nav.matchAll(/<a [^>]*href="([^"]*)"/g)].map(
 const current = (nav: string) =>
 	[...nav.matchAll(/<a [^>]*aria-current="page"[^>]*>([^<]*)/g)].map((m) => m[1]);
 
-const VIEWS = ['Today', 'Board', 'Table', 'Overview', 'Fleet', 'Measures'];
-const HASHES = ['#today', '#board', '#table', '#overview', '#fleet', '#measures'];
+const VIEWS = ['Today', 'Board', 'Table', 'Overview', 'Fleet', 'Measures', 'Survey'];
+const HASHES = ['#today', '#board', '#table', '#overview', '#fleet', '#measures', '#survey'];
 const EMPTY_SESSION = { id: 's-1', runs: [], lines: [], transcript: [] };
 
 // every page of its own, drawn as the server draws it for its route

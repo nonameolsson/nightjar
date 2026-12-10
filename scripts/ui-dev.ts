@@ -16,6 +16,8 @@ import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
 import { writeRetroRecord } from '../src/retro-record.js';
+import { writeSurveyFile } from '../src/survey-file.js';
+import type { SurveyCandidate } from '../src/prompt.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
@@ -47,7 +49,8 @@ const SCENARIOS = [
 	'preflight-stopped',
 	'long-session',
 	'measures',
-	'causes'
+	'causes',
+	'survey'
 ] as const;
 
 const usage = (): never => {
@@ -1250,7 +1253,12 @@ if (
 			tickets: [{ id: '1', title: 'Render an invoice', state: 'building' }]
 		});
 	}
-} else if (scenario === 'idle' || scenario === 'preflight-stopped' || scenario === 'causes') {
+} else if (
+	scenario === 'idle' ||
+	scenario === 'preflight-stopped' ||
+	scenario === 'causes' ||
+	scenario === 'survey'
+) {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
 	// Claude's five-hour usage limit, reached three hours before it resets, with the weekly window warning beneath it
@@ -1566,6 +1574,159 @@ if (scenario === 'measures') {
 		if (p !== undefined) retro(p.opened + DAY_MIN, p.feature);
 	}
 	retro(3 * DAY_MIN);
+}
+
+// `survey`: the newest Survey of an invoicing app for the Survey tab (/#survey): 119 measured files, the pairs that change together, and five candidates, each with a Feature file of its own
+if (scenario === 'survey') {
+	let seed = 11;
+	// the same files on every start
+	const random = () => {
+		seed = (seed * 16807) % 2147483647;
+		return (seed - 1) / 2147483646;
+	};
+	const between = (low: number, high: number) => Math.round(low + random() * (high - low));
+	// the candidates' files: large, busy, and some no test names
+	const hot = [
+		{ file: 'src/invoices/service.ts', lines: 2140, commits: 41, tested: true },
+		{ file: 'src/invoices/totals.ts', lines: 610, commits: 33, tested: true },
+		{ file: 'src/tax/rates.ts', lines: 480, commits: 27, tested: false },
+		{ file: 'src/tax/vat.ts', lines: 350, commits: 22, tested: false },
+		{ file: 'src/pdf/render.ts', lines: 1320, commits: 14, tested: false },
+		{ file: 'src/pdf/layout.ts', lines: 870, commits: 11, tested: false },
+		{ file: 'src/payments/client.ts', lines: 290, commits: 19, tested: true },
+		{ file: 'src/payments/stripe.ts', lines: 760, commits: 17, tested: true },
+		{ file: 'src/payments/retry.ts', lines: 140, commits: 12, tested: false },
+		{ file: 'src/reminders/schedule.ts', lines: 520, commits: 9, tested: false },
+		{ file: 'src/jobs/cron.ts', lines: 230, commits: 8, tested: true }
+	];
+	const folders = ['customers', 'invoices', 'api', 'ui', 'db', 'auth', 'reports', 'email', 'util'];
+	const names = [
+		'index',
+		'routes',
+		'model',
+		'view',
+		'form',
+		'query',
+		'format',
+		'errors',
+		'types',
+		'list',
+		'export',
+		'import'
+	];
+	// each folder and name once
+	const rest = Array.from({ length: folders.length * names.length }, (_, i) => {
+		const folder = folders[i % folders.length] ?? 'util';
+		const name = names[Math.floor(i / folders.length) % names.length] ?? 'index';
+		const big = random() < 0.15;
+		return {
+			file: `src/${folder}/${name}.ts`,
+			lines: big ? between(400, 1500) : between(12, 380),
+			commits: random() < 0.35 ? 0 : between(1, big ? 16 : 7),
+			tested: random() < 0.6
+		};
+	});
+	const plan = (title: string, why: string, tickets: readonly string[]) =>
+		[
+			`# ${title}`,
+			'',
+			why,
+			'',
+			...tickets.flatMap((t, i) => [
+				`## Ticket ${String(i + 1)}: ${t}`,
+				'',
+				'**Model:** sonnet',
+				'**Effort:** medium',
+				...(i === 0 ? [] : ['', `**Blocked by:** ${String(i)}`]),
+				'',
+				'Keep the check green and change no behaviour.',
+				'',
+				'### Acceptance criteria',
+				'',
+				'- [ ] the check passes',
+				'- [ ] no behaviour changes',
+				''
+			])
+		].join('\n');
+	const candidate = (
+		title: string,
+		kind: SurveyCandidate['kind'],
+		files: readonly string[],
+		why: string,
+		adr: string | null,
+		tickets: readonly string[]
+	) => ({ title, kind, files, why, adr, featureFile: plan(title, why, tickets) });
+	writeSurveyFile(root, `survey-${ago(0).slice(0, 10)}`, {
+		at: ago(42),
+		path: null,
+		days: 90,
+		costUsd: 2.38,
+		summary:
+			'Tax is worked out in three places that change together in most invoice commits, and the invoice service has grown to hold drafting, sending and crediting. The PDF renderer is large and no test names it. I ranked the tax rules first: they change most, and every later candidate touches them less once they sit in one module.',
+		perFile: [...hot, ...rest],
+		together: [
+			{ files: ['src/invoices/totals.ts', 'src/tax/rates.ts'], count: 19, shares: [0.58, 0.7] },
+			{ files: ['src/tax/rates.ts', 'src/tax/vat.ts'], count: 16, shares: [0.59, 0.73] },
+			{
+				files: ['src/invoices/service.ts', 'src/invoices/totals.ts'],
+				count: 14,
+				shares: [0.34, 0.42]
+			},
+			{ files: ['src/pdf/layout.ts', 'src/pdf/render.ts'], count: 9, shares: [0.82, 0.64] },
+			{
+				files: ['src/payments/client.ts', 'src/payments/stripe.ts'],
+				count: 8,
+				shares: [0.42, 0.47]
+			},
+			{ files: ['src/jobs/cron.ts', 'src/reminders/schedule.ts'], count: 5, shares: [0.63, 0.56] }
+		],
+		candidates: [
+			candidate(
+				'Gather the tax rules into one module',
+				'logic split across files',
+				['src/invoices/totals.ts', 'src/tax/rates.ts', 'src/tax/vat.ts'],
+				'Totals, rates and VAT change together in 19 of 33 commits to totals.ts; a rate change today edits three files and rounding is done twice.',
+				'Keeps the app’s ADR 4, Money is integer cents: every amount stays in integer cents.',
+				[
+					'Pin today’s totals with characterising tests',
+					'Move rate lookup into src/tax/rules.ts',
+					'Round once, in the tax module'
+				]
+			),
+			candidate(
+				'Split the invoice service by what it does',
+				'large file',
+				['src/invoices/service.ts'],
+				'At 2,140 lines and 41 commits it is the largest and busiest file; drafting, sending and crediting share one class and most Features touch it.',
+				null,
+				['Move crediting into its own module', 'Move sending into its own module']
+			),
+			candidate(
+				'Pin the PDF renderer before changing it',
+				'no tests at a boundary',
+				['src/pdf/render.ts', 'src/pdf/layout.ts'],
+				'1,320 and 870 lines that no test names, changed together in 9 commits; every invoice a customer sees goes through them.',
+				'The app’s ADR 9, PDFs on the server, still holds; the tests render on the server as it does.',
+				['Snapshot three invoices as the renderer draws them now', 'Name the layout steps']
+			),
+			candidate(
+				'Deepen the payments client',
+				'shallow module',
+				['src/payments/client.ts', 'src/payments/stripe.ts', 'src/payments/retry.ts'],
+				'The client passes every call straight through to stripe.ts, and retry.ts, which no test names, is called from both.',
+				null,
+				['Test retry on its own', 'Fold the pass-through calls into the client']
+			),
+			candidate(
+				'Give reminders one schedule',
+				'other',
+				['src/reminders/schedule.ts', 'src/jobs/cron.ts'],
+				'Reminder times are worked out in the schedule and again in the cron job; the two changed together in 5 commits.',
+				null,
+				['Read reminder times from the schedule alone']
+			)
+		]
+	});
 }
 
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges

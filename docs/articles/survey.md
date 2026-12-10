@@ -34,4 +34,15 @@ To build the Feature it proposes as a refactor and nothing else, copy the [`refa
 
 The top candidate Nightjar kept is the Feature file, written as a Retro's is ([Learn from failures](retro.md)) to `.factory/plans/survey-<date>.md`, and `--create` makes it on the Tracker with no Signal. Every candidate it kept, the top one included, is in `.factory/plans/survey-<date>.json` beside it, with what it measured. Only a person starts a Survey: it has no schedule, and `--watch` never runs one. It costs one session of at most $3 and 10 minutes, the review's limits, and its cost is a line in `.factory/runs.jsonl` with step `survey`, so it counts against `dailyUsd` and does not start once the day's limit is reached. `nightjar ui` shows it as a session on no Feature. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
 
+## The Survey tab
+
+`nightjar ui` shows the newest Survey on its **Survey** tab (`/#survey`), after Measures, and draws it again when a new one is written while the page is open; older Surveys stay as files in `.factory/plans/`. Nightjar draws every figure from the Survey's file, and the session wrote only the words, which show as text, never as markup.
+
+- **The head**: what was surveyed (the whole repo, or `PATH`), the window in days, when, what it cost, how many files were measured and how many candidates there are, then the session's summary.
+- **The scatter**: every measured file by its lines across, on a log scale, and its commits in the window up, with a dashed line at each median. A file no test names is drawn hollow. Each candidate's files are solid discs numbered by its rank, and a number links to that candidate's card. A key sits under it, and a screen reader hears a sentence of what it shows.
+- **A card per candidate**, in the session's order: its rank, title and kind, why it ranks there, the ADR it keeps or names as no longer holding, a row per file (its lines, its commits, whether a test names it, and the file it changed with most and in how many commits), and its Tickets, folded, as its Feature file names them.
+- **The measures as tables**: the files over both medians (large and busy), the pairs that change together, and the files no test names, at most 20 rows each.
+
+With no Survey yet, the tab says so and names `nightjar survey`; when the newest file cannot be read, it says why.
+
 Next: [Limits](limits.md)
