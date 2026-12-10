@@ -620,10 +620,55 @@ describe('standardsPrompt', () => {
 		);
 		expect(standardsPrompt('main', rules)).not.toContain('Issues declined earlier');
 	});
+
+	it('names the issues a person settled, with the Choice picked, who picked it, the commit and the note, and not to raise them again', () => {
+		const settled = [
+			{
+				problem: 'Accept the gap, or write the entry?',
+				choice: {
+					letter: 'B',
+					label: 'Write the entry.',
+					consequence: 'The Queue writes it.',
+					recommended: false
+				},
+				note: 'keep the log line',
+				by: 'bea',
+				commit: 'abc1234'
+			}
+		];
+		const prompt = standardsPrompt('main', rules, [], settled);
+		expect(prompt).toContain('# Issues a person settled');
+		expect(prompt).toContain('Do not raise one again');
+		expect(prompt).toContain(
+			'- Accept the gap, or write the entry?\n  Picked B: Write the entry (by bea, in abc1234)\n  Note: keep the log line'
+		);
+		expect(standardsPrompt('main', rules)).not.toContain('Issues a person settled');
+	});
 });
 
 describe('specPrompt', () => {
 	const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
+
+	it('names the issues a person settled, and leaves the section out when none is', () => {
+		const settled = [
+			{
+				problem: 'Resume at once, or back off?',
+				choice: { letter: 'A', label: 'Resume', consequence: 'At once.', recommended: true },
+				note: '',
+				by: 'bea',
+				commit: 'abc1234'
+			}
+		];
+		const prompt = specPrompt(feature, 'main', tickets, [], undefined, [], settled);
+		expect(prompt).toContain(
+			'# Issues a person settled\n\nA person settled these issues of an earlier Review by picking a Choice'
+		);
+		expect(prompt).toContain(
+			'- Resume at once, or back off?\n  Picked A: Resume (by bea, in abc1234)'
+		);
+		expect(prompt).not.toContain('Note:');
+		expect(specPrompt(feature, 'main', tickets)).not.toContain('Issues a person settled');
+	});
 
 	it('holds the diff to the Feature and its Tickets: what they ask, done correctly, nothing ruled out, and tested', () => {
 		const prompt = specPrompt(feature, 'main', tickets);

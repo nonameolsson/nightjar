@@ -21,6 +21,7 @@ import type {
 	PullCommit,
 	PullState,
 	ChoiceQuestion,
+	QuestionScope,
 	ReleaseState,
 	Review
 } from '../code-host.js';
@@ -1241,14 +1242,14 @@ export class AzureReposCodeHost implements CodeHost {
 		return found;
 	}
 
-	// The threads with Choices of the last review postReview posted: those the signed-in identity started after that review's own thread, as postReview starts them, the Review threads on a line in the Review's order, then those with no file.
-	async questions(pull: Pull): Promise<ChoiceQuestion[]> {
+	// The threads with Choices of the last review postReview posted (of every one, for `every`, oldest first): those the signed-in identity started after that review's own thread, as postReview starts them, the Review threads on a line in the Review's order, then those with no file.
+	async questions(pull: Pull, scope: QuestionScope = 'last'): Promise<ChoiceQuestion[]> {
 		const me = await this.me();
 		const threads = await this.threads(pull);
 		const last = this.lastReview(threads, me);
 		if (last === undefined) return [];
 		const asked = [...threads]
-			.filter((t) => t.id > last.id)
+			.filter((t) => scope === 'every' || t.id > last.id)
 			.filter((t) => AzureReposCodeHost.said(t)[0]?.author === me)
 			.sort((a, b) => a.id - b.id)
 			.flatMap((t) => {

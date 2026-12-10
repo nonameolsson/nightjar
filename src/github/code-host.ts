@@ -24,6 +24,7 @@ import type {
 	PullCommit,
 	PullState,
 	ChoiceQuestion,
+	QuestionScope,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -1206,8 +1207,8 @@ export class GitHubCodeHost implements CodeHost {
 		return found;
 	}
 
-	// The person's issues with Choices of the last review postReview posted: the Review threads that review holds, each the line comment that starts it, in the Review's order, then the Decision comments it was posted with, by their numbers.
-	async questions(pull: Pull): Promise<ChoiceQuestion[]> {
+	// The person's issues with Choices of the last review postReview posted (of every one, for `every`, oldest first): the Review threads that review holds, each the line comment that starts it, in the Review's order, then the Decision comments it was posted with, by their numbers.
+	async questions(pull: Pull, scope: QuestionScope = 'last'): Promise<ChoiceQuestion[]> {
 		const me = await this.login();
 		const n = String(pull.id);
 		const reviews = await this.api.everyPage(
@@ -1216,21 +1217,25 @@ export class GitHubCodeHost implements CodeHost {
 			z.array(ListedReviewSchema),
 			(page) => page
 		);
-		const last = reviews
-			.filter((r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? ''))
-			.at(-1);
-		if (last === undefined) return [];
+		const mine = reviews.filter(
+			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+		);
+		const chosen = scope === 'every' ? mine : mine.slice(-1);
+		if (chosen.length === 0) return [];
 		const raw = await this.listLineComments(pull);
-		const threads = raw.flatMap((c) => {
-			if (c.pull_request_review_id !== last.id || c.in_reply_to_id != null) return [];
-			const question = readQuestion(c.body ?? '');
-			return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
-		});
 		const conversation = await this.listConversation(pull);
-		const decisions = (await this.decisionsIn(conversation))
-			.filter((d) => d.review === last.html_url)
-			.sort((a, b) => a.number - b.number);
-		const asked = [...threads, ...decisions];
+		const everyDecision = await this.decisionsIn(conversation);
+		const asked = chosen.flatMap((review) => {
+			const threads = raw.flatMap((c) => {
+				if (c.pull_request_review_id !== review.id || c.in_reply_to_id != null) return [];
+				const question = readQuestion(c.body ?? '');
+				return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
+			});
+			const decisions = everyDecision
+				.filter((d) => d.review === review.html_url)
+				.sort((a, b) => a.number - b.number);
+			return [...threads, ...decisions];
+		});
 		if (asked.length === 0) return [];
 		const feedback = [
 			...(await this.lineFeedback(raw)),

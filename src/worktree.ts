@@ -403,6 +403,8 @@ export interface Worktree {
 	commitPullFix(round: number, summary: string, session: string): Promise<boolean>;
 	// The feedback the branch's own commits answered, as their Factory-Feedback trailers name it.
 	answeredFeedback(): Promise<Set<string>>;
+	// The branch's own commit that answered each piece of feedback: its id, as a Factory-Feedback trailer names it, to the commit's short id, as `commitFeedback` gives it.
+	feedbackCommits(): Promise<ReadonlyMap<string, string>>;
 	// One commit of what a Feedback round left, naming the feedback it answered and, for a round with no Go, the request for changes that started it; its short id, or null when it changed no file. With `empty`, as a round whose every piece is a picked Choice is, a round that changed no file still makes the commit, with no change in it.
 	commitFeedback(
 		answered: readonly string[],
@@ -895,6 +897,22 @@ export class GitWorktree implements Worktree {
 			`${this.at.base}..HEAD`
 		]);
 		return new Set(feedbackIds(out));
+	}
+
+	async feedbackCommits(): Promise<ReadonlyMap<string, string>> {
+		const out = await this.git([
+			'log',
+			`--format=%h%x09%(trailers:key=${FEEDBACK_TRAILER},valueonly,unfold)`,
+			`${this.at.base}..HEAD`
+		]);
+		const found = new Map<string, string>();
+		// a line is a commit's short id, a tab, and the ids its trailer names; the trailer's own newline leaves a blank line after it
+		for (const line of out.split('\n')) {
+			const [commit = '', ids = ''] = line.split('\t');
+			if (commit === '') continue;
+			for (const id of feedbackIds(ids)) found.set(id, commit);
+		}
+		return found;
 	}
 
 	async commitFeedback(

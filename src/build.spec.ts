@@ -93,7 +93,8 @@ import {
 	type Page,
 	type PreflightAnswer,
 	type Review,
-	type ReviewIssue
+	type ReviewIssue,
+	type Settled
 } from './prompt.js';
 import { markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
 import type { Entry, ModelUsage, Spend } from './spend.js';
@@ -8901,6 +8902,67 @@ describe('a Feedback round on the draft pull request', () => {
 
 			await again();
 			expect(rounds(world)).toEqual([]);
+		});
+
+		describe('a settled Choice', () => {
+			// what a Review is told of the issue, the Choice picked being B, with the commit left out: it is the round's, a short id
+			const told = (review: { readonly settled?: readonly Settled[] }) =>
+				(review.settled ?? []).map(({ commit, ...rest }) => {
+					expect(commit).toMatch(/^c0ffee\d+$/);
+					return rest;
+				});
+			const settled = (note: string) => ({
+				problem: PROBLEM,
+				choice: CHOICES[1],
+				note,
+				by: 'bea'
+			});
+
+			it('tells the Review after the round the issue, the Choice picked, its note and the commit, and the body lists it under Settled', async () => {
+				const world = makeWorld();
+				const { pull, again } = await opened(world);
+				const thread = await asked(world, pull);
+				say(world, pull, thread, 'b) keep the log line');
+				world.asked.length = 0;
+
+				await again();
+				const reviews = askedOf(world, 'review');
+				expect(reviews.length).toBeGreaterThan(0);
+				for (const review of reviews) expect(told(review)).toEqual([settled('keep the log line')]);
+				expect(body(world)).toMatch(
+					new RegExp(
+						`### Settled\\n\\n- ${PROBLEM.replaceAll('?', '\\?')}\\n  Picked B: Write the entry \\(by bea, in c0ffee\\d+\\)\\n  Note: keep the log line`
+					)
+				);
+			});
+
+			it('tells the Review of a new Go the same, though the Review the last build posted no longer holds the issue', async () => {
+				const world = makeWorld();
+				const { pull, again } = await opened(world);
+				const thread = await asked(world, pull);
+				say(world, pull, thread, 'B');
+				await again();
+				expect(await world.host.questions(pull)).toEqual([]);
+				world.asked.length = 0;
+
+				await again();
+				const reviews = askedOf(world, 'review');
+				expect(reviews.length).toBeGreaterThan(0);
+				for (const review of reviews) expect(told(review)).toEqual([settled('')]);
+				expect(body(world)).toContain('### Settled');
+			});
+
+			it('tells the Review nothing of an issue whose pick no round has answered', async () => {
+				const world = makeWorld();
+				const { pull, again } = await opened(world);
+				await asked(world, pull);
+				world.asked.length = 0;
+
+				await again();
+				expect(askedOf(world, 'review').length).toBeGreaterThan(0);
+				for (const review of askedOf(world, 'review')) expect(review.settled).toBeUndefined();
+				expect(body(world)).not.toContain('### Settled');
+			});
 		});
 
 		describe('of an issue with no line on the diff', () => {

@@ -621,6 +621,22 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 				[['Keep the old flag?', undefined]],
 				"only the last Review's questions are listed"
 			);
+			assert.deepEqual(
+				(await host.questions(pull, 'last')).map((q) => q.id),
+				later.map((q) => q.id),
+				"'last' is the default"
+			);
+			const every = await host.questions(pull, 'every');
+			assert.deepEqual(
+				every.map((q) => q.problem),
+				[...listed.map((q) => q.problem), 'Keep the old flag?'],
+				"'every' lists each Review's questions, the oldest Review first"
+			);
+			assert.deepEqual(
+				every.slice(0, listed.length).map((q) => q.pick?.id),
+				listed.map((q) => q.pick?.id),
+				'an earlier Review keeps the picks made on it'
+			);
 		}
 	),
 

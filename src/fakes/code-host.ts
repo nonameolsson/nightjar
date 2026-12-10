@@ -19,6 +19,7 @@ import type {
 	PullCommit,
 	PullState,
 	ChoiceQuestion,
+	QuestionScope,
 	ReleaseState,
 	Review
 } from '../code-host.js';
@@ -494,23 +495,29 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve(found);
 	};
 
-	// the person's issues with Choices of the pull request's last posted review: the Review threads in the order it started them, then its Decisions by their numbers
-	questions = async (pull: Pull): Promise<ChoiceQuestion[]> => {
-		const last = this.reviews.findLast((r) => r.pull === pull.id);
-		if (last === undefined) return [];
-		const threads = this.lineThreads.flatMap((t) => {
-			const first = t.comments[0];
-			if (t.pull !== pull.id || t.review !== last.url || first === undefined) return [];
-			const question = readQuestion(first.body);
-			return question === null ? [] : [{ id: first.id, ...question }];
+	// the person's issues with Choices of the pull request's last posted review (of every one, oldest first, for `every`): the Review threads in the order it started them, then its Decisions by their numbers
+	questions = async (pull: Pull, scope: QuestionScope = 'last'): Promise<ChoiceQuestion[]> => {
+		const posted = this.reviews.filter((r) => r.pull === pull.id);
+		const chosen = scope === 'every' ? posted : posted.slice(-1);
+		const asked = chosen.flatMap((review) => {
+			const threads = this.lineThreads.flatMap((t) => {
+				const first = t.comments[0];
+				if (t.pull !== pull.id || t.review !== review.url || first === undefined) return [];
+				const question = readQuestion(first.body);
+				return question === null ? [] : [{ id: first.id, ...question }];
+			});
+			const decisions = (this.given.get(pull.id) ?? [])
+				.flatMap((f) => {
+					const decided =
+						f.kind === 'comment' && f.author === SIGNED_IN ? readDecision(f.body) : null;
+					return decided === null || decided.review !== review.url
+						? []
+						: [{ id: f.id, ...decided }];
+				})
+				.sort((a, b) => a.number - b.number);
+			return [...threads, ...decisions];
 		});
-		const decisions = (this.given.get(pull.id) ?? [])
-			.flatMap((f) => {
-				const asked = f.kind === 'comment' && f.author === SIGNED_IN ? readDecision(f.body) : null;
-				return asked === null || asked.review !== last.url ? [] : [{ id: f.id, ...asked }];
-			})
-			.sort((a, b) => a.number - b.number);
-		return questionsWith([...threads, ...decisions], await this.feedback(pull));
+		return asked.length === 0 ? [] : questionsWith(asked, await this.feedback(pull));
 	};
 
 	reply = (pull: Pull, feedbackId: string, body: string): Promise<void> => {

@@ -13,6 +13,7 @@ import type { CodingAgent, FeedbackOutcome } from './coding-agent.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
+import type { Settled } from './prompt.js';
 import { TRIES, type RunRound, type Stopped } from './session-runner.js';
 import type { WaitingComment } from './status-note.js';
 import type { Allowance, Entry } from './spend.js';
@@ -417,6 +418,28 @@ export function newPicks(
 	const since = lastAt === null ? -Infinity : Date.parse(lastAt);
 	if (!given.some((p) => Date.parse(p.at) > since)) return null;
 	return given.reduce((last, p) => (Date.parse(p.at) >= Date.parse(last.at) ? p : last));
+}
+
+// The person's issues of the Reviews posted on the pull request (`questions` with `every`, oldest first) that a Feedback round answered through a pick (GLOSSARY.md, Choice): those whose latest pick a branch's commit names in its `Factory-Feedback` trailer. `answeredBy` gives each answered piece of Feedback's id the short id of the commit that answered it. An issue with no pick, or whose latest pick no round has answered yet, is not settled. An issue two Reviews both raised shows once, as the later settled it.
+export function settledOf(
+	questions: readonly ChoiceQuestion[],
+	answeredBy: ReadonlyMap<string, string>
+): Settled[] {
+	const found = new Map<string, Settled>();
+	for (const q of questions) {
+		const { pick } = q;
+		const commit = pick === undefined ? undefined : answeredBy.get(pick.id);
+		const choice = q.choices.find((c) => c.letter === pick?.pick?.letter);
+		if (pick === undefined || commit === undefined || choice === undefined) continue;
+		found.set(q.problem, {
+			problem: q.problem,
+			choice,
+			note: pick.pick?.note ?? '',
+			by: pick.author,
+			commit
+		});
+	}
+	return [...found.values()];
 }
 
 // One piece of feedback as a line of a list: its id, its author, and where it sits.

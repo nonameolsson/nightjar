@@ -467,6 +467,18 @@ class MemoryWorktree implements Worktree {
 			)
 		);
 
+	// each answered id to the short id `commitFeedback` gave its commit
+	feedbackCommits = (): Promise<ReadonlyMap<string, string>> =>
+		Promise.resolve(
+			new Map(
+				this.folder.commits.flatMap((c, at) =>
+					feedbackIds(trailersOf(c.message).get(FEEDBACK_TRAILER) ?? '').map(
+						(id) => [id, `c0ffee${String(at + 1)}`] as const
+					)
+				)
+			)
+		);
+
 	// a short id made of the commit's place on the branch, as git's is made of its hash
 	commitFeedback(
 		answered: readonly string[],

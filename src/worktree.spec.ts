@@ -796,6 +796,33 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await again.built()).toEqual(new Set(['2']));
 	});
 
+	it('gives the short id of the commit that answered each piece of feedback, with no id for a commit that answered none', async () => {
+		const { world, branch, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await tree.feedbackCommits()).toEqual(new Map());
+
+		world.write(tree, 'b.txt');
+		const first = await tree.commitFeedback(['comment:12', 'review:4'], 'Renamed it.', 's2');
+		const second = await tree.commitFeedback(
+			['comment:13'],
+			'Kept it as it is.',
+			's3',
+			undefined,
+			true
+		);
+		world.personCommit(tree, 'mine.txt');
+
+		const again = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await again.feedbackCommits()).toEqual(
+			new Map([
+				['comment:12', first],
+				['review:4', first],
+				['comment:13', second]
+			])
+		);
+	});
+
 	it('commits a Feedback round that changed no file when asked to, as a round of picked Choices is, with its trailer', async () => {
 		const { world, tree } = await fresh();
 		world.write(tree, 'a.txt');

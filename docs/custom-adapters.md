@@ -424,7 +424,10 @@ To post the build's last Review as a code review, with a Review thread on the li
 		// reply, `question` being that `id`: pickedIn(reply, { id, choices }) does it, and
 		// pickedInDecision(comment, decisionsAbove) a conversation comment such as `2B` that picks a
 		// Decision's. Without it,
-		// a reply with a letter is answered as any other feedback.
+		// a reply with a letter is answered as any other feedback. A second argument, 'every', lists the
+		// person's issues of every review postReview posted, oldest review first, each in the order above:
+		// Nightjar reads the issues a person settled that way, as each build posts a Review that no
+		// longer holds them.
 		questions: todo('questions'),
 ```
 

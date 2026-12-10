@@ -61,6 +61,7 @@ import {
 	feedbackRounds,
 	feedbackSection,
 	replyText,
+	settledOf,
 	thrownAwayAsk,
 	type FeedbackRoundEnd,
 	type Unanswered
@@ -107,6 +108,7 @@ import {
 	type AxisReview,
 	quickSection,
 	type Declined,
+	type Settled,
 	type Page,
 	type PreflightAnswer,
 	type Question,
@@ -1547,6 +1549,8 @@ class FeatureRun {
 	private answered: Extract<FeedbackRoundEnd, { kind: 'answered' }> | null = null;
 	// the feedback the run's Feedback round left unanswered, which the pull request lists
 	private unanswered: readonly Unanswered[] = [];
+	// the person's issues a person settled by picking a Choice, read from the pull request before the run's first Review: every Review is told them, and the pull request's Review section lists them
+	private settled: readonly Settled[] = [];
 	// the Feature's Workflow, which runs its own Steps
 	private steps: WorkflowRun | null = null;
 	// what the status file shows now, so a Ticket built can change its Tickets alone
@@ -3315,6 +3319,10 @@ class FeatureRun {
 		if (this.held?.work === 'reviewRound' && paused === null) {
 			await this.dropHeld('the Feature no longer goes on to its Review rounds');
 		}
+		// the decisions people made on the pull request, which every Review of the run is told and the body lists
+		if (cutRound !== null || this.setup.review?.enabled !== false) {
+			this.settled = await this.readSettled();
+		}
 		if (cutRound !== null) {
 			const rounds = await this.reviewRounds(null, done, cutRound);
 			review = rounds.review;
@@ -3428,6 +3436,7 @@ class FeatureRun {
 			onBase,
 			reviewSessions,
 			declined,
+			settled: this.settled,
 			spent: this.costs.reduce((n, c) => n + c.usd, 0),
 			costs: this.costs,
 			titleOf: (id) => this.tickets.find((t) => t.id === id)?.title,
@@ -3459,8 +3468,8 @@ class FeatureRun {
 			const posted = await postReview(codeHost, pull, review);
 			// the body was written before the review was posted, so it links the review now
 			if (posted !== null && reviewSessions !== 'off') {
-				const plain = reviewSection(reviewSessions, declined);
-				const section = reviewSection(reviewSessions, declined, posted.url);
+				const plain = reviewSection(reviewSessions, declined, undefined, this.settled);
+				const section = reviewSection(reviewSessions, declined, posted.url, this.settled);
 				const linkedBody = standing.replace(plain, () => section);
 				if (linkedBody !== standing) await codeHost.editBody(pull, linkedBody);
 			}
@@ -3711,6 +3720,22 @@ class FeatureRun {
 		};
 	}
 
+	// The person's issues of every Review on the pull request that a person settled by picking a Choice and a Feedback round answered (`settledOf`): read from every Review, as each build posts a new one that no longer holds what was settled. Nothing is settled before the pull request opens, on a Code host that reads no questions, or when the read fails: the Review then runs as it would without them.
+	private async readSettled(): Promise<readonly Settled[]> {
+		const { codeHost, say } = this.deps;
+		if (codeHost.questions === undefined) return [];
+		try {
+			const pull = await codeHost.openPull(this.tree.at.branch);
+			if (pull === null) return [];
+			return settledOf(await codeHost.questions(pull, 'every'), await this.tree.feedbackCommits());
+		} catch (fault) {
+			say(
+				`${hash(this.feature.id)}: could not read the settled Choices of the pull request: ${why(fault)}`
+			);
+			return [];
+		}
+	}
+
 	private async review(
 		done: readonly Ticket[],
 		declined: readonly Declined[] = [],
@@ -3726,6 +3751,7 @@ class FeatureRun {
 			this.feature,
 			done,
 			declined,
+			this.settled,
 			progress(this.tickets, this.built, null),
 			this.show,
 			(e) => this.log(e),
@@ -5641,6 +5667,7 @@ async function reviewFeature(
 	feature: Feature,
 	built: readonly Ticket[],
 	declined: readonly Declined[],
+	settled: readonly Settled[],
 	tickets: TicketProgress[],
 	show: ShowBuilding,
 	log: (entry: LogEntry) => void,
@@ -5660,6 +5687,7 @@ async function reviewFeature(
 			built,
 			// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
 			declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
+			settled,
 			tickets,
 			show,
 			log,
@@ -5684,6 +5712,8 @@ async function reviewAxis(o: {
 	readonly feature: Feature;
 	readonly built: readonly Ticket[];
 	readonly declined: readonly Declined[];
+	// the issues a person settled by picking a Choice, which the axis is told not to raise again
+	readonly settled: readonly Settled[];
 	readonly tickets: TicketProgress[];
 	readonly show: ShowBuilding;
 	readonly log: (entry: LogEntry) => void;
@@ -5693,7 +5723,20 @@ async function reviewAxis(o: {
 	readonly proofs: readonly ProofResult[];
 	readonly evidence?: ReviewEvidence;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
-	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
+	const {
+		deps,
+		setup,
+		tree,
+		before,
+		feature,
+		built,
+		declined,
+		settled,
+		tickets,
+		show,
+		note,
+		axis
+	} = o;
 	const name = AXIS_NAMES[axis];
 	// each issue the axis found, tagged with the axis
 	const issuesOf = (review: Review) => review.issues.map((i) => ({ ...i, axis }));
@@ -5730,6 +5773,7 @@ async function reviewAxis(o: {
 				feature,
 				tickets: built,
 				declined,
+				...(settled.length === 0 ? {} : { settled }),
 				...(axis === 'spec' && o.proofs.length > 0 ? { proofs: o.proofs } : {}),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
 				...(minutes === undefined ? {} : { minutes }),
@@ -5936,6 +5980,8 @@ function pullBody(p: {
 	reviewSessions: readonly ReviewSession[] | 'off';
 	// the issues the Review rounds declined, with their reasons
 	declined: readonly Declined[];
+	// the person's issues a person settled by picking a Choice, with the commit that acted on each
+	settled: readonly Settled[];
 	spent: number;
 	costs: readonly Cost[];
 	titleOf: (id: ItemId) => string | undefined;
@@ -6011,7 +6057,8 @@ function pullBody(p: {
 	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);
 	if (p.feedback !== null) parts.push(p.feedback);
-	if (p.reviewSessions !== 'off') parts.push(reviewSection(p.reviewSessions, p.declined));
+	if (p.reviewSessions !== 'off')
+		parts.push(reviewSection(p.reviewSessions, p.declined, undefined, p.settled));
 	parts.push(costSection(p.spent, p.costs, ref, p.titleOf));
 	parts.push(featureMarker(p.feature.id));
 	// the last Review of the build, whatever a round did after it
