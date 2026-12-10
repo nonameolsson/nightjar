@@ -149,6 +149,10 @@ function fleetLines(
 	return { latest, context };
 }
 
+// Actions in the order every line and every Session's header draws them, each in a slot of its own so a press lands where the same button stood on the line above: Take over first, then Give the Go or Stop, which no Build offers together (Stop is offered only while it builds, Give the Go only once it ended)
+export const inSlots = (actions: readonly FleetAction[]): FleetAction[] =>
+	[...actions].sort((x, y) => Number(x !== 'takeOver') - Number(y !== 'takeOver'));
+
 // The actions a Feature's line offers on its latest Build in its repo
 const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
 	offeredActions(build, context, {
@@ -156,7 +160,7 @@ const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
 		merged: repo.standingOf(build.feature) === 'merged'
 	});
 
-// The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. Stop last, as on the line.
+// The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. In the line's order (`inSlots`).
 export function buildActions(
 	feature: ItemId,
 	nth: number,
@@ -167,9 +171,7 @@ export function buildActions(
 	const { latest, context } = fleetLines(repos, goes);
 	const line = latest.find((l) => l.repo === repo && l.build.feature === feature);
 	if (line === undefined || line.build.nth !== nth) return [];
-	return lineActions(line.build, repo, context).sort(
-		(x, y) => Number(x === 'stop') - Number(y === 'stop')
-	);
+	return inSlots(lineActions(line.build, repo, context));
 }
 
 // Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Give the Go takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Take over takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.

@@ -356,6 +356,15 @@ describe('the Fleet', () => {
 		expect(lineOf(page, '8')).toContain(`<small class="fmove">${machine.move}</small>`);
 	});
 
+	it('keeps More filters last in the count’s row, so its menus open beneath it and move nothing before it', async () => {
+		world();
+		await open();
+		const count =
+			/<div class="fleetcount chips">(.*?)<\/div><p class="fleetkey">/.exec(await get())?.[1] ?? '';
+		expect(count.endsWith('</details>')).toBe(true);
+		expect(count).not.toContain('fabout');
+	});
+
 	it('says what the run of marks means on one line, links the Fleet’s Article, and has words for filters that leave no line', async () => {
 		world();
 		await open();
@@ -373,6 +382,7 @@ describe('the Fleet', () => {
 		]);
 		expect(key).toContain('ringed: the latest');
 		expect(key).toContain('j and k move between Features, o opens one');
+		expect(key).toContain('>About the Fleet</a>');
 		expect(page).toContain(`<a class="fabout ext" href="${FLEET_ARTICLE}"`);
 		expect(page).toContain('>About the Fleet</a>');
 		expect(page).toContain(
@@ -991,13 +1001,49 @@ describe('the Fleet puts problems first', () => {
 		);
 	});
 
+	it('says under a Stuck or Costly line what was seen and what to do, in words that do not change with the clock', async () => {
+		const file = slots();
+		live(file, '74', { began: 100, logged: 140 });
+		live(file, '75', { began: 170, logged: 178, spent: 14 });
+		await open();
+		const page = await get();
+		const whyOf = (f: string) =>
+			new RegExp(`<tr class="fwhy" data-fwhy="[^"]* ${f}"[^>]*>(.*?)</tr>`).exec(page)?.[1] ?? '';
+		expect(whyOf('74')).toContain(
+			'<b>Stuck:</b> nothing written to its Logbook or its Transcript for 10 minutes or more</small><small class="fmove">Open its Logbook to see what it did last, and Stop it if it hangs.</small>'
+		);
+		expect(whyOf('75')).toMatch(
+			/<b>Costly:<\/b> about \$14\.00 of its \$[\d.]+ cap \(\d+%\), the Session in flight estimated from its Transcript<\/small><small class="fmove">Stop it now, or let it run on: at its cap Nightjar hands it back to you\.<\/small>/
+		);
+		// the stacked phone line holds the same words between its title and its buttons
+		expect(lineOf(page, '74')).toContain('<div class="whys"><div class="whyline">');
+	});
+
+	it('adds the Session in flight to a building line’s cost, marked as estimated', async () => {
+		const file = slots();
+		live(file, '76', { began: 170, logged: 178, spent: 2 });
+		// a million output tokens on Claude Opus 5.5 is $20
+		writeFileSync(
+			join(root, '.factory', 'logs', 's-76.jsonl'),
+			JSON.stringify({
+				type: 'assistant',
+				message: { id: 'm1', model: 'claude-opus-5-5', usage: { output_tokens: 1_000_000 } }
+			}) + '\n'
+		);
+		await open();
+		const cost = /<td class="cost"([^>]*)>([^<]*)<\/td>/.exec(lineOf(await get(), '76'));
+		expect(cost?.[2]).toBe('~$22.00');
+		expect(cost?.[1]).toContain('the Session in flight estimated from its Transcript');
+	});
+
 	it('gives Stuck and Costly each a mark of its own shape in the stylesheet and its word beside the state in the line, so no hue tells them alone', async () => {
 		const file = slots();
 		live(file, '74', { began: 100, logged: 140 });
 		live(file, '75', { began: 170, logged: 178, spent: 14 });
 		await open();
 		const page = await get();
-		expect(page).toContain('.tmark[data-trouble="stuck"] { background: linear-gradient(90deg');
+		// Stuck an hourglass, so it never reads as Paused's two bars
+		expect(page).toContain('.tmark[data-trouble="stuck"] { clip-path: polygon(');
 		expect(page).toContain('.tmark[data-trouble="costly"] { background: linear-gradient(90deg');
 		const state = (f: string) =>
 			/<td class="col-bstate"[^>]*>(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';

@@ -13,9 +13,11 @@ import {
 	ACTION_PATH,
 	ACTION_WORDS,
 	FLEET_ACTIONS,
+	inSlots,
 	offeredActions,
 	unansweredWhy,
 	type ActionContext,
+	type FleetAction,
 	type RowContext
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
@@ -233,18 +235,21 @@ export function logbookHref(repo: FleetRepo | undefined, feature: string): Html 
 const outLink = (href: string, text: Html, title: string) =>
 	html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
 
+// The class of each action's button, which places it in its slot
+const SLOT_CLASS = { takeOver: 'take', giveGo: 'go', stop: 'stop' } as const satisfies Readonly<
+	Record<FleetAction, string>
+>;
+
 // The Actions cell of a Feature's line: a button for each action offered on its latest Build, and the place the press's result shows, which the page script fills (and fills again after a live swap)
 function actionsCell(b: Build, title: string, context: ActionContext, at: RowContext): Html {
 	const id = idText(b.feature);
 	const named = title === id ? id : `${id}, ${title}`;
-	// Stop last, apart from Take over, so a press meant for one does not land on the other
-	const offered = offeredActions(b, context, at).sort(
-		(x, y) => Number(x === 'stop') - Number(y === 'stop')
-	);
+	// each in a slot of its own on every line (`inSlots`), Stop drawn apart at its slot's end
+	const offered = inSlots(offeredActions(b, context, at));
 	const buttons = joinHtml(
 		offered.map(
 			(a) =>
-				html`<button type="button" class="fact${a === 'stop' ? ' stop' : ''}" data-faction="${a}" data-ftarget="${escape(b.feature)}" data-fnamed="${escape(named)}" aria-label="${escape(ACTION_WORDS[a].button)} ${escape(named)}" title="${escape(ACTION_WORDS[a].hint)}">${escape(ACTION_WORDS[a].button)}</button>`
+				html`<button type="button" class="fact ${SLOT_CLASS[a]}" data-faction="${a}" data-ftarget="${escape(b.feature)}" data-fnamed="${escape(named)}" aria-label="${escape(ACTION_WORDS[a].button)} ${escape(named)}" title="${escape(ACTION_WORDS[a].hint)}">${escape(ACTION_WORDS[a].button)}</button>`
 		),
 		html` `
 	);
@@ -410,15 +415,44 @@ function whenHtml(ended: string, now: Date): Html {
 }
 
 // Why a Failed or Handed back Build ended, on a row of its own under its Feature's line, on the line's wash and as wide as the columns from the title on, so the line stays one line: the Cause's label and the reason, wrapped to two lines, then the Cause's move, so the line says what to do next. The opened Builds hold the reason whole.
-function whyRow(s: Shelved, told: string, openIssue: boolean, width: number): Html {
+function whyRow(s: Shelved, whys: readonly Why[], width: number): Html {
 	const { build: b, troubles } = s.latest;
-	return html`<tr class="fwhy" data-fwhy="${escape(s.key)}" data-lstate="${b.state}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}><td colspan="2"></td><td colspan="${width - 2}">${whyLine(b, told, openIssue)}</td></tr>`;
+	return html`<tr class="fwhy" data-fwhy="${escape(s.key)}" data-lstate="${b.state}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}><td colspan="2"></td><td colspan="${width - 2}">${joinHtml(whys.map(whyLine))}</td></tr>`;
 }
 
-// The reason and the move as one block: the row under a line holds it, and so does the line's own title cell, which shows it only where the line stacks (760px and below), so it reads before the buttons there
-function whyLine(b: Build, told: string, openIssue: boolean): Html {
+// What a line's reason row says of one thing that needs the person: its name in semibold (a Cause's label, or Stuck or Costly), the words, and the move that says what to do
+interface Why {
+	readonly label: string | null;
+	readonly text: string;
+	readonly move: string | null;
+	readonly openIssue?: boolean;
+}
+
+// Why a Failed or Handed back Build ended, with its recorded Cause's label and move where it has one
+function causeWhy(b: Build, told: string, openIssue: boolean): Why {
 	const cause = causeOfBuild(b);
-	return html`<div class="whyline"><small class="why${openIssue ? ' open-issue' : ''}" title="${escape(told)}">${reasonHtml(b, told)}</small>${cause === null ? html`` : html`<small class="fmove">${escape(cause.move)}</small>`}</div>`;
+	return { label: cause?.label ?? null, text: told, move: cause?.move ?? null, openIssue };
+}
+
+// What each trouble of a Building Build says in its reason row: what was seen, in words that do not change with the clock, and what the person can do
+function troubleWhy(t: Trouble, b: Build, input: FleetInput): Why {
+	if (t === 'stuck')
+		return {
+			label: TROUBLE_WORDS.stuck,
+			text: `nothing written to its Logbook or its Transcript for ${String(Math.round(input.limits.stuckMs / 60_000))} minutes or more`,
+			move: 'Open its Logbook to see what it did last, and Stop it if it hangs.'
+		};
+	const share = b.capUsd === null || b.capUsd === 0 ? 0 : (b.sessionUsd ?? 0) / b.capUsd;
+	return {
+		label: TROUBLE_WORDS.costly,
+		text: `about ${dollars(b.sessionUsd ?? 0)} of its ${dollars(b.capUsd ?? 0)} cap (${String(Math.round(share * 100))}%), the Session in flight estimated from its Transcript`,
+		move: 'Stop it now, or let it run on: at its cap Nightjar hands it back to you.'
+	};
+}
+
+// One reason and its move as a block: the row under a line holds it, and so does the line's own title cell, which shows it only where the line stacks (760px and below), so it reads before the buttons there
+function whyLine(why: Why): Html {
+	return html`<div class="whyline"><small class="why${why.openIssue === true ? ' open-issue' : ''}" title="${escape(why.text)}">${why.label === null ? html`` : html`<b>${escape(why.label)}:</b> `}${escape(why.text)}</small>${why.move === null ? html`` : html`<small class="fmove">${escape(why.move)}</small>`}</div>`;
 }
 
 // One Feature's line on its repo's shelf: its latest Build's state with the button that opens its history, its id and title, the run of its Builds' marks, its Standing where it says more than the state, when its latest Build ended or how long it runs, what all its Builds cost, and the actions on it; its history follows as a hidden row the page script opens.
@@ -448,18 +482,28 @@ function featureLines(
 	const why = b.state === 'failed' || b.state === 'handedBack' ? b.reason : null;
 	const open = b.state === 'handedBack' ? firstOpenIssueLine(b.handed?.open) : null;
 	const told = open ?? why;
-	const subtitle =
+	// what the reason row says: why it ended, or what is wrong with it while it builds
+	const whys: Why[] =
 		told !== null
-			? whyLine(b, told, open !== null)
+			? [causeWhy(b, told, open !== null)]
+			: troubles.map((t) => troubleWhy(t, b, input));
+	const under =
+		told !== null
+			? html``
 			: b.state === 'building' && b.steps !== undefined && b.steps.length > 0
 				? stepsHtml(b.steps)
 				: b.kind === 'build' && b.nth === 1
 					? html``
 					: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
-	const spent = s.lines.reduce(
-		(sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd),
-		0
-	);
+	const subtitle =
+		whys.length === 0
+			? under
+			: html`${under}<div class="whys">${joinHtml(whys.map(whyLine))}</div>`;
+	// what all its Builds cost, a running one's Session in flight too, estimated from its Transcript until its ledger line is written
+	const inFlight = s.lines.reduce((sum, l) => sum + (l.build.inFlightUsd ?? 0), 0);
+	const spent =
+		s.lines.reduce((sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd), 0) +
+		inFlight;
 	const bases = [...new Set(s.lines.flatMap((l) => (l.build.base === null ? [] : [l.build.base])))];
 	// each Build names the newest Build that gave its reason before it, so a repeated fault is said once
 	const firstWith = new Map<string, number>();
@@ -483,12 +527,14 @@ function featureLines(
 		html`<td class="col-run">${runHtml(s)}</td>`,
 		html`<td${said === null ? '' : ' class="col-state"'}>${said === null ? html`` : escape(input.standingWords[said])}</td>`,
 		html`<td class="col-time">${time}</td>`,
-		html`<td class="cost" title="What its ${count} cost">${escape(dollars(spent))}</td>`,
+		inFlight > 0
+			? html`<td class="cost" title="What its ${count} cost so far, the Session in flight estimated from its Transcript">~${escape(dollars(spent))}</td>`
+			: html`<td class="cost" title="What its ${count} cost">${escape(dollars(spent))}</td>`,
 		context === null
 			? html``
 			: actionsCell(b, title, context, { latest: true, merged: standing === 'merged' }),
 		html`</tr>`,
-		told === null ? html`` : whyRow(s, told, open !== null, width),
+		whys.length === 0 ? html`` : whyRow(s, whys, width),
 		html`<tr class="fbuilds" data-fbuilds="${escape(s.key)}" id="${id}" hidden><td colspan="${width}"><table class="builds" aria-label="The Builds of ${escape(idText(b.feature))}, newest first"><thead><tr>${head}</tr></thead><tbody>${joinHtml(rows)}</tbody></table></td></tr>`
 	]);
 }
@@ -694,7 +740,7 @@ function runKey(shelved: readonly Shelved[]): Html {
 				html`<span><i class="bmark" data-bstate="${st}" aria-hidden="true"></i>${BUILD_STATE_WORDS[st]}</span>`
 		)
 	);
-	return html`<p class="fleetkey"><span class="sr">The marks under Its Builds: </span>${marks}<span class="ringed"><i class="ringmark" aria-hidden="true"></i>ringed: the latest</span><span class="fkeys">j and k move between Features, o opens one</span></p>`;
+	return html`<p class="fleetkey"><span class="sr">The marks under Its Builds: </span>${marks}<span class="ringed"><i class="ringmark" aria-hidden="true"></i>ringed: the latest</span><span class="fkeys">j and k move between Features, o opens one</span><a class="fabout ext" href="${FLEET_ARTICLE}" ${EXTERNAL}>About the Fleet</a></p>`;
 }
 
 const DRAFT_WORDS = {
@@ -894,7 +940,7 @@ export function fleetPanel(input: FleetInput): Html {
 		body = html`<p class="empty">Nothing in play: no Feature is building, queued or waiting on you. Drafts opened and merged are on the Board.</p>`;
 	else {
 		const { repo, more } = filters(playing, input);
-		body = html`<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall>${FALL_WORDS.show}</button>${repo}${more}<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p><a class="fabout ext" href="${FLEET_ARTICLE}" ${EXTERNAL}>About the Fleet</a></div>${runKey(shelved)}${joinHtml(shelves)}<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>`;
+		body = html`<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall>${FALL_WORDS.show}</button>${repo}<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>${more}</div>${runKey(shelved)}${joinHtml(shelves)}<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>`;
 	}
 	return html`<div class="fleet">${strip(shelved, input)}${sweepGrids(lines, input)}${body}</div>`;
 }

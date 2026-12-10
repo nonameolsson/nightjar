@@ -181,7 +181,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(lineOf(page, '2'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(lineOf(page, '2'))).toEqual(['takeOver', 'giveGo']);
 		expect(offered(lineOf(page, '3'))).toEqual(['giveGo']);
 		expect(offered(lineOf(page, '4'))).toEqual(['giveGo']);
 		// a Feature whose draft opened is settled: it has no line to offer Take over on
@@ -266,7 +266,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 			expect(lineOf(html, '12')).toBe('');
 			return html;
 		});
-		expect(offered(lineOf(page, '2'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(lineOf(page, '2'))).toEqual(['takeOver', 'giveGo']);
 		expect((await post('/fleet/giveGo?feature=12')).status).toBe(409);
 		expect((await post('/fleet/takeOver?feature=12')).status).toBe(409);
 		expect(mine.signalsOf('12')).toEqual([]);
@@ -932,6 +932,44 @@ describe('the Fleet’s page script on a press', () => {
 			await s.once();
 			expect(s.posted).toEqual([`POST /fleet/${action}?feature=3`]);
 		}
+	});
+
+	it('closes each repo’s spend on Escape, putting focus back on its summary, and on a click anywhere else', () => {
+		const summary = {
+			focused: false,
+			focus() {
+				this.focused = true;
+			}
+		};
+		const spend = {
+			open: true,
+			contains: () => true,
+			querySelector: (sel: string) => (sel === 'summary' ? summary : null)
+		};
+		const context = createContext({
+			document: {
+				activeElement: summary,
+				querySelectorAll: (sel: string) =>
+					sel === 'details.spend[open]' && spend.open ? [spend] : []
+			},
+			setTimeout: () => 0,
+			clearTimeout: () => undefined,
+			localStorage: { getItem: () => null, setItem: () => undefined }
+		});
+		runInContext(FLEET_SCRIPT.source, context);
+		context['key'] = { key: 'Escape', target: null };
+		runInContext('fleetKey(key)', context);
+		expect(spend.open).toBe(false);
+		expect(summary.focused).toBe(true);
+		spend.open = true;
+		context['pressed'] = { closest: () => null };
+		runInContext('fleetClick(pressed)', context);
+		expect(spend.open).toBe(false);
+		// a click inside it leaves it open
+		spend.open = true;
+		context['pressed'] = { closest: (sel: string) => (sel === 'details.spend' ? spend : null) };
+		runInContext('fleetClick(pressed)', context);
+		expect(spend.open).toBe(true);
 	});
 
 	it('calls off an ask left alone after a while, or on Escape, and posts nothing', async () => {

@@ -1419,7 +1419,13 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .fleet td.col-links { width: 1%; }
 .fleet td.col-links a.act { flex: none; }
 .fleet td.col-act { width: 1%; }
-.fleet td.col-act .cell { gap: 6px; }
+/* each action in a slot of its own on every line: Take over in the first, Give the Go or Stop in the second (no line offers both), Stop drawn at its slot's end, apart from Take over; what a press said takes a row beneath */
+.fleet td.col-act .cell { align-items: center; display: grid; gap: 4px 6px; grid-template-columns: 6rem 6rem; }
+.fleet td.col-act button.fact { padding-inline: 8px; width: 100%; }
+.fleet td.col-act button.fact.take { grid-column: 1; }
+.fleet td.col-act button.fact:is(.go, .stop) { grid-column: 2; }
+.fleet td.col-act button.fact.stop { justify-self: end; margin-left: 0; width: auto; }
+.fleet td.col-act .fresult { grid-column: 1 / -1; }
 button.fact { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; flex: none; font: inherit; font-size: 12.5px; height: 28px; min-height: 24px; padding: 0 10px; white-space: nowrap; }
 button.fact:hover { background: var(--surface-2); }
 button.fact:disabled { color: var(--muted); cursor: default; }
@@ -1461,16 +1467,17 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet tbody tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash), var(--bg)); }
 .fleet tbody tr.fwhy:hover, .fleet tbody tr.fline:is([data-lstate="failed"], [data-lstate="handedBack"], [data-trouble]):has(+ tr.fwhy:hover), .fleet tbody tr.fline:hover + tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash-strong), var(--bg)); }
 .fleet .whyline { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: 64rem; }
+.fleet .whyline + .whyline { margin-top: 2px; }
 .fleet .whyline small, .fleet tr.fline td.col-title .whyline small { white-space: normal; }
 .fleet .whyline small.why { -webkit-box-orient: vertical; color: var(--ink); display: -webkit-box; flex: 0 1 auto; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-wrap: pretty; }
 .fleet small.why b, .fleet .said b { font-weight: 600; }
 .fleet .whyline small.fmove { color: var(--muted); }
 /* the title cell's copy of the reason is for the stacked line only */
-.fleet tr.fline td.col-title .whyline { display: none; }
+.fleet tr.fline td.col-title .whys { display: none; }
 .fleet table.builds td.col-outcome { white-space: normal; }
 .fleet table.builds td.col-outcome .said { overflow-wrap: anywhere; }
 .fleet .untitled { color: var(--muted); }
-.fleet .fleetcount { align-items: center; column-gap: 12px; }
+.fleet .fleetcount { align-items: baseline; column-gap: 12px; }
 .fleet .fleetcount .meta { margin: 0; }
 button.fclear { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; min-height: 24px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
 button.fclear[hidden] { display: none; }
@@ -1501,7 +1508,8 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet table.builds td.col-outcome { width: 40%; }
 .fleet .same { color: var(--muted); font-style: normal; }
 .tmark { --th: var(--ask); background: var(--th); display: inline-block; flex: none; height: 10px; margin-right: 5px; vertical-align: -1px; width: 10px; }
-.tmark[data-trouble="stuck"] { background: linear-gradient(90deg, var(--th) 0 35%, transparent 35% 65%, var(--th) 65%); }
+/* Stuck is an hourglass, a shape no Build state has (Paused is two upright bars) */
+.tmark[data-trouble="stuck"] { clip-path: polygon(0 0, 100% 0, 58% 50%, 100% 100%, 0 100%, 42% 50%); height: 11px; width: 9px; }
 .tmark[data-trouble="costly"] { background: linear-gradient(90deg, var(--th) 0 80%, transparent 80%); border: 1.5px solid var(--th); border-radius: 2px; height: 8px; vertical-align: 0; width: 14px; }
 .fleet .trouble { font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
@@ -1551,11 +1559,11 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4rem; width: 4rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
 .fleet .shelf > .scroll > table > thead th:nth-child(4) { min-width: 6.5rem; width: 6.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 8rem; width: 8rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 7.5rem; width: 7.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 7.5rem; width: 7.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 7rem; width: 7rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
 /* the Actions hold Give the Go and Take over on one line at most, so every shelf gives them that width and the shelves line up whichever buttons each holds */
-.fleet .shelf > .scroll > table > thead th.col-act { min-width: 12rem; width: 12rem; }
+.fleet .shelf > .scroll > table > thead th.col-act { min-width: 13.5rem; width: 13.5rem; }
 /* one row of column heads for the Fleet: a later shelf keeps its heads for a screen reader and for the widths that line the shelves up, drawn as a hairline */
 .fleet .shelf:not([hidden]) ~ .shelf > .scroll > table > thead th { font-size: 0; height: 0; line-height: 0; padding-block: 0; }
 .fleet tr.fline td.col-title { width: auto; }
@@ -1574,12 +1582,13 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .fleetfilters[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
 .fleet .fleetfilters > summary:hover { background: var(--surface-2); }
 .fleet .fleetfilters > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.fleet .fleetfilters[open] { flex-basis: 100%; }
+/* More filters is the row's last item and takes what is left of it, so its menus open beneath its chip and nothing before it moves */
+.fleet .fleetfilters { flex: 1 1 12rem; min-width: 0; }
 .fleet .fleetfilters[open] > summary { color: var(--ink); }
 .fleet .fleetfilters .chips { gap: 6px 16px; margin: 8px 0 0; }
 .fleet .fleetcount { margin: 10px 0 6px; row-gap: 6px; }
-.fleet .fleetcount a.fabout { align-items: center; color: var(--muted); display: inline-flex; font-size: 12px; gap: 4px; margin-left: auto; min-height: 24px; text-decoration: underline 1px color-mix(in oklab, var(--muted) 40%, var(--bg)); text-underline-offset: 3px; }
-.fleet .fleetcount a.fabout:hover { color: var(--ink); text-decoration-color: currentColor; }
+.fleet a.fabout { align-items: center; color: var(--muted); display: inline-flex; font-size: 12px; gap: 4px; min-height: 24px; text-decoration: underline 1px color-mix(in oklab, var(--muted) 40%, var(--bg)); text-underline-offset: 3px; }
+.fleet a.fabout:hover { color: var(--ink); text-decoration-color: currentColor; }
 /* what the run of marks says, on one line under the count: each state's mark and word, the ring, and the keys */
 .fleet .fleetkey { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 14px; margin: 0 0 6px; }
 .fleet .fleetkey > span { align-items: center; display: inline-flex; gap: 6px; }
@@ -1718,6 +1727,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (pointer: coarse), (max-width: 760px) {
 	.mtools .keys { display: none; }
 	.fleet .fleetkey .fkeys { display: none; }
+	.fleet .fleetkey a.fabout { margin-left: auto; }
 	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
 	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
 	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
@@ -1779,13 +1789,13 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.fleet :is(.scroll > table > tbody > tr, table.builds > tbody > tr) > td:empty { display: none; }
 	.fleet .scroll > table > tbody > tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; height: auto; padding: 6px 8px; }
 	/* the id and the title share one line on a baseline; what is under the title (why it ended, its Steps) takes a line of its own from the line's left edge */
-	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "sub sub sub sub" "run run stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
 	.fleet tr.fline > td:nth-child(1) { grid-area: state; }
 	.fleet tr.fline > td:nth-child(2) { align-self: baseline; grid-area: id; }
 	.fleet tr.fline > td.col-title, .fleet tr.fline > td.col-title > .cell { display: contents; }
 	.fleet tr.fline > td.col-title > .cell > .clip { align-self: baseline; grid-area: title; }
-	.fleet tr.fline > td.col-title > .cell > :not(.clip) { grid-area: sub; max-width: none; }
-	.fleet tr.fline td.col-title .whyline { display: flex; padding-top: 2px; }
+	.fleet tr.fline > td.col-title > .cell > :not(.clip, .whys) { grid-area: steps; max-width: none; }
+	.fleet tr.fline > td.col-title > .cell > .whys { display: block; grid-area: sub; padding-top: 2px; }
 	.fleet .scroll > table > tbody > tr.fwhy { display: none; }
 	.fleet tr.fline > td.col-run { grid-area: run; }
 	.fleet tr.fline > td:nth-child(5) { grid-area: stand; justify-self: end; }

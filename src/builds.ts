@@ -59,6 +59,8 @@ export interface Build {
 	readonly lastActivityAt: string | null;
 	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its Transcript's token usage (src/live-cost.ts); null otherwise
 	readonly sessionUsd: number | null;
+	// only while Building, and only once it costs anything: what the Session in flight has cost so far, estimated from its Transcript, which `costUsd` does not hold until its ledger line is written
+	readonly inFlightUsd?: number;
 	// only while Building: the most the running work may cost, its tries and rounds together, where `BuildsOptions.capOf` gives it; null otherwise
 	readonly capUsd: number | null;
 	// only while Building with a Workflow: its Steps in the order a build runs them, each with how it stands
@@ -375,10 +377,12 @@ function workUsd(root: string, slot: Building, own: readonly Spent[]): number {
 	const ended = own
 		.filter((s) => s.at >= since && (slot.ticket === null || s.ticket === slot.ticket))
 		.reduce((sum, s) => sum + s.costUsd, 0);
-	const running =
-		slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));
-	return ended + running;
+	return ended + inFlightUsd(root, slot);
 }
+
+// What the Session in flight has cost so far, as its Transcript estimates it, which no ledger line holds yet
+const inFlightUsd = (root: string, slot: Building): number =>
+	slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));
 
 const kindOfStep = (step: string): BuildKind => {
 	if (step === 'pullChecks') return 'pullCheckFix';
@@ -653,6 +657,9 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				pullUrl: b.pullUrl,
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,
+				...(live && inFlightUsd(root, slot.build) > 0
+					? { inFlightUsd: inFlightUsd(root, slot.build) }
+					: {}),
 				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null,
 				...(live && slot.build.workflow !== undefined
 					? {

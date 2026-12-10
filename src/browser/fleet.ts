@@ -268,6 +268,8 @@ async function fleetAct(button: HTMLElement) {
 }
 // a press on one of the chips, a Feature's open button, the switch that opens them all, or an action; true when it was one
 function fleetClick(t: Element | null): boolean {
+	// each repo's spend lies over the lines while it is open, so a click anywhere else closes it
+	if (!(t && t.closest('details.spend'))) closeSpend(false);
 	const act = t && t.closest<HTMLElement>('[data-faction]');
 	const tr = act && act.closest('tr');
 	const key = tr ? fleetRowKey(tr) : null;
@@ -343,12 +345,24 @@ function fleetChange(e: Event) {
 	saveFleet();
 	applyFleet();
 }
+// Closes each repo's spend where it is open, and with `refocus` puts focus back on its summary when focus was inside it; true when one was open
+function closeSpend(refocus: boolean): boolean {
+	let closed = false;
+	for (const d of document.querySelectorAll<HTMLDetailsElement>('details.spend[open]')) {
+		const inside = refocus && d.contains(document.activeElement);
+		d.open = false;
+		closed = true;
+		if (inside) d.querySelector<HTMLElement>('summary')?.focus();
+	}
+	return closed;
+}
 // The Fleet's keys, when the Fleet shows and focus is not in a menu: j and k (or the arrows, on a line's open button) move to the next and the previous line shown, onto its open button, and o opens or closes the line focus is in; Escape calls off a press waiting for its second. Each line is one stop for them, as its run of marks is out of the Tab order.
 function fleetKey(e: KeyboardEvent): void {
 	if (e.key === 'Escape' && fleetArmed !== null) {
 		disarm();
 		return;
 	}
+	if (e.key === 'Escape' && closeSpend(true)) return;
 	if (panels.dataset.view !== 'fleet' || e.ctrlKey || e.metaKey || e.altKey) return;
 	const t = e.target instanceof HTMLElement ? e.target : null;
 	if (t && (t.closest('input, textarea, select, [contenteditable], dialog') || t.isContentEditable))

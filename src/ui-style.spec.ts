@@ -204,7 +204,10 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(
 			/^\.fleet \.fleetfilters\[open\] > summary::after \{[^}]*rotate\(-135deg\)/m
 		);
-		expect(STYLE).toMatch(/^\.fleet \.fleetfilters\[open\] \{ flex-basis: 100%; \}/m);
+		// it is the count row's last item and takes what is left of it, so its menus open beneath it and nothing before it moves
+		expect(STYLE).toMatch(/^\.fleet \.fleetfilters \{ flex: 1 1 12rem; min-width: 0; \}/m);
+		expect(STYLE).not.toMatch(/\.fleetfilters\[open\] \{ flex-basis/);
+		expect(STYLE).toMatch(/^\.fleet \.fleetcount \{ align-items: baseline;/m);
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toContain('.fleet .fleetfilters > summary,');
 		expect(STYLE).toMatch(
@@ -237,10 +240,10 @@ describe('the page stylesheet', () => {
 	it('stacks a Fleet line on a phone with its id and title on one line and why it ended before its buttons', () => {
 		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
 		expect(phone).toContain(
-			'grid-template-areas: "state state time cost" "id title title title" "sub sub sub sub" "run run stand stand" "act act act act";'
+			'grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run stand stand" "act act act act";'
 		);
 		expect(phone).toContain('.fleet .scroll > table > tbody > tr.fwhy { display: none; }');
-		expect(STYLE).toMatch(/^\.fleet tr\.fline td\.col-title \.whyline \{ display: none; \}/m);
+		expect(STYLE).toMatch(/^\.fleet tr\.fline td\.col-title \.whys \{ display: none; \}/m);
 	});
 
 	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {

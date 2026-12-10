@@ -334,6 +334,8 @@ describe('the Builds of a repo', () => {
 				capOf: () => 30
 			})[0];
 		expect(read()).toMatchObject({ state: 'building', sessionUsd: 23, capUsd: 30 });
+		// what the Session in flight has cost, which no ledger line holds yet, on its own, so a view adds it to what the Build's lines cost
+		expect(read()?.inFlightUsd).toBe(20);
 		// the Session ended on its result line, and its line is in the ledger, while the Slot still names it
 		appendFileSync(
 			join(root, '.factory', 'logs', 'live-22.jsonl'),
@@ -351,6 +353,8 @@ describe('the Builds of a repo', () => {
 			outcome: 'ok'
 		});
 		expect(read()?.sessionUsd).toBe(23);
+		// once its ledger line is written, nothing is in flight
+		expect(read()).not.toHaveProperty('inFlightUsd');
 	});
 
 	it('reads a Transcript again once its Session has left the Slot and come back', () => {
