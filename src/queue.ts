@@ -164,7 +164,7 @@ export interface QueueDeps {
 	readonly newer?: Newer;
 	// factory.json's Signal names, for the Next step of a Feature handed back on a fault
 	readonly signals?: SignalNames;
-	// factory.json's `issueStatus`: true has each Status note the queue writes with a state, a hand-back or a pause, also mirror the Feature's Standing to the Tracker's own status, as the build loop's do (docs/adr/0042)
+	// factory.json's `issueStatus`: true has each Status note the queue writes with a state, a hand-back or a pause, also mirror the Feature's Standing to the Tracker's own status, as the build loop's do (docs/adr/0043)
 	readonly issueStatus?: boolean;
 	// the revisit pass, when factory.json turns it on and the Code host can list Nightjar's drafts
 	readonly pullChecks?: PullChecksPass;
@@ -1371,7 +1371,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
 			(f) => !busy.has(f.id)
 		);
-		// each Feature listed in the Queue gets its Standing written once for the run, before any build claims it (docs/adr/0042); a Rate limit is thrown, so it is written after the pause
+		// each Feature listed in the Queue gets its Standing written once for the run, before any build claims it (docs/adr/0043); a Rate limit is thrown, so it is written after the pause
 		for (const f of features) {
 			if (queuedMirrored.has(f.id)) continue;
 			await mirrorQueued(deps, f.id, noteOf(deps, f.id));

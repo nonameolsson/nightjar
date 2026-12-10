@@ -534,7 +534,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return found;
 	}
 
-	// Writes the issue's own status (docs/adr/0042). Only Todo, In progress and In review are ever sent, never Done, Not planned or Duplicate, which would close the issue. A closed issue is left alone: a status of another category would reopen it.
+	// Writes the issue's own status (docs/adr/0043). Only Todo, In progress and In review are ever sent, never Done, Not planned or Duplicate, which would close the issue. A closed issue is left alone: a status of another category would reopen it.
 	async mirrorStanding(id: ItemId, standing: MirroredStanding): Promise<void> {
 		const n = issue(id);
 		// a Tracker module's caller may pass what the type forbids

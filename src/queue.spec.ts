@@ -384,7 +384,7 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 	});
 });
 
-describe("the Queue's Standing mirrored to the Tracker's own status, with issueStatus on (docs/adr/0042)", () => {
+describe("the Queue's Standing mirrored to the Tracker's own status, with issueStatus on (docs/adr/0043)", () => {
 	const queued = (w: ReturnType<typeof world>) =>
 		w.tracker.mirrored.map((m) => `${m.id} ${m.standing}`);
 

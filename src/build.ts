@@ -380,7 +380,7 @@ export interface Deps {
 	readonly pauseMs?: number;
 	// the IANA time zone a Pause's words and the Status note's "until" are said in, and the daily limit's local midnight falls in; the machine's when left out, as a run has it. A spec pins one, so it reads no host state.
 	readonly zone?: string;
-	// factory.json's `issueStatus`: true has each Status note written with a state also write the Feature's Standing to the Tracker's own status, on a Tracker with `mirrorStanding` (docs/adr/0042); left out, nothing is mirrored
+	// factory.json's `issueStatus`: true has each Status note written with a state also write the Feature's Standing to the Tracker's own status, on a Tracker with `mirrorStanding` (docs/adr/0043); left out, nothing is mirrored
 	readonly issueStatus?: boolean;
 }
 
@@ -1302,7 +1302,7 @@ function beginRun(tracker: Tracker, feature: ItemId): void {
 	mirrored.get(tracker)?.delete(feature);
 }
 
-// The Standing each Status note state is mirrored as (docs/adr/0042): a pause puts the Go back, so it is the Queue's, and a Stop waits on the person. null for a state never mirrored: the Shelf is the person's, and Merged is the merge's, which closes the item.
+// The Standing each Status note state is mirrored as (docs/adr/0043): a pause puts the Go back, so it is the Queue's, and a Stop waits on the person. null for a state never mirrored: the Shelf is the person's, and Merged is the merge's, which closes the item.
 const MIRRORED: Record<NoteState, MirroredStanding | null> = {
 	shelf: null,
 	queue: 'queue',
@@ -1367,7 +1367,7 @@ async function mirrorTo(
 	}
 }
 
-// The Standing of a Feature, written when the run first lists it in its Queue (docs/adr/0042): no build runs when a person gives the Go, so nothing else says it. A Tracker with no `mirrorStanding`, or `issueStatus` off, makes no call. A refusal is said and recorded, and the run goes on; a Rate limit is thrown, so the run pauses and the Standing is written after it. The caller keeps which Features it has written for: the queue holds that to once for each run.
+// The Standing of a Feature, written when the run first lists it in its Queue (docs/adr/0043): no build runs when a person gives the Go, so nothing else says it. A Tracker with no `mirrorStanding`, or `issueStatus` off, makes no call. A refusal is said and recorded, and the run goes on; a Rate limit is thrown, so the run pauses and the Standing is written after it. The caller keeps which Features it has written for: the queue holds that to once for each run.
 export async function mirrorQueued(
 	deps: Pick<Deps, 'tracker' | 'say' | 'issueStatus'>,
 	feature: ItemId,
@@ -2160,7 +2160,7 @@ class FeatureRun {
 		);
 	}
 
-	// A Ticket's Standing, written to the Tracker's own status when `issueStatus` is on: building as its Session starts, pull once the draft holding its commit opens, queue when it is handed back (docs/adr/0042). A Lone issue is its own Ticket, so it gets the Feature's calls alone. A refusal is said and recorded under the Ticket, and the build goes on.
+	// A Ticket's Standing, written to the Tracker's own status when `issueStatus` is on: building as its Session starts, pull once the draft holding its commit opens, queue when it is handed back (docs/adr/0043). A Lone issue is its own Ticket, so it gets the Feature's calls alone. A refusal is said and recorded under the Ticket, and the build goes on.
 	private async mirrorTicket(ticket: ItemId, standing: MirroredStanding): Promise<void> {
 		if (ticket === this.feature.id) return;
 		await mirrorTo(this.deps, ticket, standing, (entry) => {

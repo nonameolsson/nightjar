@@ -238,7 +238,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the Tracker refused to put the Nightjar mark on the Feature, or with `on` set to `pull` the Code host refused it on the Feature's draft pull request, `why`; the build went on, and the next touch tries it again. It is no owed write.
 	z.object({ kind: z.literal('markFailed'), why: z.string(), on: z.literal('pull').optional() }),
-	// the Tracker refused to write the Feature's Standing, or the entry's Ticket's, `standing`, to its own status (factory.json's `issueStatus`, docs/adr/0042), `why`; the build went on, and the next change of Standing writes it again. It is no owed write.
+	// the Tracker refused to write the Feature's Standing, or the entry's Ticket's, `standing`, to its own status (factory.json's `issueStatus`, docs/adr/0043), `why`; the build went on, and the next change of Standing writes it again. It is no owed write.
 	z.object({
 		kind: z.literal('mirrorFailed'),
 		standing: z.enum(['queue', 'building', 'waiting', 'pull']),

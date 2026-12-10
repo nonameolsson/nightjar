@@ -196,7 +196,7 @@ To show the Nightjar mark on each Feature a build takes (the label or tag a pers
 		addMark: todo('addMark'),
 ```
 
-To show where Nightjar is with each Feature in your Tracker's own status, for a repo that turns `factory.json`'s [`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue) on, give the Tracker one more optional method. A Tracker without it builds as before and writes no status, whatever `issueStatus` says. The status is a mirror for people: Nightjar never reads it, so there is no method to read it ([ADR 0042](adr/0042-a-repo-may-mirror-the-standing-to-a-status.md)).
+To show where Nightjar is with each Feature in your Tracker's own status, for a repo that turns `factory.json`'s [`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue) on, give the Tracker one more optional method. A Tracker without it builds as before and writes no status, whatever `issueStatus` says. The status is a mirror for people: Nightjar never reads it, so there is no method to read it ([ADR 0043](adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 ```js
 		// writes the Feature's Standing to the item's own status, mapped to your Tracker's names:

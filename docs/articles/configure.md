@@ -144,7 +144,7 @@ A Ticket is In progress while its Session runs (written as it gets `agent-workin
 
 On GitHub the repo must have issue statuses on (a public preview feature) with Todo, In progress and In review among them; Nightjar reads the repo's list once, with `GET repos/{owner}/{repo}/planning-statuses`, and matches them by name. With `issueStatus` on, `nightjar doctor` has an `issueStatus` line that says whether the repo has them, and `FAIL`s with what is missing when it does not. A build does not stop for it: each write that cannot be made says what is missing and the build goes on. With `issueStatus` off, `doctor` says nothing of issue statuses.
 
-It needs a Tracker that can write a status: on GitHub, the native issue status. A [Tracker module](another-tracker.md) writes one with `mirrorStanding`; one without it, and Azure DevOps, write nothing. Off when left out ([ADR 0042](../adr/0042-a-repo-may-mirror-the-standing-to-a-status.md)).
+It needs a Tracker that can write a status: on GitHub, the native issue status. A [Tracker module](another-tracker.md) writes one with `mirrorStanding`; one without it, and Azure DevOps, write nothing. Off when left out ([ADR 0043](../adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 ### On Azure DevOps
 
