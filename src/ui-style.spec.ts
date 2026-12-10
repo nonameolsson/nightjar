@@ -83,6 +83,12 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.lb-note .pf { margin-right: 4px; }');
 	});
 
+	it('marks a Lost row that answered a pull request’s fact in Fault Red, set off from its name', () => {
+		expect(STYLE).toContain(
+			'.lost .what .fm { color: var(--fault); margin-right: 6px; vertical-align: -2px; }'
+		);
+	});
+
 	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'

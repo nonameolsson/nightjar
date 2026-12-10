@@ -495,6 +495,7 @@ tr[hidden] { display: none; }
 .lost .amount b { font-weight: 600; }
 .lost .share { color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
 .lost summary .delta { justify-self: start; }
+.lost .what .fm { color: var(--fault); margin-right: 6px; vertical-align: -2px; }
 /* what of a row's dollars no change to the repo prevents, on a line under the row that ends where its dollars do */
 .lost .notyours { color: var(--muted); font-size: 13px; grid-column: 2 / 5; grid-row: 2; text-align: right; }
 /* as long as the row's share of the window's spend, in Fault Red as the lead's dollars are; the other bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
