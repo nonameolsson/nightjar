@@ -118,7 +118,7 @@ Rewrite the date helpers on date-fns. Their signatures stay the same.
 
 ### `migrate` beside `weekly-deps` and `botPulls`
 
-They bump versions; `migrate` changes the code to the new API. The [`weekly-deps` template](sources.md#shipped-templates) and a [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) each make a Feature with one Ticket, for a bump that passes, or passes after a small fix. When a bump needs more than that, such as a bot's red major upgrade, write a `migrate` Feature whose `**Base:**` line names the bot's branch, and slice the work into Tickets.
+A dependency bot bumps versions; `migrate` changes the code to the new API. A [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) makes a Feature with one Ticket for a bot's bump that goes red, to pass after a small fix. The [`weekly-deps` template](sources.md#shipped-templates) bumps nothing: it moves the code off what the installed versions deprecate, so the next bump has less to change. When a bump needs more than that, such as a bot's red major upgrade, write a `migrate` Feature whose `**Base:**` line names the bot's branch, and slice the work into Tickets.
 
 ### `exploration`: answer a question, change no code
 
@@ -191,7 +191,7 @@ Pair it with the halves that need the network, which Nightjar runs outside the s
 
 - A known-vulnerability check that must hold a Feature goes in the `check` command, as `npm audit --audit-level=high` [below](#a-scan-that-must-pass-doesnt-go-in-a-step).
 - A licence rule that must hold a Feature goes there too, as a licence checker with an allow-list of the licences you accept: the check fails on the first package outside it, which `audit` can only report.
-- Dependency updates on a schedule come from the `weekly-deps` template ([Sources](sources.md#shipped-templates)).
+- Dependency updates on a schedule come from a dependency bot, which has the network. The `weekly-deps` template moves the code off what the installed versions deprecate, between updates ([Sources](sources.md#shipped-templates)).
 - A dependency bot's red pull requests come to a `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)).
 
 ### `code-review` fixes before the Review
@@ -242,7 +242,8 @@ Some bots other factories run are not about one Feature's diff. Nightjar does th
 
 | The bot | In Nightjar |
 | --- | --- |
-| Dependency updates on a schedule | A `schedule` Source with the `weekly-deps` template ([Sources](sources.md#shipped-templates)) |
+| Dependency updates on a schedule | A dependency bot (Dependabot, Renovate), which has the network, with a `botPulls` Source for its red pull requests ([Sources](sources.md#red-dependency-bot-pull-requests)) |
+| Moving off deprecated dependency APIs on a schedule | A `schedule` Source with the `weekly-deps` template ([Sources](sources.md#shipped-templates)) |
 | Fixing a dependency bot's red pull request | A `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)) |
 | A vulnerability audit of the dependencies | `npm audit` or another scanner in the `check` command ([below](#a-scan-that-must-pass-doesnt-go-in-a-step)), with the [`deps`](#deps-and-the-network) recipe for what a Feature's diff changes |
 | Turning alerts into issues | A `sentry` or `webhook` Source ([Sources](sources.md)) |
