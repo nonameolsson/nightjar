@@ -29,6 +29,7 @@ import {
 import type { StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
 import { EXTERNAL, featureHref, sessionHref } from './ui-links.js';
+import { factMark, type PullMark } from './ui-pull-facts.js';
 import type { MeasuresView } from './ui-measures.js';
 import { dollars, idText } from './view-text.js';
 
@@ -80,6 +81,12 @@ const STEP_WORDS = {
 
 // The Retros section's id, which the advice to run a Retro links to.
 const RETROS_ID = 'measures-retros';
+
+// The kinds of Lost or reworked that answered a pull request's fact wear that fact's mark, the one every view draws it with, so Pull-check fixes reads as red Pull checks and Conflict fixes as a conflict
+const LOST_MARK: Partial<Readonly<Record<LostKind, PullMark>>> = {
+	pullChecks: 'red',
+	conflicts: 'conflict'
+};
 
 // Each kind of Lost or reworked: its name, what one of it is called, and the change it points at.
 const LOST: Readonly<
@@ -562,6 +569,7 @@ const barOf = (usd: number, spent: number) => {
 
 function lostRowHtml(row: LostRow, w: WindowMeasures): Html {
 	const kind = LOST[row.kind];
+	const mark = LOST_MARK[row.kind];
 	const spent = w.now.spentUsd;
 	const amount =
 		row.usd === null
@@ -615,7 +623,7 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): Html {
 	const back = w.changeFirst.includes(row.kind)
 		? html`<a class="open back" href="#first-${w.days}" data-back="${key}">Back to Change first</a>`
 		: html``;
-	return html`<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${escape(kind.name)}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
+	return html`<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${mark === undefined ? html`` : factMark(mark)}${escape(kind.name)}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
 }
 
 // A row's key, its id and the key its fold keeps across a swap; the kind's name is kebab-cased, so no code name reaches the page's text or attributes

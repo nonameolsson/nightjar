@@ -69,6 +69,15 @@ import {
 	type FleetRepo,
 	type RepoProblem
 } from './ui-fleet.js';
+import {
+	factChip,
+	factMark,
+	PULL_FACT_CLASS,
+	PULL_FACT_WORDS,
+	PULL_MARKS,
+	marksOf,
+	type PullMark
+} from './ui-pull-facts.js';
 import { copyCommandForSession } from './session-copy.js';
 import { bannersOf, type RunBanner } from './run-banner.js';
 import { NO_WEEK } from './last-week.js';
@@ -741,7 +750,7 @@ function pullBits(lines: PullLines | undefined, short = false): PullBit[] {
 	const bits: PullBit[] = [];
 	const fact = (kind: PullMark, text: string = PULL_FACT_WORDS[kind]) =>
 		bits.push({
-			html: html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${escape(text)}</span>`,
+			html: factChip(kind, text),
 			text,
 			kind
 		});
@@ -757,54 +766,6 @@ function pullBits(lines: PullLines | undefined, short = false): PullBit[] {
 	}
 	return bits;
 }
-
-// What a fact of an open pull request says, and how it stands in the way: a conflict and red Pull checks are the Coding agent's to fix, changes asked for wait on the person, running ones on the Code host, green ones on nobody
-type PullMark = 'conflict' | 'red' | 'changes' | 'running' | 'green';
-
-// A fact's 14px mark: a square with a bang for a conflict, a ring with a cross for red Pull checks, a diamond with a bang for changes asked for, a half-filled ring while they run, a disc with a tick once green
-function factMark(kind: PullMark): Html {
-	const svg = (body: Html) =>
-		html`<svg class="fm" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${body}</svg>`;
-	const bang = html`<path class="fm-on" d="M7 3.8V7.6M7 9.6V10.2"/>`;
-	switch (kind) {
-		case 'conflict':
-			return svg(
-				html`<rect class="fm-fill" x="1.5" y="1.5" width="11" height="11" rx="2"/>${bang}`
-			);
-		case 'red':
-			return svg(
-				html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-line" d="M4.9 4.9L9.1 9.1M9.1 4.9L4.9 9.1"/>`
-			);
-		case 'changes':
-			return svg(
-				html`<rect class="fm-fill" x="2.75" y="2.75" width="8.5" height="8.5" rx="1" transform="rotate(45 7 7)"/>${bang}`
-			);
-		case 'running':
-			return svg(
-				html`<circle class="fm-ring" cx="7" cy="7" r="5.25"/><path class="fm-fill" d="M7 1.75A5.25 5.25 0 0 1 7 12.25Z"/>`
-			);
-		case 'green':
-			return svg(
-				html`<circle class="fm-fill" cx="7" cy="7" r="6"/><path class="fm-on" d="M4.3 7.2L6.2 9L9.7 5.2"/>`
-			);
-	}
-}
-
-// A fact's class and its word in a count, "2 conflict", "1 Pull checks green"
-const PULL_FACT_CLASS = {
-	conflict: 'cf',
-	red: 'chk red',
-	changes: 'ask',
-	running: 'chk running',
-	green: 'chk green'
-} as const satisfies Readonly<Record<PullMark, string>>;
-const PULL_FACT_WORDS = {
-	conflict: 'conflict',
-	red: 'Pull checks red',
-	changes: 'changes requested',
-	running: 'Pull checks running',
-	green: 'Pull checks green'
-} as const satisfies Readonly<Record<PullMark, string>>;
 
 // Where an open pull request stands, worst first, so the Table lists those to fix before those that are ready: to fix (a conflict or red Pull checks), changes asked for, checks running, ready (green), then unknown
 const PULL_HEALTH = ['fix', 'changes', 'running', 'ready', 'unknown'] as const;
@@ -827,7 +788,7 @@ const byHealth = (cards: readonly PullCard[]) =>
 // How many of Pull request's cards have each fact, by its mark, worst first: "1 conflict", or, `brief`, the Board's narrow Mat, the mark and the number with the words for a screen reader and a tooltip
 function pullTally(cards: readonly PullCard[], brief = false): Html {
 	return joinHtml(
-		(['conflict', 'red', 'changes', 'running', 'green'] as const).flatMap((kind) => {
+		PULL_MARKS.flatMap((kind) => {
 			const n = cards.filter(
 				(c) => c.unsure === undefined && pullBits(c.open).some((b) => b.kind === kind)
 			).length;
@@ -836,7 +797,7 @@ function pullTally(cards: readonly PullCard[], brief = false): Html {
 			return [
 				brief
 					? html`<span class="pf ${PULL_FACT_CLASS[kind]}" title="${escape(words)}">${factMark(kind)}<span aria-hidden="true">${n}</span><span class="sr">${escape(words)}</span></span>`
-					: html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${escape(words)}</span>`
+					: factChip(kind, words)
 			];
 		}),
 		html` `
@@ -3090,6 +3051,15 @@ function fleetRepos(
 		unfetched.set(key, { name: full, queue: [...(unfetched.get(key)?.queue ?? []), q] });
 	}
 	const standingOf = (f: string) => all.standings.get(f)?.standing ?? null;
+	// a Feature's open pull request's facts, worst first, from its repo's Pull request cards
+	const factsIn =
+		(pulls: readonly PullCard[]) =>
+		(f: string): readonly PullMark[] => {
+			const card = pulls.find((c) => c.id === f);
+			return card === undefined || card.unsure !== undefined
+				? []
+				: pullBits(card.open).flatMap((b) => (b.kind === undefined ? [] : [b.kind]));
+		};
 	const queueOnly = (
 		name: string,
 		at: string | null,
@@ -3120,7 +3090,8 @@ function fleetRepos(
 					capOf: capsOf(k.root)
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf
+				standingOf,
+				pullFactsOf: factsIn(all.pull)
 			};
 		}
 		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
@@ -3147,7 +3118,8 @@ function fleetRepos(
 					capOf: capsOf(k.root)
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf: (f) => placed.standings.get(f)?.standing ?? null
+				standingOf: (f) => placed.standings.get(f)?.standing ?? null,
+				pullFactsOf: factsIn(placed.pull)
 			};
 		} catch {
 			return queueOnly(k.name, k.root, 'unreadable', queue);
@@ -4120,7 +4092,12 @@ export function logbookMain(
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
 	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
-	const pullUrl = view.latest?.get(book.feature)?.pullUrl;
+	// or, where no Build of the Feature is known, the pull request its Logbook last records opening
+	const pullUrl =
+		view.latest?.get(book.feature)?.pullUrl ??
+		book.items
+			.flatMap((i) => (i.kind === 'decision' && i.entry.kind === 'pullOpened' ? [i.entry.url] : []))
+			.at(-1);
 	const read = pullUrl == null ? undefined : code?.cache?.open.find((o) => o.url === pullUrl);
 	const draftRead: DraftRead | null =
 		read === undefined
@@ -4162,7 +4139,20 @@ export function logbookMain(
 			book,
 			stampHtml,
 			doing !== null,
-			sideSteps(book, doing, stepsEndedOf(view, book.feature))
+			sideSteps(book, doing, stepsEndedOf(view, book.feature)),
+			joinHtml(
+				pullBits(
+					read === undefined
+						? undefined
+						: {
+								...(read.checks === undefined ? {} : { checks: read.checks }),
+								...(read.conflict === true ? { conflict: true } : {}),
+								...(read.changes === true ? { changes: true } : {})
+							},
+					true
+				).map((b) => b.html),
+				html` `
+			)
 		)}</div>`,
 		html`</div>`
 	]);
@@ -4631,7 +4621,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			followed.state === 'going'
 				? (buildOfSession(readStatus(statusPath(at)), followed.session.id) ?? null)
 				: null;
-		return sessionWhere({
+		const where = sessionWhere({
 			session: followed.session,
 			entries: readEntries(ledgerPath(at)),
 			builds: () => readBuilds(at, factoryAt(at), {}),
@@ -4640,6 +4630,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			repo: o.repos?.().find((r) => r.root === at)?.name ?? lastRepo(ledgerPath(at)),
 			home: at === o.root
 		});
+		// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
+		const read =
+			at === o.root && where.pullUrl !== null
+				? pullsNow().cache?.open.find((p) => p.url === where.pullUrl)
+				: undefined;
+		return read === undefined ? where : { ...where, pullFacts: marksOf(read) };
 	};
 	// The Feature's Logbook, which the results tab reads for the Session's work; empty for a Session that works on no Feature.
 	const bookOf = (at: string, where: SessionWhere): readonly LogbookEntry[] =>

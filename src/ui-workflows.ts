@@ -13,6 +13,7 @@ import {
 } from './config.js';
 import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
 import { why } from './say.js';
+import { factChip, factMark, factShapes, type PullMark } from './ui-pull-facts.js';
 import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
 import {
@@ -657,6 +658,26 @@ const MARK_W = 16;
 
 const nameOf = (map: WorkflowMap) => map.workflow ?? 'No Workflow';
 
+// The boxes that answer a fact of the draft pull request wear that fact's mark before their name, the one every view draws it with: the Conflict fix a conflict, the Pull-check fix red Pull checks. The Feedback round, which answers changes requested, wears none: that fact's amber diamond would read as a person's, the one amber mark on the map.
+const BOX_FACT: Partial<Readonly<Record<BoxKind, PullMark>>> = {
+	conflictFix: 'conflict',
+	pullCheckFix: 'red'
+};
+
+// That mark beside a box's name in the table, in its hue
+function factIcon(kind: BoxKind): Html {
+	const fact = BOX_FACT[kind];
+	return fact === undefined
+		? html``
+		: html`<span class="wm-fact wm-fact-${fact}">${factMark(fact)}</span> `;
+}
+
+// What a box's detail says it answers: the fact's chip, as the Table draws it on a pull request
+function answersHtml(kind: BoxKind): Html {
+	const fact = BOX_FACT[kind];
+	return fact === undefined ? html`` : html`<p class="wf-answers">Answers ${factChip(fact)}</p>`;
+}
+
 // Who does a box, in the few words its box has room for.
 const WHO_SHORT = {
 	agent: 'Coding agent',
@@ -724,10 +745,11 @@ const MISSING_TEXT = '✕ prompt file missing';
 function boxSvg(b: MapBox, x: number, height: number, id: string): Html {
 	const lines = linesOf(b);
 	const base = (i: number) => TOP + PAD + 12 + i * LINE;
+	const fact = BOX_FACT[b.kind];
 	const spans = joinHtml(
 		lines.map(({ cls, text }, i) => {
 			const space = i < lines.length - 1 ? ' ' : '';
-			const left = cls === 'wm-who' ? x + PAD + MARK_W : x + PAD;
+			const left = cls === 'wm-who' || (fact !== undefined && i === 0) ? x + PAD + MARK_W : x + PAD;
 			return html`<tspan class="${cls}" x="${n(left)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 	);
@@ -738,6 +760,9 @@ function boxSvg(b: MapBox, x: number, height: number, id: string): Html {
 		html`<g${group}><a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}"><title>${escape(b.name)}</title>`,
 		html`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(TOP + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>`,
 		mark,
+		fact === undefined
+			? html``
+			: html`<g class="wm-fact wm-fact-${fact}" transform="translate(${n(x + PAD - 1)} ${n(base(0) - 11)})">${factShapes(fact)}</g>`,
 		html`<text>${spans}</text></a></g>`
 	]);
 }
@@ -879,6 +904,7 @@ function boxPanel(b: MapBox, id: string, open: boolean): Html {
 	return joinHtml([
 		html`<section class="wf-box" id="${escape(id)}" aria-label="${escape(b.name)}"${open ? '' : ' hidden'}>`,
 		html`<h3>${escape(b.name)}</h3>${stateHtml(b)}`,
+		answersHtml(b.kind),
 		aboutHtml(b),
 		rounds,
 		html`<dl class="wf-facts">${joinHtml(wideLast(b.detail.facts.filter(said)).map(factHtml))}</dl>`,
@@ -919,7 +945,7 @@ function tableHtml(map: WorkflowMap): Html {
 			const id = boxId(map, i);
 			return joinHtml([
 				html`<tr${b.off ? ' class="wf-row-off"' : ''}><td data-label="Stage">${b.stage === null ? html`` : escape(STAGE_TEXT[b.stage])}</td>`,
-				html`<td data-label="Box"><a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}">${escape(b.name)}</a></td>`,
+				html`<td data-label="Box">${factIcon(b.kind)}<a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}">${escape(b.name)}</a></td>`,
 				html`<td data-label="Who">${hasWho(b) ? escape(WHO_TEXT[b.who]) : html``}</td><td data-label="Rounds">${escape(rounds)}</td><td data-label="State">${escape(state.join(', '))}</td></tr>`
 			]);
 		})

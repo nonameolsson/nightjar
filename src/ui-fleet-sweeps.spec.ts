@@ -379,7 +379,16 @@ describe('the Fleet’s Sweep grid', () => {
 		// a mark of its own shape for each, so no state is told by its hue alone
 		expect(cell(rowOf(grid, '1'), 'col-draft')).toContain('class="prk draft"');
 		expect(cell(rowOf(grid, '2'), 'col-draft')).toContain('class="prk published"');
-		expect(cell(rowOf(grid, '1'), 'col-checks')).toContain('data-checks="running"');
+		// the Pull checks by the same marks as the other views draw a pull request's facts
+		expect(cell(rowOf(grid, '1'), 'col-checks')).toContain(
+			'<span class="pf chk running"><svg class="fm"'
+		);
+		expect(cell(rowOf(grid, '2'), 'col-checks')).toContain(
+			'<span class="pf chk green"><svg class="fm"'
+		);
+		expect(cell(rowOf(grid, '6'), 'col-checks')).toContain(
+			'<span class="pf chk red"><svg class="fm"'
+		);
 		expect(cell(rowOf(grid, '4'), 'col-release')).toContain('data-release="not-yet"');
 	});
 

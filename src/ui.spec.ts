@@ -6409,6 +6409,25 @@ describe('nightjar ui Logbook page', () => {
 				expect(shown).toContain(stale);
 			});
 
+			it("marks the conflict in the banner and under This build's pull request link", async () => {
+				seed();
+				const code = await hostRead('abc1234', true);
+				handed(recorded);
+				expect(bannerOver(code)).toContain('<span class="pf cf">');
+				const page = logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive }),
+					NO_LINKS,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					code
+				);
+				const side = page.slice(page.indexOf('<div class="wf-side">'));
+				expect(side).toMatch(/<\/a><span class="pfs"><span class="pf cf">/);
+			});
+
 			it('says neither when the Code host reads no conflict and the recorded head', async () => {
 				seed();
 				const code = await hostRead('abc1234', false);
@@ -7669,4 +7688,62 @@ describe('nightjar ui Steps bar', () => {
 			expect(rules[4]).toContain('var(--ask)');
 		}
 	);
+});
+
+describe('a pull request’s facts on every view', () => {
+	// Feature 7's draft on a fake Code host, with a conflict, opened in its Logbook and then handed back, read once as the page reads it
+	const drafted = async () => {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Seven',
+			head: 'factory/7',
+			base: 'main',
+			body: `Nightjar built #7.\n\n${featureMarker('7')}`
+		});
+		host.setConflict(pull, 'yes');
+		const minute = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
+		const write = (m: number, entry: Decision & Place) =>
+			fileLogbook(root).write({ at: minute(m), feature: '7', ...entry });
+		write(30, {
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/7',
+			base: 'main',
+			workflow: null
+		});
+		write(20, { kind: 'pullOpened', url: pull.url, created: true });
+		write(10, { kind: 'handed', to: 'human', why: 'the conflict needs a person' });
+		const watch = watchPulls({
+			root,
+			codeHost: () => Promise.resolve(host),
+			onLists: () => new Set(['7']),
+			changed: () => {},
+			every: () => () => {},
+			now: () => at
+		});
+		await watch.looking();
+		watch.stop();
+		return pullsView(root, watch.known(), at);
+	};
+
+	it('draws a conflict with the one chip on the Table and on the Fleet line, as the Board and the Overview do', async () => {
+		const code = await drafted();
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			undefined,
+			false,
+			undefined,
+			code
+		);
+		const chip = /<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/;
+		const table =
+			page.split('<div class="table">')[1]?.split('<tr data-state="pull"')[1]?.split('</tr>')[0] ??
+			'';
+		const fleet = page.split('<tr class="fline" ')[1]?.split('</tr>')[0] ?? '';
+		const onTable = chip.exec(table)?.[0];
+		expect(onTable).toBeDefined();
+		expect(chip.exec(fleet)?.[0]).toBe(onTable);
+	});
 });
