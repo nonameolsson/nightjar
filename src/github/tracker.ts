@@ -547,9 +547,10 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		const path = `repos/${this.repo}/issues/${n}`;
 		const now = await this.api.parse(`read issue #${n}`, [path], IssueSchema);
 		if (now.state === 'closed') return;
+		// GitHub takes the status's name, not its id (docs.github.com/en/rest/issues/issues#update-an-issue)
 		const written = await this.api.parse(
 			`set the status of #${n} to ${name}`,
-			['-X', 'PATCH', path, '-F', `status=${String(status.id)}`],
+			['-X', 'PATCH', path, '-f', `status=${status.name}`],
 			StatusWrittenSchema
 		);
 		// a status GitHub did not take is no write

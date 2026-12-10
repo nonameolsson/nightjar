@@ -594,14 +594,14 @@ describe('GitHubTracker', () => {
 			expect(seen).toEqual(['Todo', 'In progress', 'In progress', 'In review']);
 		});
 
-		it("writes the status's id to the issue it names and to no other", async () => {
+		it("writes the status's name to the issue it names and to no other", async () => {
 			const { github, open, tracker: t } = setUp();
 			const made = open('A Feature');
 			const other = open('Another');
 			await t.mirrorStanding(String(made), 'building');
 			const patches = github.calls.filter((c) => c.method === 'PATCH');
 			expect(patches.map((c) => [c.path, c.fields])).toEqual([
-				[`repos/o/r/issues/${String(made)}`, { status: '103' }]
+				[`repos/o/r/issues/${String(made)}`, { status: 'In progress' }]
 			]);
 			expect(github.statusOf(other)).toBe('Backlog');
 			expect(github.closedAs(made)).toBeUndefined();

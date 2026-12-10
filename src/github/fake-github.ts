@@ -19,22 +19,31 @@ interface PullHead {
 	readonly draft: boolean;
 }
 
-// One of a repo's issue statuses. Setting one whose category is `done` or `canceled` closes the issue, as on GitHub.
+// One of a repo's issue statuses. Setting one whose category is `completed`, `not_planned` or `duplicate` closes the issue, as on GitHub.
 interface PlanningStatus {
 	readonly id: number;
 	readonly name: string;
-	readonly category: 'backlog' | 'todo' | 'in_progress' | 'done' | 'canceled';
+	readonly category: 'backlog' | 'planned' | 'started' | 'completed' | 'not_planned' | 'duplicate';
+}
+
+// Whether setting `status` closes the issue.
+function closes(status: PlanningStatus): boolean {
+	return (
+		status.category === 'completed' ||
+		status.category === 'not_planned' ||
+		status.category === 'duplicate'
+	);
 }
 
 // What GitHub gives a repo that has issue statuses on.
 const DEFAULT_STATUSES: readonly PlanningStatus[] = [
 	{ id: 101, name: 'Backlog', category: 'backlog' },
-	{ id: 102, name: 'Todo', category: 'todo' },
-	{ id: 103, name: 'In progress', category: 'in_progress' },
-	{ id: 104, name: 'In review', category: 'in_progress' },
-	{ id: 105, name: 'Done', category: 'done' },
-	{ id: 106, name: 'Not planned', category: 'canceled' },
-	{ id: 107, name: 'Duplicate', category: 'canceled' }
+	{ id: 102, name: 'Todo', category: 'planned' },
+	{ id: 103, name: 'In progress', category: 'started' },
+	{ id: 104, name: 'In review', category: 'started' },
+	{ id: 105, name: 'Done', category: 'completed' },
+	{ id: 106, name: 'Not planned', category: 'not_planned' },
+	{ id: 107, name: 'Duplicate', category: 'duplicate' }
 ];
 
 // On GitHub a pull request is an issue too, numbered with the issues.
@@ -540,7 +549,7 @@ export class FakeGitHub {
 				? null
 				: names.map((name, i): PlanningStatus => {
 						const known = DEFAULT_STATUSES.find((s) => s.name === name);
-						return { id: 200 + i, name, category: known?.category ?? 'in_progress' };
+						return { id: 200 + i, name, category: known?.category ?? 'started' };
 					});
 	}
 
@@ -554,22 +563,25 @@ export class FakeGitHub {
 		const named = (name: string) => this.planning?.find((s) => s.name === name);
 		if (issue.state === 'closed') {
 			const closing = issue.status === undefined ? undefined : named(issue.status);
-			const closed = closing?.category === 'done' || closing?.category === 'canceled';
+			const closed = closing !== undefined && closes(closing);
 			const reason = issue.stateReason === 'not_planned' ? 'Not planned' : 'Done';
 			return closed ? closing : named(reason);
 		}
 		return issue.status === undefined ? named('Backlog') : named(issue.status);
 	}
 
-	// Setting a status of the done or canceled category closes the issue, and one of another category reopens a closed one.
+	// Setting a status of a closing category (completed, not_planned, duplicate) closes the issue, and one of another category reopens a closed one.
 	private setStatus(issue: Issue, asked: string): Run {
-		const status = this.planning?.find((s) => String(s.id) === asked);
-		if (status === undefined) return INVALID('status is not the id of an issue status');
-		const closes = status.category === 'done' || status.category === 'canceled';
+		// GitHub takes the status's name, not its id
+		const status = this.planning?.find((s) => s.name === asked);
+		if (status === undefined) return INVALID('status is not the name of an issue status');
+		const closing = closes(status);
 		this.change(issue.number, () => ({
 			status: status.name,
-			state: closes ? 'closed' : 'open',
-			...(closes ? { stateReason: status.category === 'done' ? 'completed' : 'not_planned' } : {})
+			state: closing ? 'closed' : 'open',
+			...(closing
+				? { stateReason: status.category === 'completed' ? 'completed' : 'not_planned' }
+				: {})
 		}));
 		return ok(this.render(this.get(issue.number)));
 	}
@@ -995,7 +1007,7 @@ export class FakeGitHub {
 		if (status !== undefined) {
 			return typeof status === 'string'
 				? this.setStatus(issue, status)
-				: INVALID('status is no id');
+				: INVALID('status is not a string');
 		}
 		if (state === undefined && (title !== undefined || body !== undefined)) {
 			if (typeof title !== 'string' || title.trim() === '') return INVALID('title is missing');
