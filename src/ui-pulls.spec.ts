@@ -249,6 +249,30 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(head).not.toContain('Pull checks red');
 	});
 
+	it("lists the Overview's pull requests to fix first, each fact by its mark at the row's end, under a head that counts them", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const clash = await drafted(host, '3');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import' }));
+		const html = page(await look(host), lists);
+		const section =
+			(html.split('<div class="overview">')[1] ?? '')
+				.split('<section id="pull">')[1]
+				?.split('</section>')[0] ?? '';
+		expect(section.indexOf('Import')).toBeLessThan(section.indexOf('Export'));
+		const head = /<h2>[^]*?<\/h2>/.exec(section)?.[0] ?? '';
+		expect(head).toMatch(/<span class="gt"><span class="pf cf"><svg[^]*?<\/svg>1 conflict<\/span>/);
+		expect(head).toContain('1 Pull checks green</span>');
+		const row = section.split('<li>').find((r) => r.includes('Import')) ?? '';
+		expect(row).toMatch(
+			/<span class="end"><span class="pf cf"><svg[^]*?<\/svg>conflict<\/span> <a class="act ext"/
+		);
+		// draft is left to the link, which says it
+		expect(row).not.toContain('class="kind"');
+	});
+
 	it('says changes requested: give the Go for a trusted request nothing has answered', async () => {
 		const host = new FakeCodeHost();
 		const asked = await drafted(host, '5');

@@ -1632,7 +1632,7 @@ describe('nightjar ui board', () => {
 		expect(done).not.toContain('Library');
 		// its pull request at the row's end
 		expect(done).toMatch(
-			/Retries<\/button> <span class="end">(<small>[^<]*<\/small> )?<a class="act ext"/
+			/Retries<\/button> <span class="end">(<small>[^<]*<\/small> )*(<span class="pf [^]*?<\/svg>[^<]*<\/span> )*<a class="act ext"/
 		);
 	});
 

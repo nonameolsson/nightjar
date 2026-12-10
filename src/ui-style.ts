@@ -1730,7 +1730,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.sweepgrid tbody td.col-release { grid-area: release; }
 	.sweepgrid tbody td.col-links { grid-area: links; }
 	/* the Overview's Pull request and Merged rows: where the facts and the pull request do not fit beside the title they start the next line together, from the left, not hanging at the right */
-	.overview :is(#pull, #merged) li > .end { margin-left: 0; }
+	.overview :is(#pull, #merged) li > .end { flex-wrap: wrap; margin-left: 0; row-gap: 4px; white-space: normal; }
 	.overview :is(#pull, #merged) li > button.open { flex: 1 1 auto; }
 	.split dl div { grid-template-columns: 1fr; }
 	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */

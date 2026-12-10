@@ -691,19 +691,35 @@ function overviewMerged(all: Features, links: Links): Html {
 
 function overviewPull(all: Features, links: Links): Html {
 	const li = (c: PullCard) => {
-		// its cost and what the Code host said of it in one Muted run, which sits at the row's end
-		const facts = [
-			...(c.done === undefined ? [] : [escape(dollars(c.done.costUsd))]),
-			...(pullSaid(c) === '' ? [] : [escape(pullSaid(c))])
-		];
-		const said = facts.length === 0 ? html`` : html`<small>${joinHtml(facts, html` · `)}</small> `;
-		return overviewItem(c, links, notesText(c), html`${said}${pullCardLink(c)}`);
+		// its cost in Muted, then each fact of its pull request by its mark, worst first, as the Table and the Board draw them; draft or published is left to the link, which says it
+		const facts =
+			c.unsure === undefined
+				? pullBits(c.open, true)
+						.filter((b) => b.kind !== undefined)
+						.map((b) => b.html)
+				: [html`<small>${escape(c.unsure)}</small>`];
+		const cost =
+			c.done === undefined ? [] : [html`<small>${escape(dollars(c.done.costUsd))}</small>`];
+		const said = joinHtml([...cost, ...facts], html` `);
+		return overviewItem(
+			c,
+			links,
+			notesText(c),
+			html`${said === '' ? html`` : html`${said} `}${pullCardLink(c)}`
+		);
 	};
+	// those to fix first, and the head counts each fact by its mark
+	const tally = pullTally(all.pull);
 	const body =
 		all.pull.length === 0
 			? html`<p class="empty">none</p>`
-			: html`<ul>${joinHtml(all.pull.map(li))}</ul>`;
-	return overviewSection('pull', all.pull.length, body);
+			: html`<ul>${joinHtml(byHealth(all.pull).map(li))}</ul>`;
+	return overviewSection(
+		'pull',
+		all.pull.length,
+		body,
+		tally === '' ? '' : html`<span class="gt">${tally}</span>`
+	);
 }
 
 // A link to a pull request, a draft unless `text` says otherwise; a url that is not http stays text
