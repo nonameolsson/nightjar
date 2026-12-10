@@ -157,7 +157,7 @@ A Ticket on the Tracker is held to the same contract before its Session. One wit
 
 It reads only what every Tracker gives (the Feature, its Tickets and their blockers), and changes nothing.
 
-`nightjar create --dry-run FILE` reads the file and says what it would make, making nothing. A file out of this shape is refused before anything is made, with every fault and its line.
+`nightjar create --dry-run FILE` reads the file and says what it would make, making nothing, and names the Workflow the Feature builds on: its `**Workflow:**` line, else `defaultWorkflow`. A file out of this shape is refused before anything is made, with every fault and its line, and so is a `**Workflow:**` line naming a Workflow `factory.json` does not have (outside a checkout with a `factory.json`, the dry run names the line unchecked).
 
 `nightjar create` then makes, in order: the Feature, with no Signal; each Ticket as its last child, linked to its blockers and then given the ready Signal. It prints each with the Tracker's reference (`#12`, `AB#12`). If the Tracker fails part way, it names what it made before the fault and undoes nothing. It never assigns the Feature and never gives the Go: that stays with a person. Only a Source with `"go": true`, which makes its Features the same way, then assigns each to its owner and gives the Go.
 

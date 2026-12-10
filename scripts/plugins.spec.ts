@@ -124,6 +124,33 @@ describe('the nightjar plugin', () => {
 		}
 	});
 
+	it('starts `nightjar mcp` in the session’s repo, so installing it needs no `claude mcp add`', () => {
+		const servers = z
+			.object({
+				mcpServers: z.record(
+					z.string(),
+					z.object({ command: z.string(), args: z.array(z.string()) })
+				)
+			})
+			.parse(readJson(join('plugin', 'nightjar', '.mcp.json')));
+		expect(servers.mcpServers).toEqual({ nightjar: { command: 'nightjar', args: ['mcp'] } });
+	});
+
+	describe('feature skill', () => {
+		const text = readFileSync(join(skills, 'feature', 'SKILL.md'), 'utf8');
+
+		it('picks a Workflow with the person and writes its line', () => {
+			expect(text).toContain('## 2. Pick the Workflow');
+			expect(text).toContain('**Workflow:** <name');
+			expect(text).toContain('defaultWorkflow');
+		});
+
+		it('checks with the dry run, then makes it', () => {
+			expect(text).toContain('nightjar create --dry-run .factory/plans/<short-name>.md');
+			expect(text).toContain('nightjar create .factory/plans/<short-name>.md');
+		});
+	});
+
 	it('leaves the status line to nightjar-status, which keeps its own hooks', () => {
 		expect(existsSync(join('plugin', 'nightjar', 'hooks'))).toBe(false);
 		expect(existsSync(join('plugin', 'nightjar-status', 'hooks'))).toBe(true);

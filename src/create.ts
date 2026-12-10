@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { makeAdapters } from './adapters.js';
 import { ticketLine } from './coding-agent.js';
-import { ConfigError, loadConfig } from './config.js';
+import { ConfigError, loadConfig, type Config } from './config.js';
 import { FeatureFileError, readFeatureFile, type FeaturePlan } from './feature-file.js';
 import { run, type Env } from './git.js';
 import { readRetroMarker, recordFeature } from './retro-record.js';
 import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import { say, why } from './say.js';
 import { takesOf } from './ticket-contract.js';
+import { chooseWorkflow, workflowLine } from './workflow.js';
 
 export const CREATE_USAGE = `usage: nightjar create [--dry-run] FILE
 
@@ -79,8 +80,38 @@ function takesNamed(body: string): string {
 		: `, takes on ${takes.models.join(', ')}`;
 }
 
-function dryRun(plan: FeaturePlan): void {
-	say(`would make the Feature ${plan.feature.title}`);
+// What create says of the Feature's Workflow, after its title: "" for none; `fault` where its `**Workflow:**` line names no Workflow factory.json has, so nothing is made.
+type WorkflowNote = { readonly named: string } | { readonly fault: string };
+
+// The Workflow the Feature would build on, as the build picks it: its own `**Workflow:**` line, else the repo's `defaultWorkflow`.
+export function featureWorkflow(
+	config: Pick<Config, 'workflows' | 'defaultWorkflow'>,
+	body: string
+): WorkflowNote {
+	const chosen = chooseWorkflow(config, body);
+	if (chosen.kind === 'refused') return { fault: chosen.why.replace(/^its /, "the Feature's ") };
+	if (chosen.kind === 'none') return { named: '' };
+	const own = workflowLine(body) !== undefined;
+	return { named: `, on the ${own ? '' : 'default '}Workflow ${chosen.name}` };
+}
+
+// The dry run's note, from the factory.json of the checkout at `cwd`; with none read, a `**Workflow:**` line is named as written, unchecked.
+async function dryWorkflow(body: string, cwd: string): Promise<WorkflowNote> {
+	const env: Env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, env);
+	try {
+		if (top.ok) return featureWorkflow(loadConfig(top.out.trim()), body);
+	} catch (fault) {
+		if (!(fault instanceof ConfigError)) throw fault;
+	}
+	const asked = workflowLine(body);
+	return {
+		named: asked === undefined ? '' : `, on the Workflow ${asked}, unchecked with no factory.json`
+	};
+}
+
+function dryRun(plan: FeaturePlan, workflow: string): void {
+	say(`would make the Feature ${plan.feature.title}${workflow}`);
 	for (const t of plan.tickets) {
 		const model = ticketLine(t.body, 'Model');
 		const effort = ticketLine(t.body, 'Effort');
@@ -94,7 +125,10 @@ function dryRun(plan: FeaturePlan): void {
 }
 
 // 0 when all is made, 1 when the Tracker failed part way, 2 when nothing was tried.
-export async function runCreateCommand(argv: readonly string[]): Promise<number> {
+export async function runCreateCommand(
+	argv: readonly string[],
+	cwd: string = process.cwd()
+): Promise<number> {
 	const dry = argv.includes('--dry-run');
 	const rest = argv.filter((a) => a !== '--dry-run');
 	const [path] = rest;
@@ -104,24 +138,28 @@ export async function runCreateCommand(argv: readonly string[]): Promise<number>
 	}
 	let plan: FeaturePlan;
 	try {
-		plan = readFeatureFile(readFileSync(resolve(path), 'utf8'));
+		plan = readFeatureFile(readFileSync(resolve(cwd, path), 'utf8'));
 	} catch (fault) {
 		if (!(fault instanceof FeatureFileError)) return refuse(`cannot read ${path}`);
 		const lines = fault.message.split('\n').map((line) => `${path}: ${line}`);
 		return refuse(lines.join('\nnightjar: '));
 	}
 	if (dry) {
-		dryRun(plan);
+		const workflow = await dryWorkflow(plan.feature.body, cwd);
+		if ('fault' in workflow) return refuse(`${path}: ${workflow.fault}`);
+		dryRun(plan, workflow.named);
 		return 0;
 	}
 	const env: Env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-	const top = await run('git', ['rev-parse', '--show-toplevel'], process.cwd(), env);
+	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, env);
 	if (!top.ok) return refuse('not inside a git checkout');
 	const root = top.out.trim();
 	let writer: (Tracker & FeatureWriter) | string;
 	let go: string;
 	try {
 		const config = loadConfig(root);
+		const workflow = featureWorkflow(config, plan.feature.body);
+		if ('fault' in workflow) return refuse(`${path}: ${workflow.fault}`);
 		go = config.signals.go;
 		writer = (await makeAdapters(config, root, env)).writer;
 	} catch (fault) {

@@ -85,7 +85,7 @@ Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts ag
 
 ## Talk to Nightjar from Claude Code: `nightjar mcp`
 
-`nightjar mcp` serves this repo's builds to an MCP client, such as Claude Code or Claude Desktop, so you can ask "what is Nightjar building?" or "why did #42 fail?" in a conversation, and have it give the Go again. Add it once, in the repo:
+`nightjar mcp` serves this repo's builds to an MCP client, such as Claude Code or Claude Desktop, so you can ask "what is Nightjar building?" or "why did #42 fail?" in a conversation, and have it give the Go again. The `nightjar` plugin starts it for you ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)). Without the plugin, add it once, in the repo:
 
 ```bash
 claude mcp add nightjar -- nightjar mcp
