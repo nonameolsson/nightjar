@@ -392,7 +392,7 @@ describe('the Fleet’s Sweep grid', () => {
 			'<span class="pf chk red"><svg class="fm"'
 		);
 		expect(cell(rowOf(grid, '4'), 'col-release')).toContain('data-release="not-yet"');
-		// a conflict and changes requested sit beside the Pull checks, worst first, with the marks every view draws them with
+		// in the Pull request column, a conflict and changes requested sit beside the Pull checks, worst first, with the marks every view draws them with
 		expect(words('7', 'col-checks')).toBe('conflict Red changes requested');
 		expect(cell(rowOf(grid, '7'), 'col-checks')).toMatch(
 			/^<span class="pfs"><span class="pf cf">[^]*<\/span> <span class="pf chk red">[^]*<\/span> <span class="pf ask">[^]*<\/span><\/span>$/

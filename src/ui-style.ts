@@ -59,8 +59,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 	body { grid-template-areas: "side" "top" "main"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
 	.side { align-items: center; border-bottom: 1px solid var(--line); border-right: 0; flex-direction: row; gap: 16px; min-height: 40px; overflow: visible; padding: 6px var(--gut); }
 	.mark { flex: none; padding: 0; }
-	/* one row that scrolls sideways where it does not fit, never a second line; its padding keeps the focus ring inside the scroll */
-	.side-in { align-items: center; flex-direction: row; gap: 2px; margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px 2px; scrollbar-width: thin; }
+	/* one row that scrolls sideways where it does not fit, never a second line; its padding keeps the focus ring inside the scroll, and it holds what is placed in it (a link's words for a screen reader), so nothing in it widens the page */
+	.side-in { align-items: center; flex-direction: row; gap: 2px; margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px 2px; position: relative; scrollbar-width: thin; }
 	.side-in .side-h { display: none; }
 	.side ul, .side-foot { align-items: center; display: flex; flex-direction: row; }
 	/* the repos are one select in the row, so a bare name is never taken for a view and Workflows and the links elsewhere stay in the row's reach */
@@ -665,7 +665,7 @@ a.ext { color: inherit; text-decoration: none; }
 a.ext:hover { text-decoration: underline; }
 a.act { align-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: inline-flex; font-size: 12.5px; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; white-space: nowrap; }
 a.act:hover { background: var(--surface-2); text-decoration: none; }
-a.act::after, .side a.away::after { background: currentColor; color: var(--muted); content: ""; height: 12px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E") center / contain no-repeat; width: 12px; }
+a.act.ext::after, .side a.away::after, .fleet a.fabout::after { background: currentColor; color: var(--muted); content: ""; height: 12px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E") center / contain no-repeat; width: 12px; }
 .clock a.act { margin-left: auto; }
 button.why { align-items: center; flex-wrap: wrap; background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; font: inherit; padding: 2px 0; text-align: left; }
 button.why span { color: var(--muted); flex-basis: 100%; font-weight: 400; padding: 2px 0 0 20px; text-decoration: underline dotted; text-underline-offset: 2px; white-space: nowrap; }
@@ -1428,7 +1428,13 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .fleet td.col-links { width: 1%; }
 .fleet td.col-links a.act { flex: none; }
 .fleet td.col-act { width: 1%; }
-.fleet td.col-act .cell { flex-wrap: wrap; gap: 6px; }
+/* each action in a slot of its own on every line: Take over in the first, Give the Go or Stop in the second (no line offers both), Stop drawn at its slot's end, apart from Take over; what a press said takes a row beneath */
+.fleet td.col-act .cell { align-items: center; display: grid; gap: 4px 6px; grid-template-columns: 6rem 6rem; }
+.fleet td.col-act button.fact { padding-inline: 8px; width: 100%; }
+.fleet td.col-act button.fact.take { grid-column: 1; }
+.fleet td.col-act button.fact:is(.go, .stop) { grid-column: 2; }
+.fleet td.col-act button.fact.stop { justify-self: end; margin-left: 0; width: auto; }
+.fleet td.col-act .fresult { grid-column: 1 / -1; }
 button.fact { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; flex: none; font: inherit; font-size: 12.5px; height: 28px; min-height: 24px; padding: 0 10px; white-space: nowrap; }
 button.fact:hover { background: var(--surface-2); }
 button.fact:disabled { color: var(--muted); cursor: default; }
@@ -1452,9 +1458,9 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
 .bmark[data-bstate="stopped"] { --bh: var(--gray); background: transparent; border: 1.5px solid var(--bh); border-radius: 1px; }
 .bmark[data-bstate="paused"] { --bh: var(--gray); background: linear-gradient(90deg, var(--bh) 0 35%, transparent 35% 65%, var(--bh) 65%); border-radius: 0; }
-.fleetfilters .fpick { align-items: center; display: inline-flex; gap: 6px; }
-.fleetfilters select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: 12.5px; max-width: 16rem; min-height: 24px; padding: 2px 6px; }
-.fleetfilters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fleet .fpick { align-items: center; display: inline-flex; gap: 6px; }
+.fleet .fpick select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: 12.5px; max-width: 16rem; min-height: 24px; padding: 2px 6px; }
+.fleet .fpick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet .shelf { margin: 0 0 20px; }
 .fleet .shelf[hidden] { display: none; }
 .fleet .shelf h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 10px; margin: 16px 0 6px; }
@@ -1464,11 +1470,31 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet tr.fline td.col-title { width: 34%; }
 .fleet tr.fline td.col-title .clip { min-width: 8ch; }
 .fleet tr.fline td.col-title small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fleet tr.fline td.col-title small.why { max-width: 28rem; }
-.fleet .fleetcount { align-items: center; column-gap: 12px; }
+/* why a Failed or Handed back Build ended, on a row of its own under its line and on its wash, from the title's column to the end, so the line keeps its 32px: the Cause's label in semibold and the reason in Ink, wrapped to two lines, then the Cause's move in Muted, beside it where it fits and beneath where it does not; the opened Builds hold the reason whole */
+.fleet tbody tr.fline:has(+ tr.fwhy:not([hidden])) > td { border-bottom: 0; }
+.fleet tbody tr.fwhy { height: auto; }
+.fleet tbody tr.fwhy > td { padding: 0 8px 7px; vertical-align: top; white-space: normal; }
+.fleet tbody tr.fwhy:is([data-lstate="failed"]) { --pw: var(--fault); }
+.fleet tbody tr.fwhy:is([data-lstate="handedBack"], [data-trouble]) { --pw: var(--ask); }
+.fleet tbody tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash), var(--bg)); }
+.fleet tbody tr.fwhy:hover, .fleet tbody tr.fline:is([data-lstate="failed"], [data-lstate="handedBack"], [data-trouble]):has(+ tr.fwhy:hover), .fleet tbody tr.fline:hover + tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash-strong), var(--bg)); }
+.fleet .whyline { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: 64rem; }
+.fleet .whyline + .whyline { margin-top: 2px; }
+.fleet .whyline small, .fleet tr.fline td.col-title .whyline small { white-space: normal; }
+.fleet .whyline small.why { -webkit-box-orient: vertical; color: var(--ink); display: -webkit-box; flex: 0 1 auto; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-wrap: pretty; }
+.fleet small.why b, .fleet .said b { font-weight: 600; }
+.fleet .whyline small.fmove { color: var(--muted); }
+/* the title cell's copy of the reason is for the stacked line only */
+.fleet tr.fline td.col-title .whys { display: none; }
+.fleet table.builds td.col-outcome { white-space: normal; }
+.fleet table.builds td.col-outcome .said { overflow-wrap: anywhere; }
+.fleet .untitled { color: var(--muted); }
+.fleet .fleetcount { align-items: baseline; column-gap: 12px; }
 .fleet .fleetcount .meta { margin: 0; }
 button.fclear { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; min-height: 24px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
 button.fclear[hidden] { display: none; }
+/* Clear filters among the chips is a link-style button, so a chip's hover wash would drop its Focus Blue below 4.5:1: its hover thickens the underline instead */
+.chips button.fclear:hover { background: none; text-decoration-thickness: 2px; }
 button.fclear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet tr.fline .trouble { margin-left: 6px; }
 button.fopen { align-items: center; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; height: 24px; justify-content: center; padding: 0; width: 24px; }
@@ -1494,24 +1520,36 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet table.builds td.col-outcome { width: 40%; }
 .fleet .same { color: var(--muted); font-style: normal; }
 .tmark { --th: var(--ask); background: var(--th); display: inline-block; flex: none; height: 10px; margin-right: 5px; vertical-align: -1px; width: 10px; }
-.tmark[data-trouble="stuck"] { background: linear-gradient(90deg, var(--th) 0 35%, transparent 35% 65%, var(--th) 65%); }
+/* Stuck is an hourglass, a shape no Build state has (Paused is two upright bars) */
+.tmark[data-trouble="stuck"] { clip-path: polygon(0 0, 100% 0, 58% 50%, 100% 100%, 0 100%, 42% 50%); height: 11px; width: 9px; }
 .tmark[data-trouble="costly"] { background: linear-gradient(90deg, var(--th) 0 80%, transparent 80%); border: 1.5px solid var(--th); border-radius: 2px; height: 8px; vertical-align: 0; width: 14px; }
 .fleet .trouble { font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
 .fleet td.col-repo .clip { color: var(--muted); }
-button.stat { background: none; border: 1px solid transparent; border-radius: 9999px; color: inherit; cursor: pointer; font: inherit; margin: -3px -8px; min-height: 24px; padding: 2px 8px; }
-button.stat b { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+/* the health strip: its switches first, chips at rest as More filters is (a Hairline pill), then the two facts that are no switch, in plain text after a wider gap; need you leads with the largest figure, in Ink beside Waiting on you's amber diamond */
+.fleetstrip .stats { align-items: center; gap: 8px 28px; }
+.fleetstrip .ftoggles { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
+.fleetstrip .facts { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+button.stat { align-items: center; background: none; border: 1px solid var(--line); border-radius: 9999px; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: 12.5px; gap: 6px; min-height: 24px; padding: 1px 10px; }
+button.stat b { color: var(--ink); font-weight: 500; }
+button.stat.need b { align-items: center; display: inline-flex; font-size: 16px; font-weight: 600; gap: 6px; line-height: 1.25; }
+button.stat.need b .held-mark { margin: 0 1px; }
 button.stat:hover { background: var(--surface-2); }
-button.stat[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); }
+button.stat[aria-pressed="true"] { background: var(--surface-3); border-color: var(--surface-3); color: var(--ink); }
 button.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.fleetstrip .stat[data-hot] b { color: var(--fault); font-weight: 600; }
-.fleetstrip .stat[data-ask] b { color: var(--ask); font-weight: 600; }
+.fleetstrip .stat[data-hot] b { align-items: center; color: var(--fault); display: inline-flex; font-weight: 600; }
+.fleetstrip .stat[data-hot] b .bmark { margin-right: 5px; }
 body:has(#panels[data-view="fleet"]) #cards { display: none; }
-.fleetstrip details.spend summary { align-items: baseline; cursor: pointer; display: inline-flex; gap: 6px; list-style: none; min-height: 24px; }
+.fleetstrip details.spend summary { align-items: center; border-radius: 6px; cursor: pointer; display: inline-flex; gap: 6px; list-style: none; min-height: 24px; }
 .fleetstrip details.spend summary::-webkit-details-marker { display: none; }
-.fleetstrip details.spend summary b { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+.fleetstrip details.spend summary::after { align-self: center; border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; margin-top: -3px; transform: rotate(45deg); width: 5px; }
+.fleetstrip details.spend[open] summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.fleetstrip details.spend summary:hover { color: var(--ink); }
 .fleetstrip details.spend summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.fleetstrip .spend ul { list-style: none; margin: 4px 0 6px; min-width: 16rem; padding: 0; }
+/* each repo's spend opens beneath the strip, over the lines, so opening it moves nothing */
+.fleetstrip .stat[data-stat="spent"] { position: relative; }
+.fleetstrip .spend ul { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; left: -10px; list-style: none; margin: 0; max-width: calc(100vw - 24px); min-width: 16rem; padding: 2px 10px; position: absolute; top: calc(100% + 4px); z-index: 3; }
+.fleetstrip .spend li:last-child { border-bottom: 0; }
 .fleetstrip .spend li { align-items: baseline; border-bottom: 1px solid var(--line); display: flex; gap: 16px; justify-content: space-between; padding: 3px 0; }
 .fleetstrip .spend li .clip { max-width: 24rem; }
 .fleetnote { color: var(--ask); font-size: 12px; margin: 0 0 4px; }
@@ -1533,9 +1571,11 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4rem; width: 4rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
 .fleet .shelf > .scroll > table > thead th:nth-child(4) { min-width: 6.5rem; width: 6.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 8.5rem; width: 8.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 8.5rem; width: 8.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 7.5rem; width: 7.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 7rem; width: 7rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
+/* the Actions hold Give the Go and Take over on one line at most, so every shelf gives them that width and the shelves line up whichever buttons each holds */
+.fleet .shelf > .scroll > table > thead th.col-act { min-width: 13.5rem; width: 13.5rem; }
 /* one row of column heads for the Fleet: a later shelf keeps its heads for a screen reader and for the widths that line the shelves up, drawn as a hairline */
 .fleet .shelf:not([hidden]) ~ .shelf > .scroll > table > thead th { font-size: 0; height: 0; line-height: 0; padding-block: 0; }
 .fleet tr.fline td.col-title { width: auto; }
@@ -1554,10 +1594,23 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .fleetfilters[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
 .fleet .fleetfilters > summary:hover { background: var(--surface-2); }
 .fleet .fleetfilters > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.fleet .fleetfilters[open] { flex-basis: 100%; }
+/* More filters is the row's last item and takes what is left of it, so its menus open beneath its chip and nothing before it moves */
+.fleet .fleetfilters { flex: 1 1 12rem; min-width: 0; }
 .fleet .fleetfilters[open] > summary { color: var(--ink); }
 .fleet .fleetfilters .chips { gap: 6px 16px; margin: 8px 0 0; }
 .fleet .fleetcount { margin: 10px 0 6px; row-gap: 6px; }
+.fleet a.fabout { align-items: center; color: var(--muted); display: inline-flex; font-size: 12px; gap: 4px; min-height: 24px; text-decoration: underline 1px color-mix(in oklab, var(--muted) 40%, var(--bg)); text-underline-offset: 3px; }
+.fleet a.fabout:hover { color: var(--ink); text-decoration-color: currentColor; }
+/* what the run of marks says, on one line under the count: each state's mark and word, the ring, and the keys */
+.fleet .fleetkey { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 14px; margin: 0 0 6px; }
+.fleet .fleetkey > span { align-items: center; display: inline-flex; gap: 6px; }
+.fleet .fleetkey .bmark { margin: 0; }
+.fleet .fleetkey .ringmark { background: var(--gray); border: 1.5px solid var(--ink); border-radius: 2px; box-shadow: inset 0 0 0 2px var(--bg); display: inline-block; height: 12px; width: 12px; }
+.fleet .fleetkey .fkeys { margin-left: auto; }
+.fleet .fnone .fclear { margin-left: 8px; }
+/* a Feature's id is a link to the Tracker, so it carries a faint underline at rest, not colour alone */
+.fleet td.col-id a.ext { text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, var(--bg)); text-underline-offset: 3px; }
+.fleet td.col-id a.ext:hover { text-decoration-color: currentColor; }
 .fleet .fleetcount button { padding: 1px 10px; }
 .outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
@@ -1660,11 +1713,17 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .trail a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
+	/* the Fleet's strip switches are 44px chips; a line's open button and its marks reach 44px to a finger past what they draw, so the line keeps its height */
+	button.stat { padding-inline: 14px; }
+	button.fopen, .fleet .buildrun .bhit { position: relative; }
+	button.fopen::before { content: ""; inset: -10px; position: absolute; }
+	.fleet .buildrun .bhit { width: 32px; }
+	.fleet .buildrun .bhit::before { content: ""; inset: -10px 0; position: absolute; }
 	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
@@ -1675,6 +1734,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {
 	.mtools .keys { display: none; }
+	.fleet .fleetkey .fkeys { display: none; }
+	.fleet .fleetkey a.fabout { margin-left: auto; }
 	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
 	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
 	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
@@ -1686,7 +1747,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.side { align-self: start; }
 }
 @media (max-width: 760px) {
-	.fleet tr.fline td.col-title small:not(.why) { display: none; }
+	.fleet tr.fline td.col-title small:not(.why, .fmove) { display: none; }
 	/* a Workflows row on a phone: each fact a line, its name in Muted before it */
 	.wf-row .wf-sum { gap: 4px; grid-template-columns: minmax(0, 1fr); }
 	.wf-row .wf-sum > div { display: grid; gap: 8px; grid-template-columns: 7.5rem minmax(0, 1fr); }
@@ -1735,11 +1796,15 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.fleet .scroll > table > tbody > tr:not([hidden]) > td, .fleet table.builds > tbody > tr > td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
 	.fleet :is(.scroll > table > tbody > tr, table.builds > tbody > tr) > td:empty { display: none; }
 	.fleet .scroll > table > tbody > tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; height: auto; padding: 6px 8px; }
-	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "run run stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+	/* the id and the title share one line on a baseline; what is under the title (why it ended, its Steps) takes a line of its own from the line's left edge */
+	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
 	.fleet tr.fline > td:nth-child(1) { grid-area: state; }
-	.fleet tr.fline > td:nth-child(2) { grid-area: id; }
-	.fleet tr.fline > td.col-title { grid-area: title; }
-	.fleet tr.fline > td.col-title .cell { flex-wrap: wrap; gap: 0 8px; }
+	.fleet tr.fline > td:nth-child(2) { align-self: baseline; grid-area: id; }
+	.fleet tr.fline > td.col-title, .fleet tr.fline > td.col-title > .cell { display: contents; }
+	.fleet tr.fline > td.col-title > .cell > .clip { align-self: baseline; grid-area: title; }
+	.fleet tr.fline > td.col-title > .cell > :not(.clip, .whys) { grid-area: steps; max-width: none; }
+	.fleet tr.fline > td.col-title > .cell > .whys { display: block; grid-area: sub; padding-top: 2px; }
+	.fleet .scroll > table > tbody > tr.fwhy { display: none; }
 	.fleet tr.fline > td.col-run { grid-area: run; }
 	.fleet tr.fline > td:nth-child(5) { grid-area: stand; justify-self: end; }
 	.fleet tr.fline > td.col-time { grid-area: time; }

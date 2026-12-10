@@ -17,7 +17,12 @@ import type { Entry } from './spend.js';
 import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { sessionPage, startUi, type Ui, type UiOptions } from './ui.js';
-import { buildActions, type ActionRepo, type FleetAction } from './ui-fleet-actions.js';
+import {
+	buildActions,
+	unansweredWhy,
+	type ActionRepo,
+	type FleetAction
+} from './ui-fleet-actions.js';
 import { NO_LINKS } from './ui-links.js';
 import { SESSION_ACTIONS_SCRIPT } from './ui-session-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
@@ -208,7 +213,7 @@ describe('the Session page’s actions', () => {
 	it('offers on a Session’s Build what the Fleet’s line offers on it: Give the Go on a Failed or Handed back one, Take over on a Failed, Draft opened or Building one, Stop last on a Building one', async () => {
 		world();
 		await open(tracker());
-		expect(offered(await get('/sessions/s-2'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(await get('/sessions/s-2'))).toEqual(['takeOver', 'giveGo']);
 		expect(offered(await get('/sessions/s-3'))).toEqual(['giveGo']);
 		expect(offered(await get('/sessions/s-1'))).toEqual(['takeOver']);
 		expect(offered(await get('/sessions/s-5'))).toEqual(['takeOver', 'stop']);
@@ -222,7 +227,7 @@ describe('the Session page’s actions', () => {
 				?.split('</tr>')[0] ?? '';
 		const onLine = (feature: string) =>
 			[...line(feature).matchAll(/data-faction="(\w+)"/g)].map((m) => m[1]);
-		expect(onLine('2')).toEqual(['giveGo', 'takeOver']);
+		expect(onLine('2')).toEqual(['takeOver', 'giveGo']);
 		expect(onLine('5')).toEqual(['takeOver', 'stop']);
 		// each button names what it acts on, under the Fleet’s words
 		const head = headOf(await get('/sessions/s-5'));
@@ -239,7 +244,7 @@ describe('the Session page’s actions', () => {
 		world();
 		await open(tracker());
 		expect(offered(await get('/sessions/s-7a'))).toEqual([]);
-		expect(offered(await get('/sessions/s-7b'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(await get('/sessions/s-7b'))).toEqual(['takeOver', 'giveGo']);
 	});
 
 	it('offers no Give the Go or Take over on a Session whose Feature has merged', async () => {
@@ -500,7 +505,7 @@ describe('the actions on one Build', () => {
 			build('1', 1, 'draftOpened')
 		]);
 		const goes = new Set<string>();
-		expect(buildActions('2', 1, home, [home], goes)).toEqual(['giveGo', 'takeOver']);
+		expect(buildActions('2', 1, home, [home], goes)).toEqual(['takeOver', 'giveGo']);
 		expect(buildActions('3', 1, home, [home], goes)).toEqual(['giveGo']);
 		expect(buildActions('5', 1, home, [home], goes)).toEqual(['takeOver', 'stop']);
 		expect(buildActions('1', 1, home, [home], goes)).toEqual(['takeOver']);
@@ -513,7 +518,7 @@ describe('the actions on one Build', () => {
 		);
 		const goes = new Set<string>();
 		expect(buildActions('7', 1, home, [home], goes)).toEqual([]);
-		expect(buildActions('7', 2, home, [home], goes)).toEqual(['giveGo', 'takeOver']);
+		expect(buildActions('7', 2, home, [home], goes)).toEqual(['takeOver', 'giveGo']);
 		expect(buildActions('7', 3, home, [home], goes)).toEqual([]);
 		expect(buildActions('9', 1, home, [home], goes)).toEqual([]);
 		expect(buildActions('12', 1, home, [home], goes)).toEqual([]);
@@ -603,8 +608,11 @@ describe('the Session page’s script on a press', () => {
 		}
 	});
 
-	it('takes over on the first press', async () => {
+	it('takes over on the second press, as the Fleet does: the first asks', async () => {
 		const s = stage(ok, 'takeOver');
+		await s.once();
+		expect(s.posted).toEqual([]);
+		expect(s.button.textContent).toBe('Take it over?');
 		await s.once();
 		expect(s.posted).toEqual(['POST /fleet/takeOver?feature=3']);
 		expect(s.out.textContent).toBe('Taken over');
@@ -639,7 +647,8 @@ describe('the Session page’s script on a press', () => {
 		expect(refused.out.dataset['ok']).toBe('false');
 		const gone = stage(() => Promise.reject(new Error('offline')), 'takeOver');
 		await gone.once();
-		expect(gone.out.textContent).toBe('Could not take over: the page did not answer');
+		await gone.once();
+		expect(gone.out.textContent).toBe(`Could not take over: ${unansweredWhy(0)}`);
 		expect(gone.button.disabled).toBe(false);
 	});
 });

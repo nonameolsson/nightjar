@@ -51,6 +51,8 @@ export interface Adapters {
 	readonly prepareSignals: () => Promise<readonly string[]>;
 	// the Tracker as one that makes Features and Tickets, or why it cannot
 	readonly writer: (Tracker & FeatureWriter) | string;
+	// reads the repo's issue statuses and throws what it lacks, for `doctor` when `issueStatus` is on; left out for a Tracker whose status Nightjar cannot check; resolves to the line `doctor` says when it has them
+	readonly checkIssueStatuses?: () => Promise<string>;
 	// the Tracker as one that also reads a Sweep and makes a Feature under it (docs/adr/0023), or why it cannot
 	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
 	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
@@ -91,6 +93,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const referenced = tracker.referenced?.bind(tracker);
 	const explorations = tracker.explorations?.bind(tracker);
 	const addMark = tracker.addMark?.bind(tracker);
+	const mirrorStanding = tracker.mirrorStanding?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -116,6 +119,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(referenced === undefined ? {} : { referenced }),
 		...(explorations === undefined ? {} : { explorations }),
 		...(addMark === undefined ? {} : { addMark }),
+		...(mirrorStanding === undefined ? {} : { mirrorStanding }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};
 }
@@ -143,6 +147,8 @@ interface TrackerBundle {
 	readonly cannotCreate: string | null;
 	// why this Tracker reads no Sweeps though it may have the methods; null when it may
 	readonly cannotSweep: string | null;
+	// reads the repo's issue statuses and throws what it lacks; set for GitHub, whose `mirrorStanding` writes them; resolves to what `doctor` says when it has them
+	readonly checkIssueStatuses?: () => Promise<string>;
 	// set for Azure DevOps Boards, whose work items Azure Repos of the same organization links
 	readonly organization?: string;
 	// the link to an item's page, for a Code host that cannot read the Tracker's own reference
@@ -197,8 +203,19 @@ const TRACKERS: {
 	},
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
+		const tracker = new GitHubTracker(
+			named,
+			m.gh,
+			m.config.signals,
+			m.config.trusted,
+			m.config.mark
+		);
 		return {
-			tracker: new GitHubTracker(named, m.gh, m.config.signals, m.config.trusted, m.config.mark),
+			tracker,
+			checkIssueStatuses: async () => {
+				await tracker.issueStatuses();
+				return `${named} has the issue statuses Todo, In progress and In review`;
+			},
 			checked: (person) => `gh as ${person} on ${named}`,
 			fix: ghFix,
 			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals, m.config.mark),
@@ -407,6 +424,7 @@ export async function makeAdapters(
 		prepareSignals: t.prepareSignals,
 		writer,
 		sweeper,
+		...(t.checkIssueStatuses === undefined ? {} : { checkIssueStatuses: t.checkIssueStatuses }),
 		...(host.sibling === undefined ? {} : { sibling: host.sibling })
 	};
 }

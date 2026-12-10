@@ -1878,6 +1878,192 @@ describe('buildFeature', () => {
 		});
 	});
 
+	describe("the Standing mirrored to the Tracker's own status, with issueStatus on", () => {
+		const on = (world: World): Deps => ({ ...deps(world), issueStatus: true });
+		const written = (world: World) => world.tracker.mirrored.map((m) => `${m.id} ${m.standing}`);
+
+		it('writes building when a build claims the Feature and pull when it opens the draft, once each', async () => {
+			const world = makeWorld();
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got).toMatchObject({ kind: 'pull' });
+			// each Ticket's Building note says the same Standing, so it is written once; the Tickets' own calls are the ones the Ticket moments make
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 pull']);
+		});
+
+		it("writes each Ticket's Standing: building as its Session starts, pull once the draft opens", async () => {
+			const world = makeWorld();
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world)).toEqual([
+				'1 building',
+				'2 building',
+				'3 building',
+				'2 pull',
+				'3 pull',
+				'1 pull'
+			]);
+		});
+
+		it('writes building to a Ticket before its Session starts', async () => {
+			const world = makeWorld();
+			const seen: string[] = [];
+			world.settle = (req) => {
+				if (req.kind === 'build') seen.push(`${req.ticket.id}: ${written(world).join(', ')}`);
+				return undefined;
+			};
+			await buildFeature(on(world), setup(world), '1');
+			expect(seen).toEqual(['2: 1 building, 2 building', '3: 1 building, 2 building, 3 building']);
+		});
+
+		it('writes queue to a Ticket it hands back, and pull to the ones built', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world)).toEqual([
+				'1 building',
+				'2 building',
+				'3 building',
+				'3 queue',
+				'2 pull',
+				'1 waiting'
+			]);
+		});
+
+		it('writes the Feature’s calls alone for a Lone issue, one for each moment', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			const got = await buildFeature(on(world), setup(world), '9');
+			expect(got).toMatchObject({ kind: 'pull', built: ['9'] });
+			expect(written(world)).toEqual(['9 building', '9 pull']);
+		});
+
+		it('writes queue once to a Lone issue it hands back, with the Feature’s waiting', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			world.acts['9'] = 'ask';
+			await buildFeature(on(world), setup(world), '9');
+			expect(written(world)).toEqual(['9 building', '9 waiting']);
+		});
+
+		it('writes building again when the Feature is built again, as the claim is a change', async () => {
+			const world = makeWorld();
+			await buildFeature(on(world), setup(world), '1');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual([
+				'1 building',
+				'1 pull',
+				'1 building',
+				'1 pull'
+			]);
+		});
+
+		it('writes waiting when the build hands the Feature back', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 waiting']);
+		});
+
+		it('writes queue when the build pauses', async () => {
+			const world = makeWorld();
+			world.settle = (req) =>
+				req.kind === 'build'
+					? { kind: 'paused', why: 'the usage limit was reached', sessionId: 's', costUsd: 0 }
+					: undefined;
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got.kind).toBe('paused');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 queue']);
+		});
+
+		it('writes waiting when a person stops the build', async () => {
+			const world = makeWorld();
+			world.settle = (req) =>
+				req.kind === 'build' ? { kind: 'aborted', sessionId: 'session-x', costUsd: 1 } : undefined;
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got.kind).toBe('stopped');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 waiting']);
+		});
+
+		it('writes nothing with issueStatus off, and the build is as before', async () => {
+			const world = makeWorld();
+			const got = await buildFeature(deps(world), setup(world), '1');
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(world.tracker.mirrored).toEqual([]);
+		});
+
+		it('builds as before on a Tracker that has no mirrorStanding', async () => {
+			const plain = makeWorld();
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = makeWorld();
+			const { mirrorStanding: _gone, ...older } = world.tracker;
+			const got = await buildFeature({ ...on(world), tracker: older }, setup(world), '1');
+			expect(got).toMatchObject({ kind: expected.kind });
+			expect(world.tracker.signalsOf('1')).toEqual(plain.tracker.signalsOf('1'));
+			expect(world.tracker.note('1')).toEqual(plain.tracker.note('1'));
+			expect(world.tracker.mirrored).toEqual([]);
+			expect(world.logbook.all().filter((e) => e.kind === 'mirrorFailed')).toEqual([]);
+		});
+
+		it('says a refusal and writes it to the Logbook, and the outcome, Signals and Status note are as they would have been', async () => {
+			const plain = makeWorld();
+			plain.acts['3'] = 'ask';
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			const said: string[] = [];
+			world.tracker.mirrorStanding = () => Promise.reject(new Error('Not Found'));
+			const got = await buildFeature(
+				{ ...on(world), say: (line) => said.push(line) },
+				setup(world),
+				'1'
+			);
+
+			expect(got).toEqual(expected);
+			for (const id of ['1', '2', '3']) {
+				expect(world.tracker.signalsOf(id)).toEqual(plain.tracker.signalsOf(id));
+			}
+			expect(world.tracker.note('1')).toEqual(plain.tracker.note('1'));
+			expect(world.tracker.said('1')).toEqual(plain.tracker.said('1'));
+			expect(said).toContain('#1: could not write its status, Building, to the Tracker: Not Found');
+			expect(said).toContain(
+				'#1: could not write its status, Waiting on you, to the Tracker: Not Found'
+			);
+			expect(world.logbook.all().filter((e) => e.kind === 'mirrorFailed')).toMatchObject([
+				{ feature: '1', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '2', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '3', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '3', standing: 'queue', why: 'Not Found' },
+				{ feature: '1', ticket: '2', standing: 'pull', why: 'Not Found' },
+				{ feature: '1', standing: 'waiting', why: 'Not Found' }
+			]);
+			expect(said).toContain('#3: could not write its status, Queue, to the Tracker: Not Found');
+			// it is no owed write: nothing in the Logbook says the run owes it
+			expect(world.logbook.all().filter((e) => e.kind === 'owed')).toEqual([]);
+		});
+
+		it('pauses the run on a Rate limit, as the Status note does, and writes no refusal', async () => {
+			const world = makeWorld();
+			world.tracker.mirrorStanding = () => Promise.reject(new RateLimit("GitHub's rate limit"));
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got.kind).toBe('paused');
+			expect(world.logbook.all().filter((e) => e.kind === 'mirrorFailed')).toEqual([]);
+		});
+	});
+
 	it('waits for the open blocker of a lone issue and says which one', async () => {
 		const world = makeWorld();
 		world.tracker.add({

@@ -72,7 +72,8 @@ describe('loadConfig', () => {
 			check: 'make check',
 			allowedCommands: ['make test', 'make lint *'],
 			signals: DEFAULT_SIGNAL_NAMES,
-			mark: 'nightjar'
+			mark: 'nightjar',
+			issueStatus: false
 		});
 	});
 
@@ -618,6 +619,20 @@ describe('Signal names in factory.json', () => {
 	it.each(['needs-triage', 'wontfix'])('refuses %s, which Nightjar never reads or sets', (name) => {
 		write({ ...VALID, signals: { human: name } });
 		expect(refusal()).toMatch(/^factory\.json: signals\.human: .*never reads or sets/m);
+	});
+
+	describe('issueStatus', () => {
+		it('is false when factory.json leaves it out, and true when it turns it on', () => {
+			write(VALID);
+			expect(loadConfig(root).issueStatus).toBe(false);
+			write({ ...VALID, issueStatus: true });
+			expect(loadConfig(root).issueStatus).toBe(true);
+		});
+
+		it('refuses anything but a boolean', () => {
+			write({ ...VALID, issueStatus: 'yes' });
+			expect(() => loadConfig(root)).toThrow(/issueStatus/);
+		});
 	});
 
 	describe('the Nightjar mark', () => {

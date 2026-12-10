@@ -453,6 +453,18 @@ function follow(route: Route) {
 	panels.dataset.window = route.window;
 	applyWindow();
 }
+// The compact bar's row scrolls sideways, so the view's own entry is brought inside it, clear of the fade at its edges, rather than left cut off at the right
+function revealSide(link: HTMLElement) {
+	const row = link.closest ? link.closest<HTMLElement>('.side-in') : null;
+	if (!row || row.scrollWidth <= row.clientWidth || !link.getBoundingClientRect) return;
+	const at = link.getBoundingClientRect();
+	const box = row.getBoundingClientRect();
+	// the fade's width, as the style draws it
+	const fade = 32;
+	if (at.right > box.right - fade) row.scrollLeft += at.right - box.right + fade;
+	else if (at.left < box.left + fade) row.scrollLeft -= box.left + fade - at.left;
+	sideEdge();
+}
 function show(view: string) {
 	panels.dataset.view = view;
 	for (const b of document.querySelectorAll<HTMLElement>('#views [data-view]')) {
@@ -460,6 +472,7 @@ function show(view: string) {
 		b.dataset.on = String(b.dataset.view === view);
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
+			revealSide(b);
 			// the scrolling region is named for the view it holds, as its link in the sidebar names it
 			const name = nameOf(b);
 			if (name !== '') attr(scroller, 'aria-label', name);

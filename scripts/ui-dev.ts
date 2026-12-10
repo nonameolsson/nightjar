@@ -2,7 +2,7 @@
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
 // `NIGHTJAR_UI_NOW=2026-11-02T09:30:00Z` holds the page's clock, and the made-up history it measures back from, at that instant.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -502,7 +502,8 @@ note(46, {
 	kind: 'handed',
 	to: 'needsInfo',
 	why: 'the check failed after 3 fix rounds',
-	ticket: '1'
+	ticket: '1',
+	cause: 'check'
 });
 
 // a Logbook entry on any Feature
@@ -626,6 +627,7 @@ entry('262', 26, {
 	place: 'the commit for Ticket 1',
 	why: 'git commit failed: error: 1Password: agent returned an error',
 	passing: false,
+	cause: 'machine',
 	stack:
 		'Error: git commit failed\n    at commit (src/worktree.ts:188:9)\n    at buildTicket (src/build.ts:540:7)',
 	ticket: '1',
@@ -636,7 +638,8 @@ entry('262', 26, { kind: 'signal', signal: 'working', on: false });
 entry('262', 26, {
 	kind: 'handed',
 	to: 'needsInfo',
-	why: 'git commit failed: error: 1Password: agent returned an error'
+	why: 'git commit failed: error: 1Password: agent returned an error',
+	cause: 'machine'
 });
 
 // #264's Logbook: the Review kept asking for changes after its rounds, so a person takes it
@@ -705,6 +708,7 @@ entry('264', 44, {
 	kind: 'handed',
 	to: 'human',
 	why: 'Its Review still asks for changes.',
+	cause: 'review',
 	...(scenario === 'review-handed' ? handedReview : {})
 });
 
@@ -1214,6 +1218,36 @@ if (
 				{ id: '1', title: 'Digest model', state: 'building' },
 				{ id: '2', title: 'Digest email', state: 'waiting', why: 'waits for #1' }
 			]
+		});
+	}
+	// `fleet`: each trouble the Fleet names, so its words and marks show. #272 is Costly, its Ticket's try in flight past 80% of its cap after an earlier try's spend, and #283 in a second Slot is Stuck, its Session and Logbook quiet for longer than the Stuck time
+	if (scenario === 'fleet') {
+		ran('272', 6, '3', 'build', 's-272-3a', 12.6, 'failed: overloaded', 'passing');
+		tracker.add({ id: '283', title: 'Invoice PDFs', assignees: ['ann'], signals: ['working'] });
+		log('dev-3', ['Reading src/invoice.ts', 'Bash npm run render-pdf']);
+		const quiet = new Date(now.getTime() - 16 * 60_000);
+		utimesSync(join(logs, 'dev-3.jsonl'), quiet, quiet);
+		logbook.write({
+			at: ago(19),
+			feature: '283',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'nightjar/283',
+			base: 'main',
+			workflow: 'default'
+		});
+		file.doing({
+			kind: 'building',
+			feature: '283',
+			title: 'Invoice PDFs',
+			ticket: '1',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: 'dev-3',
+			startedAt: ago(19),
+			featureStartedAt: ago(19),
+			tickets: [{ id: '1', title: 'Render an invoice', state: 'building' }]
 		});
 	}
 } else if (scenario === 'idle' || scenario === 'preflight-stopped' || scenario === 'causes') {
@@ -1750,6 +1784,10 @@ const ui = await startUi({
 	// a Feature's Case file reads the same fake Tracker and Code host
 	remote: remoteFrom(page),
 	repos: () => repos,
+	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
+	...(scenario === 'fleet' || scenario === 'many-repos' || scenario === 'sweep'
+		? { signals: () => Promise.resolve(tracker) }
+		: {}),
 	...(sweeps === undefined ? {} : { sweeps })
 });
 const stop = async (code: number) => {
