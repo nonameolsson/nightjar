@@ -62,8 +62,10 @@ function showArmed() {
 	}
 }
 // what each press said, by the line it was made on, kept across a live swap; `working` while the press is on its way, and while a Stop is ending its Build
-const fleetResults: Record<string, { ok: boolean; text: string; working?: boolean } | undefined> =
-	{};
+const fleetResults: Record<
+	string,
+	{ ok: boolean; text: string; working?: boolean; lstate?: string } | undefined
+> = {};
 // the lines a press is on its way from, by their key: a second press there waits for the first's answer
 const fleetBusy = new Set<string>();
 // the lines the filters show, by their `data-fline`, as the last `applyFleet` left them; null before it ran
@@ -77,7 +79,7 @@ let fleetLeft: {
 	action: string;
 	at: number;
 } | null = null;
-// What the notice by the count says, the Feature its Give the Go would undo for, and whether it is a fault, which stays until dismissed
+// What the notice pinned at the foot of the Fleet says, the Feature its Give the Go would undo for, and whether it is a fault; it stays until dismissed or the next press, never on a clock, so its undo cannot run out under a person who has to reach it
 let fleetNotice: {
 	text: string;
 	today: boolean;
@@ -85,9 +87,8 @@ let fleetNotice: {
 	named: string;
 	fault: boolean;
 } | null = null;
-let fleetNoticeTimer: ReturnType<typeof setTimeout> | undefined;
-// how long the notice stays once nothing holds it (focus or the pointer in it)
-const FLEET_NOTICE_MS = 10_000;
+// a press from the notice or a reason row on its way, which a second press waits for
+let fleetNoticeBusy = false;
 // Where focus was among the Fleet's lines, so a live swap that drew its button away puts it back: an action's button by its line and action, the line after it in case the line leaves, or a button of the notice
 let fleetFocus: { line: string; action: string; next: string | null } | { notice: string } | null =
 	null;
@@ -200,8 +201,17 @@ function applyFleet() {
 		w.hidden = !shown.has(w.dataset.fwhy);
 	for (const h of document.querySelectorAll<HTMLElement>('tr[data-fbuilds]'))
 		h.hidden = !shown.has(h.dataset.fbuilds) || !opened(h.dataset.fbuilds);
-	for (const b of document.querySelectorAll<HTMLElement>('button[data-fopen]'))
-		attr(b, 'aria-expanded', String(opened(b.dataset.fopen)));
+	for (const b of document.querySelectorAll<HTMLElement>('button[data-fopen]')) {
+		const open = opened(b.dataset.fopen);
+		attr(b, 'aria-expanded', String(open));
+		// its words say what its next press does, as the switch that opens them all does
+		const flip = (text: string | null) =>
+			text === null ? null : (open ? 'Hide' : 'Show') + text.replace(/^(Show|Hide)/, '');
+		const label = flip(b.getAttribute ? b.getAttribute('aria-label') : null);
+		const title = flip(b.getAttribute ? b.getAttribute('title') : null);
+		if (label !== null) attr(b, 'aria-label', label);
+		if (title !== null) attr(b, 'title', title);
+	}
 	// a shelf whose every line a filter hides goes too, its heading with it
 	const repos = new Set(lines.filter((l) => !l.hidden).map((l) => l.dataset.repo));
 	for (const s of document.querySelectorAll<HTMLElement>('[data-shelf]'))
@@ -256,13 +266,28 @@ function showFleetResults() {
 	// a page the server drew has every result row hidden, so with nothing pressed there is nothing to write
 	if (Object.keys(fleetResults).length === 0) return;
 	for (const tr of document.querySelectorAll<HTMLElement>('tr[data-fres]')) {
-		const r = fleetResults[fleetRowKey(tr)];
+		const key = fleetRowKey(tr);
+		// a result speaks of the line as it was pressed: once its latest Build's state moves on (a Stop that went through turns it Stopped), the line says it, and the row goes
+		const said = fleetResults[key];
+		if (
+			said !== undefined &&
+			!fleetBusy.has(key) &&
+			said.lstate !== undefined &&
+			tr.dataset.lstate !== undefined &&
+			tr.dataset.lstate !== said.lstate
+		)
+			fleetResults[key] = undefined;
+		const r = fleetResults[key];
 		tr.hidden = !r || (fleetShown !== null && !fleetShown.has(tr.dataset.fres));
 		const out = 'querySelector' in tr ? tr.querySelector<HTMLElement>('[data-fresult]') : null;
 		if (!out) continue;
 		out.textContent = r ? r.text : '';
 		out.dataset.ok = r ? String(r.ok) : '';
 		out.dataset.working = r && r.working === true ? 'true' : 'false';
+		// a fault stays until its line moves on, or the person dismisses it
+		const dismiss =
+			'querySelector' in tr ? tr.querySelector<HTMLElement>('[data-fresdismiss]') : null;
+		if (dismiss) dismiss.hidden = !r || r.ok;
 	}
 }
 // says a sentence to a screen reader through the page's one live region, cleared first so the same words are read again
@@ -300,28 +325,11 @@ function seeLeft() {
 		fault: false
 	});
 }
-// shows the notice by the count and says it to a screen reader; a notice that is no fault goes after a while, unless focus or the pointer is in it
+// shows the notice and says it to a screen reader
 function showNotice(notice: NonNullable<typeof fleetNotice>) {
 	fleetNotice = notice;
 	drawNotice();
 	fleetSay(notice.text + (notice.today ? 'Today.' : ''));
-	if (fleetNoticeTimer !== undefined) clearTimeout(fleetNoticeTimer);
-	fleetNoticeTimer = undefined;
-	if (!notice.fault) holdNotice();
-}
-function holdNotice() {
-	fleetNoticeTimer = setTimeout(() => {
-		const box = document.querySelector<HTMLElement>('[data-fnotice]');
-		const held =
-			box !== null &&
-			(box.contains(document.activeElement) || (box.matches ? box.matches(':hover') : false));
-		if (held) {
-			holdNotice();
-			return;
-		}
-		fleetNotice = null;
-		drawNotice();
-	}, FLEET_NOTICE_MS);
 }
 // draws the notice by the count from what it says now, as the server draws it empty and hidden
 function drawNotice() {
@@ -465,15 +473,24 @@ async function fleetAct(button: HTMLElement) {
 	fleetBusy.add(key);
 	busy(tr, true);
 	const named = button.dataset.fnamed ?? target;
+	const lstate = tr.dataset.lstate;
+	// a new press makes the last notice old news
+	fleetNotice = null;
+	drawNotice();
 	fleetResults[key] = {
 		ok: true,
 		text: String(FLEET_WORKING[action]) + ' ' + named + '…',
-		working: true
+		working: true,
+		...(lstate === undefined ? {} : { lstate })
 	};
 	showFleetResults();
 	const result = await fleetPost(action, target);
-	// a Stop that went through still runs until the run ends its Session, so its row keeps the Building mark
-	fleetResults[key] = { ...result, working: result.ok && action === 'stop' };
+	// a Stop that went through still runs until the run ends its Session, so its row keeps the Building mark until the line turns Stopped
+	fleetResults[key] = {
+		...result,
+		working: result.ok && action === 'stop',
+		...(lstate === undefined ? {} : { lstate })
+	};
 	fleetBusy.delete(key);
 	// only this line's: another line's press may still be in flight
 	busy(tr, false);
@@ -492,15 +509,31 @@ async function fleetAct(button: HTMLElement) {
 }
 // Give the Go to each Feature a reason row names as sharing its Cause, one after another, and the notice by the count says how it went
 async function fleetBatch(button: HTMLElement) {
+	if (fleetNoticeBusy) return;
+	fleetNoticeBusy = true;
 	const targets = (button.dataset.ftargets ?? '').split(' ').filter(Boolean);
 	const names = (button.dataset.fnamed ?? '').split('; ');
 	const given: string[] = [];
 	const failed: string[] = [];
 	for (const [i, target] of targets.entries()) {
+		showNotice({
+			text:
+				String(FLEET_WORKING.giveGo) +
+				' ' +
+				String(i + 1) +
+				' of ' +
+				String(targets.length) +
+				' Features…',
+			today: false,
+			undo: null,
+			named: '',
+			fault: false
+		});
 		const r = await fleetPost('giveGo', target);
 		if (r.ok) given.push(names[i] ?? target);
 		else failed.push((names[i] ?? target) + ': ' + r.text);
 	}
+	fleetNoticeBusy = false;
 	const text =
 		(given.length > 0 ? String(FLEET_DONE.giveGo) + ' to ' + given.join(' and ') + '.' : '') +
 		(failed.length > 0 ? (given.length > 0 ? ' ' : '') + failed.join('. ') + '.' : '');
@@ -509,9 +542,12 @@ async function fleetBatch(button: HTMLElement) {
 // Give the Go from the notice, undoing a Take over or a Stop that took its line off the Fleet: one press, as it puts back what the person just took away
 async function fleetUndo(button: HTMLElement) {
 	const target = button.dataset.fundo;
-	if (target === undefined) return;
+	if (target === undefined || fleetNoticeBusy) return;
+	fleetNoticeBusy = true;
+	if (button.setAttribute) button.setAttribute('aria-disabled', 'true');
 	const named = button.dataset.fnamed ?? target;
 	const r = await fleetPost('giveGo', target);
+	fleetNoticeBusy = false;
 	showNotice({
 		text: r.ok ? String(FLEET_DONE.giveGo) + ' to ' + named + ': it is back in the Queue.' : r.text,
 		today: false,
@@ -547,6 +583,13 @@ function fleetClick(t: Element | null): boolean {
 	const undo = t && t.closest<HTMLElement>('[data-fundo]');
 	if (undo) {
 		void fleetUndo(undo);
+		return true;
+	}
+	const resDismiss = t && t.closest<HTMLElement>('[data-fresdismiss]');
+	const resRow = resDismiss && resDismiss.closest<HTMLElement>('tr');
+	if (resRow) {
+		fleetResults[fleetRowKey(resRow)] = undefined;
+		showFleetResults();
 		return true;
 	}
 	if (t && t.closest('[data-fdismiss]')) {
@@ -657,7 +700,7 @@ function fleetKey(e: KeyboardEvent): void {
 			e.preventDefault();
 			button.focus();
 			fleetClick(button);
-		}
+		} else fleetSay('This line offers no ' + (FLEET_BUTTON[pressKey] ?? '') + ' now');
 		return;
 	}
 	if (e.key === 'o' && line) {

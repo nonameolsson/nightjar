@@ -377,11 +377,10 @@ describe('the Fleet', () => {
 		world();
 		await open();
 		const count =
-			/<div class="fleetcount chips">(.*?)<\/div><div class="fnotice" data-fnotice hidden><\/div><p class="fleetkey">/.exec(
-				await get()
-			)?.[1] ?? '';
+			/<div class="fleetcount chips">(.*?)<\/div><p class="fleetkey">/.exec(await get())?.[1] ?? '';
+		// the Showing line and Clear filters come after it, so setting a filter moves nothing before it
 		expect(count).toMatch(
-			/<\/details><a class="fabout ext" href="[^"]+" target="_blank" rel="noreferrer noopener">About the Fleet<span class="sr"> \(opens in a new tab\)<\/span><\/a>$/
+			/<\/details><p class="meta"><span data-fshown><\/span> <button type="button" class="fclear" data-fclear hidden>Clear filters<\/button><\/p><a class="fabout ext" href="[^"]+" target="_blank" rel="noreferrer noopener">About the Fleet<span class="sr"> \(opens in a new tab\)<\/span><\/a>$/
 		);
 	});
 
@@ -401,7 +400,9 @@ describe('the Fleet', () => {
 			'paused'
 		]);
 		expect(key).toContain('ringed: the latest Build');
-		expect(key).toContain('j and k move, o opens, g, t, s: Give the Go, Take over, Stop');
+		expect(key).toContain(
+			'<kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> opens · <kbd>g</kbd> Give the Go · <kbd>t</kbd> Take over · <kbd>s</kbd> Stop'
+		);
 		expect(page).toContain(`<a class="fabout ext" href="${FLEET_ARTICLE}"`);
 		expect(page).toContain('>About the Fleet<span class="sr"> (opens in a new tab)</span></a>');
 		expect(page).toContain(
@@ -706,7 +707,7 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		const count =
-			/<div class="fleetcount chips">(.*?)<\/div><div class="fnotice" data-fnotice hidden><\/div>(?:<p class="fleetkey">.*?<\/p>)?<section class="shelf"/.exec(
+			/<div class="fleetcount chips">(.*?)<\/div>(?:<p class="fleetkey">.*?<\/p>)?<section class="shelf"/.exec(
 				page
 			)?.[1] ?? '';
 		expect(count).toContain(
@@ -826,7 +827,7 @@ describe('the Fleet', () => {
 			'<small class="why fsteps" title="lint done on 1 of 1 Tickets, docs running now"><span class="wfrow wf-live"><svg class="wf-mark"'
 		);
 		expect(line).toContain(
-			'docs</span>, 2 of 2<span class="sr">: lint done on 1 of 1 Tickets, docs running now</span></small>'
+			'docs</span>, Step 2 of 2<span class="sr">: lint done on 1 of 1 Tickets, docs running now</span></small>'
 		);
 		// in the Standing cell, which says nothing of a Building Feature, so the title keeps its room
 		expect(line).toContain('<td class="col-steps"><small class="why fsteps"');
@@ -1280,10 +1281,17 @@ describe('the Fleet’s lines, as drawn', () => {
 		expect(lineIn(page, '1')).not.toMatch(/class="fact take" data-suggested/);
 		expect(lineIn(page, '2')).not.toContain('data-suggested');
 		expect(page).toContain(
-			'<tr class="fres" data-fres="o/app 1" data-repo="o/app" data-feature="1" data-nth="1" data-lstate="failed" data-need hidden><td colspan="2"></td><td colspan="6"><span class="fresult" data-fresult role="status"></span></td></tr>'
+			'<tr class="fres" data-fres="o/app 1" data-repo="o/app" data-feature="1" data-nth="1" data-lstate="failed" data-need hidden><td colspan="2"></td><td colspan="6"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>'
 		);
 		// the Actions cell holds only the buttons, so a long fault never grows the line
 		expect(lineIn(page, '1')).not.toContain('data-fresult');
+	});
+
+	it('says why a Stopped line that waits on the person is washed, as every washed line does', () => {
+		const page = draw([build('1', { state: 'stopped', reason: 'stopped by a person' })], 'waiting');
+		expect(page).toContain(
+			'<div class="whyline"><small class="why" title="stopped by a person"><b>Stopped:</b> stopped by a person</small><small class="fmove">Give the Go to build it again, or build it yourself.</small></div>'
+		);
 	});
 
 	it('offers on the reason row Give the Go to every Feature that shares its Cause, where more than one does', () => {

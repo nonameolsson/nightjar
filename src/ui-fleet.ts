@@ -286,7 +286,7 @@ function actionsCell(
 // The row beneath a Feature's line where a press's result shows, as wide as the columns from the title on and on the line's wash, so a long fault wraps there and the line keeps its height; hidden until a press, and the page script fills it (and fills it again after a live swap)
 function resultRow(s: Shelved, width: number): Html {
 	const { build: b } = s.latest;
-	return html`<tr class="fres" data-fres="${escape(s.key)}" data-repo="${escape(s.repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}" data-lstate="${b.state}"${needsYou(s.latest) ? ' data-need' : ''} hidden><td colspan="2"></td><td colspan="${width - 2}"><span class="fresult" data-fresult role="status"></span></td></tr>`;
+	return html`<tr class="fres" data-fres="${escape(s.key)}" data-repo="${escape(s.repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}" data-lstate="${b.state}"${needsYou(s.latest) ? ' data-need' : ''} hidden><td colspan="2"></td><td colspan="${width - 2}"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>`;
 }
 
 // One Feature in one repo: its Builds newest first, so the first is the latest, which its line speaks for and an action belongs to
@@ -338,7 +338,7 @@ function stepsHtml(steps: readonly StepStanding[]): Html {
 	const at = live >= 0 ? live : Math.max(0, ran);
 	const step = steps[at];
 	if (step === undefined) return html``;
-	return html`<small class="why fsteps" title="${escape(said)}"><span class="wfrow wf-${step.state}">${stateIcon(step.state)}${escape(step.name)}</span>, ${at + 1} of ${steps.length}<span class="sr">: ${escape(said)}</span></small>`;
+	return html`<small class="why fsteps" title="${escape(said)}"><span class="wfrow wf-${step.state}">${stateIcon(step.state)}${escape(step.name)}</span>, Step ${at + 1} of ${steps.length}<span class="sr">: ${escape(said)}</span></small>`;
 }
 
 // The Cause a Build was handed to the person for (GLOSSARY.md: Cause), as its Logbook recorded it, with its label and its move; none where it recorded none, or one it could not place
@@ -520,6 +520,15 @@ function troubleWhy(t: Trouble, b: Build, input: FleetInput): Why {
 	};
 }
 
+// Why a Stopped or Paused line that waits on the person is washed: what ended it, and what to do, so no washed line goes without a reason row
+function heldWhy(b: Build): Why {
+	return {
+		label: BUILD_STATE_WORDS[b.state],
+		text: b.reason ?? (b.state === 'stopped' ? 'a person stopped it' : 'a Pause ended it'),
+		move: 'Give the Go to build it again, or build it yourself.'
+	};
+}
+
 // One reason and its move as a block, the move always on a line of its own under the reason: the row under a line holds it, and so does the line's own title cell, which shows it only where the line stacks (760px and below), so it reads before the buttons there
 function whyLine(why: Why): Html {
 	return html`<div class="whyline"><small class="why${why.openIssue === true ? ' open-issue' : ''}" title="${escape(why.text)}">${why.label === null ? html`` : html`<b>${escape(why.label)}:</b> `}${escape(why.text)}</small>${why.move === null ? html`` : html`<small class="fmove">${escape(why.move)}</small>`}${why.batch ?? html``}</div>`;
@@ -568,7 +577,11 @@ function featureLines(
 	const whys: Why[] =
 		told !== null
 			? [causeWhy(b, told, open !== null, kin)]
-			: troubles.map((t) => troubleWhy(t, b, input));
+			: troubles.length > 0
+				? troubles.map((t) => troubleWhy(t, b, input))
+				: (b.state === 'stopped' || b.state === 'paused') && needsYou(s.latest)
+					? [heldWhy(b)]
+					: [];
 	const said = standing === null || sameAsState(b.state, standing) ? null : standing;
 	// a Build in a Slot's Workflow Steps, folded to the one it is on: in the Standing cell where that says nothing, so the title keeps its room, else under the title
 	const steps =
@@ -850,7 +863,7 @@ function runKey(shelved: readonly Shelved[]): Html {
 				html`<span><i class="bmark" data-bstate="${st}" aria-hidden="true"></i>${BUILD_STATE_WORDS[st]}</span>`
 		)
 	);
-	return html`<p class="fleetkey"><span class="sr">The marks under Its Builds: </span>${marks}<span class="ringed"><i class="ringmark" aria-hidden="true"></i>ringed: the latest Build</span><span class="fkeys">j and k move, o opens, g, t, s: Give the Go, Take over, Stop</span></p>`;
+	return html`<p class="fleetkey"><span class="sr">The marks under Its Builds: </span>${marks}<span class="ringed"><i class="ringmark" aria-hidden="true"></i>ringed: the latest Build</span><span class="fkeys"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> opens · <kbd>g</kbd> Give the Go · <kbd>t</kbd> Take over · <kbd>s</kbd> Stop</span></p>`;
 }
 
 const DRAFT_WORDS = {
@@ -1074,7 +1087,7 @@ export function fleetPanel(input: FleetInput): Html {
 		body = html`<p class="empty">Nothing in play: no Feature is building, queued or waiting on you. Drafts opened and merged are on the Board.</p>`;
 	else {
 		const { repo, more } = filters(playing, input);
-		body = html`<div class="fleetcount chips"><p class="meta">${features}</p><button type="button" data-fall>${FALL_WORDS.show}</button>${repo}<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>${more}<a class="fabout ext" href="${FLEET_ARTICLE}" ${EXTERNAL}>About the Fleet<span class="sr"> (opens in a new tab)</span></a></div><div class="fnotice" data-fnotice hidden></div>${runKey(shelved)}${joinHtml(shelves)}<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>`;
+		body = html`<div class="fleetcount chips"><p class="meta">${features}</p><button type="button" data-fall>${FALL_WORDS.show}</button>${repo}${more}<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p><a class="fabout ext" href="${FLEET_ARTICLE}" ${EXTERNAL}>About the Fleet<span class="sr"> (opens in a new tab)</span></a></div>${runKey(shelved)}${joinHtml(shelves)}<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p><div class="fnotice" data-fnotice hidden></div>`;
 	}
 	return html`<div class="fleet"><h2 class="sr">Fleet</h2>${strip(shelved, input)}${sweepGrids(lines, input)}${body}</div>`;
 }

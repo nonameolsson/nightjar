@@ -1442,8 +1442,8 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .fleet button.fbatch:hover { background: var(--surface-2); }
 .fleet button.fbatch[data-armed="true"] { background: color-mix(in oklab, var(--fault) var(--wash), var(--bg)); border-color: var(--fault); color: var(--fault); font-weight: 600; }
 .fleet button.fbatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* the notice by the count: where a line a press took off the Fleet went, and Give the Go to undo it; Paper inside a Hairline, as the spend's fold, Fault ink for a fault */
-.fleet .fnotice { align-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 6px 12px; margin: 0 0 8px; max-width: 48rem; padding: 6px 8px 6px 12px; }
+/* the notice: where a line a press took off the Fleet went, and Give the Go to undo it, pinned at the foot of the view while the lines scroll, so it shows wherever the press was and moves no line; Paper inside a Hairline, as the spend's fold that also lies over the lines, Fault ink for a fault */
+.fleet .fnotice { align-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; bottom: 12px; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 6px 12px; margin: 12px 0 0; max-width: 48rem; padding: 6px 8px 6px 12px; position: sticky; z-index: 4; }
 .fleet .fnotice[hidden] { display: none; }
 .fleet .fnotice p { flex: 1 1 18rem; margin: 0; }
 .fleet .fnotice[data-ok="false"] p { color: var(--fault); font-weight: 500; }
@@ -1500,7 +1500,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 /* what a press said, on a row of its own under the line (and its reason) on the line's wash, so a long fault wraps across the row and the line keeps its 32px; a press on its way, and a Stop until its Build ends, carries the Building half ring */
 .fleet tbody tr.fres { height: auto; }
 .fleet tbody tr.fres > td { padding: 0 8px 7px; vertical-align: top; white-space: normal; }
-.fleet tbody tr.fres .fresult { display: block; max-width: 64rem; }
+.fleet tbody tr.fres .fresult { display: inline; max-width: 64rem; }
 .fresult[data-working="true"]::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); border-radius: 50%; box-sizing: border-box; content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
 .fresult[data-working="true"] { color: var(--ink); }
 .fleet .whyline + .whyline { margin-top: 2px; }
@@ -1543,9 +1543,9 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet table.builds tbody tr { height: 32px; }
 .fleet table.builds td.col-outcome { width: auto; }
 /* every opened Feature's Builds share their column widths, as the shelves do, so Started and Cost stand at one x down the page and the reason takes what is left */
-.fleet table.builds { min-width: 60rem; table-layout: fixed; width: 100%; }
+.fleet table.builds { min-width: 62rem; table-layout: fixed; width: 100%; }
 .fleet table.builds > thead th:nth-child(1) { width: 10.5rem; }
-.fleet table.builds > thead th:nth-child(2) { width: 9rem; }
+.fleet table.builds > thead th:nth-child(2) { width: 11rem; }
 .fleet table.builds > thead th:nth-child(3) { width: 4.5rem; }
 .fleet table.builds > thead th:nth-child(4) { width: 8rem; }
 .fleet table.builds > thead th:nth-child(5) { width: 4.5rem; }
@@ -1645,6 +1645,10 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .fleetkey .bmark { margin: 0; }
 .fleet .fleetkey .ringmark { background: var(--muted); border-radius: 50%; display: inline-block; height: 6px; margin: 4px; outline: 1.5px solid var(--ink); outline-offset: 2px; width: 6px; }
 .fleet .fleetkey .fkeys { margin-left: auto; }
+.fleet .fleetkey kbd { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: 11px/1.4 var(--mono); padding: 0 4px; }
+.fleet tr.fres button.fdismiss { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; min-height: 24px; padding: 0 4px; text-decoration: underline 1px; text-underline-offset: 3px; }
+.fleet tr.fres button.fdismiss[hidden] { display: none; }
+.fleet tr.fres button.fdismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet .fleetcount a.fabout { margin-left: auto; }
 .fleet .fnone .fclear { margin-left: 8px; }
 /* a Feature's id is a link to the Tracker, so it carries a faint underline at rest, not colour alone */
@@ -1764,7 +1768,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	button.stat { padding-inline: 14px; }
 	button.fopen, .fleet .buildrun .bhit { height: 44px; min-width: 44px; }
 	.fleet .buildrun .bhit { min-width: 32px; width: 32px; }
-	.fleet td.col-id a.ext, .fleet a.fabout, .fleet button.fbatch, .fleet .fnotice button, .fleet .fnotice button.fdismiss { min-height: 44px; }
+	.fleet td.col-id a.ext, .fleet a.fabout, .fleet button.fbatch, .fleet .fnotice button, .fleet .fnotice button.fdismiss, .fleet tr.fres button.fdismiss { min-height: 44px; }
 	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
@@ -1850,10 +1854,10 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.fleet tr.fline > td.col-time { grid-area: time; }
 	.fleet tr.fline > td.cost { grid-area: cost; }
 	.fleet tr.fline > td.col-act { background: none; box-shadow: none; grid-area: act; position: static; }
-	/* a stacked line's actions pack from its left edge, no slots kept for buttons that are not there; the one its Cause's move names comes first and takes the row's spare width */
+	/* a stacked line's actions pack from its left edge in the slots' order, no gap kept for a button that is not there; the one its Cause's move names takes the row's spare width */
 	.fleet tr.fline > td.col-act .cell { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 	.fleet tr.fline > td.col-act button.fact { flex: 0 0 auto; min-width: 6rem; width: auto; }
-	.fleet tr.fline > td.col-act button.fact[data-suggested] { flex: 1 1 auto; order: -1; }
+	.fleet tr.fline > td.col-act button.fact[data-suggested] { flex: 1 1 auto; }
 	/* what a press said follows its line as a block of its own, on the line's wash, the line's rule beneath it */
 	.fleet .scroll > table > tbody > tr.fres:not([hidden]) { display: block; padding: 0 8px 8px; }
 	.fleet .scroll > table > tbody > tr.fline:has(+ tr.fres:not([hidden]), + tr.fwhy + tr.fres:not([hidden])) { border-bottom: 0; }

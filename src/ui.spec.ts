@@ -38,6 +38,7 @@ import { STYLE } from './ui-style.js';
 import {
 	detailFrom,
 	listsFrom,
+	readUpcoming,
 	TRACKER_EVERY_MS,
 	type ReadingTracker,
 	type Upcoming
@@ -3997,6 +3998,60 @@ describe('nightjar ui guidance and links', () => {
 		// the wide Board keeps its Mats in the order a Feature moves
 		const mats = [...page.matchAll(/<section class="mat" data-state="(\w+)"/g)].map((m) => m[1]);
 		expect(mats).toEqual(['shelf', 'queue', 'building', 'waiting', 'pull', 'merged']);
+	});
+
+	it('counts a Fleet line in Pull request as needing the person only where its pull request asks more than a review, as Your move counts it', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm run check',
+				allowedCommands: ['npm run check']
+			})
+		);
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Twelve',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		const book = fileLogbook(root);
+		const note = (minute: number, decision: Decision) =>
+			book.write({
+				at: new Date(at.getTime() - (60 - minute) * 60_000).toISOString(),
+				feature: '12',
+				...decision
+			});
+		note(0, {
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/12-x',
+			base: 'main',
+			workflow: null
+		});
+		note(10, { kind: 'pullOpened', url: pull.url, created: true });
+		note(20, { kind: 'handed', to: 'human', why: 'the Review asked for changes' });
+		// the person took needs a person off: the Feature stands in Pull request, its draft waiting only for a review
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'] });
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		const line = (page: string) =>
+			/<tr class="fline"[^>]*data-feature="12"[^>]*>/.exec(page)?.[0] ?? '';
+		await vi.waitFor(async () => {
+			expect(line((await get('/')).text)).toContain('data-standing="pull"');
+		});
+		// its Build was Handed back, but nothing on the pull request waits on the person
+		expect(line((await get('/')).text)).not.toContain(' data-need');
 	});
 
 	it('counts no move of the person while nothing waits on them', async () => {

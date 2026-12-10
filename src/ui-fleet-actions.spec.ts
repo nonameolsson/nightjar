@@ -825,14 +825,20 @@ describe('the Fleet’s page script on a press', () => {
 				sel === 'tr' ? row : sel === '[data-faction]' ? button : null
 		};
 		const row: Row = {
-			dataset: { repo: 'o/app', feature: '3', nth: '1', fline: 'o/app 3' },
+			dataset: { repo: 'o/app', feature: '3', nth: '1', fline: 'o/app 3', lstate: 'building' },
 			querySelector: () => null,
 			querySelectorAll: (sel) => (sel === 'button[data-faction]' ? [button] : [])
 		};
 		// the row beneath the line where what the press said shows
+		const shown: Record<string, string> = {
+			repo: 'o/app',
+			feature: '3',
+			nth: '1',
+			lstate: 'building'
+		};
 		const result = {
 			hidden: true,
-			dataset: { repo: 'o/app', feature: '3', nth: '1' },
+			dataset: shown,
 			querySelector: (sel: string) => (sel === '[data-fresult]' ? out : null)
 		};
 		const posted: string[] = [];
@@ -949,9 +955,13 @@ describe('the Fleet’s page script on a press', () => {
 		answer({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
 		await new Promise((done) => setImmediate(done));
 		await new Promise((done) => setImmediate(done));
-		expect(s.out.textContent).toBe('Stopping');
+		expect(s.out.textContent).toBe('Stop asked: its run is ending the Session');
 		// the Build runs on until its run ends the Session, so the row keeps the Building mark
 		expect(s.out.dataset['working']).toBe('true');
+		// once a live swap draws the line Stopped, the line says it and the row goes
+		s.result.dataset['lstate'] = 'stopped';
+		runInContext('showFleetResults()', s.context);
+		expect(s.result.hidden).toBe(true);
 		const ended = stage(
 			() =>
 				Promise.resolve({
@@ -1028,7 +1038,7 @@ describe('the Fleet’s page script on a press', () => {
 		expect(spend.open).toBe(true);
 	});
 
-	it('says in the notice by the count where a line a Take over took off the Fleet went, with Give the Go to undo it, for a while', async () => {
+	it('says in the notice where a line a Take over took off the Fleet went, with Give the Go to undo it, until dismissed or the next press, never on a clock', async () => {
 		const s = stage(
 			() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
 			'takeOver'
@@ -1045,8 +1055,15 @@ describe('the Fleet’s page script on a press', () => {
 		});
 		// the result row is not said twice, should the undo bring the line back
 		expect(runInContext('Object.values(fleetResults).filter(Boolean).length', s.context)).toBe(0);
-		// it goes after a while, as nothing holds it
+		// no clock takes it away, so its undo cannot run out under a person who has to reach it
 		for (const run of s.timers.splice(0)) run();
+		expect(s.notice()).not.toBe(null);
+		// a new press makes it old news
+		s.context['pressed'] = {
+			closest: (sel: string) => (sel === '[data-faction]' ? s.button : null)
+		};
+		runInContext('fleetClick(pressed)', s.context);
+		runInContext('fleetClick(pressed)', s.context);
 		expect(s.notice()).toBe(null);
 	});
 
@@ -1071,6 +1088,8 @@ describe('the Fleet’s page script on a press', () => {
 			closest: (sel: string) =>
 				sel === '[data-fundo]' ? { dataset: { fundo: '3', fnamed: '#3, Feature 3' } } : null
 		};
+		expect(runInContext('fleetClick(pressed)', s.context)).toBe(true);
+		// a second tap while the first is on its way posts nothing more
 		expect(runInContext('fleetClick(pressed)', s.context)).toBe(true);
 		await new Promise((done) => setImmediate(done));
 		await new Promise((done) => setImmediate(done));
@@ -1200,6 +1219,10 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 	it('takes the notice’s Give the Go on a Feature a Take over took off the Fleet: no Build, waiting on the person, no Go', () => {
 		const waiting = { builds: [failed('8')], standingOf: () => 'waiting' };
 		expect(stillOffered('giveGo', '9', [waiting], new Set())).toBe(true);
+		// needs a person on a Feature with an open pull request stands it in Pull request
+		expect(stillOffered('giveGo', '9', [{ ...waiting, standingOf: () => 'pull' }], new Set())).toBe(
+			true
+		);
 		// not one that carries the Go, nor one that waits on no one, nor a Take over
 		expect(stillOffered('giveGo', '9', [waiting], new Set(['9']))).toBe(false);
 		expect(

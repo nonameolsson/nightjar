@@ -39,7 +39,7 @@ export const ACTION_WORDS: Readonly<
 		again: 'Press again to stop it, Escape to keep it running',
 		hint: 'End the running Session and free its Slot',
 		working: 'Stopping',
-		done: 'Stopping',
+		done: 'Stop asked: its run is ending the Session',
 		failed: 'Could not stop'
 	},
 	giveGo: {
@@ -154,7 +154,7 @@ export interface ActionRepo {
 	readonly standingOf: (feature: ItemId) => string | null;
 }
 
-// Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it. A Feature with no Build offers none, but Give the Go where it waits on the person with no Go: the Fleet's notice offers it to undo a Take over that took a Queued line, and with it the Feature's only Build, off the Fleet.
+// Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it. A Feature with no Build offers none, but Give the Go where it waits on the person (in Waiting on you, or in Pull request) with no Go: the Fleet's notice offers it to undo a Take over that took a Queued line, and with it the Feature's only Build, off the Fleet.
 export function stillOffered(
 	action: SignalAction,
 	feature: ItemId,
@@ -166,7 +166,11 @@ export function stillOffered(
 		return (
 			action === 'giveGo' &&
 			!goes.has(feature) &&
-			repos.some((r) => r.standingOf(feature) === 'waiting')
+			repos.some((r) => {
+				// needs a person on a Feature with an open pull request stands it in Pull request (ADR 0039)
+				const standing = r.standingOf(feature);
+				return standing === 'waiting' || standing === 'pull';
+			})
 		);
 	return latest.some(
 		({ build, repo }) =>
