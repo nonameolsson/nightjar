@@ -190,7 +190,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const failing = cardOf(html, 'pull', 'Import');
 		// each fact by its mark, a conflict before red Pull checks: what stands in the way first
 		expect(failing).toMatch(
-			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> · <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
 		);
 		const running = cardOf(html, 'pull', 'Search');
 		expect(running).toMatch(
@@ -228,6 +228,25 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(row).toMatch(/<span class="pf cf"><svg[^]*?<\/svg>conflict<\/span>/);
 		expect(row).not.toContain('class="kind"');
 		expect(row).toContain('draft pull request');
+	});
+
+	it("lists the Board's pull requests to fix first, and counts each fact by its mark in the Mat's head", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const clash = await drafted(host, '3');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import' }));
+		const html = page(await look(host), lists);
+		const pulls = mat(html, 'pull');
+		// the conflict first, whatever the order the Code host listed them in
+		expect(pulls.indexOf('Import')).toBeLessThan(pulls.indexOf('Export'));
+		const head = /<div class="tab">[^]*?<\/div>/.exec(pulls)?.[0] ?? '';
+		expect(head).toMatch(
+			/<span class="pf cf" title="1 conflict"><svg[^]*?<\/svg><span aria-hidden="true">1<\/span><span class="sr">1 conflict<\/span><\/span>/
+		);
+		expect(head).toContain('<span class="sr">1 Pull checks green</span>');
+		expect(head).not.toContain('Pull checks red');
 	});
 
 	it('says changes requested: give the Go for a trusted request nothing has answered', async () => {

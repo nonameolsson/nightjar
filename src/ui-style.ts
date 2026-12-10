@@ -214,6 +214,14 @@ td.col-state .mover { margin-left: 10px; }
 .pf:is(.cf, .red) .fm { color: var(--fault); }
 .pf.ask .fm { color: var(--ask); }
 .pfs .pf + .pf { margin-left: 8px; }
+/* a card's facts wrap inside a narrow Mat, the mark at the first line's start */
+.facts .pf { white-space: normal; }
+.facts .pf .fm { align-self: flex-start; margin-top: 2px; }
+.facts .pf:is(.cf, .red, .ask) { line-height: 18px; }
+/* Pull request's head: how many cards have each fact, the mark and the number, on the line beside the count */
+.facts-tally { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-variant-numeric: tabular-nums; gap: 4px; }
+.facts-tally .pf:is(.cf, .red, .ask) { padding: 0 5px 0 3px; }
+.mat[data-folded="true"] .facts-tally { display: none; }
 /* the head row of each Standing in the Table's own order: its mark, name and count, and for Pull request how many of each fact */
 .table tbody tr.group { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); height: 28px; }
 .table tbody tr.group th { border-bottom: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); padding: 4px 8px; }
@@ -1580,6 +1588,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.mat .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 	.mat .clock a.act { margin-left: 0; }
 	.stepsbar { flex-wrap: wrap; }
+	/* a column is too narrow for Pull request's tally beside its name: it takes a line of its own under the head */
+	.mat .tab:has(.facts-tally) { flex-wrap: wrap; padding-bottom: 2px; }
+	.mat .facts-tally { order: 1; width: 100%; }
 }
 @media (min-width: 1100px) {
 	.wf-body { align-items: start; grid-template-columns: minmax(0, 1fr) clamp(20rem, 22vw, 28rem); }

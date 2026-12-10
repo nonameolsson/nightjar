@@ -798,6 +798,31 @@ function pullHealth(lines: PullLines | undefined): PullHealth {
 	return 'unknown';
 }
 
+// Pull request's cards, those to fix first, then changes asked for, running checks, green ones and unknown; the sort is stable, so each keeps the order it had
+const byHealth = (cards: readonly PullCard[]) =>
+	[...cards].sort(
+		(a, b) => PULL_HEALTH.indexOf(pullHealth(a.open)) - PULL_HEALTH.indexOf(pullHealth(b.open))
+	);
+
+// How many of Pull request's cards have each fact, by its mark, worst first: "1 conflict", or, `brief`, the Board's narrow Mat, the mark and the number with the words for a screen reader and a tooltip
+function pullTally(cards: readonly PullCard[], brief = false): Html {
+	return joinHtml(
+		(['conflict', 'red', 'changes', 'running', 'green'] as const).flatMap((kind) => {
+			const n = cards.filter(
+				(c) => c.unsure === undefined && pullBits(c.open).some((b) => b.kind === kind)
+			).length;
+			if (n === 0) return [];
+			const words = `${String(n)} ${PULL_FACT_WORDS[kind]}`;
+			return [
+				brief
+					? html`<span class="pf ${PULL_FACT_CLASS[kind]}" title="${escape(words)}">${factMark(kind)}<span aria-hidden="true">${n}</span><span class="sr">${escape(words)}</span></span>`
+					: html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${escape(words)}</span>`
+			];
+		}),
+		html` `
+	);
+}
+
 interface PullBit {
 	readonly html: Html;
 	readonly text: string;
@@ -2156,6 +2181,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 		card.since === ''
 			? html``
 			: html`<p class="meta"><small>opened ${stampHtml(card.since)}${age === '' ? html`` : html`, ${age} ago`}</small></p>`;
+	// what stands in the way first (pullBits), split by the row's gap, as the Mat lists those to fix first
 	const bits = pullBits(card.open);
 	const said =
 		card.unsure !== undefined
@@ -2164,7 +2190,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 				? html``
 				: html`<p class="meta facts">${joinHtml(
 						bits.map((b) => b.html),
-						html` · `
+						html` `
 					)}</p>`;
 	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${opened}${said}`;
 	// the link and the run's time and cost each a flex item, so they sit apart and the time wraps under the link where the card is narrow
@@ -2282,13 +2308,13 @@ const STANDINGS_KEY = html`<dl class="legend standings">${joinHtml(STANDINGS.map
 // Merged starts folded; the page's script keeps what the person chose in the browser
 const STARTS_FOLDED: Standing = 'merged';
 
-// A Mat: its dot, name, count and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
-function group(state: Standing, count: number | null, body: Html): Html {
+// A Mat: its dot, name, count, for Pull request how many of its cards have each fact (by its mark), and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
+function group(state: Standing, count: number | null, body: Html, tally: Html | '' = ''): Html {
 	const word = escape(STANDING_WORDS[state]);
 	const folded = state === STARTS_FOLDED;
 	const shown = count === null ? html`` : html`<i class="tally">${count}</i>`;
 	const fold = html`<button type="button" class="fold" data-mat="${state}" aria-expanded="${folded ? 'false' : 'true'}" aria-controls="mat-${state}" aria-label="${word} Features"></button>`;
-	return html`<section class="mat" data-state="${state}" data-folded="${folded ? 'true' : 'false'}"><div class="tab"><h2>${word}</h2>${shown}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${body}</div></section>`;
+	return html`<section class="mat" data-state="${state}" data-folded="${folded ? 'true' : 'false'}"><div class="tab"><h2>${word}</h2>${shown}${tally === '' ? html`` : html`<span class="facts-tally">${tally}</span>`}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${body}</div></section>`;
 }
 
 const copyable = (command: string) =>
@@ -2420,13 +2446,18 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 	else if (!all.waitingRead) note = none(html`not read yet`);
 	else if (all.trackerCannotList) note = none(html`not available from this Tracker`);
 	else if (cards === '') note = none(html`none`);
-	const pulls = joinHtml(all.pull.map((c) => pullRequestCard(c, links)));
+	const pulls = joinHtml(byHealth(all.pull).map((c) => pullRequestCard(c, links)));
 	const shelfCards = joinHtml((all.shelf ?? []).map((c) => shelfCard(c, links)));
 	const shelf = shelfEmpty(all, lists) ?? joinHtml([shelfCards, shelfMore(all, lists, links)]);
 	const mats: Record<Standing, Html> = {
 		waiting: group('waiting', waitingTally(all, lists), html`${note}${cards}`),
 		building: group('building', on ? all.building.length : null, building),
-		pull: group('pull', all.pull.length, pulls === '' ? none(html`none`) : pulls),
+		pull: group(
+			'pull',
+			all.pull.length,
+			pulls === '' ? none(html`none`) : pulls,
+			pullTally(all.pull, true)
+		),
 		queue: group('queue', known ? (all.queue?.length ?? null) : null, queued),
 		shelf: group('shelf', shelfTally(all, lists), shelf),
 		merged: group('merged', mergedTally(all), mergedBody(all, links))
@@ -2839,21 +2870,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		const mine = rows.filter((r) => r.state === state);
 		const tally =
 			state === 'pull'
-				? joinHtml(
-						(['conflict', 'red', 'changes', 'running', 'green'] as const).flatMap((kind) => {
-							const n = mine.filter((r) =>
-								r.card.state === 'pull' && r.card.unsure === undefined
-									? pullBits(r.card.open).some((b) => b.kind === kind)
-									: false
-							).length;
-							return n === 0
-								? []
-								: [
-										html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${n} ${escape(PULL_FACT_WORDS[kind])}</span>`
-									];
-						}),
-						html` `
-					)
+				? pullTally(mine.flatMap((r) => (r.card.state === 'pull' ? [r.card] : [])))
 				: html``;
 		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
 	};
