@@ -2,12 +2,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
+import { repoLine } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
+import { STOPPED_BY_A_PERSON } from './standing.js';
 import { StatusFile } from './status.js';
 import { startUi, type Ui } from './ui.js';
+import { readUpcoming } from './ui-tracker.js';
 import { Idiomorph, runInStandIn } from './fakes/browser.js';
 
 // noon on the machine's own day, so the minutes before it are on the same local day whatever the zone
@@ -41,7 +45,8 @@ function repo(): string {
 	return root;
 }
 
-type Ending = { fault: number } | { draft: number } | { handed: number } | null;
+type Ending =
+	{ fault: number } | { draft: number } | { handed: number } | { stopped: number } | null;
 
 // a Build begun `minutes` ago on `base`, which ended as `ending` says, that many minutes after it began
 function built(root: string, feature: string, minutes: number, base: string, ending: Ending) {
@@ -73,6 +78,14 @@ function built(root: string, feature: string, minutes: number, base: string, end
 			url: `https://github.com/o/app/pull/${feature}`,
 			created: true
 		});
+	else if ('stopped' in ending)
+		book.write({
+			at: ago(minutes - ending.stopped),
+			feature,
+			kind: 'thrownAway',
+			branch: null,
+			why: STOPPED_BY_A_PERSON
+		});
 	else
 		book.write({
 			at: ago(minutes - ending.handed),
@@ -87,10 +100,10 @@ const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
 const WEB = 'contoso/Fabrikam/web';
 
-// Six Builds in three repos, the Feature 11's two apart in the problems-first order:
+// Seven Builds in three repos, the Feature 11's two apart in the problems-first order:
 //   app: 11 opened a draft 3 days ago and failed 20 minutes ago; 12 was handed back 2 hours ago
-//   api: 21 failed 4 days ago; 22 opened a draft on release/1, 10 minutes ago
-//   web: 31 is in a Slot, begun 5 minutes ago
+//   api: 21 failed 4 days ago; 22 was stopped on release/1, 10 minutes ago
+//   web: 31 is in a Slot, begun 5 minutes ago; 32 waits for one, as the Tracker's Queue says (`served`)
 function world(): readonly RecordedRepo[] {
 	const app = repo();
 	const api = repo();
@@ -99,7 +112,7 @@ function world(): readonly RecordedRepo[] {
 	built(app, '11', 20, 'main', { fault: 5 });
 	built(app, '12', 120, 'main', { handed: 2 });
 	built(api, '21', 4 * DAY, 'main', { fault: 5 });
-	built(api, '22', 10, 'release/1', { draft: 5 });
+	built(api, '22', 10, 'release/1', { stopped: 5 });
 	built(web, '31', 5, 'main', null);
 	new StatusFile({
 		path: join(web, '.factory', 'status.json'),
@@ -127,7 +140,10 @@ function world(): readonly RecordedRepo[] {
 	];
 }
 
-const open = async (repos: readonly RecordedRepo[]) => {
+const open = async (
+	repos: readonly RecordedRepo[],
+	extra: Partial<Parameters<typeof startUi>[0]> = {}
+) => {
 	const home = repos[0];
 	if (home === undefined) throw new Error('the Home repo comes first');
 	ui = await startUi({
@@ -136,7 +152,8 @@ const open = async (repos: readonly RecordedRepo[]) => {
 		now: () => at,
 		alive: () => true,
 		every: () => () => {},
-		repos: () => repos
+		repos: () => repos,
+		...extra
 	});
 	return ui;
 };
@@ -147,24 +164,20 @@ const fleetOf = (html: string) => html.split('<div class="fleet">')[1]?.split('<
 
 describe('the Fleet’s filters and shelves, as served', () => {
 	it('offers each filter as a native button or menu, so a keyboard reaches and presses it', async () => {
-		await open(world());
-		const fleet = fleetOf(await get());
-		// the latest Build's state: one pressable chip per state, with the state's own mark
-		const chips = [
-			...fleet.matchAll(/<button type="button" data-fchip="(\w+)" aria-pressed="false">/g)
+		const fleet = fleetOf(await served());
+		// the latest Build's state: need you, building now and queued, as pressable counts in the health strip, need you first
+		const toggles = [
+			...fleet.matchAll(
+				/<button type="button" class="stat" data-stat="(\w+)" (data-fchip="\w+"|data-fneed) aria-pressed="false"/g
+			)
 		];
-		expect(chips.map((m) => m[1])).toEqual([
-			'queued',
-			'building',
-			'handedBack',
-			'draftOpened',
-			'failed',
-			'stopped',
-			'paused'
+		expect(toggles.map((m) => `${m[1] ?? ''} ${m[2] ?? ''}`)).toEqual([
+			'needyou data-fneed',
+			'building data-fchip="building"',
+			'queued data-fchip="queued"'
 		]);
-		expect(fleet).toContain(
-			'<button type="button" data-fchip="failed" aria-pressed="false"><i class="bmark" data-bstate="failed" aria-hidden="true"></i>Failed</button>'
-		);
+		// and no row of a chip per state beside them
+		expect(fleet).not.toContain('<button type="button" data-fchip');
 		// the switch that opens every Feature's history
 		expect(fleet).toContain(
 			'<button type="button" data-fall aria-pressed="false">Open every Feature</button>'
@@ -189,7 +202,8 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			'12=#12',
 			'21=#21',
 			'22=#22',
-			'31=#31 Feature 31'
+			'31=#31 Feature 31',
+			'32=#32 Waits for a Slot'
 		]);
 		expect(menu('base')).toEqual(['=Any base', 'main=main', 'release/1=release/1']);
 		// the time range is a menu too, so the filter bar stays short, with no limit first
@@ -212,12 +226,12 @@ describe('the Fleet’s filters and shelves, as served', () => {
 		await open([{ name: HOME, root: repo() }]);
 		const fleet = fleetOf(await get());
 		expect(fleet).toContain('<p class="empty">no Builds yet</p>');
-		expect(fleet).not.toContain('<button type="button" data-fchip');
+		expect(fleet).not.toContain('data-ffilter');
+		expect(fleet).not.toContain('data-fclear');
 	});
 
 	it('puts each repo on a shelf, the worst trouble first, its Features in the problems-first order of their latest Build, each with its history hidden beneath', async () => {
-		await open(world());
-		const fleet = fleetOf(await get());
+		const fleet = fleetOf(await served());
 		expect(
 			[...fleet.matchAll(/<section class="shelf" data-shelf="([^"]*)"/g)].map((m) => m[1])
 		).toEqual([HOME, API, WEB]);
@@ -231,7 +245,8 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			...both(`${HOME} 12`),
 			...both(`${API} 21`),
 			...both(`${API} 22`),
-			...both(`${WEB} 31`)
+			...both(`${WEB} 31`),
+			...both(`${WEB} 32`)
 		]);
 		// 11's line speaks for its latest Build, the Failed one, and its history holds both, newest first
 		const line =
@@ -297,9 +312,14 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	});
 	let dom = drawn();
 	const button = (attr: string) =>
-		[...fleet.matchAll(new RegExp(`<button type="button" data-${attr}(?:="([^"]*)")?`, 'g'))].map(
-			(m) => ({ dataset: { [attr]: m[1] ?? '' } })
-		);
+		[
+			...fleet.matchAll(
+				new RegExp(
+					`<button type="button"(?: class="stat" data-stat="\\w+")? data-${attr}(?:="([^"]*)")?`,
+					'g'
+				)
+			)
+		].map((m) => ({ dataset: { [attr]: m[1] ?? '' } }));
 	const chips = button('fchip');
 	const alls = button('fall');
 	const needs = [
@@ -435,13 +455,28 @@ const range = (s: Sandbox, key: string) => {
 };
 const every = (s: Sandbox) => must(s.alls[0], 'switch that opens every Feature');
 
+// the world, with web's Feature 32 waiting in the Queue the Tracker holds
 const served = async () => {
-	await open(world());
-	return get();
+	const mine = new FakeTracker('ann', () => at);
+	mine.add({
+		id: '32',
+		title: 'Waits for a Slot',
+		body: repoLine(WEB),
+		assignees: ['ann'],
+		signals: ['go']
+	});
+	await open(world(), {
+		tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at)
+	});
+	return vi.waitFor(async () => {
+		const html = await get();
+		expect(html).toContain(`data-fline="${WEB} 32"`);
+		return html;
+	});
 };
 
-// every Feature, in the order the shelves draw them: app's 11 and 12, api's 21 and 22, web's 31
-const ALL = ['11', '12', '21', '22', '31'];
+// every Feature, in the order the shelves draw them: app's 11 and 12, api's 21 and 22, web's 31 and 32
+const ALL = ['11', '12', '21', '22', '31', '32'];
 
 describe('the Fleet’s filters', () => {
 	it('shows every Feature, shelf by shelf, and says nothing of a filter, while none is on', async () => {
@@ -456,21 +491,18 @@ describe('the Fleet’s filters', () => {
 	it('narrows the Features to the states of their latest Builds chosen, and says how many show', async () => {
 		const s = sandbox(await served(), {});
 		s.load();
-		s.press(chip(s, 'failed'), 'fchip');
-		// 11's latest Build failed, though its first opened a draft
-		expect(s.features()).toEqual(['11', '21']);
-		expect(s.shown.textContent).toBe('Showing 2 of 5 Features');
-		expect(s.pressed()).toContain('failed');
-		// a second state adds to the first; 11's earlier draft does not bring it back
-		s.press(chip(s, 'failed'), 'fchip');
-		s.press(chip(s, 'draftOpened'), 'fchip');
-		expect(s.features()).toEqual(['22']);
-		s.press(chip(s, 'failed'), 'fchip');
-		expect(s.features()).toEqual(['11', '21', '22']);
-		expect(s.shown.textContent).toBe('Showing 3 of 5 Features');
-		// pressing a chip again takes it off
-		s.press(chip(s, 'failed'), 'fchip');
-		s.press(chip(s, 'draftOpened'), 'fchip');
+		s.press(chip(s, 'building'), 'fchip');
+		expect(s.features()).toEqual(['31']);
+		expect(s.shown.textContent).toBe('Showing 1 of 6 Features');
+		expect(s.pressed()).toEqual(['building']);
+		// a second state adds to the first
+		s.press(chip(s, 'queued'), 'fchip');
+		expect(s.features()).toEqual(['31', '32']);
+		expect(s.shown.textContent).toBe('Showing 2 of 6 Features');
+		s.press(chip(s, 'building'), 'fchip');
+		expect(s.features()).toEqual(['32']);
+		// pressing a toggle again takes it off
+		s.press(chip(s, 'queued'), 'fchip');
 		expect(s.features()).toEqual(ALL);
 		expect(s.shown.textContent).toBe('');
 	});
@@ -479,7 +511,7 @@ describe('the Fleet’s filters', () => {
 		const s = sandbox(await served(), {});
 		s.load();
 		expect(s.clear.hidden).toBe(true);
-		s.press(chip(s, 'failed'), 'fchip');
+		s.press(chip(s, 'building'), 'fchip');
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
 		s.choose(menu(s, 'repo'), API);
 		range(s, 'day');
@@ -497,9 +529,9 @@ describe('the Fleet’s filters', () => {
 		const s = sandbox(await served(), {});
 		s.load();
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
-		// 11 and 21 failed, 12 was handed back; 22 opened a draft and 31 builds
+		// 11 and 21 failed, 12 was handed back; 22 was stopped, 31 builds and 32 is queued
 		expect(s.features()).toEqual(['11', '12', '21']);
-		expect(s.shown.textContent).toBe('Showing 3 of 5 Features');
+		expect(s.shown.textContent).toBe('Showing 3 of 6 Features');
 		expect(s.pressed()).toEqual(['need']);
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
 		expect(s.features()).toEqual(ALL);
@@ -511,7 +543,7 @@ describe('the Fleet’s filters', () => {
 		s.choose(menu(s, 'repo'), API);
 		expect(s.features()).toEqual(['21', '22']);
 		expect(s.shelvesShown()).toEqual([API]);
-		expect(s.shown.textContent).toBe('Showing 2 of 5 Features');
+		expect(s.shown.textContent).toBe('Showing 2 of 6 Features');
 		s.choose(menu(s, 'repo'), '');
 		s.choose(menu(s, 'feature'), '11');
 		expect(s.features()).toEqual(['11']);
@@ -527,16 +559,16 @@ describe('the Fleet’s filters', () => {
 	it('narrows the Features to those whose latest Build began within a time range, but never hides one in a Slot or waiting for one', async () => {
 		const s = sandbox(await served(), {});
 		s.load();
-		// the latest Builds began 20 minutes, 2 hours, 4 days, 10 minutes and 5 minutes ago
+		// the latest Builds began 20 minutes, 2 hours, 4 days, 10 minutes and 5 minutes ago, and 32's has not begun
 		range(s, 'hour');
-		expect(s.features()).toEqual(['11', '22', '31']);
-		expect(s.shown.textContent).toBe('Showing 3 of 5 Features');
+		expect(s.features()).toEqual(['11', '22', '31', '32']);
+		expect(s.shown.textContent).toBe('Showing 4 of 6 Features');
 		range(s, 'day');
-		expect(s.features()).toEqual(['11', '12', '22', '31']);
+		expect(s.features()).toEqual(['11', '12', '22', '31', '32']);
 		range(s, 'week');
 		expect(s.features()).toEqual(ALL);
 		// "Last 7 days" is a filter, so it says so; "Any time" is not
-		expect(s.shown.textContent).toBe('Showing 5 of 5 Features');
+		expect(s.shown.textContent).toBe('Showing 6 of 6 Features');
 		range(s, 'any');
 		expect(s.shown.textContent).toBe('');
 		expect(menu(s, 'range').value).toBe('any');
@@ -549,26 +581,33 @@ describe('the Fleet’s filters', () => {
 		const s = sandbox(page, {}, later);
 		s.load();
 		range(s, 'hour');
-		expect(s.features()).toEqual(['31']);
+		expect(s.features()).toEqual(['31', '32']);
 	});
 
 	it('combines every filter, each narrowing what the others leave', async () => {
 		const s = sandbox(await served(), {});
 		s.load();
-		s.press(chip(s, 'failed'), 'fchip');
-		s.press(chip(s, 'handedBack'), 'fchip');
+		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		expect(s.features()).toEqual(['11', '12', '21']);
 		s.choose(menu(s, 'repo'), HOME);
 		expect(s.features()).toEqual(['11', '12']);
 		range(s, 'hour');
 		expect(s.features()).toEqual(['11']);
-		expect(s.shown.textContent).toBe('Showing 1 of 5 Features');
+		expect(s.shown.textContent).toBe('Showing 1 of 6 Features');
 		s.choose(menu(s, 'base'), 'release/1');
 		expect(s.features()).toEqual([]);
 		expect(s.shelvesShown()).toEqual([]);
-		expect(s.shown.textContent).toBe('Showing 0 of 5 Features');
+		expect(s.shown.textContent).toBe('Showing 0 of 6 Features');
 		s.choose(menu(s, 'base'), 'main');
 		s.choose(menu(s, 'feature'), '11');
 		expect(s.features()).toEqual(['11']);
+		// a state ands with need you: no Feature that builds needs the person here
+		s.choose(menu(s, 'feature'), '');
+		s.choose(menu(s, 'repo'), '');
+		s.press(chip(s, 'building'), 'fchip');
+		expect(s.features()).toEqual([]);
+		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		expect(s.features()).toEqual(['31']);
 	});
 
 	it('keeps the filters over a live swap and a reload', async () => {
@@ -576,22 +615,22 @@ describe('the Fleet’s filters', () => {
 		const store: Record<string, string> = {};
 		const s = sandbox(page, store);
 		s.load();
-		s.press(chip(s, 'failed'), 'fchip');
-		s.choose(menu(s, 'repo'), HOME);
+		s.press(chip(s, 'queued'), 'fchip');
+		s.choose(menu(s, 'repo'), WEB);
 		range(s, 'day');
-		expect(s.features()).toEqual(['11']);
+		expect(s.features()).toEqual(['32']);
 		s.swap();
-		expect(s.features()).toEqual(['11']);
-		expect(s.shown.textContent).toBe('Showing 1 of 5 Features');
-		expect(menu(s, 'repo').value).toBe(HOME);
-		expect(s.pressed()).toEqual(['failed']);
+		expect(s.features()).toEqual(['32']);
+		expect(s.shown.textContent).toBe('Showing 1 of 6 Features');
+		expect(menu(s, 'repo').value).toBe(WEB);
+		expect(s.pressed()).toEqual(['queued']);
 		expect(menu(s, 'range').value).toBe('day');
 		// a reload reads the choices back from local storage
 		const again = sandbox(page, store);
 		again.load();
-		expect(again.features()).toEqual(['11']);
-		expect(menu(again, 'repo').value).toBe(HOME);
-		expect(again.pressed()).toEqual(['failed']);
+		expect(again.features()).toEqual(['32']);
+		expect(menu(again, 'repo').value).toBe(WEB);
+		expect(again.pressed()).toEqual(['queued']);
 		expect(menu(again, 'range').value).toBe('day');
 	});
 
@@ -609,10 +648,12 @@ describe('the Fleet’s filters', () => {
 			})
 		});
 		gone.load();
-		// only the known state is kept, and no menu hides every line behind an "Any"
+		// only the known state is kept, and no menu hides every line behind an "Any"; a state the strip has no toggle for, as an older page's chips stored, still narrows, and the count and Clear filters say a filter is on
 		expect(gone.features()).toEqual(['11', '21']);
 		expect(menu(gone, 'repo').value).toBe('');
-		expect(gone.pressed()).toEqual(['failed']);
+		expect(gone.pressed()).toEqual([]);
+		expect(gone.shown.textContent).toBe('Showing 2 of 6 Features');
+		expect(gone.clear.hidden).toBe(false);
 		expect(menu(gone, 'range').value).toBe('any');
 		// an opened Feature the Fleet still lists stays open
 		expect(gone.opened()).toEqual(['11']);
@@ -651,7 +692,7 @@ describe('a Feature’s history on the Fleet', () => {
 		expect(s.opened()).toEqual(ALL);
 		expect(s.pressed()).toEqual(['all']);
 		s.press(s.opener('21'), 'fopen');
-		expect(s.opened()).toEqual(['11', '12', '22', '31']);
+		expect(s.opened()).toEqual(['11', '12', '22', '31', '32']);
 		expect(s.pressed()).toEqual([]);
 	});
 
