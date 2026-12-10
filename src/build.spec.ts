@@ -65,7 +65,7 @@ import type {
 	StepRequest
 } from './coding-agent.js';
 import type { Env } from './git.js';
-import { CHECK_OUTPUT } from './check.js';
+import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
 import { gateReport } from './gate.js';
 import type { CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -175,6 +175,8 @@ interface World {
 	readonly quicks: { readonly command: string; readonly cwd: string; readonly env: Env }[];
 	// how each run of the quick command ends, the first run first; a run past the list is green
 	quickOk: (boolean | 'broken')[];
+	// the output a red quick command gives, read as a gate report that names the quick log; a short stand-in when unset
+	quickOutput?: string;
 	// each serve command started, and how many have been stopped
 	readonly serves: {
 		readonly command: string;
@@ -633,7 +635,9 @@ function deps(world: World): Deps {
 					tail: red.report,
 					excerpt: red.excerpt,
 					fingerprint: red.fingerprint,
-					failing: red.failing
+					failing: red.failing,
+					saved: CHECK_OUTPUT,
+					...(red.cut ? { cut: true as const } : {})
 				});
 			}
 			const tail = `lint: 1 problem (run ${String(world.checks.length)})`;
@@ -644,6 +648,15 @@ function deps(world: World): Deps {
 			const ok = world.quickOk[world.quicks.length - 1] ?? true;
 			if (ok === 'broken') {
 				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
+			}
+			if (!ok && world.quickOutput !== undefined) {
+				const red = gateReport(world.quickOutput, {}, () => null, QUICK_OUTPUT);
+				return Promise.resolve({
+					ok: false,
+					tail: red.report,
+					saved: QUICK_OUTPUT,
+					...(red.cut ? { cut: true as const } : {})
+				});
 			}
 			const tail = `src/a.ts(1,1): error TS2322 (quick run ${String(world.quicks.length)})`;
 			return Promise.resolve(ok ? { ok: true, tail: '' } : { ok: false, tail });
@@ -3751,6 +3764,17 @@ describe('buildFeature', () => {
 		expect(stops(broken)).toEqual([]);
 	});
 
+	it('names no file for the check reader when the report holds the whole of a short red output', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = ' FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4';
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [first] = askedOf(world, 'fix');
+		expect(first).toBeDefined();
+		expect(first).not.toHaveProperty('whole');
+	});
+
 	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
 		const world = makeWorld();
 		world.checkOk = false;
@@ -3774,6 +3798,8 @@ describe('buildFeature', () => {
 			'Errors of the failing tests:\n\n FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4\n- Expected\n+ Received\n ❯ src/a.spec.ts:5:15'
 		);
 		expect(report).toContain(`\`${CHECK_OUTPUT}\``);
+		// the report cut the output and names its file, so the round may hand that file to the check reader
+		expect(first?.whole).toBe(CHECK_OUTPUT);
 		// the head and the tail, with the middle cut
 		expect(report).toMatch(
 			/The output, \d+ of its 3008 lines cut from the middle:\n> app@1\.0\.0 check\n/
@@ -13297,6 +13323,43 @@ describe('Quick rounds', () => {
 			outcome: "paused: the plan's usage limit was reached"
 		});
 		expect(world.trees.subjects(tree())).toEqual([]);
+	});
+
+	describe('hands a Quick round the quick log for the check reader', () => {
+		const quickRounds = (world: World) =>
+			askedOf(world, 'fix').filter((r) => r.quick !== undefined);
+		const fixed = (world: World) => {
+			world.fixAgent = (req) => ({
+				kind: 'fixed',
+				summary: 'fixed',
+				sessionId: req.resume,
+				costUsd: 1
+			});
+		};
+
+		it('when its report cut the output', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.quickOutput = Array.from(
+				{ length: 3000 },
+				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
+			).join('\n');
+			fixed(world);
+			await buildFeature(ran(world).deps, quickSetup(world), '1');
+
+			expect(quickRounds(world)[0]?.whole).toBe(QUICK_OUTPUT);
+		});
+
+		it('not when its report holds the whole output', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.quickOutput = 'error line 1';
+			fixed(world);
+			await buildFeature(ran(world).deps, quickSetup(world), '1');
+
+			expect(quickRounds(world)).toHaveLength(1);
+			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
+		});
 	});
 
 	const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');

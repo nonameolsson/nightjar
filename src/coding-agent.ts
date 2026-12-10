@@ -206,6 +206,8 @@ export interface FixRequest extends Work {
 	readonly round: number;
 	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape; for a Quick round, the quick command's
 	readonly tail: string;
+	// the file holding the whole output, relative to the worktree, when `tail` cut the output and names that file (the check's output log, or a Quick round's quick log): the prompt then offers the check reader for it. Left out when the output was not cut or not saved; a Pull-check fix's `tail` is a Code host's log tail and has none.
+	readonly whole?: string;
 	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
 	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
@@ -716,7 +718,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					req.quick,
 					setup.check,
 					req.tail,
-					req.of.kind === 'build'
+					req.of.kind === 'build',
+					req.whole
 				);
 			}
 			if (req.of.kind !== 'pullChecks') {
@@ -728,7 +731,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					setup.quickCheck,
 					req.outside,
 					req.onBase,
-					req.of.kind === 'build'
+					req.of.kind === 'build',
+					req.whole
 				);
 			}
 			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);

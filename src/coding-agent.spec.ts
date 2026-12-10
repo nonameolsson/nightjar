@@ -28,6 +28,7 @@ import {
 	type Settled
 } from './session.js';
 import { pauseWords } from './limit.js';
+import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
 import {
 	AXIS_NAMES,
 	BUILD_SCHEMA,
@@ -531,6 +532,51 @@ describe('a fix round', () => {
 		);
 		await codingAgent(SETUP, step.session).fix(fixRequest({ kind: 'step', step: looks, extras }));
 		expect(step.sent[0]?.prompt).not.toContain('Assumption');
+	});
+
+	describe('offers the check reader', () => {
+		const READER = 'nightjar-session:check-reader';
+		const promptOf = async (req: FixRequest): Promise<string> => {
+			const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Fixed it' }));
+			await codingAgent(SETUP, session).fix(req);
+			return sent[0]?.prompt ?? '';
+		};
+		const quick = (over: Partial<FixRequest> = {}): FixRequest => ({
+			...fixRequest(),
+			quick: 'make quick',
+			...over
+		});
+
+		it('to a fix round whose report cut the output and names the check’s output log', async () => {
+			const prompt = await promptOf({ ...fixRequest(), whole: CHECK_OUTPUT });
+			expect(prompt).toContain(READER);
+			expect(prompt).toContain(`\`${CHECK_OUTPUT}\``);
+		});
+
+		it('to a Quick round whose report cut the output and names the quick log', async () => {
+			const prompt = await promptOf(quick({ whole: QUICK_OUTPUT }));
+			expect(prompt).toContain(READER);
+			expect(prompt).toContain(`\`${QUICK_OUTPUT}\``);
+		});
+
+		it('never to a round whose output was not cut, or was cut and not saved', async () => {
+			expect(await promptOf(fixRequest())).not.toContain(READER);
+			expect(await promptOf(quick())).not.toContain(READER);
+		});
+
+		it('as a choice, never a required step, beside the instruction to grep', async () => {
+			const prompt = await promptOf({ ...fixRequest(), whole: CHECK_OUTPUT });
+			expect(prompt).toContain('you may hand it to the Helper');
+			expect(prompt).toContain('Nightjar does not require the call');
+			expect(prompt).toContain('grep that file for what is cut');
+		});
+
+		it('never in a Pull-check fix, fresh or resumed, which holds only the Code host’s log tail', async () => {
+			for (const fresh of [false, true]) {
+				const prompt = await promptOf({ ...pullChecksFix(fresh), whole: CHECK_OUTPUT });
+				expect(prompt).not.toContain(READER);
+			}
+		});
 	});
 
 	it('asks a Proof round with its own prompt and the Proof answer, resuming the Session, and reads why a file cannot fail on the base', async () => {
