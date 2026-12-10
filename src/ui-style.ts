@@ -1328,6 +1328,8 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .cgroup h3 { align-items: center; color: var(--muted); display: flex; font-size: 12px; font-weight: 600; gap: 4px; margin: 0; padding: 8px 14px 0; }
 .cgroup h3 .tally { background: none; color: var(--muted); font-weight: 600; min-width: 0; padding: 0; }
 .cgroup h3 .tally::before { content: "· " / ""; }
+/* a pull request's Cause wears its fact's chip, in Ink at the head's size */
+.cgroup h3 .pf { font-size: 12px; font-weight: 600; }
 .cgroup .yrow:first-child { padding-top: 3px; }
 .cgroup .rows { display: grid; }
 .yrow { align-items: center; display: grid; gap: 2px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 7px 14px; }

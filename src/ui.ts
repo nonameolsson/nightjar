@@ -2503,8 +2503,23 @@ function yourRow(card: FeatureCard, cause: Cause, action: Html, links: Links): H
 }
 
 // A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
-const causeGroup = (cause: Cause, rows: readonly Html[]): Html =>
-	html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${escape(causeWords(cause).label)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
+const causeGroup = (cause: Cause, rows: readonly Html[]): Html => {
+	const label = escape(causeWords(cause).label);
+	// a Cause the Code host told of a pull request wears that fact's mark and chip, as the Table and the Board draw it
+	const fact = CAUSE_FACT[cause];
+	const name =
+		fact === undefined
+			? label
+			: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
+	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${name} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
+};
+
+// The Causes that are a fact of a pull request, by that fact's mark
+const CAUSE_FACT: Partial<Readonly<Record<Cause, PullMark>>> = {
+	pullChecks: 'red',
+	conflict: 'conflict',
+	changes: 'changes'
+};
 
 // Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause in the order of the Cause list (the person's own first, unknown last). Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
