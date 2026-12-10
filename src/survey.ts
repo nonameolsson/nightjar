@@ -11,11 +11,12 @@ import {
 	planCreate,
 	planLedgerLine,
 	withPlanAgent,
-	writePlan,
+	writePlanAt,
 	type PlanDeps
 } from './plan-file.js';
 import { say, why } from './say.js';
 import type { Spend } from './spend.js';
+import { surveyName, surveyPlanFile, writeSurveyFile } from './survey-file.js';
 import {
 	measureRepo,
 	measuresText,
@@ -140,11 +141,23 @@ export async function runSurvey(d: SurveyDeps): Promise<number> {
 		d.error("the survey's Session was stopped");
 		return 1;
 	}
+	// the Survey file shares the Feature file's name, and is kept whether the Session proposed or not
+	const name = surveyName(d.root, now);
+	writeSurveyFile(d.root, name, {
+		at: end.toISOString(),
+		path: measures.path,
+		days: measures.days,
+		costUsd: got.costUsd,
+		summary: got.summary,
+		perFile: measures.perFile,
+		together: measures.together,
+		candidates: []
+	});
 	if (got.kind === 'nothing') {
 		d.say(`the survey proposes no refactor: ${got.summary}`);
 		return 0;
 	}
-	return writePlan(d, 'survey', got.featureFile, now);
+	return writePlanAt(d, surveyPlanFile(name), got.featureFile);
 }
 
 // The command, after the machine's checks a build runs: the PATH checked, then one Session on the run's login, model and effort, stopped by Ctrl-C. `cwd` is where the PATH is read from.

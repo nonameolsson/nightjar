@@ -111,6 +111,7 @@ Read the draft's **Assumptions** first: it is where you check what the agent gue
 - **`.factory/measures.json`**: what the Code host last said of each pull request opened in the last 180 days (merged or not, when, and its commits), written by `nightjar ui` at most once an hour for its [Measures](ui.md#measures) tab, and by `nightjar retro` before its session, for the Corrections.
 - **`.factory/plans/retro-<date>.md`**: the Feature file a Retro proposes (see [Learn from failures](retro.md)).
 - **`.factory/plans/survey-<date>.md`**: the Feature file a Survey proposes (see [Find code that is hard to change](survey.md)).
+- **`.factory/plans/survey-<date>.json`**: what a Survey measured (every file's lines, its commits in the window and whether a test names it, and the files that change together) and the Session's summary and cost, written whenever its Session answers, even when it proposes nothing.
 - **`.factory/retros/retro-<date>.json`**: what each Retro found, whether it proposed a change or not: its summary, each piece of evidence with its category, its proposals, its For Nightjar text, the Feature made from it, and whether the last merged Retro Feature helped (see [Learn from failures](retro.md)).
 
 Nightjar never merges and never takes a pull request out of draft unless you turn that on (see [Going further](going-further.md)).

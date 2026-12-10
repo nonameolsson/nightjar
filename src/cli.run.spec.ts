@@ -734,7 +734,7 @@ describe('nightjar survey', () => {
 		expect(sessions()).not.toContain('--session-id');
 	});
 
-	it('writes no file when the Session proposes nothing', () => {
+	it('writes no Feature file, only the Survey file, when the Session proposes nothing', () => {
 		const { root, nightjar } = world();
 		const run = nightjar(['survey', 'README.md'], { FAKE_CLAUDE_RETRO_NOTHING: '1' });
 		expect(run.status).toBe(0);
@@ -742,7 +742,9 @@ describe('nightjar survey', () => {
 		expect(run.stdout).toContain(
 			'nightjar: the survey proposes no refactor: Each failure was a network fault.'
 		);
-		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+		const written = readdirSync(join(root, '.factory', 'plans'));
+		expect(written).toHaveLength(1);
+		expect(written[0]).toMatch(/^survey-\d{4}-\d{2}-\d{2}\.json$/);
 		expect(lastLine(root)).toMatchObject({ step: 'survey', outcome: 'nothing to propose' });
 	});
 });

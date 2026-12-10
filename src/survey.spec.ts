@@ -1,6 +1,14 @@
 // The Survey over a fake Coding agent, the in-memory ledger and a small fixture repo this spec builds in a temp folder: what it refuses, measures, spends and writes.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +18,7 @@ import { readFeatureFile } from './feature-file.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
 import type { Entry } from './spend.js';
+import { readNewestSurvey } from './survey-file.js';
 import { surveyGit, type SurveyGit } from './survey-measures.js';
 import { runSurvey, surveyPath, type SurveyDeps } from './survey.js';
 
@@ -279,7 +288,49 @@ describe('nightjar survey', () => {
 		);
 	});
 
-	it('writes no file when the Session proposes nothing', async () => {
+	it('writes a Survey file beside the Feature file, with the measures and the Session’s words', async () => {
+		const { run } = survey();
+		expect(await run()).toBe(0);
+		const read = readNewestSurvey(repo);
+		expect(read).toMatchObject({ kind: 'survey', name: 'survey-2026-11-26' });
+		const { survey: file } = read.kind === 'survey' ? read : { survey: null };
+		expect(file).toMatchObject({
+			at: NOW.toISOString(),
+			path: null,
+			days: 90,
+			costUsd: 0.75,
+			summary: 'Split the page.',
+			together: [],
+			candidates: []
+		});
+		expect(file?.perFile.map((f) => f.file).sort()).toEqual([
+			'docs/adr/first-use-git.md',
+			'lib/tool.py',
+			'src/clock.ts',
+			'src/ui/page.ts'
+		]);
+	});
+
+	it('names the Survey file as the Feature file, never writing over an earlier one', async () => {
+		mkdirSync(join(repo, '.factory', 'plans'), { recursive: true });
+		writeFileSync(join(repo, '.factory', 'plans', 'survey-2026-11-26.json'), 'edited');
+		const { run } = survey();
+		expect(await run()).toBe(0);
+		expect(existsSync(join(repo, '.factory', 'plans', 'survey-2026-11-26-2.md'))).toBe(true);
+		expect(readFileSync(join(repo, '.factory', 'plans', 'survey-2026-11-26.json'), 'utf8')).toBe(
+			'edited'
+		);
+		expect(readNewestSurvey(repo)).toMatchObject({ kind: 'survey', name: 'survey-2026-11-26-2' });
+	});
+
+	it('keeps the Survey file even when the Feature file is one nightjar create would refuse', async () => {
+		const bad: SurveyOutcome = { ...proposed, featureFile: '# A title\n\nNo Ticket.' };
+		const { run } = survey(bad);
+		expect(await run()).toBe(1);
+		expect(readNewestSurvey(repo).kind).toBe('survey');
+	});
+
+	it('writes only the Survey file when the Session proposes nothing', async () => {
 		const nothing: SurveyOutcome = {
 			kind: 'nothing',
 			summary: 'The code is sound.',
@@ -289,7 +340,11 @@ describe('nightjar survey', () => {
 		const { run, said, spend } = survey(nothing);
 		expect(await run()).toBe(0);
 		expect(said).toContain('the survey proposes no refactor: The code is sound.');
-		expect(existsSync(join(repo, '.factory', 'plans'))).toBe(false);
+		expect(readdirSync(join(repo, '.factory', 'plans'))).toEqual(['survey-2026-11-26.json']);
+		expect(readNewestSurvey(repo)).toMatchObject({
+			kind: 'survey',
+			survey: { summary: 'The code is sound.', costUsd: 0.25 }
+		});
 		expect(spend.entries().at(-1)).toMatchObject({
 			step: 'survey',
 			outcome: 'nothing to propose',
@@ -297,7 +352,7 @@ describe('nightjar survey', () => {
 		});
 	});
 
-	it('records a Session that failed, with why, and writes no file', async () => {
+	it('records a Session that failed, with why, and writes no file, no Survey file either', async () => {
 		const failed: SurveyOutcome = {
 			kind: 'failed',
 			why: 'it reached its budget',
