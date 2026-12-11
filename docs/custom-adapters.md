@@ -249,14 +249,20 @@ A Code host module is the same, exporting `createCodeHost` and returning `push`,
 
 To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
 
+A Pull-check fix reads each failed check's `logTail`, cut from the middle to the report's budget. When a check also gives its whole `log`, Nightjar saves it to a file of its own in the Feature's worktree (`.factory/check/pull/<n>.log`, a folder no commit holds), names the file in that check's section of the report, and, where the report cut the log, offers the Session the check reader Helper for that file ([Helpers](articles/workflows.md#helpers-a-sessions-own-help)). A Code host that gives only `logTail` works as before: no file, no offer.
+
 ```js
 		// the open draft pull requests whose head branch starts with factory/ (or one of the
 		// optional `branchPrefixes` the Code host lists), oldest first, each as
 		// { pull: { id, url }, branch, headCommit, body,
-		//   checks: { pending, failed: [{ check, job, step, logTail }] }, personEngaged,
+		//   checks: { pending, failed: [{ check, job, step, logTail, log? }] }, personEngaged,
 		//   openedAt, checkCount, commits: [{ message, at }] }:
 		// `pending` while any check on the head commit runs, `failed` every check that finished red,
 		// `personEngaged` once any account but the signed-in one reviewed or commented on it.
+		// `logTail` is the end of the failed job's log (its last 2,000 lines is plenty), and `log`,
+		// which you may give beside it, the whole of that log, both without each line's time. Give
+		// `log` only where your host let you read the log: a check whose log expired or may not be
+		// read, or that has only a description, gives `logTail` alone and no `log`.
 		// Leave out pull requests marked ready for review, closed or merged, except one whose body
 		// holds the hidden mark `<!-- nightjar-published -->`, which Nightjar writes when it
 		// publishes a pull request itself, so that its Pull-check pass keeps to it.

@@ -573,6 +573,15 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
 	});
 
+	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
+		// opacity, not display, so Tab still reaches a hidden action and shows it
+		expect(STYLE).toContain(
+			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
+		);
+		// on a phone the title takes a line, then the Cause beside its actions
+		expect(STYLE).toContain('.yrow { grid-template-areas: "who who" "move act";');
+	});
+
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
 		expect(STYLE).toMatch(/^\.how-open\[data-how\] \{ display: none; \}$/m);
 		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures', 'survey'])

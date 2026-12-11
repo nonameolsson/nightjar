@@ -27,7 +27,7 @@ import type {
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { firstLine, pushFault, type Run } from '../git.js';
-import { logTail } from '../log-tail.js';
+import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
 import { DEFAULT_MARK } from '../signals.js';
@@ -1086,12 +1086,14 @@ export class GitHubCodeHost implements CodeHost {
 		if (job === null) return alone;
 		const log = await this.api.raw([`repos/${this.repo}/actions/jobs/${String(r.id)}/logs`]);
 		const workflow = job.workflow_name ?? '';
+		const read = log.ok && log.out.trim() !== '';
 		const failure: FailedCheck = {
 			check: workflow === '' ? job.name : `${workflow} / ${job.name}`,
 			job: job.name,
 			step: (job.steps ?? []).find((s) => RED.has(s.conclusion ?? ''))?.name ?? '',
 			// an expired log, or a token that may not read it, leaves what the check run says
-			logTail: log.ok && log.out.trim() !== '' ? logTail(log.out) : alone.logTail
+			logTail: read ? logTail(log.out) : alone.logTail,
+			...(read ? { log: wholeLog(log.out) } : {})
 		};
 		this.jobs.set(r.id, failure);
 		return failure;

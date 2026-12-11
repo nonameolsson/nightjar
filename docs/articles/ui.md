@@ -26,7 +26,7 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 
 ### Your move
 
-**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it, each with one line of what to do and the buttons for where you do it. A Cause with two Features or more gets a heading with its count; a Cause with one Feature gets no heading, and its row starts with the Cause's name instead:
+**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it. A row is the Feature and its Cause, and nothing more: what to do lives in the drawer its title opens, and in the Cause's tooltip. A Cause with two Features or more gets a heading with its count; a Cause with one Feature gets no heading, and its row says the Cause's name instead. A row's buttons show when you point at it or tab to it (always, on a touch screen):
 
 | Cause | Buttons |
 |---|---|
@@ -36,10 +36,10 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 | Changes requested | Open pull request, Give the Go |
 | Check failed, Merge conflict | Give the Go, then Open pull request when there is one |
 | Machine problem, Passing fault | Give the Go |
-| Stranded | Open the Feature, Give the Go |
-| Cause unknown | Open the Feature, with Answer where `needs-info` or `needs-human` asks you |
+| Stranded | Give the Go |
+| Cause unknown | Answer, where `needs-info` or `needs-human` asks you |
 
-A Feature that waits for other Features to merge first gives Give the Go, whatever its Cause. A pull request's row always links it. Open the Feature opens the drawer its title opens. A Cause unknown row shows the first line of the recorded reason in place of a move. A pull request handed back with no Cause recorded goes in the group of its Code host facts, as one not handed back does. The drawer starts with the Cause's move, the same sentence as the row, then the whole reason and the Next step.
+A Feature that waits for other Features to merge first gives Give the Go, whatever its Cause, and its row says which Features it waits on. A pull request's row always links it. A Cause unknown row shows the first line of the recorded reason. A pull request handed back with no Cause recorded goes in the group of its Code host facts, as one not handed back does. The drawer starts with the Cause's move, one sentence of what to do, then the whole reason and the Next step.
 
 ### Running
 

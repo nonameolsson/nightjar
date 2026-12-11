@@ -1877,10 +1877,9 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		expect(rowOf('Imports')).toContain(
-			'<p class="move">Answer the questions on the Tracker, then give the Go again.</p>'
-		);
-		// other needs info leads its drawer with its Cause's move, as its row does
+		// other needs info leaves its Cause's move off its row, under its Cause's head
+		expect(rowOf('Imports').split('</article>')[0]).not.toContain('Answer the questions');
+		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
 		);

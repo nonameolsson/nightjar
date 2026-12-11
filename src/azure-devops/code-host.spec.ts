@@ -433,10 +433,12 @@ describe('AzureReposCodeHost.nightjarDrafts', () => {
 		// a policy about reviewers is no Pull check
 		ado.policy(pull.id, { type: 'reviewers', status: 'rejected' });
 		const tail = Array.from({ length: 2000 }, (_, i) => `line ${String(i + 51)}`).join('\n');
+		// the whole log too, without its times, for the Pull-check pass to save; a status has no log
+		const whole = Array.from({ length: 2050 }, (_, i) => `line ${String(i + 1)}`).join('\n');
 		expect((await one(pull)).checks).toEqual({
 			pending: false,
 			failed: [
-				{ check: 'CI', job: 'Test', step: 'npm test', logTail: tail },
+				{ check: 'CI', job: 'Test', step: 'npm test', logTail: tail, log: whole },
 				{ check: 'sonar/quality-gate', job: '', step: '', logTail: 'Coverage is 40%' }
 			]
 		});

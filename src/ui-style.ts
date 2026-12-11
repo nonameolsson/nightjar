@@ -1542,6 +1542,7 @@ span.wm-fact .fm { vertical-align: -2px; }
 .yrow .act .act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 6px; }
 .yrow .act .act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: 13px; gap: 8px; padding: 8px 12px; }
 .notice[data-notice="pause"] { background: var(--surface-2); color: var(--ink); }
@@ -1984,11 +1985,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-row .wf-sum > div { display: grid; gap: 8px; grid-template-columns: 7.5rem minmax(0, 1fr); }
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
 	body { --gut: 12px; }
-	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
+	.yrow { grid-template-areas: "who who" "move act"; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
 	.yrow .who { white-space: normal; }
 	.yrow .move { white-space: normal; }
 	.yrow .act .act:not([aria-label^="Give the Go"]) { padding: 0 12px 0 0; }
-	.yrow .act { flex-wrap: wrap; margin-top: 2px; }
+	.yrow .act { flex-wrap: wrap; justify-content: flex-end; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
 	.band:is([data-band="done"], [data-band="running"]) .clock { flex-wrap: wrap; margin-top: 4px; }

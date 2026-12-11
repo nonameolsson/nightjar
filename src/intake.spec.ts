@@ -1383,6 +1383,20 @@ describe.each(BOT_WORLDS)('intake over a botPulls Source on %s', (_name, makeWor
 		});
 	});
 
+	it('keeps a check’s whole log out of the Feature body, which holds its log tail', async () => {
+		const pull = await world.open(LEFT_PAD, 'Bump left-pad from 1.0.0 to 1.1.0');
+		// the Code hosts keep a log tail of its last 2,000 lines, so the first line is only in the whole log
+		const rest = Array.from({ length: 2000 }, () => 'x');
+		const log = ['EARLIER-LINE-ONLY-IN-THE-WHOLE-LOG', ...rest].join('\n');
+		await world.drafts.checks(pull, { pending: false, failed: [{ ...TEST_FAILED, log }] });
+		await startBots();
+		await poll();
+		const body = features()[0]?.body ?? '';
+		expect(body).toContain('"check": "CI / test"');
+		expect(body).not.toContain('EARLIER-LINE-ONLY-IN-THE-WHOLE-LOG');
+		expect(body).not.toContain('"log"');
+	});
+
 	it('makes nothing when it polls again while that Feature is open', async () => {
 		await red();
 		await startBots();
