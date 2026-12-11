@@ -64,7 +64,9 @@ try {
 	if (typeof kept === 'object' && kept !== null && 'states' in kept && Array.isArray(kept.states)) {
 		const outcome = 'outcome' in kept ? kept.outcome : undefined;
 		tableState = {
-			sort: 'sort' in kept && typeof kept.sort === 'string' ? kept.sort : null,
+			// the Table had a State column once; its Standings now head their own rows
+			sort:
+				'sort' in kept && typeof kept.sort === 'string' && kept.sort !== 'state' ? kept.sort : null,
 			dir: 'dir' in kept && kept.dir === -1 ? -1 : 1,
 			states: kept.states.filter((s): s is string => typeof s === 'string'),
 			outcome: typeof outcome === 'string' && OUTCOMES.includes(outcome) ? outcome : 'any'

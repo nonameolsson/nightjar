@@ -2704,14 +2704,17 @@ describe('nightjar ui Table', () => {
 	const tableHtml = async () =>
 		atTable((await get('/')).text)[1]?.split('<div class="overview">')[0] ?? '';
 
-	it('adds Table to the toggle and renders a row per Feature with six columns, what needs the person first, then in Queue order', async () => {
+	it('adds Table to the toggle and renders a row per Feature with five sortable columns and no State, what needs the person first, then in Queue order', async () => {
 		seed();
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain('<a href="#table" data-view="table">Table</a>');
 		const table = await tableHtml();
-		for (const name of ['Id', 'Title', 'State', 'Time', 'Cost', 'Outcome'])
+		for (const name of ['Id', 'Title', 'Time', 'Cost', 'Outcome'])
 			expect(table).toContain(`data-sort="${name.toLowerCase()}">${name}</button>`);
+		// each Standing heads its own rows, so no row repeats it in a column
+		expect(table).not.toContain('data-sort="state"');
+		expect(table).not.toContain('class="col-state"');
 		const ids = [...table.matchAll(/<tr data-state="(\w+)"[^>]*data-id="(\d+)"/g)].map(
 			(m) => `${m[1] ?? ''}:${m[2] ?? ''}`
 		);
@@ -2721,6 +2724,25 @@ describe('nightjar ui Table', () => {
 		expect(table).toContain('href="https://example.test/pull/31"');
 		expect(table).toContain('>draft pull request</a>');
 		expect(table).toContain('failed: check red');
+		// a row's pull request and Logbook sit in its links, which the page shows on hover or focus; neither stands beside the title
+		const pull = table.split('data-id="31"')[1]?.split('</tr>')[0] ?? '';
+		expect(pull).toMatch(
+			/<span class="ra"><a class="act ext"[^>]*>draft pull request<\/a> <a class="open book-link"/
+		);
+		expect(pull).not.toMatch(/col-title">[^]*book-link[^]*<\/td><td class="col-time"/);
+		// a row with no Ticket count says nothing, rather than that the count is unknown
+		expect(table).not.toContain('count unknown');
+	});
+
+	it('keeps a Table row quiet at rest: its links on hover or focus, its mark only while a sort mixes the Standings', () => {
+		expect(STYLE).toContain('.table tbody tr:is(:hover, :focus-within) .ra { opacity: 1; }');
+		expect(STYLE).toMatch(/\.ra \{[^}]*opacity: 0;[^}]*position: absolute;/);
+		expect(STYLE).toContain('.table td.col-title .gm { display: none; }');
+		expect(STYLE).toContain(
+			'.table:has(th button[data-sort][data-on="true"]) td.col-title .gm { display: inline-block; }'
+		);
+		// a touch screen has no hover, so the links stay in view there
+		expect(STYLE).toMatch(/@media \(hover: none\) \{\n\t\.ra \{ background: none; opacity: 1;/);
 	});
 
 	// the page script run against rows read from the served table
@@ -2751,7 +2773,7 @@ describe('nightjar ui Table', () => {
 		const item = (attr: string, k: string): { dataset: Record<string, string> } => ({
 			dataset: { [attr]: k }
 		});
-		const sorts = ['id', 'title', 'state', 'time', 'cost', 'outcome'].map((k) => item('sort', k));
+		const sorts = ['id', 'title', 'time', 'cost', 'outcome'].map((k) => item('sort', k));
 		const chips = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'].map((k) =>
 			item('chip', k)
 		);
@@ -2835,7 +2857,7 @@ describe('nightjar ui Table', () => {
 		expect(order(s)).toEqual(['3', '9', '10', '31', '32']);
 		s.click(idSort, 'sort');
 		expect(order(s)).toEqual(['32', '31', '10', '9', '3']);
-		const time = defined(s.sorts[3], 'sort');
+		const time = defined(s.sorts[2], 'sort');
 		s.click(time, 'sort');
 		// 31 took 5 minutes, 32 took 10; rows with no time come last
 		expect(order(s).slice(0, 2)).toEqual(['31', '32']);
@@ -3155,9 +3177,7 @@ describe('nightjar ui page, more', () => {
 					.split('<tr ')
 					.slice(1)
 					.find((r) => r.includes('Retry')) ?? '';
-			expect(row).toContain(
-				'<td class="col-state">Waiting on you<span class="mover you" title="Moves next: You">'
-			);
+			expect(row).toContain('<i class="gm" title="Waiting on you"></i>');
 			expect(row).toContain('data-failed="true"');
 			expect(row).toContain('last build failed: it broke');
 		});

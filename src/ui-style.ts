@@ -279,7 +279,6 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--purple); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
 .mover .mw { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1; }
-td.col-state .mover { margin-left: 10px; }
 .facts { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .kind { align-items: center; color: var(--ink); display: inline-flex; gap: 6px; }
 .prk { border: 1.5px solid var(--gray); display: inline-block; flex: none; height: 10px; width: 10px; }
@@ -316,11 +315,11 @@ td.col-state .mover { margin-left: 10px; }
 .table tbody tr.group:not([data-lead="true"]) th { border-top: 12px solid var(--bg); }
 .gh { align-items: center; color: var(--ink); display: flex; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; gap: 4px 8px; }
 .gm { background: var(--h); border-radius: 50%; flex: none; height: 10px; width: 10px; }
-tr[data-group="shelf"] .gm { background: none; border: 1.5px solid var(--h); }
-tr[data-group="queue"] .gm { border-radius: 2px; }
-tr[data-group="building"] .gm { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
-tr[data-group="waiting"] .gm { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
-tr[data-group="pull"] .gm { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+tr:is([data-group="shelf"], [data-state="shelf"]) .gm { background: none; border: 1.5px solid var(--h); }
+tr:is([data-group="queue"], [data-state="queue"]) .gm { border-radius: 2px; }
+tr:is([data-group="building"], [data-state="building"]) .gm { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
+tr:is([data-group="waiting"], [data-state="waiting"]) .gm { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+tr:is([data-group="pull"], [data-state="pull"]) .gm { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .gn { font-variant-numeric: tabular-nums; }
 .gt { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-weight: 400; gap: 2px 8px; margin-left: 8px; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
@@ -420,8 +419,6 @@ td.col-outcome { color: var(--muted); max-width: 0; min-width: 12rem; width: 30%
 td.progress { max-width: 0; min-width: 15rem; width: 24%; }
 td.progress p { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 td.col-outcome a.act { flex: none; }
-td.col-title a.book-link { flex: none; margin-left: 0; }
-td.col-state::before { background: var(--h); border-radius: 50%; content: ""; display: inline-block; height: 7px; margin-right: 8px; vertical-align: 1px; width: 7px; }
 tr { --h: var(--blue); }
 tr:is([data-state="waiting"], [data-group="waiting"]) { --h: var(--ask); }
 tr:is([data-state="queue"], [data-group="queue"]) { --h: var(--purple); }
@@ -429,7 +426,7 @@ tr:is([data-state="shelf"], [data-group="shelf"]) { --h: var(--gray); }
 tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }
 tr:is([data-state="merged"], [data-group="merged"]) { --h: var(--ink); }
 tr[data-failed] { --h: var(--fault); }
-tr[data-failed] :is(td.col-state, td.col-outcome) { color: var(--fault); }
+tr[data-failed] td.col-outcome { color: var(--fault); }
 :is(th, td).col-time, td.cost, th.col-cost { text-align: right; }
 th.col-time button, th.col-cost button { flex-direction: row-reverse; }
 td.progress .cell { gap: 10px; }
@@ -442,10 +439,27 @@ td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
 .table tbody tr { height: 32px; }
 .table td.col-title { width: 22%; }
 .table td.col-outcome { width: 34%; }
-/* a row's pull request is a plain link, as Today's Merged row has it: nothing waits to be pressed there; Answer, the one thing a row asks of the person, keeps its box, 24px tall */
+/* Answer or Give the Go, the one thing a row asks of the person, is the only control a row shows at rest, 24px tall */
 .table td.col-outcome a.act { height: 24px; padding: 0 8px; }
-.table tr:not([data-state="waiting"]) td.col-outcome a.act { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
-.table tr:not([data-state="waiting"]) td.col-outcome a.act:hover { background: none; text-decoration-color: currentColor; }
+/* a row's mark stands in for its Standing only while a column's sort mixes the Standings and their heads hide */
+.table td.col-title .gm { display: none; }
+.table:has(th button[data-sort][data-on="true"]) td.col-title .gm { display: inline-block; }
+/* who moves next, only where it is not the Standing's usual (Nightjar fixing a pull request) */
+.table td.col-outcome .mover { color: var(--muted); flex: none; font-size: 12px; font-weight: 400; }
+/* the links every row has, its pull request and its Logbook, laid over the row's end on hover or focus, so at rest a row is only its facts */
+.table td.progress { position: relative; }
+.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.table tbody tr:is(:hover, :focus-within) .ra { opacity: 1; }
+.table tbody tr:focus-within { background: var(--surface-2); }
+.ra a.act { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: auto; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.ra a.act:hover { background: none; text-decoration-color: currentColor; }
+.ra a.book-link { margin-left: 0; }
+/* with no pointer to hover, the links stay in view, but a title that opens the drawer already reaches the Logbook */
+@media (hover: none) {
+	.ra { background: none; opacity: 1; padding-left: 0; position: static; transform: none; }
+	.table tr:has(td.col-title button.open) .ra a.book-link { display: none; }
+	.table tr:has(td.col-title button.open) .ra:not(:has(> :not(.book-link))) { display: none; }
+}
 .table .filters { gap: 0 16px; margin-bottom: 8px; }
 .table .chips { gap: 4px; margin: 0; }
 .table .chips button { padding: 1px 10px; }
@@ -1979,7 +1993,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side-pages { margin-left: 0; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
-	/* the Table stacks each row as a block: the id before the title, then its State with time and cost at the end, then its Outcome and its Progress, each a line across the phone; the column heads stay as a row of sort buttons */
+	/* the Table stacks each row as a block: the id before the title, then its Outcome with time and cost at the end, then its Progress and its links, each a line across the phone; the column heads stay as a row of sort buttons */
 	.table .scroll table { min-width: 0; }
 	.table :is(table, thead, tbody) { display: block; }
 	.table thead tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 14px; padding: 2px 8px; }
@@ -1987,17 +2001,18 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.table thead th { border: 0; padding: 0; }
 	.table tbody tr.group:not([hidden]) { display: block; height: auto; }
 	.table tbody tr.group th { display: block; }
-	.table tbody tr[data-state]:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "id title title title" "state state time cost" "out out out out" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: 6px 8px; }
+	.table tbody tr[data-state]:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "id title title title" "out out time cost" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: 6px 8px; }
 	.table tbody td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
 	.table tbody td:empty { display: none; }
 	.table tbody td:nth-child(1) { grid-area: id; }
 	.table tbody td.col-title { grid-area: title; width: auto; }
-	.table tbody td.col-state { grid-area: state; }
 	.table tbody td.col-time { grid-area: time; }
 	.table tbody td.cost { grid-area: cost; }
 	.table tbody td.col-outcome { font-size: 12.5px; grid-area: out; width: auto; }
 	.table tbody td.progress { grid-area: prog; }
 	.table td.progress .cell:empty { display: none; }
+	.table td.progress { display: flex; flex-direction: column; gap: 4px; }
+	.table td.progress:not(:has(.cell:not(:empty))):not(:has(.ra)) { display: none; }
 	/* the Fleet stacks each line as a block, not a table that scrolls sideways: the latest Build's state with when it ended and its cost, then the id and title, then the run of marks and the Standing, then the actions; the column heads go, as each line says what it holds */
 	.fleet .scroll table { min-width: 0; }
 	.fleet .scroll > table, .fleet .scroll > table > tbody, .fleet tr.fbuilds > td, .fleet table.builds, .fleet table.builds > tbody { display: block; }
