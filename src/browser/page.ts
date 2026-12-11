@@ -222,48 +222,60 @@ function applyFolds() {
 // motion is for a person who has not asked for less of it
 const stillPlease = () =>
 	typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-// a view transition's name is an ident, so a Feature's id is made one
-const motionName = (prefix: string, id: string) => prefix + id.replace(/[^\w-]/g, '_');
-// A Mat folded or unfolded by hand: the Mats widen and narrow into place and their cards slide with them, as one view transition, rather than jumping. Each shown Mat and card is named only for the transition, and the style (`:root[data-motion="fold"]`) shapes it; where the browser has no view transitions, or the person asked for less motion, the fold is drawn at once.
+// A Mat folded or unfolded by hand moves, rather than jumps (FLIP, on the Mats themselves and nothing else): the layout is drawn at once, then each Mat slides from where it stood, and one that grew is uncovered from its old size, so its cards are never stretched, cut short against a box of another size, or drawn twice. The Mat that changed fades its new content in. Only transform, clip-path and opacity move, on six elements at most, and a second press takes over from where the first had got to. Under reduced motion the fold is drawn at once.
+const FOLD_MS = 260;
 function foldInPlace(state: string) {
-	const doc: Partial<Pick<Document, 'startViewTransition'>> = document;
-	const root = document.documentElement;
-	if (typeof doc.startViewTransition !== 'function' || stillPlease() || !root.dataset) {
+	// a page with no Mats in view, or no layout to measure, folds at once
+	const box = 'querySelector' in document ? document.querySelector('.mats') : null;
+	if (!box || stillPlease() || typeof box.getBoundingClientRect !== 'function') {
 		applyFolds();
 		return;
 	}
-	const named: HTMLElement[] = [];
-	const taken = new Set<string>();
-	// a name twice would cancel the transition, so a Feature shown twice moves once
-	const name = (n: HTMLElement, as: string, kind: string) => {
-		if (!n.getClientRects().length || taken.has(as)) return;
-		taken.add(as);
-		n.style.viewTransitionName = as;
-		n.style.setProperty('view-transition-class', kind);
-		named.push(n);
+	const mats = Array.from(document.querySelectorAll<HTMLElement>('.mat[data-state]'));
+	// a press during a fold measures where the Mats truly stand, not where the last one had them
+	for (const m of mats)
+		for (const a of m.getAnimations ? m.getAnimations({ subtree: true }) : [])
+			if (a.id === 'fold') a.cancel();
+	const at = (m: HTMLElement) => {
+		const o = box.getBoundingClientRect();
+		const r = m.getBoundingClientRect();
+		return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
 	};
-	for (const mat of document.querySelectorAll<HTMLElement>('.mat[data-state]'))
-		name(mat, motionName('mat-', mat.dataset.state || ''), 'mat');
-	// the cards of the Mat that folds fade with it; every other card stays in view and slides
-	for (const card of document.querySelectorAll<HTMLElement>('.mat article.entry[data-id]')) {
-		const mat = card.closest<HTMLElement>('.mat');
-		const leaving = !!mat && mat.dataset.state === state;
-		name(card, motionName('card-', card.dataset.id || ''), leaving ? 'leaving' : 'card');
+	const before = new Map(mats.map((m) => [m, at(m)] as const));
+	applyFolds();
+	const ease = 'cubic-bezier(0.2, 0, 0, 1)';
+	for (const m of mats) {
+		const was = before.get(m);
+		if (!was || !m.getClientRects().length) continue;
+		const is = at(m);
+		const dx = was.x - is.x;
+		const dy = was.y - is.y;
+		const right = Math.max(0, is.w - was.w);
+		const bottom = Math.max(0, is.h - was.h);
+		if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && right < 1 && bottom < 1) continue;
+		const px = (n: number) => String(Math.round(n)) + 'px';
+		m.animate(
+			[
+				{
+					transform: 'translate(' + px(dx) + ', ' + px(dy) + ')',
+					clipPath: 'inset(0 ' + px(right) + ' ' + px(bottom) + ' 0 round 10px)'
+				},
+				{ transform: 'none', clipPath: 'inset(0 0 0 0 round 10px)' }
+			],
+			{ duration: FOLD_MS, easing: ease, id: 'fold' }
+		);
 	}
-	root.dataset.motion = 'fold';
-	const done = () => {
-		for (const n of named) {
-			n.style.viewTransitionName = '';
-			n.style.removeProperty('view-transition-class');
-		}
-		delete root.dataset.motion;
-	};
-	try {
-		doc.startViewTransition(applyFolds).finished.then(done, done);
-	} catch {
-		done();
-		applyFolds();
-	}
+	// what the pressed Mat now shows, its cards or its rail, fades in as it opens
+	const pressed = mats.find((m) => m.dataset.state === state);
+	const shows = pressed && pressed.querySelector(folded(state) ? '.tab' : '.lines');
+	if (shows)
+		shows.animate([{ opacity: 0 }, { opacity: 1 }], {
+			duration: 200,
+			delay: 40,
+			easing: 'ease-out',
+			fill: 'backwards',
+			id: 'fold'
+		});
 }
 function copied(button: HTMLElement) {
 	const was = button.textContent;
