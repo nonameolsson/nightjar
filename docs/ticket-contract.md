@@ -23,7 +23,7 @@ A Ticket is one child of a Feature, built as one commit. It holds:
   **Effort:** high
   ```
 
-  The first word after the colon is read, in any case; the bold is optional. A Ticket without them runs on `model` and `effort` from `factory.json`; `--model` and `--effort` on the command line win over both.
+  The first word after the colon is read, in any case; the bold is optional. A Ticket's lines win over its Feature's Workflow's `model` and `effort` in `factory.json` ([a Workflow's model and effort](articles/workflows.md#a-workflows-model-and-effort)), and those win over the top-level `model` and `effort`; a Ticket without its own lines runs on its Workflow's, each key on its own, else on the top-level ones. `--model` and `--effort` on the command line win over all of them.
 
 - Optionally, a **`**Takes:**`** line, for a hard Ticket where a wrong approach would be costly: Nightjar builds it more than once from the same commit, one Take after another, and keeps the best green one ([docs/adr/0027](adr/0027-a-judge-session-picks-among-a-tickets-green-takes.md)). It takes one of two forms:
 

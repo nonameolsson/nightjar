@@ -247,6 +247,7 @@ import {
 	chooseWorkflow,
 	openWorkflow,
 	servePort,
+	workflowDefaults,
 	type Chosen,
 	type FixEnd,
 	type FixWork,
@@ -1984,7 +1985,8 @@ class FeatureRun {
 			resume: () => this.resuming((c) => c.work === 'feedback'),
 			keep: (state) => this.keepCut({ work: 'feedback', ticket: null, ...state }),
 			started: (round, retry) => this.noteFeedbackRound(round, retry),
-			...(this.started === undefined ? {} : { asked: this.started.asked })
+			...(this.started === undefined ? {} : { asked: this.started.asked }),
+			...workflowDefaults(this.workflow?.workflow)
 		});
 		switch (end.kind) {
 			case 'none':
@@ -2448,6 +2450,7 @@ class FeatureRun {
 						: {}),
 					...(this.workflow?.workflow.capture === undefined ? {} : { capture: true as const }),
 					...(model === undefined ? {} : { model }),
+					...workflowDefaults(this.workflow?.workflow),
 					...(resumed === null ? {} : { cut: resumed.session }),
 					...(minutes === undefined ? {} : { minutes }),
 					budgetUsd
@@ -2524,11 +2527,12 @@ class FeatureRun {
 		const ran: TakeEnd[] = [];
 		for (let k = 1; k <= of; k += 1) {
 			const listed = 'models' in takes ? takes.models[k - 1] : undefined;
-			// what the Take runs on: --model, else the list's, else the Ticket's own line, else factory.json's
+			// what the Take runs on: --model, else the list's, else the Ticket's own line, else its Workflow's, else factory.json's
 			const model =
 				this.setup.model ??
 				listed ??
 				ticketSettings(ticket.body).model ??
+				this.workflow?.workflow.model ??
 				this.setup.defaults?.model ??
 				null;
 			if (k > 1 && !this.dayCovers()) {
@@ -5175,6 +5179,12 @@ async function openRevisit(
 }
 
 // A round of a revisit pass's fix: the Feature, the worktree of its draft's branch, the pull request, and the Session the round is named by until its own runs: the resumed one, or the id its first fresh Try runs under.
+// The model and effort a revisited Feature's Workflow gives a new Session of a revisit pass, as it gave the build's; empty on no Workflow, and on one the Feature can no longer pick.
+function revisitDefaults(setup: WorkflowSettings, feature: Feature) {
+	const chosen = chooseWorkflow(setup, feature.body);
+	return workflowDefaults(chosen.kind === 'workflow' ? chosen.workflow : undefined);
+}
+
 interface RevisitRun {
 	readonly feature: Feature;
 	readonly tree: Worktree;
@@ -5403,6 +5413,7 @@ async function pullFixRound(
 				resume: t.sessionId,
 				round,
 				tail: pullChecksReport(draft.checks.failed),
+				...(fresh === undefined ? {} : revisitDefaults(setup, feature)),
 				budgetUsd: t.budgetUsd,
 				...(t.minutes === undefined ? {} : { minutes: t.minutes })
 			}),
@@ -5644,6 +5655,7 @@ async function resolveMerge(
 					files: conflicting,
 					baseCommits,
 					...report,
+					...revisitDefaults(setup, feature),
 					budgetUsd: t.budgetUsd,
 					minutes: t.minutes ?? minutes
 				});

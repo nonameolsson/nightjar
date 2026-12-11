@@ -319,12 +319,12 @@
 			}
 		},
 		"model": {
-			"description": "The default model of every session; a Ticket's **Model:** line overrides it and --model overrides both",
+			"description": "The default model of every session; a Workflow's model, then a Ticket's **Model:** line, override it, and --model overrides all",
 			"type": "string",
 			"pattern": "\\S"
 		},
 		"effort": {
-			"description": "The default effort of every session; a Ticket's **Effort:** line overrides it and --effort overrides both",
+			"description": "The default effort of every session; a Workflow's effort, then a Ticket's **Effort:** line, override it, and --effort overrides all",
 			"type": "string",
 			"pattern": "\\S"
 		},
@@ -594,12 +594,12 @@
 									"description": "afterEachTicket runs after each Ticket is built; afterAllTickets runs once, after every Ticket, before the review"
 								},
 								"model": {
-									"description": "The Step's own model; else the default model",
+									"description": "The Step's own model; else its Workflow's model, else the default model",
 									"type": "string",
 									"pattern": "\\S"
 								},
 								"effort": {
-									"description": "The Step's own effort; else the default effort",
+									"description": "The Step's own effort; else its Workflow's effort, else the default effort",
 									"type": "string",
 									"pattern": "\\S"
 								},
@@ -671,6 +671,16 @@
 								}
 							}
 						]
+					},
+					"model": {
+						"description": "The model a Feature on the Workflow builds on, in place of the top-level model: its Tickets, Steps, Feedback rounds, Pull-check fixes and Conflict fixes. --model, a Ticket's **Model:** line and a Step's own model win over it; the Review, the judge and the Preflight never run on it",
+						"type": "string",
+						"pattern": "\\S"
+					},
+					"effort": {
+						"description": "The effort a Feature on the Workflow builds on, in place of the top-level effort, as model is. --effort, a Ticket's **Effort:** line and a Step's own effort win over it",
+						"type": "string",
+						"pattern": "\\S"
 					},
 					"capture": {
 						"type": "object",

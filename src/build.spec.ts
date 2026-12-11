@@ -64,6 +64,8 @@ import type {
 	StepOutcome,
 	StepRequest
 } from './coding-agent.js';
+import { codingAgent, type CodingAgent } from './coding-agent.js';
+import type { Session, SessionRequest } from './session.js';
 import type { Env } from './git.js';
 import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
 import { gateReport } from './gate.js';
@@ -14931,5 +14933,259 @@ describe('featureBranch', () => {
 		expect(featureBranch(logbookOf('factory/12-light-mode'), feature, 'nightjar/')).toBe(
 			'nightjar/12-dark-mode'
 		);
+	});
+});
+
+describe('a Workflow’s model and effort', () => {
+	// factory.json's top-level model and effort
+	const defaults = { model: 'haiku', effort: 'low' };
+	const critique = { name: 'critique', prompt: 'critique it', point: 'afterAllTickets' } as const;
+
+	// Feature 1 picks Workflow `w`, by its line or through defaultWorkflow
+	const onWorkflow = (
+		world: World,
+		flow: Partial<WorkflowConfig>,
+		over: Partial<Setup> = {},
+		viaDefault = false
+	) => {
+		const feature = world.tracker.items.get('1');
+		if (feature && !viaDefault)
+			world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		return setup(world, {
+			defaults,
+			workflows: { w: { prompt: 'p', steps: [], ...flow } },
+			...(viaDefault ? { defaultWorkflow: 'w' } : {}),
+			limits: { ...LIMITS, dailyUsd: 1000 },
+			...over
+		});
+	};
+	const withBody = (world: World, id: string, add: string) => {
+		const item = world.tracker.items.get(id);
+		if (item) world.tracker.items.set(id, { ...item, body: `${item.body}\n\n${add}` });
+	};
+
+	const replay = (agent: CodingAgent, req: Work): Promise<unknown> => {
+		switch (req.kind) {
+			case 'build':
+				return agent.build(req);
+			case 'fix':
+				return agent.fix(req);
+			case 'step':
+				return agent.step(req);
+			case 'feedback':
+				return agent.feedback(req);
+			case 'conflicts':
+				return agent.conflicts(req);
+			case 'review':
+				return agent.review(req);
+			case 'reviewRound':
+				return agent.reviewRound(req);
+			case 'judge':
+				return agent.judge(req);
+			case 'preflight':
+				return agent.preflight(req);
+		}
+	};
+
+	// What each Session the build asked for starts on, as "kind #ticket: model effort": each request goes again through the real Coding agent, given the run's flags and factory.json's settings, over a Session that only notes what it was started with.
+	async function runsOn(world: World, s: Setup): Promise<string[]> {
+		const started: SessionRequest[] = [];
+		const session: Session = (req) => {
+			started.push(req);
+			return Promise.resolve({
+				kind: 'stopped',
+				costUsd: 0,
+				why: 'replayed',
+				failure: 'lasting',
+				sessionId: req.sessionId
+			});
+		};
+		const agent = codingAgent(
+			{
+				root: s.root,
+				check: s.check,
+				allowedCommands: s.allowedCommands,
+				allowApiKey: false,
+				env: {},
+				...(s.model === undefined ? {} : { model: s.model }),
+				...(s.effort === undefined ? {} : { effort: s.effort }),
+				...(s.defaults === undefined ? {} : { defaults: s.defaults }),
+				...(s.review === undefined ? {} : { review: s.review }),
+				limits: { ticketMinutes: 60, reviewMinutes: 10, fixRounds: 3, quickRounds: 2 }
+			},
+			session
+		);
+		const got: string[] = [];
+		for (const req of world.asked) {
+			const before = started.length;
+			await replay(agent, req);
+			const of = req.kind === 'build' ? ` #${req.ticket.id}` : '';
+			for (const r of started.slice(before))
+				got.push(`${req.kind}${of}: ${r.model ?? '-'} ${r.effort ?? '-'}`);
+		}
+		return got;
+	}
+
+	it('builds a Ticket with no lines on the Workflow’s model, and on the repo’s with no Workflow', async () => {
+		const world = makeWorld();
+		const s = onWorkflow(world, { model: 'opus' });
+		await buildFeature(deps(world), s, '1');
+		// the Workflow sets no effort, so the repo's holds
+		expect(await runsOn(world, s)).toEqual([
+			'build #2: opus low',
+			'build #3: opus low',
+			'review: haiku low'
+		]);
+
+		const none = makeWorld();
+		const plain = setup(none, { defaults });
+		await buildFeature(deps(none), plain, '1');
+		expect(await runsOn(none, plain)).toEqual([
+			'build #2: haiku low',
+			'build #3: haiku low',
+			'review: haiku low'
+		]);
+	});
+
+	it('holds for a Feature that gets the Workflow through defaultWorkflow', async () => {
+		const world = makeWorld();
+		const s = onWorkflow(world, { model: 'opus', effort: 'high' }, {}, true);
+		await buildFeature(deps(world), s, '1');
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('build'))).toEqual([
+			'build #2: opus high',
+			'build #3: opus high'
+		]);
+	});
+
+	it('lets a Ticket’s Model line and --model each win over it', async () => {
+		const world = makeWorld();
+		withBody(world, '2', '**Model:** sonnet\n**Effort:** max');
+		const s = onWorkflow(world, { model: 'opus', effort: 'high' });
+		await buildFeature(deps(world), s, '1');
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('build'))).toEqual([
+			'build #2: sonnet max',
+			'build #3: opus high'
+		]);
+
+		const flagged = makeWorld();
+		withBody(flagged, '2', '**Model:** sonnet');
+		const f = onWorkflow(flagged, { model: 'opus' }, { model: 'fable', effort: 'medium' });
+		await buildFeature(deps(flagged), f, '1');
+		expect((await runsOn(flagged, f)).filter((l) => l.startsWith('build'))).toEqual([
+			'build #2: fable medium',
+			'build #3: fable medium'
+		]);
+	});
+
+	it('keeps the repo’s model on a Workflow with only effort', async () => {
+		const world = makeWorld();
+		const s = onWorkflow(world, { effort: 'max' });
+		await buildFeature(deps(world), s, '1');
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('build'))).toEqual([
+			'build #2: haiku max',
+			'build #3: haiku max'
+		]);
+	});
+
+	it('runs a Step with no model of its own on the Workflow’s, and a Step with its own on its own', async () => {
+		const world = makeWorld();
+		const own = {
+			name: 'polish',
+			prompt: 'polish it',
+			point: 'afterAllTickets',
+			model: 'sonnet'
+		} as const;
+		const s = onWorkflow(world, { model: 'opus', steps: [critique, own] });
+		await buildFeature(deps(world), s, '1');
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('step'))).toEqual([
+			'step: opus low',
+			'step: sonnet low'
+		]);
+		// the Step's fix rounds run on what its rounds run on
+		const [first] = askedOf(world, 'step');
+		expect(first?.step).toMatchObject({ name: 'critique', model: 'opus' });
+	});
+
+	it('leaves the Review on review.model, else the repo’s, on a Workflow with a model', async () => {
+		const world = makeWorld();
+		const s = onWorkflow(world, { model: 'opus' }, { review: { model: 'sonnet' } });
+		await buildFeature(deps(world), s, '1');
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('review'))).toEqual([
+			'review: sonnet low'
+		]);
+
+		const plain = makeWorld();
+		const p = onWorkflow(plain, { model: 'opus', effort: 'high' });
+		await buildFeature(deps(plain), p, '1');
+		expect((await runsOn(plain, p)).filter((l) => l.startsWith('review'))).toEqual([
+			'review: haiku low'
+		]);
+	});
+
+	it('runs a Feedback round of a Feature on the Workflow on the Workflow’s model', async () => {
+		const world = makeWorld();
+		const s = onWorkflow(world, { model: 'opus' });
+		const d = deps(world);
+		await buildFeature(d, s, '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.give(pull, { kind: 'comment', author: 'ann', body: 'Rename it.', trusted: true });
+		world.asked.length = 0;
+
+		await buildFeature(d, s, '1');
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('feedback'))).toEqual([
+			'feedback: opus low'
+		]);
+	});
+
+	it('starts a fresh Pull-check fix of a Feature on the Workflow on the Workflow’s model', async () => {
+		const world = makeWorld();
+		const s = onWorkflow(world, { model: 'opus' });
+		await buildFeature(deps(world), s, '1');
+		const built = world.host.pulls[0];
+		if (built === undefined) throw new Error('no draft was opened');
+		const failed = [{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'TZ' }];
+		world.host.setChecks(built, { pending: false, failed });
+		world.fixAgent = (req) => {
+			write(world, req.at.folder, 'ci.txt');
+			return { kind: 'fixed', summary: 'Set TZ.', sessionId: req.resume, costUsd: 1 };
+		};
+		// the head commit's Session is not on this machine, so the fix starts a new one
+		world.goneSessions.add('session-2');
+		world.asked.length = 0;
+		const pull = world.host.pulls[0] ?? built;
+		await fixPullChecks(deps(world), s, {
+			feature: '1',
+			draft: {
+				pull: { id: pull.id, url: pull.url },
+				branch: pull.head,
+				headCommit: '',
+				body: pull.body,
+				checks: pull.checks,
+				personEngaged: false
+			}
+		});
+		expect(await runsOn(world, s)).toEqual(['fix: opus low']);
+	});
+
+	it('gives the Takes a Workflow gives on its model, and a list of models wins over it', async () => {
+		const takeModels = (world: World) =>
+			world.logbook.all().flatMap((e) => (e.kind === 'take' && e.ticket === '2' ? [e.model] : []));
+		const world = makeWorld();
+		const s = onWorkflow(world, { model: 'opus', takes: 2 });
+		await buildFeature(deps(world), s, '1');
+		expect(takeModels(world)).toEqual(['opus', 'opus']);
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('build #2'))).toEqual([
+			'build #2: opus low',
+			'build #2: opus low'
+		]);
+
+		const listed = makeWorld();
+		await buildFeature(
+			deps(listed),
+			onWorkflow(listed, { model: 'opus', takes: ['sonnet', 'haiku'] }),
+			'1'
+		);
+		expect(takeModels(listed)).toEqual(['sonnet', 'haiku']);
 	});
 });

@@ -1224,6 +1224,24 @@ describe('nightjar ui Workflows page', () => {
 		expect(one).toMatchObject({ Model: 'sonnet', Effort: "the Coding agent's own default" });
 	});
 
+	it('shows a Workflow’s own model on the boxes a Feature on it builds with, each key on its own, and never on the Review or the Preflight', async () => {
+		const design = CAPS_LEFT_OUT.workflows.design;
+		write({
+			...CAPS_LEFT_OUT,
+			model: 'sonnet',
+			effort: 'high',
+			review: { model: 'haiku' },
+			workflows: { design: { ...design, model: 'opus' } }
+		});
+		const map = await mapOf('design');
+		const of = (name: string) => detailOf(map, name).facts;
+		for (const name of ['Build each Ticket', 'Feedback round', 'Pull-check fix', 'Conflict fix'])
+			expect(of(name), name).toMatchObject({ Model: 'opus', Effort: 'high' });
+		expect(of('Review')).toMatchObject({ Model: 'haiku', Effort: 'high' });
+		expect(of('Review rounds')).toMatchObject({ Model: 'haiku', Effort: 'high' });
+		expect(of('Preflight')).toMatchObject({ Model: 'sonnet', Effort: 'high' });
+	});
+
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {
 		write(ALL_ON);
 		const pages = [await page(), (await get('/workflows/design')).text];

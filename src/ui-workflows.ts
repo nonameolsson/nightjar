@@ -330,12 +330,12 @@ interface Spend {
 	readonly effort: string | undefined;
 }
 
-// A Session that runs on the defaults a build runs on: the config's own model and effort, and what a Ticket may spend.
-const ticketSpend = (config: Config): Spend => ({
+// A Session that runs on the defaults a build runs on: the map's Workflow's model and effort, each else the config's own, and what a Ticket may spend.
+const ticketSpend = (config: Config, flow: Workflow | undefined): Spend => ({
 	usd: limitsOf(config).ticketUsd,
 	minutes: limitsOf(config).ticketMinutes,
-	model: config.model,
-	effort: config.effort
+	model: flow?.model ?? config.model,
+	effort: flow?.effort ?? config.effort
 });
 
 // The Review's own model and effort, else the defaults.
@@ -344,8 +344,10 @@ const reviewOwn = (config: Config) => ({
 	effort: config.review?.effort ?? config.effort
 });
 
-// What each box's Session may spend, read where the build loop reads it: the config, else its default. Null for a box that starts no Session.
-const SPEND: Readonly<Record<BoxKind, (config: Config) => Spend | null>> = {
+// What each box's Session may spend, read where the build loop reads it: the config, else its default; the Review's and the Preflight's never follow the map's Workflow. Null for a box that starts no Session.
+const SPEND: Readonly<
+	Record<BoxKind, (config: Config, flow: Workflow | undefined) => Spend | null>
+> = {
 	preflight: (config) => ({
 		usd: config.preflight?.usd ?? DEFAULT_PREFLIGHT.usd,
 		minutes: config.preflight?.minutes ?? DEFAULT_PREFLIGHT.minutes,
@@ -361,19 +363,19 @@ const SPEND: Readonly<Record<BoxKind, (config: Config) => Spend | null>> = {
 		minutes: limitsOf(config).reviewMinutes,
 		...reviewOwn(config)
 	}),
-	reviewRounds: (config) => ({ ...ticketSpend(config), ...reviewOwn(config) }),
+	reviewRounds: (config) => ({ ...ticketSpend(config, undefined), ...reviewOwn(config) }),
 	pull: () => null,
-	conflictFix: (config) => {
+	conflictFix: (config, flow) => {
 		const limits = conflictFixLimits(config.conflicts);
 		return {
-			...ticketSpend(config),
+			...ticketSpend(config, flow),
 			usd: limits.conflictFixUsd,
 			minutes: limits.conflictFixMinutes
 		};
 	},
-	pullCheckFix: (config) => {
+	pullCheckFix: (config, flow) => {
 		const limits = pullFixLimits(config.pullChecks);
-		return { ...ticketSpend(config), usd: limits.pullFixUsd, minutes: limits.pullFixMinutes };
+		return { ...ticketSpend(config, flow), usd: limits.pullFixUsd, minutes: limits.pullFixMinutes };
 	},
 	publish: () => null
 };
@@ -478,7 +480,7 @@ async function detailOf(
 			: b.kind === 'noSteps' && flow === undefined
 				? 'No Workflow adds Steps here, so the build goes straight on.'
 				: ABOUT[b.kind];
-	return { about, facts: [...spendFacts(SPEND[b.kind](config)), ...prompt] };
+	return { about, facts: [...spendFacts(SPEND[b.kind](config, flow)), ...prompt] };
 }
 
 // One map's boxes: the loop's stages in time order, the draft pull request where it opens, and Publish last. `name` is the map's Workflow, null for the "No Workflow" map.

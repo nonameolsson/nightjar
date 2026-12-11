@@ -2611,6 +2611,65 @@ describe("the model and effort of a build's fix round", () => {
 	});
 });
 
+// Each kind of work that runs on the repo's defaults, given its Feature's Workflow's model and effort.
+const onWorkflow: [string, (workflowDefaults: Own) => Call][] = [
+	['a build', (w) => (agent) => agent.build({ ...buildRequest(), workflowDefaults: w })],
+	[
+		'a Feedback round',
+		(w) => (agent) => agent.feedback({ ...feedbackRequest(), workflowDefaults: w })
+	],
+	[
+		'a Conflict fix',
+		(w) => (agent) => agent.conflicts({ ...conflictsRequest(), workflowDefaults: w })
+	],
+	[
+		'a fresh Pull-check fix',
+		(w) => (agent) =>
+			agent.fix({
+				...fixRequest({
+					kind: 'pullChecks',
+					fresh: { feature, diff: { text: '+a', truncated: false } }
+				}),
+				workflowDefaults: w
+			})
+	]
+];
+
+describe.each(onWorkflow)("the Workflow's model and effort on %s", (_name, call) => {
+	const sentWith = async (setup: Partial<AgentSetup>, w: Own) => {
+		const { sent, session } = fakeSession(done({}));
+		await call(w)(codingAgent({ ...SETUP, ...setup }, session));
+		return [sent[0]?.model, sent[0]?.effort];
+	};
+	const defaults = { model: 'haiku', effort: 'low' };
+
+	it("win over the repo's defaults, each key on its own", async () => {
+		expect(await sentWith({ defaults }, { model: 'opus', effort: 'max' })).toEqual(['opus', 'max']);
+		expect(await sentWith({ defaults }, { effort: 'max' })).toEqual(['haiku', 'max']);
+		expect(await sentWith({ defaults }, { model: 'opus' })).toEqual(['opus', 'low']);
+	});
+
+	it('lose to the CLI flags', async () => {
+		const flags = { defaults, model: 'sonnet', effort: 'high' };
+		expect(await sentWith(flags, { model: 'opus', effort: 'max' })).toEqual(['sonnet', 'high']);
+	});
+});
+
+describe("the Workflow's model and effort on a build", () => {
+	it("lose to the Ticket's own lines and to a Take's model", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const agent = codingAgent({ ...SETUP, defaults: { model: 'haiku', effort: 'low' } }, session);
+		const workflowDefaults = { model: 'opus', effort: 'max' };
+		const ticket = { ...plain, body: ticketBody({ model: 'sonnet', effort: 'medium' }) };
+		await agent.build({ ...buildRequest({ ticket }), workflowDefaults });
+		await agent.build({ ...buildRequest({ model: 'fable' }), workflowDefaults });
+		expect(sent.map((r) => [r.model, r.effort])).toEqual([
+			['sonnet', 'medium'],
+			['fable', 'max']
+		]);
+	});
+});
+
 const judgeRequest = (): JudgeRequest => ({
 	kind: 'judge',
 	at,

@@ -1222,6 +1222,24 @@ describe('workflows', () => {
 		expect(refusal()).toContain('output: output can only be "note"');
 	});
 
+	it('loads a Workflow’s own model and effort, each on its own, and refuses an empty one', () => {
+		write({
+			...VALID,
+			workflows: {
+				both: { prompt: 'p', model: 'opus', effort: 'high' },
+				effort: { prompt: 'p', effort: 'max' }
+			}
+		});
+		const { workflows } = loadConfig(root);
+		expect(workflows?.both).toMatchObject({ model: 'opus', effort: 'high' });
+		expect(workflows?.effort?.effort).toBe('max');
+		expect(workflows?.effort).not.toHaveProperty('model');
+		write({ ...VALID, workflows: { w: { prompt: 'p', model: ' ' } } });
+		expect(refusal()).toContain('a model is empty');
+		write({ ...VALID, workflows: { w: { prompt: 'p', effort: '' } } });
+		expect(refusal()).toContain('an effort is empty');
+	});
+
 	it('loads a Workflow’s takes as a count from 2 to 4 or a list of 2 to 4 models, and leaves it out when none', () => {
 		write({
 			...VALID,

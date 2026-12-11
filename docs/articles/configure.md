@@ -72,7 +72,7 @@ The defaults for every Session:
 "effort": "high"
 ```
 
-A Ticket can override them with its own `**Model:**` and `**Effort:**` lines. For a one-off, `nightjar --watch --model opus` overrides both.
+A Workflow can override them for the Features on it with its own `model` and `effort` ([a Workflow's model and effort](workflows.md#a-workflows-model-and-effort)), and a Ticket with its own `**Model:**` and `**Effort:**` lines, which win over its Workflow's. For a one-off, `nightjar --watch --model opus` overrides them all.
 
 ### `limits`: how much a Ticket may spend
 

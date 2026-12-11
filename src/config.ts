@@ -208,8 +208,12 @@ const Step = z
 				description:
 					'afterEachTicket runs after each Ticket is built; afterAllTickets runs once, after every Ticket, before the review'
 			}),
-		model: modelField.meta({ description: "The Step's own model; else the default model" }),
-		effort: effortField.meta({ description: "The Step's own effort; else the default effort" }),
+		model: modelField.meta({
+			description: "The Step's own model; else its Workflow's model, else the default model"
+		}),
+		effort: effortField.meta({
+			description: "The Step's own effort; else its Workflow's effort, else the default effort"
+		}),
 		budgetUsd: z.number().positive().optional().meta({
 			description: "The most one run of the Step may cost in dollars; else a Ticket's budget"
 		}),
@@ -339,6 +343,14 @@ const Workflow = z
 				description:
 					"Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\"."
 			}),
+		model: modelField.meta({
+			description:
+				"The model a Feature on the Workflow builds on, in place of the top-level model: its Tickets, Steps, Feedback rounds, Pull-check fixes and Conflict fixes. --model, a Ticket's **Model:** line and a Step's own model win over it; the Review, the judge and the Preflight never run on it"
+		}),
+		effort: effortField.meta({
+			description:
+				"The effort a Feature on the Workflow builds on, in place of the top-level effort, as model is. --effort, a Ticket's **Effort:** line and a Step's own effort win over it"
+		}),
 		capture: Capture.optional()
 	})
 	.refine((w) => w.steps.length > 0 || w.prompt !== undefined, {
@@ -688,11 +700,11 @@ export const ConfigSchema = z
 			}),
 		model: modelField.meta({
 			description:
-				"The default model of every session; a Ticket's **Model:** line overrides it and --model overrides both"
+				"The default model of every session; a Workflow's model, then a Ticket's **Model:** line, override it, and --model overrides all"
 		}),
 		effort: effortField.meta({
 			description:
-				"The default effort of every session; a Ticket's **Effort:** line overrides it and --effort overrides both"
+				"The default effort of every session; a Workflow's effort, then a Ticket's **Effort:** line, override it, and --effort overrides all"
 		}),
 		review: z
 			.strictObject({
