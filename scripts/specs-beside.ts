@@ -13,7 +13,6 @@ export const GRANDFATHERED = new Set([
 	'src/github/trust.ts',
 	'src/log-tail.ts',
 	'src/main.ts',
-	'src/review-round.ts',
 	'src/signals.ts',
 	'src/skills.ts',
 	'src/tracker.ts'
