@@ -75,6 +75,22 @@ Prefer to stay in Claude Code? Install the plugin and let it walk you through se
 
 `/nightjar:setup` drives `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)).
 
+## In a Claude Code cloud session
+
+A cloud session at claude.ai/code runs in a fresh Linux container, which has no `bubblewrap` or `socat`, so Nightjar refuses to build there until they are installed. An environment's setup script installs them each time a session starts: open the cloud environment menu in the session's title bar, pick your environment, then Edit, and put the install in **Setup script**. It runs as root, one folder above your checkout:
+
+```bash
+apt-get update -qq && apt-get install -y -qq bubblewrap socat
+```
+
+To work on Nightjar itself, run this repo's [`scripts/cloud-setup.sh`](../../scripts/cloud-setup.sh) instead: it installs those two, Node 24 and the checkout's dependencies, and skips each step already done.
+
+```bash
+if [ -d nightjar ]; then bash nightjar/scripts/cloud-setup.sh; fi
+```
+
+The setup script runs only when a session's container is built fresh, so a change to it reaches your next new session, not the one open now. `nightjar doctor` then passes its `sandbox` line.
+
 ## What `init` adds to your repo
 
 - `factory.json`, and `.factory/` in your `.gitignore`.
