@@ -303,6 +303,7 @@ if (typeof addEventListener === 'function')
 panels.onclick = (e: MouseEvent) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (fleetClick(t)) return;
+	if (surveyClick(t)) return;
 	const win = t && t.closest<HTMLElement>('button[data-window]');
 	if (win) {
 		const w = win.dataset.window;
@@ -561,6 +562,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'fopen',
 			'ffilter',
 			'fbatch',
+			'smake',
 			'help',
 			'copy',
 			'feature',
@@ -618,6 +620,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	}
 	applyTable();
 	applyFleet();
+	applySurvey();
 	applyWindow();
 	applyOpenAll();
 	announce();
