@@ -521,7 +521,7 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
 	});
 
-	it('slides the drawer out faster than in, and folds a Mat with its cards cut to their box, never stretched or doubled', () => {
+	it("slides the drawer out faster than in, and leaves a Mat's fold to the page script, with no view transition", () => {
 		const ms = (rule: RegExp) => Number(rule.exec(STYLE)?.[1]);
 		const out = ms(/^#feature \{[^}]*transform (\d+)ms/m);
 		const into = ms(/^#feature\[open\] \{[^}]*transform (\d+)ms/m);
@@ -530,16 +530,8 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain(
 			'@starting-style {\n\t#feature[open] { opacity: 0; transform: translateX(32px); }'
 		);
-		expect(STYLE).toMatch(
-			/:root\[data-motion="fold"\]::view-transition-new\(\*\) \{[^}]*object-fit: none;/
-		);
-		expect(STYLE).toContain(
-			':root[data-motion="fold"]::view-transition-old(.card) { animation: none; opacity: 0; }'
-		);
-		// the rest of the page stands still while the Mats move
-		expect(STYLE).toContain(
-			':root[data-motion="fold"]::view-transition-group(root) { animation: none; }'
-		);
+		// a Mat's fold moves the Mats themselves (foldInPlace in src/browser/page.ts); no view transition snapshots the page, which froze it and drew reflowed words twice
+		expect(STYLE).not.toContain('view-transition');
 	});
 
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
@@ -558,6 +550,15 @@ describe('the page stylesheet', () => {
 				STYLE
 			)?.[1] ?? '';
 		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
+	});
+
+	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
+		// opacity, not display, so Tab still reaches a hidden action and shows it
+		expect(STYLE).toContain(
+			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
+		);
+		// on a phone the title takes a line, then the Cause beside its actions
+		expect(STYLE).toContain('.yrow { grid-template-areas: "who who" "move act";');
 	});
 
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
