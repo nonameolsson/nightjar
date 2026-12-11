@@ -7280,7 +7280,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		}
 	});
 
-	it('stops any motion under prefers-reduced-motion and carries no scroll drift', () => {
+	it('stops any movement under prefers-reduced-motion, keeping only fades, and carries no scroll drift', () => {
 		const { found } = pages();
 		for (const page of Object.values(found)) {
 			const style = styleOf(page);
@@ -7291,7 +7291,12 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			expect(moving.length).toBeGreaterThan(0);
 			const reduce = '@media (prefers-reduced-motion: reduce)';
 			const still = style.split(reduce)[1]?.split('\n')[0] ?? '';
-			for (const s of moving) expect(still, s).toContain(`${s} { animation: none`);
+			// a card that lands still fades in, without moving, so the change is seen
+			for (const s of moving)
+				expect(still, s).toMatch(
+					new RegExp(`${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{ animation: (none|fade-in )`)
+				);
+			expect(style).toMatch(/@keyframes fade-in \{ from \{ opacity: 0; \} \}/);
 			expect(page).not.toContain('scrollTop || scrollY');
 		}
 	});

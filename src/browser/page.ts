@@ -219,6 +219,52 @@ function applyFolds() {
 		if (mat && mat.dataset) mat.dataset.folded = String(on);
 	}
 }
+// motion is for a person who has not asked for less of it
+const stillPlease = () =>
+	typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// a view transition's name is an ident, so a Feature's id is made one
+const motionName = (prefix: string, id: string) => prefix + id.replace(/[^\w-]/g, '_');
+// A Mat folded or unfolded by hand: the Mats widen and narrow into place and their cards slide with them, as one view transition, rather than jumping. Each shown Mat and card is named only for the transition, and the style (`:root[data-motion="fold"]`) shapes it; where the browser has no view transitions, or the person asked for less motion, the fold is drawn at once.
+function foldInPlace(state: string) {
+	const doc: Partial<Pick<Document, 'startViewTransition'>> = document;
+	const root = document.documentElement;
+	if (typeof doc.startViewTransition !== 'function' || stillPlease() || !root.dataset) {
+		applyFolds();
+		return;
+	}
+	const named: HTMLElement[] = [];
+	const taken = new Set<string>();
+	// a name twice would cancel the transition, so a Feature shown twice moves once
+	const name = (n: HTMLElement, as: string, kind: string) => {
+		if (!n.getClientRects().length || taken.has(as)) return;
+		taken.add(as);
+		n.style.viewTransitionName = as;
+		n.style.setProperty('view-transition-class', kind);
+		named.push(n);
+	};
+	for (const mat of document.querySelectorAll<HTMLElement>('.mat[data-state]'))
+		name(mat, motionName('mat-', mat.dataset.state || ''), 'mat');
+	// the cards of the Mat that folds fade with it; every other card stays in view and slides
+	for (const card of document.querySelectorAll<HTMLElement>('.mat article.entry[data-id]')) {
+		const mat = card.closest<HTMLElement>('.mat');
+		const leaving = !!mat && mat.dataset.state === state;
+		name(card, motionName('card-', card.dataset.id || ''), leaving ? 'leaving' : 'card');
+	}
+	root.dataset.motion = 'fold';
+	const done = () => {
+		for (const n of named) {
+			n.style.viewTransitionName = '';
+			n.style.removeProperty('view-transition-class');
+		}
+		delete root.dataset.motion;
+	};
+	try {
+		doc.startViewTransition(applyFolds).finished.then(done, done);
+	} catch {
+		done();
+		applyFolds();
+	}
+}
 function copied(button: HTMLElement) {
 	const was = button.textContent;
 	button.textContent = 'copied';
@@ -376,7 +422,7 @@ panels.onclick = (e: MouseEvent) => {
 		if (state === undefined) return;
 		folds[state] = !folded(state);
 		saveFolds();
-		applyFolds();
+		foldInPlace(state);
 		return;
 	}
 	if (help) {
