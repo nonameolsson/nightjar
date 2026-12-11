@@ -33,7 +33,6 @@ import { pullsView, watchPulls } from './ui-pulls.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
-import { KEY_SCRIPT } from './ui-map.js';
 import { STYLE } from './ui-style.js';
 import {
 	detailFrom,
@@ -1819,13 +1818,15 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('not known while nightjar is off');
 	});
 
-	it('explains the eggs in a legend, and shows no tallies while nightjar is off', async () => {
+	it('explains the eggs nowhere on the Board, as How this works does, and shows no tallies while nightjar is off', async () => {
 		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		await open();
 		alive = false;
 		const page = (await get('/')).text;
+		expect(page).not.toContain('class="legend"');
+		const article = readFileSync('docs/articles/ui.md', 'utf8');
 		for (const word of ['built', 'building', 'needs a person', 'waiting'])
-			expect(page).toContain(`</i>${word}</span>`);
+			expect(article).toContain(`**${word}**`);
 		expect(page).toContain('<section class="mat" data-state="queue"');
 		for (const state of ['waiting', 'building', 'queue'])
 			expect(page).toMatch(
@@ -1907,7 +1908,31 @@ describe('nightjar ui board', () => {
 		const page = await got.text();
 		expect(got.headers.get('content-security-policy')).toContain('img-src data:');
 		expect(page).toContain('<span>Tickets</span><span>State</span>');
-		expect(page).not.toContain('>?<');
+		// the one ? on the page is the button that opens How this works
+		expect(
+			page.replace(/<button type="button" class="how-open"[^>]*>\?<\/button>/g, '')
+		).not.toContain('>?<');
+	});
+
+	it('serves the Handbook: an Article with its own sidebar, its way back only to a page of its own, a 404 for one it lacks', async () => {
+		await open();
+		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/handbook/ui?from=%2F%23board`);
+		const page = await got.text();
+		expect(got.status).toBe(200);
+		expect(got.headers.get('content-security-policy')).toContain("default-src 'none'");
+		expect(page).toContain('<title>nightjar: nightjar ui</title>');
+		expect(page).toContain('<a class="hb-back" href="/#board">Back to Board</a>');
+		// its sidebar in place of the page's, and no ? of its own
+		expect(page).not.toContain('<nav class="side" aria-label="Views and pages">');
+		expect(page).not.toContain('class="how-open"');
+		expect((await get('/handbook')).text).toContain(
+			'<h1 id="the-nightjar-guide">The Nightjar guide</h1>'
+		);
+		expect((await get('/handbook/ui?from=https://evil.example')).text).toContain(
+			'<a class="hb-back" href="/">Back to the page</a>'
+		);
+		expect((await get('/handbook/gone')).status).toBe(404);
+		expect((await get('/handbook/..%2Fpackage')).status).toBe(404);
 	});
 
 	it('can be installed as an app: each page links the manifest, which it serves with its icons', async () => {
@@ -3060,12 +3085,12 @@ describe('nightjar ui page, more', () => {
 			);
 		});
 
-		it('keys an unbuilt Ticket with the socket the board draws', async () => {
+		it('draws an unbuilt Ticket as the socket alone, as the Article says', async () => {
 			building();
 			await open();
 			const page = (await get('/')).text;
-			expect(page).toContain('<i class="slot"></i>waiting');
 			expect(page).not.toContain('<i class="egg waiting"></i>waiting');
+			expect(readFileSync('docs/articles/ui.md', 'utf8')).toContain('an empty slot is **waiting**');
 		});
 
 		it('lets a keyboard scroll the Table', async () => {
@@ -4396,8 +4421,8 @@ describe('nightjar ui Session page', () => {
 		expect(page).toContain(
 			'<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0">'
 		);
-		// the page's own script, before the Key's, which every page runs last
-		const script = page.split('<script>').at(-2)?.split('</script>')[0] ?? '';
+		// the page's own script, which it runs last
+		const script = page.split('<script>').at(-1)?.split('</script>')[0] ?? '';
 		expect(script).toBe(TRANSCRIPT_SCRIPT.source);
 		expect(() => new Script(script)).not.toThrow();
 		// `#passage-<n>` or `#call-<n>` selects and scrolls to its line; a click or Enter selects one, the arrows, Home and End move through them, Escape comes back
@@ -5474,8 +5499,8 @@ describe('nightjar ui Session page', () => {
 				.split('<script>')
 				.slice(1)
 				.map((s) => s.split('</script>')[0] ?? '');
-			// the shell's, the Transcript's script, the follow script, the morph and the Key's
-			expect(scripts).toHaveLength(5);
+			// the shell's, the Transcript's script, the follow script and the morph
+			expect(scripts).toHaveLength(4);
 			expect(scripts).toContain(MORPH_SCRIPT.source);
 			// a view of Tool calls 1 to n, with a fold at Tool call 1
 			const view = (n: number) =>
@@ -5982,7 +6007,10 @@ describe('nightjar ui Logbook page', () => {
 		].map(where);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 		expect(page).not.toContain('did not record');
-		expect(page).not.toContain('unreadable');
+		// How this works links the Article's Unreadable lines, which no entry of this Logbook is
+		expect(page.replace(/<div class="how" id="how-logbook".*?<\/div>/s, '')).not.toContain(
+			'unreadable'
+		);
 	});
 
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {
@@ -6575,11 +6603,17 @@ describe('nightjar ui Logbook page', () => {
 		await reader.cancel();
 	});
 
-	it('runs the Key script on the Board and on a Logbook, so every Key opens on a first visit and keeps the fold after', async () => {
+	it("puts each view's ? button in the run header and its How this works beside the panels, so an event that draws the header again leaves an open one be", async () => {
 		seed();
-		expect(drawn()).toContain(`<script>${KEY_SCRIPT.source}</script>`);
 		await open();
-		expect((await get('/')).text).toContain(`<script>${KEY_SCRIPT.source}</script>`);
+		const page = (await get('/')).text;
+		const header = /<header>.*?<\/header>/s.exec(page)?.[0] ?? '';
+		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures']) {
+			expect(header).toContain(`popovertarget="how-${v}" data-how="${v}"`);
+			expect(page).toContain(`<div class="how" id="how-${v}" popover`);
+		}
+		expect(header).not.toContain('class="how" ');
+		expect(page).not.toContain('class="key"');
 	});
 
 	it("ends its Handed back line with the Answer the Board's card gives, and gives none to a failed build", async () => {
@@ -7631,27 +7665,23 @@ describe('nightjar ui Steps bar', () => {
 		expect(rowOf(page, '7')).not.toContain('stepsbar');
 	});
 
-	it('sets a legend of every state once above the Table, and once on the Board', () => {
+	it('explains the Steps bar nowhere on the Table or the Board, as How this works does', () => {
 		line('7', 'build', 'a', 'built');
 		pulled('7');
 		const page = panels();
-		const legend =
-			'<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>' +
-			'<span><i class="seg passed"></i>passed</span>' +
-			'<span><i class="seg retried"></i>passed after a retry or a round</span>' +
-			'<span><i class="seg failed"></i>failed</span>' +
-			'<span><i class="seg running"></i>running</span>' +
-			'<span><i class="seg stopped"></i>stopped the build</span>' +
-			'<span><i class="seg notReached"></i>not reached</span>' +
-			'<span><i class="seg notNeeded"></i>not needed</span></p>';
-		// folded shut under Key: the marks say it, the Key is there for a first look
-		expect(
-			tableOf(page).startsWith(
-				`<details class="key" data-key="key"><summary>Key</summary>${legend}</details><div class="filters">`
-			)
-		).toBe(true);
-		expect(tableOf(page).split(legend)).toHaveLength(2);
-		expect(boardOf(page).split(legend)).toHaveLength(2);
+		expect(tableOf(page).startsWith('<div class="filters">')).toBe(true);
+		expect(page).not.toContain('stepslegend');
+		const article = readFileSync('docs/articles/ui.md', 'utf8');
+		for (const word of [
+			'passed',
+			'passed after a retry or a round',
+			'failed',
+			'running',
+			'stopped the build',
+			'not reached',
+			'not needed'
+		])
+			expect(article).toContain(`**${word}**`);
 	});
 
 	const styleOf = (page: string) => page.split('<style>')[1]?.split('</style>')[0] ?? '';

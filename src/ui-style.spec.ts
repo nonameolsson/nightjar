@@ -317,4 +317,14 @@ describe('the page stylesheet', () => {
 	it('gives an empty Mat half a column on the wide Board, so the Mats that hold Features get the room', () => {
 		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
 	});
+
+	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
+		expect(STYLE).toMatch(/^\.how-open\[data-how\] \{ display: none; \}$/m);
+		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures'])
+			expect(STYLE).toContain(`body:has(#panels[data-view="${v}"]) .how-open[data-how="${v}"]`);
+		// How this works is a box over the page, in the panel's paper
+		expect(STYLE).toMatch(/^\.how \{[^}]*background: var\(--bg\);[^}]*position: fixed;/m);
+		expect(STYLE).not.toMatch(/\.(legend|fleetkey|wf-legend)\b/);
+		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
+	});
 });

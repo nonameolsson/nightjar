@@ -16,13 +16,62 @@ The page is one panel on a warm neutral canvas, with the views down a sidebar at
 
 Building, spend and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from the Tracker `factory.json` names, read as a run reads it, for the person a run builds for, when the page opens and once a minute, so all three show while Nightjar is off.
 
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet** and **Measures**, then the pages of their own, such as **Workflows**. The page explains none of its marks in place: the **?** button at the top of every view and page opens **How this works**, which says what that page is for, links to each part of this guide that covers it, and opens the whole of it with **Read more** (see [The Handbook](#the-handbook)).
+
+A Feature's title on Waiting on you, the Queue or the Shelf opens its detail panel (Escape or Close shuts it), read from the Tracker as it opens: the spec, then its Tickets in Build order, each open or closed with its Signals, what blocks it, and its acceptance criteria folded until opened. A Lone issue's body is both its spec and its one Ticket. Tracker text shows as Markdown with its HTML stripped, so a body cannot run anything on the page; a failed read says why in the panel, with a link to the Feature on the Tracker. The page reads the Tracker and never assigns, comments or moves a Tracker state (ADR 0009, ADR 0002).
+
+## Today
+
+Today (`/#today`, the page that opens) is what needs you now, what builds, and what got done today.
+
+### Your move
+
+**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it, each with one line of what to do and its buttons (Open pull request, Answer).
+
+### Running
+
+**Running** lists what builds now and what waits for a Slot, with any Feature waiting for a retry and its Cause.
+
+### Done today
+
+**Done today** counts the pull requests opened and merged today, then lists each with its Logbook, its time and its cost.
+
+### The run's header
+
+The header over every view says whether Nightjar is watching, when the Tracker and the Code host were last read, and today's spend, Features built and Features that wait on you; spend past the Daily limit is marked with its amber cross.
+
+## The Board
+
+The Board (`/#board`) sets each Feature on the Mat of its **Standing**, the one place it stands now. Each Mat has how many it holds beside its name:
+
+- **Shelf**: yours, with no Go yet. Give the Go to build it.
+- **Queue**: has the Go. Waits for a free Slot.
+- **Building**: a Slot holds it. Nightjar is building it now.
+- **Waiting on you**: needs info, needs a person, or its last build failed.
+- **Pull request**: its pull request is open, draft or published.
+- **Merged**: its pull request merged in the last 7 days. It starts folded; the browser keeps whether you fold a Mat.
+
 The Shelf is the person's open Features that carry no Signal yet, a stray ready aside, work they could give the Go: newest update first, at most 50, then "and N more in the Tracker" as a link. An item with no Tickets is marked as a Lone issue. A Tracker that cannot list a Shelf ([Custom adapters](../custom-adapters.md)) gets "Shelf is not available from this Tracker", and the rest of the page works. The page says when it last read them. When a read fails, it keeps the last lists and marks their age.
+
+### Its marks
+
+A card's mark says where its Ticket stands: a filled disc is **built**, a turning one is **building**, an amber one **needs a person**, and an empty slot is **waiting**. Beside it, an arrow says who moves next: **you** or **Nightjar**.
+
+A card that has built shows its **Steps bar**, one segment per part of the build, in order: **passed**, **passed after a retry or a round**, **failed**, **running** (marked now), **stopped the build**, **not reached** and **not needed**. Each segment names its part and its state in its tooltip.
+
+### A Pull request row
 
 A Pull request row on the Board, and in Today's Done, is two lines: the Feature's id and title, then its pull request's draft or published mark, the one worst fact the Code host gave of it, with the mark the Table gives it (a conflict, else red Pull checks, else changes requested, else Pull checks running, else green) and how long ago it opened (`2h ago`, the exact time in its tooltip), with Open pull request as a link under them. Who moves next shows only when it is Nightjar, as a pull request otherwise waits on you. Everything else is in the drawer its title opens: when it opened, every fact the Code host gave, how many recent runs built it, the last run's time and cost, its Tickets and Steps bar, and the cost by part of the build and by model. A Feature handed back while its pull request is open ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)) leads its row with its Cause beside Waiting on you's amber diamond and one short line of why (a Review's Open issues counted, as `2 Open issues (Standards, Spec)`, else its reason's first line), then Answer before Open pull request; the drawer lists its Open issues, its whole reason and every line of its Next step. Waiting on you's Mat says how many such Features stand in Pull request (`+1 handed back, in Pull request`), so its count never reads as nothing waiting while one does. On a wide Board a Mat with nothing in it takes half a column, leaving the room to the Mats that hold Features.
 
-The Table (`/#table`) lists every Feature as one row, under a head row for each Standing with its mark, its name and how many of its rows show; the heads hide while a column's sort mixes the Standings. A Pull request row's Outcome marks each fact of its pull request with a shape of its own as well as a colour: a conflict as a red square with a bang, Pull checks red as a ring with a cross, changes requested as an amber diamond, Pull checks running as a half-filled ring, Pull checks green as a green disc with a tick. The first three sit on a tinted chip, as each one stands in the way. Those to fix (a conflict or red Pull checks) come first, then changes requested, then running checks, then green ones, and the Pull request head counts each fact by its mark, such as "1 conflict" and "2 Pull checks green". Whether a pull request is a draft is in its link. The Board's Pull request Mat draws the same marks on its cards, lists those to fix first, and counts each fact beside its name, a mark and a number each (under the name where the Mats stand side by side). On Today, Your move's Pull checks red, Merge conflict and Changes requested groups wear the same mark and chip on their name, and a pull request in Done shows its facts by their marks. The Overview's Pull request section does the same as the Table: its rows to fix first, each fact by its mark at the row's end, and a count of each fact beside its name. On the Fleet, a Feature in Pull request that is still in play there (its Build handed back or failed after its draft opened) shows the same marks after its Standing, worst first, and a Sweep grid's Pull checks column draws them too.
+## The Table
 
-A Feature's title on Waiting on you, the Queue or the Shelf opens its detail panel (Escape or Close shuts it), read from the Tracker as it opens: the spec, then its Tickets in Build order, each open or closed with its Signals, what blocks it, and its acceptance criteria folded until opened. A Lone issue's body is both its spec and its one Ticket. Tracker text shows as Markdown with its HTML stripped, so a body cannot run anything on the page; a failed read says why in the panel, with a link to the Feature on the Tracker. The page reads the Tracker and never assigns, comments or moves a Tracker state (ADR 0009, ADR 0002).
+The Table (`/#table`) lists every Feature as one row, under a head row for each Standing. Each head has the Standing's mark, its name and how many of its rows show; the heads hide while a column's sort mixes the Standings. A Pull request row's Outcome marks each fact of its pull request with a shape of its own as well as a colour: a conflict as a red square with a bang, Pull checks red as a ring with a cross, changes requested as an amber diamond, Pull checks running as a half-filled ring, Pull checks green as a green disc with a tick. The first three sit on a tinted chip, as each one stands in the way. Those to fix (a conflict or red Pull checks) come first, then changes requested, then running checks, then green ones, and the Pull request head counts each fact by its mark, such as "1 conflict" and "2 Pull checks green". Whether a pull request is a draft is in its link. The Board's Pull request Mat draws the same marks on its cards, lists those to fix first, and counts each fact beside its name, a mark and a number each (under the name where the Mats stand side by side). On Today, Your move's Pull checks red, Merge conflict and Changes requested groups wear the same mark and chip on their name, and a pull request in Done shows its facts by their marks. The Overview's Pull request section does the same as the Table: its rows to fix first, each fact by its mark at the row's end, and a count of each fact beside its name. On the Fleet, a Feature in Pull request that is still in play there (its Build handed back or failed after its draft opened) shows the same marks after its Standing, worst first, and a Sweep grid's Pull checks column draws them too.
+
+The Table's rows carry the same Steps bar as the Board's cards ([Its marks](#its-marks)).
+
+## The Overview
+
+The Overview (`/#overview`) is the whole run on one page: the run's current build, what waits on you, the Queue, the open pull requests, the Last seven days counts with one line of the last 30 days, and every Logbook. Its Pull request section reads as the Table's does, and a count of the Last seven days opens the Table filtered by its outcome.
 
 ## The Fleet: Stop, Give the Go, Take over
 
@@ -32,7 +81,7 @@ A Building line's cost includes the Session in flight, estimated from its Transc
 
 Under a line whose latest Build Failed or was Handed back, a row says why: the Cause its Logbook recorded (such as **Machine problem** or **Stranded**) and the reason, to two lines, then what to do about it, such as "Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again." A Build that ended with no outcome reads as Stranded. A Building line that is Stuck or Costly gets the same row: Stuck says nothing has been written to its Logbook or its Transcript for your Stuck time, and to open its Logbook and Stop it if it hangs; Costly says what its running work has cost against its cap, and that you can Stop it or let it run on to its cap, where Nightjar hands it back to you. Open the Feature (the arrow at its line's start) to read each Build's reason whole.
 
-Each mark in a line's run is one of its Builds, oldest first, the latest ringed; a line under the count says what each mark means, with only the marks the lines draw. A Feature with one Build draws its one mark. The marks link to each Build in the Logbook, but they are left out of the Tab order, as the opened Builds hold the same links: **j** and **k** move between the lines shown (or the up and down arrows, from a line's open button), and **o** opens or closes the line you are on. **About the Fleet**, at the end of that line, links here.
+Each mark in a line's run is one of its Builds, oldest first, the latest ringed, drawn in its state's shape and colour: **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** and **Paused**, as the Logbook names them. A Feature with one Build draws its one mark. The marks link to each Build in the Logbook, but they are left out of the Tab order, as the opened Builds hold the same links: **j** and **k** move between the lines shown (or the up and down arrows, from a line's open button), and **o** opens or closes the line you are on.
 
 A Feature whose latest Build opened its draft, or whose draft merged, is settled: it has left the Fleet, which has nothing left to do for it, and you find it on the Board, the Table and Measures, and its history on its Logbook page. When every Feature is settled, the Fleet says nothing is in play.
 
@@ -48,7 +97,7 @@ A Session's page offers the same three buttons in its header, on the Session's B
 
 ## Measures
 
-The **Measures** tab (`/#measures`) says how well the factory has worked over the last 7, 30 or 90 days, 30 until you pick another, each number beside the same number of days before it (an arrow and words such as "$1.10 less"; with no Session recorded before the period it says so). The period you pick is in the URL (`/#measures/7`, `/#measures/90`; `/#measures` alone is 30 days), so a reload keeps it and a period can be bookmarked; on the tab, the keys 7, 3 and 9 pick 7, 30 and 90 days, as the buttons do (not while you type in a field, nor with a modifier held).
+The **Measures** tab (`/#measures`) says how well the factory has worked over the last 7, 30 or 90 days. It shows 30 until you pick another, each number beside the same number of days before it (an arrow and words such as "$1.10 less"; with no Session recorded before the period it says so). The period you pick is in the URL (`/#measures/7`, `/#measures/90`; `/#measures` alone is 30 days), so a reload keeps it and a period can be bookmarked; on the tab, the keys 7, 3 and 9 pick 7, 30 and 90 days, as the buttons do (not while you type in a field, nor with a modifier held).
 
 A figure that rests on fewer than three merges or drafts in this period or the one before, or whose merges are outnumbered by drafts not read from the Code host yet, gets no arrow and says why in words ("1 merge, too few to compare", "too soon to compare"): Merged pull requests rests on the drafts it is out of, Autonomy, the spend per merged pull request and the time to merge on the merges, the median cost per pull request and the time to one on the drafts. Lost or reworked keeps its arrows, since dollars over a whole window are no small sample, unless the days before spent nothing ("nothing spent the 30 days before").
 
@@ -95,7 +144,7 @@ A row with nothing to change, such as a Pause on a Rate limit, says so.
 
 **Flow** follows the Builds that began from the Go in the window, as its heading says: how many began, how many of them opened a draft and how many merged (a set apart from the figures', which count every draft opened in the window whenever its Build began), and how many were handed back, failed or stopped; under it, one line counts the window's Sessions by how they ended (done, failed, paused, stopped, questions or gave up, read from each ledger line's `end`, and for a line written before it had one, from the words of its outcome) with the median a Session ran. Under every period, set apart by a line, as it counts its own 30 days whichever period is picked, **Retros** measures each Retro whose Feature's pull request merged (the record's `feature`, the pull request its Logbook opened, and the merge time the Code host gave), newest merge first, each headed by its Feature's number and title, the Retro that made it and the day it merged: a small table compares the Builds started in the 30 days before the merge with those started after it, by the share of their Sessions that failed or handed work back, Fix and Quick rounds per Ticket, Review issues per Build on each axis (each issue once per Build), Review rounds per Build, and a person's commits (those with no `Factory-` trailer) per merged pull request, and a Change column says how each moved, with an arrow and words and no colour ("15 points lower", "0.1 fewer per Build", "the same"). A side of fewer than five Builds shows its counts alone ("2 of 9 Sessions", "3 fix rounds, 2 Tickets"), never a share or a rate, and its table draws no change ("too few Builds to compare"); the after side reads "12 days so far" until it has its 30 days. A Retro that proposed a Feature none is linked to is named under the tables as not measured, with the command that makes its Feature from its file (`nightjar create .factory/plans/retro-<date>.md`) ready to copy, and a note that a Feature already made without its file cannot be linked; with no Retro's Feature merged, the section says so. The advice to run `nightjar retro` in Lost or reworked links to it.
 
-The Overview keeps one line of the last 30 days under its Last seven days counts (Lost or reworked with its share of that month's spend, "$38.77, 52% of $73.88", Merged pull requests, Autonomy, both costs, named as the tab names them) with a link to the tab. Beside the period switch, "How these are counted" opens this section.
+The Overview keeps one line of the last 30 days under its Last seven days counts (Lost or reworked with its share of that month's spend, "$38.77, 52% of $73.88", Merged pull requests, Autonomy, both costs, named as the tab names them) with a link to the tab.
 
 ### Where the numbers come from
 
@@ -110,6 +159,12 @@ A Feature's page (`/features/42`) has a **Copy Case file** button over its conte
 The page serves the same Markdown at `/features/42/case-file.md` as `text/markdown`, made by the module `nightjar diagnose` prints from, so the button and the command never differ ([Diagnose a stuck Feature](troubleshooting.md#diagnose-a-stuck-feature-nightjar-diagnose)). It reads the Tracker and the Code host the page already holds, and writes nothing; a read that fails says `could not read` in its section and the rest still prints. A Feature nothing was recorded for on this machine has no button, and its Case file answers 404.
 
 The Feature's Logbook, and each Session's page, are in [The Logbook](logbook.md).
+
+## The Handbook
+
+The **?** button at the top of every view and page opens **How this works**: a short box with what the page is for, read from its part of this guide, a link to each section under that part, and **Read more**. Escape, the button again, or a click outside it closes it.
+
+Read more, and each link, opens the Handbook (`/handbook`), these Articles served by `nightjar ui` itself from the copy installed with Nightjar, so they match the version you run and need no network. Its sidebar starts with the way back to the page you came from, then lists every Article in the groups of [the docs' index](README.md), with the open Article's sections under it. A link to another Article stays in the Handbook; a link to any other file opens it on GitHub, and a picture of the page opens the docs site's copy.
 
 ## The page in a window of its own
 

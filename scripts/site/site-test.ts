@@ -6,7 +6,13 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playw
 import { z } from 'zod';
 import { ARTICLES, INDEX, OUT } from './build.js';
 import { SAMPLE, Samples, shortfalls } from './contrast.js';
-import { plain, readArticle, readIndex, type Block, type Index } from './reader.js';
+import {
+	plain,
+	readArticle,
+	readIndex,
+	type Block,
+	type Index
+} from '../../src/handbook/reader.js';
 import { rank, type SearchEntry } from './search.js';
 import { BASE, serveSite } from './serve.js';
 

@@ -211,7 +211,7 @@ import {
 } from './ui-logbook-map.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
-import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
+import { MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
@@ -226,6 +226,14 @@ import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
+import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
+import {
+	HOW_VIEWS,
+	handbookPage as handbookContent,
+	howBox,
+	howButton,
+	type HowPlace
+} from './ui-handbook.js';
 import {
 	browserScript,
 	joinScripts,
@@ -455,7 +463,7 @@ function header(
 		typeof account?.name === 'string' && account.name !== ''
 			? html` <span class="account">signed in as ${escape(account.name)}</span>`
 			: html``;
-	return html`<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>${heldHtml(held)}`;
+	return html`<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}${HOW_BUTTONS}</header>${heldHtml(held)}`;
 }
 
 // What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
@@ -1206,7 +1214,7 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 			return html`<li class="seg ${s.state}" title="${text}"><span class="sr">${text}</span></li>`;
 		})
 	);
-	// a build in flight, on its card, names every stage under its segment, so what the build has done and has still to do reads without the Key or the Logbook; the stage it is in is said in words
+	// a build in flight, on its card, names every stage under its segment, so what the build has done and has still to do reads without How this works or the Logbook; the stage it is in is said in words
 	if (caption && card.stages !== undefined && stages.some((s) => s.state === 'running'))
 		return html`<ol class="stepsbar named" aria-label="Steps bar of ${of}">${joinHtml(
 			stages.map((s) => {
@@ -1218,12 +1226,6 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 		)}</ol>`;
 	return html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
 }
-
-const STEPS_LEGEND = html`<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${joinHtml(
-	(['passed', 'retried', 'failed', 'running', 'stopped', 'notReached', 'notNeeded'] as const).map(
-		(s) => html`<span><i class="seg ${s}"></i>${escape(STATE_TEXT[s])}</span>`
-	)
-)}</p>`;
 
 interface Features {
 	// each is undefined while the lists are not known or not read yet
@@ -2366,9 +2368,6 @@ const STANDING_SENTENCES = {
 	merged: 'Its pull request merged in the last 7 days.'
 } as const satisfies Readonly<Record<Standing, string>>;
 
-// The Standings in the Board's Key, each with its sentence: the Mats show only their names
-const STANDINGS_KEY = html`<dl class="legend standings">${joinHtml(STANDINGS.map((s) => html`<div><dt>${escape(STANDING_WORDS[s])}</dt><dd>${STANDING_SENTENCES[s]}</dd></div>`))}</dl>`;
-
 // Merged starts folded; the page's script keeps what the person chose in the browser
 const STARTS_FOLDED: Standing = 'merged';
 
@@ -2494,8 +2493,6 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): Html {
 	return html`<div class="help" id="help-${escape(card.id)}" hidden><ol>${joinHtml(steps.map((x) => html`<li>${x}</li>`))}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
-const LEGEND = html`<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>waiting</span><span><span class="mover you"><i class="mv"></i></span>you move next</span><span><span class="mover nightjar"><i class="mv"></i></span>Nightjar moves next</span></p>`;
-
 // Waiting on you's head says how many Features handed back to the person stand in Pull request (docs/adr/0042), so its count never reads as nothing waiting while one does
 function handedInPull(all: Features): Html | '' {
 	const n = all.pull.filter((c) => c.back !== undefined).length;
@@ -2548,7 +2545,7 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 		merged: group('merged', mergedTally(all), mergedBody(all, links))
 	};
 	return joinHtml([
-		html`<div class="board">${keyOf(joinHtml([LEGEND, STEPS_LEGEND, STANDINGS_KEY]))}<div class="cols"><div class="left">`,
+		html`<div class="board"><div class="cols"><div class="left">`,
 		html`<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>State</span><span>Time and cost</span></div>`,
 		html`<div class="mats">${joinHtml(BOARD_ORDER.map((s) => mats[s]))}</div>`,
 		html`</div></div></div>`
@@ -2990,7 +2987,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			note = html`${note}<p class="empty">Waiting on you is not available from this Tracker</p>`;
 		if (all.shelfCannotList) note = html`${note}<p class="empty">${SHELF_CANNOT}</p>`;
 	}
-	return html`<div class="table">${keyOf(STEPS_LEGEND)}<div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? html`<p class="empty">no Features</p>` : ''}${shelfMore(all, lists, links)}</div>`;
+	return html`<div class="table"><div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? html`<p class="empty">no Features</p>` : ''}${shelfMore(all, lists, links)}</div>`;
 }
 
 const sessionsText = (n: number) => (n === 1 ? html`1 Session` : html`${n} Sessions`);
@@ -3446,6 +3443,12 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
 
+// Each view's ? button, in the run header; the page shows the open view's (src/ui-style.ts)
+const HOW_BUTTONS = joinHtml(HOW_VIEWS.map((v) => howButton(v, true)));
+
+// Each view's How this works, outside the header so an event that draws the header again leaves an open one be
+const howBoxes = () => joinHtml(HOW_VIEWS.map((v) => howBox(shippedHandbook(), v, `/#${v}`)));
+
 const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
 	const [before = html``, main = ''] = splitHtml(panels, MAIN);
 	// the counts part is in the sidebar already, from the counts it was worked out from
@@ -3465,11 +3468,11 @@ ${APP_HEAD}
 ${sidebar(links, 'views', counts)}
 <div id="top">${top}</div>
 <div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
+${howBoxes()}
 ${FEATURE_DIALOG}
 ${scriptElement(SCRIPT)}
 ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
-${scriptElement(KEY_SCRIPT)}
 ${scriptElement(MORPH_SCRIPT)}
 </body>
 </html>
@@ -3527,7 +3530,9 @@ function shell(
 		place = 'none',
 		actions = '',
 		trail = '',
-		counts = NO_SIDE_COUNTS
+		counts = NO_SIDE_COUNTS,
+		help = null,
+		side = null
 	}: {
 		events?: Html | null;
 		scripts?: readonly Script[];
@@ -3538,12 +3543,18 @@ function shell(
 		actions?: Html | '';
 		// the way back to where the person came from (src/ui-trail.ts), at the left of the same strip, which is the page's head
 		trail?: Html | '';
+		// the place whose How this works the ? button at the strip's end opens, and the page's own path for the Handbook's way back
+		help?: { readonly place: HowPlace; readonly from: string } | null;
+		// a sidebar in place of the page's own, as the Handbook's
+		side?: Html | null;
 	} = {}
 ): Html {
+	const box = help === null ? html`` : howBox(shippedHandbook(), help.place, help.from);
+	const ask = box === '' || help === null ? '' : howButton(help.place);
 	const bar =
-		trail === '' && actions === ''
+		trail === '' && actions === '' && ask === ''
 			? html``
-			: html`<div class="pagebar">${trail}${actions === '' ? '' : html`<div class="pagebar-do" role="group" aria-label="Case file">${actions}</div>`}</div>`;
+			: html`<div class="pagebar">${trail}${actions === '' ? '' : html`<div class="pagebar-do" role="group" aria-label="Case file">${actions}</div>`}${ask}</div>`;
 	return html`<!doctype html>
 <html lang="en">
 <head>
@@ -3555,11 +3566,10 @@ ${APP_HEAD}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-${sidebar(links, place, counts)}${bar}
+${side ?? sidebar(links, place, counts)}${bar}
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
-${scriptElement(SHELL_SCRIPT)}
-${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
-</body>
+${box}${scriptElement(SHELL_SCRIPT)}
+${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}</body>
 </html>
 `;
 }
@@ -3571,8 +3581,9 @@ const sessionShell = (
 	links: Links,
 	scripts: readonly Script[] = [],
 	counts: SideCounts = NO_SIDE_COUNTS,
-	trail: Html | '' = ''
-) => shell(title, html`Session`, main, links, { scripts, counts, trail });
+	trail: Html | '' = '',
+	help: { readonly place: HowPlace; readonly from: string } | null = null
+) => shell(title, html`Session`, main, links, { scripts, counts, trail, help });
 
 const headField = (name: Html, value: Html) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
 
@@ -3802,7 +3813,8 @@ export function sessionPage(
 			links,
 			[TRANSCRIPT_SCRIPT, ...acts],
 			counts,
-			trail
+			trail,
+			{ place: 'session', from: `/sessions/${encodeURIComponent(session.id)}` }
 		);
 	return shell(
 		title,
@@ -3813,7 +3825,8 @@ export function sessionPage(
 			events: escape(`/sessions/${session.id}/events${queryOf(undefined, links.from)}`),
 			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, MORPH_SCRIPT, ...acts],
 			counts,
-			trail
+			trail,
+			help: { place: 'session', from: `/sessions/${encodeURIComponent(session.id)}` }
 		}
 	);
 }
@@ -4262,6 +4275,7 @@ export function logbookPage(
 		{
 			events,
 			actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '',
+			help: { place: 'logbook', from: `/features/${encodeURIComponent(book.feature)}` },
 			trail: logbookTrail(
 				book.feature,
 				titlesOf(view, tracker?.last ?? null).get(book.feature),
@@ -4286,6 +4300,17 @@ const caseFileHref = (feature: string, repo?: string) =>
 const caseFileButton = (href: string) =>
 	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
+// `/handbook` and `/handbook/<slug>`: an Article shipped with Nightjar, with the Handbook's own sidebar in place of the page's, its way back leading to `from` (src/ui-handbook.ts)
+export function handbookPage(
+	slug: string,
+	from: string | null,
+	links: Links = NO_LINKS
+): { status: number; page: string } {
+	const got = handbookContent(shippedHandbook(), slug, from ?? '/');
+	const page = shell(got.title, html`Handbook`, got.main, links, { side: got.side });
+	return { status: got.status, page };
+}
+
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
 export async function workflowsPage(
 	root: string,
@@ -4294,7 +4319,8 @@ export async function workflowsPage(
 ): Promise<string> {
 	return shell('nightjar: Workflows', html`Workflows`, await workflowsMain(root), links, {
 		place: 'workflows',
-		counts
+		counts,
+		help: { place: 'workflows', from: WORKFLOWS_PATH }
 	});
 }
 
@@ -4316,6 +4342,7 @@ export async function workflowPage(
 	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, {
 		place: 'workflows',
 		counts,
+		help: { place: 'workflows', from: `${WORKFLOWS_PATH}/${encodeURIComponent(anchor)}` },
 		trail: got.name === undefined ? '' : workflowTrail(got.name)
 	});
 	return { status: 200, page };
@@ -4857,6 +4884,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				const { panels, counts } = drawNow();
 				res.end(PAGE(panels, linksFor(o.root, origin), counts));
 			}
+		} else if (
+			pathOf(req.url) === HANDBOOK_PATH ||
+			pathOf(req.url).startsWith(`${HANDBOOK_PATH}/`)
+		) {
+			// the rest of the path names an Article by its file's name, `cli`; anything the Handbook lacks is its 404
+			const url = urlOf(req.url);
+			const slug = url.pathname.slice(HANDBOOK_PATH.length + 1).replace(/\/+$/, '');
+			const { status, page } = handbookPage(
+				/^[a-z0-9-]*$/.test(slug) ? slug : '\0',
+				url.searchParams.get('from'),
+				linksFor(o.root, origin)
+			);
+			htmlHead(res, status, false);
+			res.end(req.method === 'HEAD' ? undefined : page);
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {
 			htmlHead(res, 200, false);
 			// the page reads each Step's prompt file, which takes a turn

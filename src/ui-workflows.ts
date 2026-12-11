@@ -18,7 +18,6 @@ import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
 import {
 	arrowSvg,
-	keyOf,
 	loopSvg,
 	MAP_SCRIPT,
 	mapRegion,
@@ -830,31 +829,12 @@ function mapSvg(map: WorkflowMap): Html {
 	]);
 }
 
-// The legend under the map: who does a box by its mark, a Step of this Workflow, a box that is off, a round, and the check's fix rounds every box that runs the check has.
-function legendHtml(map: WorkflowMap): Html {
+// The line under the map, said once for the map and the table alike, so neither repeats it on every box: the check's fix rounds every box that runs the check has.
+function checkLineHtml(map: WorkflowMap): Html {
 	const check = map.boxes.flatMap((b) => b.caps).find((c) => c.kind === 'check');
-	const item = (icon: Html, text: string) => html`<li>${icon}${escape(text)}</li>`;
-	const swatch = (cls: Html) => html`<span class="wf-swatch ${cls}" aria-hidden="true"></span>`;
-	return joinHtml([
-		html`<div class="wf-key">`,
-		keyOf(
-			joinHtml([
-				html`<ul class="wf-legend" aria-label="Legend">`,
-				item(markIcon('agent'), WHO_TEXT.agent),
-				item(markIcon('nightjar'), WHO_TEXT.nightjar),
-				item(markIcon('person'), WHO_TEXT.person),
-				map.workflow === null ? html`` : item(swatch(html`wf-swatch-own`), 'Step of this Workflow'),
-				item(swatch(html`wf-swatch-off`), 'Off in factory.json'),
-				item(html`<span class="wf-loop-key" aria-hidden="true"></span>`, 'Goes round again'),
-				html`</ul>`
-			])
-		),
-		html`</div>`,
-		// said once for the map and the table alike, so neither repeats it on every box
-		check === undefined
-			? html``
-			: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`
-	]);
+	return check === undefined
+		? html``
+		: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`;
 }
 
 // What a box's panel says of it: who does it and the states it is in, as a line under its name.
@@ -972,7 +952,7 @@ function loopHtml(map: WorkflowMap): Html {
 		viewSwitchHead(html`loop`, html`The build loop`, html`the loop`),
 		mapRegion(mapSvg(map)),
 		tableHtml(map),
-		legendHtml(map),
+		checkLineHtml(map),
 		html`<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p>${panels}</div></section>`
 	]);
 }

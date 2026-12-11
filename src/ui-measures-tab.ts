@@ -28,7 +28,7 @@ import {
 } from './measures-window.js';
 import type { StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
-import { EXTERNAL, featureHref, sessionHref } from './ui-links.js';
+import { featureHref, sessionHref } from './ui-links.js';
 import { factMark, type PullMark } from './ui-pull-facts.js';
 import type { MeasuresView } from './ui-measures.js';
 import { dollars, idText } from './view-text.js';
@@ -1017,10 +1017,6 @@ function retrosHtml(r: RetroMeasures): Html {
 	return html`<section class="retros" id="${RETROS_ID}" tabindex="-1">${head}${body}${unlinkedHtml(r.unlinked)}</section>`;
 }
 
-// Where the user's guide, the Article on `nightjar ui`, says what each measure counts, opened beside the period switch.
-export const MEASURES_GUIDE =
-	'https://github.com/nonameolsson/nightjar/blob/main/docs/articles/ui.md#measures';
-
 const FIRST_RUN = html`<p class="empty firstrun">No Session is recorded yet. The numbers fill in as Nightjar builds: the first draft pull request gives the median cost and time to a pull request, and the first merge gives Autonomy and the spend per merged pull request.</p>`;
 
 // The Measures tab: the window switch, then one section per window, the picked one shown, and the Retros under them, the same in each.
@@ -1039,14 +1035,13 @@ export function measuresTab(view: MeasuresView | undefined): Html {
 	// the keys each button names to a screen reader, shown to the eye; hidden from a screen reader, which has them already
 	const periods = empty
 		? html``
-		: html`<span class="keys" aria-hidden="true">Press <kbd>7</kbd>, <kbd>3</kbd> or <kbd>9</kbd></span><div class="windows" role="group" aria-label="Period">${switcher}</div>`;
+		: html`<div class="windows" role="group" aria-label="Period">${switcher}</div>`;
 	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is
 	const read =
 		view.readAt === null
 			? html``
 			: html` <small>merges read ${escape(clock(view.readAt))}, once an hour</small>`;
-	const guide = html`<a class="ext guide" href="${MEASURES_GUIDE}" ${EXTERNAL}>How these are counted</a>`;
-	return html`<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="mtools">${guide}${periods}</div></div>${empty ? FIRST_RUN : html`${joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}${retrosHtml(view.retros)}`}</div>`;
+	return html`<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="mtools">${periods}</div></div>${empty ? FIRST_RUN : html`${joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}${retrosHtml(view.retros)}`}</div>`;
 }
 
 // The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost or reworked first, with its share of that month's spend, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.
