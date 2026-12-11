@@ -199,7 +199,7 @@ describe('Today', () => {
 			const html = await page();
 			const yours = bandOf(html, 'yours');
 			expect(yours).toMatch(
-				/<div class="cgroup lone" data-cause="conflict"><article[^>]*>[^]*?<p class="move"><b class="clabel"><span class="pf cf"><svg class="fm"[^]*?<\/svg>Merge conflict<\/span><\/b> /
+				/<div class="cgroup lone" data-cause="conflict"><article[^>]*>[^]*?<p class="move" title="[^"]+"><b class="clabel"><span class="pf cf"><svg class="fm"[^]*?<\/svg>Merge conflict<\/span><\/b><\/p>/
 			);
 			expect(yours).toContain('<p class="move"><b class="clabel">Cause unknown</b> ');
 			expect(yours).not.toContain('<h3');
@@ -265,7 +265,7 @@ describe('Today', () => {
 			expect(html).toMatch(/your move<\/span> <b data-moves="5">5<\/b>/);
 		});
 
-		it('says in a row the Feature, its Cause’s move and the card’s action, and its title opens the drawer holding the whole reason and the Next step', async () => {
+		it('says in a row the Feature, its Cause’s label (its move as the tooltip, not as words) and the card’s action, and its title opens the drawer holding the whole reason and the Next step', async () => {
 			status().happened({
 				kind: 'needs-info',
 				feature: '4',
@@ -283,7 +283,7 @@ describe('Today', () => {
 			expect(row).toContain('<button type="button" class="open" data-feature="4"');
 			expect(row).toContain('>Audit log</button>');
 			expect(row).toContain(
-				'<p class="move"><b class="clabel">Question to answer</b> Answer the questions on the Tracker, then give the Go again.</p>'
+				'<p class="move" title="Answer the questions on the Tracker, then give the Go again."><b class="clabel">Question to answer</b></p>'
 			);
 			expect(row).toContain(
 				'<div class="act"><a class="act ext" href="https://github.com/o/app/issues/4"'
@@ -390,11 +390,9 @@ describe('Today', () => {
 			expect(actsOf('23')).toEqual(['Give the Go']);
 			expect(actsOf('24')).toEqual(['Give the Go']);
 			expect(actsOf('25')).toEqual(['Give the Go']);
-			// a Cause nothing recorded opens the drawer, and keeps Answer for the Signal that asks
-			expect(actsOf('26')).toEqual(['Open the Feature', 'Answer']);
-			expect(yours).toContain(
-				'<button type="button" class="act" data-feature="26" aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>'
-			);
+			// a Cause nothing recorded keeps Answer for the Signal that asks; its title opens the drawer, so no button repeats it
+			expect(actsOf('26')).toEqual(['Answer']);
+			expect(yours).not.toContain('Open the Feature');
 			// the drawer leads with the Cause's move and gives the same action, but no button to open itself
 			const drawer = html.split('<div data-drawer="24">')[1]?.split('<div data-drawer=')[0] ?? '';
 			expect(drawer).toContain(

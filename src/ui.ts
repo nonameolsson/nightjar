@@ -2740,8 +2740,8 @@ function pullCause(card: PullCard): Cause {
 	return 'unknown';
 }
 
-// One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason and the Next step), its Cause's one-sentence move, and the card's own action
-// `move` is a sentence of the Feature's own that stands in for its Cause's: a Feature handed back for its Blocking Features is no question to answer
+// One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, and the card's own action. The Cause's move is not said on the row: thirteen rows would repeat "give the Go again" and "on the pull request" beside the buttons that say it, so its sentence is the label's tooltip and the drawer's lead.
+// `move` is a sentence of the Feature's own, said on the row: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason
 function yourRow(
 	card: FeatureCard,
 	cause: Cause,
@@ -2753,8 +2753,12 @@ function yourRow(
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
 	// a row alone in its Cause has no head over it: its move leads with the Cause's label
-	const label = lone ? html`<b class="clabel">${causeName(cause)}</b> ` : html``;
-	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${label}${escape(move ?? causeWords(cause).move)}</p>${act}</article>`;
+	const label = lone ? html`<b class="clabel">${causeName(cause)}</b>` : html``;
+	const said = move === null ? html`` : html`${lone ? ' ' : ''}${escape(move)}`;
+	const tip = move === null ? html` title="${escape(causeWords(cause).move)}"` : html``;
+	const line =
+		label === '' && said === '' ? html`` : html`<p class="move"${tip}>${label}${said}</p>`;
+	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
 }
 
 // What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of
@@ -2801,7 +2805,11 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		(cause === 'unknown' ? unknownMove(back, links) : null);
 	for (const c of all.waiting) {
 		const cause = cardCause(c);
-		const action = waitingAction(c, unblock(c, links), links);
+		// no Open the Feature: the row's title opens the drawer
+		const action = waitingAction(c, unblock(c, links), links, {
+			opens: false,
+			...(c.pull === undefined ? {} : { pull: c.pull.url })
+		});
 		const move = moveOf(cause, c);
 		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
 	}
@@ -2811,7 +2819,7 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const u = back === undefined ? null : unblock(back, links);
 		const blocked = back !== undefined && blockedSentence(back) !== null;
 		// its pull request is linked on every row, after the acts of a Cause whose move is made elsewhere
-		const acts = causeActions(c, cause, u, blocked, links, { opens: true, pull: c.url });
+		const acts = causeActions(c, cause, u, blocked, links, { opens: false, pull: c.url });
 		const linked = !blocked && causeWords(cause).acts.includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
 		const move = moveOf(cause, back);
