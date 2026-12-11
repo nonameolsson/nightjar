@@ -12,7 +12,15 @@ import { STOPPED_BY_A_PERSON } from './standing.js';
 import { causeWords } from './cause.js';
 import { slug } from '../scripts/site/reader.js';
 import { readFileSync } from 'node:fs';
-import { FLEET_ARTICLE, stampHtml, stampText } from './ui-fleet.js';
+import {
+	DEFAULT_FLEET_LIMITS,
+	FLEET_ARTICLE,
+	fleetPanel,
+	stampHtml,
+	stampText
+} from './ui-fleet.js';
+import { NO_LINKS } from './ui-links.js';
+import type { SweepRead } from './ui-sweeps.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
@@ -1097,5 +1105,51 @@ describe('stampText', () => {
 		expect(stampHtml(iso)).toBe(`<time datetime="${iso}">${text}</time>`);
 		// a time that does not read stays as it came
 		expect(stampText('soon')).toBe('soon');
+	});
+});
+
+describe('a Sweep grid’s Pull request cell', () => {
+	const words = {
+		shelf: 'Shelf',
+		queue: 'Queue',
+		building: 'Building',
+		waiting: 'Waiting on you',
+		pull: 'Pull request',
+		merged: 'Merged'
+	} as const;
+	const panelWith = (rows: SweepRead['rows']) =>
+		fleetPanel({
+			repos: [],
+			standingWords: words,
+			links: NO_LINKS,
+			now: new Date('2026-05-01T12:00:00Z'),
+			limits: DEFAULT_FLEET_LIMITS,
+			sweeps: { reads: [{ id: '70', title: 'A Sweep', rows }], fault: null }
+		});
+	const row = {
+		title: 'Feature 1',
+		repo: 'o/app',
+		inSweep: true,
+		draft: 'draft',
+		release: null
+	} as const;
+	const cellOf = (page: string) => /<td class="col-checks">([^]*?)<\/td>/.exec(page)?.[1] ?? '';
+
+	it('puts a conflict and changes requested beside the Pull checks, worst first, each as its chip', () => {
+		const cell = cellOf(
+			panelWith([{ ...row, feature: '1', checks: 'green', conflict: true, changes: true }])
+		);
+		expect(cell.replace(/<[^>]*>/g, '')).toBe('conflict changes requested Green');
+		expect(cell).toMatch(/^<span class="pfs"><span class="pf cf">/);
+	});
+
+	it('heads the column Pull request, as it holds more of the pull request than its checks', () => {
+		const page = panelWith([{ ...row, feature: '1', checks: null }]);
+		expect(page).toContain('<th>Draft</th><th>Pull request</th><th>Release</th>');
+		expect(page).not.toContain('<th>Pull checks</th>');
+	});
+
+	it('says not known where it knows none of them', () => {
+		expect(cellOf(panelWith([{ ...row, feature: '1', checks: null }]))).toContain('class="none"');
 	});
 });
