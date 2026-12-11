@@ -6,7 +6,14 @@ import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
 import type { HandedReview } from './status-shape.js';
 import { escape, html, joinHtml } from './html.js';
-import { aboutCard, partsOf, runCard, standingLine } from './ui-logbook-map.js';
+import {
+	aboutCard,
+	mergedLine,
+	partsOf,
+	runCard,
+	standingLine,
+	withMerge
+} from './ui-logbook-map.js';
 import { fromPartial } from '@total-typescript/shoehorn';
 
 let minute = 0;
@@ -752,6 +759,66 @@ describe('the run card', () => {
 		expect(standingLine(parts, latest('handedBack'), html`Ticket 1`, '', answer)).not.toContain(
 			'Answer'
 		);
+	});
+
+	describe('a Feature whose pull request merged', () => {
+		const merged = { url: 'https://example.test/pull/9', at: '2026-01-02T09:00:00.000Z' };
+
+		it('leads with Merged, when, and the pull request, and says nothing more after a draft opened', () => {
+			const line = mergedLine(merged, latest('draftOpened'));
+			expect(line).toMatch(
+				/^<div class="lb-standing lb-merged lb-is-done"><p class="lb-head">.*<strong>Merged<\/strong> <span><time datetime="2026-01-02T09:00:00.000Z">/
+			);
+			expect(line).toContain('href="https://example.test/pull/9"');
+			expect(line).not.toContain('Before it merged');
+			expect(mergedLine(merged, null)).not.toContain('Before it merged');
+		});
+
+		it('says how the last build ended as history, by the words for each end', () => {
+			for (const [state, words] of [
+				['handedBack', 'was handed back'],
+				['failed', 'failed'],
+				['stopped', 'was stopped'],
+				['paused', 'paused']
+			] as const)
+				expect(mergedLine(merged, latest(state, 'why'))).toContain(
+					`<p class="lb-note">Before it merged, its last build ${words}: why.</p>`
+				);
+		});
+
+		it('folds the Open issues of a hand-back for its Review, and offers no choice', () => {
+			const handed: HandedReview = {
+				open: [
+					{ axis: 'spec', text: 'Pick a scope.', fix: 'person' },
+					{ text: 'Name it.', fix: 'agent' }
+				],
+				rounds: { used: 2, limit: 3 },
+				reviewUsd: 1.5
+			};
+			const line = mergedLine(
+				merged,
+				latest('handedBack', 'its Review still asks for changes'),
+				handed
+			);
+			expect(line).toContain(
+				'<details class="lb-was"><summary>The 2 Open issues it left</summary>'
+			);
+			expect(line).toContain('<b>Spec</b> Pick a scope.');
+			expect(line).not.toContain('lb-choices');
+			expect(line).not.toContain('Review rounds used');
+			expect(line).not.toContain('Last run');
+		});
+
+		it('ends the map with a Merged part, and draws none before a merge', () => {
+			const parts = partsOf(whole(), null);
+			const ended = withMerge(parts, merged);
+			expect(ended).toHaveLength(parts.length + 1);
+			expect(ended.at(-1)).toMatchObject({ kind: 'merged', name: 'Merged', state: 'done' });
+			expect(withMerge(parts, null)).toHaveLength(parts.length);
+			expect(withMerge([], merged)).toHaveLength(0);
+			const card = runCard(ended, entries);
+			expect(card).toContain('The pull request merged <time datetime="2026-01-02T09:00:00.000Z">');
+		});
 	});
 
 	describe('a Build handed back for its Review', () => {
