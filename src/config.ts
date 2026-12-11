@@ -19,6 +19,9 @@ const repo = z
 	.optional()
 	.meta({ description: 'owner/name on GitHub; when left out, read from the origin remote' });
 
+// What `tracker.reach` is when `factory.json` leaves it out: one run builds in the Home repo alone.
+export const DEFAULT_REACH = 'repo';
+
 const GitHubTracker = z
 	.strictObject({
 		type: z.literal('github'),

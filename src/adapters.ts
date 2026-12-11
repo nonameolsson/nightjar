@@ -14,7 +14,7 @@ import {
 	type ReferencesAs
 } from './azure-devops/index.js';
 import type { CodeHost } from './code-host.js';
-import { CONFIG_FILE, ConfigError, type Config } from './config.js';
+import { CONFIG_FILE, ConfigError, DEFAULT_REACH, type Config } from './config.js';
 import { run, type Env } from './git.js';
 import {
 	GitHubApi,
@@ -255,7 +255,7 @@ const TRACKERS: {
 	},
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
-		const reach = spec.reach ?? 'repo';
+		const reach = spec.reach ?? DEFAULT_REACH;
 		const tracker = new GitHubTracker(
 			named,
 			m.gh,
