@@ -32,6 +32,29 @@ export const CHECK_OUTPUT = '.factory/check/output.log';
 // Where a red quickCheck's whole output is written, beside the check's, for a Quick round to grep.
 export const QUICK_OUTPUT = '.factory/check/quick.log';
 
+// Where the whole log of each failed Pull check is written for a Pull-check fix to grep, relative to the worktree, beside the check's own output: `1.log` for the first failed check, and so on. Its folder holds a .gitignore of `*`, so no commit ever holds it.
+export const PULL_LOGS = '.factory/check/pull';
+
+// The path of the `n`th failed Pull check's saved log (counting from 1), relative to the worktree.
+export const pullLogPath = (n: number) => `${PULL_LOGS}/${String(n)}.log`;
+
+// Writes each Pull check's whole log, `logs[i]` being the `i`th failed check's (undefined where the Code host read none), after removing what an earlier round left. Gives the path each was written to, relative to `cwd`, and undefined for a check with no log or one that could not be written: a report names no file it could not write.
+export function savePullLogs(
+	cwd: string,
+	logs: readonly (string | undefined)[]
+): (string | undefined)[] {
+	try {
+		rmSync(join(cwd, PULL_LOGS), { recursive: true, force: true });
+	} catch {
+		// a stale log is overwritten below, or stays where nothing names it
+	}
+	return logs.map((log, i) => {
+		if (log === undefined) return undefined;
+		const path = pullLogPath(i + 1);
+		return saveOutput(cwd, path, log) ? path : undefined;
+	});
+}
+
 // Also runs the worktree setup command, with the environment the run hands every command.
 export type RunCheck = (command: string, cwd: string, env: Env) => Promise<CheckResult>;
 

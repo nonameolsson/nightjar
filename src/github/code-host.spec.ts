@@ -398,6 +398,11 @@ describe('GitHubCodeHost lists its drafts', () => {
 		expect(tail).toHaveLength(2000);
 		expect(tail.at(-1)).toBe('##[error]Process completed with exit code 1.');
 		expect(tail).not.toContain('line 0');
+		// the whole log too, unstamped as the tail is, for the Pull-check pass to save
+		const whole = (failed?.log ?? '').split('\n');
+		expect(whole).toHaveLength(2052);
+		expect(whole[0]).toBe('line 0');
+		expect(whole.at(-1)).toBe('##[error]Process completed with exit code 1.');
 	});
 
 	it('counts each red conclusion as failed, and neither skipped nor neutral', async () => {

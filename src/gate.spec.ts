@@ -3,6 +3,7 @@ import {
 	gateReport,
 	OUTPUT_CHARS,
 	outputEndOf,
+	pullChecksGate,
 	pullChecksReport,
 	sandboxBlockedIn,
 	testFile,
@@ -424,5 +425,33 @@ describe('pullChecksReport', () => {
 		expect(report).toContain('line 1000 ');
 		expect(report).toContain('## sonar\n\nThe log:\nCoverage is 40%');
 		expect(report).not.toContain(ESC);
+	});
+
+	it('names each saved log in the section of its check, and lists the files of the logs it cut', () => {
+		const { report, whole } = pullChecksGate(
+			[
+				{ check: 'CI / big', job: 'big', step: 'Run it', logTail: long(1000) },
+				{ check: 'CI / small', job: 'small', step: 'Run it', logTail: 'one line' },
+				{ check: 'CI / huge', job: 'huge', step: 'Run it', logTail: long(2000) },
+				{ check: 'sonar', job: '', step: '', logTail: 'Coverage is 40%' }
+			],
+			['.factory/check/pull/1.log', '.factory/check/pull/2.log', '.factory/check/pull/3.log']
+		);
+		const section = (name: string) => report.split('\n\n## ').find((s) => s.startsWith(name)) ?? '';
+		expect(section('CI / big')).toContain(
+			'is in `.factory/check/pull/1.log`: grep it for what is cut'
+		);
+		expect(section('CI / small')).toContain('`.factory/check/pull/2.log`');
+		expect(section('CI / huge')).toContain('`.factory/check/pull/3.log`');
+		expect(section('sonar')).not.toContain('grep it');
+		// a log that fit the report is not offered to the reader; a check with no file never is
+		expect(whole).toEqual(['.factory/check/pull/1.log', '.factory/check/pull/3.log']);
+	});
+
+	it('names no file where none was saved, as for a Code host that gives only a log tail', () => {
+		const failed = [{ check: 'CI / big', job: 'big', step: 'Run it', logTail: long(1000) }];
+		expect(pullChecksGate(failed)).toMatchObject({ whole: [] });
+		expect(pullChecksReport(failed)).not.toContain('grep it');
+		expect(pullChecksReport(failed, [undefined])).toBe(pullChecksReport(failed));
 	});
 });

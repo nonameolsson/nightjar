@@ -571,8 +571,23 @@ describe('a fix round', () => {
 			expect(prompt).toContain('grep that file for what is cut');
 		});
 
-		it('never in a Pull-check fix, fresh or resumed, which holds only the Code host’s log tail', async () => {
+		it('to a Pull-check fix, fresh or resumed, for each log its report cut and names', async () => {
+			const logs = ['.factory/check/pull/1.log', '.factory/check/pull/3.log'];
 			for (const fresh of [false, true]) {
+				const one = await promptOf({ ...pullChecksFix(fresh), wholeLogs: logs.slice(0, 1) });
+				expect(one).toContain(READER);
+				expect(one).toContain('you may hand it to the Helper');
+				expect(one).toContain(`\`${logs[0] ?? ''}\``);
+				const both = await promptOf({ ...pullChecksFix(fresh), wholeLogs: logs });
+				expect(both).toContain(READER);
+				for (const file of logs) expect(both).toContain(`\`${file}\``);
+			}
+		});
+
+		it('never to a Pull-check fix whose report cut no saved log, whatever the check’s own output log is', async () => {
+			for (const fresh of [false, true]) {
+				expect(await promptOf(pullChecksFix(fresh))).not.toContain(READER);
+				expect(await promptOf({ ...pullChecksFix(fresh), wholeLogs: [] })).not.toContain(READER);
 				const prompt = await promptOf({ ...pullChecksFix(fresh), whole: CHECK_OUTPUT });
 				expect(prompt).not.toContain(READER);
 			}

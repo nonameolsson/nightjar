@@ -537,13 +537,16 @@ export interface OnBase {
 // The Helper that reads a red check's whole saved output (plugin/nightjar-session/agents/check-reader.md), by its full name.
 export const CHECK_READER = 'nightjar-session:check-reader';
 
-// What the last rule says of the output the report cuts: grep the file the report names, and when `whole` (that file, as the report cut the output and named it) is given, the check reader is a choice to read it instead.
-const cutRule = (whole: string | undefined) =>
-	`- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.${
-		whole === undefined
+// What the last rule says of the output the report cuts: grep the file the report names, and when `whole` (the files, as the report cut their output and named them) is given, the check reader is a choice to read each instead. The Pull-check fix's report may cut several logs, each in a file of its own.
+const cutRule = (whole: string | readonly string[] | undefined) => {
+	const files = whole === undefined ? [] : typeof whole === 'string' ? [whole] : whole;
+	const many = files.length > 1;
+	return `- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.${
+		files.length === 0
 			? ''
-			: ` This report cut it: instead of reading ${code(whole)} yourself, you may hand it to the Helper ${code(CHECK_READER)} (the Agent tool, with ${code('subagent_type')} set to that name), which reads the file and answers with the failing tests, their assertions and the likely cause, so your context holds the answer and not the log. It is a choice: Nightjar does not require the call.`
+			: ` This report cut ${many ? 'them' : 'it'}: instead of reading ${files.map((file) => code(file)).join(', ')} yourself, you may hand ${many ? 'each' : 'it'} to the Helper ${code(CHECK_READER)} (the Agent tool, with ${code('subagent_type')} set to that name${many ? ', one call a file' : ''}), which reads the file and answers with the failing tests, their assertions and the likely cause, so your context holds the answer and not the log. It is a choice: Nightjar does not require the call.`
 	}`;
+};
 
 // The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change, which stayed red when the check ran again; `whole` is the file holding the whole output, when the report cut the output and names it.
 function redRules(
@@ -664,13 +667,23 @@ const pullChecksCause = (check: string, quick?: string) =>
 	`The draft pull request of this branch is open, and its Pull checks fail. The Code host runs them on the head commit in its own environment, apart from the repo's check, ${code(check)}, which passed here; they can fail where it passed, such as on a missing setting, another OS or a step the repo's check leaves out. Fix the cause in the code or in the repo's own files, so that the Pull checks pass and ${code(check)} still does. Nightjar runs ${code(check)} after you and pushes only a green fix, as a new commit.${quick === undefined ? '' : ` Before that it runs the quick command, ${code(quick)}; run it yourself before you answer, as a red one costs a Quick round.`}`;
 
 // The Session that made the branch's head commit, resumed after the draft pull request's Pull checks failed; `report` is in the gate report's shape.
-export function pullChecksPrompt(check: string, report: string, quick?: string): string {
+// `whole` are the saved log files of the checks whose logs the report cut: the round is offered the check reader for them (`cutRule`); empty or left out, none is offered.
+export function pullChecksPrompt(
+	check: string,
+	report: string,
+	quick?: string,
+	whole: readonly string[] = []
+): string {
 	return `${pullChecksCause(check, quick)}
 
-The same rules hold: do not commit or push, and answer with the same structured output: outcome "built" with a summary of what you changed, or outcome "questions" when you cannot fix it from here, each question with the answer you recommend.
+The same rules hold: do not commit or push, and answer with the same structured output: outcome "built" with a summary of what you changed, or outcome "questions" when you cannot fix it from here, each question with the answer you recommend.${pullLogsRule(whole)}
 
 ${report}`;
 }
+
+// The rule that offers the check reader for the cut logs of the failed Pull checks, after a blank line; nothing where the report cut none that was saved.
+const pullLogsRule = (whole: readonly string[]) =>
+	whole.length === 0 ? '' : `\n\n${cutRule(whole)}`;
 
 export interface FreshPullChecksContext {
 	readonly feature: Feature;
@@ -684,6 +697,8 @@ export interface FreshPullChecksContext {
 	readonly quick?: string;
 	// the failed Pull checks, in the gate report's shape
 	readonly report: string;
+	// the saved log files of the checks whose logs the report cut, which the round is offered the check reader for
+	readonly whole?: readonly string[];
 }
 
 // A new Session, started when the head commit's is gone: it has only the Feature, the branch's diff and the failures to go on.
@@ -715,7 +730,7 @@ ${c.diff.text}
 
 # The failed Pull checks
 
-${pullChecksCause(c.check, c.quick)}
+${pullChecksCause(c.check, c.quick)}${pullLogsRule(c.whole ?? [])}
 
 ${c.report}`;
 }

@@ -31,6 +31,8 @@ export interface FailedCheck {
 	readonly step: string;
 	// the end of the failed job's log, cut to its last lines
 	readonly logTail: string;
+	// the whole of the failed job's log, unstamped as `logTail` is, when the Code host read it; left out when it read none (an expired log, a token that may not read it, a status with only a description). The Pull-check pass saves it to a file for the Session to grep, before `logTail`'s lines are cut. A Code host module that gives only `logTail` works as before, and its Pull-check fix is offered no file.
+	readonly log?: string;
 }
 
 // The Pull checks on a pull request's head commit.

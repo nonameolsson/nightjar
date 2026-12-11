@@ -6506,7 +6506,106 @@ describe('the Pull-check pass in --watch', () => {
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
 	});
 
-	it("offers the check reader to a fix round after the Pull-check fix whose check's output was cut, and not to the Pull-check fix", async () => {
+	describe("saves each failed Pull check's whole log for the fix, and offers the check reader for a log the report cut", () => {
+		const PULL_LOG = (n: number) => `.factory/check/pull/${String(n)}.log`;
+		// a log of `n` lines, the whole of it as the Code host read it, and the last 2,000 of them as its log tail
+		const logOf = (n: number, name: string) => {
+			const lines = Array.from(
+				{ length: n },
+				(_, i) => `  ${name} line ${String(i + 1)} ${'x'.repeat(40)}`
+			);
+			return { log: lines.join('\n'), logTail: lines.slice(-2000).join('\n') };
+		};
+		const failed = (check: string, own: { log?: string; logTail: string }) => ({
+			check,
+			job: check,
+			step: 'Run it',
+			...own
+		});
+
+		it('saves the whole log to a file, names it in the check’s section, and hands the file to the fix', async () => {
+			const world = makeWorld();
+			const pull = await redDraft(world);
+			const big = logOf(3000, 'build');
+			world.host.setChecks(pull, { pending: false, failed: [failed('big', big)] });
+			await queue(watch(world), false);
+
+			const [first] = askedOf(world, 'fix');
+			expect(first?.tail).toMatch(
+				/## big: job big, step Run it\n\nThe whole log, without colour codes or times, is in `\.factory\/check\/pull\/1\.log`: grep it for what is cut here\.\n\nThe log, \d+ of its 2000 lines cut from the middle:/
+			);
+			expect(first?.wholeLogs).toEqual([PULL_LOG(1)]);
+			// the whole log, not the 2,000 lines the report starts from
+			expect(world.trees.saved(tree(), PULL_LOG(1))).toBe(big.log);
+			// no commit holds it
+			expect(world.trees.left(tree())).not.toContain(PULL_LOG(1));
+			expect(world.trees.has(tree(), PULL_LOG(1))).toBe(false);
+		});
+
+		it('names every cut log, and no file for a log that fits the report or one that could not be read', async () => {
+			const world = makeWorld();
+			const pull = await redDraft(world);
+			const small = { log: 'short log', logTail: 'short log' };
+			world.host.setChecks(pull, {
+				pending: false,
+				failed: [
+					failed('one', logOf(2500, 'one')),
+					failed('two', small),
+					// an expired log, a status with only a description
+					failed('three', { logTail: 'Your tests failed' }),
+					failed('four', logOf(2100, 'four'))
+				]
+			});
+			await queue(watch(world), false);
+
+			const [first] = askedOf(world, 'fix');
+			// the second check's whole log was saved, and the report names it; it fit the report, so it is not offered
+			expect(first?.wholeLogs).toEqual([PULL_LOG(1), PULL_LOG(4)]);
+			expect(first?.tail).toContain(`\`${PULL_LOG(2)}\``);
+			expect(world.trees.saved(tree(), PULL_LOG(2))).toBe('short log');
+			// the third check's section names no file, and nothing was saved for it
+			const three = first?.tail.split('\n\n## ').find((s) => s.startsWith('three')) ?? '';
+			expect(three).not.toContain('.factory/check/pull');
+			expect(world.trees.saved(tree(), PULL_LOG(3))).toBeUndefined();
+			expect(world.trees.saved(tree(), PULL_LOG(4))).toBe(logOf(2100, 'four').log);
+		});
+
+		it('goes on as today for a Code host that gives only a log tail, offering nothing', async () => {
+			const world = makeWorld();
+			const pull = await redDraft(world);
+			world.host.setChecks(pull, {
+				pending: false,
+				failed: [failed('big', { logTail: logOf(3000, 'build').logTail })]
+			});
+			await queue(watch(world), false);
+
+			const [first] = askedOf(world, 'fix');
+			expect(first).toMatchObject({ kind: 'fix', of: { kind: 'pullChecks' } });
+			expect(first).not.toHaveProperty('wholeLogs');
+			expect(first?.tail).toMatch(/The log, \d+ of its 2000 lines cut from the middle:/);
+			expect(first?.tail).not.toContain('.factory/check/pull');
+			expect(world.trees.saved(tree(), PULL_LOG(1))).toBeUndefined();
+			expect(world.host.pushes.filter((p) => p.branch === 'factory/1-one-escape')).toHaveLength(2);
+		});
+
+		it('hands a fresh Session the same files', async () => {
+			const world = makeWorld();
+			const pull = await redDraft(world);
+			world.host.setChecks(pull, {
+				pending: false,
+				failed: [failed('big', logOf(3000, 'build'))]
+			});
+			world.goneSessions.add('session-2');
+			let n = 0;
+			await queue(watch(world, { deps: { newId: () => `fresh-${String((n += 1))}` } }), false);
+
+			const [first] = askedOf(world, 'fix');
+			expect(first?.of).toMatchObject({ kind: 'pullChecks', fresh: { feature: { id: '1' } } });
+			expect(first?.wholeLogs).toEqual([PULL_LOG(1)]);
+		});
+	});
+
+	it("offers the check reader to a fix round after the Pull-check fix whose check's output was cut, and not to a Pull-check fix whose Code host gave only a log tail", async () => {
 		const world = makeWorld();
 		await redDraft(world);
 		world.checkOk = false;

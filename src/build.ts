@@ -31,7 +31,7 @@ import {
 	type FaultPlace,
 	type FaultRun
 } from './fault.js';
-import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
+import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
@@ -5388,6 +5388,10 @@ async function pullFixRound(
 	// a new Session knows nothing of the work: it is given the Feature and the branch's diff as it stands
 	const fresh =
 		o.session.kind === 'fresh' ? { feature, diff: await tree.diff(DIFF_CHARS) } : undefined;
+	// the whole log of each failed check the Code host read, saved before the report cuts it; a check whose log could not be read saves nothing and its section names no file
+	const failed = draft.checks.failed;
+	const saved = await tree.savePullLogs(failed.map((f) => f.log));
+	const { report, whole } = pullChecksGate(failed, saved);
 	// a fresh round's every Try is a new Session, the first under the id the round was opened with; a resumed round's resumes the head commit's each Try
 	const start: Start =
 		o.session.kind === 'fresh'
@@ -5402,7 +5406,8 @@ async function pullFixRound(
 				of: fresh === undefined ? { kind: 'pullChecks' } : { kind: 'pullChecks', fresh },
 				resume: t.sessionId,
 				round,
-				tail: pullChecksReport(draft.checks.failed),
+				tail: report,
+				...(whole.length === 0 ? {} : { wholeLogs: whole }),
 				budgetUsd: t.budgetUsd,
 				...(t.minutes === undefined ? {} : { minutes: t.minutes })
 			}),
