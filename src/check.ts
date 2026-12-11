@@ -15,6 +15,10 @@ export interface CheckResult {
 	readonly fingerprint?: string;
 	// the failing tests the output names (src/gate.ts), once each; the flake re-run asks whether the Feature changed their files
 	readonly failing?: readonly string[];
+	// where the whole output was written, relative to the worktree, when the check was red and the run asked to save it (`save`)
+	readonly saved?: string;
+	// the report cut the output from the middle, so `tail` does not hold all of it; with `saved`, the whole output is there to read
+	readonly cut?: true;
 	// the check never ran: the shell could not start it, or could not find or run a command it names (exit 126 or 127). A Session cannot fix the machine, so no fix round is spent on it.
 	readonly broken?: true;
 }
@@ -96,13 +100,16 @@ export function runCheck(
 				done({ ok: true, tail });
 				return;
 			}
-			const red = gateReport(output, o.gate, readIn(cwd), saved ? o.save : undefined);
+			const file = saved ? o.save : undefined;
+			const red = gateReport(output, o.gate, readIn(cwd), file);
 			done({
 				ok: false,
 				tail: red.report,
 				excerpt: red.excerpt,
 				fingerprint: red.fingerprint,
 				failing: red.failing,
+				...(file === undefined ? {} : { saved: file }),
+				...(red.cut ? { cut: true as const } : {}),
 				...(code !== null && COULD_NOT_RUN.has(code) ? { broken: true as const } : {})
 			});
 		});

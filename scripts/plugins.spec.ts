@@ -157,11 +157,61 @@ describe('the nightjar plugin', () => {
 	});
 });
 
+describe('the nightjar-session plugin', () => {
+	const dir = join('plugin', 'nightjar-session');
+
+	it('is named nightjar-session by its manifest, and is no plugin a person installs', () => {
+		const manifest = Manifest.parse(readJson(join(dir, '.claude-plugin', 'plugin.json')));
+		expect(manifest.name).toBe('nightjar-session');
+		expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+		expect(entry('nightjar-session')).toBeUndefined();
+	});
+
+	it('holds the check reader and no skill yet', () => {
+		expect(readdirSync(join(dir, 'agents'))).toEqual(['check-reader.md']);
+		expect(existsSync(join(dir, 'skills'))).toBe(false);
+	});
+
+	describe('check reader', () => {
+		const text = readFileSync(join(dir, 'agents', 'check-reader.md'), 'utf8');
+		const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
+		const field = (name: string) =>
+			new RegExp(`^${name}: (.*)$`, 'm').exec(frontmatter)?.[1]?.trim();
+
+		it('is named check-reader', () => {
+			expect(field('name')).toBe('check-reader');
+			expect(field('description')).toMatch(/\S/);
+		});
+
+		it('may read and search files and nothing else', () => {
+			expect(field('tools')).toBe('Read, Grep');
+		});
+
+		it('runs on the smallest model, with no memory', () => {
+			expect(field('model')).toBe('haiku');
+			expect(field('memory')).toBeUndefined();
+		});
+
+		it('reads the file it is given, answers with each failure and its cause, and changes nothing', () => {
+			const body = text.slice(frontmatter.length);
+			expect(body).toContain('failing test');
+			expect(body).toContain('likely cause');
+			expect(body).toContain('Change nothing');
+			expect(body).toContain('Quote no more of the log than the answer needs');
+		});
+	});
+});
+
 describe('the package', () => {
-	it('ships the marketplace and both plugins', () => {
+	it('ships the marketplace and the plugins', () => {
 		const pkg = z.object({ files: z.array(z.string()) }).parse(readJson('package.json'));
 		expect(pkg.files).toEqual(
-			expect.arrayContaining(['.claude-plugin', 'plugin/nightjar', 'plugin/nightjar-status'])
+			expect.arrayContaining([
+				'.claude-plugin',
+				'plugin/nightjar',
+				'plugin/nightjar-status',
+				'plugin/nightjar-session'
+			])
 		);
 	});
 

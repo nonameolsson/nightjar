@@ -3,7 +3,7 @@ import { relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Env } from './git.js';
 import { lineDiff, type DiffLine } from './line-diff.js';
-import { refusedIds } from './session-render.js';
+import { refusedIds, renderSession, type SessionLine } from './session-render.js';
 import { elapsed, idText, tokens as tokenCount } from './view-text.js';
 
 export type CallKind =
@@ -47,6 +47,8 @@ export interface ToolCall {
 	readonly tokens?: Tokens;
 	// what an Edit, a MultiEdit (one change per edit, in order) or a Write changed, from the call's own text; a Write has only added lines, as what the file held before is not recorded. Absent for any other Tool call, and for an edit whose input has no text to compare.
 	readonly diff?: readonly CallDiff[];
+	// on an `Agent` call a Helper's Moves name as their parent: what the Helper said, called and got back, in order, as the shared renderer gives them (`renderSession`, secrets hidden). Absent on any other call, and on an `Agent` call that started no Helper's Moves.
+	readonly helper?: readonly SessionLine[];
 }
 
 export interface Passage {
@@ -521,6 +523,7 @@ interface CallDraft {
 	durationMs?: number;
 	tokens?: Tokens;
 	diff?: readonly CallDiff[];
+	helper?: readonly SessionLine[];
 }
 
 interface PassageDraft {
@@ -662,6 +665,25 @@ export function sessionPassages(
 	for (const id of refusedIds(lines)) {
 		const call = byCall.get(id);
 		if (call !== undefined) call.refused = true;
+	}
+	// a Helper's Moves, from the shared renderer over the lines with their secrets hidden, go to the `Agent` call they name
+	if (lines.some((raw) => raw.includes('"parent_tool_use_id":"'))) {
+		const hidden = lines.map((raw) => {
+			try {
+				return JSON.stringify(hiddenIn(JSON.parse(raw), hide));
+			} catch {
+				return raw;
+			}
+		});
+		const moves = new Map<string, SessionLine[]>();
+		for (const move of renderSession(hidden, 'full')) {
+			if (move.helper !== undefined)
+				moves.set(move.helper, [...(moves.get(move.helper) ?? []), move]);
+		}
+		for (const [id, helper] of moves) {
+			const call = byCall.get(id);
+			if (call !== undefined) call.helper = helper;
+		}
 	}
 	const loops = findLoops(calls);
 	return {

@@ -228,15 +228,17 @@ export function sessionPrint(
 export function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
 	return all
 		.filter((l) => full || l.kind !== 'result')
-		.flatMap((l) =>
-			l.kind === 'text'
-				? [l.text]
+		.flatMap((l) => {
+			// a Helper's Moves sit one step in from the Session's own
+			const by = l.helper === undefined ? '' : '    ';
+			return l.kind === 'text'
+				? [`${by}${l.text}`]
 				: l.kind === 'tool'
-					? [`  ${l.text}${l.refused === true ? ' (refused)' : ''}`]
+					? [`${by}  ${l.text}${l.refused === true ? ' (refused)' : ''}`]
 					: l.failed === true
-						? ['  Failed:', ...(l.text === '' ? [] : [indent(l.text, '    ')])]
-						: ['  Result:', indent(l.text, '    ')]
-		);
+						? [`${by}  Failed:`, ...(l.text === '' ? [] : [indent(l.text, `${by}    `)])]
+						: [`${by}  Result:`, indent(l.text, `${by}    `)];
+		});
 }
 
 // The Transcript's lines that are whole: a last line still being written does not parse yet and is left for the next read.
