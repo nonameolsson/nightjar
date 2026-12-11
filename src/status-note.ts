@@ -67,7 +67,7 @@ export interface StatusNote {
 // When a paused run goes on, in the person's local time with its weekday and date ("Tue 1 Dec 00:00"), as every Pause says it; the date is always there, as the note is read later than it was written. `zone` is an IANA name, the machine's by default.
 export const untilText = (at: string, zone?: string): string => localStamp(new Date(at), zone);
 
-// The state word and the sentence, the line the note opens with; a pause says until when, as "**Paused** until <time>: <why>". The pull request body never opens with it, as it says no state (docs/adr/0043).
+// The state word and the sentence, the line the note opens with; a pause says until when, as "**Paused** until <time>: <why>". The pull request body never opens with it, as it says no state (docs/adr/0049).
 export const headline = (
 	state: NoteState,
 	sentence: string,
@@ -334,7 +334,7 @@ export function ticketsOfNote(body: string): NoteTicket[] {
 	});
 }
 
-// The sentence of a Feature whose pull request a person merged (docs/adr/0042), dated by the merge, which is in UTC as every date a note gives.
+// The sentence of a Feature whose pull request a person merged (docs/adr/0048), dated by the merge, which is in UTC as every date a note gives.
 export const mergedSentence = (mergedAt: string): string =>
 	`Its pull request was merged on ${mergedAt.slice(0, 10)}, so its work is on the base branch and nothing waits on anyone.`;
 
@@ -356,7 +356,7 @@ export function waitingOfNote(
 	return { why: current.sentence, next, cause: causeOf(hidden(text.split('\n'), CAUSE_PREFIX)) };
 }
 
-// Whether `line` is a headline: a state word in bold, then its sentence. A pull request body opened with one before it opened with the line of how the build ended (docs/adr/0043).
+// Whether `line` is a headline: a state word in bold, then its sentence. A pull request body opened with one before it opened with the line of how the build ended (docs/adr/0049).
 export function isHeadline(line: string): boolean {
 	const match = HEADLINE.exec(line);
 	return match !== null && stateOf(match[1] ?? '') !== undefined;

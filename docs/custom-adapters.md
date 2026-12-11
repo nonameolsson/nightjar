@@ -26,6 +26,7 @@ A Tracker module exports `createTracker`, a Code host module exports `createCode
 | `root`        | The repo's root.                                                                              |
 | `options`     | `options` from `factory.json`, or `{}`.                                                       |
 | `signals`     | The name each Signal has on your Tracker (`go`, `ready`, `working`, `needsInfo`, `human`).    |
+| `mark`        | The name of the Nightjar mark, from `factory.json`'s `mark` (`nightjar` when left out).       |
 | `trusted`     | `trusted` from `factory.json`. Left out, your Tracker's own default applies.                 |
 
 The interfaces are `Tracker` and `CodeHost`, exported as types from `@nonameolsson/nightjar` (`dist/tracker.d.ts` and `dist/code-host.d.ts` hold each method's meaning). A minimal Tracker module, to be filled in with calls to your system:
@@ -110,6 +111,8 @@ To let a Source's Features be found again on your Tracker, give it one more opti
 		featuresFrom: todo('featuresFrom'),
 ```
 
+Have `standing` say `closed: true` for an item closed on your Tracker: the Case file of `nightjar diagnose` says so first. Without it the Case file says nothing of it.
+
 To let a Tracker build a lone issue (an issue with no sub-issues, open or closed, and no parent) as a Feature of one Ticket, set `loneIssues: true` on it. Then `assignedFeatures` and `feature` list such an issue with `lone: true`; `tickets` returns the issue itself as its one Ticket, ready whether or not it carries the ready Signal; and `standing` gives `parent` for an item with no Tickets of its own that is a Ticket of another. Without `loneIssues` the Tracker lists no such issue and builds nothing for one: say it only when the Tracker can tell whether an issue has sub-issues.
 
 To let a Source with `"go": true` give its Features the Go ([ADR 0003](adr/0003-a-source-may-give-a-standing-go.md)), give the Tracker two more optional methods. Without `assign`, intake and `nightjar doctor` refuse such a Source and name the method. Without `trusts`, they take the owner only from `factory.json`'s `trusted` list.
@@ -185,6 +188,29 @@ To let a client of the run state check that the run builds for the person it sho
 		account: todo('account'),
 ```
 
+To show the Nightjar mark on each Feature a build takes (the label or tag a person filters on to find what Nightjar built, named by the `mark` context field), give the Tracker one more optional method. A Tracker without it builds as before and never marks. The mark is no Signal: Nightjar never reads it and never takes it off, so there is no method for either.
+
+```js
+		// puts the mark, under the name `mark` gave when the Tracker was built, on the Feature `id`, as a
+		// label, a tag, whatever your Tracker has. Nightjar calls it each time a build takes the Feature,
+		// so adding a mark the item already has is no fault. Throw when the Tracker refuses: Nightjar
+		// writes the refusal to the Feature's Logbook and the build goes on.
+		addMark: todo('addMark'),
+```
+
+To show where Nightjar is with each Feature in your Tracker's own status, for a repo that turns `factory.json`'s [`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue) on, give the Tracker one more optional method. A Tracker without it builds as before and writes no status, whatever `issueStatus` says. The status is a mirror for people: Nightjar never reads it, so there is no method to read it ([ADR 0043](adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
+
+```js
+		// writes the Feature's Standing to the item's own status, mapped to your Tracker's names:
+		// `standing` is 'queue' (given the Go, or paused with the Go back on), 'building',
+		// 'waiting' (needs info, needs a person, or stopped) or 'pull' (its draft pull request
+		// open). GitHub writes Todo, In progress, In progress and In review. Never write a status
+		// that closes the item: closing stays with the merge. Nightjar calls it only when the
+		// Standing changes, never on a timer. Throw when the Tracker refuses: Nightjar says so,
+		// writes the refusal to the Feature's Logbook and the build goes on.
+		mirrorStanding: todo('mirrorStanding'),
+```
+
 To let an Exploration read the issues its subject refers to (the agent has no network, so Nightjar reads them), give the Tracker one more optional method. A Tracker without it still explores, with no referenced issues in the prompt.
 
 ```js
@@ -209,18 +235,34 @@ To let `--watch` run Explorations and `nightjar doctor` list them, give the Trac
 		explorations: todo('explorations'),
 ```
 
+To let `nightjar doctor FEATURE`, and a build's comment, Status note and draft pull request, name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, bar one thing: a Feature whose every open Ticket waits outside it is still handed back before any Session. `doctor` and the build then name only the blocking item.
+
+```js
+		// the Feature that owns the item `id`, as { id, title, body }, read now: the item itself
+		// when it is a Feature (it has Tickets, or is of the type that plays the Feature), else its
+		// parent (GitHub: the sub-issue parent; Azure DevOps: the Hierarchy-Reverse link); null for
+		// an item with neither, such as a lone issue or a Ticket with no parent
+		featureOf: todo('featureOf'),
+```
+
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.
 
 To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
+
+A Pull-check fix reads each failed check's `logTail`, cut from the middle to the report's budget. When a check also gives its whole `log`, Nightjar saves it to a file of its own in the Feature's worktree (`.factory/check/pull/<n>.log`, a folder no commit holds), names the file in that check's section of the report, and, where the report cut the log, offers the Session the check reader Helper for that file ([Helpers](articles/workflows.md#helpers-a-sessions-own-help)). A Code host that gives only `logTail` works as before: no file, no offer.
 
 ```js
 		// the open draft pull requests whose head branch starts with factory/ (or one of the
 		// optional `branchPrefixes` the Code host lists), oldest first, each as
 		// { pull: { id, url }, branch, headCommit, body,
-		//   checks: { pending, failed: [{ check, job, step, logTail }] }, personEngaged,
+		//   checks: { pending, failed: [{ check, job, step, logTail, log? }] }, personEngaged,
 		//   openedAt, checkCount, commits: [{ message, at }] }:
 		// `pending` while any check on the head commit runs, `failed` every check that finished red,
 		// `personEngaged` once any account but the signed-in one reviewed or commented on it.
+		// `logTail` is the end of the failed job's log (its last 2,000 lines is plenty), and `log`,
+		// which you may give beside it, the whole of that log, both without each line's time. Give
+		// `log` only where your host let you read the log: a check whose log expired or may not be
+		// read, or that has only a description, gives `logTail` alone and no `log`.
 		// Leave out pull requests marked ready for review, closed or merged, except one whose body
 		// holds the hidden mark `<!-- nightjar-published -->`, which Nightjar writes when it
 		// publishes a pull request itself, so that its Pull-check pass keeps to it.
@@ -241,7 +283,7 @@ For the Conflict fix, give the Code host one more optional method beside `nightj
 		conflicts: todo('conflicts'),
 ```
 
-The draft pull request's body never says whether it conflicts: your Code host's own page shows that, and stays current once a person merges the base ([ADR 0043](adr/0043-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)). When `factory.json` sets `conflicts.enabled` and the Code host also has `nightjarDrafts`, `--watch` runs a Conflict fix on a draft whose listing says `conflicts: 'yes'` and that no person has engaged with: Nightjar merges the base into the Feature's branch (the base branch the draft opens against, even when the Feature's `**Base:**` line names another branch to build on), never a rebase, and a Session resolves the conflicts ([ADR 0011](adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md)). Each fix adds a `### Conflict fix N` block under a `## Conflicts` heading in the body. Without `conflicts.enabled`, Nightjar leaves the conflict to a person.
+The draft pull request's body never says whether it conflicts: your Code host's own page shows that, and stays current once a person merges the base ([ADR 0049](adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)). When `factory.json` sets `conflicts.enabled` and the Code host also has `nightjarDrafts`, `--watch` runs a Conflict fix on a draft whose listing says `conflicts: 'yes'` and that no person has engaged with: Nightjar merges the base into the Feature's branch (the base branch the draft opens against, even when the Feature's `**Base:**` line names another branch to build on), never a rebase, and a Session resolves the conflicts ([ADR 0011](adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md)). Each fix adds a `### Conflict fix N` block under a `## Conflicts` heading in the body. Without `conflicts.enabled`, Nightjar leaves the conflict to a person.
 
 To let Nightjar answer feedback on a draft pull request, give the Code host two more optional methods. A Code host without them builds as before and gets no Feedback rounds; one with only one of them is refused at start.
 
@@ -340,7 +382,7 @@ When a person squash-merges a draft and gives the Feature the Go again, the next
 		mergedPulls: todo('mergedPulls'),
 ```
 
-When a person merges a Feature's pull request, the next run writes Merged on the Feature's Status note and takes needs info, needs a person, working and the Go off it (ADR 0042). Give the Code host one more optional method for it. Without it, a merged Feature's Status note and Signals stay as the last run left them.
+When a person merges a Feature's pull request, the next run writes Merged on the Feature's Status note and takes needs info, needs a person, working and the Go off it (ADR 0048). Give the Code host one more optional method for it. Without it, a merged Feature's Status note and Signals stay as the last run left them.
 
 ```js
 		// The pull requests of this repo's own branches under the branch prefixes (this.branchPrefixes,
@@ -410,6 +452,17 @@ To show a Workflow's Evidence (its `capture` screenshots) in the draft pull requ
 Nightjar calls it once per build, after the capture and the push of the Feature's branch, before it writes the draft, and only when the capture took a screenshot. A Code host that attaches to the pull request itself has nothing to attach to before the build's first draft opens: it answers `[]`, attaching nothing, and Nightjar calls it again once the draft is open and rewrites the body's Evidence section with the links. A failure leaves the build's outcome as it is: the draft lists each screenshot as taken but not attached, with its `why`. GitHub pushes the images as one commit with no parent, holding only them, to `factory-evidence/<the branch's name after factory/>`, force-pushed on each build, and links each as `https://github.com/<owner>/<repo>/blob/<commit>/<file>?raw=true` (ADR 0025). Keep such a ref out of `factory/`: `nightjarDrafts`, `openPulls` and `nightjar ui` read every branch under it as a Feature's. Azure Repos pushes no ref: it uploads each PNG as an attachment of the branch's open pull request (`POST .../pullRequests/{id}/attachments/{fileName}`, under a name of its own for each upload) and links the `url` the API answers. The contract suite for it opens a draft for each branch it pushes, reads each link back and checks the worktree, so the harness gives `evidence` ([Test the module](#test-the-module)).
 
 `placeIssues(issues, onDiff)`, `reviewText`, `threadText` and `resolvedByLaterReview` are exported from `@nonameolsson/nightjar`, so your Code host sorts, words and resolves the Review as the built-in ones do. Both texts end with the footer, so `feedback` leaves them out; a person's reply in a thread is a line comment like any other, and counts as a person engaging in `nightjarDrafts`. `resolvedByLaterReview` takes a thread's comments, oldest first, each `{ author, body }`: it holds for a Review thread (the signed-in account started it with a comment that ends with the footer) in which no person replied (no later comment is by another login or lacks the footer). A thread a person started is never one, even after Nightjar answered in it, so it is never resolved; nor is a Review thread a person replied in, which stays open until a person resolves it.
+
+To show the Nightjar mark on each draft pull request Nightjar opens (the label a person filters the pull request list on to find Nightjar's work, named by the `mark` context field), give the Code host one more optional method. A Code host without it builds as before and never marks. The mark is no Signal: Nightjar never reads it and never takes it off, and still finds its drafts by their branch prefix, so there is no method for either.
+
+```js
+		// puts the mark, under the name `mark` gave when the Code host was built, on the pull request
+		// `pull`, as a label, a tag, whatever your Code host has. Nightjar calls it each time a build
+		// opens or updates its own draft, never on a dependency bot's pull request or a person's, so
+		// adding a mark the pull request already has is no fault. Throw when the Code host refuses:
+		// Nightjar writes the refusal to the Feature's Logbook and the build goes on.
+		markPull: todo('markPull'),
+```
 
 ## Test the module
 

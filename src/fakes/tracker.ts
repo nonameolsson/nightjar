@@ -7,6 +7,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	MirroredStanding,
 	ReferencedItem,
 	Shelf,
 	Standing,
@@ -245,9 +246,22 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	feature = (id: ItemId): Promise<Feature> => Promise.resolve(this.asFeature(this.get(id)));
 
 	standing = (id: ItemId): Promise<Standing> => {
-		const { assignees, signals, children } = this.get(id);
+		const { assignees, signals, children, open } = this.get(id);
 		const parent = children.length === 0 ? this.parentOf(id) : undefined;
-		return Promise.resolve({ assignees, signals, ...(parent === undefined ? {} : { parent }) });
+		return Promise.resolve({
+			assignees,
+			signals,
+			...(parent === undefined ? {} : { parent }),
+			...(open ? {} : { closed: true as const })
+		});
+	};
+
+	// the item itself when it has Tickets, else the item that has it as a Ticket, else none
+	featureOf = (id: ItemId): Promise<Feature | null> => {
+		const item = this.get(id);
+		if (item.children.length > 0) return Promise.resolve(this.asFeature(item));
+		const parent = this.parentOf(id);
+		return Promise.resolve(parent === undefined ? null : this.asFeature(this.get(parent)));
 	};
 
 	private asTicket(t: FakeItem, signals: readonly Signal[]): Ticket {
@@ -328,6 +342,24 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		if (item.signals.includes(signal)) {
 			this.put({ ...item, signals: item.signals.filter((s) => s !== signal) });
 		}
+		return Promise.resolve();
+	};
+
+	// the items that carry the Nightjar mark; adding it twice is no fault
+	readonly marked = new Set<ItemId>();
+
+	addMark = (id: ItemId): Promise<void> => {
+		this.get(id);
+		this.marked.add(id);
+		return Promise.resolve();
+	};
+
+	// each Standing written to an item's own status, in the order written
+	readonly mirrored: { readonly id: ItemId; readonly standing: MirroredStanding }[] = [];
+
+	mirrorStanding = (id: ItemId, standing: MirroredStanding): Promise<void> => {
+		this.get(id);
+		this.mirrored.push({ id, standing });
 		return Promise.resolve();
 	};
 

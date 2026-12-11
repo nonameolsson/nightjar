@@ -16,8 +16,9 @@ import { handedForReview, reviewChoices, type ReviewChoice } from './review-choi
 import type { Building } from './status.js';
 import type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
-import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
+import { arrowSvg, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
+import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 
 // What part of a build an entry or a Session belongs to.
@@ -605,27 +606,6 @@ function tableHtml(parts: readonly Part[]): Html {
 	]);
 }
 
-// The legend: each state's mark and its words, and the loop.
-function legendHtml(): Html {
-	const item = (state: PartState, text: Html) => html`<li>${stateIcon(state)}${text}</li>`;
-	return joinHtml([
-		html`<div class="wf-key">`,
-		keyOf(
-			joinHtml([
-				html`<ul class="wf-legend" aria-label="Legend">`,
-				item('live', html`Building now`),
-				item('done', html`Done`),
-				item('handed', html`Handed back`),
-				item('failed', html`Did not pass`),
-				item('neutral', html`Started or in between`),
-				html`<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>`,
-				html`</ul>`
-			])
-		),
-		html`</div>`
-	]);
-}
-
 // What the page draws a part's entries with: the Logbook's own lines, keyed apart from the full list so a fold keeps its own state.
 export type EntriesHtml = (items: Part['items'], key: string) => Html;
 
@@ -667,7 +647,7 @@ const openAt = (parts: readonly Part[]) => {
 	return ended >= 0 ? ended : parts.length - 1;
 };
 
-// The run card: the map of the build's parts, the table of the same, the legend, and the open part's entries.
+// The run card: the map of the build's parts, the table of the same, and the open part's entries.
 export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
 	if (parts.length === 0) return html``;
 	const open = openAt(parts);
@@ -676,7 +656,6 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
 		viewSwitchHead(html`run`, html`The build`, html`the build`),
 		mapRegion(mapSvg(parts)),
 		tableHtml(parts),
-		legendHtml(),
 		html`<div class="wf-boxes">${joinHtml(parts.map((p, i) => partPanel(p, i, i === open, entries)))}</div>`,
 		html`</section>`
 	]);
@@ -799,7 +778,7 @@ export interface DraftRead {
 // The draft conflicts with its base, so the merge is blocked whatever the Open issues say. Read live, never from the hand-back's record: a conflict changes whenever the base moves.
 const conflictLine = (draft: DraftRead | null): Html =>
 	draft?.conflict === true
-		? html`<p class="lb-note">The draft conflicts with its base branch, so it cannot merge as it is.</p>`
+		? html`<p class="lb-note">${factChip('conflict')} The draft conflicts with its base branch, so it cannot merge as it is.</p>`
 		: html``;
 
 // The branch moved since the Review the hand-back records: with no head recorded, or none read, nothing is known to have changed.
@@ -814,7 +793,9 @@ export function aboutCard(
 	stamp: (at: string) => Html,
 	building = false,
 	// the Workflow's Steps and how each stands: now, while the Feature builds, else when its last build ended
-	steps: Html | '' = ''
+	steps: Html | '' = '',
+	// the open pull request's facts, worst first, as the Code host's last read has them: the same chips as the Table's
+	pullFacts: Html | '' = ''
 ): Html {
 	const sessions = sessionsOfItems(book.items);
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
@@ -840,7 +821,7 @@ export function aboutCard(
 		facts.push(
 			field(
 				html`Pull request`,
-				html`<a class="ext" href="${escape(pull.url)}" target="_blank" rel="noopener noreferrer">${escape(pull.url.replace(/^https:\/\//, ''))}</a>`,
+				html`<a class="ext" href="${escape(pull.url)}" target="_blank" rel="noopener noreferrer">${escape(pull.url.replace(/^https:\/\//, ''))}</a>${pullFacts === '' ? html`` : html`<span class="pfs">${pullFacts}</span>`}`,
 				'wf-wide'
 			)
 		);

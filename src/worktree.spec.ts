@@ -336,6 +336,19 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		return { world, branch, tree };
 	};
 
+	it('saves each Pull check’s whole log where the Session reads it, and no commit or change holds it', async () => {
+		const { world, tree } = await fresh();
+		const paths = await tree.savePullLogs(['one\ntwo', undefined, 'three']);
+		expect(paths).toEqual(['.factory/check/pull/1.log', undefined, '.factory/check/pull/3.log']);
+		expect(await tree.read('.factory/check/pull/1.log')).toBe('one\ntwo');
+		expect(await tree.read('.factory/check/pull/2.log')).toBeNull();
+		expect(await tree.read('.factory/check/pull/3.log')).toBe('three');
+		expect(world.left(tree)).toEqual([]);
+		// the next round's logs replace these
+		expect(await tree.savePullLogs([undefined])).toEqual([undefined]);
+		expect(await tree.read('.factory/check/pull/1.log')).toBeNull();
+	});
+
 	it('opens on the base with nothing built, set up, or left', async () => {
 		const { world, tree } = await fresh();
 		expect(tree.at).toMatchObject({ base: 'origin/main' });

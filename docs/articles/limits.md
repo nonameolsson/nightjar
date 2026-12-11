@@ -17,7 +17,7 @@ Each has a default, and the key that changes it: in the repo's [`factory.json`](
 | Spend, minutes and fix rounds per Feedback round | as per Ticket: $15, 60, 3 | `limits` |
 | Feedback rounds a request for changes starts, per pull request | 5 | `limits.feedbackRounds` |
 | Spend, minutes and fix rounds per Review round | as per Ticket: $15, 60, 3 | `limits` |
-| Review rounds per build   | 2            | `review.fixRounds` |
+| Review rounds per build   | 3            | `review.fixRounds` |
 | Spend per review          | $3           | `review.usd` |
 | Minutes per review        | 10           | `review.minutes` |
 | Spend and minutes per judge of a Ticket's Takes | as per review: $3, 10 | `review.usd`, `review.minutes` |
@@ -61,6 +61,6 @@ A build that a passing fault stops (GitHub or the network unreachable, a service
 - Every Session runs in Claude Code's sandbox (Seatbelt on macOS, bubblewrap on Linux and WSL2): the Preflight, builds and their fix rounds, Steps and their fix rounds, Feedback rounds, the review, Review rounds, Pull-check fixes, the Retro and the Survey. The agent's commands reach no network at all, a Step of a `localNetwork` Workflow reaches localhost and nothing else, and no key in `factory.json` opens it further, not even a list of domains. The sandbox fails closed: a command it cannot hold does not run, and is never retried outside it. No hooks run in a Session. `setup`, the check and `serve` run outside the sandbox, by Nightjar itself. See [ADR 0005](../adr/0005-every-session-runs-in-the-sandbox-with-no-network.md).
 - One run builds one Feature at a time.
 - On Azure DevOps Boards a Removed work item counts as open, because it has no Closed Date and Nightjar never reads a state (see [On Azure DevOps Boards](the-go.md#on-azure-devops-boards)).
-- When a Feature is complete, its draft pull request references the Feature as well as its Tickets: on GitHub `Closes #N` closes it on merge too.
+- When every Ticket of a Feature is built and the check passes, even if it is red on the base too, its draft pull request references the Feature as well as its Tickets: on GitHub `Closes #N` closes it on merge too. A draft that holds only some of the Tickets leaves the Feature open.
 
 Next: [`factory.json`](configure.md)

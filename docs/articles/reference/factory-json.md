@@ -150,7 +150,7 @@ Type: `string`
 
 A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report
 
-### `gate.loadFailure` Unreleased
+### `gate.loadFailure`
 
 Type: `string`
 
@@ -176,13 +176,13 @@ Type: `string`
 
 Where a red stage leaves its whole log, relative to the worktree, with {stage} for its name; its failing tests join the report
 
-## `tests` Unreleased
+## `tests`
 
 Type: `array of object`
 
 The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run.
 
-## `tests[]` Unreleased
+## `tests[]`
 
 Type: `object`
 
@@ -190,7 +190,7 @@ Required.
 
 One runner: its test files and the command that runs them
 
-### `tests[].files` Unreleased
+### `tests[].files`
 
 Type: `array of string`
 
@@ -198,7 +198,7 @@ Required.
 
 Globs of the test files this entry runs, from the repo root, such as "src/**/*.spec.ts"
 
-### `tests[].run` Unreleased
+### `tests[].run`
 
 Type: `string`
 
@@ -206,7 +206,7 @@ Required.
 
 The shell command that runs some of these test files, with {files} where they go: each file quoted for the shell and relative to the worktree's root, such as "npx vitest run {files}". It runs as the check does, in the check's environment with the reserved ports, and its output is read with gate.
 
-### `tests[].support` Unreleased
+### `tests[].support`
 
 Type: `array of string`
 
@@ -280,7 +280,7 @@ Type: `integer`
 
 Allowed: at least 0, at most 5.
 
-How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. 2 when left out; 0 keeps the review advisory
+How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. 3 when left out; 0 keeps the review advisory
 
 ### `review.usd`
 
@@ -392,19 +392,19 @@ Type: `string`
 
 The Preflight session's own effort; else the default effort
 
-## `survey` Unreleased
+## `survey`
 
 Type: `object`
 
 What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it
 
-### `survey.sourceFiles` Unreleased
+### `survey.sourceFiles`
 
 Type: `array of string`
 
 Globs relative to the repo's root, such as ["src/**/*.ts"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.
 
-### `survey.testFiles` Unreleased
+### `survey.testFiles`
 
 Type: `array of string`
 
@@ -493,6 +493,22 @@ Type: `string`
 Default: `"factory-explore"`
 
 The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building
+
+## `mark`
+
+Type: `string`
+
+Default: `"nightjar"`
+
+The Nightjar mark: the label (GitHub) or tag (Azure DevOps) Nightjar puts on each Feature a build takes and on each draft pull request it opens, so you can filter for Nightjar's work. It never comes off and Nightjar never reads it; it is no Signal. "nightjar" when left out. needs-triage, wontfix and the name of any Signal are refused.
+
+## `issueStatus`
+
+Type: `boolean`
+
+Default: `false`
+
+true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out
 
 ## `workflows`
 

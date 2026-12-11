@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { serverValues } from './browser-script.js';
 import {
 	escape,
+	headScriptElement,
 	html,
 	joinHtml,
 	scriptElement,
@@ -98,6 +99,14 @@ describe('scriptElement', () => {
 		// @ts-expect-error -- a string is not a Script
 		const refused = () => scriptElement(text);
 		expect(refused).toBeTypeOf('function');
+	});
+});
+
+describe('headScriptElement', () => {
+	it('marks the head’s script apart from the body’s, and nothing in it can end the element early', () => {
+		expect(headScriptElement(serverValues({ a: '</script>' }))).toBe(
+			'<script data-head>const a = "<\\/script>";\n</script>'
+		);
 	});
 });
 

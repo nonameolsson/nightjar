@@ -1,4 +1,4 @@
-// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (scripts/site/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths.
+// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths.
 import {
 	existsSync,
 	mkdirSync,
@@ -24,7 +24,8 @@ import {
 	type Article,
 	type Block,
 	type Inline
-} from './reader.js';
+} from '../../src/handbook/reader.js';
+import { blocksHtml, inlineHtml, type Render, type Resolve } from '../../src/handbook/render.js';
 
 export const ARTICLES = 'docs/articles';
 export const INDEX = `${ARTICLES}/README.md`;
@@ -42,9 +43,6 @@ interface Entry {
 	readonly folder: string;
 	readonly article: Article;
 }
-
-// Turns a link's target into the address the page links to, or fails with the line it is on.
-type Resolve = (href: string, line: number) => string;
 
 // The site's pages, read from the repo at `root`.
 // `updated` gives a file's last-changed date; it is git's, and null where git has none.
@@ -301,77 +299,22 @@ export function gitDate(root: string): (file: string) => string | null {
 	};
 }
 
-function inline(items: readonly Inline[], resolve: Resolve): Html {
-	return joinHtml(
-		items.map((i) => {
-			switch (i.kind) {
-				case 'text':
-					return escape(i.text);
-				case 'code':
-					return html`<code>${escape(i.text)}</code>`;
-				case 'strong':
-					return html`<strong>${inline(i.children, resolve)}</strong>`;
-				case 'emphasis':
-					return html`<em>${inline(i.children, resolve)}</em>`;
-				case 'link':
-					return html`<a href="${escape(resolve(i.href, i.line))}">${inline(i.children, resolve)}</a>`;
-			}
-		})
-	);
-}
-
-const ALIGN = { left: 'left', center: 'center', right: 'right' } as const;
-const cellStyle = (align: 'left' | 'center' | 'right' | null) =>
-	align === null ? '' : html` style="text-align: ${ALIGN[align]}"`;
-
-function block(b: Block, resolve: Resolve): Html {
-	switch (b.kind) {
-		case 'heading':
-			return html`<h${b.level} id="${escape(b.anchor)}">${inline(b.text, resolve)}<a class="anchor" href="#${escape(b.anchor)}" aria-label="Link to ${escape(plain(b.text))}">#</a></h${b.level}>`;
-		case 'paragraph':
-			return html`<p>${inline(b.text, resolve)}</p>`;
-		case 'code':
-			return html`<pre><code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${escape(b.code)}</code></pre>`;
-		case 'quote':
-			return html`<blockquote>${blocks(b.blocks, resolve)}</blockquote>`;
-		case 'image':
-			return html`<p><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}"></p>`;
-		case 'picture': {
-			// the same deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads
-			const files = pictureFiles(b.picture.name);
-			const { width, height } = b.picture.viewport ?? VIEWPORT;
-			const dark = resolve(`${PICTURES_URL}${files.dark}`, b.line);
-			return html`<p><picture><source srcset="${escape(dark)}" media="(prefers-color-scheme: dark)"><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}" width="${width}" height="${height}"></picture></p>`;
-		}
-		case 'table': {
-			const row = (cells: readonly (readonly Inline[])[], tag: 'th' | 'td') =>
-				html`<tr>${cells.map((c, k) => html`<${tag}${cellStyle(b.align[k] ?? null)}>${inline(c, resolve)}</${tag}>`)}</tr>`;
-			return html`<table><thead>${row(b.head, 'th')}</thead><tbody>${b.rows.map((r) => row(r, 'td'))}</tbody></table>`;
-		}
-		case 'list': {
-			const items = b.items.map((item) => {
-				const [only] = item.blocks;
-				// an item that is one paragraph shows its text alone, as GitHub shows a tight list
-				const body =
-					item.blocks.length === 1 && only?.kind === 'paragraph'
-						? inline(only.text, resolve)
-						: blocks(item.blocks, resolve);
-				if (item.task === null) return html`<li>${body}</li>`;
-				const box = item.task === 'done' ? ' checked' : '';
-				return html`<li class="task"><input type="checkbox" disabled${box}> ${body}</li>`;
-			});
-			return b.ordered
-				? html`<ol${b.start === 1 ? '' : html` start="${b.start}"`}>${items}</ol>`
-				: html`<ul>${items}</ul>`;
-		}
+// The site's way to show an Article: its links resolved for this page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.
+const siteRender = (resolve: Resolve): Render => ({
+	resolve,
+	picture: (b) => {
+		const files = pictureFiles(b.picture.name);
+		const { width, height } = b.picture.viewport ?? VIEWPORT;
+		const dark = resolve(`${PICTURES_URL}${files.dark}`, b.line);
+		return html`<p><picture><source srcset="${escape(dark)}" media="(prefers-color-scheme: dark)"><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}" width="${width}" height="${height}"></picture></p>`;
 	}
-}
+});
+
+const inline = (items: readonly Inline[], resolve: Resolve): Html =>
+	inlineHtml(items, siteRender(resolve));
 
 const blocks = (list: readonly Block[], resolve: Resolve): Html =>
-	joinHtml(
-		list.map((b) => block(b, resolve)),
-		html`\n`
-	);
+	blocksHtml(list, siteRender(resolve));
 
 // the folder under site-dist/ that `npm run pictures` shoots into before the site is built, which the build keeps
 export const PICTURES_DIR = 'pictures';

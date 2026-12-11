@@ -142,7 +142,9 @@ const rows = (html: string) =>
 const rowOf = (html: string, repoName: string, feature: string) =>
 	rows(html).find((row) => row.includes(`data-repo="${repoName}" data-feature="${feature}"`)) ?? '';
 const stat = (html: string, name: string) =>
-	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>([^<]*)</b>`).exec(html)?.[1];
+	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>(?:<i[^>]*></i>)?([^<]*)</b>`).exec(
+		html
+	)?.[1];
 
 // the Tracker read as the page reads it, with a Feature that has the Go for each body
 function queue(...features: readonly { id: string; title: string; body?: string }[]) {
@@ -174,7 +176,7 @@ describe('the Fleet over several repos', () => {
 		);
 		expect(shelves).toEqual([API, HOME, WEB]);
 		expect(page).toContain(
-			`<h3><span class="clip" title="${API}">${API}</span> <small>1 Feature, 1 Build, $0.00 today</small></h3>`
+			`<h3><span class="clip" title="${API}">${API}</span> <small>1 Feature, $0.00 today</small></h3>`
 		);
 	});
 
@@ -251,7 +253,7 @@ describe('the Fleet over several repos', () => {
 		expect(other).not.toContain('github.com/o/app/compare');
 	});
 
-	it('reads a merged draft in another repo as Merged, from that repo’s own Code host', async () => {
+	it('drops a Feature from the Fleet once its draft in another repo merged, read from that repo’s own Code host', async () => {
 		const [app, api] = [repo(), repo({ type: 'github', repo: 'o/api' })];
 		const apiHost = new FakeCodeHost();
 		const pull = await apiHost.createDraft({
@@ -268,6 +270,18 @@ describe('the Fleet over several repos', () => {
 			url: pull.url,
 			created: true
 		});
+		// its Pull-check fix gave up, so its latest Build is Handed back, and a person merged the draft
+		fileLogbook(api).write({
+			at: ago(90),
+			feature: '12',
+			kind: 'pullFix',
+			round: 2,
+			rounds: 2,
+			failing: [],
+			end: 'gaveUp',
+			why: 'the checks still fail'
+		});
+		built(api, '13', 30, 10);
 		apiHost.merge(pull, ago(60));
 		const mine = new FakeTracker('ann', () => at);
 		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
@@ -288,12 +302,11 @@ describe('the Fleet over several repos', () => {
 			}
 		);
 		await vi.waitFor(async () => {
-			expect(rowOf(await get(), API, '12')).toContain('data-standing="merged"');
+			expect(await get()).not.toContain(`data-fline="${API} 12"`);
 		});
 		const page = await get();
-		expect(rowOf(page, API, '12')).toContain('Draft opened');
-		const line = page.split(`<tr class="fline" data-fline="${API} 12"`)[1]?.split('</tr>')[0] ?? '';
-		expect(line).toContain('<td class="col-state">Merged</td>');
+		expect(rowOf(page, API, '12')).toBe('');
+		expect(rowOf(page, API, '13')).toContain('Failed');
 		// the Home repo is read through `codeHost`, never by name
 		expect(asked).not.toContain(HOME);
 	});
@@ -475,7 +488,11 @@ describe('the Fleet over several repos', () => {
 		expect(stat(page, 'building')).toBe('1');
 		expect(stat(page, 'queued')).toBe('0');
 		expect(stat(page, 'failed')).toBe('0');
-		expect(page).toContain('<span>spent today</span> <b>$0.00</b> <small>in 1 repo</small>');
+		// with one repo the spend is that repo's, so there is no fold to open
+		expect(page).toContain(
+			'<div class="stat" data-stat="spent"><span>spent today</span> <b>$0.00</b></div>'
+		);
+		expect(page).not.toContain('<details class="spend"');
 	});
 
 	it('reads the repos again for each drawing, so a repo a run fetched shows at once', async () => {

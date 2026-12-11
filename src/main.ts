@@ -474,7 +474,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			say: runSay,
 			status,
 			// --watch tries a paused Feature again after the person's pause (PAUSE_MS by default), which its Status note gives as the time it is paused until
-			...(args.mode === 'watch' ? { pauseMs: pauseMsOf(ready.person) } : {})
+			...(args.mode === 'watch' ? { pauseMs: pauseMsOf(ready.person) } : {}),
+			// the Home repo's, as the Tracker is
+			...(config.issueStatus ? { issueStatus: true } : {})
 		};
 		return { setup, deps };
 	};
@@ -633,7 +635,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds
 			}
 		: homeFeedback;
-	// the merged pull requests that end their Features' wait (docs/adr/0042): with many repos, those of each repo whose Code host lists them, newest first; when the run last looked is kept in the Home repo's .factory/
+	// the merged pull requests that end their Features' wait (docs/adr/0048): with many repos, those of each repo whose Code host lists them, newest first; when the run last looked is kept in the Home repo's .factory/
 	const lookedAt = fileLookedAt(root);
 	const merges: MergesPass | null = spans
 		? {
@@ -665,6 +667,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		sleep: wait,
 		signal: stop.signal,
 		signals: config.signals,
+		...(config.issueStatus ? { issueStatus: true } : {}),
 		...(pullChecks === null ? {} : { pullChecks }),
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish }),

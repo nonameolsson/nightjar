@@ -1,0 +1,19 @@
+{
+	"steps": [
+		{
+			"name": "profile",
+			"description": "Reads the Feature's diff and lists, worst first, each place it makes the code slower or heavier than it needs to be. Measures nothing and changes no file.",
+			"point": "afterAllTickets",
+			"prompt": "Read this Feature's diff for where it makes the code slower or heavier than it needs to be, and list what you find. This is a reading of the code, not a measurement: run no benchmark. Change no file.\n\n1. Read the Feature's diff, and the code on its path: what it calls, and what calls it.\n2. Look for, in any language: a query, request or other call inside a loop (N+1); nested loops, or a linear search repeated over data that grows (quadratic work); work redone on every call that could be done once; blocking or synchronous I/O on a request or UI path; a whole file, table or response read into memory where a stream or a page would do; a cache, list or listener that grows without bound; a query or migration the diff adds with no index to serve it; a heavy import or dependency pulled into a client bundle or a startup path; UI code that renders or recomputes more often than its inputs change.\n3. For each finding, write one item: the code (as file:line), what its cost grows with (input size, rows, requests, renders) and how, how sure you are, and whether a Session can fix it in the code or a person must decide, such as a schema or API change. Leave out a micro-optimisation that does not change how cost grows, and a finding you cannot tie to a line of the diff.\n4. Put the items in one Markdown file in the notes folder, worst first. Write an empty list, with a line saying nothing was found, when nothing was.\n5. Change no file outside the notes folder. Fixing is the next Step's work."
+		},
+		{
+			"name": "speed-up",
+			"description": "Fixes each finding with the smallest change that keeps behaviour the same, and leaves schema, API and readability trade-offs on the list for a person.",
+			"point": "afterAllTickets",
+			"prompt": "Fix what the profile Step found, using the list in the notes folder.\n\n1. Read the list in the notes folder. When it is missing, as on a later run on another machine, work from the Feature's diff alone: read it and the code on its path, and find where it does more work than it needs to yourself.\n2. Fix each item a Session can fix in the code, with the smallest change that changes how its cost grows, in the repo's own style: fetch in one call instead of one per item, index or map instead of searching again, do the work once instead of on every call, stream or page instead of reading it all, bound what grows.\n3. Keep behaviour, every public name, signature, output and error, and the order of results, as they are. Change no test, except to follow a rename you made. The tests passing as they are is how you know nothing changed: run them.\n4. Leave an item on the list, marked as needing a decision, and say why, when its fix needs a schema, index or API change, a new dependency, or trades readability for speed on a path that is not hot.\n5. Take an item off the list once it is fixed. In your final answer, say which items you fixed and which are left.",
+			"until": "the list in the notes folder is empty, or only items a person must decide remain",
+			"maxRounds": 2,
+			"budgetUsd": 5
+		}
+	]
+}

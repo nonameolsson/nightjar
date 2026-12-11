@@ -1,0 +1,19 @@
+{
+	"steps": [
+		{
+			"name": "scan",
+			"description": "Reads the Feature's diff as an attacker would and lists what it finds, worst first. Changes no file.",
+			"point": "afterAllTickets",
+			"prompt": "Read this Feature's diff as an attacker would, and list what you find. Change no file.\n\n1. Read the Feature's diff, and the code it calls where input crosses into it.\n2. Look for: input that reaches a shell, a query, a file path, a template, a redirect or a deserializer unchecked; a check of who may do something that is missing, skipped or done after the act; a secret, token or key in the code, a test or a log line; a new dependency, install script or build step; code that is obfuscated, encoded, fetches and runs something, or does more than its Ticket asks.\n3. For each finding, write one item: the code (as file:line), what an attacker could do, how sure you are, and whether a Session can fix it in the code or a person must decide, such as a trade-off or a policy. Leave out a finding you cannot tie to a line of the diff.\n4. Put the items in one Markdown file in the notes folder, worst first. Write an empty list, with a line saying nothing was found, when nothing was.\n5. Change no file outside the notes folder. Fixing is the next Step's work."
+		},
+		{
+			"name": "harden",
+			"description": "Fixes each finding a Session can fix in the code, and leaves the ones a person must decide on the list.",
+			"point": "afterAllTickets",
+			"prompt": "Fix what the scan Step found, using the list in the notes folder.\n\n1. Read the list in the notes folder. When it is missing, as on a later run on another machine, work from the Feature's diff alone: read it as an attacker would and find the problems yourself.\n2. Fix each item a Session can fix in the code, with the smallest change that closes it, in the repo's own style: validate or escape at the boundary, check who may act before acting, take a secret out and read it from where the repo reads its others.\n3. Add a test for each fix that fails without it, beside the code's other tests.\n4. Leave an item that needs a person's decision on the list, marked as needing a decision, and say why. Never add a dependency, and never remove one, to fix an item: leave it on the list.\n5. Take an item off the list once it is fixed. In your final answer, say which items you fixed and which are left.",
+			"until": "the list in the notes folder is empty, or only items a person must decide remain",
+			"maxRounds": 2,
+			"budgetUsd": 5
+		}
+	]
+}

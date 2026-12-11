@@ -46,6 +46,25 @@ describe('transcriptView', () => {
 		expect(lineOf(page, 2)).not.toContain('tx-refused');
 	});
 
+	it("shows a Helper's Moves in the pane of the Agent call that started them", () => {
+		const page = drawn([
+			assistant([tool('a', 'Agent', { description: 'read', prompt: 'Read the log' })]),
+			JSON.stringify({
+				type: 'assistant',
+				parent_tool_use_id: 'a',
+				message: {
+					content: [{ type: 'text', text: 'FAIL <x>' }, tool('h', 'Read', { file_path: 'c.log' })]
+				}
+			}),
+			user([result('a', 'x fails')])
+		]);
+		const pane = detailOf(page, 1);
+		expect(pane).toContain('<h3>Helper\'s moves</h3><ol class="tx-helper"');
+		expect(pane).toContain('<li class="said"><p dir="auto">FAIL &#60;x&#62;</p></li>');
+		expect(pane).toContain('<code>Read: c.log</code>');
+		expect(pane.indexOf("Helper's moves")).toBeLessThan(pane.indexOf('<h3>Answer</h3>'));
+	});
+
 	it('shows any other call with its input and result as code, named by its tool', () => {
 		const page = drawn([
 			assistant([tool('a', 'TodoWrite', { todos: [{ content: 'a <b>' }] })]),
@@ -421,6 +440,11 @@ describe('transcriptView', () => {
 			expect(bar).toContain(
 				'<li data-loop="2"><span class="tx-loop">loop 2</span> <span class="tx-loop-text">npm test · failed 3 times with the same output</span>'
 			);
+			// the loops sit in a fold, closed, keyed so a running Session's push keeps it open
+			expect(bar).toContain(
+				'<details class="tx-loops-fold" data-key="loops"><summary>2 loops <small>each with its Tool calls</small></summary><ol class="tx-loops">'
+			);
+			expect(bar).not.toContain('<details class="tx-loops-fold" data-key="loops" open');
 			// each Tool call of a loop is marked on its line, in words, and one in two loops names both
 			expect(page).toContain(
 				'<li id="call-1" class="tx-call" data-kind="command" data-failed="true" data-loop="1 2">'

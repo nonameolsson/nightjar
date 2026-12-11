@@ -1,4 +1,4 @@
-// The mergedNightjarPulls contract (docs/custom-adapters.md): run over a Code host that has the optional `mergedNightjarPulls`, which ends a merged Feature's wait (docs/adr/0042).
+// The mergedNightjarPulls contract (docs/custom-adapters.md): run over a Code host that has the optional `mergedNightjarPulls`, which ends a merged Feature's wait (docs/adr/0048).
 import assert from 'node:assert/strict';
 import type { CodeHost, MergedNightjarPull, Pull } from '../code-host.js';
 import { has, type ContractCase } from './case.js';

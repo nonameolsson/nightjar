@@ -176,6 +176,49 @@ describe('GitHubCodeHost', () => {
 	});
 });
 
+describe('GitHubCodeHost.markPull', () => {
+	const setUp = (mark?: string) => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit, mark === undefined ? {} : { mark });
+		const draft = (head: string) =>
+			host.createDraft({ title: 'A Feature', head, base: 'main', body: 'The body' });
+		return { github, host, draft };
+	};
+
+	it('adds the nightjar label to the pull request and to no other', async () => {
+		const { github, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		const theirs = await draft('feature/by-a-person');
+		await host.markPull(mine);
+		expect(github.labelsOf(mine.id)).toEqual(['nightjar']);
+		expect(github.labelsOf(theirs.id)).toEqual([]);
+	});
+
+	it('adds the name factory.json gives it', async () => {
+		const { github, host, draft } = setUp('built-by-nightjar');
+		const mine = await draft('factory/1-a');
+		await host.markPull(mine);
+		expect(github.labelsOf(mine.id)).toEqual(['built-by-nightjar']);
+	});
+
+	it('is no fault when the pull request already has the label, and it stays one label', async () => {
+		const { github, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		await host.markPull(mine);
+		await host.markPull(mine);
+		expect(github.labelsOf(mine.id)).toEqual(['nightjar']);
+	});
+
+	it('names the pull request in the fault when GitHub refuses', async () => {
+		const { gh } = fakeGh(
+			on('POST', 'repos/o/r/issues/9/labels', failed('gh: Forbidden (HTTP 403)'))
+		);
+		await expect(new GitHubCodeHost('o/r', gh, noGit).markPull(PULL)).rejects.toThrow(
+			/label pull request #9 nightjar/
+		);
+	});
+});
+
 describe('GitHubCodeHost.conflicts', () => {
 	it("answers from the pull request's mergeable: false is a conflict, null is unknown", async () => {
 		const github = new FakeGitHub('o/r', 'nightjar-bot');
@@ -424,6 +467,11 @@ describe('GitHubCodeHost lists its drafts', () => {
 		expect(tail).toHaveLength(2000);
 		expect(tail.at(-1)).toBe('##[error]Process completed with exit code 1.');
 		expect(tail).not.toContain('line 0');
+		// the whole log too, unstamped as the tail is, for the Pull-check pass to save
+		const whole = (failed?.log ?? '').split('\n');
+		expect(whole).toHaveLength(2052);
+		expect(whole[0]).toBe('line 0');
+		expect(whole.at(-1)).toBe('##[error]Process completed with exit code 1.');
 	});
 
 	it('counts each red conclusion as failed, and neither skipped nor neutral', async () => {

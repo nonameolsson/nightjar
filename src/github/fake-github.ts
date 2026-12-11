@@ -19,9 +19,38 @@ interface PullHead {
 	readonly draft: boolean;
 }
 
+// One of a repo's issue statuses. Setting one whose category is `completed`, `not_planned` or `duplicate` closes the issue, as on GitHub.
+interface PlanningStatus {
+	readonly id: number;
+	readonly name: string;
+	readonly category: 'backlog' | 'planned' | 'started' | 'completed' | 'not_planned' | 'duplicate';
+}
+
+// Whether setting `status` closes the issue.
+function closes(status: PlanningStatus): boolean {
+	return (
+		status.category === 'completed' ||
+		status.category === 'not_planned' ||
+		status.category === 'duplicate'
+	);
+}
+
+// What GitHub gives a repo that has issue statuses on.
+const DEFAULT_STATUSES: readonly PlanningStatus[] = [
+	{ id: 101, name: 'Backlog', category: 'backlog' },
+	{ id: 102, name: 'Todo', category: 'planned' },
+	{ id: 103, name: 'In progress', category: 'started' },
+	{ id: 104, name: 'In review', category: 'started' },
+	{ id: 105, name: 'Done', category: 'completed' },
+	{ id: 106, name: 'Not planned', category: 'not_planned' },
+	{ id: 107, name: 'Duplicate', category: 'duplicate' }
+];
+
 // On GitHub a pull request is an issue too, numbered with the issues.
 interface Issue extends NewIssue {
 	readonly number: number;
+	// the name of its issue status, once one was set; else GitHub's own: Backlog while open, Done once closed
+	readonly status?: string;
 	readonly subIssues: readonly number[];
 	readonly blockedBy: readonly number[];
 	readonly pull?: PullHead;
@@ -235,6 +264,8 @@ export class FakeGitHub {
 	private signedOut = false;
 	private labelsRefused = false;
 	private glanceRefused = false;
+	// the repo's issue statuses; null for a repo that has none, which answers `planning-statuses` with a 404
+	private planning: readonly PlanningStatus[] | null = DEFAULT_STATUSES;
 	// every call gh was asked, in order
 	readonly calls: GhCall[] = [];
 
@@ -403,6 +434,13 @@ export class FakeGitHub {
 		return { ...issue.pull, title: issue.title, body: issue.body ?? '' };
 	}
 
+	// The names of the labels on issue or pull request `number`, in the order they were put on.
+	labelsOf(number: number): string[] {
+		const issue = this.issues.get(number);
+		if (issue === undefined) throw new Error(`the fake GitHub has no issue #${String(number)}`);
+		return [...issue.labels];
+	}
+
 	// The bodies of the comments on issue or pull request `number`, oldest first.
 	said(number: number): string[] {
 		return (this.comments.get(number) ?? []).map((c) => c.body);
@@ -504,6 +542,50 @@ export class FakeGitHub {
 		return [...this.repoLabels];
 	}
 
+	// The repo's issue statuses become `names`, in order; Done, Not planned and Duplicate close the issue they are set on. With none (null) the repo has no issue statuses, and `planning-statuses` answers 404.
+	setIssueStatuses(names: readonly string[] | null): void {
+		this.planning =
+			names === null
+				? null
+				: names.map((name, i): PlanningStatus => {
+						const known = DEFAULT_STATUSES.find((s) => s.name === name);
+						return { id: 200 + i, name, category: known?.category ?? 'started' };
+					});
+	}
+
+	// The name of the issue status of issue `number`: the one it was given, else GitHub's own (Backlog while open, Done once closed); undefined when the repo has no issue statuses.
+	statusOf(number: number): string | undefined {
+		return this.shownStatus(this.get(number))?.name;
+	}
+
+	private shownStatus(issue: Issue): PlanningStatus | undefined {
+		if (this.planning === null) return undefined;
+		const named = (name: string) => this.planning?.find((s) => s.name === name);
+		if (issue.state === 'closed') {
+			const closing = issue.status === undefined ? undefined : named(issue.status);
+			const closed = closing !== undefined && closes(closing);
+			const reason = issue.stateReason === 'not_planned' ? 'Not planned' : 'Done';
+			return closed ? closing : named(reason);
+		}
+		return issue.status === undefined ? named('Backlog') : named(issue.status);
+	}
+
+	// Setting a status of a closing category (completed, not_planned, duplicate) closes the issue, and one of another category reopens a closed one.
+	private setStatus(issue: Issue, asked: string): Run {
+		// GitHub takes the status's name, not its id
+		const status = this.planning?.find((s) => s.name === asked);
+		if (status === undefined) return INVALID('status is not the name of an issue status');
+		const closing = closes(status);
+		this.change(issue.number, () => ({
+			status: status.name,
+			state: closing ? 'closed' : 'open',
+			...(closing
+				? { stateReason: status.category === 'completed' ? 'completed' : 'not_planned' }
+				: {})
+		}));
+		return ok(this.render(this.get(issue.number)));
+	}
+
 	// From now on every call fails as gh does when it is not signed in.
 	signOut(): void {
 		this.signedOut = true;
@@ -539,6 +621,9 @@ export class FakeGitHub {
 		const named = new RegExp(`^${repo}/labels/([^/]+)$`).exec(path);
 		if (method === 'GET' && named) {
 			return this.repoLabels.has(decodeURIComponent(named[1] ?? '')) ? ok({}) : NOT_FOUND;
+		}
+		if (method === 'GET' && path === `${repo}/planning-statuses`) {
+			return this.planning === null ? NOT_FOUND : ok(this.planning);
 		}
 		if (method === 'GET' && path === `${repo}/issues`) return ok(this.list(call.query));
 		if (method === 'GET' && path === 'search/issues') return this.search(call.query);
@@ -917,13 +1002,18 @@ export class FakeGitHub {
 		return ok(labels.map((name) => ({ name })));
 	}
 
-	// Closes or reopens an issue, or rewrites its title and body; `state_reason` says why, and GitHub answers 422 for one it does not know. Any other field is not Nightjar's to change, so the fake fails on it.
+	// Closes or reopens an issue, rewrites its title and body, or sets its issue status; `state_reason` says why, and GitHub answers 422 for one it does not know. Any other field is not Nightjar's to change, so the fake fails on it.
 	private edit(issue: Issue, call: GhCall): Run {
-		const { state, state_reason: reason, title, body, ...rest } = call.fields;
+		const { state, state_reason: reason, title, body, status, ...rest } = call.fields;
 		if (Object.keys(rest).length > 0) {
 			throw new Error(
-				`the fake GitHub edits only state, state_reason, title and body: ${Object.keys(rest).join()}`
+				`the fake GitHub edits only state, state_reason, title, body and status: ${Object.keys(rest).join()}`
 			);
+		}
+		if (status !== undefined) {
+			return typeof status === 'string'
+				? this.setStatus(issue, status)
+				: INVALID('status is not a string');
 		}
 		if (state === undefined && (title !== undefined || body !== undefined)) {
 			if (typeof title !== 'string' || title.trim() === '') return INVALID('title is missing');
@@ -1247,6 +1337,7 @@ export class FakeGitHub {
 			labels: issue.labels.map((name) => ({ name })),
 			assignees: issue.assignees.map((login) => ({ login })),
 			user: { login: this.person },
+			...this.renderStatus(issue),
 			parent_issue_url: this.parentUrl(issue.number),
 			sub_issues_summary: {
 				total: issue.subIssues.length,
@@ -1254,6 +1345,12 @@ export class FakeGitHub {
 			},
 			...(issue.pull ? { pull_request: { html_url: this.url(issue.number) } } : {})
 		};
+	}
+
+	// an issue's `status`, left out of a repo without issue statuses
+	private renderStatus(issue: Issue) {
+		const status = this.shownStatus(issue);
+		return status === undefined ? {} : { status };
 	}
 
 	private parentUrl(number: number): string | null {

@@ -385,6 +385,91 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 	});
 });
 
+describe("the Queue's Standing mirrored to the Tracker's own status, with issueStatus on (docs/adr/0043)", () => {
+	const queued = (w: ReturnType<typeof world>) =>
+		w.tracker.mirrored.map((m) => `${m.id} ${m.standing}`);
+
+	it('writes queue to each Feature it lists in the Queue under --once, the one it builds too', async () => {
+		const w = world();
+		expect(await queue({ ...w.deps, issueStatus: true }, true)).toBe(0);
+		expect(w.built).toEqual(['2']);
+		expect(queued(w).toSorted()).toEqual(['2 queue', '4 queue']);
+	});
+
+	it('writes it before the build claims the Feature', async () => {
+		const w = world();
+		const seen: string[] = [];
+		await queue(
+			{
+				...w.deps,
+				issueStatus: true,
+				build: (feature, say, portEnv) => {
+					seen.push(...queued(w));
+					return w.deps.build(feature, say, portEnv);
+				}
+			},
+			true
+		);
+		expect(seen.toSorted()).toEqual(['2 queue', '4 queue']);
+	});
+
+	it('writes it once for each run, not once for each poll, under --watch', async () => {
+		const w = world();
+		await queue({ ...w.deps, issueStatus: true }, false);
+		// '4' was listed by the first poll and by the second, '2' by the first alone
+		expect(w.built).toEqual(['2', '4']);
+		expect(queued(w).toSorted()).toEqual(['2 queue', '4 queue']);
+	});
+
+	it('writes it to a Feature given the Go during the run, when it first lists it', async () => {
+		const w = world();
+		await w.tracker.removeSignal('2', 'go');
+		await w.tracker.removeSignal('4', 'go');
+		const ticks: string[][] = [];
+		await queue(
+			{
+				...w.deps,
+				issueStatus: true,
+				sleep: async (ms) => {
+					w.sleeps.push(ms);
+					ticks.push(queued(w));
+					if (w.sleeps.length === 1) await w.tracker.addSignal('4', 'go');
+					else w.stop.abort();
+				}
+			},
+			false
+		);
+		expect(ticks).toEqual([[], ['4 queue']]);
+	});
+
+	it('writes nothing with issueStatus off', async () => {
+		const w = world();
+		await queue(w.deps, false);
+		expect(w.tracker.mirrored).toEqual([]);
+	});
+
+	it('writes nothing on a Tracker that has no mirrorStanding, and builds as before', async () => {
+		const w = world();
+		const { mirrorStanding: _gone, ...older } = w.tracker;
+		await queue({ ...w.deps, tracker: older, issueStatus: true }, true);
+		expect(w.built).toEqual(['2']);
+		expect(w.tracker.mirrored).toEqual([]);
+	});
+
+	it('says a refused write and records it, and the run builds as it would have', async () => {
+		const w = world();
+		const logbook = memoryLogbook();
+		w.tracker.mirrorStanding = () => Promise.reject(new Error('Not Found'));
+		expect(await queue({ ...w.deps, issueStatus: true, logbook }, false)).toBe(130);
+		expect(w.built).toEqual(['2', '4']);
+		expect(w.lines).toContain('#2: could not write its status, Queue, to the Tracker: Not Found');
+		expect(logbook.all().filter((e) => e.kind === 'mirrorFailed')).toMatchObject([
+			{ feature: '2', standing: 'queue', why: 'Not Found' },
+			{ feature: '4', standing: 'queue', why: 'Not Found' }
+		]);
+	});
+});
+
 describe('queue --watch', () => {
 	it('builds each Feature in turn, then waits and looks again until stopped', async () => {
 		const w = world();
@@ -1087,7 +1172,7 @@ function withConflicts(w: ReturnType<typeof world>) {
 	};
 }
 
-describe('a merged pull request in the Queue (docs/adr/0042)', () => {
+describe('a merged pull request in the Queue (docs/adr/0048)', () => {
 	// Feature #2's pull request, merged by a person while it still holds the Go
 	async function mergedWorld() {
 		const w = world();
@@ -1116,9 +1201,27 @@ describe('a merged pull request in the Queue (docs/adr/0042)', () => {
 	it('looks on each --watch poll, and writes nothing more for the same merge', async () => {
 		const w = await mergedWorld();
 		await w.tracker.removeSignal('4', 'go');
-		await queue({ ...w.deps, merges: w.merges }, false);
-		expect(w.host.mergedReads.length).toBeGreaterThan(1);
-		expect(w.lines.filter((l) => l.includes('was merged'))).toHaveLength(1);
+		await w.tracker.addSignal('4', 'human');
+		// Feature #4's pull request merges while the run waits for its next poll
+		const later = await w.host.createDraft({
+			title: 'Later',
+			head: 'factory/4-later',
+			base: 'main',
+			body: `What was built.\n\n${featureMarker('4')}`
+		});
+		const sleep = w.deps.sleep;
+		const deps: QueueDeps = {
+			...w.deps,
+			merges: w.merges,
+			sleep: (ms) => {
+				if (w.sleeps.length === 0) w.host.merge(later);
+				return sleep(ms);
+			}
+		};
+		await queue(deps, false);
+		expect(w.tracker.signalsOf('4')).toEqual([]);
+		expect(w.tracker.note('4')).toContain(`**Pull request**: ${later.url}`);
+		expect(w.lines.filter((l) => l.includes('#2') && l.includes('was merged'))).toHaveLength(1);
 		expect(w.built).toEqual([]);
 	});
 

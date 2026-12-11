@@ -276,8 +276,9 @@ describe('the drawer’s stylesheet', () => {
 
 	it('slides in over the columns from the right and takes no room from them', () => {
 		const drawer = rule('#feature');
-		expect(drawer).toContain('inset: 0 0 0 auto');
-		expect(drawer).toContain('max-width: 100%');
+		// a panel of its own, inset 8px from the window's edges as the content panel is
+		expect(drawer).toContain('inset: 8px 8px 8px auto');
+		expect(drawer).toContain('max-width: calc(100% - 16px)');
 		// no column beside the Mats any more
 		expect(STYLE).not.toContain('has-detail');
 		expect(rule('.detail')).not.toContain('sticky');

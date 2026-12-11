@@ -71,7 +71,9 @@ describe('loadConfig', () => {
 			codeHost: { type: 'github', repo: 'o/r' },
 			check: 'make check',
 			allowedCommands: ['make test', 'make lint *'],
-			signals: DEFAULT_SIGNAL_NAMES
+			signals: DEFAULT_SIGNAL_NAMES,
+			mark: 'nightjar',
+			issueStatus: false
 		});
 	});
 
@@ -619,6 +621,46 @@ describe('Signal names in factory.json', () => {
 		expect(refusal()).toMatch(/^factory\.json: signals\.human: .*never reads or sets/m);
 	});
 
+	describe('issueStatus', () => {
+		it('is false when factory.json leaves it out, and true when it turns it on', () => {
+			write(VALID);
+			expect(loadConfig(root).issueStatus).toBe(false);
+			write({ ...VALID, issueStatus: true });
+			expect(loadConfig(root).issueStatus).toBe(true);
+		});
+
+		it('refuses anything but a boolean', () => {
+			write({ ...VALID, issueStatus: 'yes' });
+			expect(() => loadConfig(root)).toThrow(/issueStatus/);
+		});
+	});
+
+	describe('the Nightjar mark', () => {
+		it('is nightjar when factory.json leaves it out, and the name it gives when it renames it', () => {
+			write(VALID);
+			expect(loadConfig(root).mark).toBe('nightjar');
+			write({ ...VALID, mark: 'built-by-nightjar' });
+			expect(loadConfig(root).mark).toBe('built-by-nightjar');
+		});
+
+		it.each(['needs-triage', 'Wontfix'])('refuses %s, a triage role', (name) => {
+			write({ ...VALID, mark: name });
+			expect(refusal()).toMatch(/^factory\.json: mark: .*never reads or sets/m);
+		});
+
+		it('refuses an empty name', () => {
+			write({ ...VALID, mark: ' ' });
+			expect(refusal()).toMatch(/^factory\.json: mark: /m);
+		});
+
+		it('refuses a name one of the Signals has, whether it is the default or a renamed one', () => {
+			write({ ...VALID, mark: 'factory-go' });
+			expect(refusal()).toMatch(/^factory\.json: mark: .*a Signal’s/m);
+			write({ ...VALID, signals: { working: 'bot-busy' }, mark: 'Bot-Busy' });
+			expect(refusal()).toMatch(/^factory\.json: mark: .*a Signal’s/m);
+		});
+	});
+
 	it('refuses an empty name and a Signal it does not know', () => {
 		write({ ...VALID, signals: { go: ' ' } });
 		expect(refusal()).toMatch(/^factory\.json: signals\.go: /m);
@@ -1133,6 +1175,44 @@ describe('workflows', () => {
 		expect(prompt).toMatch(/final answer/);
 	});
 
+	it('accepts the refactor Workflow Nightjar ships: tests pin the behaviour, then verify reads the whole diff for a change, on any machine', () => {
+		const refactor: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/refactor.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { refactor } });
+		const flow = loadConfig(root).workflows?.refactor;
+		expect(flow).not.toHaveProperty('output');
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		const prompt = flow?.prompt ?? '';
+		expect(prompt).toMatch(/refactor, and nothing else/);
+		expect(prompt).toMatch(/characterisation tests/);
+		expect(prompt).toMatch(/see them pass on the code as it is/);
+		expect(prompt).toMatch(/small steps, and run the tests after each/);
+		expect(prompt).toMatch(/Change no existing test's assertions/);
+		expect(prompt).toMatch(/public interface, outputs, errors/);
+		expect(prompt).toMatch(/Add no feature and fix no bug/);
+		expect(prompt).toMatch(/final answer/);
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([['verify', 'afterAllTickets']]);
+		const [verify] = flow?.steps ?? [];
+		expect(verify?.description).toBeTruthy();
+		// inline: a repo copies one file; and no skill, which a headless Session may not load
+		for (const text of [prompt, verify?.prompt ?? '']) {
+			expect(text).not.toMatch(/^@/);
+			expect(text).not.toMatch(/(^|\s)\/[a-z]/);
+		}
+		expect(verify?.prompt).toMatch(/notes folder/);
+		expect(verify?.prompt).toMatch(/file:line/);
+		expect(verify?.prompt).toMatch(/worst first/);
+		expect(verify?.prompt).toMatch(/assertion changed/);
+		expect(verify?.prompt).toMatch(/When it is missing/);
+		expect(verify?.prompt).toMatch(/Feature's diff alone/);
+		expect(verify?.until).toMatch(/person must decide/);
+		expect(verify?.maxRounds).toBe(2);
+		expect(verify?.budgetUsd).toBeGreaterThan(0);
+	});
+
 	it('takes an output of "note" and nothing else, and leaves it out of a Workflow that names none', () => {
 		write({ ...VALID, workflows: { explore: { prompt: 'p', output: 'note' } } });
 		expect(loadConfig(root).workflows?.explore?.output).toBe('note');
@@ -1230,6 +1310,174 @@ describe('workflows', () => {
 		expect(update?.until).toMatch(/person must decide/);
 		expect(update?.maxRounds).toBe(3);
 		expect(update?.budgetUsd).toBeGreaterThan(0);
+	});
+
+	it.each([
+		['tests', ['gaps', 'cover']],
+		['simplify', ['simplify']],
+		['performance', ['profile', 'speed-up']],
+		['accessibility', ['a11y-audit', 'a11y-fix']],
+		['security', ['scan', 'harden']],
+		['deps', ['audit', 'trim']],
+		['code-review', ['review', 'address']],
+		['changelog', ['changelog']]
+	])(
+		'accepts the %s recipe Nightjar ships, as Steps after all Tickets that run on any machine',
+		(name, steps) => {
+			const recipe: unknown = JSON.parse(
+				readFileSync(new URL(`../templates/workflows/${name}.json`, import.meta.url), 'utf8')
+			);
+			write({ ...VALID, workflows: { [name]: recipe } });
+			const flow = loadConfig(root).workflows?.[name];
+			expect(flow).not.toHaveProperty('prompt');
+			expect(flow).not.toHaveProperty('output');
+			for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+				expect(flow).not.toHaveProperty(key);
+			}
+			expect(flow?.steps.map((s) => s.name)).toEqual(steps);
+			for (const step of flow?.steps ?? []) {
+				expect(step.point).toBe('afterAllTickets');
+				expect(step.description).toBeTruthy();
+				// inline: a repo copies one file
+				expect(step.prompt).not.toMatch(/^@/);
+				// no skill, which a headless Session may not load
+				expect(step.prompt).not.toMatch(/(^|\s)\/[a-z]/);
+				// a list a later Step reads, or a later run on another machine works without
+				if (step.until) expect(step.prompt).toMatch(/When it is missing/);
+			}
+		}
+	);
+
+	it('reviews on a model of its own in the code-review recipe, for a second opinion on the build, and fixes on the default', () => {
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/code-review.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, model: 'sonnet', workflows: { 'code-review': recipe } });
+		const [review, address] = loadConfig(root).workflows?.['code-review']?.steps ?? [];
+		expect(review?.model).toBe('opus');
+		expect(address?.model).toBeUndefined();
+	});
+
+	it('checks every licence the deps recipe sees change, and never passes one it could not read', () => {
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/deps.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { deps: recipe } });
+		const [audit, trim] = loadConfig(root).workflows?.deps?.steps ?? [];
+		expect(audit?.prompt).toMatch(/Change no file/);
+		expect(audit?.prompt).toMatch(/no network/);
+		expect(audit?.prompt).toMatch(/runtime or dev, direct, transitive, peer, optional or bundled/);
+		expect(audit?.prompt).toMatch(/peerDependencies/);
+		expect(audit?.prompt).toMatch(/optionalDependencies/);
+		expect(audit?.prompt).toMatch(
+			/optional flag in peerDependenciesMeta changed counts as a changed peer/
+		);
+		expect(audit?.prompt).toMatch(/devDependencies/);
+		expect(audit?.prompt).toMatch(/never skip one because it is dev-only/);
+		expect(audit?.prompt).toMatch(/bundledDependencies or bundleDependencies/);
+		expect(audit?.prompt).toMatch(/with no change to the list, so check every one/);
+		expect(audit?.prompt).toMatch(/lockfile entry is the only place to read its licence/);
+		expect(audit?.prompt).toMatch(/base branch's lockfile/);
+		expect(audit?.prompt).toMatch(/whose range changed/);
+		expect(audit?.prompt).toMatch(/admits versions the old one did not/);
+		expect(audit?.prompt).toMatch(/never treat a licence you could not read as unchanged/);
+		expect(audit?.prompt).toMatch(
+			/every licence change, every unverified licence, every changed peer or optional range and every changed bundled package, even when there is none/
+		);
+		expect(trim?.prompt).toMatch(/never take one off the list/);
+		expect(trim?.prompt).toMatch(/never change a version/);
+		expect(trim?.until).toMatch(/person must decide/);
+	});
+
+	it('accepts the design-review recipe Nightjar ships: critique, then polish, against the served app', () => {
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/design-review.json', import.meta.url), 'utf8')
+		);
+		// ports sits at the top of factory.json, not in a Workflow: a repo adds it beside the recipe
+		write({
+			...VALID,
+			ports: { count: 1, env: ['APP_PORT'] },
+			workflows: { 'design-review': recipe }
+		});
+		const flow = loadConfig(root).workflows?.['design-review'];
+		expect(flow).not.toHaveProperty('prompt');
+		expect(flow).not.toHaveProperty('output');
+		expect(flow?.serve).toMatch(/\$APP_PORT/);
+		expect(flow?.localNetwork).toBe(true);
+		expect(flow?.capture?.paths).toEqual(['/']);
+		expect(flow?.capture?.viewports.map((v) => v.name)).toEqual(['phone', 'desktop']);
+		expect(flow?.steps.map((s) => s.name)).toEqual(['critique', 'polish']);
+		for (const step of flow?.steps ?? []) {
+			expect(step.point).toBe('afterAllTickets');
+			expect(step.description).toBeTruthy();
+			expect(step.prompt).not.toMatch(/^@/);
+			expect(step.prompt).not.toMatch(/(^|\s)\/[a-z]/);
+			// the Step reaches the app by its port, and by the command allowedCommands lists
+			expect(step.prompt).toMatch(/127\.0\.0\.1:\$APP_PORT/);
+		}
+		const [critique, polish] = flow?.steps ?? [];
+		expect(critique?.until).toBeUndefined();
+		expect(critique?.prompt).toMatch(/notes folder/);
+		expect(critique?.prompt).toMatch(/file:line/);
+		expect(critique?.prompt).toMatch(/worst first/);
+		expect(critique?.prompt).toMatch(/Change no file/);
+		expect(critique?.prompt).toMatch(/npx playwright screenshot/);
+		expect(flow?.allowedCommands).toEqual(['npx playwright screenshot *']);
+		expect(polish?.prompt).toMatch(/When it is missing/);
+		expect(polish?.prompt).toMatch(/Feature's diff alone/);
+		expect(polish?.until).toMatch(/person must decide/);
+		expect(polish?.maxRounds).toBeGreaterThan(0);
+		expect(polish?.budgetUsd).toBeGreaterThan(0);
+	});
+
+	it('accepts the migrate Workflow Nightjar ships: one slice a Ticket, then leftovers and finish, on any machine', () => {
+		const recipe: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/migrate.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { migrate: recipe } });
+		const flow = loadConfig(root).workflows?.migrate;
+		expect(flow).not.toHaveProperty('output');
+		// no codemod needs a widened Session: it runs the same on macOS, Linux and WSL2
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		const prompt = flow?.prompt ?? '';
+		expect(prompt).toMatch(/one slice of a migration/);
+		expect(prompt).toMatch(/no network/);
+		expect(prompt).toMatch(/node_modules or the vendor directory/);
+		expect(prompt).toMatch(/Do not install, add, remove or bump a dependency/);
+		expect(prompt).toMatch(/Base line/);
+		expect(prompt).toMatch(/Change only what this Ticket's slice covers/);
+		expect(prompt).toMatch(/Keep behaviour the same/);
+		expect(prompt).toMatch(/Leave the check passing at the end of this Ticket/);
+		expect(prompt).toMatch(/thin adapter/);
+		expect(prompt).toMatch(/not through a compatibility layer/);
+		expect(prompt).toMatch(/Change no test's assertions, except where the new API forces it/);
+		expect(prompt).toMatch(/still uses the old API, as file:line/);
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([
+			['leftovers', 'afterAllTickets'],
+			['finish', 'afterAllTickets']
+		]);
+		for (const step of flow?.steps ?? []) {
+			expect(step.description).toBeTruthy();
+			expect(step.prompt).not.toMatch(/^@/);
+			expect(step.prompt).not.toMatch(/(^|\s)\/[a-z]/);
+		}
+		const [leftovers, finish] = flow?.steps ?? [];
+		expect(leftovers?.until).toBeUndefined();
+		expect(leftovers?.prompt).toMatch(/whole repo/);
+		expect(leftovers?.prompt).toMatch(/notes folder/);
+		expect(leftovers?.prompt).toMatch(/file:line/);
+		expect(leftovers?.prompt).toMatch(/needs a decision/);
+		expect(leftovers?.prompt).toMatch(/Change no file/);
+		expect(finish?.prompt).toMatch(/list in the notes folder/);
+		expect(finish?.prompt).toMatch(/When it is missing/);
+		expect(finish?.prompt).toMatch(/search the whole repo yourself/);
+		expect(finish?.prompt).toMatch(/Remove an adapter/);
+		expect(finish?.until).toMatch(/empty/);
+		expect(finish?.until).toMatch(/person must decide/);
+		expect(finish?.maxRounds).toBe(3);
+		expect(finish?.budgetUsd).toBeGreaterThan(0);
 	});
 
 	it('refuses a default that names no Workflow', () => {

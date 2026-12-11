@@ -4,6 +4,7 @@ import { defined } from './fakes/defined.js';
 import { z } from 'zod';
 import type { BaseReader } from './base-rules.js';
 import {
+	SESSION_PLUGIN,
 	codingAgent,
 	type AgentSetup,
 	type CodingAgent,
@@ -27,6 +28,7 @@ import {
 	type Settled
 } from './session.js';
 import { pauseWords } from './limit.js';
+import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
 import {
 	AXIS_NAMES,
 	BUILD_SCHEMA,
@@ -190,10 +192,10 @@ describe('a build', () => {
 		expect(req?.settings).toMatchObject({ disableAllHooks: true, sandbox: SEALED });
 	});
 
-	it('loads the repo plugins from the worktree', async () => {
+	it("loads the repo plugins from the worktree, after Nightjar's own", async () => {
 		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
 		await codingAgent({ ...SETUP, plugins: ['.claude'] }, session).build(buildRequest());
-		expect(sent[0]?.plugins).toEqual(['/w/1-one-escape/.claude']);
+		expect(sent[0]?.plugins).toEqual([SESSION_PLUGIN, '/w/1-one-escape/.claude']);
 	});
 
 	it('never loosens the deny rules, whatever commands the repo allows', async () => {
@@ -530,6 +532,66 @@ describe('a fix round', () => {
 		);
 		await codingAgent(SETUP, step.session).fix(fixRequest({ kind: 'step', step: looks, extras }));
 		expect(step.sent[0]?.prompt).not.toContain('Assumption');
+	});
+
+	describe('offers the check reader', () => {
+		const READER = 'nightjar-session:check-reader';
+		const promptOf = async (req: FixRequest): Promise<string> => {
+			const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Fixed it' }));
+			await codingAgent(SETUP, session).fix(req);
+			return sent[0]?.prompt ?? '';
+		};
+		const quick = (over: Partial<FixRequest> = {}): FixRequest => ({
+			...fixRequest(),
+			quick: 'make quick',
+			...over
+		});
+
+		it('to a fix round whose report cut the output and names the check’s output log', async () => {
+			const prompt = await promptOf({ ...fixRequest(), whole: CHECK_OUTPUT });
+			expect(prompt).toContain(READER);
+			expect(prompt).toContain(`\`${CHECK_OUTPUT}\``);
+		});
+
+		it('to a Quick round whose report cut the output and names the quick log', async () => {
+			const prompt = await promptOf(quick({ whole: QUICK_OUTPUT }));
+			expect(prompt).toContain(READER);
+			expect(prompt).toContain(`\`${QUICK_OUTPUT}\``);
+		});
+
+		it('never to a round whose output was not cut, or was cut and not saved', async () => {
+			expect(await promptOf(fixRequest())).not.toContain(READER);
+			expect(await promptOf(quick())).not.toContain(READER);
+		});
+
+		it('as a choice, never a required step, beside the instruction to grep', async () => {
+			const prompt = await promptOf({ ...fixRequest(), whole: CHECK_OUTPUT });
+			expect(prompt).toContain('you may hand it to the Helper');
+			expect(prompt).toContain('Nightjar does not require the call');
+			expect(prompt).toContain('grep that file for what is cut');
+		});
+
+		it('to a Pull-check fix, fresh or resumed, for each log its report cut and names', async () => {
+			const logs = ['.factory/check/pull/1.log', '.factory/check/pull/3.log'];
+			for (const fresh of [false, true]) {
+				const one = await promptOf({ ...pullChecksFix(fresh), wholeLogs: logs.slice(0, 1) });
+				expect(one).toContain(READER);
+				expect(one).toContain('you may hand it to the Helper');
+				expect(one).toContain(`\`${logs[0] ?? ''}\``);
+				const both = await promptOf({ ...pullChecksFix(fresh), wholeLogs: logs });
+				expect(both).toContain(READER);
+				for (const file of logs) expect(both).toContain(`\`${file}\``);
+			}
+		});
+
+		it('never to a Pull-check fix whose report cut no saved log, whatever the check’s own output log is', async () => {
+			for (const fresh of [false, true]) {
+				expect(await promptOf(pullChecksFix(fresh))).not.toContain(READER);
+				expect(await promptOf({ ...pullChecksFix(fresh), wholeLogs: [] })).not.toContain(READER);
+				const prompt = await promptOf({ ...pullChecksFix(fresh), whole: CHECK_OUTPUT });
+				expect(prompt).not.toContain(READER);
+			}
+		});
 	});
 
 	it('asks a Proof round with its own prompt and the Proof answer, resuming the Session, and reads why a file cannot fail on the base', async () => {
@@ -1754,7 +1816,7 @@ describe('the Survey', () => {
 		expect(req.log).toBe('/repo/.factory/logs/s-19.jsonl');
 	});
 
-	it('hands it the measures and asks for one behaviour-preserving refactor, the rest ranked', async () => {
+	it('hands it the measures and asks for every candidate worth a behaviour-preserving refactor, ranked, each a Feature file', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).survey(surveyRequest());
 		const { prompt } = defined(sent[0], 'request');
@@ -1762,8 +1824,16 @@ describe('the Survey', () => {
 		expect(prompt).toContain('change no file, and run nothing but git status, diff, log and show');
 		expect(prompt).toContain('`CODING_STANDARDS.md`, and `CLAUDE.md` or `AGENTS.md`');
 		expect(prompt).toContain('A shallow module');
-		expect(prompt).toContain('Propose the top candidate only, as one Feature');
-		expect(prompt).toContain('then the other candidates under a heading, ranked, one line each');
+		expect(prompt).toContain(
+			'Propose every candidate worth a Feature, at most 5, best first, each as a Feature of its own with its own Feature file'
+		);
+		expect(prompt).toContain(
+			'its kind ("logic split across files", "shallow module", "no tests at a boundary", "large file", "other")'
+		);
+		expect(prompt).toContain('or null for none');
+		expect(prompt).toContain('in "candidates" every candidate worth a Feature, 1 to 5, best first');
+		expect(prompt).toContain("Each candidate's Feature file stands alone");
+		expect(prompt).not.toContain('Propose the top candidate only');
 		expect(prompt).toContain("each keep the repo's check green and change no behaviour");
 		expect(prompt).toContain('the first Ticket writes a characterising test');
 		expect(prompt).toContain(
@@ -1786,27 +1856,67 @@ describe('the Survey', () => {
 		}
 	});
 
+	it("asks both for each Ticket's model and effort, and a Workflow when one fits", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const agent = codingAgent(SETUP, session);
+		await agent.retro(retroRequest());
+		await agent.survey(surveyRequest());
+		for (const { prompt } of sent) {
+			expect(prompt).toContain('**Model:** sonnet\n**Effort:** medium');
+			expect(prompt).toContain('give every Ticket both');
+			expect(prompt).toContain('"**Workflow:** name" in the Feature\'s body');
+			expect(prompt).toContain("`factory.json`'s `workflows`");
+		}
+	});
+
 	it('keeps to the PATH it was given', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).survey(surveyRequest({ path: 'src/ui' }));
 		expect(defined(sent[0], 'request').prompt).toContain('This Survey looks at `src/ui` only');
 	});
 
-	it('reads a proposed Feature file, and an answer that proposes nothing', async () => {
-		const proposed = { outcome: 'proposed', summary: 'Split it.', featureFile: FEATURE_FILE };
+	const CANDIDATE = {
+		title: 'Split big.ts',
+		kind: 'large file',
+		files: ['src/big.ts'],
+		why: 'It is 4000 lines.',
+		adr: null,
+		featureFile: FEATURE_FILE
+	};
+
+	it('reads the ranked candidates, best first, and an answer that proposes nothing', async () => {
+		const second = {
+			...CANDIDATE,
+			title: 'Test the parser',
+			kind: 'no tests at a boundary',
+			adr: 'Keeps ADR 0032'
+		};
+		const proposed = { outcome: 'proposed', summary: 'Split it.', candidates: [CANDIDATE, second] };
 		expect(
 			await codingAgent(SETUP, fakeSession(done(proposed)).session).survey(surveyRequest())
 		).toEqual({
 			kind: 'proposed',
 			summary: 'Split it.',
-			featureFile: FEATURE_FILE,
+			candidates: [CANDIDATE, second],
 			sessionId: 's-19',
 			costUsd: 2.5
 		});
-		const nothing = { outcome: 'nothing', summary: 'Sound.', featureFile: '' };
+		const nothing = { outcome: 'nothing', summary: 'Sound.', candidates: [] };
 		expect(
 			await codingAgent(SETUP, fakeSession(done(nothing)).session).survey(surveyRequest())
 		).toMatchObject({ kind: 'nothing', summary: 'Sound.' });
+	});
+
+	it.each([
+		['no candidate', []],
+		['six candidates', Array.from({ length: 6 }, () => CANDIDATE)],
+		['a kind it does not know', [{ ...CANDIDATE, kind: 'messy' }]],
+		['a candidate with no Feature file', [{ ...CANDIDATE, featureFile: undefined }]]
+	])('fails a proposed answer with %s, as out of shape', async (_, candidates) => {
+		const answer = { outcome: 'proposed', summary: 'Split it.', candidates };
+		expect(
+			await codingAgent(SETUP, fakeSession(done(answer)).session).survey(surveyRequest())
+		).toMatchObject({ kind: 'failed' });
 	});
 
 	it("runs on the CLI flag's model, else the repo's defaults", async () => {
@@ -2619,6 +2729,67 @@ describe('the judge of the Takes', () => {
 			kind: 'failed',
 			why: 'it answered in a shape not known',
 			failure: 'lasting'
+		});
+	});
+});
+
+describe("Nightjar's Session plugin", () => {
+	const quickFix = (): FixRequest => ({ ...fixRequest(), quick: 'make quick' });
+
+	// each open Session, as the request it starts with
+	const open: [string, Call][] = [
+		['a Ticket’s build', (agent) => agent.build(buildRequest())],
+		['a Quick round', (agent) => agent.fix(quickFix())],
+		['a fix round', (agent) => agent.fix(fixRequest())],
+		['a Step round', (agent) => agent.step(stepRequest())],
+		['a Feedback round', (agent) => agent.feedback(feedbackRequest())],
+		['a Pull-check fix', (agent) => agent.fix(pullChecksFix(false))],
+		['a fresh Pull-check fix', (agent) => agent.fix(pullChecksFix(true))],
+		['a Conflict fix', (agent) => agent.conflicts(conflictsRequest())],
+		['a Review round', (agent) => agent.reviewRound(reviewRoundRequest())],
+		['an Exploration', (agent) => agent.explore(exploreRequest())]
+	];
+
+	describe.each(open)('%s', (_name, call) => {
+		it("loads the Session plugin first, then the repo's plugins resolved in the worktree", async () => {
+			const { sent, session } = fakeSession(done({}));
+			await call(codingAgent({ ...SETUP, plugins: ['.claude', 'plugins/x'] }, session));
+			const folder = sent[0]?.cwd ?? '';
+			expect(sent[0]?.plugins).toEqual([
+				SESSION_PLUGIN,
+				`${folder}/.claude`,
+				`${folder}/plugins/x`
+			]);
+		});
+
+		it('loads it in a repo with no plugins too', async () => {
+			const { sent, session } = fakeSession(done({}));
+			await call(codingAgent(SETUP, session));
+			expect(sent[0]?.plugins).toEqual([SESSION_PLUGIN]);
+		});
+	});
+
+	// the Sessions that stay closed: the repo's plugins and Nightjar's alike stay out
+	const closed: [string, Call, readonly string[]][] = [
+		['the Preflight', (agent) => agent.preflight(preflightRequest()), ['Read', 'Glob', 'Grep']],
+		['the Spec review', (agent) => agent.review(reviewRequest('spec')), REVIEW_TOOLS],
+		['the Standards review', (agent) => agent.review(reviewRequest('standards')), REVIEW_TOOLS],
+		['the Retro', (agent) => agent.retro(retroRequest()), REVIEW_TOOLS],
+		['the judge of the Takes', (agent) => agent.judge(judgeRequest()), REVIEW_TOOLS]
+	];
+
+	describe.each(closed)('%s', (_name, call, tools) => {
+		it('loads no plugin, keeps its tools, and has no Agent tool', async () => {
+			const { sent, session } = fakeSession(done({}));
+			await call(
+				codingAgent(
+					{ ...SETUP, plugins: ['.claude'], readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) },
+					session
+				)
+			);
+			expect(sent[0]?.plugins).toEqual([]);
+			expect(sent[0]?.tools).toEqual(tools);
+			expect(sent[0]?.tools).not.toContain('Agent');
 		});
 	});
 });

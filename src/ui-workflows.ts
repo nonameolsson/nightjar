@@ -13,11 +13,11 @@ import {
 } from './config.js';
 import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
 import { why } from './say.js';
+import { factChip, factMark, factShapes, type PullMark } from './ui-pull-facts.js';
 import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
 import {
 	arrowSvg,
-	keyOf,
 	loopSvg,
 	MAP_SCRIPT,
 	mapRegion,
@@ -657,6 +657,26 @@ const MARK_W = 16;
 
 const nameOf = (map: WorkflowMap) => map.workflow ?? 'No Workflow';
 
+// The boxes that answer a fact of the draft pull request wear that fact's mark before their name, the one every view draws it with: the Conflict fix a conflict, the Pull-check fix red Pull checks. The Feedback round, which answers changes requested, wears none: that fact's amber diamond would read as a person's, the one amber mark on the map.
+const BOX_FACT: Partial<Readonly<Record<BoxKind, PullMark>>> = {
+	conflictFix: 'conflict',
+	pullCheckFix: 'red'
+};
+
+// That mark beside a box's name in the table, in its hue
+function factIcon(kind: BoxKind): Html {
+	const fact = BOX_FACT[kind];
+	return fact === undefined
+		? html``
+		: html`<span class="wm-fact wm-fact-${fact}">${factMark(fact)}</span> `;
+}
+
+// What a box's detail says it answers: the fact's chip, as the Table draws it on a pull request
+function answersHtml(kind: BoxKind): Html {
+	const fact = BOX_FACT[kind];
+	return fact === undefined ? html`` : html`<p class="wf-answers">Answers ${factChip(fact)}</p>`;
+}
+
 // Who does a box, in the few words its box has room for.
 const WHO_SHORT = {
 	agent: 'Coding agent',
@@ -674,14 +694,14 @@ function markAt(who: Who, cx: number, cy: number): Html {
 	return shape[who];
 }
 
-// A mark on its own, for a legend or a list: a small SVG of the one shape.
+// A mark on its own, for a list: a small SVG of the one shape.
 const markIcon = (who: Who) =>
 	html`<svg class="wf-mark" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${markAt(who, 7, 7)}</svg>`;
 
 // The id of a box's detail on the page. A `:` is no part of a map's anchor, so no box's id is another map's.
 const boxId = (map: WorkflowMap, at: number) => `${map.anchor}:${String(at + 1)}`;
 
-// A box's own round, drawn on the map: every cap but the check's fix rounds, which every box that runs the check has and the legend says once.
+// A box's own round, drawn on the map: every cap but the check's fix rounds, which every box that runs the check has and the line under the map says once.
 const drawnCap = (b: MapBox): Cap | undefined => b.caps.find((c) => c.kind !== 'check');
 
 // A round's words on its loop line, short enough to sit over a box.
@@ -724,10 +744,11 @@ const MISSING_TEXT = '✕ prompt file missing';
 function boxSvg(b: MapBox, x: number, height: number, id: string): Html {
 	const lines = linesOf(b);
 	const base = (i: number) => TOP + PAD + 12 + i * LINE;
+	const fact = BOX_FACT[b.kind];
 	const spans = joinHtml(
 		lines.map(({ cls, text }, i) => {
 			const space = i < lines.length - 1 ? ' ' : '';
-			const left = cls === 'wm-who' ? x + PAD + MARK_W : x + PAD;
+			const left = cls === 'wm-who' || (fact !== undefined && i === 0) ? x + PAD + MARK_W : x + PAD;
 			return html`<tspan class="${cls}" x="${n(left)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 	);
@@ -738,6 +759,9 @@ function boxSvg(b: MapBox, x: number, height: number, id: string): Html {
 		html`<g${group}><a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}"><title>${escape(b.name)}</title>`,
 		html`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(TOP + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>`,
 		mark,
+		fact === undefined
+			? html``
+			: html`<g class="wm-fact wm-fact-${fact}" transform="translate(${n(x + PAD - 1)} ${n(base(0) - 11)})">${factShapes(fact)}</g>`,
 		html`<text>${spans}</text></a></g>`
 	]);
 }
@@ -805,31 +829,12 @@ function mapSvg(map: WorkflowMap): Html {
 	]);
 }
 
-// The legend under the map: who does a box by its mark, a Step of this Workflow, a box that is off, a round, and the check's fix rounds every box that runs the check has.
-function legendHtml(map: WorkflowMap): Html {
+// The line under the map, said once for the map and the table alike, so neither repeats it on every box: the check's fix rounds every box that runs the check has.
+function checkLineHtml(map: WorkflowMap): Html {
 	const check = map.boxes.flatMap((b) => b.caps).find((c) => c.kind === 'check');
-	const item = (icon: Html, text: string) => html`<li>${icon}${escape(text)}</li>`;
-	const swatch = (cls: Html) => html`<span class="wf-swatch ${cls}" aria-hidden="true"></span>`;
-	return joinHtml([
-		html`<div class="wf-key">`,
-		keyOf(
-			joinHtml([
-				html`<ul class="wf-legend" aria-label="Legend">`,
-				item(markIcon('agent'), WHO_TEXT.agent),
-				item(markIcon('nightjar'), WHO_TEXT.nightjar),
-				item(markIcon('person'), WHO_TEXT.person),
-				map.workflow === null ? html`` : item(swatch(html`wf-swatch-own`), 'Step of this Workflow'),
-				item(swatch(html`wf-swatch-off`), 'Off in factory.json'),
-				item(html`<span class="wf-loop-key" aria-hidden="true"></span>`, 'Goes round again'),
-				html`</ul>`
-			])
-		),
-		html`</div>`,
-		// said once for the map and the table alike, so neither repeats it on every box
-		check === undefined
-			? html``
-			: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`
-	]);
+	return check === undefined
+		? html``
+		: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`;
 }
 
 // What a box's panel says of it: who does it and the states it is in, as a line under its name.
@@ -879,6 +884,7 @@ function boxPanel(b: MapBox, id: string, open: boolean): Html {
 	return joinHtml([
 		html`<section class="wf-box" id="${escape(id)}" aria-label="${escape(b.name)}"${open ? '' : ' hidden'}>`,
 		html`<h3>${escape(b.name)}</h3>${stateHtml(b)}`,
+		answersHtml(b.kind),
 		aboutHtml(b),
 		rounds,
 		html`<dl class="wf-facts">${joinHtml(wideLast(b.detail.facts.filter(said)).map(factHtml))}</dl>`,
@@ -919,7 +925,7 @@ function tableHtml(map: WorkflowMap): Html {
 			const id = boxId(map, i);
 			return joinHtml([
 				html`<tr${b.off ? ' class="wf-row-off"' : ''}><td data-label="Stage">${b.stage === null ? html`` : escape(STAGE_TEXT[b.stage])}</td>`,
-				html`<td data-label="Box"><a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}">${escape(b.name)}</a></td>`,
+				html`<td data-label="Box">${factIcon(b.kind)}<a href="#${escape(id)}" data-box="${escape(id)}" aria-controls="${escape(id)}">${escape(b.name)}</a></td>`,
 				html`<td data-label="Who">${hasWho(b) ? escape(WHO_TEXT[b.who]) : html``}</td><td data-label="Rounds">${escape(rounds)}</td><td data-label="State">${escape(state.join(', '))}</td></tr>`
 			]);
 		})
@@ -937,7 +943,7 @@ const firstOpen = (map: WorkflowMap) =>
 		map.boxes.findIndex((b) => b.kind === 'step')
 	);
 
-// The build loop's panel: its heading with the Map and Table switch, the map (or the table), its legend, then the open box's detail.
+// The build loop's panel: its heading with the Map and Table switch, the map (or the table), the line under it, then the open box's detail.
 function loopHtml(map: WorkflowMap): Html {
 	const open = firstOpen(map);
 	const panels = joinHtml(map.boxes.map((b, i) => boxPanel(b, boxId(map, i), i === open)));
@@ -946,12 +952,12 @@ function loopHtml(map: WorkflowMap): Html {
 		viewSwitchHead(html`loop`, html`The build loop`, html`the loop`),
 		mapRegion(mapSvg(map)),
 		tableHtml(map),
-		legendHtml(map),
+		checkLineHtml(map),
 		html`<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p>${panels}</div></section>`
 	]);
 }
 
-// What the Workflow sets itself, as the side's first card: its Steps (each opening its box), its prompt, its output and what it adds to the sandbox.
+// What the Workflow sets itself, the first section under the loop: its Steps (each opening its box), its prompt, its output and what it adds to the sandbox.
 function ownCard(map: WorkflowMap): Html {
 	const steps = map.boxes.flatMap((b, i) =>
 		b.kind === 'step'
@@ -986,7 +992,7 @@ function whereIn(map: WorkflowMap, way: WayIn): string {
 	return `at the ${box?.name ?? 'build'}`;
 }
 
-// Where a person comes in (each by its name; how, in its tooltip and for a screen reader) and where the build hands the Feature back, as the side's second card, then the pause, which is no exit.
+// Where a person comes in (each by its name; how, in its tooltip and for a screen reader) and where the build hands the Feature back, the second section under the loop, then the pause, which is no exit.
 function peopleCard(map: WorkflowMap): Html {
 	const ways = joinHtml(
 		map.waysIn.map(
@@ -1016,7 +1022,7 @@ function peopleCard(map: WorkflowMap): Html {
 	]);
 }
 
-// One Workflow's page, by its map's anchor: the other Workflows to go to, its name and how a Feature gets it, then the build loop beside what the Workflow adds and where a person comes in. Null when no map has the anchor.
+// One Workflow's page, by its map's anchor: its name and how a Feature gets it, with the other Workflows to go to at the line's end, then the build loop across the page and, under it, what the Workflow adds and where a person comes in. Null when no map has the anchor.
 export async function workflowMain(
 	root: string,
 	anchor: string
@@ -1031,9 +1037,8 @@ export async function workflowMain(
 		// the name the page's trail ends at; a page that shows no Workflow has none
 		name: nameOf(map),
 		main: joinHtml([
-			switcherHtml(got.maps, map),
-			html`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span></header>`,
-			html`<div class="wf-body">`,
+			html`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span>${switcherHtml(got.maps, map)}</header>`,
+			html`<div class="wf-body wf-plan">`,
 			loopHtml(map),
 			html`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>`,
 			html`</div>`,

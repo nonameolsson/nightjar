@@ -34,6 +34,7 @@ import {
 } from '../worktree.js';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { PULL_LOGS, pullLogPath } from '../check.js';
 import type { MergedPull } from '../code-host.js';
 import type { Page } from '../prompt.js';
 
@@ -59,6 +60,8 @@ interface Folder {
 	commits: Commit[];
 	// what is written and not yet committed
 	dirty: Map<string, string>;
+	// what a Nightjar pass wrote in a folder no commit holds, such as a Pull check's whole log
+	saved: Map<string, string>;
 	// 'lost': set up once, and a folder the setup left has gone since; 'stale': a lock file, .nvmrc or mise.toml changed since
 	setUp: 'none' | 'done' | 'lost' | 'stale';
 	// the base's commits when the branch was made, which the branch holds from the start
@@ -86,6 +89,8 @@ export interface MemoryWorktrees {
 	has(folder: string, file: string): boolean;
 	// The files written and not committed, which a clean worktree has none of.
 	left(folder: string): string[];
+	// A file Nightjar saved in a folder no commit holds, such as a Pull check's whole log; undefined when it saved none there.
+	saved(folder: string, file: string): string | undefined;
 	// The branch's commit messages, newest first.
 	messages(folder: string): string[];
 	// The first line of each, newest first.
@@ -124,6 +129,7 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 			got = {
 				commits: [],
 				dirty: new Map(),
+				saved: new Map(),
 				setUp: 'none',
 				forkedAt: null,
 				merge: null,
@@ -157,6 +163,7 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		const got = state(folder);
 		return (
 			got.dirty.get(file) ??
+			got.saved.get(file) ??
 			[...got.commits]
 				.reverse()
 				.find((c) => c.files.has(file))
@@ -213,6 +220,7 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 			return got.dirty.has(file) || got.commits.some((c) => c.files.has(file));
 		},
 		left: (folder) => [...state(folder).dirty.keys()],
+		saved: (folder, file) => state(folder).saved.get(file),
 		messages: (folder) => [...state(folder).commits].reverse().map((c) => c.message),
 		subjects: (folder) =>
 			[...state(folder).commits].reverse().map((c) => c.message.split('\n')[0] ?? ''),
@@ -271,8 +279,23 @@ class MemoryWorktree implements Worktree {
 			new Set(this.folder.commits.flatMap((c) => (c.ticket === undefined ? [] : [c.ticket])))
 		);
 
+	// Kept apart from the files a commit takes, as the real folder's .gitignore keeps them out.
+	savePullLogs(logs: readonly (string | undefined)[]) {
+		for (const path of [...this.folder.saved.keys()]) {
+			if (path.startsWith(`${PULL_LOGS}/`)) this.folder.saved.delete(path);
+		}
+		return Promise.resolve(
+			logs.map((log, i) => {
+				if (log === undefined) return undefined;
+				const path = pullLogPath(i + 1);
+				this.folder.saved.set(path, log);
+				return path;
+			})
+		);
+	}
+
 	read(path: string) {
-		const dirty = this.folder.dirty.get(path);
+		const dirty = this.folder.dirty.get(path) ?? this.folder.saved.get(path);
 		if (dirty !== undefined) return Promise.resolve(dirty);
 		const commit = [...this.folder.commits].reverse().find((c) => c.files.has(path));
 		return Promise.resolve(commit?.files.get(path) ?? null);

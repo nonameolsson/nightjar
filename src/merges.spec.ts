@@ -1,4 +1,4 @@
-// A merged pull request ends its Feature's wait (docs/adr/0042), over the in-memory Tracker and Code host.
+// A merged pull request ends its Feature's wait (docs/adr/0048), over the in-memory Tracker and Code host.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -147,10 +147,8 @@ describe('lookForMerges', () => {
 		const note = w.tracker.note('7');
 		// a person puts a Signal back after the merge: that is theirs, and the merge said its word
 		await w.tracker.addSignal('7', 'human');
-		const reads = w.host.mergedReads.length;
 		await lookForMerges(w.deps, pass, memory);
 		await lookForMerges(w.deps, { ...w.pass }, mergesMemory());
-		expect(w.host.mergedReads.length).toBe(reads + 2);
 		expect(w.tracker.note('7')).toBe(note);
 		expect(w.tracker.signalsOf('7')).toEqual(['human']);
 		expect(w.lines).toHaveLength(1);

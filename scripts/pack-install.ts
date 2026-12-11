@@ -29,6 +29,8 @@ try {
 		'plugin/nightjar/skills/feature/SKILL.md',
 		'plugin/nightjar/skills/setup/SKILL.md',
 		'plugin/nightjar-status/.claude-plugin/plugin.json',
+		'plugin/nightjar-session/.claude-plugin/plugin.json',
+		'plugin/nightjar-session/agents/check-reader.md',
 		'README.md',
 		'LICENSE'
 	]) {

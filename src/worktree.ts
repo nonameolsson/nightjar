@@ -12,6 +12,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import { savePullLogs } from './check.js';
 import type { MergedPull } from './code-host.js';
 import { firstLine, run, type Env, type RunOptions } from './git.js';
 import { isPagePath, type Page } from './prompt.js';
@@ -374,6 +375,8 @@ export interface Worktree {
 	notes(): Promise<string>;
 	// A file of the worktree, by its path from the root, or null when there is none.
 	read(path: string): Promise<string | null>;
+	// The whole log of each failed Pull check written to a file of its own, in a folder no commit holds (src/check.ts): `logs[i]` is the `i`th check's, undefined where the Code host read none. Gives each file's path from the root, undefined where nothing was written.
+	savePullLogs(logs: readonly (string | undefined)[]): Promise<(string | undefined)[]>;
 	// The Steps the branch's own commits hold, as their trailers name them.
 	stepsDone(): Promise<Set<string>>;
 	// The Feature's diff against its base, cut at `limit` characters.
@@ -684,6 +687,10 @@ export class GitWorktree implements Worktree {
 
 	read(path: string): Promise<string | null> {
 		return Promise.resolve(readInside(this.at.folder, path));
+	}
+
+	savePullLogs(logs: readonly (string | undefined)[]): Promise<(string | undefined)[]> {
+		return Promise.resolve(savePullLogs(this.at.folder, logs));
 	}
 
 	// The Steps the branch's own commits hold, as their trailers name them.

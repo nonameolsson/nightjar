@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_VIEWPORTS, PAGE_PATH } from './capture.js';
 import { cronFault } from './cron.js';
-import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
+import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
 import { MAX_TAKES, MIN_TAKES, MODEL_NAME, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
 import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
@@ -135,7 +135,7 @@ export const noChecksWaitMs = (
 		: DEFAULT_NO_CHECKS_MINUTES) * 60_000;
 
 // How many Review rounds a build gets when factory.json names none.
-export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
+export const DEFAULT_REVIEW_FIX_ROUNDS = 3;
 
 // The Preflight's caps when factory.json names none.
 export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
@@ -872,6 +872,20 @@ export const ConfigSchema = z
 					'An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing'
 			}),
 		signals: Signals,
+		mark: z
+			.string()
+			.regex(/\S/, 'the mark name is empty')
+			.refine((name) => !RESERVED.includes(name.trim().toLowerCase()), {
+				error: 'this is a triage role; Nightjar never reads or sets it'
+			})
+			.default(DEFAULT_MARK)
+			.meta({
+				description: `The Nightjar mark: the label (GitHub) or tag (Azure DevOps) Nightjar puts on each Feature a build takes and on each draft pull request it opens, so you can filter for Nightjar's work. It never comes off and Nightjar never reads it; it is no Signal. "${DEFAULT_MARK}" when left out. needs-triage, wontfix and the name of any Signal are refused.`
+			}),
+		issueStatus: z.boolean().default(false).meta({
+			description:
+				"true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out"
+		}),
 		workflows: z.record(oneLine('a Workflow name'), Workflow).optional().meta({
 			description:
 				'Work a repo adds to the build loop, by name. A Feature picks one with a **Workflow:** line; Nightjar still keeps the branch, the commits, the Signals and the pull request.'
@@ -1029,6 +1043,13 @@ export const ConfigSchema = z
 					'true (or { "enabled": true }) has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.'
 			})
 	})
+	.refine(
+		(c) =>
+			Object.values(c.signals).every(
+				(name) => name.trim().toLowerCase() !== c.mark.trim().toLowerCase()
+			),
+		{ path: ['mark'], error: 'this name is a Signal’s; the mark needs a name of its own' }
+	)
 	.refine(
 		(c) => c.defaultWorkflow === undefined || c.workflows?.[c.defaultWorkflow] !== undefined,
 		{

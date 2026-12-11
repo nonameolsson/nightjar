@@ -21,6 +21,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Install](install.md): you are setting up your machine
 - [Your first Feature](first-feature.md): you want to see one build end to end
 - [Words you'll meet](words.md): a word like Signal or Go is new to you
+- [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
 
 ## Write work
 
@@ -39,14 +40,14 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [The Logbook](logbook.md): you want to see what a build did, Session by Session
 - [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
 - [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
-- [Find code that is hard to change](survey.md): you want Nightjar to propose one refactor of your repo
+- [Find code that is hard to change](survey.md): you want Nightjar to propose refactors of your repo, ranked
 - [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
 
 ## Configure
 
 - [`factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
 - [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
-- [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro
+- [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro, new tests, a security scan or a changelog entry
 - [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
 - [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub
 - [Custom Adapter modules](../custom-adapters.md): you are writing that Adapter module

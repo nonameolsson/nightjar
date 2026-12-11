@@ -4,7 +4,7 @@ import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
-import { untilText } from './status-note.js';
+import { STATE_WORDS, untilText } from './status-note.js';
 import { takeModelText, takeOutcomeText, takesFrom, wonText } from './takes.js';
 
 export interface DecisionText {
@@ -270,6 +270,17 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'signal':
 			return {
 				line: `Signal \`${signals[entry.signal]}\` ${entry.on ? 'put on' : 'taken off'}`
+			};
+		case 'markFailed':
+			return {
+				line:
+					entry.on === 'pull'
+						? `The Code host refused the Nightjar mark on the draft pull request${why(entry.why)}`
+						: `The Tracker refused the Nightjar mark${why(entry.why)}`
+			};
+		case 'mirrorFailed':
+			return {
+				line: `The Tracker refused to write ${STATE_WORDS[entry.standing]} to its status${why(entry.why)}`
 			};
 		case 'pullOpened':
 			return {

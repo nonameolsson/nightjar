@@ -1,6 +1,6 @@
 # A merged pull request ends the Feature's wait
 
-On [#991](https://github.com/nonameolsson/nightjar/pull/991), Nightjar handed Feature #776 to a person: its Status note said "Waiting on you" and the Feature carried `ready-for-human`. A person then fixed the Review's issues and merged the pull request. The merge closed #776, but the closed Feature still said "Waiting on you" and still carried `ready-for-human`. Nightjar writes the Status note only while it works on a Feature, and a Feature waiting on a person, or merged by one, gets no other run, so nothing took the old words back. ADR 0043 took the state out of the pull request body; this decision keeps the Status note, the one record of a Feature's state (ADR 0012), true after a merge.
+On [#991](https://github.com/nonameolsson/nightjar/pull/991), Nightjar handed Feature #776 to a person: its Status note said "Waiting on you" and the Feature carried `ready-for-human`. A person then fixed the Review's issues and merged the pull request. The merge closed #776, but the closed Feature still said "Waiting on you" and still carried `ready-for-human`. Nightjar writes the Status note only while it works on a Feature, and a Feature waiting on a person, or merged by one, gets no other run, so nothing took the old words back. ADR 0049 took the state out of the pull request body; this decision keeps the Status note, the one record of a Feature's state (ADR 0012), true after a merge.
 
 So a merge ends the wait:
 
@@ -14,6 +14,7 @@ This is the one exception to "Nightjar never takes `needs-info` or `ready-for-hu
 
 - **Read the merge from the Tracker: a closed Feature is Merged.** Rejected: a person closes a Feature for many reasons, and one closed without a merge is not Merged. Only the Code host knows whether the work reached the base.
 - **Ask the Code host about each waiting Feature's pull request on each poll** (`mergedPulls(branch)` or `pullState(pull)`). Rejected: one read per Feature per poll, which a repo with many waiting Features pays every minute.
+- **Mark any Feature a merged pull request names, whoever it is assigned to.** Rejected: everywhere else a run touches only Features assigned to the person running it, so two people running Nightjar on one repo never write the same Status note. So a Feature assigned to someone else when its pull request merges keeps its Signals until that person's own run sees the merge, and an unassigned one keeps them until a person takes them off: a run never acts on a Feature nobody is assigned.
 - **Leave it to the person.** Rejected: the Feature is closed by the merge, so nobody looks at it again, and its wrong state stays on the Tracker and on the board for good.
 - **A CI workflow on each merge** (#802's third direction). Kept apart: it needs no run of Nightjar, but it needs a workflow in every repo; this works with what each run already reads.
 

@@ -33,7 +33,68 @@ function applyTab() {
 	icon.href = href;
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTab);
+// the theme switch (src/browser/theme.ts) tells the page when it changes the scheme in view
+if (typeof document.documentElement?.addEventListener === 'function')
+	document.documentElement.addEventListener('nightjar-theme', applyTab);
 // A card that moved into Pull request or Waiting on you on this event lands there once, and its Mat's count pulses once; the style stills both under reduced motion.
+// Where each shown Board card stands, measured from the Mats' own corner so a run header that grew or shrank moves nothing; none when the Board is out of view or the person asked for less motion.
+type Place = { x: number; y: number; mat: string | undefined };
+const BOARD_CARDS = '.mat article.entry[data-id]';
+function boardPlaces(): Map<string, Place> {
+	const places = new Map<string, Place>();
+	const mats = document.querySelector('.mats');
+	if (!mats || matchMedia('(prefers-reduced-motion: reduce)').matches) return places;
+	const o = mats.getBoundingClientRect();
+	if (!o.width) return places;
+	for (const card of document.querySelectorAll<HTMLElement>(BOARD_CARDS)) {
+		const id = card.dataset.id;
+		if (!id || places.has(id) || !card.getClientRects().length) continue;
+		const r = card.getBoundingClientRect();
+		const mat = card.closest<HTMLElement>('.mat');
+		places.set(id, {
+			x: r.left - o.left,
+			y: r.top - o.top,
+			mat: mat ? mat.dataset.state : undefined
+		});
+	}
+	return places;
+}
+// A card a live event moved slides from where it stood to where it stands now (FLIP), so the eye follows a Feature from one Mat to the next; one that crossed Mats rides above the others on its way, and the cards round it close the gap it left as it goes. Answers the Features that slid.
+function glide(before: Map<string, Place>): Set<string> {
+	const slid = new Set<string>();
+	if (!before.size) return slid;
+	const now = boardPlaces();
+	const shadow = (name: string) =>
+		getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'none';
+	const cards = new Map(
+		Array.from(document.querySelectorAll<HTMLElement>(BOARD_CARDS)).map((c) => [c.dataset.id, c])
+	);
+	for (const [id, is] of now) {
+		const was = before.get(id);
+		const card = cards.get(id);
+		if (!was || !card) continue;
+		const dx = was.x - is.x;
+		const dy = was.y - is.y;
+		if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+		const across = was.mat !== is.mat;
+		const from = 'translate(' + String(dx) + 'px, ' + String(dy) + 'px)';
+		card.animate(
+			across
+				? [
+						{ transform: from, zIndex: 1, boxShadow: shadow('--shadow-pop') },
+						{ transform: 'none', zIndex: 1, boxShadow: shadow('--shadow-card') }
+					]
+				: [{ transform: from }, { transform: 'none' }],
+			{
+				// farther goes a little longer, never past half a second
+				duration: Math.min(480, 260 + Math.hypot(dx, dy) / 6),
+				easing: 'cubic-bezier(0.2, 0, 0, 1)'
+			}
+		);
+		if (across) slid.add(id);
+	}
+	return slid;
+}
 function glanceBefore() {
 	const rings = new Map<string | undefined, string | null>();
 	for (const card of document.querySelectorAll<HTMLElement>(CARDS)) {
@@ -42,7 +103,7 @@ function glanceBefore() {
 		const done = ring.querySelector('.ring-done');
 		rings.set(card.dataset.id, done ? done.getAttribute('stroke-dasharray') : '0 100');
 	}
-	return { states: statesNow(), rings };
+	return { states: statesNow(), rings, places: boardPlaces() };
 }
 // A Ticket built on this event: its card's ring sweeps from the share it had to the share it has, the one moment the page marks work landing.
 function fillRings(rings: Map<string | undefined, string | null>) {
@@ -58,7 +119,8 @@ function fillRings(rings: Map<string | undefined, string | null>) {
 		});
 	}
 }
-function arrive(before: Map<string | undefined, string | undefined>) {
+// `slid`: the Board cards that glided here, which need no landing of their own. A Feature that moved into a folded Mat, whose card is out of sight, pulses that Mat's count instead.
+function arrive(before: Map<string | undefined, string | undefined>, slid: Set<string>) {
 	const now = statesNow();
 	const landed = new Set<string>();
 	for (const card of document.querySelectorAll<HTMLElement>(CARDS)) {
@@ -66,10 +128,15 @@ function arrive(before: Map<string | undefined, string | undefined>) {
 		const was = before.get(id);
 		const is = now.get(id);
 		if (was && was !== is && (is === 'pull' || is === 'waiting')) {
-			card.classList.add('arrived');
+			if (!(id !== undefined && slid.has(id))) card.classList.add('arrived');
 			landed.add(is);
 		}
 	}
+	for (const [id, is] of now)
+		if (is && before.get(id) && before.get(id) !== is) {
+			const mat = document.querySelector('.mat[data-state="' + is + '"][data-folded="true"]');
+			if (mat) landed.add(is);
+		}
 	for (const s of landed) {
 		const tally = document.querySelector('.mat[data-state="' + s + '"] .tally');
 		if (tally) tally.classList.add('pulse');
@@ -145,11 +212,12 @@ setInterval(() => {
 type Glance = {
 	states: Map<string | undefined, string | undefined>;
 	rings: Map<string | undefined, string | null>;
+	places: Map<string, Place>;
 };
 function glanceAfter(before: Glance | null) {
 	applyTab();
 	if (before) {
-		arrive(before.states);
+		arrive(before.states, glide(before.places));
 		fillRings(before.rings);
 	}
 	applyToday();

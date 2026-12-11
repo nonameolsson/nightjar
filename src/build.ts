@@ -31,7 +31,7 @@ import {
 	type FaultPlace,
 	type FaultRun
 } from './fault.js';
-import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
+import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
@@ -129,7 +129,17 @@ import type { Failure } from './session.js';
 import { openIssueOf } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
+import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import {
+	blockingHeadline,
+	blockingIds,
+	blockingLine,
+	blockingSteps,
+	blockingStop,
+	type BlockedTicket
+} from './blocking-words.js';
+import {
+	blockedStep,
 	conflictsStep,
 	draftStep,
 	featureAfterRunStep,
@@ -199,8 +209,10 @@ import {
 	NOT_BUILT,
 	quotedOutput,
 	readStatusNote,
+	STATE_WORDS,
 	statusNoteText,
 	waitingCommentText,
+	type NoteState,
 	type NoteTicket,
 	type StatusNote,
 	type WaitingComment
@@ -211,6 +223,7 @@ import {
 	type Comment,
 	type Feature,
 	type ItemId,
+	type MirroredStanding,
 	type Ticket,
 	type Tracker
 } from './tracker.js';
@@ -376,6 +389,8 @@ export interface Deps {
 	readonly pauseMs?: number;
 	// the IANA time zone a Pause's words and the Status note's "until" are said in, and the daily limit's local midnight falls in; the machine's when left out, as a run has it. A spec pins one, so it reads no host state.
 	readonly zone?: string;
+	// factory.json's `issueStatus`: true has each Status note written with a state also write the Feature's Standing to the Tracker's own status, on a Tracker with `mirrorStanding` (docs/adr/0043); left out, nothing is mirrored
+	readonly issueStatus?: boolean;
 }
 
 export interface Setup extends WorkflowSettings {
@@ -795,7 +810,7 @@ export const rateLimitPause = (limit: RateLimit): Pause => ({
 
 // What a Rate limit's pause owes a Feature once it ends: the Status note saying Paused, why, and `until`, when the run picks it up again, the Go back so the run builds it again, and working off. No comment, on any Tracker: a pause that ended by itself notifies no one.
 export async function payRateLimit(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: ItemId,
 	pause: Pause,
 	owed: PausedNote,
@@ -871,6 +886,7 @@ async function startFeature(
 	});
 	await signals.on('working');
 	await signals.off('go');
+	await markFeature(deps, feature.id, note);
 	const settingUp = (tickets?: TicketProgress[]): Doing =>
 		show({
 			ticket: null,
@@ -909,6 +925,11 @@ async function startFeature(
 	if (repo !== null && 'fault' in repo) return unbuildable(repo.fault);
 	// a Sweep holds the spec for many repos and is never built (docs/adr/0023); its Features are
 	if (reposOf(feature.body) !== null) return unbuildable(sweepNeverBuilt(id));
+	// what its Tickets wait on outside it, read before any worktree, setup, Preflight or Session: a Feature none of whose Tickets can be built yet is handed back now. That is a notice, not a hold: the Go is off, and the run does not take it again by itself (docs/adr/0007). A Feedback round's build answers its pull request whatever its Tickets wait on.
+	const blocked = await blockingFeatures(tickets, tracker, deps.codeHost);
+	if (started === undefined && everyTicketWaits(tickets, blocked)) {
+		return blockedStop(deps, { feature, note, tickets }, blocked, setup.signals);
+	}
 	const tree = await deps.openWorktree(
 		setup.root,
 		setup.worktrees,
@@ -921,23 +942,30 @@ async function startFeature(
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
-		tickets: noteTickets(feature, tickets, built),
+		tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
 		session: null,
 		pull: null
 	});
 	// the Tickets are planned once the branch says which are built
 	deps.status.doing(settingUp(progress(tickets, built, null)));
-	await writeStatusNote(deps, feature, {
-		state: 'building',
-		sentence:
-			started === undefined
-				? 'Nightjar picked this Feature up and is building it.'
-				: 'Nightjar is building this Feature again, for a request for changes on its pull request.',
-		tickets: noteTickets(feature, tickets, built),
-		pull: null,
-		next: null,
-		session: null
-	});
+	const picked =
+		started === undefined
+			? 'Nightjar picked this Feature up and is building it.'
+			: 'Nightjar is building this Feature again, for a request for changes on its pull request.';
+	await writeStatusNote(
+		deps,
+		feature,
+		{
+			state: 'building',
+			// a Feature blocked partway says from the start where the build stops, and on what
+			sentence: withStop(picked, blocked),
+			tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
+			pull: null,
+			next: null,
+			session: null
+		},
+		note
+	);
 	const ran = await ensureSetUp(deps, setup, tree, id, note);
 	if (ran !== null && !ran.ok) {
 		const why = `the setup command \`${ran.command}\` ${ran.again === undefined ? 'failed' : 'could not run again'}`;
@@ -955,7 +983,18 @@ async function startFeature(
 		);
 	}
 	const workflow = chosen.kind === 'workflow' ? chosen : null;
-	const run = new FeatureRun(deps, setup, feature, tree, tickets, built, workflow, show, started);
+	const run = new FeatureRun(
+		deps,
+		setup,
+		feature,
+		tree,
+		tickets,
+		built,
+		workflow,
+		show,
+		blocked,
+		started
+	);
 	where.now = () => run.whereabouts();
 	return run.build();
 }
@@ -1044,6 +1083,60 @@ async function needsInfoStop(
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
 
+// A Building sentence of a Feature with Tickets that wait on Blocking Features, with where the build stops and on what; as it was when none waits.
+function withStop(sentence: string, blocked: readonly BlockedTicket[]): string {
+	const stop = blockingStop(blocked, hash);
+	if (stop === null) return sentence;
+	// a Ticket's Building sentence ends on its title, with no full stop
+	return `${sentence}${/[.!?]$/.test(sentence) ? '' : '.'} ${stop}`;
+}
+
+// The reason a hand-back records of Tickets that wait on Blocking Features, naming each once.
+const blockedWhy = (blocked: readonly BlockedTicket[]): string => {
+	const ids = blockingIds(blocked).map(hash);
+	return `its Tickets wait on ${ids.length === 1 ? 'another Feature' : 'other Features'}: ${ids.join(', ')}`;
+};
+
+// A Feature every open Ticket of which waits on a Blocking Feature, handed back as soon as the run took it: no worktree, setup, Preflight or Session. Needs info, as any Feature that built nothing; the headline names each Blocking Feature and where it stands, the comment each waiting Ticket's line, and the status and the Logbook record their ids, so the page tells this hand-back from others. The Go stays off: a person gives it again once the Blocking Features moved (docs/adr/0007).
+async function blockedStop(
+	deps: Deps,
+	of: { readonly feature: Feature; readonly note: Note; readonly tickets: readonly Ticket[] },
+	blocked: readonly BlockedTicket[],
+	names: SignalNames
+): Promise<FeatureOutcome> {
+	const { feature, note, tickets } = of;
+	const id = feature.id;
+	const built = new Set<ItemId>();
+	const left = waiting(tickets, built);
+	const next = blockedStep(names, blockingSteps(blocked, hash));
+	const why = blockedWhy(blocked);
+	// the Cause a Feature that built nothing with Tickets waiting has always had
+	const cause: Cause = 'question';
+	const blocking = blockingIds(blocked);
+	deps.status.happened({
+		kind: 'needs-info',
+		feature: id,
+		ticket: null,
+		why,
+		next,
+		cause,
+		blocking
+	});
+	note({ kind: 'handed', to: 'needsInfo', why, cause, blocking });
+	const asking: Asking = {
+		ask: {
+			sentence: blockingHeadline(blocked, hash) ?? 'Nightjar built nothing for this Feature.',
+			cause: `Nightjar built nothing and started no Session: no Ticket of this Feature can be built until another Feature moves. It did not keep the Go, so it will not take this Feature again by itself.\n\n${waitingList(left, hash, blocked)}`,
+			next
+		},
+		cause,
+		tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
+		session: null
+	};
+	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
+	return { kind: 'nothing', waiting: left };
+}
+
 // What a comment that needs a person says, before it names the Logbook.
 type Ask = Omit<WaitingComment, 'logbook'>;
 
@@ -1106,13 +1199,14 @@ export const handedEnd = (
 
 // A Feature that needs a person, with no run on it: a new comment that notifies them, and its Status note saying Waiting on you.
 export async function askAPerson(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
-	o: Asking
+	o: Asking,
+	note?: Note
 ): Promise<void> {
 	const { ask, session } = o;
 	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, session });
-	await writeStatusNote(deps, feature, waitingNote(o));
+	await writeStatusNote(deps, feature, waitingNote(o), note);
 }
 
 // The end a run leaves a Feature on: `signal` the Signal it carries then, null for none; `note` what its Status note says, null to leave the note as it is; `comment` a new comment, which notifies a person.
@@ -1150,7 +1244,7 @@ function owedPayload(what: OwedWrite, end: FeatureEnd) {
 
 // Every path that ends a run on a Feature lets go through here, and no other code takes the Feature's working Signal off. In this order: the Status note, the Signal it ends on (and the Go off when that Signal hands it to a person), the comment, and working last, so a run that dies partway leaves working on, which shows. A write the Tracker refuses is never thrown and never silent: the terminal says the run owes it, `note` writes it to the Feature's Logbook as `owed` with what is needed to make it again (the run makes it on its next tick, `payOwedWrites`), and the others are still made; working stays on after one. A Rate limit is thrown, for the run to pause on: working stays on until the end of the pause lets go; with `owesRateLimit`, it is owed as a refusal is, with every write after it. `note`, when given, also writes each Signal to the Feature's Logbook.
 export async function letGo(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
 	end: FeatureEnd,
 	note?: Note,
@@ -1193,7 +1287,7 @@ function recordOwed(
 
 // The writes a Feature is owed, made again in the order letting go makes them, working last and only once every one before it landed. A write that lands is written to the Logbook as `paid`; one the Tracker refuses again stays owed, and one it refuses for the first time here is written as `owed`; the terminal says so of each. A Rate limit is thrown, as `letGo` throws it.
 export async function payOwedWrites(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
 	owed: Owed,
 	note?: Note
@@ -1218,9 +1312,9 @@ export interface LetGoOptions {
 	readonly owesRateLimit?: boolean;
 }
 
-// The writes of an end, in order, and the ones the Tracker refused. With `owesRateLimit`, a Rate limit refuses its write and every one after it, which are not tried while it holds.
+// The writes of an end, in order, and the ones the Tracker refused. The Standing is mirrored right after the note, from the note's state, and is never owed. With `owesRateLimit`, a Rate limit refuses its write and every one after it, which are not tried while it holds.
 async function makeEnd(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
 	end: FeatureEnd,
 	note?: Note,
@@ -1254,12 +1348,17 @@ async function makeEnd(
 		const write = () => (on ? tracker.addSignal(id, signal) : tracker.removeSignal(id, signal));
 		if (await made(what, write)) note?.({ kind: 'signal', signal, on });
 	};
+	// a note refused on a Rate limit is owed, and paying it mirrors its state then
+	const mirror = async (state: NoteState | undefined) => {
+		if (limited === null) limited = await mirrorStanding(deps, id, state, note, o);
+	};
 	if (end.note !== null) {
 		const { note: text } = end;
 		await made('note', async () => {
 			const refused = await tryStatusNote(deps, feature, text);
 			if (refused !== null) throw new Error(refused);
 		});
+		await mirror(text.state);
 	}
 	const { signal, comment } = end;
 	if (signal !== null) {
@@ -1275,10 +1374,89 @@ async function makeEnd(
 // The Features whose build has begun and whose Status note has not been written since, by Tracker: the next write moves the note's headline under Earlier runs, and the writes after it do not.
 const newRuns = new WeakMap<Tracker, Set<ItemId>>();
 
+// The Standing this process last tried to mirror for each Feature, by Tracker: the same one is not tried again, so each Building note of a run writes the status once, a refusal is said once, and a status a person set stays until the next change.
+const mirrored = new WeakMap<Tracker, Map<ItemId, MirroredStanding>>();
+
 function beginRun(tracker: Tracker, feature: ItemId): void {
 	const begun = newRuns.get(tracker) ?? new Set<ItemId>();
 	begun.add(feature);
 	newRuns.set(tracker, begun);
+	// a claim is a change of Standing, so it is written whatever was mirrored before: a status a person set since stays only until then
+	mirrored.get(tracker)?.delete(feature);
+}
+
+// The Standing each Status note state is mirrored as (docs/adr/0043): a pause puts the Go back, so it is the Queue's, and a Stop waits on the person. null for a state never mirrored: the Shelf is the person's, and Merged is the merge's, which closes the item.
+const MIRRORED: Record<NoteState, MirroredStanding | null> = {
+	shelf: null,
+	queue: 'queue',
+	building: 'building',
+	waiting: 'waiting',
+	paused: 'queue',
+	pull: 'pull',
+	merged: null,
+	stopped: 'waiting'
+};
+
+// The Feature's Standing, from the state its Status note was just written with, written to the Tracker's own status when factory.json's `issueStatus` is on and the Tracker has `mirrorStanding`; nothing when it says what the last write said. It is a mirror for people: nothing reads it, so a refusal is said and written to the Logbook, and the build goes on, never owed. A Rate limit is thrown, so the run pauses; with `owesRateLimit` it is refused as any other refusal is instead, and its reason given back, so the writes after it are owed.
+async function mirrorStanding(
+	deps: Pick<Deps, 'tracker' | 'say' | 'issueStatus'>,
+	feature: ItemId,
+	state: NoteState | undefined,
+	note?: Note,
+	o: LetGoOptions = {}
+): Promise<string | null> {
+	const { tracker } = deps;
+	if (deps.issueStatus !== true || tracker.mirrorStanding === undefined || state === undefined)
+		return null;
+	const standing = MIRRORED[state];
+	if (standing === null) return null;
+	return mirrorTo(deps, feature, standing, note, o);
+}
+
+// The Standing of an item (a Feature, or one of its Tickets), written as `mirrorStanding` above does: the same on/off, the same once for each change, the same refusal said and recorded. A Rate limit that is thrown leaves the Standing untried, so it is written after the pause.
+async function mirrorTo(
+	deps: Pick<Deps, 'tracker' | 'say' | 'issueStatus'>,
+	item: ItemId,
+	standing: MirroredStanding,
+	note?: Note,
+	o: LetGoOptions = {}
+): Promise<string | null> {
+	const { tracker } = deps;
+	if (deps.issueStatus !== true || tracker.mirrorStanding === undefined) return null;
+	const last = mirrored.get(tracker) ?? new Map<ItemId, MirroredStanding>();
+	mirrored.set(tracker, last);
+	if (last.get(item) === standing) return null;
+	// kept tried, not written: a refused Standing is tried again at the next change, not at each note that says it again
+	last.set(item, standing);
+	try {
+		await tracker.mirrorStanding(item, standing);
+		return null;
+	} catch (fault) {
+		const limit = fault instanceof RateLimit;
+		if (limit && o.owesRateLimit !== true) {
+			last.delete(item);
+			throw fault;
+		}
+		const reason = why(fault);
+		deps.say(
+			`${hash(item)}: could not write its status, ${STATE_WORDS[standing]}, to the Tracker: ${reason}`
+		);
+		try {
+			note?.({ kind: 'mirrorFailed', standing, why: reason });
+		} catch (error) {
+			deps.say(`${hash(item)}: could not record the refused status: ${why(error)}`);
+		}
+		return limit ? reason : null;
+	}
+}
+
+// The Standing of a Feature, written when the run first lists it in its Queue (docs/adr/0043): no build runs when a person gives the Go, so nothing else says it. A Tracker with no `mirrorStanding`, or `issueStatus` off, makes no call. A refusal is said and recorded, and the run goes on; a Rate limit is thrown, so the run pauses and the Standing is written after it. The caller keeps which Features it has written for: the queue holds that to once for each run.
+export async function mirrorQueued(
+	deps: Pick<Deps, 'tracker' | 'say' | 'issueStatus'>,
+	feature: ItemId,
+	note?: Note
+): Promise<void> {
+	await mirrorTo(deps, feature, 'queue', note);
 }
 
 // What a Status note is written with: the Logbook line names `session`, and the history and time are the write's own.
@@ -1286,18 +1464,20 @@ export type NoteWrite = Omit<StatusNote, 'logbook' | 'earlier' | 'at'> & {
 	readonly session: string | null;
 };
 
-// The Feature's Status note, on a Tracker that keeps one; a Tracker without `statusNote` gets no word of a quiet update, as before it. A note that cannot be written is said, and the build goes on: it notifies no one, so nothing waits on it.
+// The Feature's Status note, on a Tracker that keeps one; a Tracker without `statusNote` gets no word of a quiet update, as before it. A note that cannot be written is said, and the build goes on: it notifies no one, so nothing waits on it. Its state is then mirrored to the Tracker's own status (`mirrorStanding`), written or not; `logged`, when given, records a refused mirror in the Feature's Logbook.
 export async function writeStatusNote(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'zone'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'zone' | 'issueStatus'>,
 	feature: Pick<Feature, 'id'>,
-	note: NoteWrite
+	note: NoteWrite,
+	logged?: Note
 ): Promise<void> {
 	const refused = await tryStatusNote(deps, feature, note);
 	if (refused !== null)
 		deps.say(`${hash(feature.id)}: could not write its Status note: ${refused}`);
+	await mirrorStanding(deps, feature.id, note.state, logged);
 }
 
-// The Merged Status note of a Feature whose pull request a person merged (docs/adr/0042): it links the pull request, keeps `tickets`, and says nothing is left to do; the headline it replaces moves under Earlier runs, as a new run's does. Null once written, or on a Tracker that keeps no note; else why the Tracker refused it. A Rate limit is thrown.
+// The Merged Status note of a Feature whose pull request a person merged (docs/adr/0048): it links the pull request, keeps `tickets`, and says nothing is left to do; the headline it replaces moves under Earlier runs, as a new run's does. Null once written, or on a Tracker that keeps no note; else why the Tracker refused it. A Rate limit is thrown.
 export function writeMergedNote(
 	deps: Pick<Deps, 'tracker' | 'now' | 'zone'>,
 	feature: Pick<Feature, 'id'>,
@@ -1350,18 +1530,25 @@ async function tryStatusNote(
 
 // A Lone issue is its own Ticket, so its note lists none. The others are listed in Build order, `current` the one being built.
 // `links` are the comments that handed Tickets back, by Ticket; a Ticket still waiting links its comment.
+// `blocked`, what the Blocking Features reader found of them, names the Blocking Feature of a Ticket that waits outside the Feature, as the comment's waiting line does.
 export const noteTickets = (
 	feature: Feature,
 	tickets: readonly Ticket[],
 	built: ReadonlySet<ItemId>,
 	current: ItemId | null = null,
-	links: ReadonlyMap<ItemId, string> = new Map()
+	links: ReadonlyMap<ItemId, string> = new Map(),
+	blocked: readonly BlockedTicket[] = []
 ): NoteTicket[] =>
 	feature.lone === true
 		? []
 		: progress(buildOrder(tickets), built, current).map((t) => {
 				const handBack = t.state === 'waiting' ? links.get(t.id) : undefined;
-				return handBack === undefined ? t : { ...t, handBack };
+				const waits = blocked.find(
+					(b) => b.ticket.id === t.id && b.state !== null && t.why === `blocked by #${b.blocker}`
+				);
+				const said =
+					waits === undefined ? t : { ...t, why: `${t.why ?? ''}${blockingLine(waits, hash)}` };
+				return handBack === undefined ? said : { ...said, handBack };
 			});
 
 // The Signal calls on a Feature and its Tickets, each written to the Feature's Logbook once the Tracker has it; with `ticket`, the Signal is that Ticket's. Working put on the Feature names this process, which a later run asks to tell a run still going from one that ended without an outcome (`strandedOf`).
@@ -1387,6 +1574,43 @@ function signalsOf(tracker: Tracker, feature: ItemId, note: Note): FeatureSignal
 		on: (signal, ticket) => set(signal, true, ticket),
 		off: (signal, ticket) => set(signal, false, ticket)
 	};
+}
+
+// The Nightjar mark on a Feature a build took, on a Tracker that has `addMark`. Each take puts it on again, so a Feature built before the mark existed gets it. A refusal is written to the Logbook and the build goes on: the mark is for people to filter on, no Signal, and nothing waits on it, so it is not an owed write. A Rate limit is thrown, so the run Pauses.
+async function markFeature(
+	deps: Pick<Deps, 'tracker' | 'say'>,
+	feature: ItemId,
+	note: Note
+): Promise<void> {
+	const { tracker } = deps;
+	if (tracker.addMark === undefined) return;
+	try {
+		await tracker.addMark(feature);
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		const reason = why(fault);
+		deps.say(`${hash(feature)}: could not put the Nightjar mark on it: ${reason}`);
+		note({ kind: 'markFailed', why: reason });
+	}
+}
+
+// The Nightjar mark on the Feature's own draft pull request, on a Code host that has `markPull`: each time the run opens or updates the draft, so a draft opened before the mark existed gets it on its next update. Only Nightjar's draft comes here, never a bot's pull request or a person's. A refusal is written to the Logbook and the build goes on, as for the Feature's mark; it is no owed write. A Rate limit is thrown, so the run Pauses.
+async function markDraft(
+	deps: Pick<Deps, 'codeHost' | 'say'>,
+	pull: Pull,
+	feature: ItemId,
+	note: Note
+): Promise<void> {
+	const { codeHost } = deps;
+	if (codeHost.markPull === undefined) return;
+	try {
+		await codeHost.markPull(pull);
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		const reason = why(fault);
+		deps.say(`${hash(feature)}: could not put the Nightjar mark on ${pull.url}: ${reason}`);
+		note({ kind: 'markFailed', why: reason, on: 'pull' });
+	}
 }
 
 type Building = Extract<Doing, { kind: 'building' }>;
@@ -1485,6 +1709,8 @@ class FeatureRun {
 		private readonly built: Set<ItemId>,
 		private readonly workflow: { readonly name: string; readonly workflow: WorkflowConfig } | null,
 		private readonly show: ShowBuilding,
+		// what the Feature's Tickets wait on outside it, which the Status note, the comment and the draft name
+		private readonly blocked: readonly BlockedTicket[],
 		private readonly started?: Asked
 	) {
 		this.startedAt = deps.now();
@@ -1671,14 +1897,19 @@ class FeatureRun {
 		if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 		this.place = { kind: 'preflight' };
 		const noted = (sentence: string) =>
-			writeStatusNote(this.deps, this.feature, {
-				state: 'building',
-				sentence,
-				tickets: this.listed(),
-				pull: null,
-				next: null,
-				session: this.session
-			});
+			writeStatusNote(
+				this.deps,
+				this.feature,
+				{
+					state: 'building',
+					sentence,
+					tickets: this.listed(),
+					pull: null,
+					next: null,
+					session: this.session
+				},
+				this.note
+			);
 		await noted(PREFLIGHT_SENTENCE);
 		const end = await preflight({
 			codingAgent: this.deps.codingAgent,
@@ -1820,20 +2051,25 @@ class FeatureRun {
 		round: { pull: number; replies: number },
 		retry?: { attempt: number; of: number }
 	): Promise<void> {
-		await writeStatusNote(this.deps, this.feature, {
-			state: 'building',
-			sentence: this.said(
-				buildingSentence({
-					ticket: null,
-					feedbackRound: round,
-					...(retry === undefined ? {} : { retry })
-				})
-			),
-			tickets: this.listed(),
-			pull: null,
-			next: null,
-			session: this.session
-		});
+		await writeStatusNote(
+			this.deps,
+			this.feature,
+			{
+				state: 'building',
+				sentence: this.said(
+					buildingSentence({
+						ticket: null,
+						feedbackRound: round,
+						...(retry === undefined ? {} : { retry })
+					})
+				),
+				tickets: this.listed(),
+				pull: null,
+				next: null,
+				session: this.session
+			},
+			this.note
+		);
 	}
 
 	// A Feedback round's fix rounds show and are logged as the round they belong to.
@@ -1976,6 +2212,7 @@ class FeatureRun {
 		if (link !== undefined) this.handBackLinks.set(ticket.id, link);
 		await this.signals.off('ready', ticket.id);
 		await this.signals.on(signal, ticket.id);
+		await this.mirrorTicket(ticket.id, 'queue');
 		const i = this.tickets.indexOf(ticket);
 		this.tickets[i] = {
 			...ticket,
@@ -2008,7 +2245,30 @@ class FeatureRun {
 
 	// The Tickets as the Status note lists them, `current` the one being built.
 	private listed(current: ItemId | null = null): NoteTicket[] {
-		return noteTickets(this.feature, this.tickets, this.built, current, this.handBackLinks);
+		return noteTickets(
+			this.feature,
+			this.tickets,
+			this.built,
+			current,
+			this.handBackLinks,
+			this.blocked
+		);
+	}
+
+	// What the Tickets left waiting wait on outside the Feature.
+	private blockedOf(left: readonly Waiting[]): BlockedTicket[] {
+		return this.blocked.filter((b) => left.some((w) => w.id === b.ticket.id));
+	}
+
+	// The Blocking Features a hand-back records as its cause: only when waiting on them is all that stopped the run, as the page says "Another Feature has to merge first" of it. A red check, repeated failures, or a Ticket this run handed back with a question or a note stopped it too, and its own cause stands.
+	private blockingRecord(
+		left: readonly Waiting[],
+		stoppedBy: { red: boolean; repeated: boolean }
+	): { blocking?: ItemId[] } {
+		if (stoppedBy.red || stoppedBy.repeated) return {};
+		if (left.some((t) => this.ticketCauses.has(t.id))) return {};
+		const outside = this.blockedOf(left);
+		return outside.length === 0 ? {} : { blocking: blockingIds(outside) };
 	}
 
 	// The Status note while `ticket` builds: Building, which Ticket of the Feature's it is, and the Tickets with their states. It rewrites the note and posts no comment.
@@ -2021,13 +2281,28 @@ class FeatureRun {
 		const listing = place > 0 ? { place, of: listed.length, title: ticket.title } : null;
 		const take =
 			this.take?.ticket === ticket.id ? { take: { k: this.take.k, of: this.take.of } } : {};
-		await writeStatusNote(this.deps, this.feature, {
-			state: 'building',
-			sentence: this.said(buildingSentence({ ticket: listing, ...take, ...at })),
-			tickets: listed,
-			pull: null,
-			next: null,
-			session: this.session
+		await writeStatusNote(
+			this.deps,
+			this.feature,
+			{
+				state: 'building',
+				sentence: this.said(
+					withStop(buildingSentence({ ticket: listing, ...take, ...at }), this.blocked)
+				),
+				tickets: listed,
+				pull: null,
+				next: null,
+				session: this.session
+			},
+			this.note
+		);
+	}
+
+	// A Ticket's Standing, written to the Tracker's own status when `issueStatus` is on: building as its Session starts, pull once the draft holding its commit opens, queue when it is handed back (docs/adr/0043). A Lone issue is its own Ticket, so it gets the Feature's calls alone. A refusal is said and recorded under the Ticket, and the build goes on.
+	private async mirrorTicket(ticket: ItemId, standing: MirroredStanding): Promise<void> {
+		if (ticket === this.feature.id) return;
+		await mirrorTo(this.deps, ticket, standing, (entry) => {
+			this.note({ ...entry, ticket });
 		});
 	}
 
@@ -2041,7 +2316,12 @@ class FeatureRun {
 		if (takes !== null) this.take = { ticket: ticket.id, k: 1, of: takesCount(takes.takes) };
 		// a Ticket that fails its contract starts no Session, so it is not shown as building
 		if (faults.length === 0) await this.noteBuilding(ticket);
-		if (faults.length === 0) await this.signals.on('working', ticket.id);
+		if (faults.length === 0) {
+			// each build of the Ticket is a change of its Standing, so it is written whatever was mirrored before; a Lone issue's is the Feature's, whose claim did so
+			if (ticket.id !== this.feature.id) mirrored.get(this.deps.tracker)?.delete(ticket.id);
+			await this.mirrorTicket(ticket.id, 'building');
+			await this.signals.on('working', ticket.id);
+		}
 		let limited = false;
 		try {
 			return await this.buildWorking(ticket, before, faults, takes);
@@ -3127,21 +3407,28 @@ class FeatureRun {
 			const why =
 				last.kind === 'repeated' ? `Tickets keep failing: ${last.why}` : 'it built nothing';
 			const cause = last.kind === 'repeated' ? REPEATED_CAUSE : this.ticketsCause(left);
+			const outside = this.blockedOf(left);
+			const blocking = this.blockingRecord(left, {
+				red: false,
+				repeated: last.kind === 'repeated'
+			});
 			this.deps.status.happened({
 				kind: 'needs-info',
 				feature: id,
 				ticket: null,
 				why,
 				next,
-				cause
+				cause,
+				...blocking
 			});
-			this.note({ kind: 'handed', to: 'needsInfo', why, cause });
+			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
+			const waitsOn = last.kind === 'repeated' ? null : blockingHeadline(outside, hash);
 			const nothing: Ask = {
 				sentence:
 					last.kind === 'repeated'
 						? 'Nightjar stopped building this Feature and built nothing.'
-						: 'Nightjar built nothing for this Feature.',
-				cause: `${repeated}${waitingList(left)}`,
+						: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
+				cause: `${repeated}${waitingList(left, hash, this.blocked)}`,
 				next
 			};
 			await this.letGo(this.askEnd('needsInfo', nothing, cause));
@@ -3248,7 +3535,13 @@ class FeatureRun {
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
 			complete && this.workflow?.workflow.output === 'note' ? this.workflow.name : null;
-		// one sentence, naming Tickets by the Tracker's reference, so the comment and the Status note read identically; the pull request body says it in the past tense
+		// what the Tickets left waiting wait on outside the Feature, which a stop on waiting Tickets names as its cause
+		const blocked = this.blockedOf(left);
+		const waitsOn =
+			red === null && last.kind !== 'repeated'
+				? blockingHeadline(blocked, (n) => tracker.reference(n).text)
+				: null;
+		// one sentence, naming Tickets by the Tracker's reference, so the comment and the Status note read identically; the pull request body says it in the past tense, and leaves out what the Tickets wait on, which is the Feature's state and goes stale
 		const stops = !paused && (left.length > 0 || red !== null || repeated !== '');
 		const stoppedIn = (tense: Tense) =>
 			stoppedSentence(
@@ -3261,7 +3554,7 @@ class FeatureRun {
 				},
 				tense
 			);
-		const stopped = stops ? stoppedIn('now') : null;
+		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
 		const handedIn = (tense: Tense) =>
 			stops
 				? stoppedIn(tense)
@@ -3289,6 +3582,7 @@ class FeatureRun {
 			whole,
 			done,
 			left,
+			blocked: this.blocked,
 			red,
 			flaky: this.flaky,
 			onBase,
@@ -3310,9 +3604,11 @@ class FeatureRun {
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
+		// the Tickets whose commits the draft holds are in review; a refusal goes on to the next
+		for (const t of done) await this.mirrorTicket(t.id, 'pull');
 		const standing = await this.attachToDraft(pull, written, captured, attached);
-		// a lone issue is its own Ticket, so it is named once
-		const linked = [...new Set([...(complete ? [id] : []), ...done.map((t) => t.id)])];
+		// every Ticket built and the check green: the merge closes the Feature with its Tickets, even while Base failures keep it from complete, as a red base is no reason to leave it open; a lone issue is its own Ticket, so it is named once
+		const linked = [...new Set([...(whole ? [id] : []), ...done.map((t) => t.id)])];
 		await codeHost.placeReferences(
 			pull,
 			linked.map((n) => tracker.reference(n))
@@ -3364,15 +3660,21 @@ class FeatureRun {
 				: last.kind === 'repeated'
 					? REPEATED_CAUSE
 					: this.ticketsCause(left);
+			// a stop records Blocking Features only when waiting on them is all that stopped it
+			const blocking = this.blockingRecord(left, {
+				red: red !== null,
+				repeated: last.kind === 'repeated'
+			});
 			this.deps.status.happened({
 				kind: 'needs-info',
 				feature: id,
 				ticket: null,
 				why,
 				next,
-				cause
+				cause,
+				...blocking
 			});
-			this.note({ kind: 'handed', to: 'needsInfo', why, cause });
+			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
 			const failed =
 				red === null
 					? ''
@@ -3386,7 +3688,8 @@ class FeatureRun {
 							output: red.tail
 						});
 			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
-			const waitingPart = red === null || left.length > 0 ? waitingList(left) : '';
+			const waitingPart =
+				red === null || left.length > 0 ? waitingList(left, hash, this.blocked) : '';
 			ask = {
 				signal: 'needsInfo',
 				cause,
@@ -3544,7 +3847,7 @@ class FeatureRun {
 		return `Nightjar built ${what} into a draft pull request${redOnBase}.`;
 	}
 
-	// Why the build ended, as the pull request body's first line says it after the commit (docs/adr/0043): in the past tense, so it stays true once the branch moves or the pull request merges. It follows the order `finish` chooses what the run ends in, as the Status note's headline does, and never says the Feature's state.
+	// Why the build ended, as the pull request body's first line says it after the commit (docs/adr/0049): in the past tense, so it stays true once the branch moves or the pull request merges. It follows the order `finish` chooses what the run ends in, as the Status note's headline does, and never says the Feature's state.
 	private endedClause(
 		// what hands the Feature to a person, in the past tense; null when nothing does
 		handedFor: string | null,
@@ -3852,6 +4155,7 @@ class FeatureRun {
 			await codeHost.editBody(open, written);
 			this.note({ kind: 'pullOpened', url: open.url, created: false });
 			this.pullUrl = open.url;
+			await markDraft(this.deps, open, this.feature.id, this.note);
 			return { pull: open, written };
 		}
 		const made = await codeHost.createDraft({
@@ -3862,6 +4166,7 @@ class FeatureRun {
 		});
 		this.note({ kind: 'pullOpened', url: made.url, created: true });
 		this.pullUrl = made.url;
+		await markDraft(this.deps, made, this.feature.id, this.note);
 		await this.pointBotAt(made);
 		return { pull: made, written: body };
 	}
@@ -4231,6 +4536,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 					resume: t.sessionId,
 					round,
 					tail: report,
+					...wholeOf(check),
 					...(outside.length === 0 ? {} : { outside }),
 					...onBase,
 					budgetUsd: t.budgetUsd,
@@ -4378,6 +4684,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 					resume: t.sessionId,
 					round,
 					tail: quick.tail,
+					...wholeOf(quick),
 					quick: command,
 					budgetUsd: t.budgetUsd,
 					...(t.minutes === undefined ? {} : { minutes: t.minutes })
@@ -4415,6 +4722,10 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 		assumptions.push(...(got.assumptions ?? []));
 	}
 }
+
+// The file holding a red result's whole output, for the round that reads its report: only when the report cut the output and the whole of it was saved, as a round that can read it all in the report needs no Helper for it.
+const wholeOf = (red: CheckResult): { whole?: string } =>
+	red.cut === true && red.saved !== undefined ? { whole: red.saved } : {};
 
 // What the next fix round's report starts with: after Quick rounds that left the quick command, `quick`, still red, its last output.
 function quickLead(end: QuickEnd, quick: string | undefined): string | undefined {
@@ -4624,6 +4935,7 @@ async function fixRedDraft(
 			pull,
 			ran({ outcome: 'pushed', summary: got.summary, usd: got.usd })
 		);
+		await markDraft(deps, pull, feature.id, note);
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
@@ -4780,15 +5092,17 @@ function handOverConflicts(
 	of: HandingOver & { readonly base: string },
 	pull: Pull,
 	why: string,
-	tried: { readonly files: readonly string[]; readonly side: string | null },
+	tried: { readonly files: readonly string[] | null; readonly side: string | null },
 	// the pull request body as it is to stay, before the mark
 	body: string
 ): Promise<void> {
 	const code = (s: string) => `\`${s}\``;
 	const detail = [
-		tried.files.length === 0
-			? `The merge of ${code(of.base)} had no conflict to resolve.`
-			: `The merge of ${code(of.base)} stopped on conflicts in ${tried.files.map(code).join(', ')}.`,
+		tried.files === null
+			? `Nightjar did not try another merge of ${code(of.base)}.`
+			: tried.files.length === 0
+				? `The merge of ${code(of.base)} had no conflict to resolve.`
+				: `The merge of ${code(of.base)} stopped on conflicts in ${tried.files.map(code).join(', ')}.`,
 		...(tried.side === null
 			? []
 			: [
@@ -5094,6 +5408,10 @@ async function pullFixRound(
 	// a new Session knows nothing of the work: it is given the Feature and the branch's diff as it stands
 	const fresh =
 		o.session.kind === 'fresh' ? { feature, diff: await tree.diff(DIFF_CHARS) } : undefined;
+	// the whole log of each failed check the Code host read, saved before the report cuts it; a check whose log could not be read saves nothing and its section names no file
+	const failed = draft.checks.failed;
+	const saved = await tree.savePullLogs(failed.map((f) => f.log));
+	const { report, whole } = pullChecksGate(failed, saved);
 	// a fresh round's every Try is a new Session, the first under the id the round was opened with; a resumed round's resumes the head commit's each Try
 	const start: Start =
 		o.session.kind === 'fresh'
@@ -5108,7 +5426,8 @@ async function pullFixRound(
 				of: fresh === undefined ? { kind: 'pullChecks' } : { kind: 'pullChecks', fresh },
 				resume: t.sessionId,
 				round,
-				tail: pullChecksReport(draft.checks.failed),
+				tail: report,
+				...(whole.length === 0 ? {} : { wholeLogs: whole }),
 				budgetUsd: t.budgetUsd,
 				...(t.minutes === undefined ? {} : { minutes: t.minutes })
 			}),
@@ -5204,7 +5523,7 @@ async function resolveConflicting(
 		deps.say(`${hash(feature.id)}: ${pull.url} conflicts with ${base}, and ${why}`);
 		const trailers = await tree.headTrailers();
 		const of = await handing(trailers.get(SESSION_TRAILER) ?? null);
-		await handOverConflicts(deps, setup, of, pull, why, { files: [], side: null }, draft.body);
+		await handOverConflicts(deps, setup, of, pull, why, { files: null, side: null }, draft.body);
 		return { kind: 'atLimit', pull, rounds };
 	}
 	const round = used + 1;
@@ -5249,6 +5568,7 @@ async function resolveConflicting(
 			pull,
 			ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd })
 		);
+		await markDraft(deps, pull, feature.id, note);
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
@@ -5640,7 +5960,7 @@ async function reviewAxis(o: {
 }
 
 // The sentences a Feature with a draft pull request is handed to a person in, said by both the new comment and the Status note's headline. Each names the cause, and where the build stopped when that is known, on one line: the Board reads the Status note's sentence back as its reason.
-// Each is said `now`, as the comment and the note say the Feature's state, or `then`: in the past tense, after "Nightjar's build ended at <commit>:" in the pull request body, which stays true once the branch moves (docs/adr/0043).
+// Each is said `now`, as the comment and the note say the Feature's state, or `then`: in the past tense, after "Nightjar's build ended at <commit>:" in the pull request body, which stays true once the branch moves (docs/adr/0049).
 type Tense = 'now' | 'then';
 
 // A reason as the end of a sentence: on one line, since the Status note's headline is one, and with no full stop of its own.
@@ -5712,9 +6032,6 @@ const noteSentence = (workflow: string, tense: Tense = 'now'): string =>
 const pausedSentence = (why: string) =>
 	`${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
 
-const BLOCKED_FROM_OUTSIDE =
-	", a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again.";
-
 // The most failing tests the comment names; more are counted, and the pull request lists them.
 const MOST_FAILING = 5;
 
@@ -5747,11 +6064,20 @@ function whatFailed(o: {
 	return lines.join('\n\n');
 }
 
-// `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host.
-function waitingList(left: readonly Waiting[], name: (id: ItemId) => string = hash): string {
+// `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host. `blocked`, what the Blocking Features reader found, names the Blocking Feature of a Ticket that waits outside the Feature; with none found for it, the line says only that its blocker is outside.
+function waitingList(
+	left: readonly Waiting[],
+	name: (id: ItemId) => string,
+	blocked: readonly BlockedTicket[]
+): string {
 	if (left.length === 0) return 'No Ticket is waiting.';
+	const outside = (w: Waiting) =>
+		blockingLine(
+			blocked.find((b) => b.ticket.id === w.id && b.blocker === w.blocker),
+			name
+		);
 	const line = (w: Waiting) =>
-		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? BLOCKED_FROM_OUTSIDE : ''}`;
+		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}`;
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
@@ -5776,7 +6102,7 @@ function pullBody(p: {
 	assumptions: readonly TicketAssumptions[];
 	// the tests and check files the branch changed that no Ticket names
 	unasked: readonly Unasked[];
-	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0043)
+	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
 	ended: string;
 	tracker: Tracker;
 	feature: Feature;
@@ -5790,6 +6116,8 @@ function pullBody(p: {
 	// in the order they were built, which is the order of the branch's commits
 	done: readonly Ticket[];
 	left: readonly Waiting[];
+	// what the Tickets wait on outside the Feature, which the Waiting section names
+	blocked: readonly BlockedTicket[];
 	// `commit` is the one the check ran on, named so the section stays true once the branch moves
 	red: { ticket: ItemId; tail: string; commit: string; stop?: FixStop; broken?: true } | null;
 	// the tests a check showed red that its re-run did not, by the Ticket whose check it was; none for a check that never flaked
@@ -5857,7 +6185,7 @@ function pullBody(p: {
 		);
 	}
 	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
-	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref)}`);
+	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref, p.blocked)}`);
 	if (p.paused)
 		parts.push(
 			`## Paused\n\nThe run paused because ${p.paused}. It goes on from here when the Feature gets the Go again.`

@@ -20,6 +20,8 @@
 		"git rm *"
 	],
 	"setup": "npm install",
+	"model": "sonnet",
+	"effort": "high",
 	"plugins": [".claude"],
 	"conflicts": { "enabled": true },
 	"pullChecks": { "enabled": true },
@@ -27,6 +29,14 @@
 	"preflight": { "enabled": true },
 	"publish": true,
 	"ports": { "count": 1, "env": ["PORT"] },
+	"sources": {
+		"deps": {
+			"type": "botPulls",
+			"branchPrefixes": ["dependabot/"],
+			"cron": "15 * * * *",
+			"template": "bot-pull"
+		}
+	},
 	"workflows": {
 		"design-review": {
 			"prompt": "This Feature changes the nightjar ui page. Follow DESIGN.md and the surface brief in .impeccable/surfaces/src-ui-ts.md.",

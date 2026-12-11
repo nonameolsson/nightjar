@@ -15,6 +15,15 @@ describe('the Causes', () => {
 		}
 	});
 
+	it('gives every Cause at least one act, each only once, and Answer to a question alone', () => {
+		for (const cause of CAUSES) {
+			const { acts } = causeWords(cause);
+			expect(acts.length).toBeGreaterThan(0);
+			expect(new Set(acts).size).toBe(acts.length);
+		}
+		expect(CAUSES.filter((c) => causeWords(c).acts.includes('answer'))).toEqual(['question']);
+	});
+
 	it("lists the person's own Causes first and unknown last", () => {
 		expect(CAUSES[0]).toBe('question');
 		expect(CAUSES.at(-1)).toBe('unknown');

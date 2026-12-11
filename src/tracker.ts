@@ -81,6 +81,8 @@ export interface Standing {
 	readonly signals: readonly Signal[];
 	// the Feature that owns this item, when it has no Tickets of its own and is itself one; only a Tracker with `loneIssues` says it
 	readonly parent?: ItemId;
+	// set when the item is closed on the Tracker
+	readonly closed?: true;
 }
 
 // A Feature a Source made, found by the marker in its body.
@@ -143,7 +145,16 @@ export interface Tracker {
 	referenced?(id: ItemId, max: number): Promise<ReferencedItem[]>;
 	// optional, so a Tracker module written before it still loads: the open items assigned to `person` that carry the explore Signal and not the working Signal, oldest first, each with when the Tracker made it. Any item will do, a Feature or not. `--watch` runs these as Explorations, and `doctor` lists them; a Tracker without it is said to have no explore support, and `--watch` leaves Explorations on it alone.
 	explorations?(person: string): Promise<WaitingExploration[]>;
+	// optional, so a Tracker module written before it still loads: puts the Nightjar mark on the Feature, under the name factory.json's `mark` gave when the Tracker was built (GLOSSARY.md). Adding it to an item that has it is no fault. The mark is no Signal: Nightjar never reads it and never takes it off, so a Tracker has no method for either. Left out, the Tracker never marks.
+	addMark?(id: ItemId): Promise<void>;
+	// optional, so a Tracker module written before it still loads: writes `standing` to the item's own status, as a mirror for people (docs/adr/0043), mapped to the Tracker's own names (GitHub's issue status: queue is Todo, building and waiting are In progress, pull is In review). The run calls it only when factory.json's `issueStatus` is on, and only when the Standing changes; it never reads the status back, and it never asks for a status that closes the item. Left out, nothing is written.
+	mirrorStanding?(id: ItemId, standing: MirroredStanding): Promise<void>;
+	// optional, so a Tracker module written before it still loads: the Feature that owns the item, read now: the item itself when it is a Feature (GitHub: it has sub-issues; Azure DevOps: it is of the Feature's type), else its parent (GitHub: the sub-issue parent; Azure DevOps: the `Hierarchy-Reverse` link); null for an item with neither, such as a lone issue or a Ticket with no parent. The Blocking Features reader (src/blocking-features.ts) asks it of each open blocker outside a Feature; left out, a wait on another Feature names only the blocking item.
+	featureOf?(id: ItemId): Promise<Feature | null>;
 }
+
+// A Feature's Standing as `mirrorStanding` writes it: in the Queue (a pause too), being built, waiting on a person (a Stop too), or its draft pull request open. The Shelf is the person's and Merged is the merge's, so neither is ever written.
+export type MirroredStanding = 'queue' | 'building' | 'waiting' | 'pull';
 
 // An item that waits to be explored: it carries the explore Signal.
 export interface WaitingExploration {

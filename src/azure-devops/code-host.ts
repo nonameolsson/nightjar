@@ -26,7 +26,8 @@ import type {
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
-import { logTail } from '../log-tail.js';
+import { DEFAULT_MARK } from '../signals.js';
+import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { why } from '../say.js';
 import {
@@ -59,6 +60,8 @@ export interface AzureReposSettings {
 	readonly trustedChecks?: readonly string[] | undefined;
 	// the prefixes of Nightjar's branches (branchPrefixesOf); `factory/` alone when left out
 	readonly branchPrefixes?: readonly string[] | undefined;
+	// the Nightjar mark's name, factory.json's `mark`; `nightjar` when left out
+	readonly mark?: string | undefined;
 }
 
 const API = 'api-version=7.1';
@@ -102,6 +105,9 @@ const RefsSchema = z.looseObject({
 const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
+
+// the labels on a pull request
+const LabelsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
 
 const LinkedSchema = z.looseObject({ value: z.array(z.looseObject({ id: z.coerce.string() })) });
 
@@ -643,6 +649,23 @@ export class AzureReposCodeHost implements CodeHost {
 		});
 	}
 
+	// The Nightjar mark as a pull request label. Azure Repos refuses a label the pull request already has, so the labels are read first and the mark is added only when it is missing.
+	async markPull(pull: Pull): Promise<void> {
+		const n = String(pull.id);
+		const mark = this.settings.mark ?? DEFAULT_MARK;
+		const have = await this.api.parse(
+			`read the labels of pull request ${n}`,
+			{ method: 'GET', url: this.at(`pullRequests/${n}/labels?${API}`) },
+			LabelsSchema
+		);
+		if (have.value.some((l) => l.name.toLowerCase() === mark.toLowerCase())) return;
+		await this.api.call(`label pull request ${n} ${mark}`, {
+			method: 'POST',
+			url: this.at(`pullRequests/${n}/labels?${API}`),
+			body: { name: mark }
+		});
+	}
+
 	async editBody(pull: Pull, body: string): Promise<void> {
 		const { lines } = split((await this.read(pull)).description ?? '');
 		await this.setBody(pull, join(body.trimEnd(), lines));
@@ -1138,11 +1161,13 @@ export class AzureReposCodeHost implements CodeHost {
 		if (logId != null) log = await this.quietly(`${build}/logs/${String(logId)}?${API}`, logText);
 		const issues = [step, job].flatMap((r) => r?.issues ?? []);
 		const errors = lines(...issues.filter((i) => i.type === 'error').map((i) => i.message));
-		const failure = {
+		const read = log !== null && log.trim() !== '' ? log : null;
+		const failure: Omit<FailedCheck, 'check'> = {
 			job: job.name,
 			step: step?.name ?? '',
 			// an expired log, or a token that may not read it, leaves the errors the build reported
-			logTail: log !== null && log.trim() !== '' ? logTail(log) : errors || said.logTail
+			logTail: read === null ? errors || said.logTail : logTail(read),
+			...(read === null ? {} : { log: wholeLog(read) })
 		};
 		this.builds.set(buildId, failure);
 		return { check, ...failure };

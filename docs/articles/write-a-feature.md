@@ -43,12 +43,15 @@ Write the whole Feature as one Markdown file, then let Nightjar put it on your T
    - Each Ticket starts with `## Ticket N: Title`, numbered in the order to build them.
    - Every Ticket has an `Acceptance criteria` checklist. This is what the Coding agent builds to and the review checks against.
    - `**Blocked by:** 1` makes a Ticket wait for Ticket 1.
+   - `**Workflow:** bug`, in the spec, builds the Feature on that Workflow from `factory.json` ([Workflows](workflows.md)); leave it out for the repo's `defaultWorkflow`, if it has one.
 
 2. See what it would make, without making anything:
 
    ```bash
    nightjar create --dry-run plans/dark-mode.md
    ```
+
+   Its first line names the Workflow the Feature builds on, its own or the default (`would make the Feature Dark mode, on the Workflow bug`), and each Ticket's line names its model, effort and Takes. A `**Workflow:**` line that names no Workflow in `factory.json` is refused, here and by `create`, before anything is made. Outside a checkout with a `factory.json`, it names the line as written, unchecked.
 
 3. Make it:
 
@@ -96,9 +99,10 @@ Put these on a line of their own in a body:
 
 - **Small Tickets build better.** If a Ticket needs "and" twice in its title, split it.
 - **Write acceptance criteria you could check yourself.** "Works well" can't be checked. "The choice is still there after a reload" can.
+- **Name how a missing tool is installed.** A Feature that needs a tool not in `node_modules`, such as Playwright, must say in its spec how it is installed (for example, `npm install --save-dev playwright` and `npx playwright install chromium`). The build runs only the commands `factory.json` allows, so a tool nobody installed is a failure, not a guess.
 - **Keep work that depends on each other in one Feature.** A Ticket blocked by another Feature's Ticket waits until that Feature's pull request is merged. Put that link on the Ticket that needs the other work, not on the Feature: Nightjar reads only a Ticket's links, so a Feature blocked by another Feature builds at once.
 - **In Claude Code**, the `/nightjar:feature` skill writes the file with you and runs `nightjar create`. Without the plugin, `nightjar init` offers to copy it into `.claude/skills` ([The Nightjar skills](#the-nightjar-skills)).
-- **Your agent already knows these rules.** `nightjar init` adds a short Nightjar section to your `AGENTS.md` or `CLAUDE.md`, after asking, so an agent files work with `nightjar create` and leaves the Go to you ([The agent file](first-feature.md#the-agent-file)).
+- **Your agent already knows these rules.** `nightjar init` adds a short Nightjar section to your `AGENTS.md` or `CLAUDE.md`, after asking, so an agent files work with `nightjar create` and leaves the Go to you ([The agent file](init.md#the-agent-file)).
 
 ## Which repo a Feature builds in
 
@@ -149,7 +153,7 @@ nightjar sweep 40 --go     # also assigns each new Feature to you and gives it t
 
 This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds three skills:
 
-- `/nightjar:feature` writes the Feature file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill.
+- `/nightjar:feature` writes the Feature file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. It recommends a Workflow from `factory.json`, or the default, and a model and effort for each Ticket that needs other than the repo's, and writes those lines on your OK.
 - `/nightjar:setup` walks first use in Claude Code by driving `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself.
 - `/nightjar:diagnose 42` finds why Feature 42 is stuck: on the machine that builds it runs `nightjar diagnose 42` and reads the [Case file](troubleshooting.md#diagnose-a-stuck-feature-nightjar-diagnose) by its sections, and in a cloud session, which cannot reach that machine, it asks you to run `nightjar diagnose 42 --out case-file.md` and paste the file. It answers with the cause, the section that shows it, the fix, and the Signals to hand the Feature back with.
 
@@ -159,6 +163,8 @@ Install them from inside Claude Code:
 /plugin marketplace add nonameolsson/nightjar
 /plugin install nightjar@nightjar
 ```
+
+The plugin also starts [`nightjar mcp`](going-further.md#talk-to-nightjar-from-claude-code-nightjar-mcp) in the repo each session opens, so you can ask what Nightjar builds without `claude mcp add`. It needs `nightjar` on your `PATH`; in a folder that is not a git checkout the server does not start, and Claude Code lists it as failed.
 
 To load it from the installed package instead, without the marketplace: `claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar"`. With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead.
 

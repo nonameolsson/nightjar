@@ -1,4 +1,4 @@
-// A merged pull request ends its Feature's wait (docs/adr/0042): the run reads the Code host's merges since it last looked, and makes each one's Feature say Merged, with the waiting Signals off.
+// A merged pull request ends its Feature's wait (docs/adr/0048): the run reads the Code host's merges since it last looked, and makes each one's Feature say Merged, with the waiting Signals off.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
