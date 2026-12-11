@@ -962,3 +962,16 @@ describe('GitHubTracker referenced', () => {
 		await expect(t.referenced('PROJ-1', 5)).rejects.toThrow(GitHubFailure);
 	});
 });
+
+describe('GitHubTracker standing', () => {
+	it('says a closed issue is closed, and says nothing of an open one', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const id = String(
+			github.issue({ title: 'One', body: '', state: 'open', labels: [], assignees: [] })
+		);
+		const t = tracker(github.gh);
+		expect((await t.standing(id)).closed).toBeUndefined();
+		github.close(Number(id));
+		expect((await t.standing(id)).closed).toBe(true);
+	});
+});

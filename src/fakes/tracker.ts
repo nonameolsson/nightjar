@@ -246,9 +246,14 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	feature = (id: ItemId): Promise<Feature> => Promise.resolve(this.asFeature(this.get(id)));
 
 	standing = (id: ItemId): Promise<Standing> => {
-		const { assignees, signals, children } = this.get(id);
+		const { assignees, signals, children, open } = this.get(id);
 		const parent = children.length === 0 ? this.parentOf(id) : undefined;
-		return Promise.resolve({ assignees, signals, ...(parent === undefined ? {} : { parent }) });
+		return Promise.resolve({
+			assignees,
+			signals,
+			...(parent === undefined ? {} : { parent }),
+			...(open ? {} : { closed: true as const })
+		});
 	};
 
 	private asTicket(t: FakeItem, signals: readonly Signal[]): Ticket {
