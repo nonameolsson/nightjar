@@ -369,15 +369,7 @@ export function failedAt(f: FailedCheck): string {
 		.join(', ');
 }
 
-// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, its log cut from the middle to the same budget, and the file holding its whole log when saved.
-export function pullChecksReport(
-	failed: readonly FailedCheck[],
-	saved: readonly (string | undefined)[] = []
-): string {
-	return pullChecksGate(failed, saved).report;
-}
-
-// The report, and with it `whole`: the saved files of the logs it cut from the middle, in the checks' order, which the Pull-check fix's prompt offers the check reader for. A log that fit the report, or has no file, is not among them.
+// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, its log cut from the middle to the same budget, and the file holding its whole log when saved. With the report goes `whole`: the saved files of the logs it cut from the middle, in the checks' order, which the Pull-check fix's prompt offers the check reader for. A log that fit the report, or has no file, is not among them.
 export function pullChecksGate(
 	failed: readonly FailedCheck[],
 	saved: readonly (string | undefined)[] = []

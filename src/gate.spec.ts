@@ -4,7 +4,6 @@ import {
 	OUTPUT_CHARS,
 	outputEndOf,
 	pullChecksGate,
-	pullChecksReport,
 	sandboxBlockedIn,
 	testFile,
 	type Gate
@@ -403,9 +402,9 @@ describe("gateReport's failure fingerprint", () => {
 	});
 });
 
-describe('pullChecksReport', () => {
+describe('pullChecksGate', () => {
 	it('gives each failed Pull check its job and step, its failing tests with their error blocks, and its log within the same budget', () => {
-		const report = pullChecksReport([
+		const { report } = pullChecksGate([
 			{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: vitest() },
 			{ check: 'CI / big', job: 'big', step: 'Run it', logTail: long(1000) },
 			{ check: 'sonar', job: '', step: '', logTail: 'Coverage is 40%' }
@@ -451,7 +450,7 @@ describe('pullChecksReport', () => {
 	it('names no file where none was saved, as for a Code host that gives only a log tail', () => {
 		const failed = [{ check: 'CI / big', job: 'big', step: 'Run it', logTail: long(1000) }];
 		expect(pullChecksGate(failed)).toMatchObject({ whole: [] });
-		expect(pullChecksReport(failed)).not.toContain('grep it');
-		expect(pullChecksReport(failed, [undefined])).toBe(pullChecksReport(failed));
+		expect(pullChecksGate(failed).report).not.toContain('grep it');
+		expect(pullChecksGate(failed, [undefined])).toEqual(pullChecksGate(failed));
 	});
 });
