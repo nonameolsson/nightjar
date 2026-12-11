@@ -369,8 +369,7 @@ export function failedAt(f: FailedCheck): string {
 		.join(', ');
 }
 
-// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, and its log cut from the middle to the same budget.
-// `saved[i]` is the file holding `failed[i]`'s whole log, when it was saved: the check's section names it.
+// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, its log cut from the middle to the same budget, and the file holding its whole log when saved.
 export function pullChecksReport(
 	failed: readonly FailedCheck[],
 	saved: readonly (string | undefined)[] = []
