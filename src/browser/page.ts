@@ -52,11 +52,19 @@ if (document.addEventListener)
 // a view's name: the words that lead its link, before the slot of a count it may hold
 const nameOf = (link: HTMLElement) => (link.firstChild ?? link).textContent ?? '';
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
-let tableState: { sort: string | null; dir: number; states: string[]; outcome: string } = {
+// `folded`: the Standings whose rows the person folded away under their head
+let tableState: {
+	sort: string | null;
+	dir: number;
+	states: string[];
+	outcome: string;
+	folded: string[];
+} = {
 	sort: null,
 	dir: 1,
 	states: [],
-	outcome: 'any'
+	outcome: 'any',
+	folded: []
 };
 try {
 	const raw = localStorage.getItem('nightjar-table');
@@ -64,10 +72,16 @@ try {
 	if (typeof kept === 'object' && kept !== null && 'states' in kept && Array.isArray(kept.states)) {
 		const outcome = 'outcome' in kept ? kept.outcome : undefined;
 		tableState = {
-			sort: 'sort' in kept && typeof kept.sort === 'string' ? kept.sort : null,
+			// the Table had a State column once; its Standings now head their own rows
+			sort:
+				'sort' in kept && typeof kept.sort === 'string' && kept.sort !== 'state' ? kept.sort : null,
 			dir: 'dir' in kept && kept.dir === -1 ? -1 : 1,
 			states: kept.states.filter((s): s is string => typeof s === 'string'),
-			outcome: typeof outcome === 'string' && OUTCOMES.includes(outcome) ? outcome : 'any'
+			outcome: typeof outcome === 'string' && OUTCOMES.includes(outcome) ? outcome : 'any',
+			folded:
+				'folded' in kept && Array.isArray(kept.folded)
+					? kept.folded.filter((s): s is string => typeof s === 'string')
+					: []
 		};
 	}
 } catch {}
@@ -145,6 +159,8 @@ function applyTable() {
 			shown += 1;
 			counts.set(state, (counts.get(state) ?? 0) + 1);
 		}
+		// a folded Standing keeps its count on its head; its rows hide only while the heads show
+		if (tableState.sort === null && tableState.folded.includes(state)) row.hidden = true;
 		const head = heads.get(state);
 		if (parent && head && tableState.sort === null && state !== last) parent.appendChild(head);
 		last = state;
@@ -159,6 +175,10 @@ function applyTable() {
 		if (!head.hidden) lead = false;
 		const count = 'querySelector' in head ? head.querySelector('[data-group-count]') : null;
 		if (count) count.textContent = String(n);
+		const on = tableState.folded.includes(head.dataset.group ?? '');
+		attr(head, 'data-folded', String(on));
+		const fold = 'querySelector' in head ? head.querySelector('[data-gfold]') : null;
+		attr(fold, 'aria-expanded', String(!on));
 	}
 	const filtered = tableState.states.length > 0 || tableState.outcome !== 'any';
 	for (const n of document.querySelectorAll('[data-shown]'))
@@ -184,6 +204,52 @@ function applyTable() {
 		b.dataset.on = String(chip !== undefined && tableState.states.includes(chip));
 		attr(b, 'aria-pressed', b.dataset.on);
 	}
+}
+// the rows of one Standing, as the Table shows them now
+const groupRows = (state: string) =>
+	Array.from(document.querySelectorAll<HTMLElement>('tr[data-state]')).filter(
+		(r) => r.dataset.state === state && !r.hidden
+	);
+const stillMotion = () => {
+	try {
+		return matchMedia('(prefers-reduced-motion: reduce)').matches;
+	} catch {
+		return true;
+	}
+};
+// fold a Standing's rows away under its head, or back: rows leave by fading up, then hide; rows that come back fade down into place, one just after another
+function foldGroup(state: string) {
+	const folding = !tableState.folded.includes(state);
+	const commit = () => {
+		tableState = {
+			...tableState,
+			folded: folding ? [...tableState.folded, state] : tableState.folded.filter((s) => s !== state)
+		};
+		saveTable();
+		applyTable();
+	};
+	if (stillMotion()) {
+		commit();
+		return;
+	}
+	if (folding) {
+		const leaving = groupRows(state);
+		leaving.forEach((r) => attr(r, 'data-motion', 'out'));
+		setTimeout(() => {
+			leaving.forEach((r) => r.removeAttribute && r.removeAttribute('data-motion'));
+			commit();
+		}, 140);
+		return;
+	}
+	commit();
+	groupRows(state).forEach((r, i) => {
+		if (r.style) r.style.setProperty('--i', String(Math.min(i, 12)));
+		attr(r, 'data-motion', 'in');
+		setTimeout(
+			() => r.removeAttribute && r.removeAttribute('data-motion'),
+			260 + Math.min(i, 12) * 16
+		);
+	});
 }
 // the "what to do" panels the person opened, kept across each swap of the panels
 const helpOpen = new Set<string>();
@@ -429,6 +495,12 @@ panels.onclick = (e: MouseEvent) => {
 	const help = t && t.closest<HTMLElement>('[data-help]');
 	const copy = t && t.closest<HTMLElement>('[data-copy]');
 	const fold = t && t.closest<HTMLElement>('button[data-mat]');
+	const gfold = t && t.closest<HTMLElement>('button[data-gfold]');
+	if (gfold) {
+		const state = gfold.dataset.gfold;
+		if (state !== undefined) foldGroup(state);
+		return;
+	}
 	if (fold) {
 		const state = fold.dataset.mat;
 		if (state === undefined) return;
@@ -625,7 +697,8 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'copy',
 			'feature',
 			'fold',
-			'mat'
+			'mat',
+			'gfold'
 		].find((k) => data[k]) ||
 		['fall', 'fneed'].find((k) => data[k] !== undefined) ||
 		(was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);

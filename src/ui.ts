@@ -197,6 +197,7 @@ import { STAGE_TEXT, type BuildCost, type Stage } from './build-cost.js';
 import { STATE_TEXT, stoppedAt, type BuildStage } from './build-stages.js';
 import {
 	draftOf,
+	moverOf,
 	NO_HISTORY,
 	STANDINGS,
 	standingOf,
@@ -1152,12 +1153,13 @@ const MOVER_SHOWN = { you: 'you', nightjar: 'Nightjar' } as const satisfies Read
 	Record<Mover, string>
 >;
 
-// Who moves next, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. A card (`p`) shows its word beside the mark; the Table's cell (`span`) keeps the mark alone, after the Standing's word on its one line. Nothing for a card with no next move (Merged).
-function moverHtml(card: FeatureCard, tag: 'p' | 'span' = 'p'): Html {
+// Who moves next, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. A card (`p`) shows its word beside the mark; a `span` keeps the mark alone unless `said`. Nothing for a card with no next move (Merged).
+function moverHtml(card: FeatureCard, tag: 'p' | 'span' = 'p', said = tag === 'p'): Html {
 	const next = card.answer?.next;
 	if (next === undefined) return html``;
-	const shown =
-		tag === 'p' ? html`<span class="mw" aria-hidden="true">${MOVER_SHOWN[next]}</span>` : html``;
+	const shown = said
+		? html`<span class="mw" aria-hidden="true">${MOVER_SHOWN[next]}</span>`
+		: html``;
 	return html`<${tag} class="mover ${next}" title="Moves next: ${MOVER_WORD[next]}"><i class="mv"></i>${shown}<span class="sr">Moves next: ${MOVER_WORD[next]}</span></${tag}>`;
 }
 
@@ -3001,10 +3003,10 @@ const shelfTally = (all: Features, lists: Lists) =>
 // The Table's state filter, in the order a Feature moves
 const STATES = STANDINGS.map((s) => [s, escape(STANDING_WORDS[s])] as const);
 
+// no State column: each Standing heads its own rows, and a row sorted among other Standings shows its mark before its title
 const COLUMNS = [
 	['id', 'Id'],
 	['title', 'Title'],
-	['state', 'State'],
 	['time', 'Time'],
 	['cost', 'Cost'],
 	['outcome', 'Outcome'],
@@ -3025,6 +3027,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		readonly outcomeText: Html;
 		// the step the person can take on the Tracker, kept beside the outcome so a cut-off outcome never hides it
 		readonly action?: Html;
+		// a link the row offers but does not ask for (its pull request), shown with its Logbook link on hover or focus
+		readonly link?: Html;
 		readonly progress: Progress | null;
 		// a Pull request row's open pull request, worst first
 		readonly health?: PullHealth;
@@ -3135,13 +3139,11 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			...ranFor(card.done),
 			outcome: said,
 			outcomeText: html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`,
-			// the pull request is the row's action, kept in view as a waiting row's Answer is
-			action: pullCardLink(card),
+			link: pullCardLink(card),
 			progress: card.progress
 		});
 	}
 	for (const card of typeof all.merged === 'string' ? [] : all.merged) {
-		const said = html`merged ${stampHtml(card.at)}`;
 		rows.push({
 			card,
 			state: 'merged',
@@ -3149,8 +3151,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			timeText: html``,
 			cost: null,
 			outcome: `merged ${card.at}`,
-			outcomeText: html`<small>${said}</small>`,
-			action: pullLinkHtml(card.url, html`pull request`),
+			// the group says merged; the row says when
+			outcomeText: html`<small>${stampHtml(card.at)}</small>`,
+			link: pullLinkHtml(card.url, html`pull request`),
 			progress: null
 		});
 	}
@@ -3174,21 +3177,32 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		(a, b) =>
 			PERSON_FIRST.indexOf(a.state) - PERSON_FIRST.indexOf(b.state) || healthRank(a) - healthRank(b)
 	);
-	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark
+	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark; its name is a button that folds the Standing's rows away and back
 	const groupHead = (state: Standing, lead: boolean) => {
 		const mine = rows.filter((r) => r.state === state);
 		const tally =
 			state === 'pull'
 				? pullTally(mine.flatMap((r) => (r.card.state === 'pull' ? [r.card] : [])))
 				: html``;
-		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
+		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><button type="button" class="gfold" data-gfold="${state}" aria-expanded="true"><i class="chev" aria-hidden="true"></i><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span></button>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
+	};
+	// who moves next, only where it is not who usually moves in the row's Standing (Nightjar fixing a pull request)
+	const moverCell = (r: Row) =>
+		r.card.answer?.next === undefined || r.card.answer.next === moverOf(r.state, false)
+			? html``
+			: moverHtml(r.card, 'span', true);
+	// the links every row has, its pull request and its Logbook, kept out of sight until the row is pointed at or focused
+	const rowLinks = (r: Row) => {
+		const book = logbookLink(r.card.id, links);
+		const pull = r.link ?? '';
+		return book === '' && pull === '' ? html`` : html`<span class="ra">${pull}${book}</span>`;
 	};
 	const body = joinHtml(
 		rows.map((r, i) =>
 			joinHtml([
 				i > 0 && rows[i - 1]?.state === r.state ? html`` : groupHead(r.state, i === 0),
 				html`<tr data-state="${r.state}"${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id, links)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><i class="gm" title="${escape(label(r.state))}"></i><span class="sr">${escape(label(r.state))}: </span><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span></div></td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell">${moverCell(r)}<span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.progress === null || r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div>${rowLinks(r)}</td></tr>`
 			])
 		)
 	);

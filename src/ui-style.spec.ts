@@ -213,7 +213,7 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.pf:is(.cf, .red) .fm { color: var(--fault); }');
 		// a head row's mark differs in shape for each Standing, as the Overview's do
 		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
-			expect(STYLE).toContain(`tr[data-group="${state}"] .gm {`);
+			expect(STYLE).toContain(`tr:is([data-group="${state}"], [data-state="${state}"]) .gm {`);
 		expect(STYLE).toContain(
 			'tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }'
 		);
