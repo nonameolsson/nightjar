@@ -522,6 +522,12 @@ Type: `object`
 
 A named list of Steps, and a prompt for each Ticket, that a Feature picks with a **Workflow:** line
 
+### `workflows.<name>.description` Unreleased
+
+Type: `string`
+
+One line on what the Workflow is for and when to pick it. Nightjar never acts on it and the agent is never given it: it is for the person, /nightjar:feature and the nightjar ui Workflows page
+
 ### `workflows.<name>.prompt`
 
 Type: `string`

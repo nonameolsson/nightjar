@@ -157,6 +157,8 @@ export interface WorkflowMap {
 	readonly output: string;
 	// the Workflow's own prompt, given in every Ticket's Session; null when it has none
 	readonly prompt: string | null;
+	// what the Workflow is for, in its own `description`; null when it has none. The agent is never given it.
+	readonly description: string | null;
 }
 
 const POINT_TEXT = {
@@ -630,7 +632,8 @@ export async function workflowMaps(config: Config, read: ReadFile): Promise<Work
 			pause: PAUSE,
 			adds: addsOf(flow),
 			output: outputOf(flow),
-			prompt: flow?.prompt ?? null
+			prompt: flow?.prompt ?? null,
+			description: flow?.description ?? null
 		};
 	};
 	// the anchors are taken in the page's order, before any map is made
@@ -1040,6 +1043,7 @@ export async function workflowMain(
 		name: nameOf(map),
 		main: joinHtml([
 			html`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span>${switcherHtml(got.maps, map)}</header>`,
+			descriptionHtml(map),
 			html`<div class="wf-body wf-plan">`,
 			loopHtml(map),
 			html`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>`,
@@ -1068,6 +1072,10 @@ const field = (label: Html, value: Html, cls: '' | 'wf-wide' = '') =>
 
 const NONE = html`<span class="wf-none">nothing</span>`;
 
+// The Workflow's `description` as a line under its name; nothing for one with none, and for the "No Workflow" map.
+const descriptionHtml = (map: WorkflowMap) =>
+	map.description === null ? html`` : html`<p class="wf-desc">${escape(map.description)}</p>`;
+
 // A Step's line in a list says when its prompt file is missing, as its box does.
 const missingHtml = (b: MapBox) =>
 	b.promptMissing === null ? html`` : html` <strong class="wm-fault">${MISSING_TEXT}</strong>`;
@@ -1095,6 +1103,7 @@ function ledgerRow(map: WorkflowMap): Html {
 	return joinHtml([
 		html`<li class="wf-row" id="${escape(map.anchor)}">`,
 		html`<div><h2><a href="${escape(workflowHref(map))}">${escape(nameOf(map))}</a>${defaultMark(map)}</h2>`,
+		descriptionHtml(map),
 		html`<p class="wf-gets">${whoGetsIt(map)}</p></div>`,
 		html`<dl class="wf-sum">`,
 		field(html`Steps`, stepsHtml(map)),

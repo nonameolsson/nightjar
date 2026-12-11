@@ -175,6 +175,14 @@ Merges and Autonomy ask the Code host which of those pull requests merged, when,
 
 The **Survey** tab (`/#survey`) shows the newest Survey that `nightjar survey` wrote: where the code is large, busy and untested, and every candidate the Survey ranked, each on a card. A card's **Make this the Feature** makes that candidate a Feature on the Tracker with no Signal, only when you press it ([Make this the Feature](survey.md#make-this-the-feature)). What it draws is in [The Survey tab](survey.md#the-survey-tab).
 
+## The Workflows page
+
+The **Workflows** page (`/workflows`) draws each Workflow of `factory.json` as a map of the build loop, with the Workflow's Steps at their points. It reads `factory.json` on every request and shows no live state. The page lists each Workflow in a line, and a Workflow's own page (`/workflows/<name>`) holds its map and what it adds to the loop. They show:
+
+- The Workflow's `description`, one line under its name on both, when it has one ([A Workflow's description](workflows.md#a-workflows-description)).
+- On each box of the map that starts a Session, its budget, time limit, model and effort, when the box is opened. The boxes that run on the build's defaults (Build each Ticket, the Feedback round, the Conflict fix and the Pull-check fix) show the Workflow's `model` and `effort` where it sets them, else the top-level ones; the Review, the Review rounds and the Preflight show their own, never the Workflow's ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
+- For a Step, its own `description` when its box is opened.
+
 ## A Feature's page: Copy Case file
 
 A Feature's page (`/features/42`) has a **Copy Case file** button over its content, at the right, which puts the Feature's Case file on the clipboard: the button reads "Copying…" while the page reads the Tracker and the Code host, then "Copied". If the browser refuses the copy, the page shows the Case file selected in a read-only box, to copy with Ctrl+C (Cmd+C on a Mac) beside a link to the file, and a read that fails says what the page answered; it can be reached and pressed from the keyboard.

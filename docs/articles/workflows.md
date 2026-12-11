@@ -366,6 +366,10 @@ A Step's `prompt` that starts with `@` is a path from the repo's root to a Markd
 
 A Workflow can also have a `prompt`: text added to the build Session's instructions for each Ticket of a Feature that picks it, as the `bug` Workflow does. A Workflow with a `prompt` may have no Steps; one without a `prompt` builds as before.
 
+## A Workflow's description
+
+A Workflow can have a `description`: one line on what it is for and when to pick it, such as `"description": "Changes to authentication or untrusted input; pick it for a security fix."`. Nightjar never acts on it and the agent is never given it. It is for the person choosing a Workflow, for `/nightjar:feature`, which reads it to suggest one, and for [`nightjar ui`](ui.md#the-workflows-page), which shows it under the Workflow's name.
+
 ## A Workflow's model and effort
 
 A Workflow can have its own `model` and `effort`, which a Feature on it builds on in place of the top-level `model` and `effort` of `factory.json`. Give a security Workflow a stronger model, or a docs Workflow a lighter one, without a `**Model:**` line on every Ticket:
@@ -393,6 +397,8 @@ They hold for every Session of a Feature on the Workflow (picked with `**Workflo
 Effort is picked the same way, on its own: a Workflow with only `effort` keeps the repo's model, and one with only `model` keeps the repo's effort.
 
 The Review, the judge of the Takes and the Preflight never take the Workflow's: they run on `review.model` and `review.effort`, or `preflight.model` and `preflight.effort`, else the repo's defaults, so the Review stays a second opinion and does not follow the builder's model. A Feature on no Workflow builds as before.
+
+To check what a Feature would run on, `nightjar create --dry-run` names the Workflow's model and effort after its name (`on the Workflow security, on opus at high`), and the Workflows page of `nightjar ui` shows them on the boxes that run on the build's defaults ([The Workflows page](ui.md#the-workflows-page)).
 
 ## Findings, not code: `output: "note"`
 

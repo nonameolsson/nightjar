@@ -51,7 +51,7 @@ Write the whole Feature as one Markdown file, then let Nightjar put it on your T
    nightjar create --dry-run plans/dark-mode.md
    ```
 
-   Its first line names the Workflow the Feature builds on, its own or the default (`would make the Feature Dark mode, on the Workflow bug`), and each Ticket's line names its model, effort and Takes. A `**Workflow:**` line that names no Workflow in `factory.json` is refused, here and by `create`, before anything is made. Outside a checkout with a `factory.json`, it names the line as written, unchecked.
+   Its first line names the Workflow the Feature builds on, its own or the default (`would make the Feature Dark mode, on the Workflow bug`), followed by the model and effort the Workflow sets, when it sets them (`on the Workflow security, on opus at high`), and each Ticket's line names its model, effort and Takes. A `**Workflow:**` line that names no Workflow in `factory.json` is refused, here and by `create`, before anything is made. Outside a checkout with a `factory.json`, it names the line as written, unchecked.
 
 3. Make it:
 

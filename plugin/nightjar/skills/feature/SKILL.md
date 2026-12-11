@@ -27,7 +27,7 @@ Done when you know the Tracker and that it can make Tickets, and have named ever
 
 A Workflow adds Steps to the build (a review, a docs pass, a security scan) and is picked by a `**Workflow:**` line in the Feature's body; without one the Feature gets `defaultWorkflow`, if `factory.json` has one. Skip this step when `factory.json` has no `workflows`.
 
-From what each Workflow's Steps and prompt do, recommend the one that fits the idea, or none, with one line on why, and name the `defaultWorkflow` the Feature gets without a line. Write the line only for a Workflow other than the default, and only on the person's OK. Never write a name `factory.json` does not have: `nightjar create` refuses it.
+From what each Workflow says it is for (its `description`, where it has one) and what its Steps and prompt do, recommend the one that fits the idea, or none, with one line on why, and name the `defaultWorkflow` the Feature gets without a line. Write the line only for a Workflow other than the default, and only on the person's OK. Never write a name `factory.json` does not have: `nightjar create` refuses it.
 
 Done when the person has agreed to a Workflow, the default, or none.
 

@@ -1224,6 +1224,27 @@ describe('nightjar ui Workflows page', () => {
 		expect(one).toMatchObject({ Model: 'sonnet', Effort: "the Coding agent's own default" });
 	});
 
+	it('shows a Workflow’s description under its name on the ledger and on its own page, escaped, and nothing for a Workflow without one', async () => {
+		const design = CAPS_LEFT_OUT.workflows.design;
+		write({
+			...CAPS_LEFT_OUT,
+			workflows: {
+				design: { ...design, description: 'Pages & <forms>: pick it for a UI change.' },
+				plain: { ...design }
+			}
+		});
+		const line = '<p class="wf-desc">Pages &#38; &#60;forms&#62;: pick it for a UI change.</p>';
+		const ledger = await page();
+		expect(ledger).toContain(line);
+		expect(ledger.split('class="wf-desc"')).toHaveLength(2);
+		// under the name, before how a Feature gets it
+		const row = ledger.slice(ledger.indexOf('<li class="wf-row" id="design">'));
+		expect(row.indexOf('wf-desc')).toBeGreaterThan(row.indexOf('<h2>'));
+		expect(row.indexOf('wf-desc')).toBeLessThan(row.indexOf('wf-gets'));
+		expect(await mapOf('design')).toContain(line);
+		expect(await mapOf('plain')).not.toContain('wf-desc');
+	});
+
 	it('shows a Workflow’s own model on the boxes a Feature on it builds with, each key on its own, and never on the Review or the Preflight', async () => {
 		const design = CAPS_LEFT_OUT.workflows.design;
 		write({

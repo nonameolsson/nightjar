@@ -169,6 +169,12 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/\.(tx-)?helper[^{]*\{[^}]*border-(left|inline-start)/);
 	});
 
+	it('sets a Workflow’s description in Ink under its name, and clear of the header on its own page', () => {
+		expect(STYLE).toMatch(/^\.wf-desc \{[^}]*max-width: 75ch;/m);
+		expect(STYLE).not.toMatch(/^\.wf-desc \{[^}]*color: var\(--muted\)/m);
+		expect(STYLE).toMatch(/^header \+ \.wf-desc \{ margin: 0 0 16px; \}/m);
+	});
+
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
 	});

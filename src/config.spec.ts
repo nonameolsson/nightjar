@@ -1161,6 +1161,20 @@ describe('workflows', () => {
 		expect(refusal()).toContain('a Workflow needs at least one Step or a prompt');
 	});
 
+	it('accepts a description on a Workflow, and refuses an empty one', () => {
+		write({
+			...VALID,
+			workflows: { w: { description: 'A security change: pick it for auth work.', steps: [step] } }
+		});
+		expect(loadConfig(root).workflows?.w?.description).toBe(
+			'A security change: pick it for auth work.'
+		);
+		write({ ...VALID, workflows: { w: { description: ' ', steps: [step] } } });
+		expect(refusal()).toContain('description: description is empty');
+		write({ ...VALID, workflows: WORKFLOWS });
+		expect(loadConfig(root).workflows?.['design-review']).not.toHaveProperty('description');
+	});
+
 	it('accepts the bug Workflow Nightjar ships, as a repo copies it into workflows', () => {
 		const bug: unknown = JSON.parse(
 			readFileSync(new URL('../templates/workflows/bug.json', import.meta.url), 'utf8')
