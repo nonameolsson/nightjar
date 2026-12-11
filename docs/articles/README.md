@@ -21,6 +21,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Install](install.md): you are setting up your machine
 - [Your first Feature](first-feature.md): you want to see one build end to end
 - [Words you'll meet](words.md): a word like Signal or Go is new to you
+- [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
 
 ## Write work
 

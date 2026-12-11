@@ -1,10 +1,14 @@
 # Install
 
-Get your machine ready and install Nightjar once.
+Get your machine ready and install Nightjar once. It takes a few minutes.
 
 ## What you need
 
-In short: macOS, Linux or WSL2, Node 24, git, `gh` or `az` signed in, and `claude` signed in; `nightjar init` checks the rest. Every requirement, with the platforms Nightjar runs on and what each Tracker's sign-in needs, is in the README's [Platforms and requirements](../../README.md#platforms-and-requirements).
+- macOS, Linux or WSL2, with Node 24 and git.
+- `gh` (GitHub) or `az` (Azure DevOps), signed in.
+- `claude` (Claude Code), signed in.
+
+`nightjar init` checks the rest. Every requirement, with the platforms Nightjar runs on and what each Tracker's sign-in needs, is in the README's [Platforms and requirements](../../README.md#platforms-and-requirements).
 
 ## Steps
 
@@ -20,7 +24,7 @@ In short: macOS, Linux or WSL2, Node 24, git, `gh` or `az` signed in, and `claud
    nightjar --version
    ```
 
-That's it. Nightjar is a tool on your machine, like `gh` or `claude`. Installing it changes nothing in your repo; `nightjar init` does that, in the next step.
+Not sure which install fits? [Which install](#which-install) below says. That's it otherwise: Nightjar is a tool on your machine, like `gh` or `claude`. Installing it changes nothing in your repo; `nightjar init` does that, in the next step.
 
 ## Which install
 
@@ -94,11 +98,11 @@ The setup script runs only when a session's container is built fresh, so a chang
 ## What `init` adds to your repo
 
 - `factory.json`, and `.factory/` in your `.gitignore`.
-- **A short Nightjar section in your agent file** (`AGENTS.md` or `CLAUDE.md`), so your agents file work the way Nightjar needs. It shows you the section and asks first. [The agent file](first-feature.md#the-agent-file).
+- **A short Nightjar section in your agent file** (`AGENTS.md` or `CLAUDE.md`), so your agents file work the way Nightjar needs. It shows you the section and asks first. [The agent file](init.md#the-agent-file).
 - **An offer of the Nightjar skills**, copied into `.claude/skills` on a yes. [The Nightjar skills](write-a-feature.md#the-nightjar-skills).
 
 ## What you'll see
 
 `nightjar --version` prints a version number. If something on the list above is missing, the next step, `nightjar init`, tells you what and how to fix it before it writes anything.
 
-Next: [Your first Feature](first-feature.md)
+Next: [Your first Feature](first-feature.md). Stuck? See [Troubleshooting](troubleshooting.md).
