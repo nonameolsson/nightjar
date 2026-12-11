@@ -1562,6 +1562,7 @@ span.wm-fact .fm { vertical-align: -2px; }
 .yrow .act .act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 6px; }
 .yrow .act .act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: 13px; gap: 8px; padding: 8px 12px; }
 .notice[data-notice="pause"] { background: var(--surface-2); color: var(--ink); }
@@ -1880,19 +1881,6 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	#feature[open] { opacity: 0; transform: translateX(32px); }
 	#feature[open]::backdrop { opacity: 0; }
 }
-/* A Mat folded or unfolded by hand (foldInPlace in src/browser/page.ts): each Mat and card is its own group that moves and resizes into place; its picture is never stretched but cut to its box, so words keep their size, and a Mat's old head fades out quickly over its new one. The rest of the page stands still */
-:root[data-motion="fold"]::view-transition-group(*) { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
-:root[data-motion="fold"]::view-transition-image-pair(*) { border-radius: 8px; overflow: clip; }
-:root[data-motion="fold"]::view-transition-old(*), :root[data-motion="fold"]::view-transition-new(*) { block-size: 100%; height: 100%; object-fit: none; object-position: left top; }
-:root[data-motion="fold"]::view-transition-old(*) { animation: vt-out 120ms ease-in both; }
-:root[data-motion="fold"]::view-transition-new(*) { animation: vt-in 200ms 60ms ease-out both; }
-/* a card that stays in view shows only its new picture, cut to its box as the box resizes, since two pictures of reflowed words read as a blur; the cards of a Mat that folds fade with it, and those of a Mat that unfolds arrive inside its picture */
-:root[data-motion="fold"]::view-transition-old(.card) { animation: none; opacity: 0; }
-:root[data-motion="fold"]::view-transition-new(.card) { animation: none; }
-:root[data-motion="fold"]::view-transition-group(root) { animation: none; }
-:root[data-motion="fold"]::view-transition-old(root), :root[data-motion="fold"]::view-transition-new(root) { animation: none; }
-@keyframes vt-out { to { opacity: 0; } }
-@keyframes vt-in { from { opacity: 0; } }
 .wf-box.wf-in { animation: panel-in 220ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes panel-in { from { opacity: 0.35; transform: translateY(4px); } }
 /* Work in flight moves, once per building Feature: the progress ring's arc runs round its track; a card with no ring (no Tickets counted) and a Table row shuttle the running Step's fill instead. Every other building mark stands still, and a Logbook's one loop is the dashed ring round its part in flight */
@@ -2002,11 +1990,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-row .wf-sum > div { display: grid; gap: 8px; grid-template-columns: 7.5rem minmax(0, 1fr); }
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
 	body { --gut: 12px; }
-	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
+	.yrow { grid-template-areas: "who who" "move act"; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
 	.yrow .who { white-space: normal; }
 	.yrow .move { white-space: normal; }
 	.yrow .act .act:not([aria-label^="Give the Go"]) { padding: 0 12px 0 0; }
-	.yrow .act { flex-wrap: wrap; margin-top: 2px; }
+	.yrow .act { flex-wrap: wrap; justify-content: flex-end; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
 	.band:is([data-band="done"], [data-band="running"]) .clock { flex-wrap: wrap; margin-top: 4px; }
@@ -2151,5 +2139,5 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.lb-body .lb-table td:empty { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .chev { transition: none; } .ra { transition: none; } .table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; } .dk i { animation: none; } .entry.arrived { animation: fade-in 240ms ease-out; } .yrow.arrived { animation: fade-in 240ms ease-out; } .tally.pulse { animation: none; } #feature, #feature[open] { transform: none; } :root[data-motion="fold"]::view-transition-old(*) { animation: none; } :root[data-motion="fold"]::view-transition-new(*) { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days):is(*, [open])::details-content { transition: opacity 160ms ease-out, content-visibility 160ms allow-discrete; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } .ra { transition: none; } .table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; } .dk i { animation: none; } .entry.arrived { animation: fade-in 240ms ease-out; } .yrow.arrived { animation: fade-in 240ms ease-out; } .tally.pulse { animation: none; } #feature, #feature[open] { transform: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days):is(*, [open])::details-content { transition: opacity 160ms ease-out, content-visibility 160ms allow-discrete; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
 `;
