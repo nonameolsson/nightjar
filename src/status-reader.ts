@@ -30,7 +30,7 @@ import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.
 import { everyLogbook } from './logbook-reader.js';
 import { retryingOf, type Retrying } from './passing-retry.js';
 import { stepsEndedIn, type StepEnded } from './step-standing.js';
-import { renderSession } from './session-render.js';
+import { markedText, renderSession } from './session-render.js';
 import { draftsOf, type Draft } from './standing.js';
 import { unendedBuildOf, type LastBuild } from './stranded.js';
 import {
@@ -150,7 +150,7 @@ function readEnd(path: string): string | null {
 	}
 }
 
-// The end of a Session's Transcript: its last readable lines, and its latest Tool call in that stretch
+// The end of a Session's Transcript: its last readable lines (a Helper's marked as its own), and the Session's latest Tool call in that stretch, never a Helper's. A Helper's Moves are known by the `Agent` call that started them, so one whose call lies before the stretch read is not marked.
 function sessionEnd(
 	root: string,
 	session: string | null,
@@ -161,8 +161,9 @@ function sessionEnd(
 	if (text === null) return { tail: [], lastCall: null };
 	const lines = renderSession(text.split('\n'));
 	return {
-		tail: lines.map((line) => line.text).slice(-keep),
-		lastCall: lines.findLast((line) => line.kind === 'tool')?.text ?? null
+		tail: lines.map(markedText).slice(-keep),
+		lastCall:
+			lines.findLast((line) => line.kind === 'tool' && line.helper === undefined)?.text ?? null
 	};
 }
 

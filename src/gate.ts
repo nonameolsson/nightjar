@@ -145,13 +145,13 @@ export function middleCut(lines: readonly string[], budget: number): { text: str
 }
 
 // The output under `label`, cut from the middle to the budget, saying how many lines were cut.
-function outputSection(label: string, lines: readonly string[]): string {
+function outputSection(label: string, lines: readonly string[]): { text: string; cut: boolean } {
 	const { text, cut } = middleCut(lines, OUTPUT_CHARS);
 	const said =
 		cut === 0
 			? label
 			: `${label}, ${String(cut)} of its ${String(lines.length)} lines cut from the middle`;
-	return `${said}:\n${text}`;
+	return { text: `${said}:\n${text}`, cut: cut > 0 };
 }
 
 // The names, one a line, the first `most` of them, saying how many more there are.
@@ -232,6 +232,8 @@ export interface GateReport {
 	readonly failing: readonly string[];
 	// what a fix round gets: the red stages, the failing tests and their error blocks, where the whole output is, and the output cut from the middle
 	readonly report: string;
+	// whether the report cut the output from the middle: its lines did not all fit
+	readonly cut: boolean;
 	// what a person reads on the draft: the red stages, the failing tests and the files the failing lines name, and the end of the output
 	readonly excerpt: string;
 	// the failure as the stop rule and the flake re-run compare it: the failing tests if any are named, else the red stages, else the end of the output, without timings
@@ -268,9 +270,11 @@ export function gateReport(
 			[...failures].flatMap(([name, block]) => (block === null ? [] : [[name, block.lines]]))
 		)
 	};
+	const full = report(lines, found, saved);
 	return {
 		failing: found.failing,
-		report: report(lines, found, saved),
+		report: full.text,
+		cut: full.cut,
 		excerpt: excerpt(lines, found),
 		fingerprint: fingerprintOf(lines, found)
 	};
@@ -307,7 +311,11 @@ export function sandboxBlockedIn(report: string): string[] {
 	return names;
 }
 
-function report(lines: readonly string[], found: Found, saved: string | undefined): string {
+function report(
+	lines: readonly string[],
+	found: Found,
+	saved: string | undefined
+): { text: string; cut: boolean } {
 	const parts: string[] = [];
 	if (found.red.length > 0) parts.push(`Red: ${found.red.join(', ')}`);
 	if (found.failing.length > 0) parts.push(failingSection(found.failing, MOST_LISTED));
@@ -320,8 +328,9 @@ function report(lines: readonly string[], found: Found, saved: string | undefine
 			`The whole output, without colour codes, is in \`${saved}\`: grep it for what is cut here.`
 		);
 	}
-	parts.push(outputSection('The output', lines));
-	return parts.join('\n\n');
+	const output = outputSection('The output', lines);
+	parts.push(output.text);
+	return { text: parts.join('\n\n'), cut: output.cut };
 }
 
 // Short, for a person reading the draft at a glance (#442).
@@ -374,7 +383,7 @@ export function pullChecksReport(failed: readonly FailedCheck[]): string {
 			new Map([...failures].flatMap(([name, b]) => (b === null ? [] : [[name, b.lines]])))
 		);
 		if (blocks !== null) own.push(blocks);
-		own.push(outputSection('The log', lines));
+		own.push(outputSection('The log', lines).text);
 		parts.push(own.join('\n\n'));
 	}
 	return parts.join('\n\n');

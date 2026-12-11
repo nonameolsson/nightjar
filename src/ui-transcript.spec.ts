@@ -46,6 +46,25 @@ describe('transcriptView', () => {
 		expect(lineOf(page, 2)).not.toContain('tx-refused');
 	});
 
+	it("shows a Helper's Moves in the pane of the Agent call that started them", () => {
+		const page = drawn([
+			assistant([tool('a', 'Agent', { description: 'read', prompt: 'Read the log' })]),
+			JSON.stringify({
+				type: 'assistant',
+				parent_tool_use_id: 'a',
+				message: {
+					content: [{ type: 'text', text: 'FAIL <x>' }, tool('h', 'Read', { file_path: 'c.log' })]
+				}
+			}),
+			user([result('a', 'x fails')])
+		]);
+		const pane = detailOf(page, 1);
+		expect(pane).toContain('<h3>Helper\'s moves</h3><ol class="tx-helper"');
+		expect(pane).toContain('<li class="said"><p dir="auto">FAIL &#60;x&#62;</p></li>');
+		expect(pane).toContain('<code>Read: c.log</code>');
+		expect(pane.indexOf("Helper's moves")).toBeLessThan(pane.indexOf('<h3>Answer</h3>'));
+	});
+
 	it('shows any other call with its input and result as code, named by its tool', () => {
 		const page = drawn([
 			assistant([tool('a', 'TodoWrite', { todos: [{ content: 'a <b>' }] })]),

@@ -922,6 +922,25 @@ describe('fixPrompt', () => {
 	});
 });
 
+describe('the check reader offer', () => {
+	const READER = 'nightjar-session:check-reader';
+
+	it('is made by a fix round and a Quick round given the file holding the whole output', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'r', undefined, [], undefined, true, 'a/out.log');
+		const quick = quickPrompt(1, 2, 'make quick', 'make check', 'r', true, 'a/quick.log');
+		expect(fix).toContain(READER);
+		expect(fix).toContain('`a/out.log`');
+		expect(quick).toContain(READER);
+		expect(quick).toContain('`a/quick.log`');
+		expect(fix).toContain('It is a choice');
+	});
+
+	it('is left out without that file', () => {
+		expect(fixPrompt(1, 3, 'make check', 'r')).not.toContain(READER);
+		expect(quickPrompt(1, 2, 'make quick', 'make check', 'r')).not.toContain(READER);
+	});
+});
+
 describe('fixPrompt with failing tests outside the Feature’s change', () => {
 	it('names them as ones to fix only if the change caused them, after a re-run that stayed red', () => {
 		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem', undefined, [

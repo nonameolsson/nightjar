@@ -282,6 +282,8 @@ describe('sessionPassages', () => {
 			user([result('t', 'answer')])
 		]);
 		expect(calls.map((m) => [m.kind, m.result])).toEqual([['subagent', 'answer']]);
+		// its Moves are kept on that call, for the Session page to nest under it
+		expect(calls[0]?.helper).toEqual([{ kind: 'tool', text: 'Read: x', helper: 't' }]);
 	});
 
 	it('skips a line that does not parse, and a kind it does not know', () => {

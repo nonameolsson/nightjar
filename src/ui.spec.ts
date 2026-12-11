@@ -6072,6 +6072,22 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('No Transcript of this Session on this machine.');
 	});
 
+	it("nests a Helper's Moves in the summary under the Agent call that started them", () => {
+		seed();
+		transcript('sess-1', [
+			assistant({ type: 'tool_use', id: 'a1', name: 'Agent', input: { description: 'read log' } }),
+			{
+				type: 'assistant',
+				parent_tool_use_id: 'a1',
+				message: { content: [{ type: 'text', text: 'Reading <log>' }] }
+			}
+		]);
+		const page = drawn();
+		expect(page).toContain(
+			'<li class="call" data-tool="Agent"><b>Agent</b> read log<ol class="helper" aria-label="Helper\'s moves"><li class="said"><p dir="auto">Reading &#60;log&#62;</p></li></ol></li>'
+		);
+	});
+
 	it('lists the tool calls a Session had refused under it, and no such field for one without', () => {
 		ran(4, { refused: ['Bash: npm test -- src/a.spec.ts'] });
 		ran(6, { step: 'fix', session: 'sess-2', outcome: 'round 1' });
