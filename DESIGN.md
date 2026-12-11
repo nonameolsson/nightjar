@@ -14,6 +14,7 @@ colors:
     line: "#ebe9e5"
     line-strong: "#dcdad4"
     accent: "#5753c6"
+    on-accent: "#ffffff"
     built: "#1d7f52"
     fault: "#be353a"
     ask: "#956a0a"
@@ -40,6 +41,7 @@ colors:
     line: "#2b2b29"
     line-strong: "#3a3a37"
     accent: "#8f8bf2"
+    on-accent: "#131312"
     built: "#4cc38a"
     fault: "#ff6369"
     ask: "#e2b93d"
@@ -192,9 +194,10 @@ North Star: "The Quiet Workspace" (Linear's frame, Notion's paper greys, Claude'
 Rules:
 - The Hue-Plus-Shape Rule. State colour never travels alone.
 - The Panel Rule. Every page is one content panel on the Canvas: 8px from the window's top, right and bottom edges, a 12px radius, a Hairline and a 1px soft shadow; its head (the run header, or a page's trail bar) and its scroll are the panel's two parts. The sidebar sits on the Canvas beside it with no rule of its own. Below 1100px the panel fills the window with no inset, radius or shadow.
-- The Marks Carry State Rule. A Standing is told by its 14px mark, its hue and its words, not by a washed region: Mats are columns on Surface 2, cards and rows sit on Paper, a Table row is Paper with its group's head on Surface 2. Only Waiting on you keeps a field of its hue (its Mat, Your move's Cause heads, the Overview's Waiting on you section), as it is the person's move; the Fleet's Failed and Handed back lines and the Measures lead keep their faint wash as the state they report.
+- The Marks Carry State Rule. A Standing is told by its 14px mark, its hue and its words, not by a washed region: Mats are columns on Surface 2, cards and rows sit on Paper, a Table row is Paper with its group's head on Surface 2. Colour is wayfinding, never a wash that owns a region: a Mat's field takes 5% of its hue over Surface 2, a Table group head the `--wash` of its hue, and every count (`.tally`, `.gn`) is a 6px-radius pill on its hue's 14% wash with the figure in the hue drawn 62% toward Ink, at least 6:1 in both schemes. Only Waiting on you keeps a full field of its hue (its Mat, Your move's Cause heads, the Overview's Waiting on you section), as it is the person's move; the Fleet's Failed and Handed back lines and the Measures lead keep their faint wash as the state they report.
 - The Theme Switch Rule. The sidebar's foot holds one segmented switch, System, Light and Dark, each an icon button with its word for a screen reader; System follows the machine's scheme, the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (src/browser/theme.ts) before the body is drawn. A held theme's tokens are the scheme's, word for word (`:root[data-theme]`), which a spec holds.
-- The Drawn Icon Rule. The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks in Muted (Ink on the current entry), so the markup stays the entry's words; the mark is the app icon's crescent cut from an Ink tile. No emoji or glyph stands in for an icon.
+- The One Filled Button Rule. Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the current sidebar entry's icon, and nothing decorative.
+- The Drawn Icon Rule. The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks in Muted (the accent on the current entry), so the markup stays the entry's words; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon.
 - The Both Schemes Rule. Every text and state mark meets WCAG AA contrast in the light scheme and in the dark one.
 - The Mono Means Code Rule. Monospace marks what is typed or logged: a Signal's name, a command, a Tool call, a Transcript.
 - The Code In Greys Rule. Code on the Session page is told apart by ink strength, weight and italic, never by a hue: a keyword is the strongest ink in semibold, a string and a number a second ink step (a number in medium weight), a comment the muted ink in italic. One highlighter serves every language and picks none from a file extension; the tokens are `code-keyword`, `code-string`, `code-number` and `code-comment`, each meeting AA in both schemes. Only code is highlighted (a command line, a file's contents), never a program's output or the timeline.
