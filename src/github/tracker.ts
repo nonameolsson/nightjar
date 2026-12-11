@@ -355,7 +355,8 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return {
 			assignees: (raw.assignees ?? []).map((a) => a.login),
 			signals: this.signalsOf(raw),
-			...(parent === undefined ? {} : { parent })
+			...(parent === undefined ? {} : { parent }),
+			...(raw.state === 'closed' ? { closed: true as const } : {})
 		};
 	}
 

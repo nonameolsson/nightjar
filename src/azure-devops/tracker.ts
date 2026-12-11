@@ -364,7 +364,11 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			: assigned.data.id === me.id
 				? me.name
 				: (assigned.data.uniqueName ?? assigned.data.displayName ?? null);
-		return { assignees: name === null ? [] : [name], signals: this.signalsOf(item) };
+		return {
+			assignees: name === null ? [] : [name],
+			signals: this.signalsOf(item),
+			...(item.fields[CLOSED_DATE] === undefined ? {} : { closed: true as const })
+		};
 	}
 
 	async tickets(featureId: ItemId): Promise<Ticket[]> {

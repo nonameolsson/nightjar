@@ -1,6 +1,12 @@
-// The Case file's cleaning and its cap, as pure functions; the command over files and git is src/diagnose-command.spec.ts.
+// The Case file's cleaning, its cap and how it opens; the command over files and git is src/diagnose-command.spec.ts.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { capLines, cleanText, SECTION_BYTES } from './case-file.js';
+import { capLines, cleanText, gatherCaseFile, renderCaseFile, SECTION_BYTES } from './case-file.js';
+import { FakeCodeHost } from './fakes/code-host.js';
+import { FakeTracker } from './fakes/tracker.js';
+import { fileLogbook } from './logbook.js';
 
 describe('cleanText', () => {
 	it('writes the home folder as ~, and leaves a folder that only starts with its name', () => {
@@ -58,5 +64,42 @@ describe('capLines', () => {
 		const total = Object.values(SECTION_BYTES).reduce((sum, n) => sum + n, 0);
 		expect(total).toBeGreaterThan(55 * 1024);
 		expect(total).toBeLessThanOrEqual(60 * 1024);
+	});
+});
+
+describe('renderCaseFile', () => {
+	it('opens Where it stands with the Feature closed and its pull request merged', async () => {
+		const root = mkdtempSync(join(tmpdir(), 'nightjar-case-'));
+		try {
+			fileLogbook(root).write({
+				at: new Date(2026, 9, 30).toISOString(),
+				feature: '1',
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'factory/1-one',
+				base: 'main',
+				workflow: null
+			});
+			const tracker = new FakeTracker('ann').add({ id: '1', title: 'One' }).close('1');
+			const codeHost = new FakeCodeHost();
+			codeHost.merge(
+				await codeHost.createDraft({ title: 'One', head: 'factory/1-one', base: 'main', body: '' })
+			);
+
+			const found = await gatherCaseFile({
+				root,
+				feature: '1',
+				env: { PATH: process.env.PATH, HOME: root },
+				alive: () => false,
+				remote: { kind: 'hosts', tracker, codeHost }
+			});
+			if (found === null) throw new Error('no Case file was gathered');
+
+			expect(renderCaseFile(found)).toContain(
+				'## Where it stands\n\n- On the Tracker: the Feature is closed.\n- On the Code host: a pull request of its branch merged (see Branch).\n'
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });

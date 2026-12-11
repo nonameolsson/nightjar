@@ -435,6 +435,14 @@ describe('AzureBoardsTracker.addMark', () => {
 });
 
 describe('AzureBoardsTracker explorations', () => {
+	it('says a closed work item is closed, and says nothing of an open one', async () => {
+		const { ado, tracker } = setUp();
+		const open = ado.workItem({ type: 'Bug', title: 'Open' });
+		const done = ado.workItem({ type: 'Bug', title: 'Done', closed: true });
+		expect((await tracker.standing(String(open))).closed).toBeUndefined();
+		expect((await tracker.standing(String(done))).closed).toBe(true);
+	});
+
 	it('shows the explore Signal as a tag, set and cleared as the other Signals are', async () => {
 		const { ado, tracker } = setUp();
 		const bug = ado.workItem({ type: 'Bug', title: 'Slow', assignedTo: ANN, tags: ['perf'] });

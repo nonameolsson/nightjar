@@ -81,6 +81,8 @@ export interface Standing {
 	readonly signals: readonly Signal[];
 	// the Feature that owns this item, when it has no Tickets of its own and is itself one; only a Tracker with `loneIssues` says it
 	readonly parent?: ItemId;
+	// set when the item is closed on the Tracker
+	readonly closed?: true;
 }
 
 // A Feature a Source made, found by the marker in its body.

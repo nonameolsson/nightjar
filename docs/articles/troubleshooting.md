@@ -105,7 +105,7 @@ To ask Claude Code why, give it the Feature's Case file, one Markdown document o
 nightjar diagnose 42 --out case.md
 ```
 
-With the `nightjar` plugin, `/nightjar:diagnose 42` in Claude Code does this for you: on the machine that builds it runs `nightjar diagnose 42` itself, and in a cloud session it asks you for the file. Without the plugin, `nightjar init --skills` copies it as `nightjar-diagnose`.
+With the `nightjar` plugin, `/nightjar:diagnose 42` in Claude Code does this for you: on the machine that builds it takes the Case file from the `case_file` tool of `nightjar mcp`, or runs `nightjar diagnose 42` itself, and in a cloud session it asks you for the file. Without the plugin, `nightjar init --skills` copies it as `nightjar-diagnose`.
 
 In `nightjar ui`, the same Case file is one press away: open the Feature's page and press **Copy Case file** at the top, then paste it into the conversation. The button reads "Copying…" while it works, then "Copied"; if your browser refuses the copy, the page shows the text selected, so press Ctrl+C (Cmd+C on a Mac). It needs no terminal, and it holds the same sections as `nightjar diagnose 42` ([A Feature's page](ui.md#a-features-page-copy-case-file)).
 
@@ -127,7 +127,7 @@ Its sections are level-2 headings, always these, in this order; a section with n
 
 | Section | What it holds |
 | --- | --- |
-| `Where it stands` | The latest Build's state and why (as the Fleet shows it), whether the last run here ended or was left with no live process, and with the Tracker read whether that makes it a Stranded Feature (with `--offline` or a failed read it says it cannot tell), the last thing that run recorded, the Slot that holds the Feature now, and whether the run is running or paused |
+| `Where it stands` | First, with the Tracker and Code host read, whether the Feature is closed and whether a pull request of its branch merged. Then the latest Build's state and why (as the Fleet shows it), whether the last run here ended or was left with no live process, and with the Tracker read whether that makes it a Stranded Feature (with `--offline` or a failed read it says it cannot tell), the last thing that run recorded, the Slot that holds the Feature now, and whether the run is running or paused |
 | `Logbook` | The Feature's Logbook, as `nightjar logbook 42` prints it |
 | `Last gate report` | The last gate report a fix round or Quick round was handed, whole |
 | `Refused calls` | Each tool call a session's settings refused, with its session |
