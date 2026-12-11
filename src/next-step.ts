@@ -60,6 +60,12 @@ export const featureStopStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
 ];
 
+// Every open Ticket waits on a Blocking Feature, so nothing was built: the person sees to each one, in `steps` (src/blocking-words.ts words them), then gives this Feature the Go again; Nightjar does not take it again by itself (docs/adr/0007).
+export const blockedStep = (n: SignalNames, steps: readonly string[]): NextStep => [
+	...steps,
+	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
+];
+
 export function featureAfterRunStep(
 	n: SignalNames,
 	why: {
@@ -267,6 +273,23 @@ const ON_PAGE: ReadonlyMap<string, (shown: boolean) => string> = new Map([
 	]
 ]);
 
+// The Next step lines of a Feature handed back for its Blocking Features (src/blocking-words.ts words them, with an id spelled #N or !N), as a card words them: on its own, "#471" is no Feature, "#520" no pull request and "it" nothing, so each says what it is.
+const BLOCKING_ON_PAGE: readonly (readonly [RegExp, string])[] = [
+	[/^Give ([#!]\S+) the Go\.$/, 'Give Feature $1 the Go.'],
+	[/^See to ([#!]\S+), which waits on a person\.$/, 'See to Feature $1, which waits on a person.'],
+	[/^Merge ([#!]\S+), then give the Go again\.$/, 'Merge pull request $1, then give the Go again.'],
+	[
+		/^Wait for it, then give the Go again\.$/,
+		'Wait for the Blocking Feature, then give the Go again.'
+	]
+];
+
 // A Next step's line as a page words it; `shown` when the page shows the recorded reason over the step.
-export const pageStepLine = (line: string, o: { readonly shown: boolean }): string =>
-	ON_PAGE.get(line)?.(o.shown) ?? line;
+export function pageStepLine(line: string, o: { readonly shown: boolean }): string {
+	const worded = ON_PAGE.get(line);
+	if (worded !== undefined) return worded(o.shown);
+	for (const [pattern, said] of BLOCKING_ON_PAGE) {
+		if (pattern.test(line)) return line.replace(pattern, said);
+	}
+	return line;
+}

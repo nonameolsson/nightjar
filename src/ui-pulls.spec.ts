@@ -442,6 +442,39 @@ describe('a Pull request row, two lines', () => {
 	});
 });
 
+describe('the "Waits on Feature" line on Pull request and Merged cards', () => {
+	it('is on the Pull request card of a draft whose Feature waits on a Blocking Feature that is on the page, and never on a Merged card', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		host.merge(await drafted(host, '18', true), ago(1));
+		const read17 = await readUpcoming(
+			{
+				tracker: tracker({ '17': 'Seventeen', '21': 'Twenty-one' }, { '18': 'Eighteen' }),
+				person: 'ann'
+			},
+			() => at
+		);
+		const blocking = new Map([
+			['17', ['21']],
+			['18', ['21']]
+		]);
+		const html = page(await look(host), { last: { ...read17, blocking }, fault: null });
+		expect(cardOf(html, 'pull', 'Seventeen')).toMatch(
+			/<p class="meta waits">Waits on Feature <button type="button" class="open" data-feature="21"[^>]*>#21<\/button><\/p>/
+		);
+		// the Merged card, which Nightjar titles as its pull request is
+		expect(cardOf(html, 'merged', 'Feature 18')).toContain('merged');
+		expect(cardOf(html, 'merged', 'Feature 18')).not.toContain('Waits on');
+	});
+
+	it('is on no card of a Feature with no open Ticket that waits', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		const html = page(await look(host), await read(tracker({ '17': 'Seventeen' })));
+		expect(html).not.toContain('Waits on');
+	});
+});
+
 describe('Merged and a pull request closed unmerged, from asking the Code host once', () => {
 	it('stands a pull request merged 3 days ago in Merged, newest first, and drops one merged 8 days ago', async () => {
 		const host = new FakeCodeHost();

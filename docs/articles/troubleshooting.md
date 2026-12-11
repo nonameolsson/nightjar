@@ -33,10 +33,30 @@ Check, on the Tracker:
 - Is the Feature **assigned to you**?
 - Does the **Feature** (not a Ticket) carry the Go, `factory-go`?
 - Does each Ticket carry `ready-for-agent`?
-- Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed.
+- Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. `nightjar doctor 42` names the Feature it waits on, that Feature's pull request, where it stands, and what to do next. See [A Feature that waits on another Feature](#a-feature-that-waits-on-another-feature).
 - Did you stop a run earlier? Nightjar takes the Go off when it starts a Feature: put it back.
 
 `nightjar doctor` lists what it would build, and `nightjar doctor 42` says what a Feature's Tickets lack.
+
+## A Feature that waits on another Feature
+
+A Ticket blocked by an open Ticket of another Feature waits for that Feature, its **Blocking Feature**, to merge its pull request, which closes the Ticket. A Ticket blocked by a Feature itself waits for that Feature to close.
+
+- **Every open Ticket waits.** Nightjar hands the Feature back with `needs-info` as soon as it takes it, before it makes a worktree, runs setup or the Preflight, or starts a Session, so it spends nothing. Its comment and Status note open with the cause, such as "Waits on Feature #471, which has no Go and no pull request yet.", and name every Blocking Feature when there are several. It does not keep the Go and does not take the Feature again by itself: give it the Go once the Blocking Feature merged.
+- **Only a later Ticket waits.** Nightjar builds every Ticket before it, and its Status note says from the start where the build stops: "The build stops at #511, which waits on Feature #471, …". The draft pull request holds what was built.
+
+Each waiting Ticket's line, in the comment, the Status note and the draft pull request's Waiting section, names the blocking Ticket, its Blocking Feature, that Feature's pull request (linked) or "no pull request yet", where it stands, and the Next step that fits:
+
+| Where the Blocking Feature stands | Next step |
+| --- | --- |
+| no Go yet | give it the Go |
+| queued | wait for it, then give the Go again |
+| draft open | merge its pull request, then give the Go again |
+| waits on a person | see to it |
+| merged, but the blocking Ticket still open | close that Ticket, then give the Go again |
+| the blocking Ticket has no Feature | close that Ticket, then give the Go again |
+
+Only the first level is read: what the Blocking Feature itself waits on, open it to see. A Tracker module without `featureOf` ([Another Tracker or Code host](another-tracker.md)) gets the same early hand-back, and its lines name only the blocking Ticket.
 
 ## A Ticket came back with `needs-info`
 

@@ -256,6 +256,14 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		});
 	};
 
+	// the item itself when it has Tickets, else the item that has it as a Ticket, else none
+	featureOf = (id: ItemId): Promise<Feature | null> => {
+		const item = this.get(id);
+		if (item.children.length > 0) return Promise.resolve(this.asFeature(item));
+		const parent = this.parentOf(id);
+		return Promise.resolve(parent === undefined ? null : this.asFeature(this.get(parent)));
+	};
+
 	private asTicket(t: FakeItem, signals: readonly Signal[]): Ticket {
 		return {
 			id: t.id,

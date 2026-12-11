@@ -48,6 +48,8 @@ For each Ticket, in Build order:
 
 Then it runs a review of the whole change, fixes what the review found, pushes the branch and opens a **draft** pull request. It keeps a **Status note** comment on the Feature up to date throughout.
 
+A Ticket blocked by an open Ticket of another Feature waits for that Feature to merge. When every open Ticket waits so, Nightjar hands the Feature back at once, before any Session, and names the Feature it waits on (see [A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
+
 ## Every command
 
 From anywhere inside the repo:
