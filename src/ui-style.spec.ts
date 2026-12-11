@@ -5,18 +5,67 @@ import { STYLE } from './ui-style.js';
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
 function rowDisplayFaults(css: string): string[] {
 	const faults: string[] = [];
-	for (const line of css.split('\n')) {
-		const rule = /^\s*([^@{}][^{}]*?)\s*\{([^{}]*)\}\s*$/.exec(line);
-		if (!rule) continue;
-		const [, selectorList, decls] = rule;
-		const display = /(?:^|[;\s])display\s*:\s*([^;]*)/.exec(decls ?? '');
+	for (const { selectorList, body } of styleRules(css)) {
+		const display = /(?:^|[;\s{])display\s*:\s*([^;}]*)/.exec(body);
 		// `display: none` hides a row, so it never brings one back
 		if (!display || /^none\b/.test(display[1]?.trim() ?? '')) continue;
-		for (const selector of splitTop(selectorList ?? '', /,/)) {
-			if (hitsRow(selector)) faults.push(selector.trim());
+		for (const selector of splitTop(selectorList, /,/)) {
+			if (hitsRow(selector)) faults.push(selector.replace(/\s+/g, ' ').trim());
 		}
 	}
 	return faults;
+}
+
+// Every style rule of the stylesheet, however many lines it takes, with those inside @media, @supports, @layer and @container; other at-rule blocks (@font-face, @keyframes) hold no selector a row can match.
+function styleRules(css: string): { selectorList: string; body: string }[] {
+	const rules: { selectorList: string; body: string }[] = [];
+	const walk = (text: string): void => {
+		let start = 0;
+		let i = 0;
+		while (i < text.length) {
+			const c = text[i];
+			if (c === '"' || c === "'") {
+				i = endOfString(text, i);
+			} else if (c === ';') {
+				start = ++i; // an at-rule with no block, such as @import
+			} else if (c === '{') {
+				const close = matchingBrace(text, i);
+				const prelude = text.slice(start, i).trim();
+				const inner = text.slice(i + 1, close);
+				if (!prelude.startsWith('@')) rules.push({ selectorList: prelude, body: inner });
+				else if (/^@(?:media|supports|layer|container)\b/.test(prelude)) walk(inner);
+				start = i = close + 1;
+			} else {
+				i++;
+			}
+		}
+	};
+	walk(css.replace(/\/\*[\s\S]*?\*\//g, ''));
+	return rules;
+}
+
+// The index just past the string that opens at `open`.
+function endOfString(text: string, open: number): number {
+	let i = open + 1;
+	while (i < text.length && text[i] !== text[open]) i += text[i] === '\\' ? 2 : 1;
+	return i + 1;
+}
+
+// The index of the `}` that closes the `{` at `open`, or the end of the text when none does.
+function matchingBrace(text: string, open: number): number {
+	let depth = 0;
+	let i = open;
+	while (i < text.length) {
+		const c = text[i];
+		if (c === '"' || c === "'") {
+			i = endOfString(text, i);
+			continue;
+		}
+		if (c === '{') depth++;
+		else if (c === '}' && --depth === 0) return i;
+		i++;
+	}
+	return text.length;
 }
 
 // Whether the selector's last compound is a `tr` without `:not([hidden])`, or an `:is()`/`:where()` list holding one.
@@ -80,6 +129,19 @@ describe('the page stylesheet', () => {
 			'.w :is(table, tr, td)'
 		]);
 		expect(rowDisplayFaults('.w :is(table, tr:not([hidden]), td) { display: block; }')).toEqual([]);
+		// a rule over several lines, in a block over several lines, and one after a string holding a brace
+		expect(rowDisplayFaults('.t td,\n.t tr {\n\tcolor: red;\n\tdisplay: grid;\n}')).toEqual([
+			'.t tr'
+		]);
+		expect(
+			rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr\n\t{\n\t\tdisplay: flex\n\t}\n}')
+		).toEqual(['.t tr']);
+		expect(rowDisplayFaults('.q::before { content: "}"; }\n.t tr { display: grid; }')).toEqual([
+			'.t tr'
+		]);
+		expect(rowDisplayFaults('@font-face { font-family: x; }\n.t tr { display: grid; }')).toEqual([
+			'.t tr'
+		]);
 		expect(rowDisplayFaults(STYLE)).toEqual([]);
 	});
 

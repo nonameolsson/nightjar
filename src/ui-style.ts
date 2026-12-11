@@ -1699,7 +1699,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.split dl div { grid-template-columns: 1fr; }
 	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
 	.wf-stack table { min-width: 0; }
-	.wf-stack :is(table, tbody, tr:not([hidden]), td) { display: block; }
+	.wf-stack :is(table, tbody, td) { display: block; }
+	.wf-stack tr:not([hidden]) { display: block; }
 	.wf-stack thead { display: none; }
 	.wf-stack tr { border-top: 1px solid var(--line); height: auto; padding: 8px 0; }
 	.wf-stack td { border: 0; display: grid; gap: 8px; grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
