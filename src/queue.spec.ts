@@ -2672,6 +2672,17 @@ describe('slotSay', () => {
 			'#2: paused: the daily limit was reached'
 		]);
 	});
+
+	it('marks a Feature of another repo by its own id, with no second #', () => {
+		const lines: string[] = [];
+		const say = slotSay('o/other#2', (l) => lines.push(l));
+		say('o/other#2 Older: building on factory/o-other-2-older');
+		say('paused: the daily limit was reached');
+		expect(lines).toEqual([
+			'o/other#2 Older: building on factory/o-other-2-older',
+			'o/other#2: paused: the daily limit was reached'
+		]);
+	});
 });
 
 describe('pullChecksPass', () => {

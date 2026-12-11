@@ -101,6 +101,9 @@ export const tokensText = (m: {
 	`${tokens(m.inputTokens)} in, ${tokens(m.outputTokens)} out, ${tokens(m.cacheReadTokens)} cache read, ${tokens(m.cacheWriteTokens)} cache write`;
 
 // a numeric id reads as #42; another Tracker's (PROJ-123) as it is
+// An id as a run's lines name it: `#12` or `#PROJ-1`, but a Feature of another repo (docs/adr/0026) is already `owner/name#12`, which takes no second `#`.
+export const idMark = (id: string) => (/^[^/\s]+\/[^/\s]+#\d+$/.test(id) ? id : `#${id}`);
+
 export const idText = (id: string) => (/^\d+$/.test(id) ? `#${id}` : id);
 
 export type RunState = 'off' | 'stopped' | 'idle' | 'watching' | 'paused';

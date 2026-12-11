@@ -169,7 +169,7 @@ describe('a run with tracker.reach "owner"', () => {
 		const id = feature(other, 'One escape', 'Some words about it.');
 		expect(await run(['--once'])).toBe(0);
 		expect(err).toEqual([]);
-		expect(out).toContain(`nightjar: #${OTHER}#${String(id)} builds in ${OTHER}`);
+		expect(out).toContain(`nightjar: ${OTHER}#${String(id)} builds in ${OTHER}`);
 
 		// fetched into ~/.nightjar/, and its branch cut in a worktree of that clone
 		expect(existsSync(join(clone(OTHER), '.git'))).toBe(true);

@@ -115,7 +115,7 @@ describe('nightjar doctor', () => {
 		expect(await start()).toBe(0);
 		expect(out.filter((l) => l.startsWith('nightjar:'))).toEqual([
 			'nightjar: would build #1 One escape',
-			'nightjar: would build #o/other#1 Over there (a lone issue)',
+			'nightjar: would build o/other#1 Over there (a lone issue)',
 			`nightjar: would skip #${String(far)} Far away: its \`**Repo:**\` line names \`p/elsewhere\`, which is not a repo of \`o\`, the owner this run builds in`
 		]);
 	});

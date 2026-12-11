@@ -161,7 +161,7 @@ describe('nightjar ui with tracker.reach "owner"', () => {
 		const otherRoot = join(dir, 'other');
 		mkdirSync(join(otherRoot, '.factory'), { recursive: true });
 		fileLogbook(otherRoot).write({
-			at: new Date().toISOString(),
+			at: '2026-05-01T10:00:00.000Z',
 			feature: 'o/other#1',
 			kind: 'buildStarted',
 			by: 'go',

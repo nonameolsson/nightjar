@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { ago } from './view-text.js';
+import { ago, idMark } from './view-text.js';
+
+describe('idMark', () => {
+	it('puts a # before a number or a key, and none before an id that names its repo', () => {
+		expect(idMark('12')).toBe('#12');
+		expect(idMark('PROJ-1')).toBe('#PROJ-1');
+		expect(idMark('o/other#12')).toBe('o/other#12');
+	});
+});
 
 describe('ago', () => {
 	it('says how long ago in one unit, so a quiet row does not tick every second', () => {

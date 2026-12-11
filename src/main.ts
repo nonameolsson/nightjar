@@ -101,6 +101,7 @@ import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
 import { PACKAGE_DIR, packageVersion } from './version.js';
+import { idMark } from './view-text.js';
 
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((done) => {
@@ -167,6 +168,8 @@ export interface Host {
 	readonly now?: () => Date;
 	// whether a pid is alive, for `nightjar logbook --follow` and an owner-wide run's lock; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
+	// the pid an owner-wide run's lock names; the process's own unless a spec passes one
+	readonly pid?: number;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
 	readonly followPoll?: () => Promise<void>;
 }
@@ -307,7 +310,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		home: env.HOME ?? homedir(),
 		owner: ownerReach,
 		repo: ready.adapters.repoName ?? ready.adapters.repo,
-		pid: process.pid,
+		pid: host.pid ?? process.pid,
 		alive: host.alive ?? pidAlive
 	});
 	if (lock.kind === 'held') {
@@ -541,7 +544,7 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 	const stopSlot = (feature: ItemId): boolean => {
 		const own = slotStops.get(feature);
 		if (own === undefined || own.signal.aborted) return own !== undefined;
-		runSay(`#${feature}: stopping, as a person asked from the Fleet`);
+		runSay(`${idMark(feature)}: stopping, as a person asked from the Fleet`);
 		own.abort();
 		return true;
 	};
@@ -565,7 +568,7 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 			await tracker.removeSignal(feature, 'working');
 			await tracker.removeSignal(feature, 'go');
 		} catch (fault) {
-			runSay(`#${feature}: stopped, but could not put needs a person on it: ${why(fault)}`);
+			runSay(`${idMark(feature)}: stopped, but could not put needs a person on it: ${why(fault)}`);
 		}
 		return got;
 	};
@@ -622,7 +625,7 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 				: repos.home;
 			status.place(feature.id, work.root);
 			if (work !== repos.home && work.setup.refused === undefined) {
-				say(`#${feature.id} builds in ${work.name}`);
+				say(`${idMark(feature.id)} builds in ${work.name}`);
 			}
 			return await inSlot(feature.id, work, async (signal) => {
 				const slot = slotWork(work, say, portEnv, signal);

@@ -69,9 +69,9 @@ describe('tracker.reach', () => {
 			if (existsSync(lockFile('o'))) seen.push(JSON.parse(readFileSync(lockFile('o'), 'utf8')));
 			return github.gh(args);
 		};
-		expect(await run(['--once'], { gh })).toBe(0);
+		expect(await run(['--once'], { gh, pid: 7001 })).toBe(0);
 		expect(seen.length).toBeGreaterThan(0);
-		expect(seen.every((s) => isDeepStrictEqual(s, { pid: process.pid, repo: 'o/r' }))).toBe(true);
+		expect(seen.every((s) => isDeepStrictEqual(s, { pid: 7001, repo: 'o/r' }))).toBe(true);
 		expect(existsSync(lockFile('o'))).toBe(false);
 	});
 
