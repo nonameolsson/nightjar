@@ -115,7 +115,7 @@ html { accent-color: var(--accent); caret-color: var(--accent); scrollbar-color:
 	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
 }
-#panels { min-width: 0; padding: 20px var(--gut) 56px; }
+#panels { min-width: 0; padding: 24px var(--gut) 64px; }
 h1, h2 { font-size: 1em; margin: 0; }
 header { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; padding: 10px 0 2px; }
 h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
@@ -123,6 +123,8 @@ header span { color: var(--muted); font-size: 12px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
 header .state { background: var(--surface-3); border-radius: 6px; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 8px; }
 header .stale { color: var(--ask); }
+/* the run header reads as identity at its left (the repo and how the run stands) and freshness at its right (when the Tracker and the Code host were read), its numbers on the line under them */
+#top header > .state + .read { margin-left: auto; }
 /* A run held until the person acts (off, stopped, or Paused on the Daily limit) is theirs to move, so its state chip and the line under the header take Waiting on you's amber: its strong wash, its 2px edge and its diamond, as the Your move band does while it holds a card */
 header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); color: var(--ink); outline: 1px solid var(--ask); outline-offset: -1px; }
 .held { align-items: baseline; background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); border: 1px solid color-mix(in oklab, var(--ask) var(--edge), var(--line)); border-radius: 8px; color: var(--ink); display: flex; font-size: 12.5px; gap: 8px; margin: 4px 0 10px; max-width: 100%; padding: 6px 10px; text-wrap: pretty; width: fit-content; }
@@ -300,7 +302,7 @@ tr[data-group="pull"] .gm { border-radius: 0; clip-path: polygon(50% 0, 100% 100
 :is(.next, .raw, .key)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .next summary:hover, .raw > summary:hover, .key > summary:hover { color: var(--ink); }
 .next summary:focus-visible, .raw > summary:focus-visible, .key > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.key { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.key { color: var(--muted); font-size: 12px; margin: 0 0 20px; }
 .key > summary + * { margin-top: 6px; }
 .key .legend { margin-bottom: 6px; }
 .key .standings { display: grid; gap: 2px 12px; grid-template-columns: max-content minmax(0, 1fr); }
@@ -1341,13 +1343,13 @@ span.wm-fact .fm { vertical-align: -2px; }
 /* inside the Pull request and Merged Mats a row needs no Standing word of its own: the Mat's head says it, and its facts lead the line */
 .mat:is([data-state="pull"], [data-state="merged"]) .now > .label { display: none; }
 /* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. */
-.today { display: flex; flex-direction: column; gap: 32px; max-width: 72rem; }
+.today { display: flex; flex-direction: column; gap: 40px; max-width: 60rem; }
 .band { --h: var(--muted); border: 0; border-radius: 10px; padding: 0; }
 .band[data-band="yours"] { --h: var(--ask); }
 .band[data-band="running"] { --h: var(--blue); }
 .band[data-band="yours"]:has(.yrow) { background: none; }
 .band .tab { padding: 0 2px; }
-.band .tab h2 { font-size: 14px; letter-spacing: -0.005em; }
+.band .tab h2 { font-size: 16px; letter-spacing: -0.01em; }
 .band[data-band="yours"] .tab::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .band[data-band="running"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .band[data-band="done"] .tab::before { content: none; }
@@ -1798,6 +1800,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.side { align-self: start; }
 }
 @media (max-width: 760px) {
+	#top header > .state + .read { margin-left: 0; }
 	.fleet tr.fline td.col-title small:not(.why, .fmove) { display: none; }
 	/* a Workflows row on a phone: each fact a line, its name in Muted before it */
 	.wf-row .wf-sum { gap: 4px; grid-template-columns: minmax(0, 1fr); }
