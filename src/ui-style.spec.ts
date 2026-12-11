@@ -527,8 +527,11 @@ describe('the page stylesheet', () => {
 			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
 		);
 		expect(STYLE).toMatch(
-			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--muted\);/m
+			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--ink\);[^}]*font-weight: 600;/m
 		);
+		// a Cause with one row has no head; its row's move leads with the label, and the move itself is Ink
+		expect(STYLE).toMatch(/^\.yrow \.clabel \{[^}]*font-weight: 600;/m);
+		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*color: var\(--ink\);/m);
 		const lists =
 			/^\.band:is\(\[data-band="done"\], \[data-band="running"\]\) \.lines \{([^}]*)\}/m.exec(
 				STYLE

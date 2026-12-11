@@ -1886,7 +1886,9 @@ function causeActions(
 					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
 		}
 	};
-	return joinHtml(acts.map(one));
+	const given = joinHtml(acts.map(one));
+	// a move made where the page has no link (a Review with no draft yet) still opens the drawer, which holds what the page knows
+	return given === '' && !acts.includes('feature') ? one('feature') : given;
 }
 
 // The actions a waiting Feature gives, by its Cause, with its pull request where its failed run left one
@@ -2734,11 +2736,14 @@ function yourRow(
 	cause: Cause,
 	action: Html,
 	links: Links,
-	move: string | null = null
+	move: string | null = null,
+	lone = false
 ): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
-	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(move ?? causeWords(cause).move)}</p>${act}</article>`;
+	// a row alone in its Cause has no head over it: its move leads with the Cause's label
+	const label = lone ? html`<b class="clabel">${causeName(cause)}</b> ` : html``;
+	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${label}${escape(move ?? causeWords(cause).move)}</p>${act}</article>`;
 }
 
 // What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of
@@ -2750,16 +2755,21 @@ function unknownMove(card: WaitingCard | undefined, links: Links): string | null
 	return line.length > CAUSE_MAX ? `${line.slice(0, CAUSE_MAX - 1).trimEnd()}…` : line;
 }
 
-// A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
-const causeGroup = (cause: Cause, rows: readonly Html[]): Html => {
+// A Cause's label as Your move names it: a Cause the Code host told of a pull request wears that fact's mark, as the Table and the Board draw it
+const causeName = (cause: Cause): Html => {
 	const label = escape(causeWords(cause).label);
-	// a Cause the Code host told of a pull request wears that fact's mark and chip, as the Table and the Board draw it
 	const fact = CAUSE_FACT[cause];
-	const name =
-		fact === undefined
-			? label
-			: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
-	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${name} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
+	return fact === undefined
+		? label
+		: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
+};
+
+// A group of Your move: its Cause's label and how many rows it holds, at two rows or more; a lone row takes no head, as a head over one row costs a line and says what the row says (its move leads with the label). A `div`, not a `section`, so the band stays the one section.
+const causeGroup = (cause: Cause, rows: readonly ((lone: boolean) => Html)[]): Html => {
+	const [only] = rows;
+	if (rows.length === 1 && only !== undefined)
+		return html`<div class="cgroup lone" data-cause="${cause}">${only(true)}</div>`;
+	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${causeName(cause)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows.map((row) => row(false)))}</div></div>`;
 };
 
 // The Causes that are a fact of a pull request, by that fact's mark
@@ -2771,18 +2781,18 @@ const CAUSE_FACT: Partial<Readonly<Record<Cause, PullMark>>> = {
 
 // Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause in the order of the Cause list (the person's own first, unknown last). Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
-	const rows = new Map<Cause, Html[]>();
-	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
+	const rows = new Map<Cause, ((lone: boolean) => Html)[]>();
+	const add = (cause: Cause, row: (lone: boolean) => Html) =>
+		rows.set(cause, [...(rows.get(cause) ?? []), row]);
 	// a row's move: a Blocking Feature's sentence, else its Cause's, else for a Cause nothing recorded what the Feature itself says
 	const moveOf = (cause: Cause, back: WaitingCard | undefined) =>
 		(back === undefined ? null : blockedSentence(back)) ??
 		(cause === 'unknown' ? unknownMove(back, links) : null);
 	for (const c of all.waiting) {
 		const cause = cardCause(c);
-		add(
-			cause,
-			yourRow(c, cause, waitingAction(c, unblock(c, links), links), links, moveOf(cause, c))
-		);
+		const action = waitingAction(c, unblock(c, links), links);
+		const move = moveOf(cause, c);
+		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
@@ -2793,7 +2803,8 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const acts = causeActions(c, cause, u, blocked, links, { opens: true, pull: c.url });
 		const linked = !blocked && causeWords(cause).acts.includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
-		add(cause, yourRow(c, cause, action, links, moveOf(cause, back)));
+		const move = moveOf(cause, back);
+		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
 	}
 	const groups = joinHtml(
 		CAUSES.flatMap((cause) => {
@@ -2907,7 +2918,12 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
 	return joinHtml([
 		html`<section class="band" data-band="running" aria-labelledby="band-running">`,
-		bandHead(html`running`, html`Running`, on ? all.building.length : null),
+		// no pill at zero: Running's sentence says nothing builds
+		bandHead(
+			html`running`,
+			html`Running`,
+			on && all.building.length > 0 ? all.building.length : null
+		),
 		runSaid(view, all.building.length),
 		cards === '' ? html`` : html`<div class="lines">${cards}</div>`,
 		lists.known ? retryLines(all, links) : html``,
