@@ -1385,9 +1385,9 @@ span.wm-fact .fm { vertical-align: -2px; }
 .band[data-band="running"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .band[data-band="done"] .tab::before { content: none; }
 /* Done and Running: each one ledger on Paper, as Your move is, not a grid of cards: a row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's mark and words, when and its pull request's facts on a second line in Muted, its pull request link, time and cost at the row's end (Running: what it builds now on the second line, its Tickets and Steps bar on a third). A row says its Standing by its mark and words, with no coloured edge. A row the window hides takes no room; the first row's Hairline is clipped by the ledger's edge */
-.band:is([data-band="done"], [data-band="running"]) .lines { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-card); display: block; margin-top: 8px; overflow: hidden; padding: 0; }
-.band:is([data-band="done"], [data-band="running"]) .lines > .empty { padding: 8px 14px; }
-.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { align-items: center; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line); gap: 2px 16px; grid-template-areas: "who clock" "now clock"; grid-template-columns: minmax(0, 1fr) auto; margin-top: -1px; padding: 10px 16px; }
+.band:is([data-band="done"], [data-band="running"]) .lines { border-top: 1px solid var(--line); display: block; margin-top: 8px; padding: 0; }
+.band:is([data-band="done"], [data-band="running"]) .lines > .empty { padding: 8px 6px; }
+.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { align-items: center; background: none; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); gap: 2px 16px; grid-template-areas: "who clock" "now clock"; grid-template-columns: minmax(0, 1fr) auto; margin: 0; padding: 9px 6px; }
 .band:is([data-band="done"], [data-band="running"]) .entry:hover { background: var(--surface-2); border-color: var(--line); }
 .band:is([data-band="done"], [data-band="running"]) .entry > .who { column-gap: 6px; }
 .band:is([data-band="done"], [data-band="running"]) .entry > .who > b { display: inline; flex-basis: auto; padding-right: 0; }
@@ -1435,27 +1435,27 @@ span.wm-fact .fm { vertical-align: -2px; }
 .band .entry.merged .now .label::before { border-radius: 50%; }
 /* Your move: one ledger on Paper inside the amber band, not a card a row: a Cause's label and count as a quiet subhead, then one row a Feature split by Hairlines, its id inline before its title, the Cause's move under it in Muted, its actions at the row's end. Proximity groups it, so no row takes a box of its own; the ledger's edge takes the band's amber */
 .causes { display: grid; gap: 0; padding: 6px 0 0; }
-/* Your move's list keeps Waiting on you's amber where it holds a Feature: an amber edge, each Cause's head on the amber wash */
-.causes:has(.yrow) { background: var(--bg); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 10px; box-shadow: var(--shadow-card); margin-top: 8px; overflow: hidden; padding: 0; }
+/* Your move is flat rows, as Linear lists issues: each Cause a quiet head over a Hairline, each Feature one row split from the next by a Hairline; the amber stays on the band's mark and count */
+.causes:has(.yrow) { margin-top: 8px; padding: 0; }
 .causes > .empty { margin: 0; padding: 4px 2px; }
-.cgroup + .cgroup { border-top: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); }
-.cgroup h3 { align-items: center; background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); border-bottom: 1px solid color-mix(in oklab, var(--h) 18%, var(--line)); color: var(--ink); display: flex; font-size: 12px; font-weight: 600; gap: 4px; margin: 0; min-height: 32px; padding: 4px 16px; }
-.cgroup h3 .tally { background: none; color: var(--muted); font-weight: 600; min-width: 0; padding: 0; }
+.cgroup + .cgroup h3 { margin-top: 16px; }
+.cgroup h3 { align-items: center; border-bottom: 1px solid var(--line); color: var(--muted); display: flex; font-size: 12.5px; font-weight: 500; gap: 4px; margin: 0; padding: 6px 0; }
+.cgroup h3 .tally { background: none; color: var(--muted); font-weight: 500; min-width: 0; padding: 0; }
 .cgroup h3 .tally::before { content: "· " / ""; }
 /* a pull request's Cause wears its fact's chip, in Ink at the head's size */
-.cgroup h3 .pf { font-size: 12px; font-weight: 600; }
-.cgroup .yrow:first-child { padding-top: 10px; }
+.cgroup h3 .pf { background: none; border: 0; color: var(--ink); font-size: 12.5px; font-weight: 500; padding: 0; }
 .cgroup .rows { display: grid; }
-.yrow { align-items: center; display: grid; gap: 2px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 10px 16px; }
-.yrow + .yrow { border-top: 1px solid var(--line); }
+.yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 16px; grid-template-areas: "who move act"; grid-template-columns: auto minmax(0, 1fr) auto; min-height: 40px; padding: 6px; }
 .yrow:hover { background: var(--surface-2); }
 .yrow p { margin: 0; }
-.yrow .who { grid-area: who; }
+.yrow .who { grid-area: who; white-space: nowrap; }
 .yrow .who b { display: inline; font-size: 12px; margin: 0 6px 0 0; }
 /* the row's move is a sentence, not the drawer's move box that shares its class */
-.yrow .move { background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 12.5px; grid-area: move; margin: 0; padding: 0; text-wrap: pretty; }
+.yrow .move { background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 13px; grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
 .yrow .act { align-items: center; display: flex; gap: 6px; grid-area: act; }
 .yrow .act a.act { margin-left: 0; }
+.yrow .act a.act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 6px; }
+.yrow .act a.act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: 13px; gap: 8px; padding: 8px 12px; }
@@ -1833,8 +1833,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-row .wf-sum > div { display: grid; gap: 8px; grid-template-columns: 7.5rem minmax(0, 1fr); }
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
 	body { --gut: 12px; }
-	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); }
-	.yrow .act { flex-wrap: wrap; margin-top: 4px; }
+	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
+	.yrow .who { white-space: normal; }
+	.yrow .move { white-space: normal; }
+	.yrow .act a.act:not([aria-label^="Give the Go"]) { padding: 0 12px 0 0; }
+	.yrow .act { flex-wrap: wrap; margin-top: 2px; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
 	.band:is([data-band="done"], [data-band="running"]) .clock { flex-wrap: wrap; margin-top: 4px; }

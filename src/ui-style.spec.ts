@@ -318,6 +318,21 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
 	});
 
+	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
+		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
+		expect(STYLE).toMatch(
+			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
+		);
+		expect(STYLE).toMatch(
+			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--muted\);/m
+		);
+		const lists =
+			/^\.band:is\(\[data-band="done"\], \[data-band="running"\]\) \.lines \{([^}]*)\}/m.exec(
+				STYLE
+			)?.[1] ?? '';
+		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
+	});
+
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
 		expect(STYLE).toMatch(/^\.how-open\[data-how\] \{ display: none; \}$/m);
 		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures'])
