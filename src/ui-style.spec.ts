@@ -2,9 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STYLE } from './ui-style.js';
 
-// Selectors of rules that set `display` on a table row without `:not([hidden])`: such a rule, if it outranks
-// `tr[hidden] { display: none; }`, puts a filtered row back. The check is syntactic: one rule per line, at any
-// @media depth; it does not weigh specificity or order.
+// A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
 function rowDisplayFaults(css: string): string[] {
 	const faults: string[] = [];
 	for (const line of css.split('\n')) {
@@ -15,13 +13,28 @@ function rowDisplayFaults(css: string): string[] {
 		// `display: none` hides a row, so it never brings one back
 		if (!display || /^none\b/.test(display[1]?.trim() ?? '')) continue;
 		for (const selector of splitTop(selectorList ?? '', /,/)) {
-			const compound = lastCompound(selector);
-			if (!/^tr(?![\w-])/.test(compound)) continue;
-			if (compound.includes(':not([hidden])')) continue;
-			faults.push(selector.trim());
+			if (hitsRow(selector)) faults.push(selector.trim());
 		}
 	}
 	return faults;
+}
+
+// Whether the selector's last compound is a `tr` without `:not([hidden])`, or an `:is()`/`:where()` list holding one.
+function hitsRow(selector: string): boolean {
+	const compound = lastCompound(selector);
+	if (/^tr(?![\w-])/.test(compound) && !compound.includes(':not([hidden])')) return true;
+	for (const match of compound.matchAll(/:(?:is|where)\(/g)) {
+		const open = match.index + match[0].length;
+		let depth = 1;
+		let end = open;
+		while (end < compound.length && depth > 0) {
+			if (compound[end] === '(') depth++;
+			else if (compound[end] === ')') depth--;
+			end++;
+		}
+		if (splitTop(compound.slice(open, end - 1), /,/).some(hitsRow)) return true;
+	}
+	return false;
 }
 
 // Split at the characters `sep` matches, outside parentheses and brackets.
@@ -63,6 +76,10 @@ describe('the page stylesheet', () => {
 		expect(
 			rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr:not([hidden]) { display: grid; }\n}')
 		).toEqual([]);
+		expect(rowDisplayFaults('.w :is(table, tr, td) { display: block; }')).toEqual([
+			'.w :is(table, tr, td)'
+		]);
+		expect(rowDisplayFaults('.w :is(table, tr:not([hidden]), td) { display: block; }')).toEqual([]);
 		expect(rowDisplayFaults(STYLE)).toEqual([]);
 	});
 
