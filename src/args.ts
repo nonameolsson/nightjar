@@ -89,11 +89,12 @@ INVESTIGATE
       in .factory/plans/ (at most $3 and 10 minutes).
       --create      make it on the Tracker, with no Signal
   nightjar survey [PATH] [--create]
-      Measure this repo from git and propose one refactor of code that is
-      hard to change as a Feature file in .factory/plans/ (at most $3 and
+      Measure this repo from git and rank up to five refactors of code that
+      is hard to change, each a Feature file; the top one is written to
+      .factory/plans/ and all to a Survey file beside it (at most $3 and
       10 minutes).
       PATH          narrow it to a folder or file
-      --create      make it on the Tracker, with no Signal
+      --create      make the top one on the Tracker, with no Signal
 
 CONNECT
   nightjar mcp
@@ -163,9 +164,9 @@ export const RETRO_USAGE = `usage: nightjar retro [--create] [--model M] [--effo
 
 export const SURVEY_USAGE = `usage: nightjar survey [PATH] [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
-  survey    measure this repo from git (the largest files, the most changed of the last 90 days, the pairs that change together, the source files no test names), and have one read-only Session (at most $3 and 10 minutes) propose one refactor of code that is hard to change as a Feature file in .factory/plans/
+  survey    measure this repo from git (the largest files, the most changed of the last 90 days, the pairs that change together, the source files no test names), and have one read-only Session (at most $3 and 10 minutes) rank up to five refactors of code that is hard to change, each a Feature file, the top one in .factory/plans/
   PATH      narrow it to a folder or file
-  --create  make it on the Tracker, with no Signal`;
+  --create  make the top one on the Tracker, with no Signal`;
 
 export const EXPLORE_USAGE = `usage: nightjar explore ISSUE [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 

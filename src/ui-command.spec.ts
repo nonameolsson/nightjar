@@ -10,6 +10,7 @@ import { USAGE } from './args.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { runNightjar } from './main.js';
 import { statusFile } from './fakes/status.js';
+import { writeSurveyFile } from './survey-file.js';
 
 let dir: string;
 let out: string[];
@@ -123,6 +124,68 @@ describe('nightjar ui', () => {
 		expect(page).toContain('Audit log');
 		expect(page).not.toContain('not known while nightjar is off');
 		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		stop.abort();
+		expect(await done).toBe(0);
+	});
+
+	it("makes a Survey candidate's Feature on factory.json's Tracker when the person presses Make this the Feature, with no Signal on it", async () => {
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const name = 'survey-2026-12-09';
+		writeSurveyFile(dir, name, {
+			at: '2026-12-09T13:00:00.000Z',
+			path: null,
+			days: 90,
+			costUsd: 2,
+			summary: 'Tax is tangled into invoices.',
+			perFile: [{ file: 'src/invoice.ts', lines: 1200, commits: 30, tested: true }],
+			together: [],
+			candidates: [
+				{
+					title: 'Pull tax out',
+					kind: 'logic split across files',
+					files: ['src/invoice.ts'],
+					why: 'They change together.',
+					adr: null,
+					featureFile:
+						'# Pull tax out\n\nWhy.\n\n## Ticket 1: Move it\n\n### Acceptance criteria\n\n- [ ] tax is its own module\n'
+				}
+			]
+		});
+		const github = new FakeGitHub('o/app', 'ann');
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir },
+			gh: github.gh,
+			stop: stop.signal
+		});
+		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		const url = `http://127.0.0.1:${String(servedPort())}`;
+		// the first drawing of the page reads the repo, which takes longer than waitFor's 1 s on a busy machine
+		await vi.waitFor(
+			async () => expect(await (await fetch(`${url}/`)).text()).toContain('data-smake="1"'),
+			{ timeout: 10_000 }
+		);
+		const answer = await fetch(`${url}/survey/make?survey=${name}&rank=1`, { method: 'POST' });
+		expect(answer.status).toBe(200);
+		// the Feature and its one Ticket: the Ticket is ready, the Feature carries no Signal
+		expect(github.labelsOf(1)).toEqual([]);
+		expect(github.labelsOf(2)).toEqual(['ready-for-agent']);
+		await vi.waitFor(
+			async () =>
+				expect(await (await fetch(`${url}/`)).text()).toContain(
+					'Made the Feature <a class="ext" href="https://github.com/o/app/issues/1" '
+				),
+			{ timeout: 10_000 }
+		);
 		stop.abort();
 		expect(await done).toBe(0);
 	});

@@ -8,8 +8,11 @@ import {
 	QUESTIONS_MARK,
 	REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	SURVEY_KINDS,
+	SURVEY_SCHEMA,
 	TESTS_SCHEMA,
 	buildPrompt,
+	readSurveyAnswer,
 	conflictsPrompt,
 	feedbackPrompt,
 	freshPullChecksPrompt,
@@ -36,6 +39,61 @@ import {
 import { waitingCommentText } from './status-note.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
+
+describe("the Survey's answer", () => {
+	const candidate = {
+		title: 'Split big.ts',
+		kind: 'large file',
+		files: ['src/big.ts'],
+		why: 'It is 4000 lines.',
+		adr: null,
+		featureFile:
+			'# Split big.ts\n\n## Ticket 1: Pin it\n\n### Acceptance criteria\n\n- [ ] pinned\n'
+	};
+
+	it('asks for 1 to 5 candidates, each with title, kind, files, why, ADR or none, and a Feature file', () => {
+		const { candidates } = SURVEY_SCHEMA.properties;
+		expect(SURVEY_SCHEMA.required).toEqual(['outcome', 'summary', 'candidates']);
+		expect(candidates.maxItems).toBe(5);
+		expect(candidates.items.required).toEqual([
+			'title',
+			'kind',
+			'files',
+			'why',
+			'adr',
+			'featureFile'
+		]);
+		expect(candidates.items.properties.kind.enum).toEqual(SURVEY_KINDS);
+		expect(candidates.items.properties.adr.type).toEqual(['string', 'null']);
+	});
+
+	it('reads the candidates in their order, and an answer that proposes nothing', () => {
+		const second = { ...candidate, title: 'Test the parser', adr: 'Keeps ADR 0032' };
+		expect(
+			readSurveyAnswer({ outcome: 'proposed', summary: 's', candidates: [candidate, second] })
+		).toEqual({ outcome: 'proposed', summary: 's', candidates: [candidate, second] });
+		expect(readSurveyAnswer({ outcome: 'nothing', summary: 'Sound.', candidates: [] })).toEqual({
+			outcome: 'nothing',
+			summary: 'Sound.'
+		});
+	});
+
+	it.each([
+		['no candidate', { outcome: 'proposed', summary: 's', candidates: [] }],
+		[
+			'six candidates',
+			{ outcome: 'proposed', summary: 's', candidates: Array.from({ length: 6 }, () => candidate) }
+		],
+		[
+			'a kind it does not know',
+			{ outcome: 'proposed', summary: 's', candidates: [{ ...candidate, kind: 'messy' }] }
+		],
+		['no summary', { outcome: 'nothing' }],
+		['another outcome', { outcome: 'maybe', summary: 's' }]
+	])('reads an answer with %s as out of shape', (_, answer) => {
+		expect(readSurveyAnswer(answer)).toBeNull();
+	});
+});
 
 const feature: Feature = {
 	id: '1',

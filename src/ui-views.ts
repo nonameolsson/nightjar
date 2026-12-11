@@ -1,11 +1,12 @@
-// The views of `nightjar ui`, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today. The sidebar lists them, and a link from a view to a Logbook or a Session names its view in `?from=`, which the page it opens starts its trail at.
+// The views of `nightjar ui`, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`, `/#survey`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today. The sidebar lists them, and a link from a view to a Logbook or a Session names its view in `?from=`, which the page it opens starts its trail at.
 export const VIEWS = [
 	['today', 'Today'],
 	['board', 'Board'],
 	['table', 'Table'],
 	['overview', 'Overview'],
 	['fleet', 'Fleet'],
-	['measures', 'Measures']
+	['measures', 'Measures'],
+	['survey', 'Survey']
 ] as const;
 export type View = (typeof VIEWS)[number][0];
 export const FIRST_VIEW: View = 'today';

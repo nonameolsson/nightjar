@@ -38,13 +38,13 @@ import {
 	readExploreAnswer,
 	readFeedbackAnswer,
 	readJudgeAnswer,
-	readPlanAnswer,
 	readRetroAnswer,
 	readPreflightAnswer,
 	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
 	readStepAnswer,
+	readSurveyAnswer,
 	retroPrompt,
 	reviewRoundPrompt,
 	specPrompt,
@@ -60,6 +60,7 @@ import {
 	type Page,
 	type RetroContext,
 	type RetroFindings,
+	type SurveyCandidate,
 	type TestNamed,
 	type Question,
 	type Declined,
@@ -473,14 +474,19 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
-// How a Survey's Session ends: a Feature file, or nothing to propose.
-export type PlanOutcome = Outcome<
-	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
-	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
+// How a Retro's or a Survey's Session ends, as far as the ledger reads it: it proposed, it found nothing to propose, or it ended without an answer.
+export type PlanOutcome = Outcome<{ readonly kind: 'proposed' } | { readonly kind: 'nothing' }>;
+
+// How a Survey's Session ends: the candidates it ranked, best first, or nothing to propose.
+export type SurveyOutcome = Outcome<
+	// `candidates`: 1 to 5, in the Session's words, their files not yet checked against the measures nor their Feature files against the Feature file's shape
+	| {
+			readonly kind: 'proposed';
+			readonly summary: string;
+			readonly candidates: readonly SurveyCandidate[];
+	  }
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
-
-export type SurveyOutcome = PlanOutcome;
 
 // `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
 export type RetroOutcome = Outcome<
@@ -1042,10 +1048,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		outcomeOf(
 			readOnly(req, surveyPrompt({ measures: req.measures, path: req.path }), SURVEY_SCHEMA),
 			(output) => {
-				const answer = readPlanAnswer(output);
+				const answer = readSurveyAnswer(output);
 				if (answer === null) return null;
 				return answer.outcome === 'proposed'
-					? { kind: 'proposed' as const, summary: answer.summary, featureFile: answer.featureFile }
+					? { kind: 'proposed' as const, summary: answer.summary, candidates: answer.candidates }
 					: { kind: 'nothing' as const, summary: answer.summary };
 			}
 		);
