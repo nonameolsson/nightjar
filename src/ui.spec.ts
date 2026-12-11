@@ -41,6 +41,7 @@ import {
 	readUpcoming,
 	TRACKER_EVERY_MS,
 	type ReadingTracker,
+	type TrackerLists,
 	type Upcoming
 } from './ui-tracker.js';
 import { Idiomorph, runInStandIn } from './fakes/browser.js';
@@ -1767,6 +1768,101 @@ describe('nightjar ui board', () => {
 		const help = cardOf('Webhooks').split('<div class="help"')[1]?.split('</div>')[0] ?? '';
 		expect(help).toContain('<ol>');
 		expect(help).not.toContain('could not go on');
+	});
+
+	it('says "Another Feature has to merge first" on the card and in the drawer of a Feature handed back for its Blocking Features, with its Next step worded for the card, and keeps the answer sentence for other needs info', () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.happened({
+			kind: 'needs-info',
+			feature: '3',
+			ticket: null,
+			why: 'its Tickets wait on another Feature: #471',
+			next: [
+				'Merge #520, then give the Go again.',
+				'Then hand it back: on this Feature, remove `needs-info` and add `go` (keep it assigned to you). Nightjar builds the Feature again.'
+			],
+			cause: 'question',
+			blocking: ['471']
+		});
+		file.happened({
+			kind: 'needs-info',
+			feature: '4',
+			ticket: null,
+			why: 'its Tickets wait on other Features: #471, #480, #481',
+			next: ['Give #480 the Go.'],
+			cause: 'question',
+			blocking: ['471', '480', '481']
+		});
+		file.happened({
+			kind: 'needs-info',
+			feature: '5',
+			ticket: null,
+			why: 'the Preflight has questions',
+			cause: 'question'
+		});
+		const tracker: TrackerLists = {
+			last: {
+				queue: [],
+				waiting: [
+					{ kind: 'feature', id: '3', title: 'Webhooks', why: 'needs info' },
+					{ kind: 'feature', id: '4', title: 'Exports', why: 'needs info' },
+					{ kind: 'feature', id: '5', title: 'Imports', why: 'needs info' }
+				],
+				trackerCannotList: false,
+				shelf: { features: [], total: 0 },
+				person: 'ann',
+				at: at.toISOString()
+			},
+			fault: null
+		};
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			tracker
+		);
+		const mat =
+			page
+				.split('<div class="table">')[0]
+				?.split('<section class="mat" data-state="waiting"')[1]
+				?.split('<section')[0] ?? '';
+		const cardOf = (title: string) =>
+			mat
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
+		const rowOf = (title: string) =>
+			page
+				.split('<article class="yrow"')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
+		const drawerOf = (id: string) =>
+			page.split(`<div data-drawer="${id}">`)[1]?.split('<section class="where">')[0] ?? '';
+		const one = 'Another Feature has to merge first: see to Feature #471, then give the Go again.';
+		const several =
+			'Other Features have to merge first: see to Features #471, #480 and #481, then give the Go again.';
+		expect(cardOf('Webhooks')).toContain(`<p class="cause">${one}</p>`);
+		expect(cardOf('Webhooks')).not.toContain('its Tickets wait on');
+		expect(drawerOf('3')).toContain(`<p>${one}</p>`);
+		expect(cardOf('Exports')).toContain(`<p class="cause">${several}</p>`);
+		expect(drawerOf('4')).toContain(`<p>${several}</p>`);
+		// the Next step's line says what each id is, as the card shows it on its own
+		expect(cardOf('Webhooks')).toContain(
+			'<span>Next step</span> Merge pull request #520, then give the Go again.'
+		);
+		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
+		// Today's Your move row says it too, and not "Answer the questions"
+		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
+		expect(rowOf('Imports')).toContain(
+			'<p class="move">Answer the questions on the Tracker, then give the Go again.</p>'
+		);
+		// other needs info keeps its sentence
+		expect(drawerOf('5')).toContain(
+			'<p>Nightjar could not go on without an answer: answer what it asked, then give the Go again.</p>'
+		);
+		expect(cardOf('Imports')).not.toContain('Another Feature');
+		expect(drawerOf('5')).not.toContain('Another Feature');
 	});
 
 	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {
@@ -7816,5 +7912,78 @@ describe('a pull request’s facts on every view', () => {
 		const onTable = chip.exec(table)?.[0];
 		expect(onTable).toBeDefined();
 		expect(chip.exec(fleet)?.[0]).toBe(onTable);
+	});
+});
+
+describe('the "Waits on Feature" line on the Board’s cards', () => {
+	// the Shelf's #1, the Queue's #2 and #4 (which a build has claimed), and Waiting on you's #3, as the Tracker read them
+	const lists = (blocking?: ReadonlyMap<string, readonly string[]>): TrackerLists => ({
+		last: {
+			queue: [
+				{ id: '2', title: 'Share views' },
+				{ id: '4', title: 'Print views' }
+			],
+			waiting: [{ kind: 'feature', id: '3', title: 'Audit log', why: 'needs info' }],
+			trackerCannotList: false,
+			shelf: {
+				features: [
+					{ id: '1', title: 'Export views', body: '', hasTickets: true, updated: at.toISOString() }
+				],
+				total: 1
+			},
+			person: 'ann',
+			at: at.toISOString(),
+			...(blocking === undefined ? {} : { blocking })
+		},
+		fault: null
+	});
+	const board = (html: string) => html.split('<div class="table">')[0] ?? '';
+	const mat = (html: string, state: string) =>
+		board(html).split(`<section class="mat" data-state="${state}"`)[1]?.split('<section')[0] ?? '';
+	const panels = (tracker: TrackerLists) =>
+		renderPanels(root, readFactory(root, { alive: () => true, now: () => at }), NO_LINKS, tracker);
+	const BLOCKING = new Map([
+		['1', ['10']],
+		['2', ['10']],
+		['3', ['10', '11']],
+		['4', ['10']]
+	]);
+
+	it('names the Blocking Feature on a Shelf, a Queue and a Waiting on you card', () => {
+		const html = panels(lists(BLOCKING));
+		expect(mat(html, 'shelf')).toContain('<p class="meta waits">Waits on Feature #10</p>');
+		expect(mat(html, 'queue')).toContain('<p class="meta waits">Waits on Feature #10</p>');
+		expect(mat(html, 'queue')).toContain('Share views');
+	});
+
+	it('names two Blocking Features as "Waits on Features #10, #11"', () => {
+		const waiting = mat(panels(lists(BLOCKING)), 'waiting');
+		expect(waiting).toContain('Audit log');
+		expect(waiting).toContain('<p class="meta waits">Waits on Features #10, #11</p>');
+	});
+
+	it('puts the line on no Building card', () => {
+		status().doing({
+			kind: 'building',
+			feature: '4',
+			title: 'Print views',
+			ticket: '1',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: 's1',
+			startedAt: at.toISOString(),
+			tickets: [{ id: '1', title: 'Only', state: 'building' }]
+		});
+		const html = panels(lists(BLOCKING));
+		expect(mat(html, 'building')).toContain('Print views');
+		expect(mat(html, 'building')).not.toContain('Waits on');
+		// the Queue's own card of #4 is the Building card now
+		expect(mat(html, 'queue')).not.toContain('Print views');
+	});
+
+	it('draws no line where no Blocking Feature was read', () => {
+		expect(board(panels(lists()))).not.toContain('Waits on');
+		expect(board(panels(lists(new Map())))).not.toContain('Waits on');
 	});
 });

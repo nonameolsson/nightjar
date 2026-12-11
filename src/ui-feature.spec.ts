@@ -4,11 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { browserScript, MORPH_SCRIPT } from './browser-script.js';
 import { checkFeatureTickets } from './doctor-feature.js';
 import { Idiomorph, STAND_IN_DOM } from './fakes/browser.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import { FEATURE_SCRIPT, featureAnswer, featurePanel } from './ui-feature.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { detailFrom, readFeature } from './ui-tracker.js';
+import { branchFor } from './worktree.js';
 
 // An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
 function element(found: unknown): HTMLElement {
@@ -237,6 +239,156 @@ describe('the Feature detail panel', () => {
 			const html = featurePanel(await readFeature(tracker, '1', []), links);
 			expect(html).toContain('no open Ticket to check against the Ticket contract');
 			expect(plain(html)).toContain('It has no open Ticket, so a build has nothing to do.');
+		});
+	});
+
+	describe('the Blocking Feature of a waiting Ticket', () => {
+		// Feature #1, whose Ticket #2 waits on #11, a Ticket of Feature #10 that carries `signals`
+		const world = (signals: readonly Signal[] = []) => ({
+			tracker: new FakeTracker('ann')
+				.add({ id: '11', title: 'Their Ticket' })
+				.add({ id: '10', title: 'Other Feature', signals, children: ['11'] })
+				.add({ id: '2', title: 'Ours', signals: ['ready'], blockedBy: ['11'], body: criteria('a') })
+				.add({ id: '1', title: 'Our Feature', assignees: ['ann'], children: ['2'] }),
+			host: new FakeCodeHost()
+		});
+		const draft = (host: FakeCodeHost) =>
+			host.createDraft({
+				title: 'Other Feature',
+				head: branchFor('10', 'Other Feature'),
+				base: 'main',
+				body: 'Built.'
+			});
+		// the waiting Ticket's item of the panel, as text
+		const panelOf = async (tracker: FakeTracker, host?: FakeCodeHost) => {
+			const html = featurePanel(
+				await readFeature(
+					tracker,
+					'1',
+					[],
+					host === undefined ? undefined : { tracker, codeHost: host }
+				),
+				links
+			);
+			const [item = ''] = items(html);
+			return { html, item, line: /<p class="blockers wait">.*?<\/p>/.exec(item)?.[0] ?? '' };
+		};
+		const text = (markup: string) =>
+			markup
+				.replace(/<[^>]+>/g, '')
+				.replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)))
+				.replace(/\s+/g, ' ')
+				.trim();
+
+		it('names the blocking Ticket, its Feature, where it stands and the pull request, linked', async () => {
+			const { tracker, host } = world(['go']);
+			const pull = await draft(host);
+			const { line, item } = await panelOf(tracker, host);
+			expect(text(line)).toBe(
+				`Waits on #11, a Ticket of Feature #10 · draft open · #${String(pull.id)}`
+			);
+			expect(line).toContain(`<a class="ext" href="${pull.url}"`);
+			expect(line).toContain('href="https://github.com/o/app/issues/10"');
+			expect(line).toContain('href="https://github.com/o/app/issues/11"');
+			// in place of the blockers line, which would say the same of #11
+			expect(item).not.toContain('<p class="blockers">');
+		});
+
+		it('says each of the six states in words', async () => {
+			const said = async (
+				signals: readonly Signal[],
+				then?: (host: FakeCodeHost) => Promise<void>
+			) => {
+				const { tracker, host } = world(signals);
+				await then?.(host);
+				return text((await panelOf(tracker, host)).line);
+			};
+			expect(await said([])).toBe('Waits on #11, a Ticket of Feature #10 · no Go yet');
+			expect(await said(['go'])).toBe('Waits on #11, a Ticket of Feature #10 · queued');
+			expect(
+				await said(['go'], async (host) => {
+					await draft(host);
+				})
+			).toMatch(/^Waits on #11, a Ticket of Feature #10 · draft open · #\d+$/);
+			expect(await said(['needsInfo'])).toBe(
+				'Waits on #11, a Ticket of Feature #10 · waits on a person'
+			);
+			expect(await said(['human'])).toBe(
+				'Waits on #11, a Ticket of Feature #10 · waits on a person'
+			);
+			expect(await said([], async (host) => host.merge(await draft(host)))).toBe(
+				'Waits on #11, a Ticket of Feature #10 · merged but #11 still open'
+			);
+			// a Ticket with no parent has no Feature
+			const lone = new FakeTracker('ann')
+				.add({ id: '11', title: 'Nobody’s Ticket' })
+				.add({ id: '2', title: 'Ours', signals: ['ready'], blockedBy: ['11'], body: criteria('a') })
+				.add({ id: '1', title: 'Our Feature', assignees: ['ann'], children: ['2'] });
+			expect(text((await panelOf(lone, new FakeCodeHost())).line)).toBe(
+				'Waits on #11 · #11 has no Feature'
+			);
+		});
+
+		it('names a Feature that blocks a Ticket directly as that Feature', async () => {
+			const tracker = new FakeTracker('ann')
+				.add({ id: '12', title: 'Their Ticket' })
+				.add({ id: '10', title: 'Other Feature', signals: ['go'], children: ['12'] })
+				.add({ id: '2', title: 'Ours', signals: ['ready'], blockedBy: ['10'], body: criteria('a') })
+				.add({ id: '1', title: 'Our Feature', assignees: ['ann'], children: ['2'] });
+			expect(text((await panelOf(tracker, new FakeCodeHost())).line)).toBe(
+				'Waits on Feature #10 · queued'
+			);
+		});
+
+		it('names the Blocking Feature in the Ticket contract tally’s fault too', async () => {
+			const { tracker, host } = world(['go']);
+			const pull = await draft(host);
+			const { item } = await panelOf(tracker, host);
+			expect(text(item)).toContain(
+				`It waits on #11, a Ticket of Feature #10, whose pull request is #${String(pull.id)}`
+			);
+			expect(text(item)).toContain(`Next step: merge #${String(pull.id)}, then give the Go again.`);
+		});
+
+		it('is read through the page’s Tracker and Code host when the panel opens', async () => {
+			const { tracker, host } = world(['go']);
+			await draft(host);
+			const answer = await featureAnswer(
+				new URLSearchParams({ id: '1' }),
+				detailFrom(() =>
+					Promise.resolve({
+						tracker,
+						hosts: { tracker, codeHost: host },
+						person: 'ann',
+						workflows: []
+					})
+				),
+				links
+			);
+			expect(answer.status).toBe(200);
+			expect(answer.body).toContain('class="blockers wait"');
+			expect(text(answer.body)).toContain('Waits on #11, a Ticket of Feature #10 · draft open');
+		});
+
+		it('reads as before with a Tracker without featureOf, or with no Code host', async () => {
+			const { tracker, host } = world(['go']);
+			const before = (await panelOf(tracker)).html;
+			expect(before).toContain('<p class="blockers">blocked by');
+			expect(before).toContain('<small>open, of another Feature</small>');
+			expect(before).not.toContain('class="blockers wait"');
+			// a Tracker module of an older kind, which cannot say a Ticket's Feature
+			const older = {
+				feature: tracker.feature,
+				tickets: tracker.tickets,
+				reference: tracker.reference,
+				standing: tracker.standing
+			};
+			const noOwner = featurePanel(
+				await readFeature(older, '1', [], { tracker: older, codeHost: host }),
+				links
+			);
+			expect(noOwner).toBe(before);
+			expect(text(noOwner)).toContain('It is blocked by #11, which is open');
 		});
 	});
 

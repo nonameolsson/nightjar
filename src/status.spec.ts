@@ -306,6 +306,23 @@ describe('StatusFile', () => {
 		expect(older?.kind === 'needs-info' ? older.rounds : 'not a hand-back').toBeUndefined();
 	});
 
+	it('keeps the Blocking Features a hand-back recorded, in the event and the hand-back, and none for another', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		status.happened({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			why: 'its Tickets wait on another Feature: #10',
+			blocking: ['10']
+		});
+		status.happened({ kind: 'needs-info', feature: '2', ticket: null, why: 'it built nothing' });
+		const read = readStatus(path);
+		expect(read?.recent[0]).toMatchObject({ blocking: ['10'] });
+		expect(read?.handedBack?.[0]).toMatchObject({ feature: '1', blocking: ['10'] });
+		expect(read?.handedBack?.[1]?.blocking).toBeUndefined();
+	});
+
 	it('reads a recorded Open issue that is not one as absent, and keeps the rest', () => {
 		const path = join(dir, 'status.json');
 		const status = file(path);

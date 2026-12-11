@@ -326,6 +326,8 @@ type Lists =
 			readonly opens: boolean;
 			// what the Tracker shows of the Features a run took here and left unended, which neither the Queue nor Waiting on you holds; undefined with no Tracker read
 			readonly taken: ReadonlyMap<string, Taken> | undefined;
+			// the Blocking Features each Feature waits on, by its id, as the Tracker read found them; undefined with no Tracker read
+			readonly blocking: ReadonlyMap<string, readonly string[]> | undefined;
 	  }
 	// what the page says in their place
 	| { readonly known: false; readonly empty: Html };
@@ -352,7 +354,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			person: last.person,
 			at: last.at,
 			opens,
-			taken: last.taken
+			taken: last.taken,
+			blocking: last.blocking
 		};
 	}
 	if (on) {
@@ -364,7 +367,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			person: undefined,
 			at: status?.refreshedAt,
 			opens,
-			taken: undefined
+			taken: undefined,
+			blocking: undefined
 		};
 	}
 	if (tracker === undefined) return { known: false, empty: OFF };
@@ -857,10 +861,18 @@ interface WaitingTicket extends WaitingItem {
 	readonly handBack?: HandBack;
 }
 
+// A Blocking Feature a card names ("Waits on Feature #471"): its id, and how `#471` opens when the Feature is on the page, in its drawer, which also reads the Feature's spec and Tickets from the Tracker when `read`; left out, it links to the Feature on the Tracker.
+interface WaitsOn {
+	readonly id: string;
+	readonly drawer?: { readonly read: boolean };
+}
+
 // A Feature as a view draws it; every view reads this one list.
 interface FeatureCard {
 	readonly id: string;
 	readonly title?: string;
+	// the Blocking Features it waits on, which a Shelf, Queue, Waiting on you or Pull request card names; never on a Building or Merged card
+	readonly waits?: readonly WaitsOn[];
 	// the Tickets that wait on a person, with why
 	readonly waitingTickets: readonly WaitingTicket[];
 	// Tickets built of the Feature's Tickets; null when there is no count to show
@@ -1671,21 +1683,62 @@ function features(
 	// the Tracker counts its Shelf, which held those the rule moved off it, and lists at most SHELF_MAX of it
 	const total = shelved?.total ?? 0;
 	const moved = (shelfCards?.length ?? 0) - (shelf?.length ?? 0);
+	return withWaits(
+		{
+			// each with its place among those that stand in the Queue
+			queue: queue?.filter(standsIn('queue')).map((q, i) => placed({ ...q, place: i + 1 })),
+			building: building.map(placed),
+			waiting: [...waiting.filter(standsIn('waiting')).map(placed), ...failed.sort(newest)],
+			waitingRead: found !== undefined,
+			trackerCannotList: found?.trackerCannotList ?? false,
+			pull: pulls.sort(newest),
+			merged,
+			// the Tracker's order, newest update first, which its contract suite holds it to
+			shelf: shelf?.map(placed),
+			shelfTotal: total - moved,
+			shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
+			shelfCannotList: shelved === null,
+			standings: answers
+		},
+		lists.known ? lists.blocking : undefined
+	);
+}
+
+// Marks the cards of the Mats that name a Blocking Feature (Shelf, Queue, Waiting on you, Pull request) with the ones their Feature waits on (`blocking`, by id); a Building or Merged card is left as it is. A Blocking Feature that has a card on the page, with a drawer, opens that drawer.
+function withWaits(
+	all: Features,
+	blocking: ReadonlyMap<string, readonly string[]> | undefined
+): Features {
+	if (blocking === undefined || blocking.size === 0) return all;
+	const cards: readonly FeatureCard[] = [
+		...all.building,
+		...all.waiting,
+		...all.pull,
+		...(typeof all.merged === 'string' ? [] : all.merged),
+		...(all.queue ?? []),
+		...(all.shelf ?? [])
+	];
+	// the title's own rule: a button for a card the page can open
+	const openable = new Map(
+		cards
+			.filter((c) => c.id !== '' && (c.opens === true || c.answer !== undefined))
+			.map((c) => [c.id, { read: c.opens === true }] as const)
+	);
+	const mark = <C extends FeatureCard>(card: C): C => {
+		const ids = blocking.get(card.id) ?? [];
+		if (ids.length === 0) return card;
+		const waits = ids.map((id): WaitsOn => {
+			const drawer = openable.get(id);
+			return drawer === undefined ? { id } : { id, drawer };
+		});
+		return { ...card, waits };
+	};
 	return {
-		// each with its place among those that stand in the Queue
-		queue: queue?.filter(standsIn('queue')).map((q, i) => placed({ ...q, place: i + 1 })),
-		building: building.map(placed),
-		waiting: [...waiting.filter(standsIn('waiting')).map(placed), ...failed.sort(newest)],
-		waitingRead: found !== undefined,
-		trackerCannotList: found?.trackerCannotList ?? false,
-		pull: pulls.sort(newest),
-		merged,
-		// the Tracker's order, newest update first, which its contract suite holds it to
-		shelf: shelf?.map(placed),
-		shelfTotal: total - moved,
-		shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
-		shelfCannotList: shelved === null,
-		standings: answers
+		...all,
+		waiting: all.waiting.map(mark),
+		pull: all.pull.map(mark),
+		queue: all.queue?.map(mark),
+		shelf: all.shelf?.map(mark)
 	};
 }
 
@@ -1701,6 +1754,18 @@ function titleHtml(card: FeatureCard): Html {
 	const text = title === undefined ? UNTITLED : escape(title);
 	const shows = reads ? 'its spec and Tickets' : 'where it is';
 	return html`<button type="button" class="open" data-feature="${escape(id)}"${reads ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: ${shows}">${text}</button>`;
+}
+
+// What a card says of the Blocking Features it waits on, one Muted line among its facts and no mark: "Waits on Feature #471", "Waits on Features #471, #480". `#471` opens that Feature's drawer when it is on the page, else its page on the Tracker; nothing for a card that waits on none.
+function waitsHtml(card: FeatureCard, links: Links): Html {
+	const waits = card.waits ?? [];
+	if (waits.length === 0) return html``;
+	const each = waits.map((w) => {
+		if (w.drawer === undefined) return idHtml(w.id, links);
+		const text = escape(idText(w.id));
+		return html`<button type="button" class="open" data-feature="${escape(w.id)}"${w.drawer.read ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${text}: ${w.drawer.read ? 'its spec and Tickets' : 'where it is'}">${text}</button>`;
+	});
+	return html`<p class="meta waits">Waits on ${waits.length === 1 ? 'Feature' : 'Features'} ${joinHtml(each, html`, `)}</p>`;
 }
 
 const feature = (card: FeatureCard, links: Links) =>
@@ -1741,6 +1806,9 @@ function causeHtml(card: WaitingCard): Html {
 	// a Feature handed back for its Review says its first Open issue, not the reason's words
 	const open = firstOpenIssueLine(card.handBack?.open);
 	if (open !== null) return html`<p class="cause open-issue">${escape(open)}</p>`;
+	// a Feature handed back for its Blocking Features says what they ask of the person; the drawer holds the recorded reason
+	const blocked = blockedSentence(card);
+	if (blocked !== null) return html`<p class="cause">${escape(blocked)}</p>`;
 	const raw = (card.handBack?.why ?? '').trim();
 	if (raw === '') return html``;
 	const head = raw.split('\n')[0]?.trim() ?? '';
@@ -1777,6 +1845,7 @@ function waitingCard(card: WaitingCard, links: Links): Html {
 		progressHtml(card.progress),
 		joinHtml([
 			whyHtml(card, u),
+			waitsHtml(card, links),
 			stoppedHtml(card),
 			notesHtml(card),
 			pullHtml(card),
@@ -2168,7 +2237,7 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 		card,
 		links,
 		count,
-		html`${place}${notesHtml(card)}${pullHtml(card)}${earlierHtml(card)}`,
+		html`${place}${waitsHtml(card, links)}${notesHtml(card)}${pullHtml(card)}${earlierHtml(card)}`,
 		est
 	);
 }
@@ -2243,7 +2312,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 		card,
 		links,
 		html``,
-		joinHtml([now, notesHtml(card)]),
+		joinHtml([now, waitsHtml(card, links), notesHtml(card)]),
 		actions,
 		'',
 		back === undefined ? '' : pullBackHtml(back),
@@ -2330,7 +2399,7 @@ function shelfCard(card: ShelfCard, links: Links): Html {
 		card,
 		links,
 		html`<p class="meta count">${shelfLine(card)}</p>`,
-		html`${notesHtml(card)}${earlierHtml(card)}`,
+		html`${waitsHtml(card, links)}${notesHtml(card)}${earlierHtml(card)}`,
 		// the date and Give the Go each a flex item, so they sit apart and the button wraps under the date where the card is narrow
 		joinHtml([updated === '' ? html`` : html`<span>${updated}</span>`, giveTheGo(card, links)])
 	);
@@ -2420,12 +2489,28 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
+// The sentence of a Feature handed back with needs info because Tickets of it wait on Blocking Features, which names each one its build recorded: "Another Feature has to merge first: see to Feature #471, then give the Go again."; null for any other waiting Feature, which needs info alone does not tell from
+function blockedSentence(card: WaitingCard): string | null {
+	const ids = card.handBack?.blocking ?? [];
+	const first = card.waitingTickets[0];
+	if (ids.length === 0 || card.answer?.stranded !== undefined) return null;
+	if ((first?.why ?? card.why) !== NEEDS_INFO) return null;
+	const names = ids.map(idText);
+	const last = names.at(-1) ?? '';
+	const one = names.length === 1;
+	const list = one ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
+	return `${one ? 'Another Feature has' : 'Other Features have'} to merge first: see to ${one ? 'Feature' : 'Features'} ${list}, then give the Go again.`;
+}
+
 // What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
 function remedyText(card: WaitingCard, u: Unblock | null): string {
 	// the card's label says what the next run does; this says why
 	if (card.answer?.stranded !== undefined)
 		return 'The run that took it ended without saying how the Feature stands.';
 	if (u === null) return 'Look into why the last build failed, then give the Go again.';
+	// needs info for a Blocking Feature is no question to answer
+	const blocked = blockedSentence(card);
+	if (blocked !== null) return blocked;
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
@@ -2580,10 +2665,17 @@ function pullCause(card: PullCard): Cause {
 }
 
 // One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason and the Next step), its Cause's one-sentence move, and the card's own action
-function yourRow(card: FeatureCard, cause: Cause, action: Html, links: Links): Html {
+// `move` is a sentence of the Feature's own that stands in for its Cause's: a Feature handed back for its Blocking Features is no question to answer
+function yourRow(
+	card: FeatureCard,
+	cause: Cause,
+	action: Html,
+	links: Links,
+	move: string | null = null
+): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
-	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(causeWords(cause).move)}</p>${act}</article>`;
+	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(move ?? causeWords(cause).move)}</p>${act}</article>`;
 }
 
 // A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
@@ -2611,14 +2703,26 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
 	for (const c of all.waiting) {
 		const cause = cardCause(c);
-		add(cause, yourRow(c, cause, waitingAction(c, unblock(c, links), links), links));
+		add(
+			cause,
+			yourRow(c, cause, waitingAction(c, unblock(c, links), links), links, blockedSentence(c))
+		);
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
 		const link = pullLinkHtml(c.url, html`Open pull request`);
 		const back =
 			c.back === undefined ? html`` : waitingAction(c.back, unblock(c.back, links), links);
-		add(cause, yourRow(c, cause, joinHtml([link, back]), links));
+		add(
+			cause,
+			yourRow(
+				c,
+				cause,
+				joinHtml([link, back]),
+				links,
+				c.back === undefined ? null : blockedSentence(c.back)
+			)
+		);
 	}
 	const groups = joinHtml(
 		CAUSES.flatMap((cause) => {

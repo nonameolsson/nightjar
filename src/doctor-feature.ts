@@ -1,6 +1,8 @@
 // `nightjar doctor FEATURE`: each open Ticket of a Feature against the Ticket contract, and the Feature's Tickets against each other, with no machine check and nothing written to the Tracker.
 import { makeAdapters } from './adapters.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { blockingFeatures } from './blocking-features.js';
+import type { CodeHost } from './code-host.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
@@ -10,16 +12,20 @@ import { say, why } from './say.js';
 import type { ItemId, Tracker } from './tracker.js';
 
 // One line per open Ticket: its reference, then `ok` or each fault; then one line per fault of the Feature as a whole.
-// `workflows` are the names of the Workflows factory.json defines. Gives the number of lines that fail.
+// `workflows` are the names of the Workflows factory.json defines. With `host`, a Ticket that waits on another Feature
+// names that Blocking Feature, its pull request and where it stands (src/blocking-features.ts); without, only the blocker.
+// Gives the number of lines that fail.
 export async function checkFeatureTickets(
 	tracker: Tracker,
 	feature: ItemId,
 	workflows: readonly string[],
-	tell: (line: string) => void
+	tell: (line: string) => void,
+	host?: Pick<CodeHost, 'openPull' | 'mergedPulls' | 'branchPrefixes'>
 ): Promise<number> {
 	const [item, tickets] = await Promise.all([tracker.feature(feature), tracker.tickets(feature)]);
 	const ref = (id: ItemId) => tracker.reference(id).text;
-	const across = checkTickets(item, tickets, workflows, ref);
+	const blocking = host === undefined ? [] : await blockingFeatures(tickets, tracker, host);
+	const across = checkTickets(item, tickets, workflows, ref, blocking);
 	let failing = 0;
 	for (const [id, faults] of across.tickets) {
 		if (faults.length > 0) failing += 1;
@@ -78,6 +84,7 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 	if (!top.ok) return refuse('not inside a git checkout');
 	const root = top.out.trim();
 	let tracker: Tracker;
+	let host: CodeHost;
 	let reach: RepoReach | null;
 	let workflows: string[];
 	try {
@@ -88,6 +95,7 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 			...(o.gh === undefined ? {} : { gh: o.gh })
 		});
 		tracker = adapters.tracker;
+		host = adapters.codeHost;
 		const own = adapters.repoName;
 		reach =
 			own === null
@@ -104,7 +112,8 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 		const repo = repoNote(o.feature, (await tracker.feature(o.feature)).body, reach);
 		say(repo.line);
 		failing =
-			(repo.failing ? 1 : 0) + (await checkFeatureTickets(tracker, o.feature, workflows, say));
+			(repo.failing ? 1 : 0) +
+			(await checkFeatureTickets(tracker, o.feature, workflows, say, host));
 	} catch (fault) {
 		return refuse(`cannot read the Feature ${o.feature}: ${why(fault)}`);
 	}
