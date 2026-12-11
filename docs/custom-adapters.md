@@ -111,6 +111,8 @@ To let a Source's Features be found again on your Tracker, give it one more opti
 		featuresFrom: todo('featuresFrom'),
 ```
 
+Have `standing` say `closed: true` for an item closed on your Tracker: the Case file of `nightjar diagnose` says so first. Without it the Case file says nothing of it.
+
 To let a Tracker build a lone issue (an issue with no sub-issues, open or closed, and no parent) as a Feature of one Ticket, set `loneIssues: true` on it. Then `assignedFeatures` and `feature` list such an issue with `lone: true`; `tickets` returns the issue itself as its one Ticket, ready whether or not it carries the ready Signal; and `standing` gives `parent` for an item with no Tickets of its own that is a Ticket of another. Without `loneIssues` the Tracker lists no such issue and builds nothing for one: say it only when the Tracker can tell whether an issue has sub-issues.
 
 To let a Source with `"go": true` give its Features the Go ([ADR 0003](adr/0003-a-source-may-give-a-standing-go.md)), give the Tracker two more optional methods. Without `assign`, intake and `nightjar doctor` refuse such a Source and name the method. Without `trusts`, they take the owner only from `factory.json`'s `trusted` list.
@@ -231,6 +233,16 @@ To let `--watch` run Explorations and `nightjar doctor` list them, give the Trac
 		// Tracker made the item). Any item will do, a Feature or not, a Ticket too; a pull request
 		// is no item to explore.
 		explorations: todo('explorations'),
+```
+
+To let `nightjar doctor FEATURE`, and a build's comment, Status note and draft pull request, name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, bar one thing: a Feature whose every open Ticket waits outside it is still handed back before any Session. `doctor` and the build then name only the blocking item.
+
+```js
+		// the Feature that owns the item `id`, as { id, title, body }, read now: the item itself
+		// when it is a Feature (it has Tickets, or is of the type that plays the Feature), else its
+		// parent (GitHub: the sub-issue parent; Azure DevOps: the Hierarchy-Reverse link); null for
+		// an item with neither, such as a lone issue or a Ticket with no parent
+		featureOf: todo('featureOf'),
 ```
 
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.

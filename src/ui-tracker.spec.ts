@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -23,6 +23,7 @@ import {
 	listsFrom,
 	openOnce,
 	openPageTracker,
+	readFeature,
 	readUpcoming,
 	TRACKER_EVERY_MS,
 	watchTracker,
@@ -30,7 +31,7 @@ import {
 	type TrackerLists,
 	type Upcoming
 } from './ui-tracker.js';
-import { ticketCommitMessage } from './worktree.js';
+import { branchFor, ticketCommitMessage } from './worktree.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -174,6 +175,140 @@ describe('readUpcoming with the Code host', () => {
 		expect(got.queue).toEqual([
 			{ id: '1', title: 'Saved filters', ticketCounts: { total: 2, closed: 1 } }
 		]);
+	});
+});
+
+// Ann's Features whose Tickets wait on Tickets of other Features: #20 is on her Shelf, #21 has the Go, #22 needs info and waits on two Features, #23 is on her Shelf with a Ticket built and one that waits; #10 is hers and #11 is Bob's, so on no page of hers
+const blockedTracker = () =>
+	new FakeTracker('ann', () => at)
+		.add({ id: '101', title: 'Save a view' })
+		.add({ id: '10', title: 'Saved views', assignees: ['ann'], children: ['101'] })
+		.add({ id: '111', title: 'Chart a view' })
+		.add({ id: '11', title: 'Team reports', assignees: ['bob'], children: ['111'] })
+		.add({ id: '201', title: 'Export a view', signals: ['ready'], blockedBy: ['101'] })
+		.add({ id: '20', title: 'Export views', assignees: ['ann'], children: ['201'] })
+		.add({ id: '211', title: 'Copy a link', signals: ['ready'], blockedBy: ['101'] })
+		.add({
+			id: '21',
+			title: 'Share views',
+			assignees: ['ann'],
+			signals: ['go'],
+			children: ['211']
+		})
+		.add({ id: '221', title: 'Print a view', signals: ['ready'], blockedBy: ['101'] })
+		.add({ id: '222', title: 'Print a chart', signals: ['ready'], blockedBy: ['111'] })
+		.add({
+			id: '22',
+			title: 'Print views',
+			assignees: ['ann'],
+			signals: ['needsInfo'],
+			children: ['221', '222']
+		})
+		.add({ id: '231', title: 'Rename a view', open: false })
+		.add({ id: '232', title: 'Rename in a link', signals: ['ready'], blockedBy: ['101'] })
+		.add({ id: '23', title: 'Rename views', assignees: ['ann'], children: ['231', '232'] });
+
+describe('readUpcoming of the Blocking Features', () => {
+	const read = (tracker: FakeTracker, codeHost = new FakeCodeHost()) =>
+		readUpcoming({ tracker, person: 'ann', hosts: { tracker, codeHost } }, () => at);
+
+	it('gives each Feature of the Queue, Waiting on you and the Shelf the Features its Tickets wait on, in the order of its Tickets', async () => {
+		const got = await read(blockedTracker());
+		expect(got.blocking).toEqual(
+			new Map([
+				['20', ['10']],
+				['21', ['10']],
+				['22', ['10', '11']],
+				['23', ['10']]
+			])
+		);
+	});
+
+	it('gives a Feature with an open pull request its Blocking Features, though it is on no list of Ann’s', async () => {
+		const tracker = blockedTracker()
+			.add({ id: '241', title: 'Close it out', signals: ['ready'], blockedBy: ['101'] })
+			.add({ id: '24', title: 'Closed out', assignees: ['bob'], children: ['241'] });
+		const codeHost = new FakeCodeHost();
+		await codeHost.push('/w/24', 'factory/24-closed-out');
+		await codeHost.createDraft({
+			title: 'Closed out',
+			head: 'factory/24-closed-out',
+			base: 'main',
+			body: `Nightjar built part of #24.\n\n${featureMarker('24')}`
+		});
+		const got = await readUpcoming(
+			{ tracker, person: 'ann', codeHost, hosts: { tracker, codeHost } },
+			() => at
+		);
+		expect(got.blocking?.get('24')).toEqual(['10']);
+	});
+
+	it('reads a Blocking Feature that several cards name once, in the Tracker and on the Code host', async () => {
+		const tracker = blockedTracker();
+		const codeHost = new FakeCodeHost();
+		const standing = vi.spyOn(tracker, 'standing');
+		const featureOf = vi.spyOn(tracker, 'featureOf');
+		const openPull = vi.spyOn(codeHost, 'openPull');
+		await read(tracker, codeHost);
+		// #10 stands for #20, #21, #22 and #23 and is read once; #11 once for #22
+		expect(standing.mock.calls.filter(([id]) => id === '10')).toHaveLength(1);
+		expect(standing.mock.calls.filter(([id]) => id === '11')).toHaveLength(1);
+		expect(featureOf.mock.calls.filter(([id]) => id === '101')).toHaveLength(1);
+		expect(
+			openPull.mock.calls.filter(([branch]) => branch === branchFor('10', 'Saved views'))
+		).toHaveLength(1);
+	});
+
+	it('reads them again at the next read', async () => {
+		const tracker = blockedTracker();
+		const standing = vi.spyOn(tracker, 'standing');
+		await read(tracker);
+		await read(tracker);
+		expect(standing.mock.calls.filter(([id]) => id === '10')).toHaveLength(2);
+	});
+
+	it('gives a Lone issue blocked by a Ticket of another Feature its wait, as a Feature of one Ticket', async () => {
+		const tracker = blockedTracker()
+			.add({ id: '30', title: 'One-off', assignees: ['ann'], blockedBy: ['101'] })
+			.add({ id: '31', title: 'Idea', assignees: ['ann'] });
+		const got = await read(tracker);
+		expect(got.blocking?.get('30')).toEqual(['10']);
+		expect(got.blocking?.has('31')).toBe(false);
+	});
+
+	it('gives none on a Tracker that cannot tell a Ticket’s Feature, and reads no Tickets for it', async () => {
+		const tracker = blockedTracker();
+		const tickets = vi.spyOn(tracker, 'tickets');
+		// a Tracker module written before featureOf
+		Object.defineProperty(tracker, 'featureOf', { value: undefined });
+		const got = await read(tracker);
+		expect(got.blocking).toBeUndefined();
+		expect(tickets).not.toHaveBeenCalled();
+	});
+
+	it('gives none on a page that holds no Tracker and Code host whole', async () => {
+		const got = await readUpcoming({ tracker: blockedTracker(), person: 'ann' }, () => at);
+		expect(got.blocking).toBeUndefined();
+	});
+
+	it('leaves out a Feature whose Tickets cannot be read, and still gives the lists and the others', async () => {
+		const tracker = blockedTracker();
+		const tickets = tracker.tickets;
+		// the Tickets of #21 cannot be read, as the Tracker answers a read of them with a fault
+		Object.defineProperty(tracker, 'tickets', {
+			value: (id: string) => (id === '21' ? Promise.reject(new Error('gh: HTTP 502')) : tickets(id))
+		});
+		const got = await read(tracker);
+		expect(got.queue.map((q) => q.id)).toEqual(['21']);
+		expect(got.blocking?.has('21')).toBe(false);
+		expect(got.blocking?.get('20')).toEqual(['10']);
+	});
+
+	it('writes nothing', async () => {
+		const tracker = blockedTracker();
+		const before = structuredClone([...tracker.items.values()]);
+		await read(tracker);
+		expect([...tracker.items.values()]).toEqual(before);
 	});
 });
 
@@ -421,6 +556,82 @@ describe('the page over what it read of the Tracker', () => {
 		const waiting = mat(panels({ last, fault: null }), 'waiting');
 		expect(waiting).toContain('1 of 1 Ticket built now');
 		expect(waiting).toContain('pull request #100</a>');
+	});
+
+	describe('a card that waits on a Blocking Feature', () => {
+		const onTracker: Links = {
+			...NO_LINKS,
+			tracker: 'GitHub',
+			issue: (id) => `https://github.com/o/app/issues/${id}`
+		};
+		const card = (html: string, state: string, title: string) =>
+			mat(html, state)
+				.split('<article')
+				.find((c) => c.includes(title)) ?? '';
+		const waits = (c: string) => /<p class="meta waits">.*?<\/p>/.exec(c)?.[0] ?? '';
+		// a title's own button: it also reads the Feature's spec and Tickets (`data-read`) when the page reads the Tracker
+		const opener = (id: string, read = true) =>
+			`<button type="button" class="open" data-feature="${id}"${read ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show #${id}: ${read ? 'its spec and Tickets' : 'where it is'}">#${id}</button>`;
+		const readBlocked = async (opens = true) => {
+			const tracker = blockedTracker();
+			const last = await readUpcoming(
+				{ tracker, person: 'ann', hosts: { tracker, codeHost: new FakeCodeHost() } },
+				() => at
+			);
+			return renderPanels(
+				root,
+				readFactory(root, { now: () => at, alive: () => true }),
+				onTracker,
+				{ last, fault: null },
+				opens
+			);
+		};
+
+		it('says "Waits on Feature #10" on a Shelf card and a Queue card, #10 opening its drawer as #10 is on the page', async () => {
+			const html = await readBlocked();
+			expect(waits(card(html, 'shelf', 'Export views'))).toBe(
+				`<p class="meta waits">Waits on Feature ${opener('10')}</p>`
+			);
+			expect(waits(card(html, 'queue', 'Share views'))).toBe(
+				`<p class="meta waits">Waits on Feature ${opener('10')}</p>`
+			);
+			// the drawer it opens is on the page
+			expect(html).toContain('<div data-drawer="10">');
+		});
+
+		it('says "Waits on Features #10, #11" on a Waiting on you card, #11 linking to the Tracker as it is on no page of Ann’s', async () => {
+			const html = await readBlocked();
+			expect(waits(card(html, 'waiting', 'Print views'))).toBe(
+				`<p class="meta waits">Waits on Features ${opener('10')}, <a class="ext" href="https://github.com/o/app/issues/11" target="_blank" rel="noreferrer noopener" title="Open #11 on GitHub">#11</a></p>`
+			);
+		});
+
+		it('opens a drawer that holds only what the page knows, with no read of the Tracker, as a title does', async () => {
+			const html = await readBlocked(false);
+			expect(waits(card(html, 'queue', 'Share views'))).toBe(
+				`<p class="meta waits">Waits on Feature ${opener('10', false)}</p>`
+			);
+		});
+
+		it('names #11 as plain text where the Tracker has no page for it', async () => {
+			const tracker = blockedTracker();
+			const last = await readUpcoming(
+				{ tracker, person: 'ann', hosts: { tracker, codeHost: new FakeCodeHost() } },
+				() => at
+			);
+			const html = panels({ last, fault: null });
+			expect(waits(card(html, 'waiting', 'Print views'))).toContain(`, #11</p>`);
+		});
+
+		it('marks no card that waits on nothing, the Blocking Feature’s own among them', async () => {
+			const html = await readBlocked();
+			expect(card(html, 'shelf', 'Saved views')).not.toContain('Waits on');
+		});
+
+		it('draws no line with no Blocking Feature read', async () => {
+			const html = panels({ last: await read(blockedTracker()), fault: null });
+			expect(html).not.toContain('Waits on Feature');
+		});
 	});
 
 	describe('the Shelf', () => {
@@ -1080,5 +1291,46 @@ describe('the page over what it read of the Tracker', () => {
 				expect(overview).toContain(head);
 			}
 		});
+	});
+});
+
+describe('readFeature and the Blocking Features', () => {
+	// Feature #1's Ticket #2 waits on #11, a Ticket of Feature #10, whose draft is open
+	const world = async () => {
+		const tracker = new FakeTracker('ann')
+			.add({ id: '11', title: 'Their Ticket' })
+			.add({ id: '10', title: 'Other Feature', signals: ['go'], children: ['11'] })
+			.add({ id: '2', title: 'Ours', signals: ['ready'], blockedBy: ['11'] })
+			.add({ id: '1', title: 'Our Feature', assignees: ['ann'], children: ['2'] });
+		const codeHost = new FakeCodeHost();
+		const pull = await codeHost.createDraft({
+			title: 'Other Feature',
+			head: branchFor('10', 'Other Feature'),
+			base: 'main',
+			body: 'Built.'
+		});
+		return { tracker, codeHost, pull };
+	};
+
+	it('names each waiting Ticket’s Blocking Feature and its pull request, and the check’s fault too', async () => {
+		const { tracker, codeHost, pull } = await world();
+		const detail = await readFeature(tracker, '1', [], { tracker, codeHost });
+		expect(detail.blocking).toEqual([
+			{
+				ticket: { id: '2', title: 'Ours' },
+				blocker: '11',
+				feature: { id: '10', title: 'Other Feature' },
+				pull: { reference: `#${String(pull.id)}`, url: pull.url },
+				state: 'draft'
+			}
+		]);
+		expect(detail.checks.tickets.get('2')?.join(' ')).toContain('Feature #10');
+	});
+
+	it('reads none without a Tracker and Code host to read them through', async () => {
+		const { tracker } = await world();
+		const detail = await readFeature(tracker, '1', []);
+		expect(detail.blocking).toEqual([]);
+		expect(detail.checks.tickets.get('2')?.join(' ')).toContain('It is blocked by #11');
 	});
 });

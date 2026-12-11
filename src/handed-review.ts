@@ -1,7 +1,7 @@
-// What a build records when it hands a Feature back for its Review (`HandedReview`, src/status-shape.ts), as the schema the `needs-info` event in status.json and the Logbook's `handed` note both read it with. Each field reads as absent where an older file lacks it or a hand edit made it something else, so a bad value costs only itself.
+// What a build records when it hands a Feature back for its Review (`HandedReview`, src/status-shape.ts), or with Tickets that wait on Blocking Features (`HandedBlocked`), as the schema the `needs-info` event in status.json and the Logbook's `handed` note both read it with. Each field reads as absent where an older file lacks it or a hand edit made it something else, so a bad value costs only itself.
 import { z } from 'zod';
 import type { ReviewIssue } from './prompt.js';
-import type { HandedReview, OpenIssue } from './status-shape.js';
+import type { HandedBlocked, HandedReview, OpenIssue } from './status-shape.js';
 
 const OpenIssueSchema = z.object({
 	axis: z.enum(['standards', 'spec']).optional().catch(undefined),
@@ -48,3 +48,12 @@ export const handedReviewOf = (record: HandedReview): HandedReview => ({
 	...(record.head === undefined ? {} : { head: record.head }),
 	...(record.reviewUsd === undefined ? {} : { reviewUsd: record.reviewUsd })
 });
+
+// What a hand-back with Tickets that wait on Blocking Features records of them (`HandedBlocked`, src/status-shape.ts), read the same way: absent where an older file lacks it or a hand edit spoiled it.
+export const handedBlockedShape = {
+	blocking: z.array(z.string()).readonly().optional().catch(undefined)
+};
+
+// The Blocking Features a record names, in the shape a note or event is written with: nothing when it names none.
+export const handedBlockedOf = (record: HandedBlocked): HandedBlocked =>
+	record.blocking === undefined ? {} : { blocking: record.blocking };

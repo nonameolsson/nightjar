@@ -833,8 +833,8 @@ button.copy { background: var(--bg); border: 1px solid var(--line-strong); borde
 button.copy:hover { background: var(--surface-2); }
 button.open { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; min-height: 24px; padding: 0; text-align: left; }
 button.open:hover { text-decoration: underline; text-underline-offset: 2px; }
-:is(.who, .col-title) button.open { font-weight: 500; text-decoration: underline 1px transparent; text-underline-offset: 3px; }
-:is(.who, .col-title) button.open:hover { text-decoration-color: currentColor; }
+:is(.who, .col-title, .waits) button.open { font-weight: 500; text-decoration: underline 1px transparent; text-underline-offset: 3px; }
+:is(.who, .col-title, .waits) button.open:hover { text-decoration-color: currentColor; }
 a.open { align-items: center; display: inline-flex; min-height: 24px; }
 a.book-link { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; text-decoration-color: color-mix(in oklab, var(--muted) 30%, var(--bg)); }
 a.book-link:hover { color: var(--ink); text-decoration-color: currentColor; }

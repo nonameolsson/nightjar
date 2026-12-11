@@ -155,7 +155,20 @@ A Ticket on the Tracker is held to the same contract before its Session. One wit
 - a Feature with no open Tickets, since a build has nothing to do;
 - a `**Workflow:**` line naming a Workflow `factory.json` does not have.
 
-It reads only what every Tracker gives (the Feature, its Tickets and their blockers), and changes nothing.
+The fault of an open blocker outside the Feature names its **Blocking Feature** (the blocker itself, when it is a Feature), that Feature's pull request with its address or that it has none yet, where it stands and the Next step that fits:
+
+| Where it stands                                         | Next step                                       |
+| ------------------------------------------------------- | ----------------------------------------------- |
+| no Go yet: no Go and no pull request                    | give the Blocking Feature the Go                |
+| queued: the Go, no pull request yet                     | wait for it, then give the Go again             |
+| draft open: its pull request is open                    | merge that pull request, then give the Go again |
+| waits on a person: needs info or needs a person         | see to the Blocking Feature                     |
+| merged, the blocker still open: its pull request merged | close the blocker, then give the Go again       |
+| the blocker has no Feature: a lone issue, or no parent  | close the blocker, then give the Go again       |
+
+Only the first level is read: what the Blocking Feature itself waits on is not. A Tracker without `featureOf` ([custom-adapters.md](custom-adapters.md)) names only the blocker.
+
+It reads the Feature, its Tickets and their blockers, and for each open blocker outside the Feature, that blocker's Feature, its Signals and its pull request on the Code host; it changes nothing.
 
 `nightjar create --dry-run FILE` reads the file and says what it would make, making nothing, and names the Workflow the Feature builds on: its `**Workflow:**` line, else `defaultWorkflow`. A file out of this shape is refused before anything is made, with every fault and its line, and so is a `**Workflow:**` line naming a Workflow `factory.json` does not have (outside a checkout with a `factory.json`, the dry run names the line unchecked).
 

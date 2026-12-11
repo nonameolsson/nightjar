@@ -71,6 +71,20 @@ describe('the Tracker contract', () => {
 		await expect(caseNamed('comments as the signed-in').run(harness)).rejects.toThrow();
 	});
 
+	it('fails a Tracker that names no Feature for a Ticket, or one for an item with no parent', async () => {
+		const none = broken(() => ({ featureOf: () => Promise.resolve(null) }));
+		await expect(caseNamed('names, when it can, the Feature').run(none)).rejects.toThrow();
+		const always = broken((t) => ({ featureOf: () => t.feature('1') }));
+		await expect(caseNamed('names, when it can, the Feature').run(always)).rejects.toThrow();
+	});
+
+	it('passes a Tracker without featureOf, which names only the blocking item', async () => {
+		const without = broken(() => ({ featureOf: undefined }));
+		await expect(
+			caseNamed('names, when it can, the Feature').run(without)
+		).resolves.toBeUndefined();
+	});
+
 	it('fails a Tracker whose references all read the same', async () => {
 		const harness = broken(() => ({ reference: (id) => ({ id, text: 'the Feature' }) }));
 		await expect(caseNamed('gives each Ticket a reference').run(harness)).rejects.toThrow();
