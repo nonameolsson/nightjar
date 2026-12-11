@@ -26,7 +26,7 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 
 ### Your move
 
-**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it, each with one line of what to do and the buttons for where you do it:
+**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it, each with one line of what to do and the buttons for where you do it. A Cause with two Features or more gets a heading with its count; a Cause with one Feature gets no heading, and its row starts with the Cause's name instead:
 
 | Cause | Buttons |
 |---|---|

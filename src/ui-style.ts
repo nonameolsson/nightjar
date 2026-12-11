@@ -809,8 +809,9 @@ tr[hidden] { display: none; }
 .entry > .who a.book-link { margin-left: 0; }
 a.ext { color: inherit; text-decoration: none; }
 a.ext:hover { text-decoration: underline; }
-a.act { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-card); color: var(--ink); display: inline-flex; font-size: 12.5px; font-weight: 500; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; transition: background-color 120ms ease-out; white-space: nowrap; }
-a.act:hover { background: var(--surface-2); text-decoration: none; }
+/* an action is a link out, or a button that opens the drawer (Open the Feature): one look for both */
+a.act, button.act { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-card); color: var(--ink); cursor: pointer; display: inline-flex; font-family: inherit; font-size: 12.5px; font-weight: 500; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; transition: background-color 120ms ease-out; white-space: nowrap; }
+a.act:hover, button.act:hover { background: var(--surface-2); text-decoration: none; }
 /* Give the Go, the one action that starts work, is the page's one filled button, in the accent */
 a.act[aria-label^="Give the Go"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 a.act[aria-label^="Give the Go"]:hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
@@ -850,6 +851,8 @@ button.close:hover { background: var(--surface-2); }
 #feature-body > h2 { display: none; }
 .move { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; padding: 10px 14px; }
 .move p { margin: 4px 0; }
+/* the drawer's actions sit side by side: a gap between them, so they never touch */
+.move .act + .act { margin-left: 8px; }
 .move .mover { font-size: 13.5px; font-weight: 600; margin: 0 0 2px; }
 .move .mover.done { color: var(--muted); }
 .track { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 0; }
@@ -1512,24 +1515,28 @@ span.wm-fact .fm { vertical-align: -2px; }
 /* Your move is flat rows, as Linear lists issues: each Cause a quiet head over a Hairline, each Feature one row split from the next by a Hairline; the amber stays on the band's mark and count */
 .causes:has(.yrow) { margin-top: 8px; padding: 0; }
 .causes > .empty { margin: 0; padding: 4px 2px; }
-.cgroup + .cgroup h3 { margin-top: 16px; }
-.cgroup h3 { align-items: center; border-bottom: 1px solid var(--line); color: var(--muted); display: flex; font-size: 12.5px; font-weight: 500; gap: 4px; margin: 0; padding: 6px 0; }
+.cgroup h3 { align-items: center; border-bottom: 1px solid var(--line); color: var(--ink); display: flex; font-size: 12.5px; font-weight: 600; gap: 4px; margin: 0; padding: 6px 0; }
+/* a group of one row has no head: the row starts the group, on a Hairline of its own */
+.cgroup.lone { border-top: 1px solid var(--line); }
+.cgroup.lone + .cgroup.lone { border-top: 0; }
+.cgroup + .cgroup:not(.lone) h3, .cgroup:not(.lone) + .cgroup.lone { margin-top: 16px; }
 .cgroup h3 .tally { background: none; color: var(--muted); font-weight: 500; min-width: 0; padding: 0; }
 .cgroup h3 .tally::before { content: "· " / ""; }
-/* a pull request's Cause wears its fact's chip, in Ink at the head's size */
-.cgroup h3 .pf { background: none; border: 0; color: var(--ink); font-size: 12.5px; font-weight: 500; padding: 0; }
+/* a pull request's Cause wears its fact's mark, with no wash: in Ink at the head's size and weight, as every other Cause's label, so no group outshouts the ones above it */
+:is(.cgroup h3, .yrow .clabel) .pf { background: none; border: 0; color: var(--ink); font-size: inherit; font-weight: inherit; line-height: inherit; padding: 0; }
 .cgroup .rows { display: grid; }
 .yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 16px; grid-template-areas: "who move act"; grid-template-columns: auto minmax(0, 1fr) auto; min-height: 40px; padding: 6px; }
 .yrow:hover { background: var(--surface-2); }
 .yrow p { margin: 0; }
 .yrow .who { grid-area: who; white-space: nowrap; }
 .yrow .who b { display: inline; font-size: 12px; margin: 0 6px 0 0; }
-/* the row's move is a sentence, not the drawer's move box that shares its class */
-.yrow .move { background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 13px; grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* the row's move is a sentence, not the drawer's move box that shares its class: in Ink, as it is what the person came for; a lone row's Cause label leads it, in Ink semibold */
+.yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: 13px; grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
 .yrow .act { align-items: center; display: flex; gap: 6px; grid-area: act; }
-.yrow .act a.act { margin-left: 0; }
-.yrow .act a.act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 6px; }
-.yrow .act a.act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }
+.yrow .clabel { font-weight: 600; margin-right: 4px; }
+.yrow .act .act { margin-left: 0; }
+.yrow .act .act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 6px; }
+.yrow .act .act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: 13px; gap: 8px; padding: 8px 12px; }
@@ -1909,7 +1916,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
@@ -1955,7 +1962,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
 	.yrow .who { white-space: normal; }
 	.yrow .move { white-space: normal; }
-	.yrow .act a.act:not([aria-label^="Give the Go"]) { padding: 0 12px 0 0; }
+	.yrow .act .act:not([aria-label^="Give the Go"]) { padding: 0 12px 0 0; }
 	.yrow .act { flex-wrap: wrap; margin-top: 2px; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }

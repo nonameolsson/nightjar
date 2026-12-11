@@ -3213,8 +3213,10 @@ describe('nightjar ui audit fixes', () => {
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		return { page, style };
 	};
+	// the rule a selector leads, alone or first in a list (`a.act, button.act {`)
 	const rule = (style: string, selector: string) =>
-		style.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+		style.split('\n').find((l) => l.startsWith(`${selector} {`) || l.startsWith(`${selector}, `)) ??
+		'';
 
 	it('has a status region outside the panels that stays out of sight', async () => {
 		const { page, style } = await css();
@@ -6920,8 +6922,10 @@ describe('nightjar ui Logbook page', () => {
 
 describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () => {
 	const styleOf = (page: string) => page.split('<style>')[1]?.split('</style>')[0] ?? '';
+	// the rule a selector leads, alone or first in a list (`a.act, button.act {`)
 	const rule = (style: string, selector: string) =>
-		style.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+		style.split('\n').find((l) => l.startsWith(`${selector} {`) || l.startsWith(`${selector}, `)) ??
+		'';
 
 	// a Session with a folded result, and a Logbook with a decision, a Session, a hand-over and its build in flight
 	const seed = () => {
