@@ -16,7 +16,7 @@ The page is one panel on a warm neutral canvas, with the views down a sidebar at
 
 Building, spend and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from the Tracker `factory.json` names, read as a run reads it, for the person a run builds for, when the page opens and once a minute, so all three show while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet** and **Measures**, then the pages of their own, such as **Workflows**. The page explains none of its marks in place: the **?** button at the top of every view and page opens **How this works**, which says what that page is for, links to each part of this guide that covers it, and opens the whole of it with **Read more** (see [The Handbook](#the-handbook)).
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures** and the **Survey**, then the pages of their own, such as **Workflows**. The page explains none of its marks in place: the **?** button at the top of every view and page opens **How this works**, which says what that page is for, links to each part of this guide that covers it, and opens the whole of it with **Read more** (see [The Handbook](#the-handbook)).
 
 A Feature's title on Waiting on you, the Queue or the Shelf opens its detail panel (Escape or Close shuts it), read from the Tracker as it opens: the spec, then its Tickets in Build order, each open or closed with its Signals, what blocks it, and its acceptance criteria folded until opened. A Lone issue's body is both its spec and its one Ticket. Tracker text shows as Markdown with its HTML stripped, so a body cannot run anything on the page; a failed read says why in the panel, with a link to the Feature on the Tracker. The page reads the Tracker and never assigns, comments or moves a Tracker state (ADR 0009, ADR 0002).
 
@@ -151,6 +151,10 @@ The Overview keeps one line of the last 30 days under its Last seven days counts
 The pull requests, and when their Builds began, come from each Feature's Logbook in `.factory/logbook/`, the Builds from the Logbooks and the ledger as the Fleet reads them, and the costs from `.factory/runs.jsonl`; a Feature built again on the same branch counts as one pull request, and a draft that no Build of its Logbook holds counts as a pull request but has no time or cost to measure.
 
 Merges and Autonomy ask the Code host which of those pull requests merged, when, and who made their commits (`pullState`; GitHub and Azure Repos have it), at most once an hour, and keep the answers in `.factory/measures.json` for 180 days, enough for 90 days and the 90 before; a merged pull request is not asked about again, and a pull request opened since the last read shows as "not read yet" ("of 19 drafts, 6 not read yet"), and the tab's heading says when the merges were last read ("merges read 09:56 PM, once an hour"), apart from the run header's read of the open pull requests. A Code host module without `pullState` ([Custom adapters](../custom-adapters.md)) gets the tab without Autonomy, merges and the spend per merged pull request, and the tab says why in plain words. Nothing is sent anywhere: the measures come from `.factory/` and the Code host alone.
+
+## Survey
+
+The **Survey** tab (`/#survey`) shows the newest Survey that `nightjar survey` wrote: where the code is large, busy and untested, and every candidate the Survey ranked, each on a card. A card's **Make this the Feature** makes that candidate a Feature on the Tracker with no Signal, only when you press it ([Make this the Feature](survey.md#make-this-the-feature)). What it draws is in [The Survey tab](survey.md#the-survey-tab).
 
 ## A Feature's page: Copy Case file
 

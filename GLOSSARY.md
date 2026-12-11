@@ -368,7 +368,7 @@ One Session, started by a person, that only reads: it reads four sources of the 
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
 
 **Survey**:
-One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and proposes one refactor of code that is hard to change as a Feature file. Nightjar writes the file; a person reads it, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
+One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and ranks up to five refactors of code that is hard to change, each a candidate with a Feature file of its own. Nightjar writes the top one as the plan file and keeps them all in the Survey's file; a person picks one, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
 _Avoid_: architecture review, audit, scan, analysis
 
 **Correction**:
@@ -384,9 +384,9 @@ A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on t
 _Avoid_: guide page, doc page, post
 
 **Handbook**:
-The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, and the open Article's sections (ADR 0044).
+The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, and the open Article's sections (ADR 0045).
 _Avoid_: help center, docs page, manual
 
 **How this works**:
-The box a page's **?** button opens: what that view or page is for, the first sentence of its section of an Article, a link to each part under that section, and Read more, which opens the section in the Handbook. Read from the Articles, never written apart from them; the page explains none of its marks in place (ADR 0044).
+The box a page's **?** button opens: what that view or page is for, the first sentence of its section of an Article, a link to each part under that section, and Read more, which opens the section in the Handbook. Read from the Articles, never written apart from them; the page explains none of its marks in place (ADR 0045).
 _Avoid_: help, tooltip, Key, legend

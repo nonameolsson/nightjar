@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readHandbook, sectionOf } from './handbook/handbook.js';
+import { VIEWS } from './ui-views.js';
 import {
 	HOW_AT,
 	HOW_VIEWS,
@@ -20,7 +21,7 @@ describe('How this works', () => {
 			expect(article, place).toBeDefined();
 			if (article !== undefined) expect(sectionOf(article, at.anchor), place).not.toBeNull();
 		}
-		expect(HOW_VIEWS).toEqual(['today', 'board', 'table', 'overview', 'fleet', 'measures']);
+		expect(HOW_VIEWS).toEqual(VIEWS.map(([v]) => v));
 	});
 
 	it('titles each place as a sentence names it', () => {

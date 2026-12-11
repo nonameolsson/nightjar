@@ -647,7 +647,7 @@ const openAt = (parts: readonly Part[]) => {
 	return ended >= 0 ? ended : parts.length - 1;
 };
 
-// The run card: the map of the build's parts, the table of the same, the legend, and the open part's entries.
+// The run card: the map of the build's parts, the table of the same, and the open part's entries.
 export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
 	if (parts.length === 0) return html``;
 	const open = openAt(parts);

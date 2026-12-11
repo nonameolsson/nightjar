@@ -81,7 +81,7 @@ html { accent-color: var(--accent); caret-color: var(--accent); scrollbar-color:
 .how-open:hover { border-color: var(--muted); color: var(--ink); }
 .how-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .how-open[data-how] { display: none; }
-body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#panels[data-view="board"]) .how-open[data-how="board"], body:has(#panels[data-view="table"]) .how-open[data-how="table"], body:has(#panels[data-view="overview"]) .how-open[data-how="overview"], body:has(#panels[data-view="fleet"]) .how-open[data-how="fleet"], body:has(#panels[data-view="measures"]) .how-open[data-how="measures"] { display: inline-flex; }
+body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#panels[data-view="board"]) .how-open[data-how="board"], body:has(#panels[data-view="table"]) .how-open[data-how="table"], body:has(#panels[data-view="overview"]) .how-open[data-how="overview"], body:has(#panels[data-view="fleet"]) .how-open[data-how="fleet"], body:has(#panels[data-view="measures"]) .how-open[data-how="measures"], body:has(#panels[data-view="survey"]) .how-open[data-how="survey"] { display: inline-flex; }
 #top header:not(:has(> .state + .read)) > .how-open { margin-left: auto; }
 .pagebar > .how-open { margin-left: auto; }
 .pagebar-do + .how-open { margin-left: 0; }
@@ -197,7 +197,7 @@ small { font-size: 12px; }
 .note { font-size: 12.5px; }
 ul, ol { list-style: none; margin: 4px 0; padding: 0; }
 pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); margin: 8px 0 0; max-height: 14rem; overflow: auto; padding: 8px 10px; white-space: pre-wrap; }
-#panels[data-view="today"] :is(.board, .table, .overview, .fleet, .measures), #panels[data-view="board"] :is(.today, .table, .overview, .fleet, .measures), #panels[data-view="table"] :is(.today, .board, .overview, .fleet, .measures), #panels[data-view="overview"] :is(.today, .board, .table, .fleet, .measures), #panels[data-view="fleet"] :is(.today, .board, .table, .overview, .measures), #panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet) { display: none; }
+#panels[data-view="today"] :is(.board, .table, .overview, .fleet, .measures, .survey), #panels[data-view="board"] :is(.today, .table, .overview, .fleet, .measures, .survey), #panels[data-view="table"] :is(.today, .board, .overview, .fleet, .measures, .survey), #panels[data-view="overview"] :is(.today, .board, .table, .fleet, .measures, .survey), #panels[data-view="fleet"] :is(.today, .board, .table, .overview, .measures, .survey), #panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet, .survey), #panels[data-view="survey"] :is(.today, .board, .table, .overview, .fleet, .measures) { display: none; }
 .egg, .slot:empty { border-radius: 50%; display: inline-block; flex: none; height: 14px; position: relative; vertical-align: middle; width: 14px; }
 .egg { background: var(--built); }
 .egg::after { border: solid var(--on-fill); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; left: 5px; position: absolute; top: 2.5px; transform: rotate(45deg); width: 3px; }
@@ -737,6 +737,80 @@ tr[hidden] { display: none; }
 	/* a Retro's side on one line: the counts it rests on in Muted at the cell's start, its figure at the end, so the figures line up down the column and a row is one line, not two */
 	.retros td small { float: left; margin-right: 12px; }
 }
+/* The Survey tab: a head of what was surveyed and the Session's summary, a scatter of every measured file, a card per candidate and the measures as tables. Its one hue is Focus Blue on a focused or hovered number; a file's dots are one ink, solid where a test names it and hollow where none does, and a candidate's files are Ink discs numbered by its rank, the same disc its card leads with. Its type keeps the Measures' ramp: a 14px body, 13px secondary lines, 16px section heads and card titles, the title 20px */
+.survey { font-size: 14px; line-height: 1.45; max-width: 76rem; }
+.survey small, .survey code { font-size: 13px; }
+.survey .shead h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 20px; font-weight: 600; gap: 2px 12px; letter-spacing: -0.01em; }
+.survey .shead h2 small { font-weight: 400; letter-spacing: 0; }
+.survey .sfacts { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; gap: 2px 16px; margin: 4px 0 0; }
+.survey .sfacts b { color: var(--ink); font-weight: 500; }
+.survey .ssummary { font-size: 16px; line-height: 1.5; margin: 16px 0 0; max-width: 70ch; text-wrap: pretty; }
+.survey .slede { font-size: 13px; margin: 6px 0 0; max-width: 70ch; text-wrap: pretty; }
+.survey .empty { line-height: 1.5; max-width: 70ch; text-wrap: pretty; }
+.survey h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 16px; font-weight: 600; gap: 2px 10px; letter-spacing: -0.005em; margin: 32px 0 8px; }
+.survey h3 small { font-weight: 400; }
+/* the newest Survey cannot be read: in Ink, led by Waiting on you's amber diamond, as a fault the person acts on */
+.survey .sfault { align-items: baseline; display: flex; gap: 8px; margin: 12px 0; max-width: 75ch; text-wrap: pretty; }
+.survey .sfault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
+/* a table or the scatter scrolls sideways inside its own box where the window is narrower, so its text never shrinks past reading */
+.survey .swide { max-width: 100%; overflow-x: auto; }
+/* the scatter: the axes and ticks in the bars' 55% Ink, the medians dashed in Muted, labels 12px Muted */
+.survey .plot { margin: 0; }
+.survey .plot svg { display: block; height: auto; max-width: 54rem; min-width: 600px; overflow: visible; width: 100%; }
+.survey .plot text { fill: var(--muted); font-family: var(--sans); font-size: 12px; }
+.survey .axis line { stroke: var(--bar); stroke-width: 1; }
+.survey .medians line { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; }
+.survey .tested circle { fill: var(--bar); }
+.survey .untested circle { fill: var(--bg); stroke: var(--bar); stroke-width: 1.5; }
+/* a candidate's file: an Ink disc with its rank in Paper, ringed in Paper so two that touch stay apart; hovered or focused, a Focus Blue ring */
+.survey .pick circle { fill: var(--ink); stroke: var(--bg); stroke-width: 1.5; }
+.survey .pick text { dominant-baseline: central; fill: var(--bg); font-size: 11.5px; font-weight: 600; pointer-events: none; text-anchor: middle; }
+.survey .pick a:hover circle { stroke: var(--accent); stroke-width: 2; }
+.survey .pick a:focus-visible { outline: none; }
+.survey .pick a:focus-visible circle { stroke: var(--accent); stroke-width: 3; }
+/* the scatter's key, under it: each mark it draws and its words */
+.survey .skey { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 18px; margin: 6px 0 0; }
+.survey .skey li { align-items: center; display: inline-flex; gap: 6px; }
+.survey .skey i { display: inline-block; flex: none; }
+.survey .k-tested, .survey .k-untested { border-radius: 50%; height: 7px; width: 7px; }
+.survey .k-tested { background: var(--bar); }
+.survey .k-untested { border: 1.5px solid var(--bar); }
+.survey .k-median { border-top: 1px dashed var(--muted); width: 16px; }
+.survey :is(.srank, .k-pick) { align-items: center; background: var(--ink); border-radius: 50%; color: var(--bg); display: inline-flex; flex: none; font-size: 12px; font-style: normal; font-weight: 600; height: 20px; justify-content: center; width: 20px; }
+/* a candidate's card: on Paper inside a Hairline, as a card is, led by its rank's disc, its title and its kind as a Muted chip */
+.survey .scards { display: grid; gap: 12px; margin: 0; }
+.survey .scard { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px 10px; scroll-margin-top: 16px; }
+.survey .scard:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.survey .schead { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.survey .schead h4 { color: var(--ink); font-size: 16px; font-weight: 600; margin: 0; text-wrap: balance; }
+.survey .skind { border: 1px solid var(--line); border-radius: 9999px; color: var(--muted); font-size: 12px; padding: 1px 8px; }
+.survey .swhy { line-height: 1.5; margin: 8px 0 0; max-width: 70ch; text-wrap: pretty; }
+.survey .sadr { color: var(--muted); font-size: 13px; margin: 4px 0 0; max-width: 70ch; text-wrap: pretty; }
+.survey .sadr span { color: var(--ink); font-weight: 500; margin-right: 4px; }
+/* Make this the Feature, under the Tickets; the Feature it made, or why the page cannot make it, in its place */
+.survey .smake { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 10px 0 2px; }
+.survey .smake p { font-size: 13px; margin: 0; max-width: 70ch; text-wrap: pretty; }
+.survey .smake .fresult { max-width: 70ch; }
+/* the card's files and the measures: Hairline-ruled rows with tabular figures, as the Retros' tables are */
+.survey table { font-size: 13px; margin-top: 8px; width: auto; }
+.survey tbody tr { height: auto; }
+.survey :is(th, td) { padding: 4px 24px 4px 0; }
+.survey :is(th, td):last-child { padding-right: 0; }
+.survey thead th { color: var(--muted); font-weight: 500; }
+.survey tbody th { font-weight: 400; text-align: left; }
+.survey td:first-child { color: var(--ink); }
+.survey :is(th, td).n { font-variant-numeric: tabular-nums; text-align: right; }
+.survey .stable h4 { color: var(--muted); font-size: 13px; font-weight: 500; margin: 16px 0 4px; }
+.survey .stable h4 small { font-weight: 400; }
+/* a card's Tickets, folded as the daily table is, numbered in the Feature file's order */
+.survey .stickets > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: 13px; gap: 8px; list-style: none; margin-top: 6px; min-height: 28px; }
+.survey .stickets > summary::-webkit-details-marker { display: none; }
+.survey .stickets > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.survey .stickets[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.survey .stickets > summary:hover { color: var(--ink); }
+.survey .stickets > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.survey .stickets ol { list-style: decimal; margin: 2px 0 4px; padding-left: 22px; }
+.survey .stickets li { padding-block: 2px; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
 .entry > .who > b { flex-basis: 100%; }
 .entry > .who a.book-link { margin-left: 0; }

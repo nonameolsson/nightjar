@@ -10,7 +10,15 @@ import { EXTERNAL } from './ui-links.js';
 const GITHUB = 'https://github.com/nonameolsson/nightjar';
 
 // every place a ? button stands: each view of the page, and each page of its own
-export const HOW_VIEWS = ['today', 'board', 'table', 'overview', 'fleet', 'measures'] as const;
+export const HOW_VIEWS = [
+	'today',
+	'board',
+	'table',
+	'overview',
+	'fleet',
+	'measures',
+	'survey'
+] as const;
 export type HowPlace = (typeof HOW_VIEWS)[number] | 'workflows' | 'logbook' | 'session';
 
 interface HowAt {
@@ -28,6 +36,7 @@ export const HOW_AT: Readonly<Record<HowPlace, HowAt>> = {
 	overview: { slug: 'ui', anchor: 'the-overview', said: 'the Overview' },
 	fleet: { slug: 'ui', anchor: 'the-fleet-stop-give-the-go-take-over', said: 'the Fleet' },
 	measures: { slug: 'ui', anchor: 'measures', said: 'Measures' },
+	survey: { slug: 'survey', anchor: 'the-survey-tab', said: 'the Survey tab' },
 	workflows: { slug: 'workflows', anchor: '', said: 'the Workflows page' },
 	logbook: { slug: 'logbook', anchor: '', said: 'the Logbook' },
 	session: { slug: 'logbook', anchor: 'a-sessions-page', said: "a Session's page" }

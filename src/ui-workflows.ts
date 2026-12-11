@@ -694,14 +694,14 @@ function markAt(who: Who, cx: number, cy: number): Html {
 	return shape[who];
 }
 
-// A mark on its own, for a legend or a list: a small SVG of the one shape.
+// A mark on its own, for a list: a small SVG of the one shape.
 const markIcon = (who: Who) =>
 	html`<svg class="wf-mark" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${markAt(who, 7, 7)}</svg>`;
 
 // The id of a box's detail on the page. A `:` is no part of a map's anchor, so no box's id is another map's.
 const boxId = (map: WorkflowMap, at: number) => `${map.anchor}:${String(at + 1)}`;
 
-// A box's own round, drawn on the map: every cap but the check's fix rounds, which every box that runs the check has and the legend says once.
+// A box's own round, drawn on the map: every cap but the check's fix rounds, which every box that runs the check has and the line under the map says once.
 const drawnCap = (b: MapBox): Cap | undefined => b.caps.find((c) => c.kind !== 'check');
 
 // A round's words on its loop line, short enough to sit over a box.
@@ -943,7 +943,7 @@ const firstOpen = (map: WorkflowMap) =>
 		map.boxes.findIndex((b) => b.kind === 'step')
 	);
 
-// The build loop's panel: its heading with the Map and Table switch, the map (or the table), its legend, then the open box's detail.
+// The build loop's panel: its heading with the Map and Table switch, the map (or the table), the line under it, then the open box's detail.
 function loopHtml(map: WorkflowMap): Html {
 	const open = firstOpen(map);
 	const panels = joinHtml(map.boxes.map((b, i) => boxPanel(b, boxId(map, i), i === open)));
