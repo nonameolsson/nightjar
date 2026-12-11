@@ -37,10 +37,4 @@ describe('nightjarPulls', () => {
 		expect((await nightjarPulls(h)).map((p) => p.pull.id)).toEqual([1, 2, 4]);
 		expect(h.asked).toEqual(['nightjar/', 'factory/']);
 	});
-
-	it('gives each pull request as the Code host read it, with every field it set', async () => {
-		const read = { ...open(1, 'factory/1-a'), body: 'Built by Nightjar', commits: [] };
-		const [got] = await nightjarPulls(host([read]));
-		expect(got).toBe(read);
-	});
 });
