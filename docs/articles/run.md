@@ -60,7 +60,7 @@ nightjar doctor
 
 | Command                | What it does                                                                                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| `init`                 | Asks for the Tracker and Code host, writes `factory.json`, creates the Signal labels and the Nightjar mark's label, checks the logins. See [`nightjar init` in full](first-feature.md#nightjar-init-in-full). |
+| `init`                 | Asks for the Tracker and Code host, writes `factory.json`, creates the Signal labels and the Nightjar mark's label, checks the logins. See [`nightjar init` in full](init.md). |
 | `doctor`               | Checks this machine and `factory.json`, lists the Features it would build, builds nothing. Start here, and run it any time something is wrong. `--dry-run` is its old name and still works. |
 | `doctor FEATURE`       | Checks that Feature's open Tickets against the Ticket contract, with no machine check, and prints one line per Ticket: `ok` or each fault. Also reports faults across the Tickets (see [the Ticket contract](../ticket-contract.md)). Writes nothing to the Tracker; exits 1 when any fails. |
 | `retro [--create]` | Reads the sessions of the last 30 days that failed or were handed back, the Review's issues, the Preflight's questions and the Corrections on Nightjar's merged pull requests, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`, recording what it found in `.factory/retros/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](retro.md). |
