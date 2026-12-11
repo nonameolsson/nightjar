@@ -26,7 +26,7 @@ import type {
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
 import { DEFAULT_MARK } from '../signals.js';
-import { logTail } from '../log-tail.js';
+import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { why } from '../say.js';
 import {
@@ -1116,11 +1116,13 @@ export class AzureReposCodeHost implements CodeHost {
 		if (logId != null) log = await this.quietly(`${build}/logs/${String(logId)}?${API}`, logText);
 		const issues = [step, job].flatMap((r) => r?.issues ?? []);
 		const errors = lines(...issues.filter((i) => i.type === 'error').map((i) => i.message));
-		const failure = {
+		const read = log !== null && log.trim() !== '' ? log : null;
+		const failure: Omit<FailedCheck, 'check'> = {
 			job: job.name,
 			step: step?.name ?? '',
 			// an expired log, or a token that may not read it, leaves the errors the build reported
-			logTail: log !== null && log.trim() !== '' ? logTail(log) : errors || said.logTail
+			logTail: read === null ? errors || said.logTail : logTail(read),
+			...(read === null ? {} : { log: wholeLog(read) })
 		};
 		this.builds.set(buildId, failure);
 		return { check, ...failure };

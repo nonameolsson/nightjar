@@ -369,10 +369,14 @@ export function failedAt(f: FailedCheck): string {
 		.join(', ');
 }
 
-// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, and its log cut from the middle to the same budget.
-export function pullChecksReport(failed: readonly FailedCheck[]): string {
+// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, its log cut from the middle to the same budget, and the file holding its whole log when saved. With the report goes `whole`: the saved files of the logs it cut from the middle, in the checks' order, which the Pull-check fix's prompt offers the check reader for. A log that fit the report, or has no file, is not among them.
+export function pullChecksGate(
+	failed: readonly FailedCheck[],
+	saved: readonly (string | undefined)[] = []
+): { report: string; whole: string[] } {
 	const parts = [`Red: ${failed.map((f) => f.check).join(', ')}`];
-	for (const f of failed) {
+	const whole: string[] = [];
+	for (const [i, f] of failed.entries()) {
 		const lines = plain(f.logTail).replaceAll('\r\n', '\n').trimEnd().split('\n');
 		const failures = new Map<string, Block | null>();
 		failuresIn(lines, new RegExp(DEFAULT_FAILING_TEST), failures);
@@ -383,8 +387,16 @@ export function pullChecksReport(failed: readonly FailedCheck[]): string {
 			new Map([...failures].flatMap(([name, b]) => (b === null ? [] : [[name, b.lines]])))
 		);
 		if (blocks !== null) own.push(blocks);
-		own.push(outputSection('The log', lines).text);
+		const file = saved[i];
+		if (file !== undefined) {
+			own.push(
+				`The whole log, without colour codes or times, is in \`${file}\`: grep it for what is cut here.`
+			);
+		}
+		const output = outputSection('The log', lines);
+		own.push(output.text);
+		if (output.cut && file !== undefined) whole.push(file);
 		parts.push(own.join('\n\n'));
 	}
-	return parts.join('\n\n');
+	return { report: parts.join('\n\n'), whole };
 }
