@@ -15,7 +15,7 @@ export function setChecks(ado: FakeAzureDevOps, pull: Pull, checks: PullChecks):
 			ado.status(pull.id, { name: f.check, state: 'failed', description: f.logTail });
 			continue;
 		}
-		const log = f.logTail.split('\n').map(stamp).join('\n');
+		const log = (f.log ?? f.logTail).split('\n').map(stamp).join('\n');
 		const buildId = ado.build([
 			{
 				name: f.job,

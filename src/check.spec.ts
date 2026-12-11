@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CHECK_OUTPUT, runCheck } from './check.js';
+import { CHECK_OUTPUT, pullLogPath, runCheck, savePullLogs } from './check.js';
 
 let dir: string;
 beforeEach(() => {
@@ -146,5 +146,37 @@ describe('runCheck', () => {
 			expect(red.cut).toBe(true);
 			expect(red).not.toHaveProperty('saved');
 		});
+	});
+});
+
+describe('savePullLogs', () => {
+	it('writes each log to a file of its own that no commit holds, and gives the paths by check', () => {
+		const git = (...args: string[]) =>
+			execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+		git('init', '-q');
+		const paths = savePullLogs(dir, ['first\n\u001b[31mred\u001b[0m', undefined, 'third']);
+		expect(paths).toEqual([pullLogPath(1), undefined, pullLogPath(3)]);
+		expect(pullLogPath(1)).toBe('.factory/check/pull/1.log');
+		expect(readFileSync(join(dir, pullLogPath(1)), 'utf8')).toBe('first\nred');
+		expect(readFileSync(join(dir, pullLogPath(3)), 'utf8')).toBe('third');
+		expect(existsSync(join(dir, pullLogPath(2)))).toBe(false);
+		git('add', '-A');
+		expect(git('status', '--porcelain', '--ignored=no')).toBe('');
+	});
+
+	it('removes what an earlier round left, so no stale log stays beside the new ones', () => {
+		savePullLogs(dir, ['a', 'b', 'c']);
+		expect(savePullLogs(dir, ['x'])).toEqual([pullLogPath(1)]);
+		expect(readFileSync(join(dir, pullLogPath(1)), 'utf8')).toBe('x');
+		expect(existsSync(join(dir, pullLogPath(2)))).toBe(false);
+		expect(existsSync(join(dir, pullLogPath(3)))).toBe(false);
+		expect(savePullLogs(dir, [undefined])).toEqual([undefined]);
+		expect(existsSync(join(dir, pullLogPath(1)))).toBe(false);
+	});
+
+	it('names no file it could not write', () => {
+		// `.factory` is a file, so no folder can be made in it
+		writeFileSync(join(dir, '.factory'), '');
+		expect(savePullLogs(dir, ['a'])).toEqual([undefined]);
 	});
 });

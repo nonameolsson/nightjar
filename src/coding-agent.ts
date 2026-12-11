@@ -207,8 +207,10 @@ export interface FixRequest extends Work {
 	readonly round: number;
 	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape; for a Quick round, the quick command's
 	readonly tail: string;
-	// the file holding the whole output, relative to the worktree, when `tail` cut the output and names that file (the check's output log, or a Quick round's quick log): the prompt then offers the check reader for it. Left out when the output was not cut or not saved; a Pull-check fix's `tail` is a Code host's log tail and has none.
+	// the file holding the whole output, relative to the worktree, when `tail` cut the output and names that file (the check's output log, or a Quick round's quick log): the prompt then offers the check reader for it. Left out when the output was not cut or not saved; a Pull-check fix's logs are `wholeLogs`.
 	readonly whole?: string;
+	// a Pull-check fix: the files holding the whole log of each failed check whose log `tail` cut and names (src/check.ts, `PULL_LOGS`), in the checks' order: the prompt offers the check reader for them. Left out where the report cut none that was saved, as for a Code host that gives only a log tail.
+	readonly wholeLogs?: readonly string[];
 	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
 	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
@@ -741,7 +743,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					req.whole
 				);
 			}
-			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);
+			if (fresh === undefined) {
+				return pullChecksPrompt(setup.check, req.tail, setup.quickCheck, req.wholeLogs);
+			}
 			return freshPullChecksPrompt({
 				feature: fresh.feature,
 				base: req.at.base,
@@ -750,7 +754,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				check: setup.check,
 				...(setup.quickCheck === undefined ? {} : { quick: setup.quickCheck }),
 				...(setup.rules === undefined ? {} : { rules: setup.rules }),
-				report: req.tail
+				report: req.tail,
+				...(req.wholeLogs === undefined ? {} : { whole: req.wholeLogs })
 			});
 		};
 		return outcomeOf(

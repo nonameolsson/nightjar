@@ -521,6 +521,27 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
 	});
 
+	it('slides the drawer out faster than in, and folds a Mat with its cards cut to their box, never stretched or doubled', () => {
+		const ms = (rule: RegExp) => Number(rule.exec(STYLE)?.[1]);
+		const out = ms(/^#feature \{[^}]*transform (\d+)ms/m);
+		const into = ms(/^#feature\[open\] \{[^}]*transform (\d+)ms/m);
+		expect(out).toBeGreaterThan(0);
+		expect(out).toBeLessThan(into);
+		expect(STYLE).toContain(
+			'@starting-style {\n\t#feature[open] { opacity: 0; transform: translateX(32px); }'
+		);
+		expect(STYLE).toMatch(
+			/:root\[data-motion="fold"\]::view-transition-new\(\*\) \{[^}]*object-fit: none;/
+		);
+		expect(STYLE).toContain(
+			':root[data-motion="fold"]::view-transition-old(.card) { animation: none; opacity: 0; }'
+		);
+		// the rest of the page stands still while the Mats move
+		expect(STYLE).toContain(
+			':root[data-motion="fold"]::view-transition-group(root) { animation: none; }'
+		);
+	});
+
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
 		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
 		expect(STYLE).toMatch(

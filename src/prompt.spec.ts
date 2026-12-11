@@ -18,6 +18,7 @@ import {
 	freshPullChecksPrompt,
 	fixPrompt,
 	proofPrompt,
+	pullChecksPrompt,
 	judgePrompt,
 	questionList,
 	questionRounds,
@@ -938,6 +939,50 @@ describe('the check reader offer', () => {
 	it('is left out without that file', () => {
 		expect(fixPrompt(1, 3, 'make check', 'r')).not.toContain(READER);
 		expect(quickPrompt(1, 2, 'make quick', 'make check', 'r')).not.toContain(READER);
+	});
+
+	describe('of a Pull-check fix', () => {
+		const first = '.factory/check/pull/1.log';
+		const third = '.factory/check/pull/3.log';
+		const fresh = (whole?: readonly string[]) =>
+			freshPullChecksPrompt({
+				feature,
+				base: 'origin/main',
+				diff: { text: '', truncated: false },
+				allowed: [],
+				check: 'make check',
+				report: 'r',
+				...(whole === undefined ? {} : { whole })
+			});
+
+		it('is made for a cut log in the words the fix round uses, resumed or fresh', () => {
+			const fix = fixPrompt(1, 3, 'make check', 'r', undefined, [], undefined, true, first);
+			const words =
+				/This report cut it: instead of reading .*? It is a choice: Nightjar does not require the call\./s;
+			const sentence = words.exec(fix)?.[0] ?? '';
+			expect(sentence).toContain(READER);
+			expect(pullChecksPrompt('make check', 'r', undefined, [first])).toContain(sentence);
+			expect(fresh([first])).toContain(sentence);
+		});
+
+		it('names each of several cut logs', () => {
+			for (const prompt of [
+				pullChecksPrompt('make check', 'r', undefined, [first, third]),
+				fresh([first, third])
+			]) {
+				expect(prompt).toContain(READER);
+				expect(prompt).toContain(`\`${first}\``);
+				expect(prompt).toContain(`\`${third}\``);
+				expect(prompt).toContain('grep that file for what is cut');
+			}
+		});
+
+		it('is left out where the report cut no saved log', () => {
+			expect(pullChecksPrompt('make check', 'r')).not.toContain(READER);
+			expect(pullChecksPrompt('make check', 'r', undefined, [])).not.toContain(READER);
+			expect(fresh()).not.toContain(READER);
+			expect(fresh([])).not.toContain(READER);
+		});
 	});
 });
 

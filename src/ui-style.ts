@@ -1866,15 +1866,34 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .entry.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 .tally.pulse { animation: pulse 900ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes land { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes fade-in { from { opacity: 0; } }
 @keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
 button, a.act, a.book-link, .wf-nav a, .side a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, text-decoration-color 120ms ease-out; }
 .wm-box { transition: fill 150ms ease-out, stroke 150ms ease-out; }
 button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
-#feature[open] { animation: drawer-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }
-#feature[open]::backdrop { animation: scrim-in 200ms ease-out; }
+/* The drawer slides in from the right edge and back out to it, faster out than in; the page script empties it only once it is gone (src/browser/feature.ts) */
+#feature { opacity: 0; transform: translateX(24px); transition: opacity 120ms ease-in, transform 160ms cubic-bezier(0.4, 0, 1, 1), overlay 160ms allow-discrete, display 160ms allow-discrete; }
+#feature[open] { opacity: 1; transform: none; transition: opacity 120ms ease-out, transform 260ms cubic-bezier(0.16, 1, 0.3, 1), overlay 260ms allow-discrete, display 260ms allow-discrete; }
+#feature::backdrop { opacity: 0; transition: opacity 160ms ease-in, overlay 160ms allow-discrete, display 160ms allow-discrete; }
+#feature[open]::backdrop { opacity: 1; transition-duration: 200ms; transition-timing-function: ease-out; }
+@starting-style {
+	#feature[open] { opacity: 0; transform: translateX(32px); }
+	#feature[open]::backdrop { opacity: 0; }
+}
+/* A Mat folded or unfolded by hand (foldInPlace in src/browser/page.ts): each Mat and card is its own group that moves and resizes into place; its picture is never stretched but cut to its box, so words keep their size, and a Mat's old head fades out quickly over its new one. The rest of the page stands still */
+:root[data-motion="fold"]::view-transition-group(*) { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+:root[data-motion="fold"]::view-transition-image-pair(*) { border-radius: 8px; overflow: clip; }
+:root[data-motion="fold"]::view-transition-old(*), :root[data-motion="fold"]::view-transition-new(*) { block-size: 100%; height: 100%; object-fit: none; object-position: left top; }
+:root[data-motion="fold"]::view-transition-old(*) { animation: vt-out 120ms ease-in both; }
+:root[data-motion="fold"]::view-transition-new(*) { animation: vt-in 200ms 60ms ease-out both; }
+/* a card that stays in view shows only its new picture, cut to its box as the box resizes, since two pictures of reflowed words read as a blur; the cards of a Mat that folds fade with it, and those of a Mat that unfolds arrive inside its picture */
+:root[data-motion="fold"]::view-transition-old(.card) { animation: none; opacity: 0; }
+:root[data-motion="fold"]::view-transition-new(.card) { animation: none; }
+:root[data-motion="fold"]::view-transition-group(root) { animation: none; }
+:root[data-motion="fold"]::view-transition-old(root), :root[data-motion="fold"]::view-transition-new(root) { animation: none; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; } }
 .wf-box.wf-in { animation: panel-in 220ms cubic-bezier(0.16, 1, 0.3, 1); }
-@keyframes drawer-in { from { opacity: 0; transform: translateX(32px); } 35% { opacity: 1; } }
-@keyframes scrim-in { from { opacity: 0; } }
 @keyframes panel-in { from { opacity: 0.35; transform: translateY(4px); } }
 /* Work in flight moves, once per building Feature: the progress ring's arc runs round its track; a card with no ring (no Tickets counted) and a Table row shuttle the running Step's fill instead. Every other building mark stands still, and a Logbook's one loop is the dashed ring round its part in flight */
 .ring-run { animation: turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-linecap: round; stroke-opacity: 0.8; stroke-width: 2; transform-box: fill-box; transform-origin: center; }
@@ -1884,8 +1903,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 @keyframes shuttle { to { background-position: 100% 0; } }
 @supports (interpolate-size: allow-keywords) {
 	:root { interpolate-size: allow-keywords; }
-	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
-	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)[open]::details-content { block-size: auto; }
+	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 200ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-in, content-visibility 200ms allow-discrete; }
+	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)[open]::details-content { block-size: auto; opacity: 1; transition: block-size 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms 40ms ease-out, content-visibility 240ms allow-discrete; }
 }
 @container board (min-width: 1080px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
@@ -2132,5 +2151,5 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.lb-body .lb-table td:empty { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .chev { transition: none; } .ra { transition: none; } .table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; } .dk i { animation: none; } .entry.arrived { animation: none; } .yrow.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } .ra { transition: none; } .table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; } .dk i { animation: none; } .entry.arrived { animation: fade-in 240ms ease-out; } .yrow.arrived { animation: fade-in 240ms ease-out; } .tally.pulse { animation: none; } #feature, #feature[open] { transform: none; } :root[data-motion="fold"]::view-transition-old(*) { animation: none; } :root[data-motion="fold"]::view-transition-new(*) { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days):is(*, [open])::details-content { transition: opacity 160ms ease-out, content-visibility 160ms allow-discrete; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
 `;
