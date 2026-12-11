@@ -2,8 +2,149 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STYLE } from './ui-style.js';
 
+// A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
+function rowDisplayFaults(css: string): string[] {
+	const faults: string[] = [];
+	for (const { selectorList, body } of styleRules(css)) {
+		const display = /(?:^|[;\s{])display\s*:\s*([^;}]*)/.exec(body);
+		// `display: none` hides a row, so it never brings one back
+		if (!display || /^none\b/.test(display[1]?.trim() ?? '')) continue;
+		for (const selector of splitTop(selectorList, /,/)) {
+			if (hitsRow(selector)) faults.push(selector.replace(/\s+/g, ' ').trim());
+		}
+	}
+	return faults;
+}
+
+// Every style rule of the stylesheet, however many lines it takes, with those inside @media, @supports, @layer and @container; other at-rule blocks (@font-face, @keyframes) hold no selector a row can match.
+function styleRules(css: string): { selectorList: string; body: string }[] {
+	const rules: { selectorList: string; body: string }[] = [];
+	const walk = (text: string): void => {
+		let start = 0;
+		let i = 0;
+		while (i < text.length) {
+			const c = text[i];
+			if (c === '"' || c === "'") {
+				i = endOfString(text, i);
+			} else if (c === ';') {
+				start = ++i; // an at-rule with no block, such as @import
+			} else if (c === '{') {
+				const close = matchingBrace(text, i);
+				const prelude = text.slice(start, i).trim();
+				const inner = text.slice(i + 1, close);
+				if (!prelude.startsWith('@')) rules.push({ selectorList: prelude, body: inner });
+				else if (/^@(?:media|supports|layer|container)\b/.test(prelude)) walk(inner);
+				start = i = close + 1;
+			} else {
+				i++;
+			}
+		}
+	};
+	walk(css.replace(/\/\*[\s\S]*?\*\//g, ''));
+	return rules;
+}
+
+// The index just past the string that opens at `open`.
+function endOfString(text: string, open: number): number {
+	let i = open + 1;
+	while (i < text.length && text[i] !== text[open]) i += text[i] === '\\' ? 2 : 1;
+	return i + 1;
+}
+
+// The index of the `}` that closes the `{` at `open`, or the end of the text when none does.
+function matchingBrace(text: string, open: number): number {
+	let depth = 0;
+	let i = open;
+	while (i < text.length) {
+		const c = text[i];
+		if (c === '"' || c === "'") {
+			i = endOfString(text, i);
+			continue;
+		}
+		if (c === '{') depth++;
+		else if (c === '}' && --depth === 0) return i;
+		i++;
+	}
+	return text.length;
+}
+
+// Whether the selector's last compound is a `tr` without `:not([hidden])`, or an `:is()`/`:where()` list holding one.
+function hitsRow(selector: string): boolean {
+	const compound = lastCompound(selector);
+	if (/^tr(?![\w-])/.test(compound) && !compound.includes(':not([hidden])')) return true;
+	for (const match of compound.matchAll(/:(?:is|where)\(/g)) {
+		const open = match.index + match[0].length;
+		let depth = 1;
+		let end = open;
+		while (end < compound.length && depth > 0) {
+			if (compound[end] === '(') depth++;
+			else if (compound[end] === ')') depth--;
+			end++;
+		}
+		if (splitTop(compound.slice(open, end - 1), /,/).some(hitsRow)) return true;
+	}
+	return false;
+}
+
+// Split at the characters `sep` matches, outside parentheses and brackets.
+function splitTop(text: string, sep: RegExp): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let start = 0;
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i] ?? '';
+		if (c === '(' || c === '[') depth++;
+		else if (c === ')' || c === ']') depth--;
+		else if (depth === 0 && sep.test(c)) {
+			parts.push(text.slice(start, i));
+			start = i + 1;
+		}
+	}
+	parts.push(text.slice(start));
+	return parts;
+}
+
+function lastCompound(selector: string): string {
+	const compounds = splitTop(selector, /[\s>+~]/).filter((part) => part !== '');
+	return compounds[compounds.length - 1] ?? '';
+}
+
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
+	it('lets no rule set display on a table row without :not([hidden]), which would bring back a filtered row', () => {
+		expect(rowDisplayFaults('.table tbody tr { display: grid; }')).toEqual(['.table tbody tr']);
+		expect(rowDisplayFaults('.table tbody tr:not([hidden]) { display: grid; }')).toEqual([]);
+		expect(rowDisplayFaults('tr[hidden] { display: none; }')).toEqual([]);
+		expect(rowDisplayFaults('.a td, .b > tr.x { display: flex; }')).toEqual(['.b > tr.x']);
+		expect(rowDisplayFaults('.fleet tbody > tr.fwhy { display: none; }')).toEqual([]);
+		expect(rowDisplayFaults('tr > td { display: block; }')).toEqual([]);
+		expect(rowDisplayFaults('.t tr { color: red; }')).toEqual([]);
+		expect(rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr { display: grid; }\n}')).toEqual([
+			'.t tr'
+		]);
+		expect(
+			rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr:not([hidden]) { display: grid; }\n}')
+		).toEqual([]);
+		expect(rowDisplayFaults('.w :is(table, tr, td) { display: block; }')).toEqual([
+			'.w :is(table, tr, td)'
+		]);
+		expect(rowDisplayFaults('.w :is(table, tr:not([hidden]), td) { display: block; }')).toEqual([]);
+		// a rule over several lines, in a block over several lines, and one after a string holding a brace
+		expect(rowDisplayFaults('.t td,\n.t tr {\n\tcolor: red;\n\tdisplay: grid;\n}')).toEqual([
+			'.t tr'
+		]);
+		expect(
+			rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr\n\t{\n\t\tdisplay: flex\n\t}\n}')
+		).toEqual(['.t tr']);
+		expect(rowDisplayFaults('.q::before { content: "}"; }\n.t tr { display: grid; }')).toEqual([
+			'.t tr'
+		]);
+		expect(rowDisplayFaults('@font-face { font-family: x; }\n.t tr { display: grid; }')).toEqual([
+			'.t tr'
+		]);
+		expect(rowDisplayFaults(STYLE)).toEqual([]);
+	});
+
 	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and the same two under a theme the switch holds', () => {
 		expect(STYLE).toMatch(/^:root \{ color-scheme: light;/m);
 		expect(STYLE).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');

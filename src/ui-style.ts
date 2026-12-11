@@ -1930,7 +1930,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	/* the Table stacks each row as a block: the id before the title, then its State with time and cost at the end, then its Outcome and its Progress, each a line across the phone; the column heads stay as a row of sort buttons */
 	.table .scroll table { min-width: 0; }
 	.table :is(table, thead, tbody) { display: block; }
-	.table thead tr { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 14px; padding: 2px 8px; }
+	.table thead tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 14px; padding: 2px 8px; }
 	.table thead tr::before { color: var(--muted); content: "Sort" / ""; font-size: 12px; }
 	.table thead th { border: 0; padding: 0; }
 	.table tbody tr.group:not([hidden]) { display: block; height: auto; }
@@ -1970,7 +1970,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.fleet .buildrun { margin-left: -4px; }
 	.fleet .scroll > table > tbody > tr.fbuilds:not([hidden]) { display: block; padding: 0; }
 	.fleet tr.fbuilds > td { padding: 0 0 6px 16px; }
-	.fleet table.builds > tbody > tr { align-items: center; border-top: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "kind kind started started" "state base time cost" "out out out out" "links links links links"; grid-template-columns: minmax(0, 1fr) auto auto auto; height: auto; padding: 6px 8px 6px 0; }
+	.fleet table.builds > tbody > tr:not([hidden]) { align-items: center; border-top: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "kind kind started started" "state base time cost" "out out out out" "links links links links"; grid-template-columns: minmax(0, 1fr) auto auto auto; height: auto; padding: 6px 8px 6px 0; }
 	.fleet table.builds > tbody > tr > td:nth-child(1) { grid-area: kind; }
 	.fleet table.builds > tbody > tr > td:nth-child(2) { grid-area: state; }
 	.fleet table.builds > tbody > tr > td:nth-child(3) { grid-area: base; }
@@ -1994,7 +1994,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.split dl div { grid-template-columns: 1fr; }
 	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
 	.wf-stack table { min-width: 0; }
-	.wf-stack :is(table, tbody, tr, td) { display: block; }
+	.wf-stack :is(table, tbody, td) { display: block; }
+	.wf-stack tr:not([hidden]) { display: block; }
 	.wf-stack thead { display: none; }
 	.wf-stack tr { border-top: 1px solid var(--line); height: auto; padding: 8px 0; }
 	.wf-stack td { border: 0; display: grid; gap: 8px; grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
@@ -2007,7 +2008,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.lost summary .delta { grid-column: 3; justify-self: end; }
 	/* a Retro's table stacks: each measure's name across the phone, then Before, After and the change in three columns under the heads, so nothing scrolls sideways */
 	.retros :is(table, thead, tbody) { display: block; }
-	.retros tr { column-gap: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 0; }
+	.retros tr:not([hidden]) { column-gap: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 0; }
 	.retros thead tr { border-bottom: 1px solid var(--line); }
 	.retros thead td:empty { display: none; }
 	.retros :is(th, td), .retros :is(th, td):first-child, .retros thead :is(th, td) { border: 0; padding: 0; }
@@ -2038,7 +2039,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.lb-body .lb-table { overflow: visible; }
 	.lb-body .lb-table thead { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 	.lb-body .lb-table :is(table, tbody) { display: block; min-width: 0; }
-	.lb-body .lb-table tbody tr { border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 12px; height: auto; padding: 6px 8px; }
+	.lb-body .lb-table tbody tr:not([hidden]) { border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 12px; height: auto; padding: 6px 8px; }
 	.lb-body .lb-table td { border: 0; padding: 0; white-space: normal; }
 	.lb-body .lb-table tbody tr::after { content: ""; flex-basis: 100%; order: 1; }
 	.lb-body .lb-table td:nth-child(n + 3) { color: var(--muted); font-size: 12.5px; order: 2; }
