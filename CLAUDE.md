@@ -10,7 +10,7 @@ Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement c
 
 ## Build, lint, test
 
-Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise install`).
+Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise install`). In a Claude Code cloud session, `scripts/cloud-setup.sh` installs the sandbox's `bubblewrap` and `socat`, Node 24 and the dependencies; an environment's setup script runs it (`docs/articles/install.md`, "In a Claude Code cloud session").
 
 - `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background as `npm run check > <file> 2>&1`, with nothing after it, so the task's exit code is the check's. It reads the working tree as it runs: to keep editing meanwhile, check a `git worktree` of `HEAD` (symlink `node_modules`, as below). Run it before a commit (in a Nightjar Session, see the last bullet).
 - `npm test`: every spec (Vitest). One file: `npx vitest run src/build.spec.ts`; one test: `npx vitest run src/build.spec.ts -t 'hands back a Ticket'`.
