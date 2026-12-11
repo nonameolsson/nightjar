@@ -404,12 +404,15 @@ describe('nightjar sweep refuses', () => {
 		await refused(['sweep', '99'], /[Ww]ork item 99/, 1);
 	});
 
-	it('GitHub, whose issues have no level above them', async () => {
+	it('GitHub with tracker.reach "repo", as a Sweep’s Features are made in the repos it lists', async () => {
 		world({
 			tracker: { type: 'github', repo: 'o/r' },
 			codeHost: { type: 'github', repo: 'o/r' }
 		});
-		await refused(['sweep', '1'], /GitHub has no item one level above an issue/);
+		await refused(
+			['sweep', '1'],
+			/tracker\.reach: on GitHub a Sweep makes each repo's Feature in that repo, so `nightjar sweep` needs "reach": "owner"/
+		);
 	});
 });
 

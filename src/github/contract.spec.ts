@@ -26,6 +26,7 @@ import {
 	shelfContract,
 	statusNoteContract,
 	closeFeatureContract,
+	sweepMakerContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract,
@@ -50,7 +51,13 @@ const CONFIGURED: SignalNames = {
 
 // With a trusted list every author gets write access, so only the list can make the world's trust.
 const gitHubTracker =
-	(names: SignalNames, trust: 'write access' | 'trusted list') => (world: TrackerWorld) => {
+	(
+		names: SignalNames,
+		trust: 'write access' | 'trusted list',
+		// tracker.reach: "owner" reads every repo of o, and searches them all for Sweeps
+		reach: 'repo' | 'owner' = 'repo'
+	) =>
+	(world: TrackerWorld) => {
 		const { github, id } = gitHubWorld(world, names);
 		const list = trust === 'trusted list' ? world.trusted : undefined;
 		if (list) {
@@ -62,7 +69,7 @@ const gitHubTracker =
 			for (const person of world.trusted) github.grant(person, 'write');
 		}
 		return Promise.resolve({
-			tracker: new GitHubTracker('o/r', github.gh, names, list),
+			tracker: new GitHubTracker('o/r', github.gh, names, list, undefined, reach),
 			id: (key: string) => String(id(key))
 		});
 	};
@@ -281,6 +288,15 @@ describe('GitHubTracker meets the Tracker contract', () => {
 describe('GitHubTracker meets the creation contract', () => {
 	const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, 'write access');
 	for (const c of featureWriterContract) it(c.name, () => c.run(harness));
+});
+
+describe('GitHubTracker meets the SweepMaker contract', () => {
+	for (const reach of ['repo', 'owner'] as const) {
+		describe(`with tracker.reach "${reach}"`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, 'write access', reach);
+			for (const c of sweepMakerContract) it(c.name, () => c.run(harness));
+		});
+	}
 });
 
 describe('GitHubTracker meets the waitingOn contract', () => {

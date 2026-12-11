@@ -42,8 +42,8 @@ The Fleet tab of `nightjar ui` lists each Feature as one line, its Builds drawn 
 
 ## Many repos (Azure DevOps)
 
-On Azure Repos, one run can build in every repo of a project: a Feature names its repo with a `**Repo:**` line. A **Sweep** makes the same change in many repos, one Feature per repo, with `nightjar sweep`.
-[One run, many repos](write-a-feature.md#one-run-many-repos-azure-repos) and [a Sweep](write-a-feature.md#one-change-for-many-repos-a-sweep-azure-devops-boards)
+On Azure Repos, one run can build in every repo of a project: a Feature names its repo with a `**Repo:**` line. A **Sweep** makes the same change in many repos, one Feature per repo, with `nightjar sweep`; on GitHub it does so for a run with `"reach": "owner"`, making each Feature in its own repo.
+[One run, many repos](write-a-feature.md#one-run-many-repos-azure-repos) and [a Sweep](write-a-feature.md#one-change-for-many-repos-a-sweep)
 
 ## See the hierarchy in a GitHub Project
 

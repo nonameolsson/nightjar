@@ -150,9 +150,9 @@ A run with `"owner"` builds in every repo of the owner that has committed its ow
 
 A run with `"owner"` takes a lock for the owner, a file under `~/.nightjar/locks/` that holds the run's pid and its Home repo, and gives it back when the run ends. A second `"owner"` run on the same machine for the same owner refuses to start and names the run that holds the owner (its Home repo and pid); a run for another owner starts. A lock whose process has died, as after a crash or a kill, is taken over. The lock guards one machine: runs on two machines are guarded only by the working Signal, as before. `nightjar doctor` says the reach on its `reach` line.
 
-## One change for many repos: a Sweep (Azure DevOps Boards)
+## One change for many repos: a Sweep
 
-A Feature builds in exactly one repo, so the same change for fifty repos is fifty Features. Write it once as a **Sweep** and let Nightjar make them ([ADR 0023](../adr/0023-a-sweep-is-one-feature-per-repo.md)). A Sweep is a work item of the type one level above `featureType` on the project's backlog (an Epic over Features), with the spec in its body, a `**Repos:**` line listing the repos, and the Tickets every repo gets as its children:
+A Feature builds in exactly one repo, so the same change for fifty repos is fifty Features. Write it once as a **Sweep** and let Nightjar make them ([ADR 0023](../adr/0023-a-sweep-is-one-feature-per-repo.md)). On Azure DevOps Boards a Sweep is a work item of the type one level above `featureType` on the project's backlog (an Epic over Features); on GitHub it is any issue of the owner ([below](#a-sweep-on-github)). It holds the spec in its body, a `**Repos:**` line listing the repos, and the Tickets every repo gets as its children:
 
 ```markdown
 Replace the print calls with the logger.
@@ -172,7 +172,25 @@ nightjar sweep 40 --go     # also assigns each new Feature to you and gives it t
 - Run it again after you add a repo to the line and it makes only that repo's Feature. It **never edits** a Feature that exists, open or closed, so one that is mid-build, has answers or has a draft is never overwritten, and a change to the Sweep's spec does not reach the Features already made: edit them, or delete them and run the command again. A repo you take off the line keeps its Feature, and the command says so.
 - From then on each Feature is an ordinary one, with its own Go, Signals, Status note and draft pull request, built by a run in its repo or by one run that builds in many ([above](#one-run-many-repos-azure-repos)). The Sweep itself is never built: a run does not look for it (it is not of `featureType`), and `nightjar <sweep id>` refuses it, as does a build of any Feature whose body has a `**Repos:**` line.
 - An item that is not of the type one level above `featureType`, or that has no `**Repos:**` line, or no open Ticket, is refused with the reason, and nothing is made. If the Tracker fails part way, the command says what it made and exits 1; nothing is undone, and the Feature that failed stands as it is, so finish or delete it before you run the command again.
-- GitHub refuses `nightjar sweep` with a reason: its issues have no level above them. A Tracker module makes Sweeps with `sweep` and `createFeatureUnder` ([Custom Adapter modules](../custom-adapters.md)).
+- A Tracker module makes Sweeps with `sweep`, `createFeatureUnder` and `sweeps` ([Custom Adapter modules](../custom-adapters.md)).
+
+### A Sweep on GitHub
+
+On GitHub, `nightjar sweep` needs `"reach": "owner"` in the Home repo's `factory.json` ([One run for every repo of an owner](#one-run-for-every-repo-of-an-owner-github)), as it makes each Feature in its own repo; with `"repo"` it refuses and says so ([ADR 0026](../adr/0026-on-github-a-feature-builds-in-the-repo-it-lives-in.md)).
+
+- **The Sweep.** Any issue of the owner with a `**Repos:**` line is a Sweep, in whichever repo it lives. Name one of the Home repo by its number, `nightjar sweep 40`, and one of another repo in full, `nightjar sweep o/issues#40`. Its sub-issues are its Tickets, but for those with a `**Repo:**` line, which are its Features: GitHub has no work item types, so that line is what tells them apart.
+- **Each Feature lives in its repo.** The Feature for `api` is opened as an issue of `o/api` and made a sub-issue of the Sweep. Its copied Tickets are opened in `o/api` too, as its sub-issues, with their blocking links, so a run with `"reach": "owner"` builds the Feature in the repo it lives in.
+- **Checks first.** Before it makes anything, the command reads every listed repo: it must be a repo of the owner that `gh`'s login can see and that is not archived, with a `factory.json` committed on its default branch and the six Signal labels (`nightjar init` in that repo creates them). It also counts the sub-issues the Sweep would hold, its Tickets, open or closed, and its Features, made and to be made: GitHub holds at most 100 under one issue. When any check fails it makes nothing, exits 2, and lists each failure on a line of its own:
+
+```
+nightjar: nothing was made for #40, which fails these checks:
+  #40 would hold 102 sub-issues, its 99 Tickets and 3 Features, 2 more than the 100 the Tracker holds under one issue: split it into Sweeps of fewer repos or Tickets
+  o/ghost: no such repo of o that gh's login can see
+  o/docs: no factory.json committed on its default branch, so no run builds there; commit one
+  o/api: lacks the Signal label factory-explore; run `nightjar init` in it
+```
+
+- **The rest holds as above.** Only a listed repo with no Feature under the Sweep gets one, none is rewritten, a closed Feature counts as its repo's, and a repo taken off the line keeps its Feature. A Sweep is never built: given the Go by mistake, a run hands it back with needs info and a comment saying it is a Sweep, and `nightjar 40` refuses it.
 
 ## The Nightjar skills
 

@@ -46,12 +46,30 @@ const DEFAULT_STATUSES: readonly PlanningStatus[] = [
 	{ id: 107, name: 'Duplicate', category: 'duplicate' }
 ];
 
+// An issue of one of the owner's repos this fake holds: its repo's fake and its number.
+interface IssueRef {
+	readonly fake: FakeGitHub;
+	readonly number: number;
+}
+
+// An issue as a spec reads it back: its text, state, labels and assignees, its sub-issues, each with the repo it lives in, and the issues of its own repo that block it.
+export interface SeenIssue {
+	readonly title: string;
+	readonly body: string;
+	readonly state: 'open' | 'closed';
+	readonly labels: readonly string[];
+	readonly assignees: readonly string[];
+	readonly subIssues: readonly { readonly repo: string; readonly number: number }[];
+	readonly blockedBy: readonly number[];
+}
+
 // On GitHub a pull request is an issue too, numbered with the issues.
 interface Issue extends NewIssue {
 	readonly number: number;
 	// the name of its issue status, once one was set; else GitHub's own: Backlog while open, Done once closed
 	readonly status?: string;
-	readonly subIssues: readonly number[];
+	// a sub-issue may live in another repo of the owner
+	readonly subIssues: readonly IssueRef[];
 	readonly blockedBy: readonly number[];
 	readonly pull?: PullHead;
 }
@@ -178,9 +196,6 @@ const NOT_FOUND = failed('gh: Not Found (HTTP 404)');
 
 const INVALID = (why: string) => failed(`gh: Validation Failed: ${why} (HTTP 422)`);
 
-// GitHub's own id of an issue, which its sub-issue and dependency calls take, apart from its number.
-const databaseId = (number: number) => 4_000_000 + number * 7;
-
 // GitHub's GraphQL id of a pull request, which its GraphQL mutations take, apart from its number.
 const nodeId = (number: number) => `PR_kwDO${String(number)}`;
 
@@ -294,8 +309,44 @@ export class FakeGitHub {
 		this.updated.set(number, new Date(Date.UTC(2026, 10, 1, 0, this.lastUpdate)).toISOString());
 	}
 
-	addSubIssue(parent: number, child: number): void {
-		this.change(parent, (i) => ({ subIssues: [...i.subIssues, child] }));
+	// Issue `child` of the repo `from` holds (this one by default, or another repo of the owner) becomes the last sub-issue of `parent`.
+	addSubIssue(parent: number, child: number, from: FakeGitHub = this): void {
+		this.change(parent, (i) => ({ subIssues: [...i.subIssues, { fake: from, number: child }] }));
+	}
+
+	// Issue `number` as a spec reads it back.
+	seen(number: number): SeenIssue {
+		const issue = this.get(number);
+		return {
+			title: issue.title,
+			body: issue.body ?? '',
+			state: issue.state,
+			labels: [...issue.labels],
+			assignees: [...issue.assignees],
+			subIssues: issue.subIssues.map((r) => ({ repo: r.fake.repo, number: r.number })),
+			blockedBy: [...issue.blockedBy]
+		};
+	}
+
+	// A person rewrites the body of issue `number`.
+	setBody(number: number, body: string): void {
+		this.change(number, () => ({ body }));
+	}
+
+	// The numbers of the issues this repo holds, in the order they were made.
+	numbers(): number[] {
+		return [...this.issues.keys()];
+	}
+
+	// GitHub's own id of issue `number`, which its sub-issue and dependency calls take, apart from its number; unique across the owner's repos.
+	private databaseId(number: number): number {
+		return this.idBase + number * 7;
+	}
+
+	// this repo and every other repo of the owner the fake holds
+	private family(): FakeGitHub[] {
+		const root = this.root ?? this;
+		return [root, ...root.siblings.values()];
 	}
 
 	block(blocked: number, by: number): void {
@@ -623,13 +674,19 @@ export class FakeGitHub {
 
 	// the other repos of the owner this fake holds, by their full name in lower case
 	private readonly siblings = new Map<string, FakeGitHub>();
+	// the fake whose `other` made this one; null for the first
+	private root: FakeGitHub | null = null;
+	// where this repo's issues' own ids start, so no two repos give one id
+	private idBase = 4_000_000;
 
-	// Another repo, `owner/name`, beside this one on the same GitHub, signed in as the same person: a call on it reaches its own fake, which this one's `gh` answers too, and the list of the person's issues across repos (`GET issues`) holds its issues. Made once; asked again, the same one is given.
+	// Another repo, `owner/name`, beside this one on the same GitHub, signed in as the same person: a call on it reaches its own fake, which this one's `gh` answers too, and the list of the person's issues across repos (`GET issues`), the owner's issue search and a sub-issue across repos reach its issues. Made once; asked again, the same one is given.
 	other(repo: string): FakeGitHub {
 		const key = repo.toLowerCase();
 		let found = this.siblings.get(key);
 		if (found === undefined) {
 			found = new FakeGitHub(repo, this.person);
+			found.root = this;
+			found.idBase = 4_000_000 + 1_000_000 * (this.siblings.size + 1);
 			this.siblings.set(key, found);
 		}
 		return found;
@@ -697,6 +754,9 @@ export class FakeGitHub {
 			return ok({ login: this.person, id: this.personId });
 		}
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
+		if (method === 'GET' && path === repo) {
+			return ok({ full_name: this.repo, archived: this.archived });
+		}
 		const account = this.accountRoute(call);
 		if (account !== undefined) return account;
 		if (method === 'POST' && path === `${repo}/labels`) return this.createLabel(call);
@@ -757,7 +817,9 @@ export class FakeGitHub {
 		if (issue === undefined) return NOT_FOUND;
 		const rest = path.slice(`${repo}/issues/${String(issue.number)}`.length);
 		if (method === 'GET' && rest === '') return ok(this.render(issue));
-		if (method === 'GET' && rest === '/sub_issues') return ok(this.renderAll(issue.subIssues));
+		if (method === 'GET' && rest === '/sub_issues') {
+			return ok(issue.subIssues.flatMap((r) => r.fake.renderRef(r.number)));
+		}
 		if (method === 'GET' && rest === '/dependencies/blocked_by') {
 			return ok(this.renderAll(issue.blockedBy));
 		}
@@ -838,19 +900,40 @@ export class FakeGitHub {
 		return ok(this.render(this.get(number)));
 	}
 
-	// The issue whose id `field` names, as GitHub takes it.
+	// The issue of this repo whose id `field` names, as GitHub takes it.
 	private byId(call: GhCall, field: string): Issue | undefined {
 		const id = integerField(call, field);
-		return [...this.issues.values()].find((i) => databaseId(i.number) === id);
+		return [...this.issues.values()].find((i) => this.databaseId(i.number) === id);
 	}
 
-	// GitHub gives a sub-issue one parent and puts it last among the parent's.
+	// The issue of any repo of the owner whose id `field` names.
+	private byIdAcross(call: GhCall, field: string): IssueRef | undefined {
+		for (const fake of this.family()) {
+			const found = fake.byId(call, field);
+			if (found !== undefined) return { fake, number: found.number };
+		}
+		return undefined;
+	}
+
+	// the issue that holds `child` as a sub-issue, in any repo of the owner
+	private parentOf(child: IssueRef): IssueRef | undefined {
+		for (const fake of this.family()) {
+			for (const issue of fake.issues.values()) {
+				if (issue.subIssues.some((r) => r.fake === child.fake && r.number === child.number)) {
+					return { fake, number: issue.number };
+				}
+			}
+		}
+		return undefined;
+	}
+
+	// GitHub gives a sub-issue one parent, which may live in another repo of the same owner, and puts it last among the parent's; it holds 100 sub-issues under one parent at most.
 	private adopt(parent: Issue, call: GhCall): Run {
-		const child = this.byId(call, 'sub_issue_id');
+		const child = this.byIdAcross(call, 'sub_issue_id');
 		if (child === undefined) return INVALID('sub_issue_id is not the id of an issue');
-		const taken = [...this.issues.values()].some((i) => i.subIssues.includes(child.number));
-		if (taken) return INVALID('the issue already has a parent');
-		this.addSubIssue(parent.number, child.number);
+		if (this.parentOf(child) !== undefined) return INVALID('the issue already has a parent');
+		if (parent.subIssues.length >= 100) return INVALID('the parent has 100 sub-issues already');
+		this.addSubIssue(parent.number, child.number, child.fake);
 		return ok(this.render(this.get(parent.number)));
 	}
 
@@ -1222,32 +1305,43 @@ export class FakeGitHub {
 		return this.updated.get(number) ?? this.createdAt(number);
 	}
 
-	// GitHub's issue search as far as Nightjar asks: this repo, issues, the body, optionally only the open ones, and quoted phrases that must all be in it.
+	// GitHub's issue search as far as Nightjar asks: this repo, or every repo of the owner (`user:o`, or `org:o` for an organization), issues, the body, optionally only the open ones, and quoted phrases that must all be in it; sorted by when made, newest first unless `order` is asc.
 	private search(query: URLSearchParams): Run {
 		const phrases: string[] = [];
 		let openOnly = false;
+		let across = false;
+		const owner = (this.repo.split('/')[0] ?? '').toLowerCase();
 		for (const term of (query.get('q') ?? '').match(/"[^"]*"|\S+/g) ?? []) {
+			const lower = term.toLowerCase();
 			if (term.startsWith('"')) phrases.push(term.slice(1, -1).toLowerCase());
 			else if (term === 'is:open') openOnly = true;
-			else if (![`repo:${this.repo}`, 'is:issue', 'in:body'].includes(term)) {
+			else if (lower === `user:${owner}` || (this.organization && lower === `org:${owner}`)) {
+				across = true;
+			} else if (![`repo:${this.repo}`, 'is:issue', 'in:body'].includes(term)) {
 				return INVALID(`the fake GitHub search does not know ${term}`);
 			}
 		}
-		const found = [...this.issues.values()].filter((i) => {
-			const body = (i.body ?? '').toLowerCase();
-			return (
-				i.pull === undefined &&
-				(!openOnly || i.state === 'open') &&
-				phrases.every((p) => body.includes(p))
-			);
-		});
+		const found = (across ? this.family() : [this]).flatMap((fake) =>
+			[...fake.issues.values()]
+				.filter((i) => {
+					const body = (i.body ?? '').toLowerCase();
+					return (
+						i.pull === undefined &&
+						(!openOnly || i.state === 'open') &&
+						phrases.every((p) => body.includes(p))
+					);
+				})
+				.map((i) => ({ at: fake.createdAt(i.number), shown: fake.render(i) }))
+		);
+		// stable, so issues made in one minute keep the order of their repos
+		found.sort((a, b) => a.at.localeCompare(b.at));
 		if (query.get('order') !== 'asc') found.reverse();
 		const size = Number(query.get('per_page') ?? '30');
 		const from = (Number(query.get('page') ?? '1') - 1) * size;
 		return ok({
 			total_count: found.length,
 			incomplete_results: false,
-			items: found.slice(from, from + size).map((i) => this.render(i))
+			items: found.slice(from, from + size).map((f) => f.shown)
 		});
 	}
 
@@ -1432,15 +1526,18 @@ export class FakeGitHub {
 	}
 
 	private renderAll(numbers: readonly number[]) {
-		return numbers.flatMap((n) => {
-			const issue = this.issues.get(n);
-			return issue ? [this.render(issue)] : [];
-		});
+		return numbers.flatMap((n) => this.renderRef(n));
+	}
+
+	// issue `number` of this repo as GitHub shows it, none when there is no such issue
+	private renderRef(number: number) {
+		const issue = this.issues.get(number);
+		return issue ? [this.render(issue)] : [];
 	}
 
 	private render(issue: Issue) {
 		return {
-			id: databaseId(issue.number),
+			id: this.databaseId(issue.number),
 			number: issue.number,
 			title: issue.title,
 			body: issue.body,
@@ -1456,7 +1553,8 @@ export class FakeGitHub {
 			parent_issue_url: this.parentUrl(issue.number),
 			sub_issues_summary: {
 				total: issue.subIssues.length,
-				completed: issue.subIssues.filter((n) => this.issues.get(n)?.state === 'closed').length
+				completed: issue.subIssues.filter((r) => r.fake.issues.get(r.number)?.state === 'closed')
+					.length
 			},
 			...(issue.pull ? { pull_request: { html_url: this.url(issue.number) } } : {})
 		};
@@ -1469,10 +1567,10 @@ export class FakeGitHub {
 	}
 
 	private parentUrl(number: number): string | null {
-		const parent = [...this.issues.values()].find((i) => i.subIssues.includes(number));
+		const parent = this.parentOf({ fake: this, number });
 		return parent === undefined
 			? null
-			: `https://api.github.com/repos/${this.repo}/issues/${String(parent.number)}`;
+			: `https://api.github.com/repos/${parent.fake.repo}/issues/${String(parent.number)}`;
 	}
 
 	private commentCount(): number {

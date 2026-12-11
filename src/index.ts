@@ -29,6 +29,7 @@ export {
 } from './tracker.js';
 export { sourceMarker } from './template.js';
 export { featureWriterContract } from './contract/feature-writer.js';
+export { sweepMakerContract } from './contract/sweep-maker.js';
 export { sourcesContract } from './contract/sources.js';
 export { assignContract } from './contract/assign.js';
 export { waitingOnContract } from './contract/waiting-on.js';

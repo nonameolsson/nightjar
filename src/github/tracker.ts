@@ -8,6 +8,7 @@ import {
 	type Signal,
 	type SignalNames
 } from '../signals.js';
+import { inProject, repoOf, reposOf } from '../repo-line.js';
 import { loneTicket } from '../ticket-making.js';
 import type {
 	Account,
@@ -20,6 +21,8 @@ import type {
 	ReferencedItem,
 	Shelf,
 	Standing,
+	Sweep,
+	SweepMaker,
 	Ticket,
 	TicketCount,
 	TicketReference,
@@ -61,6 +64,10 @@ const SearchSchema = z.looseObject({
 });
 
 const UpdatedIssueSchema = IssueSchema.extend({ updated_at: z.string() });
+
+const AccountSchema = z.looseObject({ type: z.string() });
+
+type Found = z.infer<typeof SearchSchema>['items'];
 
 // GitHub's search pages hold 100 at most and reach no further than 1,000 results.
 const SEARCH_PAGES = 10;
@@ -121,7 +128,7 @@ function countOf(raw: RawIssue): TicketCount | null {
 	return { total: summary.total, closed: summary.completed };
 }
 
-export class GitHubTracker implements Tracker, FeatureWriter {
+export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	private readonly api: GitHubApi;
 	readonly loneIssues = true;
 	private readonly counts = new Map<ItemId, TicketCount>();
@@ -282,9 +289,15 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	async featuresFrom(source: string): Promise<SourcedFeature[]> {
 		const q = `repo:${this.repo} is:issue in:body "${markerSearch(source)}"`;
 		// a search reaches 1,000 results: newest first keeps today's, and the open ones are asked for alone so an old one is not lost
-		const found = new Map<number, z.infer<typeof SearchSchema>['items'][number]>();
+		const found = new Map<number, Found[number]>();
 		for (const query of [q, `${q} is:open`]) {
-			for (const item of await this.searchNewestFirst(source, query)) found.set(item.number, item);
+			for (const item of await this.search(
+				`search the issues of Source ${source}`,
+				query,
+				'desc'
+			)) {
+				found.set(item.number, item);
+			}
 		}
 		return sourcedFrom(
 			source,
@@ -299,24 +312,18 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		);
 	}
 
-	private async searchNewestFirst(
-		source: string,
-		q: string
-	): Promise<z.infer<typeof SearchSchema>['items']> {
-		const found: z.infer<typeof SearchSchema>['items'] = [];
+	// Every page of an issue search, by when each was made: newest first (desc) or oldest first (asc).
+	private async search(what: string, q: string, order: 'asc' | 'desc'): Promise<Found> {
+		const found: Found = [];
 		for (let page = 1; page <= SEARCH_PAGES; page += 1) {
 			const query = new URLSearchParams({
 				q,
 				sort: 'created',
-				order: 'desc',
+				order,
 				per_page: '100',
 				page: String(page)
 			});
-			const got = await this.api.parse(
-				`search the issues of Source ${source}`,
-				[`search/issues?${query.toString()}`],
-				SearchSchema
-			);
+			const got = await this.api.parse(what, [`search/issues?${query.toString()}`], SearchSchema);
 			found.push(...got.items);
 			if (got.items.length < 100) break;
 		}
@@ -462,14 +469,22 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 				)
 			];
 		}
-		const children = await this.api.parse(
+		return this.asTickets(await this.subIssues(at), at.repo);
+	}
+
+	private subIssues(at: Place): Promise<RawIssue[]> {
+		return this.api.parse(
 			`list the sub-issues of ${at.ref}`,
 			[`${at.path}/sub_issues?${PAGE}`],
 			z.array(IssueSchema)
 		);
+	}
+
+	// Sub-issues as Tickets, each with its blockers; `asked` is the repo of the issue they are sub-issues of.
+	private async asTickets(children: readonly RawIssue[], asked: string): Promise<Ticket[]> {
 		const tickets: Ticket[] = [];
 		for (const child of children) {
-			const id = this.idOfRaw(child, at.repo);
+			const id = this.idOfRaw(child, asked);
 			tickets.push({
 				id,
 				title: child.title,
@@ -762,14 +777,98 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	async createTicket(featureId: ItemId, ticket: ItemText): Promise<ItemId> {
 		const feature = this.at(featureId);
 		const id = this.idOf(feature.repo, await this.open(feature.repo, ticket));
-		await this.api.call(`make ${this.at(id).ref} a sub-issue of ${feature.ref}`, [
+		await this.adopt(feature, id);
+		return id;
+	}
+
+	// Makes issue `child` the last sub-issue of `parent`, which may live in another repo of the owner.
+	private async adopt(parent: Place, child: ItemId): Promise<void> {
+		await this.api.call(`make ${this.at(child).ref} a sub-issue of ${parent.ref}`, [
 			'-X',
 			'POST',
-			`${feature.path}/sub_issues`,
+			`${parent.path}/sub_issues`,
 			'-F',
-			`sub_issue_id=${String(await this.databaseId(id))}`
+			`sub_issue_id=${String(await this.databaseId(child))}`
 		]);
+	}
+
+	// A Sweep (docs/adr/0026) is any issue with a `**Repos:**` line, which `nightjar sweep` reads for itself; under it, a sub-issue with a `**Repo:**` line is a Feature and the rest are its Tickets, as GitHub has no work item types. A pull request is none.
+	async sweep(id: ItemId): Promise<Sweep | string> {
+		const at = this.at(id);
+		const self = await this.read(at);
+		if (self.pull_request !== undefined) {
+			return `${at.ref} is a pull request; a Sweep is an issue with a \`**Repos:**\` line.`;
+		}
+		const children = await this.subIssues(at);
+		const isFeature = (c: RawIssue) => repoOf(c.body ?? '') !== null;
+		return {
+			id: this.idOf(at.repo, self.number),
+			title: self.title,
+			body: self.body ?? '',
+			tickets: await this.asTickets(
+				children.filter((c) => !isFeature(c)),
+				at.repo
+			),
+			features: children.filter(isFeature).map((c) => ({
+				id: this.idOfRaw(c, at.repo),
+				title: c.title,
+				body: c.body ?? ''
+			}))
+		};
+	}
+
+	// The Feature is opened in the repo its `**Repo:**` line names, a repo of the owner, and made the last sub-issue of the Sweep, which may live in another (docs/adr/0026). With `reach` "repo" only the Tracker's own repo may be named.
+	async createFeatureUnder(sweep: ItemId, feature: ItemText): Promise<ItemId> {
+		const parent = this.at(sweep);
+		const repo = this.repoNamedIn(feature.body);
+		const id = this.idOf(repo, await this.open(repo, feature));
+		await this.adopt(parent, id);
 		return id;
+	}
+
+	// The full name of the repo a Feature's `**Repo:**` line names, which must be one the Tracker reaches.
+	private repoNamedIn(body: string): string {
+		const named = repoOf(body);
+		if (named === null || 'fault' in named) {
+			throw new GitHubFailure(
+				'A Feature under a Sweep names the repo it is made in with a `**Repo:**` line, and this one names none.'
+			);
+		}
+		const full = inProject(named.repo, this.repo);
+		if (full === null) {
+			throw new GitHubFailure(`${named.repo} is no repo of ${ownerOf(this.repo)}.`);
+		}
+		if (this.owner === null && !same(full, this.repo)) {
+			throw new GitHubFailure(
+				`${full} is not ${this.repo}, the one repo this Tracker reads with tracker.reach "repo".`
+			);
+		}
+		return same(full, this.repo) ? this.repo : full;
+	}
+
+	// The open Sweeps, oldest first: the issue search finds the open issues of the owner (of the Tracker's own repo, with `reach` "repo") whose body holds `Repos`, and the `**Repos:**` line itself is read from each.
+	async sweeps(): Promise<ItemId[]> {
+		const scope = this.owner === null ? `repo:${this.repo}` : await this.ownerScope(this.owner);
+		const found = await this.search(
+			'find the issues that are Sweeps',
+			`${scope} is:issue is:open in:body "Repos"`,
+			'asc'
+		);
+		return found
+			.filter(
+				(i) => i.pull_request === undefined && i.state === 'open' && reposOf(i.body ?? '') !== null
+			)
+			.map((i) => this.idOfRaw(i, this.repo));
+	}
+
+	// How the issue search names every repo of `owner`: `org:` for an organization, `user:` for a person.
+	private async ownerScope(owner: string): Promise<string> {
+		const account = await this.api.parse(
+			`read the account ${owner}`,
+			[`users/${owner}`],
+			AccountSchema
+		);
+		return `${account.type === 'Organization' ? 'org' : 'user'}:${owner}`;
 	}
 
 	async block(id: ItemId, blocker: ItemId): Promise<void> {

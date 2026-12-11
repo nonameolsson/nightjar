@@ -80,7 +80,7 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
-To let `nightjar sweep` make a Sweep's Features on your Tracker ([One change for many repos](articles/write-a-feature.md#one-change-for-many-repos-a-sweep-azure-devops-boards)), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
+To let `nightjar sweep` make a Sweep's Features on your Tracker ([One change for many repos](articles/write-a-feature.md#one-change-for-many-repos-a-sweep)), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid. `sweepMakerContract`, exported beside the other suites, checks them: in its worlds a Sweep is an item with a `**Repos:**` line and a Feature under it one with a `**Repo:**` line naming `r`, the repo your harness's Tracker reads, so a Tracker that tells a Sweep by more, such as its type, gives the world's Sweeps that type. The built-in GitHub Tracker meets it, and the Feature `createFeatureUnder` makes there is opened in the repo its `**Repo:**` line names.
 
 ```js
 		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it
@@ -482,8 +482,8 @@ Tracker contract
 12 of 12 behaviours fail.
 ```
 
-Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `referencedContract`, `explorationsContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract`, `reviewThreadsContract`, `commitChecksContract` and `evidenceContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
+Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `referencedContract`, `explorationsContract`, `closeFeatureContract`, `sweepMakerContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract`, `reviewThreadsContract`, `commitChecksContract` and `evidenceContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
 
-A Tracker with `closeFeature` runs the `closeFeatureContract` suite too; one without it skips it.
+A Tracker with `closeFeature` runs the `closeFeatureContract` suite too; one without it skips it. A Tracker with the `FeatureWriter` and `SweepMaker` methods runs the Sweeps suite (`sweepMakerContract`) as well.
 
 Check an Adapter before its first build, and again whenever you change it.

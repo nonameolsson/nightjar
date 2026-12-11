@@ -67,25 +67,34 @@ export async function auditSignalLabels(
 	// the file that makes a repo one that holds Features
 	configFile: string
 ): Promise<LabelAudit> {
-	const wanted = [...new Set(SIGNALS.map((s) => names[s]))];
 	const checked: string[] = [];
 	const gaps: LabelGap[] = [];
 	for (const repo of await reposOfOwner(gh, owner, me)) {
 		if ((await committedFile(gh, repo, configFile)) === null) continue;
 		checked.push(repo);
-		const api = new GitHubApi(repo, gh);
-		const has = new Set(
-			(
-				await api.everyPage(
-					`list the labels of ${repo}`,
-					`repos/${repo}/labels`,
-					LabelsSchema,
-					(p) => p
-				)
-			).map((l) => l.name.toLowerCase())
-		);
-		const missing = wanted.filter((name) => !has.has(name.toLowerCase()));
+		const missing = await labelsLacking(gh, repo, names);
 		if (missing.length > 0) gaps.push({ repo, missing });
 	}
 	return { checked, gaps };
+}
+
+// The names of the Signal labels `repo` lacks, matched without regard to case as GitHub keeps label names; empty when it has them all.
+export async function labelsLacking(
+	gh: GhRunner,
+	repo: string,
+	names: SignalNames
+): Promise<string[]> {
+	const wanted = [...new Set(SIGNALS.map((s) => names[s]))];
+	const api = new GitHubApi(repo, gh);
+	const has = new Set(
+		(
+			await api.everyPage(
+				`list the labels of ${repo}`,
+				`repos/${repo}/labels`,
+				LabelsSchema,
+				(p) => p
+			)
+		).map((l) => l.name.toLowerCase())
+	);
+	return wanted.filter((name) => !has.has(name.toLowerCase()));
 }

@@ -56,7 +56,7 @@ export const withoutReposLine = (body: string): string =>
 
 // Why a run never builds an item that has a `**Repos:**` line.
 export const sweepNeverBuilt = (id: string): string =>
-	`#${id} is a Sweep, as its \`**Repos:**\` line says, and a Sweep is never built. Run \`nightjar sweep ${id}\` to make its Features, and build those.`;
+	`${repoOfItem(id) === null ? '#' : ''}${id} is a Sweep, as its \`**Repos:**\` line says, and a Sweep is never built. Run \`nightjar sweep ${id}\` to make its Features, and build those.`;
 
 // Whether `named` is the repo `own`: the whole name or its last parts, whatever the case, so `app` and `proj/app` name `org/proj/app`.
 export function namesRepo(named: string, own: string): boolean {

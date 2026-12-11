@@ -18,6 +18,7 @@ import {
 	shelfContract,
 	statusNoteContract,
 	closeFeatureContract,
+	sweepMakerContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract
@@ -30,6 +31,10 @@ describe('FakeTracker meets the Tracker contract', () => {
 
 describe('FakeTracker meets the creation contract', () => {
 	for (const c of featureWriterContract) it(c.name, () => c.run(fakeTrackerHarness));
+});
+
+describe('FakeTracker meets the SweepMaker contract', () => {
+	for (const c of sweepMakerContract) it(c.name, () => c.run(fakeTrackerHarness));
 });
 
 describe('FakeTracker meets the waitingOn contract', () => {

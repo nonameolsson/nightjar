@@ -28,6 +28,7 @@ import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
 import { auditSignalLabels, committedFile, type LabelAudit } from './github/owner-labels.js';
+import { sweepRepoFaults } from './github/sweep-repos.js';
 import { GitHubTracker } from './github/tracker.js';
 import type { SignalNames } from './signals.js';
 import { branchPrefixesOf } from './worktree.js';
@@ -81,7 +82,20 @@ export interface Adapters {
 	readonly ownerReach?: string;
 	// the repo an item lives in, in full, where the Tracker reads the items of many repos (GitHub with `tracker.reach` "owner"); left out otherwise
 	readonly livesIn?: (id: ItemId) => string;
+	// what `nightjar sweep` checks before it makes anything, where the Tracker makes each Feature in its own repo (GitHub with `tracker.reach` "owner", docs/adr/0026); left out otherwise
+	readonly sweepChecks?: SweepChecks;
 }
+
+// The checks a Sweep must pass before any of its Features is made.
+export interface SweepChecks {
+	// one line for each listed repo that cannot have its Feature yet, naming it and why; empty when every one can
+	readonly repoFaults: (repos: readonly string[]) => Promise<readonly string[]>;
+	// the most sub-issues the Tracker holds under one item, the Sweep's Tickets and Features together
+	readonly subIssuesMax: number;
+}
+
+// GitHub holds at most 100 sub-issues under one issue.
+const GITHUB_SUB_ISSUES_MAX = 100;
 
 // Another repo of the Home repo's project on its Code host.
 export interface SiblingRepo {
@@ -189,6 +203,8 @@ interface TrackerBundle {
 	readonly livesIn?: (id: ItemId) => string;
 	// set for GitHub: the repo whose issues `#N` names
 	readonly issuesRepo?: string;
+	// set for GitHub with `reach: "owner"`: what `nightjar sweep` checks first
+	readonly sweepChecks?: SweepChecks;
 }
 
 type TrackerSpec<K extends TrackerKind> = Extract<Config['tracker'], { type: K }>;
@@ -266,13 +282,21 @@ const TRACKERS: {
 				),
 			committedFile: (repo, path) => committedFile(m.gh, repo, path),
 			cannotCreate: null,
+			// a Sweep's Features are made in the repos it lists, which only a run for the owner reaches (docs/adr/0026)
 			cannotSweep:
-				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
+				reach === 'owner'
+					? null
+					: `${CONFIG_FILE}: tracker.reach: on GitHub a Sweep makes each repo's Feature in that repo, so \`nightjar sweep\` needs "reach": "owner"`,
 			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`,
 			...(reach === 'owner'
 				? {
 						ownerReach: named.split('/')[0] ?? named,
 						livesIn: (id: ItemId) => tracker.livesIn(id),
+						sweepChecks: {
+							repoFaults: (repos: readonly string[]) =>
+								sweepRepoFaults(m.gh, named, m.config.signals, CONFIG_FILE, repos),
+							subIssuesMax: GITHUB_SUB_ISSUES_MAX
+						},
 						auditSignalLabels: async () =>
 							auditSignalLabels(
 								m.gh,
@@ -528,6 +552,7 @@ export async function makeAdapters(
 		...(t.checkIssueStatuses === undefined ? {} : { checkIssueStatuses: t.checkIssueStatuses }),
 		...(host.sibling === undefined ? {} : { sibling: host.sibling }),
 		...(t.ownerReach === undefined ? {} : { ownerReach: t.ownerReach }),
-		...(t.livesIn === undefined ? {} : { livesIn: t.livesIn })
+		...(t.livesIn === undefined ? {} : { livesIn: t.livesIn }),
+		...(t.sweepChecks === undefined ? {} : { sweepChecks: t.sweepChecks })
 	};
 }
