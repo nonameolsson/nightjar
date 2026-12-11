@@ -15,6 +15,7 @@ import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
 import { publishContract } from './publish.js';
 import { pullStateContract } from './pull-state.js';
+import { releaseStateContract } from './release-state.js';
 import { reviewThreadsContract } from './review-threads.js';
 import { ContractRefusal, formatReport, runContract } from './run.js';
 import { featureWriterContract } from './feature-writer.js';
@@ -31,7 +32,7 @@ import { waitingOnContract } from './waiting-on.js';
 import type { TrackerHarness } from './tracker.js';
 import type { FakeTracker } from '../fakes/tracker.js';
 import { isStatusNote } from '../tracker.js';
-import type { Pull, Review } from '../code-host.js';
+import type { Pull, ReleaseState, Review } from '../code-host.js';
 
 // A Tracker that never knows who is signed in.
 const forgetful: TrackerHarness = async (world) => {
@@ -678,6 +679,34 @@ describe('runContract', () => {
 		const report = await runContract({ codeHostHarness: lacks });
 		expect(report.suites.map((s) => s.title)).not.toContain('Code host commit checks');
 		expect(report.failed).toBe(0);
+	});
+
+	it('runs no releaseState suite unless the harness gives a release world, as a module written before it', async () => {
+		// the fake Code host has releaseState, and its harness gives no release world
+		const report = await runContract({ codeHostHarness: fakeCodeHostHarness });
+		expect(report.suites.map((s) => s.title)).not.toContain('Code host release state');
+		expect(report.failed).toBe(0);
+	});
+
+	it('names a releaseState that says in release for every pull request as failed, once the harness gives a release world', async () => {
+		const wrong: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			const done = () => Promise.resolve();
+			return {
+				...subject,
+				release: { cut: done, commit: done, pick: done },
+				codeHost: Object.assign(subject.codeHost, {
+					releaseState: () => Promise.resolve<ReleaseState>('in release')
+				})
+			};
+		};
+		const report = await runContract({ codeHostHarness: wrong });
+		const suite = report.suites.find((s) => s.title === 'Code host release state')?.results ?? [];
+		expect(suite).toHaveLength(releaseStateContract.length);
+		expect(suite.filter((r) => !r.ok).map((r) => r.name)).toContain(
+			'says no release branch for a merged pull request when the repo has none'
+		);
+		expect(suite.filter((r) => r.ok).length).toBeGreaterThan(0);
 	});
 
 	it('names a commitChecks that never reads a commit as failed', async () => {

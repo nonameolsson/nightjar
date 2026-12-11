@@ -713,6 +713,54 @@ describe('GitHubCodeHost follows a pull request that changed', () => {
 	});
 });
 
+// releaseState over the fake GitHub, beyond what the contract suite says: the calls it makes and keeps
+describe('GitHubCodeHost.releaseState', () => {
+	// a pull request on a repo that has one release branch, cut before the pull request merged
+	async function world() {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		github.cutBranch('release/1.0');
+		const pull = await host.createDraft({
+			title: 'A change',
+			head: 'factory/1-a',
+			base: 'main',
+			body: ''
+		});
+		return { github, host, pull };
+	}
+	const reads = (github: FakeGitHub, part: string) =>
+		github.calls.filter((c) => c.path.includes(part)).length;
+
+	it('reads only: no call it makes writes anything', async () => {
+		const { github, host, pull } = await world();
+		github.merge(pull.id);
+		const before = github.calls.length;
+		await host.releaseState(pull);
+		expect(github.calls.slice(before).every((c) => c.method === 'GET')).toBe(true);
+	});
+
+	it('does not ask again while the release branch has not moved since it found the change not yet there', async () => {
+		const { github, host, pull } = await world();
+		github.merge(pull.id);
+		expect(await host.releaseState(pull)).toBe('not yet');
+		expect(await host.releaseState(pull)).toBe('not yet');
+		expect(reads(github, `/pulls/${String(pull.id)}`)).toBe(1);
+		expect(reads(github, '/compare/')).toBe(1);
+		// the branch list is read each time, so a branch that moved is seen
+		expect(reads(github, '/git/matching-refs/')).toBe(2);
+	});
+
+	it('reads again once the release branch moves, and finds the cherry-pick', async () => {
+		const { github, host, pull } = await world();
+		github.merge(pull.id);
+		expect(await host.releaseState(pull)).toBe('not yet');
+		github.cherryPick('release/1.0', pull.id, true);
+		expect(await host.releaseState(pull)).toBe('in release');
+		// the merge commit is kept, so the pull request is read once
+		expect(reads(github, `/pulls/${String(pull.id)}`)).toBe(1);
+	});
+});
+
 describe('GitHubCodeHost.commitChecks', () => {
 	const COMMIT = 'abc1234def5678';
 	const world = () => {

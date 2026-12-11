@@ -20,6 +20,7 @@ import {
 	publishContract,
 	pullStateContract,
 	referencedContract,
+	releaseStateContract,
 	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
@@ -165,6 +166,12 @@ async function gitHubCodeHost() {
 	return {
 		codeHost: new GitHubCodeHost('o/r', github.gh, pushing),
 		drafts: gitHubDrafts(github),
+		release: {
+			cut: (name: string) => Promise.resolve(github.cutBranch(name)),
+			commit: (name: string, message: string) => Promise.resolve(github.commitOnto(name, message)),
+			pick: (name: string, pull: Pull, line: boolean) =>
+				Promise.resolve(github.cherryPick(name, pull.id, line))
+		},
 		base: 'main',
 		commit,
 		branch: async (name: string) => {
@@ -407,6 +414,10 @@ describe('GitHubCodeHost meets the botPulls contract', () => {
 
 describe('GitHubCodeHost meets the pullState contract', () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the releaseState contract', () => {
+	for (const c of releaseStateContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
 describe('GitHubCodeHost meets the reviewThreads contract', () => {

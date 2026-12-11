@@ -212,6 +212,16 @@ function page<T>(list: readonly T[], query: URLSearchParams): T[] {
 // The commit a pull request's head branch points at, as far as the fake has one.
 const headSha = (number: number) => `${String(number).padStart(8, '0')}${'ab'.repeat(16)}`;
 
+// The commit merging pull request `number` made on its base.
+const mergeSha = (number: number) => `${String(number).padStart(8, '0')}${'cd'.repeat(16)}`;
+
+// What GitHub shows as the merge commit of a pull request not merged: the one a trial merge made.
+const trialSha = (number: number) => `${String(number).padStart(8, '0')}${'ee'.repeat(16)}`;
+
+// The tip of a release branch as the fake has it: its newest commit, else a stand-in named by its length.
+const tipOf = (name: string, commits: readonly PushedCommit[]) =>
+	commits[0]?.sha ?? `${String(name.length).padStart(8, '0')}${'aa'.repeat(16)}`;
+
 function renderCheck(run: CheckRun) {
 	const status = run.status ?? 'completed';
 	return {
@@ -271,6 +281,11 @@ export class FakeGitHub {
 	private readonly forked = new Set<number>();
 	// the pull requests a person merged, each with when, ISO
 	private readonly merged = new Map<number, string>();
+	// the branches cut for a release, by name: the merge commits each was cut holding, and its commits newest first
+	private readonly releases = new Map<
+		string,
+		{ readonly holds: ReadonlySet<string>; readonly commits: PushedCommit[] }
+	>();
 	// the diff of each pull request; none until a spec sets one
 	private readonly diffs = new Map<number, readonly DiffedFile[]>();
 	// the line threads resolved, by the id of the comment that started each
@@ -588,6 +603,31 @@ export class FakeGitHub {
 		);
 	}
 
+	// The commit merging pull request `number` made on its base, once merged.
+	mergeCommitOf(number: number): string {
+		return mergeSha(number);
+	}
+
+	// A branch `name` (`release/1.2`) is cut from the base as it stands: it holds the merge commit of every pull request merged so far, and of none merged later.
+	cutBranch(name: string): void {
+		const holds = new Set([...this.merged.keys()].map(mergeSha));
+		this.releases.set(name, { holds, commits: [] });
+	}
+
+	// A commit with `message` lands on branch `name`, which was cut already, as the newest of its commits.
+	commitOnto(name: string, message: string): void {
+		const branch = this.releases.get(name);
+		if (branch === undefined) throw new Error(`the fake has no branch ${name}`);
+		const sha = `${String(this.nextId()).padStart(8, '0')}${'ef'.repeat(16)}`;
+		branch.commits.unshift({ sha, message, date: this.stamp() });
+	}
+
+	// The change of merged pull request `number` is cherry-picked onto branch `name`, which makes a commit of its own; `git cherry-pick -x` adds the line naming the merge commit, and a pick without it leaves none.
+	cherryPick(name: string, number: number, withLine = true): void {
+		const line = withLine ? `\n\n(cherry picked from commit ${mergeSha(number)})` : '';
+		this.commitOnto(name, `Change of #${String(number)}${line}`);
+	}
+
 	// A label the repo has, as one a team made itself.
 	addRepoLabel(name: string): void {
 		this.repoLabels.add(name);
@@ -782,6 +822,8 @@ export class FakeGitHub {
 		if (method === 'GET' && path === `${repo}/planning-statuses`) {
 			return this.planning === null ? NOT_FOUND : ok(this.planning);
 		}
+		const branches = this.branchRoute(call);
+		if (branches !== undefined) return branches;
 		if (method === 'GET' && path === `${repo}/issues`) return ok(this.list(call.query));
 		if (method === 'GET' && path === 'search/issues') return this.search(call.query);
 		if (method === 'POST' && path === `${repo}/issues`) return this.openIssue(call);
@@ -844,6 +886,47 @@ export class FakeGitHub {
 		if (method === 'DELETE' && label)
 			return this.unlabel(issue, decodeURIComponent(label[1] ?? ''));
 		return NOT_FOUND;
+	}
+
+	// The release branches as GitHub lists them: `git/matching-refs/heads/<prefix>` names those by prefix, `compare/<commit>...<branch>` says whether the branch is ahead of the commit (it holds it) or has diverged from it, and `commits?sha=<branch>` lists its commits, newest first, each with its whole message.
+	private branchRoute({ method, path, query }: GhCall): Run | undefined {
+		if (method !== 'GET') return undefined;
+		const repo = `repos/${this.repo}`;
+		const matching = new RegExp(`^${repo}/git/matching-refs/(.+)$`).exec(path);
+		if (matching !== null) {
+			const prefix = decodeURIComponent(matching[1] ?? '').replace(/^heads\//, '');
+			const names = [...this.releases.keys()].filter((n) => n.startsWith(prefix));
+			return ok(
+				page(
+					names.map((n) => ({
+						ref: `refs/heads/${n}`,
+						object: { sha: tipOf(n, this.releases.get(n)?.commits ?? []) }
+					})),
+					query
+				)
+			);
+		}
+		const compared = new RegExp(`^${repo}/compare/([0-9a-f]+)\\.\\.\\.(.+)$`).exec(path);
+		if (compared !== null) {
+			const branch = this.releases.get(decodeURIComponent(compared[2] ?? ''));
+			const base = compared[1] ?? '';
+			if (branch === undefined) return NOT_FOUND;
+			const holds = branch.holds.has(base) || branch.commits.some((c) => c.sha === base);
+			return ok({
+				status: holds ? (branch.commits.length === 0 ? 'identical' : 'ahead') : 'diverged'
+			});
+		}
+		if (path === `${repo}/commits`) {
+			const branch = this.releases.get(query.get('sha') ?? '');
+			if (branch === undefined) return NOT_FOUND;
+			return ok(
+				page(branch.commits, query).map((c) => {
+					const who = { name: 'Test', email: 'test@example.com', date: c.date };
+					return { sha: c.sha, commit: { message: c.message, author: who, committer: who } };
+				})
+			);
+		}
+		return undefined;
 	}
 
 	// What GitHub says of the owner of this repo and of the repos it lists: `users/o` for the account, and the repos of it (this one and its siblings) under `orgs/o/repos` for an organization, `user/repos` for the signed-in person's own, and `users/o/repos` for another user's.
@@ -1082,6 +1165,9 @@ export class FakeGitHub {
 			draft: issue.pull?.draft ?? false,
 			merged: this.merged.has(issue.number),
 			merged_at: this.merged.get(issue.number) ?? null,
+			merge_commit_sha: this.merged.has(issue.number)
+				? mergeSha(issue.number)
+				: trialSha(issue.number),
 			created_at: this.createdAt(issue.number),
 			updated_at: this.updatedAt(issue.number),
 			head: {

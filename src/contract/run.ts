@@ -10,6 +10,7 @@ import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
 import { publishContract } from './publish.js';
 import { pullStateContract } from './pull-state.js';
+import { releaseStateContract } from './release-state.js';
 import { reviewThreadsContract } from './review-threads.js';
 import { canCreate, canSweep } from '../tracker.js';
 import { featureWriterContract } from './feature-writer.js';
@@ -159,6 +160,21 @@ async function hasMethod(
 	}
 }
 
+// Whether the Code host has `releaseState` and the harness gives the `release` world its suite needs; a module written before the suite gives none, and is skipped.
+async function hasRelease(harness: CodeHostHarness): Promise<boolean> {
+	let subject: CodeHostSubject;
+	try {
+		subject = await harness();
+	} catch {
+		return false;
+	}
+	try {
+		return typeof subject.codeHost.releaseState === 'function' && subject.release !== undefined;
+	} finally {
+		await subject.close?.();
+	}
+}
+
 // Whether the Code host answers feedback, and whether it lists its open pull requests too. A harness that cannot make a Code host has failed every case already, so it is asked nothing more.
 async function hasFeedback(
 	harness: CodeHostHarness
@@ -251,6 +267,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		}
 		if (await hasMethod(codeHost, 'commitChecks')) {
 			suites.push(await runSuite('Code host commit checks', commitChecksContract, codeHost));
+		}
+		if (await hasRelease(codeHost)) {
+			suites.push(await runSuite('Code host release state', releaseStateContract, codeHost));
 		}
 		if (await hasMethod(codeHost, 'attachEvidence')) {
 			suites.push(await runSuite('Code host evidence', evidenceContract, codeHost));

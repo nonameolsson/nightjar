@@ -23,6 +23,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -168,8 +169,22 @@ const ClosedPullSchema = z.looseObject({
 const MergedSchema = z.looseObject({
 	title: z.string().nullish(),
 	merged: z.boolean().optional(),
-	merged_at: z.string().nullish()
+	merged_at: z.string().nullish(),
+	// the commit the merge made on the base; of a pull request not merged, the commit of a trial merge
+	merge_commit_sha: z.string().nullish()
 });
+
+// the branches under a prefix, each with the commit it is at
+const RefsSchema = z.array(
+	z.looseObject({ ref: z.string(), object: z.looseObject({ sha: z.string() }) })
+);
+
+// whether a branch holds a commit: `ahead` or `identical` says it does, `behind` or `diverged` that it does not
+const CompareSchema = z.looseObject({ status: z.string() });
+
+const BranchCommitsSchema = z.array(
+	z.looseObject({ sha: z.string(), commit: z.looseObject({ message: z.string() }) })
+);
 
 const READY_FOR_REVIEW =
 	'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }';
@@ -436,6 +451,10 @@ export class GitHubCodeHost implements CodeHost {
 	private readonly trustedChecks: readonly string[];
 	private readonly kept: Kept;
 	private readonly mark: string;
+	// the merge commit of each merged pull request, which never changes
+	private readonly merges = new Map<number, string>();
+	// each pull request found not yet in release, and the release branch and head it was found against: until either moves, it still is not
+	private readonly notYet = new Map<number, { readonly branch: string; readonly head: string }>();
 
 	constructor(
 		readonly repo: string,
@@ -680,6 +699,68 @@ export class GitHubCodeHost implements CodeHost {
 			...(raw.title == null ? {} : { title: raw.title }),
 			commits: await this.commits(pull)
 		};
+	}
+
+	// The repo's newest `release/` branch: the one whose name sorts last with its numbers read as numbers (`release/2026.10` after `release/2026.9`), or null when it has none.
+	private async newestRelease(): Promise<{ name: string; head: string } | null> {
+		const refs = await this.api.everyPage(
+			`list the release branches of ${this.repo}`,
+			`repos/${this.repo}/git/matching-refs/heads/release/`,
+			RefsSchema,
+			(refs) => refs
+		);
+		const branches = refs
+			.map((r) => ({ name: r.ref.replace(/^refs\/heads\//, ''), head: r.object.sha }))
+			.filter((b) => b.name.startsWith('release/'));
+		return (
+			branches.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).at(-1) ??
+			null
+		);
+	}
+
+	// Whether the merged pull request's change is on the newest release branch (docs/adr/0023): its merge commit is on the branch, by the compare API, or a commit on the branch's last page names it, as `git cherry-pick -x` does with `(cherry picked from commit <id>)`. A pull request not merged is not yet. Read-only: the cherry-pick is the person's.
+	async releaseState(pull: Pull): Promise<ReleaseState> {
+		const newest = await this.newestRelease();
+		if (newest === null) return 'no release branch';
+		const branch = newest.name;
+		// only the branch list is read again while the branch's head has not moved since this pull request was found not yet in it
+		const seen = this.notYet.get(pull.id);
+		if (seen?.branch === branch && seen.head === newest.head) return 'not yet';
+		let merge = this.merges.get(pull.id);
+		if (merge === undefined) {
+			const n = String(pull.id);
+			const raw = await this.api.parse(
+				`read pull request #${n}`,
+				[`repos/${this.repo}/pulls/${n}`],
+				MergedSchema
+			);
+			// an open pull request carries the commit of a trial merge, which no branch holds
+			if (raw.merged !== true && raw.merged_at == null) return 'not yet';
+			if (raw.merge_commit_sha == null) return 'not yet';
+			merge = raw.merge_commit_sha;
+			this.merges.set(pull.id, merge);
+		}
+		const state = await this.releasedAs(branch, merge);
+		if (state === 'not yet') this.notYet.set(pull.id, { branch, head: newest.head });
+		else this.notYet.delete(pull.id);
+		return state;
+	}
+
+	// Whether the merge commit is on the release branch: the compare API puts it there, or a commit of the branch's newest hundred names it. GitHub's list gives each message whole, so the `-x` line is never cut off.
+	private async releasedAs(branch: string, merge: string): Promise<ReleaseState> {
+		const at = branch.split('/').map(encodeURIComponent).join('/');
+		const compared = await this.api.find(
+			`compare ${merge.slice(0, 7)} with ${branch}`,
+			[`repos/${this.repo}/compare/${merge}...${at}?per_page=1`],
+			CompareSchema
+		);
+		if (compared?.status === 'ahead' || compared?.status === 'identical') return 'in release';
+		const onBranch = await this.api.parse(
+			`list the newest commits of ${branch}`,
+			[`repos/${this.repo}/commits?sha=${encodeURIComponent(branch)}&${PAGE}`],
+			BranchCommitsSchema
+		);
+		return onBranch.some((c) => c.commit.message.includes(merge)) ? 'in release' : 'not yet';
 	}
 
 	async placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void> {
