@@ -22,6 +22,12 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/url\((?!"data:)/);
 	});
 
+	it("sets a Helper's Moves apart with a tint, not a side stripe", () => {
+		expect(STYLE).toMatch(/^\.tx-helper \{[^}]*background: color-mix/m);
+		expect(STYLE).toMatch(/^\.log \.call > \.helper \{[^}]*background: color-mix/m);
+		expect(STYLE).not.toMatch(/\.(tx-)?helper[^{]*\{[^}]*border-(left|inline-start)/);
+	});
+
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
 	});

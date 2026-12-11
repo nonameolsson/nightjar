@@ -4372,6 +4372,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 					resume: t.sessionId,
 					round,
 					tail: report,
+					...wholeOf(check),
 					...(outside.length === 0 ? {} : { outside }),
 					...onBase,
 					budgetUsd: t.budgetUsd,
@@ -4519,6 +4520,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 					resume: t.sessionId,
 					round,
 					tail: quick.tail,
+					...wholeOf(quick),
 					quick: command,
 					budgetUsd: t.budgetUsd,
 					...(t.minutes === undefined ? {} : { minutes: t.minutes })
@@ -4556,6 +4558,10 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 		assumptions.push(...(got.assumptions ?? []));
 	}
 }
+
+// The file holding a red result's whole output, for the round that reads its report: only when the report cut the output and the whole of it was saved, as a round that can read it all in the report needs no Helper for it.
+const wholeOf = (red: CheckResult): { whole?: string } =>
+	red.cut === true && red.saved !== undefined ? { whole: red.saved } : {};
 
 // What the next fix round's report starts with: after Quick rounds that left the quick command, `quick`, still red, its last output.
 function quickLead(end: QuickEnd, quick: string | undefined): string | undefined {

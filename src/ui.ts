@@ -3686,7 +3686,21 @@ function tallyHtml(calls: readonly SessionView['lines'][number][]): Html {
 	return html`${n} tool ${n === 1 ? 'call' : 'calls'} <small>${each}</small>${bad}`;
 }
 
-function callItem(line: SessionView['lines'][number]): Html {
+// A Helper's Moves nested under the `Agent` call that started them: its own list, in its own treatment (`.helper` in the stylesheet).
+function helperHtml(moves: readonly SessionView['lines'][number][]): Html {
+	if (moves.length === 0) return html``;
+	const items = moves.map((m) =>
+		m.kind === 'text'
+			? html`<li class="said"><p dir="auto">${escape(m.text)}</p></li>`
+			: callItem(m, [])
+	);
+	return html`<ol class="helper" aria-label="Helper's moves">${joinHtml(items)}</ol>`;
+}
+
+function callItem(
+	line: SessionView['lines'][number],
+	helped: readonly SessionView['lines'][number][]
+): Html {
 	if (line.kind === 'tool') {
 		const name = toolName(line.text);
 		const rest = line.text.slice(name.length + 2);
@@ -3694,7 +3708,7 @@ function callItem(line: SessionView['lines'][number]): Html {
 		// a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed
 		const refused = line.refused === true ? ' refused' : '';
 		const tag = line.refused === true ? ' <span class="tag">refused</span>' : '';
-		return html`<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? html`` : html` ${escape(rest)}`}${tag}</li>`;
+		return html`<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? html`` : html` ${escape(rest)}`}${tag}${helperHtml(helped)}</li>`;
 	}
 	// a failure that printed nothing has nothing to unfold
 	if (line.text === '')
@@ -3710,7 +3724,13 @@ function callItem(line: SessionView['lines'][number]): Html {
 // The list items of Transcript lines in the shared rendering, one per Passage: what the Coding agent said, then the Tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Tool calls before any words are a Passage with none (`cont`).
 function transcriptItems(lines: SessionView['lines']): Html {
 	const passages: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	// a Helper's Moves wait under the id of the call that started them
+	const helped = new Map<string, SessionView['lines'][number][]>();
 	for (const line of lines) {
+		if (line.helper !== undefined) {
+			helped.set(line.helper, [...(helped.get(line.helper) ?? []), line]);
+			continue;
+		}
 		const last = passages.at(-1);
 		if (line.kind === 'text') passages.push({ text: line.text, calls: [] });
 		else if (last === undefined) passages.push({ text: null, calls: [line] });
@@ -3723,7 +3743,7 @@ function transcriptItems(lines: SessionView['lines']): Html {
 			const work =
 				calls.length === 0
 					? html``
-					: html`<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${joinHtml(calls.map(callItem))}</ol></details>`;
+					: html`<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${joinHtml(calls.map((c) => callItem(c, c.id === undefined ? [] : (helped.get(c.id) ?? []))))}</ol></details>`;
 			return html`<li class="say${text === null ? ' cont' : ''}${passageMark(calls)}">${said}${work}</li>`;
 		})
 	);

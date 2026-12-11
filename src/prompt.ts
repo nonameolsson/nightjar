@@ -534,13 +534,25 @@ export interface OnBase {
 	readonly red: readonly string[];
 }
 
-// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change, which stayed red when the check ran again.
+// The Helper that reads a red check's whole saved output (plugin/nightjar-session/agents/check-reader.md), by its full name.
+export const CHECK_READER = 'nightjar-session:check-reader';
+
+// What the last rule says of the output the report cuts: grep the file the report names, and when `whole` (that file, as the report cut the output and named it) is given, the check reader is a choice to read it instead.
+const cutRule = (whole: string | undefined) =>
+	`- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.${
+		whole === undefined
+			? ''
+			: ` This report cut it: instead of reading ${code(whole)} yourself, you may hand it to the Helper ${code(CHECK_READER)} (the Agent tool, with ${code('subagent_type')} set to that name), which reads the file and answers with the failing tests, their assertions and the likely cause, so your context holds the answer and not the log. It is a choice: Nightjar does not require the call.`
+	}`;
+
+// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change, which stayed red when the check ran again; `whole` is the file holding the whole output, when the report cut the output and names it.
 function redRules(
 	report: string,
 	quick: string | undefined,
 	outside: readonly string[] = [],
 	onBase?: OnBase,
-	assumptions = true
+	assumptions = true,
+	whole?: string
 ): string {
 	const blocked = sandboxBlockedIn(report);
 	const list = (names: readonly string[]) => names.map((name) => `  - ${name}`).join('\n');
@@ -571,10 +583,10 @@ function redRules(
 - ${runFirst}, and fix what they report: a fix that breaks them costs a round, and this may be the last.
 - The sandbox you run in has no network and opens no port, so a test the check runs can fail here for that reason alone; Nightjar's own run, outside the sandbox, is what the report below shows.${cannotRun}
 - Do not fix broken tests your change did not touch. Name them in your answer instead.${unrelated}${baseRed}
-- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.`;
+${cutRule(whole)}`;
 }
 
-// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names the failing tests the Feature's change did not touch, when the check's re-run left them red; `onBase`, what the Base run said of them, when it answered.
+// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names the failing tests the Feature's change did not touch, when the check's re-run left them red; `onBase`, what the Base run said of them, when it answered. `whole` is the check's output log, when the report cut the output and names that file: the round is offered the check reader for it.
 export function fixPrompt(
 	round: number,
 	rounds: number,
@@ -583,27 +595,29 @@ export function fixPrompt(
 	quick?: string,
 	outside?: readonly string[],
 	onBase?: OnBase,
-	assumptions?: boolean
+	assumptions?: boolean,
+	whole?: string
 ): string {
 	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. These are the rules:
 
-${redRules(tail, quick, outside, onBase, assumptions)}
+${redRules(tail, quick, outside, onBase, assumptions, whole)}
 
 ${tail}`;
 }
 
-// A Quick round: the Session that did the work, resumed because factory.json's quickCheck, `quick`, failed on it, before the check ran; `report` is its output in the gate report's shape.
+// A Quick round: the Session that did the work, resumed because factory.json's quickCheck, `quick`, failed on it, before the check ran; `report` is its output in the gate report's shape. `whole` is the quick log, when the report cut the output and names that file: the round is offered the check reader for it.
 export function quickPrompt(
 	round: number,
 	rounds: number,
 	quick: string,
 	check: string,
 	report: string,
-	assumptions?: boolean
+	assumptions?: boolean,
+	whole?: string
 ): string {
 	return `The repo's quick command, ${code(quick)}, fails after your work. Nightjar runs it outside the sandbox before the check, ${code(check)}, and the check does not run while it fails. This is Quick round ${String(round)} of ${String(rounds)}; it uses up none of the fix rounds a red check gets. These are the rules:
 
-${redRules(report, quick, [], undefined, assumptions)}
+${redRules(report, quick, [], undefined, assumptions, whole)}
 
 ${report}`;
 }

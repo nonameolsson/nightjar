@@ -769,14 +769,7 @@ tr[hidden] { display: none; }
 .survey .pick a:focus-visible { outline: none; }
 .survey .pick a:focus-visible circle { stroke: var(--accent); stroke-width: 3; }
 /* the scatter's key, under it: each mark it draws and its words */
-.survey .skey { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 18px; margin: 6px 0 0; }
-.survey .skey li { align-items: center; display: inline-flex; gap: 6px; }
-.survey .skey i { display: inline-block; flex: none; }
-.survey .k-tested, .survey .k-untested { border-radius: 50%; height: 7px; width: 7px; }
-.survey .k-tested { background: var(--bar); }
-.survey .k-untested { border: 1.5px solid var(--bar); }
-.survey .k-median { border-top: 1px dashed var(--muted); width: 16px; }
-.survey :is(.srank, .k-pick) { align-items: center; background: var(--ink); border-radius: 50%; color: var(--bg); display: inline-flex; flex: none; font-size: 12px; font-style: normal; font-weight: 600; height: 20px; justify-content: center; width: 20px; }
+.survey .srank { align-items: center; background: var(--ink); border-radius: 50%; color: var(--bg); display: inline-flex; flex: none; font-size: 12px; font-style: normal; font-weight: 600; height: 20px; justify-content: center; width: 20px; }
 /* a candidate's card: on Paper inside a Hairline, as a card is, led by its rank's disc, its title and its kind as a Muted chip */
 .survey .scards { display: grid; gap: 12px; margin: 0; }
 .survey .scard { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px 10px; scroll-margin-top: 16px; }
@@ -999,6 +992,13 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log .call b { color: var(--ink); font-weight: 600; }
 .log .call.change b { color: var(--built); }
 .log .call .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 11.5px var(--sans); margin-inline-start: 6px; padding: 0 8px; }
+.log .call > .helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: 4px 0 2px; padding: 4px 8px; }
+.log .helper .said p { color: var(--ink); font: 12px/1.5 var(--sans); margin: 2px 0; }
+.tx-helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: 0 0 12px; padding: 6px 10px; }
+.tx-helper li { padding: 2px 0; }
+.tx-helper .said p { margin: 2px 0; }
+.tx-helper .call { color: var(--muted); font: 12px/1.6 var(--mono); }
+.tx-helper .out.failed summary { color: var(--fault); }
 .log .out { padding-inline-start: 13px; }
 .log .out > span { align-items: center; display: inline-flex; font-size: 11.5px; gap: 6px; min-height: 20px; }
 .log .out > span small { color: var(--muted); font-size: inherit; }

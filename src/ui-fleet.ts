@@ -22,7 +22,7 @@ import {
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
-import { factChip, factMark, type PullMark } from './ui-pull-facts.js';
+import { factChip, factMark, marksOf, type PullMark } from './ui-pull-facts.js';
 import { dollars, elapsed, idText, ordinal } from './view-text.js';
 
 const STAMP: Intl.DateTimeFormatOptions = {
@@ -775,10 +775,23 @@ function gridRow(
 		row.draft === null
 			? NONE
 			: html`<i class="prk ${row.draft}" aria-hidden="true"></i>${DRAFT_WORDS[row.draft]}`;
+	// the Pull checks, with a conflict and changes requested beside them, worst first, each by the mark every view draws it with
+	const facts = marksOf({
+		...(row.checks === null ? {} : { checks: row.checks }),
+		...(row.conflict === true ? { conflict: true } : {}),
+		...(row.changes === true ? { changes: true } : {})
+	});
 	const checks =
-		row.checks === null
+		facts.length === 0
 			? NONE
-			: html`<span class="pf chk ${row.checks}">${factMark(row.checks)}${CHECKS_WORDS[row.checks]}</span>`;
+			: html`<span class="pfs">${joinHtml(
+					facts.map((k) =>
+						k === 'red' || k === 'running' || k === 'green'
+							? html`<span class="pf chk ${k}">${factMark(k)}${CHECKS_WORDS[k]}</span>`
+							: factChip(k)
+					),
+					html` `
+				)}</span>`;
 	// the release cell speaks only of a merged change; a draft not merged has none to move
 	const release =
 		row.release === null
@@ -817,7 +830,7 @@ function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput):
 	const out = sweep.rows.filter((r) => !r.inSweep).length;
 	const count = html`${sweep.rows.length} ${sweep.rows.length === 1 ? 'repo' : 'repos'}`;
 	const head = joinHtml(
-		(['Repo', 'Feature', 'Build', 'Draft', 'Pull checks', 'Release', 'Links'] as const).map(
+		(['Repo', 'Feature', 'Build', 'Draft', 'Pull request', 'Release', 'Links'] as const).map(
 			(name) => html`<th>${name}</th>`
 		)
 	);

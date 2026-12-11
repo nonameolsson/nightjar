@@ -118,4 +118,33 @@ describe('runCheck', () => {
 		await runCheck('true', dir, env, { gate: {}, save: CHECK_OUTPUT });
 		expect(existsSync(join(dir, CHECK_OUTPUT))).toBe(false);
 	});
+
+	describe('says whether the report cut the output, beside whether the output was saved', () => {
+		const long = 'for i in $(seq 1 5000); do echo line $i; done; exit 1';
+
+		it('a long output that was saved is cut and saved', async () => {
+			const red = await runCheck(long, dir, env, { gate: {}, save: CHECK_OUTPUT });
+			expect(red).toMatchObject({ cut: true, saved: CHECK_OUTPUT });
+		});
+
+		it('a short output that was saved is saved and not cut', async () => {
+			const red = await runCheck('echo short; exit 1', dir, env, { gate: {}, save: CHECK_OUTPUT });
+			expect(red.saved).toBe(CHECK_OUTPUT);
+			expect(red).not.toHaveProperty('cut');
+		});
+
+		it('a long output that was not saved is cut and names no file', async () => {
+			const red = await runCheck(long, dir, env, { gate: {} });
+			expect(red.cut).toBe(true);
+			expect(red).not.toHaveProperty('saved');
+		});
+
+		it('a long output that could not be written is cut and names no file', async () => {
+			// the folder the output goes in is a file
+			writeFileSync(join(dir, 'blocked'), '');
+			const red = await runCheck(long, dir, env, { gate: {}, save: 'blocked/output.log' });
+			expect(red.cut).toBe(true);
+			expect(red).not.toHaveProperty('saved');
+		});
+	});
 });

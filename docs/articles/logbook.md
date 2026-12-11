@@ -28,9 +28,13 @@ nightjar logbook --session SESSION_ID --follow  # one running session's lines, u
 
 `nightjar logbook` for a Feature or a session it has nothing about prints a message and exits 1; a wrong argument exits 2. A Feature built before the Logbook existed shows its sessions from `.factory/runs.jsonl`, with a note that its decisions were not recorded.
 
+A [Helper](workflows.md#helpers-a-sessions-own-help)'s Moves, which a Session's transcript tags with the `Agent` call that started them, print four spaces in from the Session's own lines, under that call.
+
 ## A Session's page
 
 Each session in a Logbook links to its page, `/sessions/<id>`, which shows its Transcript. It shows it as Passages: what the Coding agent said (in the timeline as plain sentences, three lines at most, with the Markdown markers dropped), then a line for each Tool call it made before it next spoke (its kind, what it acted on, done or failed, and the time where the Transcript records it; a file it read, edited or wrote shows the file name first and the folder after it in muted ink, so a cut line keeps the name, with the whole path in the line's title; the tokens a message spent sit on the words' line and in the pane, never on a Tool call's line), split at each resume under the ledger's name for it (the build, a fix round).
+
+A [Helper](workflows.md#helpers-a-sessions-own-help)'s Moves (what it said, the files it read and searched, the results they gave) are tagged in the transcript with the `Agent` call that started them. The page nests them under that call: in the pane, below the call's prompt, in a quiet tinted list headed as the Helper's, and in a Logbook's folded summary, indented under the call. A Helper line whose call is not in the transcript shows with the Session's own, unnested. A Session without Helpers looks as it always did, and its cost stays one number, Helpers included. Where a view shows plain lines (the Retro's read of a failed Session, the live status), a Helper's line starts with `[Helper]`.
 
 ### The header
 
