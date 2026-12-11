@@ -728,14 +728,18 @@ describe('nightjar ui reads the Tracker', () => {
 			.add({ id: '2', title: 'Model', open: false })
 			.add({ id: '3', title: 'View' })
 			.add({ id: '4', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });
-	const readsOf = (tracker: ReadingTracker, fail: () => boolean = () => false) => {
+	const readsOf = (
+		tracker: ReadingTracker,
+		fail: () => boolean = () => false,
+		fault = 'gh: Bad Gateway (HTTP 502)'
+	) => {
 		const read = listsFrom(
 			() => Promise.resolve({ tracker, person: 'ann' }),
 			() => at
 		);
 		return (): Promise<Upcoming> => {
 			reads += 1;
-			return fail() ? Promise.reject(new Error('gh: Bad Gateway (HTTP 502)')) : read();
+			return fail() ? Promise.reject(new Error(fault)) : read();
 		};
 	};
 	const openOn = async (tracker: () => Promise<Upcoming>) => {
@@ -1101,6 +1105,25 @@ describe('nightjar ui reads the Tracker', () => {
 		down = false;
 		minutes[0]?.read();
 		await vi.waitFor(async () => expect(await page()).not.toContain('Bad Gateway'));
+	});
+
+	it('says a lost connection in a few words in the header, and keeps the whole fault for a hover', async () => {
+		const lost =
+			'gh could not list the assigned issues: Get "https://api.github.com/repos/o/app/issues": dial tcp 4.225.11.201:443: connect: network is unreachable';
+		let down = false;
+		await openOn(readsOf(fakeTracker(), () => down, lost));
+		await read();
+		down = true;
+		minutes[0]?.read();
+		await vi.waitFor(async () => expect(await page()).toContain('no connection to api.github.com'));
+		const header = (await page()).split('<header>')[1]?.split('</header>')[0] ?? '';
+		const stale = /<span class="read stale"[^>]*>.*?<\/span>/.exec(header)?.[0] ?? '';
+		expect(stale).toMatch(
+			/: gh could not list the assigned issues: no connection to api\.github\.com<\/span>$/
+		);
+		expect(stale).toContain(
+			'title="gh could not list the assigned issues: Get &#34;https://api.github.com'
+		);
 	});
 
 	it('says why when no read has gone well yet, in place of the lists', async () => {

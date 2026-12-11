@@ -107,6 +107,7 @@ import {
 } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import { CAUSES, causeWords, type Cause, type CauseAct } from './cause.js';
+import { offlineWords } from './offline.js';
 import type { Retrying } from './passing-retry.js';
 import type {
 	Doing,
@@ -397,9 +398,13 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 		empty:
 			tracker.fault === null
 				? html`<p class="empty">reading the Tracker</p>`
-				: html`<p class="empty">could not read the Tracker: ${escape(tracker.fault.why)}</p>`
+				: html`<p class="empty" title="${escape(tracker.fault.why)}">could not read the Tracker: ${escape(offlineWords(tracker.fault.why))}</p>`
 	};
 }
+
+// A read that failed, as the run header says it: a lost connection in a few words, with the whole fault kept for a hover
+const staleHtml = (lead: Html, why: string): Html =>
+	html` <span class="read stale" title="${escape(why)}">${lead}${escape(offlineWords(why))}</span>`;
 
 // When the page last read the Tracker; after a failed read, the lists it kept are marked with their age.
 function trackerRead(tracker: TrackerLists | undefined): Html {
@@ -408,12 +413,15 @@ function trackerRead(tracker: TrackerLists | undefined): Html {
 	if (last === null) {
 		return fault === null
 			? html` <span class="read">reading the Tracker</span>`
-			: html` <span class="read stale">could not read the Tracker: ${escape(fault.why)}</span>`;
+			: staleHtml(html`could not read the Tracker: `, fault.why);
 	}
 	const read = html`Tracker read <time datetime="${escape(last.at)}">${escape(clock(last.at))}</time>`;
 	return fault === null
 		? html` <span class="read">${read}</span>`
-		: html` <span class="read stale">${read}, <time data-since="${escape(last.at)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: ${escape(fault.why)}</span>`;
+		: staleHtml(
+				html`${read}, <time data-since="${escape(last.at)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: `,
+				fault.why
+			);
 }
 
 // When the page last read the Code host's pull requests; after a failed read, the lists it kept are marked with their age, as the Tracker's are.
@@ -446,12 +454,15 @@ function pullsRead(code: PullsView | undefined): Html {
 	if (cache === null) {
 		return fault === null
 			? html` <span class="read">reading the Code host</span>`
-			: html` <span class="read stale">could not read the Code host: ${escape(fault.why)}</span>`;
+			: staleHtml(html`could not read the Code host: `, fault.why);
 	}
 	const read = html`Code host read <time datetime="${escape(cache.readAt)}">${escape(clock(cache.readAt))}</time>`;
 	return fault === null
 		? html` <span class="read">${read}</span>`
-		: html` <span class="read stale">${read}, <time data-since="${escape(cache.readAt)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: ${escape(fault.why)}</span>`;
+		: staleHtml(
+				html`${read}, <time data-since="${escape(cache.readAt)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: `,
+				fault.why
+			);
 }
 
 function header(
@@ -1089,7 +1100,7 @@ const PERSON_FIRST: readonly Standing[] = [
 
 // What a Feature waiting for its next try after a passing fault says, in the Board's Queue, the Table and Today's Running alike: its Cause's label, the fault's first line, and the try that comes with when it starts. As a countdown the browser counts when `marked`, else as the time of day.
 function retryHtml(retry: Retrying, marked: boolean): Html {
-	const first = retry.why;
+	const first = offlineWords(retry.why);
 	const line = first.length > CAUSE_MAX ? `${first.slice(0, CAUSE_MAX - 1).trimEnd()}…` : first;
 	const reason = line === '' ? html`` : html`: ${escape(line)}`;
 	const when = marked
