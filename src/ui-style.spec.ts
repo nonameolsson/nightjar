@@ -12,16 +12,12 @@ function rowDisplayFaults(css: string): string[] {
 		if (!rule) continue;
 		const [, selectorList, decls] = rule;
 		const display = /(?:^|[;\s])display\s*:\s*([^;]*)/.exec(decls ?? '');
-		if (!display) continue;
+		// `display: none` hides a row, so it never brings one back
+		if (!display || /^none\b/.test(display[1]?.trim() ?? '')) continue;
 		for (const selector of splitTop(selectorList ?? '', /,/)) {
 			const compound = lastCompound(selector);
 			if (!/^tr(?![\w-])/.test(compound)) continue;
 			if (compound.includes(':not([hidden])')) continue;
-			if (
-				display[1]?.trim() === 'none' &&
-				compound.replace(/:not\([^)]*\)/g, '').includes('[hidden]')
-			)
-				continue;
 			faults.push(selector.trim());
 		}
 	}
@@ -58,6 +54,7 @@ describe('the page stylesheet', () => {
 		expect(rowDisplayFaults('.table tbody tr:not([hidden]) { display: grid; }')).toEqual([]);
 		expect(rowDisplayFaults('tr[hidden] { display: none; }')).toEqual([]);
 		expect(rowDisplayFaults('.a td, .b > tr.x { display: flex; }')).toEqual(['.b > tr.x']);
+		expect(rowDisplayFaults('.fleet tbody > tr.fwhy { display: none; }')).toEqual([]);
 		expect(rowDisplayFaults('tr > td { display: block; }')).toEqual([]);
 		expect(rowDisplayFaults('.t tr { color: red; }')).toEqual([]);
 		expect(rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr { display: grid; }\n}')).toEqual([
