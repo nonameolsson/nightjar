@@ -5074,15 +5074,17 @@ function handOverConflicts(
 	of: HandingOver & { readonly base: string },
 	pull: Pull,
 	why: string,
-	tried: { readonly files: readonly string[]; readonly side: string | null },
+	tried: { readonly files: readonly string[] | null; readonly side: string | null },
 	// the pull request body as it is to stay, before the mark
 	body: string
 ): Promise<void> {
 	const code = (s: string) => `\`${s}\``;
 	const detail = [
-		tried.files.length === 0
-			? `The merge of ${code(of.base)} had no conflict to resolve.`
-			: `The merge of ${code(of.base)} stopped on conflicts in ${tried.files.map(code).join(', ')}.`,
+		tried.files === null
+			? `Nightjar did not try another merge of ${code(of.base)}.`
+			: tried.files.length === 0
+				? `The merge of ${code(of.base)} had no conflict to resolve.`
+				: `The merge of ${code(of.base)} stopped on conflicts in ${tried.files.map(code).join(', ')}.`,
 		...(tried.side === null
 			? []
 			: [
@@ -5492,7 +5494,7 @@ async function resolveConflicting(
 		deps.say(`${hash(feature.id)}: ${pull.url} conflicts with ${base}, and ${why}`);
 		const trailers = await tree.headTrailers();
 		const of = await handing(trailers.get(SESSION_TRAILER) ?? null);
-		await handOverConflicts(deps, setup, of, pull, why, { files: [], side: null }, draft.body);
+		await handOverConflicts(deps, setup, of, pull, why, { files: null, side: null }, draft.body);
 		return { kind: 'atLimit', pull, rounds };
 	}
 	const round = used + 1;

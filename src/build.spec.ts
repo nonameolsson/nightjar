@@ -8708,6 +8708,8 @@ describe('the Conflict fix in --watch', () => {
 			expect(lastSaid(world)).toContain(
 				`it has had its ${String(LIMITS.conflictFixRounds)} Conflict fixes.`
 			);
+			expect(lastSaid(world)).not.toContain('had no conflict to resolve');
+			expect(lastSaid(world)).toContain('did not try another merge of `origin/main`');
 		});
 	});
 
