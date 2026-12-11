@@ -291,6 +291,14 @@ describe('gateReport', () => {
 	});
 });
 
+describe('gateReport cut', () => {
+	it('says whether the report cut the output from the middle', () => {
+		const long = Array.from({ length: 5000 }, (_, i) => `line ${String(i)}`).join('\n');
+		expect(gateReport(long, {}, () => null).cut).toBe(true);
+		expect(gateReport('short', {}, () => null).cut).toBe(false);
+	});
+});
+
 describe('testFile', () => {
 	it("gives the file a failing test's name starts with", () => {
 		expect(testFile('src/a.spec.ts > one > works')).toBe('src/a.spec.ts');
