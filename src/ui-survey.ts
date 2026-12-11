@@ -161,7 +161,6 @@ function scatterHtml(s: SurveyFile): Html {
 	const svg = html`<svg viewBox="0 0 ${W} ${H}" role="group" aria-labelledby="survey-plot" aria-describedby="survey-plot-says">${axes}${medians}${background}<g class="pick">${joinHtml(picks)}</g></svg>`;
 
 	const hollow = rest.filter((f) => !f.tested).length;
-	const key = html`<ul class="skey" aria-hidden="true"><li><i class="k-tested"></i>a test names it</li><li><i class="k-untested"></i>no test names it</li><li><i class="k-pick">1</i>a candidate's file, by its rank</li><li><i class="k-median"></i>the median</li></ul>`;
 	const named = joinHtml(
 		s.candidates.map((c, i) => {
 			const own = c.files.filter((f) => measureOf.has(f));
@@ -177,7 +176,7 @@ function scatterHtml(s: SurveyFile): Html {
 		html`; `
 	);
 	const says = html`<p class="sr" id="survey-plot-says">Each of the ${plural(files.length, 'measured file')} as a dot: its lines across, on a log scale from ${powerText(lo)} to ${powerText(hi)}, and its commits in the last ${plural(s.days, 'day')} up, from 0 to ${most}. Dashed lines mark the medians, ${medianText(midLines)} lines and ${medianText(midCommits)} commits. Of the files no candidate names, the ${plural(hollow, 'file')} no test names are hollow.${s.candidates.length === 0 ? html`` : html` The candidates' files are numbered by rank: ${named}.`} The tables under the candidates list the same files.</p>`;
-	return html`<section class="splot">${head}<figure class="plot"><div class="swide">${svg}</div><figcaption>${key}${says}</figcaption></figure></section>`;
+	return html`<section class="splot">${head}<figure class="plot"><div class="swide">${svg}</div><figcaption>${says}</figcaption></figure></section>`;
 }
 
 // The pair a file changed with most, of the pairs the measures hold, with how many commits and the share of its own commits that changed the other too; null when it is in none.

@@ -60,17 +60,6 @@ export const BUILD_STATE_WORDS = {
 	paused: 'Paused'
 } as const satisfies Readonly<Record<BuildState, string>>;
 
-// Every state of a Build, in the order a Build goes, as the Fleet's line of marks lists them
-const BUILD_STATES = [
-	'queued',
-	'building',
-	'handedBack',
-	'draftOpened',
-	'failed',
-	'stopped',
-	'paused'
-] as const satisfies readonly BuildState[];
-
 // The anchor of a Build in its Feature's Logbook page: the Logbook numbers the Builds as the Fleet does
 export const buildAnchor = (nth: number) => html`build-${nth}`;
 
@@ -735,26 +724,6 @@ function filters(
 	};
 }
 
-// The Article that says what the Fleet shows and what its buttons do, on the docs site: `nightjar ui`'s, at its Fleet section
-export const FLEET_ARTICLE =
-	'https://nonameolsson.github.io/nightjar/ui/#the-fleet-stop-give-the-go-take-over';
-
-// What the run of marks says, on one line beneath the count, where any line draws one: each state's mark and word, only the states a run draws, in the order a Build goes, that the ringed one is a Feature's latest, and the keys that move between the lines
-function runKey(shelved: readonly Shelved[]): Html {
-	const drawn = new Set(
-		shelved.flatMap((s) => s.lines.slice(0, RUN_MARKS).map((l) => l.build.state))
-	);
-	if (drawn.size === 0) return html``;
-	const states = BUILD_STATES.filter((st) => drawn.has(st));
-	const marks = joinHtml(
-		states.map(
-			(st) =>
-				html`<span><i class="bmark" data-bstate="${st}" aria-hidden="true"></i>${BUILD_STATE_WORDS[st]}</span>`
-		)
-	);
-	return html`<p class="fleetkey"><span class="sr">The marks under Its Builds: </span>${marks}<span class="ringed"><i class="ringmark" aria-hidden="true"></i>ringed: the latest</span><span class="fkeys">j and k move between Features, o opens one</span><a class="fabout ext" href="${FLEET_ARTICLE}" ${EXTERNAL}>About the Fleet</a></p>`;
-}
-
 const DRAFT_WORDS = {
 	draft: 'Draft',
 	published: 'Published',
@@ -965,7 +934,7 @@ export function fleetPanel(input: FleetInput): Html {
 		body = html`<p class="empty">Nothing in play: no Feature is building, queued or waiting on you. Drafts opened and merged are on the Board.</p>`;
 	else {
 		const { repo, more } = filters(playing, input);
-		body = html`<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall>${FALL_WORDS.show}</button>${repo}<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>${more}</div>${runKey(shelved)}${joinHtml(shelves)}<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>`;
+		body = html`<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall>${FALL_WORDS.show}</button>${repo}<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>${more}</div>${joinHtml(shelves)}<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>`;
 	}
 	return html`<div class="fleet">${strip(shelved, input)}${sweepGrids(lines, input)}${body}</div>`;
 }

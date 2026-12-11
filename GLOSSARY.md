@@ -382,3 +382,11 @@ _Avoid_: plugin, provider, driver, integration
 **Article**:
 A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on the docs site. Its index, `docs/articles/README.md`, lists every Article under a group heading; `docs/ticket-contract.md` and `docs/custom-adapters.md` stay where they are and are read as Articles too.
 _Avoid_: guide page, doc page, post
+
+**Handbook**:
+The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, and the open Article's sections (ADR 0045).
+_Avoid_: help center, docs page, manual
+
+**How this works**:
+The box a page's **?** button opens: what that view or page is for, the first sentence of its section of an Article, a link to each part under that section, and Read more, which opens the section in the Handbook. Read from the Articles, never written apart from them; the page explains none of its marks in place (ADR 0045).
+_Avoid_: help, tooltip, Key, legend

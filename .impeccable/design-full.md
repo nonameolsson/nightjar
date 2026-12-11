@@ -134,6 +134,8 @@ components:
     padding: "6px 10px"
 ---
 
+> **Superseded in part (December 2026).** The page moved from "The Colourful Ledger" to "The Quiet Workspace" (Linear, Notion, Claude): new colour tokens, a content panel inset on a Canvas, a 232px sidebar with drawn icons, Mats as columns on Surface 2 with cards on Paper, no washed regions but Waiting on you's, soft 1px shadows, and a System / Light / Dark switch. Where this file's Overview, Colors, Elevation, Navigation, Mat or Feature Row sections disagree, `DESIGN.md` wins until `/impeccable document` regenerates this file.
+
 # Design System: Nightjar UI
 
 ## Overview

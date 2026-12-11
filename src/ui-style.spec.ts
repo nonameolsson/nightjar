@@ -4,10 +4,16 @@ import { STYLE } from './ui-style.js';
 
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
-	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and nothing else decides', () => {
+	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and the same two under a theme the switch holds', () => {
 		expect(STYLE).toMatch(/^:root \{ color-scheme: light;/m);
 		expect(STYLE).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');
-		expect(STYLE).not.toContain('data-theme');
+		// a held theme's tokens are the scheme's, word for word, so the two never drift
+		const block = (re: RegExp) => re.exec(STYLE)?.[1] ?? 'missing';
+		const light = block(/^:root \{ color-scheme: light; (--canvas.*?) --sans:/m);
+		expect(block(/^:root\[data-theme="light"\] \{ color-scheme: light; (.*) \}$/m)).toBe(light);
+		expect(block(/^:root\[data-theme="dark"\] \{ color-scheme: dark; (.*) \}$/m)).toBe(
+			block(/^:root \{ color-scheme: dark; (.*) \}$/m)
+		);
 	});
 
 	it('has no banner and draws no image but the data: icon mask', () => {
@@ -37,7 +43,7 @@ describe('the page stylesheet', () => {
 
 	it('underlines the id in a card’s "Waits on Feature" line as a title’s is, and keeps the line’s ink as the Muted facts', () => {
 		expect(STYLE).toContain(
-			':is(.who, .col-title, .waits) button.open { text-decoration: underline 1px color-mix('
+			':is(.who, .col-title, .waits) button.open { font-weight: 500; text-decoration: underline 1px transparent;'
 		);
 		expect(STYLE).toContain(
 			':is(.who, .col-title, .waits) button.open:hover { text-decoration-color: currentColor; }'
@@ -79,7 +85,7 @@ describe('the page stylesheet', () => {
 	});
 
 	it('puts Pull request’s tally on a line of its own where the Board’s Mats are columns, and hides it on a folded Mat', () => {
-		const columns = STYLE.split('@container board (min-width: 1200px) {')[1]?.split('\n}')[0] ?? '';
+		const columns = STYLE.split('@container board (min-width: 1080px) {')[1]?.split('\n}')[0] ?? '';
 		expect(columns).toContain('.mat .facts-tally { order: 1; width: 100%; }');
 		expect(STYLE).toContain('.mat[data-folded="true"] .facts-tally { display: none; }');
 		// a card’s facts wrap inside a narrow Mat
@@ -327,7 +333,7 @@ describe('the page stylesheet', () => {
 	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
 		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
 		expect(STYLE).toMatch(
-			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border-top: 1px solid var\(--line\);/m
+			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border: 1px solid var\(--line\);/m
 		);
 	});
 
@@ -367,5 +373,30 @@ describe('the page stylesheet', () => {
 
 	it('gives an empty Mat half a column on the wide Board, so the Mats that hold Features get the room', () => {
 		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
+	});
+
+	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
+		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
+		expect(STYLE).toMatch(
+			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
+		);
+		expect(STYLE).toMatch(
+			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--muted\);/m
+		);
+		const lists =
+			/^\.band:is\(\[data-band="done"\], \[data-band="running"\]\) \.lines \{([^}]*)\}/m.exec(
+				STYLE
+			)?.[1] ?? '';
+		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
+	});
+
+	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
+		expect(STYLE).toMatch(/^\.how-open\[data-how\] \{ display: none; \}$/m);
+		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures', 'survey'])
+			expect(STYLE).toContain(`body:has(#panels[data-view="${v}"]) .how-open[data-how="${v}"]`);
+		// How this works is a box over the page, in the panel's paper
+		expect(STYLE).toMatch(/^\.how \{[^}]*background: var\(--bg\);[^}]*position: fixed;/m);
+		expect(STYLE).not.toMatch(/\.(legend|fleetkey|wf-legend)\b/);
+		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
 	});
 });

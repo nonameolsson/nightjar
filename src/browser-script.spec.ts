@@ -23,11 +23,11 @@ describe('browserScript', () => {
 	);
 
 	it('keeps what a script does: its comments and code, its types taken out', () => {
-		const source = readFileSync(new URL('./browser/key.ts', import.meta.url), 'utf8');
-		const js = browserScript('key').source;
-		expect(source).toContain('querySelectorAll<HTMLDetailsElement>');
-		expect(js).toContain("document.querySelectorAll('details.key')");
-		expect(js).toContain('// a live swap brings the Key again as the server draws it');
+		const source = readFileSync(new URL('./browser/theme.ts', import.meta.url), 'utf8');
+		const js = browserScript('theme').source;
+		expect(source).toContain('const root: HTMLElement | undefined');
+		expect(js).not.toContain('HTMLElement | undefined');
+		expect(js).toContain('const root = document.documentElement');
 	});
 
 	it('writes nothing a page could read as the end of its script', () => {

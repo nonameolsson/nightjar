@@ -134,6 +134,9 @@ describe('the Survey tab', () => {
 		expect(says).toContain('the 2 files no test names are hollow');
 		expect(says).toContain('1 on src/invoice.ts, src/tax.ts; 2 on src/pdf.ts, src/tax.ts');
 		expect(tab).toContain('aria-describedby="survey-plot-says"');
+		// no key under the scatter: How this works opens the Survey Article, which says what each mark is
+		expect(tab).not.toContain('class="skey"');
+		expect(tab).toContain('<figcaption><p class="sr" id="survey-plot-says">');
 	});
 
 	it('draws a file no test names hollow, and numbers each candidate’s files by its rank, each a link to its card', () => {
