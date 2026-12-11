@@ -1640,6 +1640,8 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet .shelf h3 small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .fleet .shelf h3 .clip { max-width: 40rem; }
 .fleet tr.fline td.col-bstate .cell { gap: 6px; }
+/* a Stuck or Costly word goes under the state where the window is narrow, whole, so the state column never pushes the When and Cost columns under the sticky Actions */
+.fleet tr.fline td.col-bstate .cell > span { white-space: normal; }
 .fleet tr.fline td.col-title { width: 34%; }
 .fleet tr.fline td.col-title .clip { min-width: 14ch; }
 .fleet tr.fline td.col-title small.fsteps { flex: 0 1 auto; }
@@ -1764,11 +1766,11 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet tbody tr { height: 32px; }
 /* each repo's table gives its columns the same widths, so the shelves line up under one another and the title takes what is left */
 .fleet .shelf > .scroll > table > thead th:nth-child(1) { min-width: 9.5rem; width: 9.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4.75rem; width: 4.75rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4.25rem; width: 4.25rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
 .fleet .shelf > .scroll > table > thead th:nth-child(4) { min-width: 6.5rem; width: 6.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 7.5rem; width: 7.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 7rem; width: 7rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 7rem; width: 7rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 6.5rem; width: 6.5rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
 /* the Actions hold Give the Go and Take over on one line at most, so every shelf gives them that width and the shelves line up whichever buttons each holds */
 .fleet .shelf > .scroll > table > thead th.col-act { min-width: 13.5rem; width: 13.5rem; }
