@@ -18,6 +18,15 @@ export const elapsed = (ms: number) => {
 	return `${String(Math.floor(s / 60))}m ${two(s % 60)}s`;
 };
 
+// How long a piece of work ran, in words a person reads at a glance: "<1m" under a minute, minutes and seconds under 10 minutes ("3m 20s"), whole minutes under an hour ("41m"), then hours and minutes ("1h 02m")
+export const took = (ms: number) => {
+	const s = Math.max(0, Math.floor(ms / 1000));
+	if (s < 60) return '<1m';
+	if (s < 600) return `${String(Math.floor(s / 60))}m ${two(s % 60)}s`;
+	if (s < 3600) return `${String(Math.floor(s / 60))}m`;
+	return elapsed(ms);
+};
+
 // How long ago, in the one unit that matters: "just now", 12m, 3h, 2d; run in the browser too, so a quiet row does not tick every second
 export const ago = (ms: number) => {
 	const m = Math.floor(Math.max(0, ms) / 60_000);

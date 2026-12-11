@@ -3184,6 +3184,11 @@ function fleetRepos(
 				? []
 				: pullBits(card.open).flatMap((b) => (b.kind === undefined ? [] : [b.kind]));
 		};
+	// whether a Feature's open pull request asks more of the person than a review, as Today's Your move counts it
+	const asksIn =
+		(pulls: readonly PullCard[]) =>
+		(f: string): boolean =>
+			pulls.some((c) => c.id === f && asksOfYou(c));
 	const queueOnly = (
 		name: string,
 		at: string | null,
@@ -3215,7 +3220,8 @@ function fleetRepos(
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf,
-				pullFactsOf: factsIn(all.pull)
+				pullFactsOf: factsIn(all.pull),
+				pullAsksOf: asksIn(all.pull)
 			};
 		}
 		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
@@ -3243,7 +3249,8 @@ function fleetRepos(
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf: (f) => placed.standings.get(f)?.standing ?? null,
-				pullFactsOf: factsIn(placed.pull)
+				pullFactsOf: factsIn(placed.pull),
+				pullAsksOf: asksIn(placed.pull)
 			};
 		} catch {
 			return queueOnly(k.name, k.root, 'unreadable', queue);

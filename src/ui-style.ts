@@ -1568,10 +1568,11 @@ tbody tr[data-state]:hover { background: var(--surface-2); }
 .fleet th { color: var(--muted); font-size: 12px; font-weight: 500; }
 .fleet tbody tr { background: var(--bg); }
 .fleet tbody tr:hover { background: var(--surface-2); }
-.fleet tbody tr:is(.fline[data-lstate="failed"], [data-sstate="failed"]) { --pw: var(--fault); }
-.fleet tbody tr:is(.fline[data-lstate="handedBack"], [data-sstate="handedBack"], .fline[data-trouble], [data-sstate]:has(.tmark)) { --pw: var(--ask); }
-.fleet tbody tr:is(.fline:is([data-lstate="failed"], [data-lstate="handedBack"], [data-trouble]), [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))) { background: color-mix(in oklab, var(--pw) var(--wash), var(--bg)); }
-.fleet tbody tr:is(.fline:is([data-lstate="failed"], [data-lstate="handedBack"], [data-trouble]), [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))):hover { background: color-mix(in oklab, var(--pw) var(--wash-strong), var(--bg)); }
+/* a line that needs the person (data-need, GLOSSARY.md: need you) is washed, with its reason and result rows: Fault where its latest Build Failed, Waiting on you's amber otherwise; a Sweep grid's row by its Build's state */
+.fleet tbody tr:is([data-sstate="failed"], :is(.fline, .fwhy, .fres)[data-need][data-lstate="failed"]) { --pw: var(--fault); }
+.fleet tbody tr:is([data-sstate="handedBack"], [data-sstate]:has(.tmark), :is(.fline, .fwhy, .fres)[data-need]:not([data-lstate="failed"])) { --pw: var(--ask); }
+.fleet tbody tr:is(:is(.fline, .fwhy, .fres)[data-need], [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))) { background: color-mix(in oklab, var(--pw) var(--wash), var(--bg)); }
+.fleet tbody tr:is(.fline[data-need], [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))):hover { background: color-mix(in oklab, var(--pw) var(--wash-strong), var(--bg)); }
 .fleet :is(th, td).col-act { background: inherit; box-shadow: inset 1px 0 0 var(--line); position: sticky; right: 0; }
 .fleet th.col-act { background: var(--bg); }
 .fleet tr:not([data-standing]) { --h: var(--gray); }
@@ -1586,13 +1587,27 @@ tbody tr[data-state]:hover { background: var(--surface-2); }
 .fleet td.col-links { width: 1%; }
 .fleet td.col-links a.act { flex: none; }
 .fleet td.col-act { width: 1%; }
-/* each action in a slot of its own on every line: Take over in the first, Give the Go or Stop in the second (no line offers both), Stop drawn at its slot's end, apart from Take over; what a press said takes a row beneath */
-.fleet td.col-act .cell { align-items: center; display: grid; gap: 4px 6px; grid-template-columns: 6rem 6rem; }
-.fleet td.col-act button.fact { padding-inline: 8px; width: 100%; }
+/* each action in a slot of its own on every line, all one width: Take over in the first, Give the Go or Stop in the second (no line offers both); what a press said takes a row beneath the line */
+.fleet td.col-act .cell { align-items: center; display: grid; gap: 4px 8px; grid-template-columns: 6rem 6rem; }
+.fleet td.col-act button.fact { margin-left: 0; padding-inline: 8px; width: 100%; }
 .fleet td.col-act button.fact.take { grid-column: 1; }
 .fleet td.col-act button.fact:is(.go, .stop) { grid-column: 2; }
-.fleet td.col-act button.fact.stop { justify-self: end; margin-left: 0; width: auto; }
-.fleet td.col-act .fresult { grid-column: 1 / -1; }
+/* the action its Cause's move names: an Ink border and semibold, the one to press, without a fill that would outshout an armed ask */
+.fleet button.fact[data-suggested]:not([data-armed="true"]) { border-color: var(--ink); font-weight: 600; }
+.fleet button.fact[aria-disabled="true"] { color: var(--muted); cursor: progress; }
+/* a reason row's Give the Go to every Feature with its Cause: a quiet bordered button, as the line's own */
+.fleet button.fbatch { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; font-size: 12px; min-height: 24px; padding: 0 8px; }
+.fleet button.fbatch:hover { background: var(--surface-2); }
+.fleet button.fbatch[data-armed="true"] { background: color-mix(in oklab, var(--fault) var(--wash), var(--bg)); border-color: var(--fault); color: var(--fault); font-weight: 600; }
+.fleet button.fbatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the notice: where a line a press took off the Fleet went, and Give the Go to undo it, pinned at the foot of the view while the lines scroll, so it shows wherever the press was and moves no line; Paper inside a Hairline, as the spend's fold that also lies over the lines, Fault ink for a fault */
+.fleet .fnotice { align-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; bottom: 12px; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 6px 12px; margin: 12px 0 0; max-width: 48rem; padding: 6px 8px 6px 12px; position: sticky; z-index: 4; }
+.fleet .fnotice[hidden] { display: none; }
+.fleet .fnotice p { flex: 1 1 18rem; margin: 0; }
+.fleet .fnotice[data-ok="false"] p { color: var(--fault); font-weight: 500; }
+.fleet .fnotice button.fdismiss { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; min-height: 24px; padding: 0 4px; text-decoration: underline 1px; text-underline-offset: 3px; }
+.fleet .fnotice button.fdismiss:hover { color: var(--ink); }
+.fleet .fnotice :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.fact { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; flex: none; font: inherit; font-size: 12.5px; height: 28px; min-height: 24px; padding: 0 10px; white-space: nowrap; }
 button.fact:hover { background: var(--surface-2); }
 button.fact:disabled { color: var(--muted); cursor: default; }
@@ -1614,7 +1629,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .bmark[data-bstate="handedBack"] { --bh: var(--ask); border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .bmark[data-bstate="draftOpened"] { --bh: var(--built); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
-.bmark[data-bstate="stopped"] { --bh: var(--gray); background: transparent; border: 1.5px solid var(--bh); border-radius: 1px; }
+.bmark[data-bstate="stopped"] { --bh: var(--gray); background: linear-gradient(var(--bh), var(--bh)) center / 4px 4px no-repeat; border: 1.5px solid var(--bh); border-radius: 0; }
 .bmark[data-bstate="paused"] { --bh: var(--gray); background: linear-gradient(90deg, var(--bh) 0 35%, transparent 35% 65%, var(--bh) 65%); border-radius: 0; }
 .fleet .fpick { align-items: center; display: inline-flex; gap: 6px; }
 .fleet .fpick select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: 12.5px; max-width: 16rem; min-height: 24px; padding: 2px 6px; }
@@ -1625,21 +1640,32 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet .shelf h3 small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .fleet .shelf h3 .clip { max-width: 40rem; }
 .fleet tr.fline td.col-bstate .cell { gap: 6px; }
+/* a Stuck or Costly word goes under the state where the window is narrow, whole, so the state column never pushes the When and Cost columns under the sticky Actions */
+.fleet tr.fline td.col-bstate .cell > span { white-space: normal; }
 .fleet tr.fline td.col-title { width: 34%; }
-.fleet tr.fline td.col-title .clip { min-width: 8ch; }
+.fleet tr.fline td.col-title .clip { min-width: 14ch; }
+.fleet tr.fline td.col-title small.fsteps { flex: 0 1 auto; }
+.fleet tr.fline td.col-steps { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fleet tr.fline td.col-steps small.fsteps { color: var(--muted); font-size: 12px; }
 .fleet tr.fline td.col-title small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* why a Failed or Handed back Build ended, on a row of its own under its line and on its wash, from the title's column to the end, so the line keeps its 32px: the Cause's label in semibold and the reason in Ink, wrapped to two lines, then the Cause's move in Muted, beside it where it fits and beneath where it does not; the opened Builds hold the reason whole */
 .fleet tbody tr.fline:has(+ tr.fwhy:not([hidden])) > td { border-bottom: 0; }
 .fleet tbody tr.fwhy { height: auto; }
 .fleet tbody tr.fwhy > td { padding: 0 8px 7px; vertical-align: top; white-space: normal; }
-.fleet tbody tr.fwhy:is([data-lstate="failed"]) { --pw: var(--fault); }
-.fleet tbody tr.fwhy:is([data-lstate="handedBack"], [data-trouble]) { --pw: var(--ask); }
-.fleet tbody tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash), var(--bg)); }
-.fleet tbody tr.fwhy:hover, .fleet tbody tr.fline:is([data-lstate="failed"], [data-lstate="handedBack"], [data-trouble]):has(+ tr.fwhy:hover), .fleet tbody tr.fline:hover + tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash-strong), var(--bg)); }
-.fleet .whyline { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: 64rem; }
+.fleet tbody tr.fwhy[data-need]:hover, .fleet tbody tr.fline[data-need]:has(+ tr.fwhy:hover), .fleet tbody tr.fline[data-need]:hover + tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash-strong), var(--bg)); }
+/* the move always on its own line under the reason, so every reason row has one left edge and one shape */
+.fleet .whyline { display: flex; flex-direction: column; gap: 1px; max-width: 64rem; }
+.fleet .whyline button.fbatch { align-self: flex-start; margin-top: 4px; }
+.fleet tbody tr.fline:has(+ tr.fwhy:not([hidden]), + tr.fres:not([hidden])) > td, .fleet tbody tr.fwhy:has(+ tr.fres:not([hidden])) > td { border-bottom: 0; }
+/* what a press said, on a row of its own under the line (and its reason) on the line's wash, so a long fault wraps across the row and the line keeps its 32px; a press on its way, and a Stop until its Build ends, carries the Building half ring */
+.fleet tbody tr.fres { height: auto; }
+.fleet tbody tr.fres > td { padding: 0 8px 7px; vertical-align: top; white-space: normal; }
+.fleet tbody tr.fres .fresult { display: inline; max-width: 64rem; }
+.fresult[data-working="true"]::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); border-radius: 50%; box-sizing: border-box; content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
+.fresult[data-working="true"] { color: var(--ink); }
 .fleet .whyline + .whyline { margin-top: 2px; }
 .fleet .whyline small, .fleet tr.fline td.col-title .whyline small { white-space: normal; }
-.fleet .whyline small.why { -webkit-box-orient: vertical; color: var(--ink); display: -webkit-box; flex: 0 1 auto; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-wrap: pretty; }
+.fleet .whyline small.why { -webkit-box-orient: vertical; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-wrap: pretty; }
 .fleet small.why b, .fleet .said b { font-weight: 600; }
 .fleet .whyline small.fmove { color: var(--muted); }
 /* the title cell's copy of the reason is for the stacked line only */
@@ -1675,7 +1701,21 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet table.builds td:first-child { color: var(--ink); }
 .fleet table.builds tr:last-child td { border-bottom: 0; }
 .fleet table.builds tbody tr { height: 32px; }
-.fleet table.builds td.col-outcome { width: 40%; }
+.fleet table.builds td.col-outcome { width: auto; }
+/* every opened Feature's Builds share their column widths, as the shelves do, so Started and Cost stand at one x down the page and the reason takes what is left */
+.fleet table.builds { min-width: 62rem; table-layout: fixed; width: 100%; }
+.fleet table.builds > thead th:nth-child(1) { width: 10.5rem; }
+.fleet table.builds > thead th:nth-child(2) { width: 11rem; }
+.fleet table.builds > thead th:nth-child(3) { width: 4.5rem; }
+.fleet table.builds > thead th:nth-child(4) { width: 8rem; }
+.fleet table.builds > thead th:nth-child(5) { width: 4.5rem; }
+.fleet table.builds > thead th:nth-child(6) { width: 4rem; }
+.fleet table.builds > thead th:nth-child(8) { width: 8rem; }
+.fleet table.builds td:is(.col-kind, .col-bstate, .col-base) { overflow: hidden; text-overflow: ellipsis; }
+.fleet table.builds td.col-links .cell { flex-wrap: wrap; row-gap: 0; }
+/* the latest Build's row rings its state mark, as the run of marks rings the latest */
+.fleet table.builds tr[data-last] td.col-bstate .bmark { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+.fleet table.builds tr[data-last] td.col-bstate .bmark[data-bstate="handedBack"] { outline-offset: 1px; }
 .fleet .same { color: var(--muted); font-style: normal; }
 .tmark { --th: var(--ask); background: var(--th); display: inline-block; flex: none; height: 10px; margin-right: 5px; vertical-align: -1px; width: 10px; }
 /* Stuck is an hourglass, a shape no Build state has (Paused is two upright bars) */
@@ -1726,11 +1766,11 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet tbody tr { height: 32px; }
 /* each repo's table gives its columns the same widths, so the shelves line up under one another and the title takes what is left */
 .fleet .shelf > .scroll > table > thead th:nth-child(1) { min-width: 9.5rem; width: 9.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4rem; width: 4rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4.25rem; width: 4.25rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
 .fleet .shelf > .scroll > table > thead th:nth-child(4) { min-width: 6.5rem; width: 6.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 7.5rem; width: 7.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 7rem; width: 7rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 7rem; width: 7rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 6.5rem; width: 6.5rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
 /* the Actions hold Give the Go and Take over on one line at most, so every shelf gives them that width and the shelves line up whichever buttons each holds */
 .fleet .shelf > .scroll > table > thead th.col-act { min-width: 13.5rem; width: 13.5rem; }
@@ -1758,10 +1798,16 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .fleetfilters .chips { gap: 6px 16px; margin: 8px 0 0; }
 .fleet .fleetcount { margin: 10px 0 6px; row-gap: 6px; }
 /* what the run of marks says, on one line under the count: each state's mark and word, the ring, and the keys */
+.fleet tr.fres button.fdismiss { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; min-height: 24px; padding: 0 4px; text-decoration: underline 1px; text-underline-offset: 3px; }
+.fleet tr.fres button.fdismiss[hidden] { display: none; }
+.fleet tr.fres button.fdismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet .fnone .fclear { margin-left: 8px; }
 /* a Feature's id is a link to the Tracker, so it carries a faint underline at rest, not colour alone */
 .fleet td.col-id a.ext { text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, var(--bg)); text-underline-offset: 3px; }
 .fleet td.col-id a.ext:hover { text-decoration-color: currentColor; }
+/* it opens the Tracker in a new tab, so it carries the opens-elsewhere arrow, after the underline */
+.fleet td.col-id a.ext { align-items: center; display: inline-flex; gap: 3px; }
+.fleet td.col-id a.ext::after { background: currentColor; color: var(--muted); content: ""; flex: none; height: 10px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E") center / contain no-repeat; opacity: 0.7; width: 10px; }
 .fleet .fleetcount button { padding: 1px 10px; }
 .outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
@@ -1868,12 +1914,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
-	/* the Fleet's strip switches are 44px chips; a line's open button and its marks reach 44px to a finger past what they draw, so the line keeps its height */
+	/* the Fleet's strip switches are 44px chips; a line's open button, its marks, its id and the notice's buttons are 44px tall to a finger (a line grows to hold them) */
 	button.stat { padding-inline: 14px; }
-	button.fopen, .fleet .buildrun .bhit { position: relative; }
-	button.fopen::before { content: ""; inset: -10px; position: absolute; }
-	.fleet .buildrun .bhit { width: 32px; }
-	.fleet .buildrun .bhit::before { content: ""; inset: -10px 0; position: absolute; }
+	button.fopen, .fleet .buildrun .bhit { height: 44px; min-width: 44px; }
+	.fleet .buildrun .bhit { min-width: 32px; width: 32px; }
+	.fleet td.col-id a.ext, .fleet button.fbatch, .fleet .fnotice button, .fleet .fnotice button.fdismiss, .fleet tr.fres button.fdismiss { min-height: 44px; }
 	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
@@ -1967,6 +2012,13 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.fleet tr.fline > td.col-time { grid-area: time; }
 	.fleet tr.fline > td.cost { grid-area: cost; }
 	.fleet tr.fline > td.col-act { background: none; box-shadow: none; grid-area: act; position: static; }
+	/* a stacked line's actions pack from its left edge in the slots' order, no gap kept for a button that is not there; the one its Cause's move names takes the row's spare width */
+	.fleet tr.fline > td.col-act .cell { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+	.fleet tr.fline > td.col-act button.fact { flex: 0 0 auto; min-width: 6rem; width: auto; }
+	.fleet tr.fline > td.col-act button.fact[data-suggested] { flex: 1 1 auto; }
+	/* what a press said follows its line as a block of its own, on the line's wash, the line's rule beneath it */
+	.fleet .scroll > table > tbody > tr.fres:not([hidden]) { display: block; padding: 0 8px 8px; }
+	.fleet .scroll > table > tbody > tr.fline:has(+ tr.fres:not([hidden]), + tr.fwhy + tr.fres:not([hidden])) { border-bottom: 0; }
 	.fleet .buildrun { margin-left: -4px; }
 	.fleet .scroll > table > tbody > tr.fbuilds:not([hidden]) { display: block; padding: 0; }
 	.fleet tr.fbuilds > td { padding: 0 0 6px 16px; }

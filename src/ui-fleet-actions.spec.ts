@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { featureMarker } from './build.js';
+import type { Build } from './builds.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
@@ -18,7 +19,10 @@ import { FLEET_SCRIPT } from './ui-fleet.js';
 import {
 	fromAnotherSite,
 	NOT_OFFERED,
+	ACTION_WORDS,
 	STOP_ENDED,
+	stillOffered,
+	suggestedAction,
 	unansweredWhy,
 	wakeRoots
 } from './ui-fleet-actions.js';
@@ -800,7 +804,7 @@ describe('the Fleet’s page script on a press', () => {
 	}
 	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
 		const said: Record<string, string> = {};
-		const out = { hidden: true, textContent: '', dataset: said };
+		const out = { textContent: '', dataset: said };
 		const pressed: Record<string, string> = {
 			faction: action,
 			ftarget: '3',
@@ -811,23 +815,48 @@ describe('the Fleet’s page script on a press', () => {
 			disabled: false,
 			textContent: '',
 			label: '',
+			busy: '',
 			setAttribute(name: string, value: string) {
 				if (name === 'aria-label') this.label = value;
+				if (name === 'aria-disabled') this.busy = value;
 			},
-			closest: (sel: string) => (sel === 'tr' ? row : null)
+			// as an element's own `closest`, it matches itself
+			closest: (sel: string): unknown =>
+				sel === 'tr' ? row : sel === '[data-faction]' ? button : null
 		};
 		const row: Row = {
-			dataset: { repo: 'o/app', feature: '3', nth: '1' },
-			querySelector: (sel) => (sel === '[data-fresult]' ? out : null),
+			dataset: { repo: 'o/app', feature: '3', nth: '1', fline: 'o/app 3', lstate: 'building' },
+			querySelector: () => null,
 			querySelectorAll: (sel) => (sel === 'button[data-faction]' ? [button] : [])
 		};
+		// the row beneath the line where what the press said shows
+		const shown: Record<string, string> = {
+			repo: 'o/app',
+			feature: '3',
+			nth: '1',
+			lstate: 'building'
+		};
+		const result = {
+			hidden: true,
+			dataset: shown,
+			querySelector: (sel: string) => (sel === '[data-fresult]' ? out : null)
+		};
 		const posted: string[] = [];
-		// the timers the script set, which a spec runs by hand: the one that calls off an ask left alone
+		// the timers the script set, which a spec runs by hand: the one that lets the notice go
 		const timers: (() => void)[] = [];
+		// the lines the page draws; a spec empties it as a live swap that took the line off the Fleet would
+		let lines: Row[] = [row];
 		const context = createContext({
 			document: {
+				querySelector: () => null,
 				querySelectorAll: (sel: string) =>
-					sel === 'tr[data-fline]' ? [row] : sel === 'button[data-faction]' ? [button] : []
+					sel === 'tr[data-fline]'
+						? lines
+						: sel === 'tr[data-fres]'
+							? [result]
+							: sel === 'button[data-faction]'
+								? [button]
+								: []
 			},
 			setTimeout: (run: () => void) => timers.push(run),
 			clearTimeout: () => undefined,
@@ -859,7 +888,25 @@ describe('the Fleet’s page script on a press', () => {
 			context['key'] = { key: name, target: null };
 			runInContext('fleetKey(key)', context);
 		};
-		return { out, button, posted, press, once, elsewhere, key, timers };
+		const leave = () => {
+			lines = [];
+			runInContext('seeLeft()', context);
+		};
+		const notice = (): unknown => runInContext('fleetNotice', context);
+		return {
+			out,
+			result,
+			button,
+			posted,
+			press,
+			once,
+			elsewhere,
+			key,
+			timers,
+			leave,
+			notice,
+			context
+		};
 	}
 
 	it('posts the action and the Feature to the page, and the row says the Go was given', async () => {
@@ -868,10 +915,12 @@ describe('the Fleet’s page script on a press', () => {
 		);
 		await s.press();
 		expect(s.posted).toEqual(['POST /fleet/giveGo?feature=3']);
-		expect(s.out.hidden).toBe(false);
+		expect(s.result.hidden).toBe(false);
 		expect(s.out.textContent).toBe('Go given');
 		expect(s.out.dataset['ok']).toBe('true');
+		// the buttons stay focusable while the press is on its way, so focus is not dropped
 		expect(s.button.disabled).toBe(false);
+		expect(s.button.busy).toBe('false');
 	});
 
 	it('shows a Tracker’s refusal as a fault, with the reason it gave', async () => {
@@ -883,19 +932,36 @@ describe('the Fleet’s page script on a press', () => {
 			})
 		);
 		await s.press();
-		expect(s.out.hidden).toBe(false);
+		expect(s.result.hidden).toBe(false);
 		expect(s.out.textContent).toBe('Could not give the Go: 403 Forbidden: no write access to #3');
 		expect(s.out.dataset['ok']).toBe('false');
 	});
 
-	it('posts a Stop, and the row says Stopping, or why the run stopped nothing', async () => {
+	it('posts a Stop, and the row says what is on its way, then Stopping with the Building mark, or why the run stopped nothing', async () => {
+		let answer: (value: unknown) => void = () => undefined;
 		const s = stage(
-			() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
+			() =>
+				new Promise((done) => {
+					answer = done;
+				}),
 			'stop'
 		);
-		await s.press();
+		await s.once();
+		await s.once();
 		expect(s.posted).toEqual(['POST /fleet/stop?feature=3']);
-		expect(s.out.textContent).toBe('Stopping');
+		expect(s.out.textContent).toBe('Stopping #3, Feature 3…');
+		expect(s.out.dataset['working']).toBe('true');
+		expect(s.button.busy).toBe('true');
+		answer({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
+		await new Promise((done) => setImmediate(done));
+		await new Promise((done) => setImmediate(done));
+		expect(s.out.textContent).toBe('Stopping #3, Feature 3…');
+		// the Build runs on until its run ends the Session, so the row keeps the Building mark
+		expect(s.out.dataset['working']).toBe('true');
+		// once a live swap draws the line Stopped, the line says it and the row goes
+		s.result.dataset['lstate'] = 'stopped';
+		runInContext('showFleetResults()', s.context);
+		expect(s.result.hidden).toBe(true);
 		const ended = stage(
 			() =>
 				Promise.resolve({
@@ -924,8 +990,8 @@ describe('the Fleet’s page script on a press', () => {
 			expect(s.posted).toEqual([]);
 			expect(s.button.textContent).toBe(ask);
 			expect(s.button.dataset['armed']).toBe('true');
-			// a screen reader hears the ask, as the label says it with the Feature
-			expect(s.button.label).toBe(`${ask} #3, Feature 3`);
+			// a screen reader hears the ask, as the label says it with the Feature, and how to answer it
+			expect(s.button.label).toBe(`${ask} #3, Feature 3. ${ACTION_WORDS[action].again}`);
 			s.elsewhere();
 			expect(s.button.dataset['armed']).toBe('false');
 			await s.once();
@@ -972,19 +1038,139 @@ describe('the Fleet’s page script on a press', () => {
 		expect(spend.open).toBe(true);
 	});
 
-	it('calls off an ask left alone after a while, or on Escape, and posts nothing', async () => {
+	it('says in the notice where a line a Take over took off the Fleet went, with Give the Go to undo it, until dismissed or the next press, never on a clock', async () => {
+		const s = stage(
+			() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
+			'takeOver'
+		);
+		await s.press();
+		expect(s.notice()).toBe(null);
+		s.leave();
+		expect(s.notice()).toEqual({
+			text: 'Taken over #3, Feature 3. It left the Fleet and waits on you on ',
+			today: true,
+			undo: '3',
+			named: '#3, Feature 3',
+			fault: false
+		});
+		// the result row is not said twice, should the undo bring the line back
+		expect(runInContext('Object.values(fleetResults).filter(Boolean).length', s.context)).toBe(0);
+		// no clock takes it away, so its undo cannot run out under a person who has to reach it
+		for (const run of s.timers.splice(0)) run();
+		expect(s.notice()).not.toBe(null);
+		// a new press makes it old news
+		s.context['pressed'] = {
+			closest: (sel: string) => (sel === '[data-faction]' ? s.button : null)
+		};
+		runInContext('fleetClick(pressed)', s.context);
+		runInContext('fleetClick(pressed)', s.context);
+		expect(s.notice()).toBe(null);
+	});
+
+	it('says nothing in the notice for a line a press leaves on the Fleet, nor for a press that failed', async () => {
+		const failed = stage(
+			() => Promise.resolve({ ok: false, status: 502, json: () => Promise.resolve({}) }),
+			'takeOver'
+		);
+		await failed.press();
+		failed.leave();
+		expect(failed.notice()).toBe(null);
+	});
+
+	it('gives the Go from the notice in one press, undoing the Take over, and says it is back in the Queue', async () => {
+		const s = stage(
+			() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
+			'takeOver'
+		);
+		await s.press();
+		s.leave();
+		s.context['pressed'] = {
+			closest: (sel: string) =>
+				sel === '[data-fundo]' ? { dataset: { fundo: '3', fnamed: '#3, Feature 3' } } : null
+		};
+		expect(runInContext('fleetClick(pressed)', s.context)).toBe(true);
+		// a second tap while the first is on its way posts nothing more
+		expect(runInContext('fleetClick(pressed)', s.context)).toBe(true);
+		await new Promise((done) => setImmediate(done));
+		await new Promise((done) => setImmediate(done));
+		expect(s.posted).toEqual(['POST /fleet/takeOver?feature=3', 'POST /fleet/giveGo?feature=3']);
+		expect(s.notice()).toMatchObject({
+			text: 'Go given to #3, Feature 3: it is back in the Queue.',
+			undo: null,
+			fault: false
+		});
+	});
+
+	it('gives the Go to every Feature a reason row names as sharing its Cause, on a second press, and the notice says how each went', async () => {
+		const s = stage(() =>
+			Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) })
+		);
+		const batch = {
+			dataset: { fbatch: 'machine', ftargets: '3 4', fnamed: '#3, Feature 3; #4, Feature 4' },
+			textContent: '',
+			setAttribute: () => undefined
+		};
+		s.context['pressed'] = {
+			closest: (sel: string) => (sel === '[data-fbatch]' ? batch : null)
+		};
+		runInContext('fleetClick(pressed)', s.context);
+		expect(s.posted).toEqual([]);
+		runInContext('fleetClick(pressed)', s.context);
+		for (let i = 0; i < 6; i++) await new Promise((done) => setImmediate(done));
+		expect(s.posted).toEqual(['POST /fleet/giveGo?feature=3', 'POST /fleet/giveGo?feature=4']);
+		expect(s.notice()).toMatchObject({
+			text: 'Go given to #3, Feature 3 and #4, Feature 4.',
+			fault: false
+		});
+	});
+
+	it('moves onto a line’s Give the Go, Take over or Stop on g, t or s and asks, and the same key again presses it', async () => {
+		const s = stage(() =>
+			Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) })
+		);
+		let focused = false;
+		Object.assign(s.button, {
+			focus: () => {
+				focused = true;
+			}
+		});
+		// the key's target is a line's open button; every object passes for an HTMLElement here
+		Object.assign(s.context, { panels: { dataset: { view: 'fleet' } }, HTMLElement: Object });
+		const opener = {
+			closest: (sel: string) => (sel === 'tr[data-fline]' ? lineOf : null),
+			matches: () => true,
+			isContentEditable: false
+		};
+		const lineOf = {
+			dataset: { fline: 'o/app 3' },
+			querySelectorAll: (sel: string) => (sel === 'button[data-faction]' ? [s.button] : [])
+		};
+		const press = (key: string, target: unknown) => {
+			s.context['key'] = { key, target, preventDefault: () => undefined };
+			runInContext('fleetKey(key)', s.context);
+		};
+		press('t', opener);
+		expect(s.posted).toEqual([]);
+		press('g', opener);
+		expect(focused).toBe(true);
+		expect(s.button.dataset['armed']).toBe('true');
+		press('g', { ...opener, closest: (sel: string) => (sel === 'tr[data-fline]' ? lineOf : null) });
+		await new Promise((done) => setImmediate(done));
+		expect(s.posted).toEqual(['POST /fleet/giveGo?feature=3']);
+	});
+
+	it('keeps an ask until Escape, never calling it off on a clock, and posts nothing', async () => {
 		const s = stage(() =>
 			Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) })
 		);
 		await s.once();
 		expect(s.button.dataset['armed']).toBe('true');
 		for (const run of s.timers.splice(0)) run();
-		expect(s.button.dataset['armed']).toBe('false');
-		expect(s.button.textContent).toBe('Give the Go');
-		await s.once();
 		expect(s.button.dataset['armed']).toBe('true');
+		expect(s.button.textContent).toBe('Give the Go?');
 		s.key('Escape');
 		expect(s.button.dataset['armed']).toBe('false');
+		expect(s.button.textContent).toBe('Give the Go');
 		expect(s.posted).toEqual([]);
 	});
 
@@ -1007,5 +1193,50 @@ describe('the Fleet’s page script on a press', () => {
 			expect(s.out.textContent).not.toContain(String(status));
 			expect(s.out.textContent).toMatch(/press again/);
 		}
+	});
+});
+
+describe('what the Fleet offers past a line’s own buttons', () => {
+	const failed = (feature: string): Build => ({
+		feature,
+		title: null,
+		kind: 'build',
+		state: 'failed',
+		nth: 1,
+		startedAt: t(0),
+		durationMs: null,
+		costUsd: 0,
+		base: 'main',
+		branch: null,
+		lastStep: null,
+		reason: null,
+		pullUrl: null,
+		lastActivityAt: null,
+		sessionUsd: null,
+		capUsd: null
+	});
+
+	it('takes the notice’s Give the Go on a Feature a Take over took off the Fleet: no Build, waiting on the person, no Go', () => {
+		const waiting = { builds: [failed('8')], standingOf: () => 'waiting' };
+		expect(stillOffered('giveGo', '9', [waiting], new Set())).toBe(true);
+		// needs a person on a Feature with an open pull request stands it in Pull request
+		expect(stillOffered('giveGo', '9', [{ ...waiting, standingOf: () => 'pull' }], new Set())).toBe(
+			true
+		);
+		// not one that carries the Go, nor one that waits on no one, nor a Take over
+		expect(stillOffered('giveGo', '9', [waiting], new Set(['9']))).toBe(false);
+		expect(
+			stillOffered('giveGo', '9', [{ ...waiting, standingOf: () => 'shelf' }], new Set())
+		).toBe(false);
+		expect(stillOffered('takeOver', '9', [waiting], new Set())).toBe(false);
+	});
+
+	it('suggests the action a Cause’s move names, where the line offers it, and Stop on a Costly Build', () => {
+		expect(suggestedAction(['takeOver', 'giveGo'], 'machine', false)).toBe('giveGo');
+		expect(suggestedAction(['takeOver', 'giveGo'], 'outOfReach', false)).toBe('takeOver');
+		expect(suggestedAction(['takeOver', 'giveGo'], 'review', false)).toBe(null);
+		expect(suggestedAction(['giveGo'], 'outOfReach', false)).toBe(null);
+		expect(suggestedAction(['takeOver', 'stop'], undefined, true)).toBe('stop');
+		expect(suggestedAction(['takeOver', 'stop'], undefined, false)).toBe(null);
 	});
 });
