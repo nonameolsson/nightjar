@@ -19,6 +19,7 @@ import {
 	SHELF_MAX,
 	statusNoteOf,
 	type Feature,
+	type FeatureWriter,
 	type ItemId,
 	type Shelf,
 	type SweepMaker,
@@ -100,6 +101,8 @@ export interface PageTracker<T = ReadingTracker> {
 	readonly codeHost?: PullReader;
 	// what Retry and Hand back put a Signal on with; left out, the page offers neither
 	readonly writer?: SignalWriter;
+	// what the Survey tab's Make this the Feature makes a Feature and its Tickets with, or why the Tracker cannot make one; left out, the tab draws no button
+	readonly maker?: (Tracker & FeatureWriter) | string;
 	// what the Fleet's Sweep grids read; left out, the page has no grid
 	readonly sweeps?: SweepAccess;
 	// the Code host of another repo the person's run builds in, by its name, for its Features' Pull request and Merged Standings on the Fleet; left out, or undefined for a repo, the page knows those pull requests only from the repo's Logbook
@@ -500,7 +503,7 @@ export async function openPageTracker(
 ): Promise<PageTracker<ReadingTracker & FeatureReader> & DetailTracker> {
 	const config = loadConfig(root);
 	const adapters = await makeAdapters(config, root, env, seams);
-	const { tracker, codeHost, sweeper, repoName, sibling } = adapters;
+	const { tracker, codeHost, sweeper, repoName, sibling, writer: maker } = adapters;
 	const person = loadPersonConfig(env).assignee ?? (await tracker.me());
 	const shared = shareOpenPulls(codeHost);
 	// the Home repo's open list is the one the Board reads, shared; its release state is its own
@@ -517,6 +520,7 @@ export async function openPageTracker(
 		codeHost: shared,
 		hosts: { tracker, codeHost },
 		writer: tracker,
+		maker,
 		person,
 		workflows: Object.keys(config.workflows ?? {}),
 		...(codeHostOf === undefined ? {} : { codeHostOf }),

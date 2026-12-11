@@ -216,6 +216,45 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.measures \.first \{[^}]*margin: 0 0 16px;/m);
 	});
 
+	it('keeps the Survey tab’s rules to the Survey, and hides it on every other view as it hides the others on it', () => {
+		const block = STYLE.split('/* The Survey tab:')[1]?.split('\n.entry > .who {')[0] ?? '';
+		const rules = block
+			.split('\n')
+			.filter((line) => line.includes('{'))
+			.map((line) => line.split('{')[0]?.trim() ?? '');
+		expect(rules.length).toBeGreaterThan(10);
+		for (const selector of rules)
+			// a comma inside :is() is not a selector of its own
+			for (const part of selector.split(/,\s*(?![^(]*\))/))
+				expect(part, selector).toMatch(/^\.survey\b/);
+		expect(STYLE).toContain(
+			'#panels[data-view="survey"] :is(.today, .board, .table, .overview, .fleet, .measures)'
+		);
+		expect(STYLE).toContain(
+			'#panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet, .survey)'
+		);
+	});
+
+	it('draws the Survey’s scatter in Ink alone, a file no test names hollow and a candidate’s a numbered disc, with Focus Blue only on a hovered or focused number', () => {
+		expect(STYLE).toContain('.survey .tested circle { fill: var(--bar); }');
+		expect(STYLE).toContain(
+			'.survey .untested circle { fill: var(--bg); stroke: var(--bar); stroke-width: 1.5; }'
+		);
+		expect(STYLE).toMatch(/^\.survey \.pick circle \{ fill: var\(--ink\);/m);
+		expect(STYLE).toContain('.survey .medians line { stroke: var(--muted); stroke-dasharray: 4 4;');
+		const block = STYLE.split('/* The Survey tab:')[1]?.split('\n.entry > .who {')[0] ?? '';
+		const hues = [...block.matchAll(/var\(--(fault|built|ask|blue|purple|gray|accent)\)/g)];
+		expect(
+			hues.every(
+				(h) =>
+					h[1] === 'accent' ||
+					// the unreadable Survey's diamond, Waiting on you's, as a fault the person acts on
+					h[1] === 'ask'
+			)
+		).toBe(true);
+		expect(block).toContain('.survey .pick a:focus-visible circle { stroke: var(--accent);');
+	});
+
 	it('shows a figure’s definition under its change, so opening it leaves the value in place', () => {
 		expect(STYLE).toMatch(/^\.figure > \.def \{[^}]*display: none;/m);
 		expect(STYLE).toContain('.figure:has(.define[open]) > .def { display: block; }');

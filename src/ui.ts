@@ -115,6 +115,15 @@ import { buildOfSession, featureStart, readStatus, statusPath } from './status.j
 import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
+import { readNewestSurvey } from './survey-file.js';
+import { NO_MAKER, NO_MAKING, SURVEY_SCRIPT, surveyTab, type SurveyMaking } from './ui-survey.js';
+import {
+	makeCandidate,
+	noPresses,
+	SURVEY_MAKE_PATH,
+	type FeatureMaker,
+	type MakeAnswer
+} from './ui-survey-make.js';
 import {
 	pullFacts,
 	pullsView,
@@ -273,6 +282,8 @@ export interface UiOptions {
 	readonly limits?: FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
+	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
+	readonly features?: () => Promise<FeatureMaker | string>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
 	// the Sweeps and what their Features' pull requests stand at (docs/adr/0023), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
@@ -3291,7 +3302,8 @@ function drawPanels(
 	opens: boolean,
 	measures: MeasuresView | undefined,
 	code: PullsView | undefined,
-	fleet: FleetOptions
+	fleet: FleetOptions,
+	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
 ): { panels: Html; counts: SideCounts } {
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	// each view's links to a Logbook or a Session name that view, so the page they open leads back to it
@@ -3342,6 +3354,8 @@ function drawPanels(
 					: {})
 			}),
 			measuresTab(measures),
+			// the newest Survey, read again on each drawing, so one written while the page is open shows at the next
+			surveyTab(readNewestSurvey(root), { ...survey, links }),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
 			drawers(all, links)
 		],
@@ -3573,6 +3587,7 @@ const SCRIPT = joinScripts(
 	}),
 	browserScript('morph'),
 	FLEET_SCRIPT,
+	SURVEY_SCRIPT,
 	browserScript('page')
 );
 
@@ -4572,6 +4587,24 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		...(o.alive === undefined ? {} : { alive: o.alive }),
 		...(o.limits === undefined ? {} : { limits: o.limits })
 	});
+	// Make this the Feature on the Survey tab: the presses in flight and the last failure of each candidate, and whether the Tracker makes a Feature, learnt as it is opened (as the page starts, and at each press). Until it is known, or where it cannot be opened, the button is drawn, and a press says what went wrong.
+	const presses = noPresses();
+	let canMake: true | string | null = o.features === undefined ? NO_MAKER : null;
+	const openMaker = async (): Promise<FeatureMaker | string> => {
+		if (o.features === undefined) return NO_MAKER;
+		const maker = await o.features();
+		const can = typeof maker === 'string' ? maker : true;
+		if (can !== canMake) {
+			canMake = can;
+			refresh();
+		}
+		return maker;
+	};
+	if (o.features !== undefined)
+		openMaker().catch(() => {
+			// a Tracker that cannot be opened now leaves the button drawn; a press opens it again
+		});
+	const surveyNow = (): Omit<SurveyMaking, 'links'> => ({ can: canMake ?? true, presses });
 	const drawNow = () => {
 		const view = factoryNow();
 		const code = pullsNow();
@@ -4583,7 +4616,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			o.feature !== undefined,
 			measuresNow(view, code),
 			code,
-			fleetOptions()
+			fleetOptions(),
+			surveyNow()
 		);
 	};
 	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, the one button of the Feature page's banner. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
@@ -4814,7 +4848,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return stillOffered(action, feature, repos, goes);
 	};
 
-	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over, on a Fleet line or in a Session page's header. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
+	// The Fleet's write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over, on a Fleet line or in a Session page's header. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -4882,6 +4916,42 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		}
 	};
 
+	// The Survey tab's one write, `POST /survey/make?survey=<name>&rank=<n>`: the person's own press of Make this the Feature, which makes the candidate's Feature and its Tickets on the Tracker with no Signal and records it in the Survey file (src/ui-survey-make.ts). A request that shows another site is refused before anything is read or written; the cards are drawn again with what the press did.
+	const answerMake = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		req.resume();
+		const say = ({ status, body }: MakeAnswer) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		if (o.features === undefined) {
+			say({ status: 404, body: { ok: false, why: NO_MAKER } });
+			return;
+		}
+		const query = searchOf(req.url);
+		void makeCandidate(
+			{ root: o.root, maker: openMaker, presses, now: clockNow },
+			query.get('survey'),
+			query.get('rank')
+		).then(
+			(answer) => {
+				refresh();
+				say(answer);
+			},
+			(fault: unknown) => {
+				refresh();
+				say({ status: 500, body: { ok: false, why: why(fault) } });
+			}
+		);
+	};
+
 	const server = createServer((req, res) => {
 		const where = server.address();
 		// a server that listens on no port answers nothing
@@ -4895,6 +4965,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			res.writeHead(403).end();
 		} else if (action !== null) {
 			answerAction(req, res, action, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
+			answerMake(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (pathOf(req.url) === MANIFEST_PATH) {

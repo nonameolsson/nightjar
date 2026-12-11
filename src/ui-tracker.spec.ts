@@ -1,11 +1,14 @@
 // The page's read of the Tracker, and what the page says for it, over a fake Tracker; no server, so it runs where no port may be bound.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { FakeGitHub } from './github/fake-github.js';
+import { makeFeature } from './create.js';
+import { readFeatureFile } from './feature-file.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { SHELF_MAX } from './tracker.js';
 import { NO_LINKS, type Links } from './ui-links.js';
@@ -19,6 +22,7 @@ import { readLogbook } from './logbook-reader.js';
 import {
 	listsFrom,
 	openOnce,
+	openPageTracker,
 	readFeature,
 	readUpcoming,
 	TRACKER_EVERY_MS,
@@ -365,6 +369,41 @@ describe('openOnce', () => {
 		expect((await read()).queue.map((q) => q.id)).toEqual(['1']);
 		await read();
 		expect(opens).toBe(2);
+	});
+});
+
+describe('openPageTracker', () => {
+	let root: string;
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'nightjar-page-tracker-'));
+	});
+	afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+	it('gives the Tracker the Survey tab makes a Feature with, which makes one with no Signal', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const page = await openPageTracker(root, { XDG_CONFIG_HOME: root }, { gh: github.gh });
+		const { maker } = page;
+		if (maker === undefined || typeof maker === 'string')
+			throw new Error(`no maker: ${String(maker)}`);
+		const made = await makeFeature(
+			maker,
+			readFeatureFile(
+				'# Pull tax out\n\nWhy.\n\n## Ticket 1: Move it\n\n### Acceptance criteria\n\n- [ ] tax is its own module\n'
+			),
+			() => {}
+		);
+		expect(made).toEqual({ feature: '1', tickets: ['2'] });
+		expect(github.labelsOf(1)).toEqual([]);
+		expect(github.labelsOf(2)).toEqual(['ready-for-agent']);
 	});
 });
 

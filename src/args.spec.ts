@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { apiKeyProblem, parseArgs, platformProblem } from './args.js';
+import {
+	apiKeyProblem,
+	parseArgs,
+	platformProblem,
+	SURVEY_USAGE,
+	USAGE,
+	usageFor
+} from './args.js';
 import { repoFromRemote } from './github/api.js';
 
 describe('parseArgs', () => {
@@ -120,6 +127,16 @@ describe('parseArgs', () => {
 		expect(parseArgs(['survey', 'retro'])).toBe(alone);
 		expect(parseArgs(['doctor', 'survey'])).toBe(alone);
 		expect(parseArgs(['survey', '--poll', '60'])).toBe('--poll goes with --watch only');
+	});
+
+	it('says in survey’s usage that it ranks up to five refactors and that --create makes the top one', () => {
+		expect(usageFor(['survey', '--bad'])).toBe(SURVEY_USAGE);
+		for (const usage of [SURVEY_USAGE, USAGE]) {
+			expect(usage).toContain('rank up to five refactors');
+			expect(usage).not.toContain('propose one refactor');
+		}
+		expect(SURVEY_USAGE).toContain('--create  make the top one on the Tracker, with no Signal');
+		expect(USAGE).toContain('--create      make the top one on the Tracker, with no Signal');
 	});
 
 	it('reads explore with one issue and the flags a Session takes, and nothing that builds', () => {
