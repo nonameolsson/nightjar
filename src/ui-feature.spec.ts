@@ -517,6 +517,11 @@ describe('the panel script', () => {
 			panels: { dataset: {}, addEventListener: listen('panels') },
 			top: { addEventListener: listen('top') }
 		};
+		// the timers the script set, run when a test says the time has passed
+		const timers: (() => void)[] = [];
+		const later = () => {
+			for (const f of timers.splice(0)) f();
+		};
 		// one context for the three scripts, with the DOM's classes the drawer's checks name
 		const context: Record<string, unknown> = {
 			...STAND_IN_DOM,
@@ -527,7 +532,10 @@ describe('the panel script', () => {
 			},
 			fetch,
 			encodeURIComponent,
-			Idiomorph
+			Idiomorph,
+			setTimeout: (f: () => void) => {
+				timers.push(f);
+			}
 		};
 		// the Board runs the morph's script ahead of the drawer's, which swaps the top in with it
 		runInNewContext(browserScript('morph').source, context);
@@ -539,7 +547,7 @@ describe('the panel script', () => {
 		const refresh = () => {
 			runInNewContext('refreshDrawer()', context);
 		};
-		return { fire, title, dialog, content, fetch, top, held, refresh };
+		return { fire, title, dialog, content, fetch, top, held, refresh, later };
 	};
 
 	it('opens the panel from a Feature title, reads it through the GET route, and closes it back to the title', async () => {
@@ -565,6 +573,9 @@ describe('the panel script', () => {
 		// the drawer of the Feature opened, not another's
 		expect(p.top.innerHTML).toBe('<p class="move">Your move</p>');
 		p.fire('close-button', 'click');
+		// it slides out still showing its Feature, and is emptied once it is gone
+		expect(p.top.innerHTML).toBe('<p class="move">Your move</p>');
+		p.later();
 		expect(p.top.innerHTML).toBe('');
 	});
 
