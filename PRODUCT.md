@@ -24,7 +24,7 @@ Local, single-person tool: runs on macOS, Linux or WSL2 with the person's own `g
 - Hosted/team-wide oversight of many people's Queues is not a goal confirmed here.
 
 ## Brand Commitments
-- The page follows `DESIGN.md`: a light list on warm paper greys that follows the machine's light or dark scheme. `docs/design/color-scheme.md` is the brand palette for the icon and other assets, not the page.
+- The page follows `DESIGN.md`: a quiet workspace in the register of Linear, Notion and Claude, one content panel on a warm neutral canvas, light or dark by a switch that defaults to the machine's scheme. `docs/design/color-scheme.md` is the brand palette for the icon and other assets, not the page.
 - Brand assets: `docs/design/assets/` (banner, icon, wordmark).
 
 ## Evidence on Hand

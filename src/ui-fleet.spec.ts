@@ -10,13 +10,11 @@ import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { causeWords } from './cause.js';
-import { slug } from '../scripts/site/reader.js';
 import { readFileSync } from 'node:fs';
 import type { Build } from './builds.js';
 import type { Standing } from './standing.js';
 import {
 	DEFAULT_FLEET_LIMITS,
-	FLEET_ARTICLE,
 	fleetPanel,
 	needYouOf,
 	stampHtml,
@@ -374,51 +372,40 @@ describe('the Fleet', () => {
 		expect(lineOf(page, '8')).toContain(`<small class="fmove">${machine.move}</small>`);
 	});
 
-	it('keeps More filters last among the count’s filters, so its menus open beneath it and move nothing before it, and About the Fleet at the row’s end', async () => {
+	it('keeps the Showing line after More filters, so its menus open beneath it and setting a filter moves nothing before it', async () => {
 		world();
 		await open();
 		const count =
-			/<div class="fleetcount chips">(.*?)<\/div><p class="fleetkey">/.exec(await get())?.[1] ?? '';
+			/<div class="fleetcount chips">(.*?)<\/div><section class="shelf"/.exec(await get())?.[1] ??
+			'';
 		// the Showing line and Clear filters come after it, so setting a filter moves nothing before it
 		expect(count).toMatch(
-			/<\/details><p class="meta"><span data-fshown><\/span> <button type="button" class="fclear" data-fclear hidden>Clear filters<\/button><\/p><a class="fabout ext" href="[^"]+" target="_blank" rel="noreferrer noopener">About the Fleet<span class="sr"> \(opens in a new tab\)<\/span><\/a>$/
+			/<\/details><p class="meta"><span data-fshown><\/span> <button type="button" class="fclear" data-fclear hidden>Clear filters<\/button><\/p>$/
 		);
 	});
 
-	it('says what the run of marks means on one line, links the Fleet’s Article, and has words for filters that leave no line', async () => {
+	it('explains its marks nowhere on the page, as How this works does, and has words for filters that leave no line', async () => {
 		world();
 		await open();
 		const page = await get();
-		const key = /<p class="fleetkey">(.*?)<\/p>/.exec(page)?.[1] ?? '';
-		// only the states a run draws, each by its mark and word, in the order a Build goes
-		expect([...key.matchAll(/data-bstate="(\w+)"/g)].map((m) => m[1])).toEqual([
-			'queued',
-			'building',
-			'handedBack',
-			'draftOpened',
-			'failed',
-			'stopped',
-			'paused'
-		]);
-		expect(key).toContain('ringed: the latest Build');
-		expect(key).toContain(
-			'<kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> opens · <kbd>g</kbd> Give the Go · <kbd>t</kbd> Take over · <kbd>s</kbd> Stop'
-		);
-		expect(page).toContain(`<a class="fabout ext" href="${FLEET_ARTICLE}"`);
-		expect(page).toContain('>About the Fleet<span class="sr"> (opens in a new tab)</span></a>');
+		expect(page).not.toContain('fleetkey');
+		expect(page).not.toContain('About the Fleet');
 		expect(page).toContain(
 			'<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>'
 		);
-	});
-
-	it('links the Fleet’s Article at a heading `nightjar ui`’s Article has', () => {
-		const [page, anchor] = FLEET_ARTICLE.split('#');
-		expect(page).toBe('https://nonameolsson.github.io/nightjar/ui/');
-		const headings = readFileSync(join(process.cwd(), 'docs', 'articles', 'ui.md'), 'utf8')
-			.split('\n')
-			.filter((l) => l.startsWith('#'))
-			.map((l) => slug(l.replace(/^#+\s*/, '')));
-		expect(headings).toContain(anchor);
+		// the Article names each state a run of marks draws, and the keys that move between the lines
+		const article = readFileSync(join(process.cwd(), 'docs', 'articles', 'ui.md'), 'utf8');
+		for (const word of [
+			'Queued',
+			'Building',
+			'Handed back',
+			'Draft opened',
+			'Failed',
+			'Stopped',
+			'Paused'
+		])
+			expect(article).toContain(`**${word}**`);
+		expect(article).toContain('**j** and **k** move between the lines shown');
 	});
 
 	it('counts Features in the health strip by their latest Build, so three failures of one Feature count once', async () => {
@@ -708,9 +695,7 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		const count =
-			/<div class="fleetcount chips">(.*?)<\/div>(?:<p class="fleetkey">.*?<\/p>)?<section class="shelf"/.exec(
-				page
-			)?.[1] ?? '';
+			/<div class="fleetcount chips">(.*?)<\/div><section class="shelf"/.exec(page)?.[1] ?? '';
 		expect(count).toContain(
 			'<details class="fleetfilters" data-key="fleet-filters"><summary data-fold="fleet-filters">More filters</summary><div class="chips">'
 		);

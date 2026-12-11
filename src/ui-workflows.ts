@@ -18,7 +18,6 @@ import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
 import {
 	arrowSvg,
-	keyOf,
 	loopSvg,
 	MAP_SCRIPT,
 	mapRegion,
@@ -695,14 +694,14 @@ function markAt(who: Who, cx: number, cy: number): Html {
 	return shape[who];
 }
 
-// A mark on its own, for a legend or a list: a small SVG of the one shape.
+// A mark on its own, for a list: a small SVG of the one shape.
 const markIcon = (who: Who) =>
 	html`<svg class="wf-mark" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${markAt(who, 7, 7)}</svg>`;
 
 // The id of a box's detail on the page. A `:` is no part of a map's anchor, so no box's id is another map's.
 const boxId = (map: WorkflowMap, at: number) => `${map.anchor}:${String(at + 1)}`;
 
-// A box's own round, drawn on the map: every cap but the check's fix rounds, which every box that runs the check has and the legend says once.
+// A box's own round, drawn on the map: every cap but the check's fix rounds, which every box that runs the check has and the line under the map says once.
 const drawnCap = (b: MapBox): Cap | undefined => b.caps.find((c) => c.kind !== 'check');
 
 // A round's words on its loop line, short enough to sit over a box.
@@ -830,31 +829,12 @@ function mapSvg(map: WorkflowMap): Html {
 	]);
 }
 
-// The legend under the map: who does a box by its mark, a Step of this Workflow, a box that is off, a round, and the check's fix rounds every box that runs the check has.
-function legendHtml(map: WorkflowMap): Html {
+// The line under the map, said once for the map and the table alike, so neither repeats it on every box: the check's fix rounds every box that runs the check has.
+function checkLineHtml(map: WorkflowMap): Html {
 	const check = map.boxes.flatMap((b) => b.caps).find((c) => c.kind === 'check');
-	const item = (icon: Html, text: string) => html`<li>${icon}${escape(text)}</li>`;
-	const swatch = (cls: Html) => html`<span class="wf-swatch ${cls}" aria-hidden="true"></span>`;
-	return joinHtml([
-		html`<div class="wf-key">`,
-		keyOf(
-			joinHtml([
-				html`<ul class="wf-legend" aria-label="Legend">`,
-				item(markIcon('agent'), WHO_TEXT.agent),
-				item(markIcon('nightjar'), WHO_TEXT.nightjar),
-				item(markIcon('person'), WHO_TEXT.person),
-				map.workflow === null ? html`` : item(swatch(html`wf-swatch-own`), 'Step of this Workflow'),
-				item(swatch(html`wf-swatch-off`), 'Off in factory.json'),
-				item(html`<span class="wf-loop-key" aria-hidden="true"></span>`, 'Goes round again'),
-				html`</ul>`
-			])
-		),
-		html`</div>`,
-		// said once for the map and the table alike, so neither repeats it on every box
-		check === undefined
-			? html``
-			: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`
-	]);
+	return check === undefined
+		? html``
+		: html`<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${escape(String(check.rounds))} fix rounds, within the box’s budget.</p>`;
 }
 
 // What a box's panel says of it: who does it and the states it is in, as a line under its name.
@@ -963,7 +943,7 @@ const firstOpen = (map: WorkflowMap) =>
 		map.boxes.findIndex((b) => b.kind === 'step')
 	);
 
-// The build loop's panel: its heading with the Map and Table switch, the map (or the table), its legend, then the open box's detail.
+// The build loop's panel: its heading with the Map and Table switch, the map (or the table), the line under it, then the open box's detail.
 function loopHtml(map: WorkflowMap): Html {
 	const open = firstOpen(map);
 	const panels = joinHtml(map.boxes.map((b, i) => boxPanel(b, boxId(map, i), i === open)));
@@ -972,7 +952,7 @@ function loopHtml(map: WorkflowMap): Html {
 		viewSwitchHead(html`loop`, html`The build loop`, html`the loop`),
 		mapRegion(mapSvg(map)),
 		tableHtml(map),
-		legendHtml(map),
+		checkLineHtml(map),
 		html`<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p>${panels}</div></section>`
 	]);
 }

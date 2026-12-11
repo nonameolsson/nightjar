@@ -16,7 +16,7 @@ import { handedForReview, reviewChoices, type ReviewChoice } from './review-choi
 import type { Building } from './status.js';
 import type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
-import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
+import { arrowSvg, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
 import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
@@ -606,27 +606,6 @@ function tableHtml(parts: readonly Part[]): Html {
 	]);
 }
 
-// The legend: each state's mark and its words, and the loop.
-function legendHtml(): Html {
-	const item = (state: PartState, text: Html) => html`<li>${stateIcon(state)}${text}</li>`;
-	return joinHtml([
-		html`<div class="wf-key">`,
-		keyOf(
-			joinHtml([
-				html`<ul class="wf-legend" aria-label="Legend">`,
-				item('live', html`Building now`),
-				item('done', html`Done`),
-				item('handed', html`Handed back`),
-				item('failed', html`Did not pass`),
-				item('neutral', html`Started or in between`),
-				html`<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>`,
-				html`</ul>`
-			])
-		),
-		html`</div>`
-	]);
-}
-
 // What the page draws a part's entries with: the Logbook's own lines, keyed apart from the full list so a fold keeps its own state.
 export type EntriesHtml = (items: Part['items'], key: string) => Html;
 
@@ -668,7 +647,7 @@ const openAt = (parts: readonly Part[]) => {
 	return ended >= 0 ? ended : parts.length - 1;
 };
 
-// The run card: the map of the build's parts, the table of the same, the legend, and the open part's entries.
+// The run card: the map of the build's parts, the table of the same, and the open part's entries.
 export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
 	if (parts.length === 0) return html``;
 	const open = openAt(parts);
@@ -677,7 +656,6 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
 		viewSwitchHead(html`run`, html`The build`, html`the build`),
 		mapRegion(mapSvg(parts)),
 		tableHtml(parts),
-		legendHtml(),
 		html`<div class="wf-boxes">${joinHtml(parts.map((p, i) => partPanel(p, i, i === open, entries)))}</div>`,
 		html`</section>`
 	]);

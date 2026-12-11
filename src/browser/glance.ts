@@ -33,6 +33,9 @@ function applyTab() {
 	icon.href = href;
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTab);
+// the theme switch (src/browser/theme.ts) tells the page when it changes the scheme in view
+if (typeof document.documentElement?.addEventListener === 'function')
+	document.documentElement.addEventListener('nightjar-theme', applyTab);
 // A card that moved into Pull request or Waiting on you on this event lands there once, and its Mat's count pulses once; the style stills both under reduced motion.
 function glanceBefore() {
 	const rings = new Map<string | undefined, string | null>();

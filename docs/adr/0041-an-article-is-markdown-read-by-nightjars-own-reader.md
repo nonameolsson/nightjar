@@ -2,7 +2,7 @@
 
 Nightjar's docs site is built from the Articles in `docs/articles/`, with `docs/ticket-contract.md` and `docs/custom-adapters.md` read as Articles too. An Article is plain Markdown with relative links and no front matter, so it reads the same on GitHub as on the site. The index, `docs/articles/README.md`, says which Articles there are: its `##` headings are the groups, and the list of links under each sets the Articles and their order.
 
-The site reads each Article with its own reader, `scripts/site/reader.ts`, into a typed tree of blocks: the title from the one `#` heading; `##` and `###` headings, each with the anchor GitHub gives it; paragraphs, lists, task lists, fenced code, tables, quotes and images; and, inside them, code, links, bold and emphasis. Any other block, such as raw HTML, a `####` heading or a thematic break, fails with the file and line. `scripts/site/build.ts` (`npm run site`) writes the pages from the tree.
+The site reads each Article with its own reader, `scripts/site/reader.ts` (since moved to `src/handbook/reader.ts`, which `nightjar ui`'s Handbook reads it with too, ADR 0045), into a typed tree of blocks: the title from the one `#` heading; `##` and `###` headings, each with the anchor GitHub gives it; paragraphs, lists, task lists, fenced code, tables, quotes and images; and, inside them, code, links, bold and emphasis. Any other block, such as raw HTML, a `####` heading or a thematic break, fails with the file and line. `scripts/site/build.ts` (`npm run site`) writes the pages from the tree.
 
 The reason is that more than the page reads an Article:
 

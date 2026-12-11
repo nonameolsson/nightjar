@@ -149,18 +149,24 @@ describe('the sidebar of nightjar ui', () => {
 		}
 	});
 
-	it('holds no button and nothing it stores, so only the window’s width changes it', async () => {
+	it('holds no button but the theme switch, and no fold, so only the window’s width changes its shape', async () => {
 		const nav = sideOf(await get('/'));
-		expect(nav).not.toContain('<button');
+		// the theme switch's three buttons are the only ones: System, Light and Dark, System pressed until the browser says otherwise
+		expect(
+			[...nav.matchAll(/<button\b[^>]*>/g)].map(([b]) => /data-theme-set="(\w+)"/.exec(b)?.[1])
+		).toEqual(['system', 'light', 'dark']);
+		expect(nav).toContain('<div class="theme" role="group" aria-label="Theme">');
+		expect(nav).toContain('data-theme-set="system" aria-pressed="true"');
 		expect(nav).not.toContain('aria-expanded');
-		expect(STYLE).not.toMatch(/\.side[^{]*\{[^}]*box-shadow/);
+		expect(STYLE).not.toMatch(/\.side[^{]*\{[^}]*box-shadow: (?!none)/);
 	});
 
-	it('is a 176px column on Paper with a Hairline, a top bar below 1100px, a row that scrolls sideways, and scrolls with the content when short or narrow', () => {
-		expect(STYLE).toMatch(/^body \{[^}]*grid-template-columns: 176px minmax\(0, 1fr\);/m);
-		expect(STYLE).toMatch(
-			/^\.side \{ background: var\(--bg\); border-right: 1px solid var\(--line\);/m
-		);
+	it('is a 232px column on the Canvas beside the content panel, a top bar below 1100px, a row that scrolls sideways, and scrolls with the content when short or narrow', () => {
+		expect(STYLE).toMatch(/^body \{[^}]*grid-template-columns: 232px minmax\(0, 1fr\);/m);
+		expect(STYLE).toMatch(/^\.side \{ background: var\(--canvas\);/m);
+		// the content is one panel inset on the Canvas, its head and its scroll its two parts
+		expect(STYLE).toMatch(/^#top, \.pagebar \{[^}]*border-radius: 12px 12px 0 0;/m);
+		expect(STYLE).toMatch(/^#scroll \{[^}]*border-radius: 0 0 12px 12px;/m);
 		const bar = STYLE.split('@media (max-width: 1099px) {')[1]?.split('\n}')[0] ?? '';
 		expect(bar).toContain('grid-template-columns: minmax(0, 1fr);');
 		expect(bar).toMatch(/\.side \{[^}]*flex-direction: row;/);
@@ -171,9 +177,9 @@ describe('the sidebar of nightjar ui', () => {
 		)[0];
 		expect(flow).toContain('body { height: auto; overflow: visible; }');
 		expect(flow).toContain('.side { align-self: start; }');
-		// the current entry on Focus Blue's wash, as the view tabs were
+		// the current entry on the sidebar's own grey, its icon in Ink
 		expect(STYLE).toContain(
-			'.side a[aria-current="page"] { background: var(--accent-bg); color: var(--ink); font-weight: 500; }'
+			'.side a[aria-current="page"] { background: var(--side-on); color: var(--ink); font-weight: 500; }'
 		);
 	});
 });

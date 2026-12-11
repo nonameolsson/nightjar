@@ -7,7 +7,7 @@ import type { MergedRetro, RetroMeasures, RetroSide } from './measures-retros.js
 import { WINDOW_DAYS, windowMeasures } from './measures-window.js';
 import type { Entry } from './spend.js';
 import type { MeasuresView } from './ui-measures.js';
-import { MEASURES_GUIDE, measuresLine, measuresTab, spanText } from './ui-measures-tab.js';
+import { measuresLine, measuresTab, spanText } from './ui-measures-tab.js';
 
 const NOW = new Date('2026-11-26T12:00:00.000Z');
 const DAY = 86_400_000;
@@ -737,17 +737,17 @@ describe('measuresTab', () => {
 		);
 	});
 
-	it('links how these are counted, beside the period switch, to the guide', () => {
+	it('explains nothing beside the period switch: How this works says what each measure counts', () => {
 		const html = measuresTab(view());
 		expect(html).toContain(
-			`<div class="mtools"><a class="ext guide" href="${MEASURES_GUIDE}" target="_blank" rel="noreferrer noopener">How these are counted</a><span class="keys" aria-hidden="true">Press <kbd>7</kbd>, <kbd>3</kbd> or <kbd>9</kbd></span><div class="windows" role="group" aria-label="Period">`
+			'<div class="mtools"><div class="windows" role="group" aria-label="Period">'
 		);
-		// the keys the buttons already name to a screen reader, shown to the eye; before the first Session there is no period to pick, so no hint either
-		const first = measuresTab(view({ entries: [], pullStates: null }));
-		expect(first).not.toContain('class="keys"');
-		// the link reaches the Article's own Measures heading
-		expect(MEASURES_GUIDE).toMatch(/\/docs\/articles\/ui\.md#measures$/);
-		expect(readFileSync('docs/articles/ui.md', 'utf8')).toMatch(/^## Measures$/m);
+		expect(html).not.toContain('How these are counted');
+		expect(html).not.toContain('class="keys"');
+		// the ? button's Article says what the keys do, under its own Measures heading
+		const article = readFileSync('docs/articles/ui.md', 'utf8');
+		expect(article).toMatch(/^## Measures$/m);
+		expect(article).toContain('the keys 7, 3 and 9 pick 7, 30 and 90 days');
 	});
 
 	it('lists what was lost, opening to the Feature behind it, with no code name on show', () => {
