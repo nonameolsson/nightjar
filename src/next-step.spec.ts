@@ -205,6 +205,13 @@ describe('next steps', () => {
 		expect(next.pausedStep(false)[0]).toContain('the next time it runs');
 	});
 
+	it('tells a person a merged Feature asks nothing of anyone, and names no Signal to change', () => {
+		const got = text(next.mergedStep());
+		expect(got).toContain('Nothing left to do: the pull request is merged');
+		expect(got).not.toContain(next.HAND_BACK);
+		expect(got).not.toContain('`');
+	});
+
 	it('hands a person the red Pull checks, and says the Go builds the branch with its fix rounds still counted', () => {
 		const got = pullChecksStep(renamed);
 		expect(got).toMatch(/^\*\*Next step\*\*/);
