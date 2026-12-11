@@ -298,7 +298,7 @@ describe('Today', () => {
 			expect(yours).not.toContain('data-id="14"');
 		});
 
-		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request and the Answer, and its drawer says the hand-back’s move', async () => {
+		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request as its action, and its drawer says the hand-back’s move', async () => {
 			const t = new FakeTracker('ann', () => at);
 			t.add({ id: '15', title: 'Sidebar', assignees: ['ann'], signals: ['human'] });
 			const h = new FakeCodeHost();
@@ -320,13 +320,94 @@ describe('Today', () => {
 			]);
 			const row = yours.split('<article class="yrow" data-id="15">')[1] ?? '';
 			expect(row.indexOf('>Open pull request</a>')).toBeGreaterThan(-1);
-			expect(row.indexOf('>Open pull request</a>')).toBeLessThan(row.indexOf('>Answer</a>'));
+			// a Review not satisfied is settled on the pull request: nothing to answer on the Tracker
+			expect(row.split('</article>')[0]).not.toContain('>Answer</a>');
 			expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
 			const drawer = html.split('<div data-drawer="15">')[1]?.split('<div data-drawer=')[0] ?? '';
 			expect(drawer).not.toContain('Review the pull request, then merge it.');
 			expect(drawer).toContain('its Review left 1 issue for a person to settle');
 			expect(drawer).toContain('Settle the issue on the pull request.');
 			expect(drawer).toContain('>Open pull request</a>');
+		});
+
+		it('gives each row the action where its Cause’s move is made, and leaves Answer to a question', async () => {
+			const t = new FakeTracker('ann', () => at);
+			const causes = {
+				'21': 'question',
+				'22': 'outOfReach',
+				'23': 'check',
+				'24': 'machine',
+				'25': 'passing'
+			} as const;
+			for (const id of Object.keys(causes))
+				t.add({ id, title: `Feature ${id}`, assignees: ['ann'], signals: ['needsInfo'] });
+			// one handed back before Causes were recorded
+			t.add({ id: '26', title: 'Feature 26', assignees: ['ann'], signals: ['needsInfo'] });
+			const s = status();
+			for (const [feature, cause] of Object.entries(causes))
+				s.happened({ kind: 'needs-info', feature, ticket: null, why: 'stopped', cause });
+			const html = await page(new FakeCodeHost(), t, [...Object.keys(causes), '26'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			// each button's words, in order
+			const actsOf = (id: string) =>
+				[
+					...(
+						yours.split(`<article class="yrow" data-id="${id}">`)[1]?.split('</article>')[0] ?? ''
+					).matchAll(/<(?:a|button)[^>]* class="act[^"]*"[^>]*>([^<]+)<\/(?:a|button)>/g)
+				].map((m) => m[1]);
+			expect(actsOf('21')).toEqual(['Answer']);
+			expect(actsOf('22')).toEqual(['Open on GitHub']);
+			// no draft to open: the Go alone
+			expect(actsOf('23')).toEqual(['Give the Go']);
+			expect(actsOf('24')).toEqual(['Give the Go']);
+			expect(actsOf('25')).toEqual(['Give the Go']);
+			// a Cause nothing recorded opens the drawer, and keeps Answer for the Signal that asks
+			expect(actsOf('26')).toEqual(['Open the Feature', 'Answer']);
+			expect(yours).toContain(
+				'<button type="button" class="act" data-feature="26" aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>'
+			);
+			// the drawer leads with the Cause's move and gives the same action, but no button to open itself
+			const drawer = html.split('<div data-drawer="24">')[1]?.split('<div data-drawer=')[0] ?? '';
+			expect(drawer).toContain(
+				'<p>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.</p>'
+			);
+			expect(drawer).toContain('>Give the Go</a>');
+			expect(drawer).not.toContain('>Answer</a>');
+			const unknown = html.split('<div data-drawer="26">')[1]?.split('<div data-drawer=')[0] ?? '';
+			expect(unknown).toContain('>Answer</a>');
+			expect(unknown).not.toContain('Open the Feature');
+		});
+
+		it('says a Cause unknown row’s recorded reason in place of a move that points at the drawer', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '27', title: 'Locales', assignees: ['ann'], signals: ['needsInfo'] });
+			status().happened({
+				kind: 'needs-info',
+				feature: '27',
+				ticket: null,
+				why: 'Ticket #9 asks which locale comes first\nthe rest of the log'
+			});
+			const html = await page(new FakeCodeHost(), t, ['27'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours).map((g) => g.cause)).toEqual(['unknown']);
+			expect(yours).toContain('<p class="move">Ticket #9 asks which locale comes first</p>');
+			expect(yours).not.toContain('Read the reason and the Next step');
+		});
+
+		it('puts a pull request handed back with no Cause recorded in the group of its Code host facts', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '28', title: 'Search', assignees: ['ann'], signals: ['needsInfo'] });
+			const h = new FakeCodeHost();
+			const pull = await drafted(h, '28', 2);
+			h.setConflict(pull, 'yes');
+			status().happened({ kind: 'needs-info', feature: '28', ticket: null, why: 'stuck' });
+			const html = await page(h, t, ['28'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours).map((g) => [g.cause, g.ids])).toEqual([['conflict', ['28']]]);
+			// a Merge conflict's move ends with the Go, and its pull request is linked
+			const row = yours.split('<article class="yrow" data-id="28">')[1] ?? '';
+			expect(row.indexOf('>Give the Go</a>')).toBeGreaterThan(-1);
+			expect(row.indexOf('>Give the Go</a>')).toBeLessThan(row.indexOf('>Open pull request</a>'));
 		});
 
 		it('keeps the band’s “Nothing needs you” state and its count when no row is left', async () => {
