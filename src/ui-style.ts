@@ -1299,6 +1299,10 @@ span.wm-fact .fm { vertical-align: -2px; }
 .lb-open small { color: var(--muted); font-size: 12px; }
 .lb-rounds, .lb-note { color: var(--muted); font-size: 12px; margin: 0; }
 .lb-note .pf { margin-right: 4px; }
+/* a merged Feature: the merge leads, how its last build ended is a muted line under it, and a hand-back's Open issues wait in a fold; no choices */
+.lb-standing.lb-merged { align-items: stretch; flex-direction: column; gap: 6px; }
+.lb-was summary { color: var(--muted); cursor: pointer; font-size: 12px; }
+.lb-was .lb-open { margin-top: 4px; }
 /* the choices: each its name and the line that says what it starts; Give the Go is the one button, whose own row (.sactions) sits inline in its item */
 .lb-choices { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
 .lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
@@ -1839,6 +1843,8 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .wm-svg g[class] > a:hover > .wm-box { stroke: var(--h, var(--muted)); }
 .wm-svg .wm-on > .wm-box, .wm-svg g[class] > a.wm-on > .wm-box { stroke: var(--ink); }
 .lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: 8px 12px; width: fit-content; }
+/* Merged is nobody's move, so it takes no wash: its mark carries the state */
+.lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }
 .entry.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 .tally.pulse { animation: pulse 900ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes land { from { opacity: 0; transform: translateY(-8px); } }

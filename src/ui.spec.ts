@@ -29,7 +29,7 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
-import { pullsView, watchPulls } from './ui-pulls.js';
+import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
@@ -6573,6 +6573,94 @@ describe('nightjar ui Logbook page', () => {
 			expect(shown).toContain("Last run's Review and Review rounds: $5.50");
 			// the page writes nothing to the Tracker here, so no button
 			expect(shown).not.toContain('<button');
+		});
+
+		describe('once the Code host says its pull request merged', () => {
+			const mergedAt = '2026-12-11T10:53:00.000Z';
+			const code: PullsView = {
+				known: { reader: 'full', fault: null },
+				now: at,
+				cache: {
+					readAt: at.toISOString(),
+					open: [],
+					unsettled: [],
+					settled: {
+						'https://example.test/pull/9': {
+							feature: '261',
+							title: 'Show the Logbook',
+							mine: true,
+							state: 'merged',
+							at: mergedAt
+						}
+					}
+				}
+			};
+			const page = () =>
+				logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive }),
+					NO_LINKS,
+					undefined,
+					undefined,
+					undefined,
+					['giveGo'],
+					code
+				);
+			const merged = () => {
+				const shown = page();
+				const from = shown.search(/<(div|p) class="lb-standing/);
+				return shown.slice(from, shown.indexOf('<div class="wf-body lb-body">'));
+			};
+
+			it('leads with Merged, says the hand-back as history, and offers no choice', () => {
+				seed();
+				handed({
+					open: [{ axis: 'spec', text: 'Pick a scope.', fix: 'person' }],
+					rounds: { used: 2, limit: 3 },
+					reviewUsd: 1.53
+				});
+				const shown = merged();
+				expect(shown).toMatch(
+					/^<div class="lb-standing lb-merged lb-is-done"><p class="lb-head">.*<strong>Merged<\/strong> <span><time datetime="2026-12-11T10:53:00.000Z">/
+				);
+				expect(shown).toContain('href="https://example.test/pull/9"');
+				expect(shown).toContain(
+					'Before it merged, its last build was handed back: its Review still asks for changes.'
+				);
+				expect(shown).toContain('<summary>The Open issue it left</summary>');
+				expect(shown).toContain('Pick a scope.');
+				expect(shown).not.toContain('Handed back');
+				expect(shown).not.toContain('lb-choices');
+				expect(shown).not.toContain('Give the Go');
+				expect(shown).not.toContain('Review rounds used');
+				expect(shown).not.toContain('Last run');
+			});
+
+			it('ends the map with a Merged part, and names the Feature by its pull request', () => {
+				seed();
+				handed();
+				const shown = page();
+				// the parts' table names each part as the map does, the merge last
+				const rows = [...shown.matchAll(/data-box="[^"]+">([^<]+)<\/a>/g)].map((m) => m[1]);
+				expect(rows.at(-1)).toBe('Merged');
+				expect(rows.at(-2)).toBe('Draft pull request');
+				expect(shown).toContain(
+					'The pull request merged <time datetime="2026-12-11T10:53:00.000Z">'
+				);
+				expect(shown).toContain('<h1><b>#261</b> Show the Logbook</h1>');
+				expect(shown).toContain('<title>nightjar: Show the Logbook, Logbook of #261</title>');
+			});
+
+			it('keeps the hand-back while the pull request is open', () => {
+				seed();
+				handed();
+				const open = logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive })
+				);
+				expect(open).toContain('<strong>Handed back</strong>');
+				expect(open).not.toContain('class="lb-standing lb-merged');
+			});
 		});
 
 		describe('the conflict and stale lines, from what the Code host says of the draft', () => {

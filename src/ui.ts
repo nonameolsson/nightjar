@@ -215,6 +215,8 @@ import {
 	runCard,
 	stateIcon,
 	standingLine,
+	mergedLine,
+	withMerge,
 	standingOf as partStandingOf,
 	type DraftRead,
 	type EntriesHtml
@@ -4311,7 +4313,8 @@ export function logbookMain(
 	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
 	code?: PullsView
 ): Html {
-	const title = titlesOf(view, tracker?.last ?? null).get(book.feature);
+	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
+	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
 	const sessions = sessionsOfItems(book.items);
 	// a Session's summary shows in its part under the map and in the whole list, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
@@ -4378,30 +4381,45 @@ export function logbookMain(
 					...(read.conflict === true ? { conflict: true as const } : {}),
 					...(read.head === undefined ? {} : { head: read.head })
 				};
-	const standing = standingLine(
-		parts,
-		view.latest?.get(book.feature) ?? null,
-		doing === null
-			? null
-			: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
-		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
-		answerOf(book.feature, view, links, tracker),
-		strandedLine(book.feature, view, tracker),
-		view.latest?.get(book.feature)?.handed ?? null,
-		actions === undefined
-			? {}
-			: {
-					button: actions.includes('giveGo') ? sessionActionsHtml(book.feature, ['giveGo']) : '',
-					result: SESSION_ACTION_RESULT
-				},
-		draftRead
-	);
+	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
+	const settled = pullUrl == null ? undefined : code?.cache?.settled[pullUrl];
+	const merged =
+		doing === null && settled?.state === 'merged' && pullUrl != null
+			? { url: pullUrl, at: settled.at }
+			: null;
+	const standing =
+		merged !== null
+			? mergedLine(
+					merged,
+					view.latest?.get(book.feature) ?? null,
+					view.latest?.get(book.feature)?.handed ?? null
+				)
+			: standingLine(
+					parts,
+					view.latest?.get(book.feature) ?? null,
+					doing === null
+						? null
+						: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
+					doing === null ? html`` : ticketsRing(doing.tickets ?? []),
+					answerOf(book.feature, view, links, tracker),
+					strandedLine(book.feature, view, tracker),
+					view.latest?.get(book.feature)?.handed ?? null,
+					actions === undefined
+						? {}
+						: {
+								button: actions.includes('giveGo')
+									? sessionActionsHtml(book.feature, ['giveGo'])
+									: '',
+								result: SESSION_ACTION_RESULT
+							},
+					draftRead
+				);
 	return joinHtml([
 		head,
 		lost,
 		standing,
 		html`<div class="wf-body lb-body"><div class="wf-main">`,
-		runCard(parts, entries),
+		runCard(withMerge(parts, merged), entries),
 		// the whole Logbook, folded: the open part's entries are under the map already
 		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,
 		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
@@ -4475,8 +4493,8 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS, build
 }
 
 // The Feature's title for a page's <title>, ahead of what the page is, when the page knows it.
-const titleOf = (feature: string, view: FactoryView, listed: Upcoming | null) => {
-	const title = titlesOf(view, listed).get(feature);
+const titleOf = (feature: string, view: FactoryView, listed: Upcoming | null, code?: PullsView) => {
+	const title = featureTitles(view, listed, code).get(feature);
 	return title === undefined ? '' : `${title}, `;
 };
 
@@ -4503,7 +4521,7 @@ export function logbookPage(
 	// the Case file is made of what Nightjar recorded or is building, so a Feature with neither has none to copy
 	const hasCaseFile = book.items.length > 0 || liveBuild(view, book.feature) !== null;
 	return shell(
-		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
+		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
 		logbookMain(book, view, links, summaryOf, tracker, actions, code),
 		links,

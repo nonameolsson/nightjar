@@ -15,7 +15,7 @@ import { AXIS_NAMES } from './prompt.js';
 import { handedForReview, reviewChoices, type ReviewChoice } from './review-choices.js';
 import type { Building } from './status.js';
 import type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
-import { BUILD_STATE_WORDS } from './ui-fleet.js';
+import { BUILD_STATE_WORDS, stampHtml } from './ui-fleet.js';
 import { arrowSvg, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
 import { factChip } from './ui-pull-facts.js';
@@ -32,7 +32,9 @@ type PartKind =
 	| 'pull'
 	| 'feedback'
 	| 'pullChecks'
-	| 'conflicts';
+	| 'conflicts'
+	// the end the Code host reports after the build: its pull request merged
+	| 'merged';
 
 // How a part stands, each drawn with a mark of its own shape: done a filled disc, building a half-filled ring, handed to a person a disc with a bang, failed a ring with a cross, and anything else a small grey dot.
 export type PartState = 'done' | 'live' | 'handed' | 'failed' | 'neutral';
@@ -54,6 +56,28 @@ export interface Part {
 	then: string | null;
 	// the part building now: when its step began, from status, as the ledger has no line for its running Session yet
 	since?: string;
+	// the Merged part: the pull request, and when it merged
+	merged?: MergedPull;
+}
+
+// The parts with the merge drawn last, where the Code host says the Feature's pull request merged: the build ended there, not at a hand-back the merge settled.
+export function withMerge(parts: readonly Part[], merged: MergedPull | null): Part[] {
+	if (merged === null || parts.length === 0) return [...parts];
+	return [
+		...parts,
+		{
+			key: 'merged',
+			kind: 'merged',
+			name: PART_NAME.merged,
+			items: [],
+			visits: 1,
+			state: 'done',
+			said: 'pull request merged',
+			past: false,
+			then: null,
+			merged
+		}
+	];
 }
 
 // The live build's step, as the part it works in.
@@ -83,7 +107,8 @@ const PART_NAME = {
 	pull: 'Draft pull request',
 	feedback: 'Feedback round',
 	pullChecks: 'Pull-check fix',
-	conflicts: 'Conflict fix'
+	conflicts: 'Conflict fix',
+	merged: 'Merged'
 } as const satisfies Readonly<Record<Exclude<PartKind, 'ticket' | 'step'>, string>>;
 
 function partOfKey(key: string): { kind: PartKind; name: string } {
@@ -614,9 +639,11 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 	const field = (label: Html, value: Html) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
 	const rounds = roundsText(part);
 	const list =
-		part.items.length === 0
-			? html`<p class="empty">The Logbook has nothing for this part yet: its Session is running.</p>`
-			: html`<ol class="book" aria-label="Entries of ${escape(part.name)}">${entries(part.items, html`m${at}`)}</ol>`;
+		part.merged !== undefined
+			? html`<p class="empty">The pull request merged ${stampHtml(part.merged.at)}.</p>`
+			: part.items.length === 0
+				? html`<p class="empty">The Logbook has nothing for this part yet: its Session is running.</p>`
+				: html`<ol class="book" aria-label="Entries of ${escape(part.name)}">${entries(part.items, html`m${at}`)}</ol>`;
 	return joinHtml([
 		html`<section class="wf-box" id="${partId(at)}" aria-label="${escape(part.name)}"${open ? '' : ' hidden'}>`,
 		html`<h3>${escape(part.name)}</h3>`,
@@ -712,6 +739,51 @@ export function standingLine(
 	const open = handed?.open ?? [];
 	// the banner: the headline, then the Open issues, the Review rounds used and last the choices; a hand-back from before Open issues were recorded has the headline and the choices
 	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${open.length === 0 ? '' : openIssuesHtml(open)}${roundsLine(handed?.rounds)}${conflictLine(draft)}${staleLine(handed?.head, draft)}${choicesHtml(open, handed?.reviewUsd, latest.pullUrl, go)}</div>`;
+}
+
+// The pull request of the Feature merged, as the Code host's read says (the Board's Merged Standing)
+export interface MergedPull {
+	readonly url: string;
+	// when it merged
+	readonly at: string;
+}
+
+// How a Feature's last build ended, as history under its merge
+const ENDED_WORDS = {
+	handedBack: 'was handed back',
+	failed: 'failed',
+	stopped: 'was stopped',
+	paused: 'paused'
+} as const satisfies Readonly<
+	Record<Exclude<BuildState, 'queued' | 'building' | 'draftOpened'>, string>
+>;
+
+// The standing line of a Feature whose pull request merged: the merge leads, as the Board says it, and how the last build ended is history under it, with no choice left to make. A hand-back for its Review keeps its Open issues in a fold.
+export function mergedLine(
+	merged: MergedPull,
+	latest: LatestBuild | null,
+	handed: HandedReview | null = null
+): Html {
+	const link = /^https:\/\//.test(merged.url)
+		? html` <a class="ext" href="${escape(merged.url)}" target="_blank" rel="noopener noreferrer">${escape(merged.url.replace(/^https:\/\//, ''))}</a>`
+		: '';
+	const head = html`<p class="lb-head">${stateIcon('done')}<strong>Merged</strong> <span>${stampHtml(merged.at)}${link}</span></p>`;
+	const state = latest?.state;
+	// a build that opened its draft, or one the page knows nothing of, left nothing to tell
+	if (state === undefined || state === 'draftOpened' || state === 'building')
+		return html`<div class="lb-standing lb-merged lb-is-done">${head}</div>`;
+	const words = ENDED_WORDS[state];
+	const reason =
+		latest?.reason == null || latest.reason === '' ? '' : html`: ${withCode(latest.reason)}`;
+	const open =
+		state === 'handedBack' && handedForReview(latest?.reason ?? null, handed)
+			? (handed?.open ?? [])
+			: [];
+	const issues =
+		open.length === 0
+			? ''
+			: html`<details class="lb-was"><summary>${open.length === 1 ? 'The Open issue' : html`The ${open.length} Open issues`} it left</summary>${openIssuesHtml(open)}</details>`;
+	return html`<div class="lb-standing lb-merged lb-is-done">${head}<p class="lb-note">Before it merged, its last build ${words}${reason}.</p>${issues}</div>`;
 }
 
 // What the person can do: each choice with the line that says what it starts. Give the Go is the one button, where the page offers it; the others are a line each, with a link to the draft pull request. The cost is the last run's, a fact and no forecast, and nothing where the hand-back recorded none.
