@@ -4,6 +4,7 @@ import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import { causeWords, type Cause } from './cause.js';
 import type { ReleaseState } from './code-host.js';
 import { escape, html, joinHtml, type Html } from './html.js';
+import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { firstOpenIssueLine } from './review-choices.js';
 import { sameRepo } from './repo-line.js';
@@ -972,7 +973,7 @@ function sweepGrids(lines: readonly Line[], input: FleetInput): Html {
 	const fault =
 		known.fault === null
 			? html``
-			: html`<p class="fleetnote" data-sweeps-fault>The Sweeps could not be read: ${escape(known.fault.why)}</p>`;
+			: html`<p class="fleetnote" data-sweeps-fault title="${escape(known.fault.why)}">The Sweeps could not be read: ${escape(offlineWords(known.fault.why))}</p>`;
 	return html`${fault}${joinHtml(known.reads.map((s) => sweepGrid(s, lines, input)))}`;
 }
 

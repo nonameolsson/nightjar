@@ -525,11 +525,15 @@ describe('Today', () => {
 			});
 
 		it('shows in Running beside the Queue with its Cause, the fault, the try that comes and a countdown, and not in Your move', async () => {
-			retrying(1, 'gh could not read issue #5: network is unreachable\nmore', minutesOn(5));
+			retrying(
+				1,
+				'gh could not read issue #5: Get "https://api.github.com/repos/o/app/issues/5": dial tcp 4.225.11.201:443: connect: network is unreachable\nmore',
+				minutesOn(5)
+			);
 			const html = await page();
 			const running = bandOf(html, 'running');
 			expect(running).toMatch(
-				/<p class="queue retry" data-retry="5">.*Saved filters.*: Passing fault: gh could not read issue #5: network is unreachable; next try 2 of 3 in <time data-until="[^"]+"><\/time>/
+				/<p class="queue retry" data-retry="5">.*Saved filters.*: Passing fault: gh could not read issue #5: no connection to api\.github\.com; next try 2 of 3 in <time data-until="[^"]+"><\/time>/
 			);
 			expect(running).toContain(`data-until="${minutesOn(5)}"`);
 			expect(running).not.toContain('more');
