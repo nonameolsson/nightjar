@@ -434,6 +434,20 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/^factory\.json: tracker\.type: /m);
 	});
 
+	it('loads the GitHub Tracker with reach "repo" or "owner", or with none', () => {
+		write({ ...VALID, tracker: { type: 'github' } });
+		expect(loadConfig(root).tracker).toEqual({ type: 'github' });
+		for (const reach of ['repo', 'owner']) {
+			write({ ...VALID, tracker: { type: 'github', reach } });
+			expect(loadConfig(root).tracker).toEqual({ type: 'github', reach });
+		}
+	});
+
+	it.each(['project', 'all', '', 1])('refuses tracker.reach %j, with the two it takes', (reach) => {
+		write({ ...VALID, tracker: { type: 'github', reach } });
+		expect(refusal()).toMatch(/^factory\.json: tracker\.reach: must be "repo" or "owner"/m);
+	});
+
 	it('loads Azure DevOps Boards as the Tracker, with its organization, project and Feature type', () => {
 		const tracker = {
 			type: 'azure-devops',

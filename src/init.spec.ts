@@ -15,6 +15,7 @@ import type { GhCall } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { GitHubTracker } from './github/tracker.js';
 import { runNightjar, type Host } from './main.js';
+import { ownerLockPath } from './owner-lock.js';
 import type { Prompter } from './prompter.js';
 import { recap } from './recap.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -54,7 +55,12 @@ function init(
 	env: Record<string, string> = {},
 	argv: string[] = ['init'],
 	// a machine without gh has none to answer, so `realGh` leaves the fake GitHub out
-	over: { kernel?: string; cwd?: string; realGh?: boolean } = {}
+	over: {
+		kernel?: string;
+		cwd?: string;
+		realGh?: boolean;
+		alive?: (pid: number) => boolean;
+	} = {}
 ) {
 	const left = [...answers];
 	const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
@@ -65,6 +71,7 @@ function init(
 		env: { ...m.env, ...env },
 		request: ado.request,
 		...(over.realGh === true ? {} : { gh: github.gh }),
+		...(over.alive === undefined ? {} : { alive: over.alive }),
 		ask: (question) => {
 			asked.push(question);
 			const next = left.shift() ?? null;
@@ -312,6 +319,106 @@ describe('nightjar init on GitHub', () => {
 		const code = await init(['github', '', 'github', '', 'make check', '', '']);
 		expect(code).toBe(2);
 		expect(err.join('\n')).toContain('FAIL  Signals: gh could not create the label factory-go');
+	});
+
+	it('creates the labels in a repo that has a factory.json, leaving the ones there as they are', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: []
+		});
+		github.addRepoLabel('factory-go');
+		expect(await init([])).toBe(0);
+		expect(out).toContain('nightjar: the label factory-go exists already');
+		expect(out).toContain('nightjar: created the label needs-info');
+		expect(github.repoLabelNames()).toHaveLength(7);
+		// a label that was there is read back, never changed or deleted
+		expect(github.calls.filter((c) => c.method === 'PATCH' || c.method === 'DELETE')).toEqual([]);
+	});
+});
+
+// Another repo of the owner of a Home repo that runs owner-wide (docs/adr/0026): the repo o/r, the Home repo o/app, whose run holds the owner by a lock file under ~/.nightjar/locks/.
+describe('nightjar init in another repo of an owner-wide Home repo', () => {
+	const HOME_CONFIG = {
+		tracker: { type: 'github', reach: 'owner' },
+		codeHost: { type: 'github' },
+		check: 'make check',
+		allowedCommands: [],
+		signals: { go: 'ship-it', needsInfo: 'stuck' },
+		mark: 'by-nightjar'
+	};
+	const lock = (pid: number, repo = 'o/app') => {
+		const file = ownerLockPath(m.env.HOME ?? '', 'o');
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, JSON.stringify({ pid, repo }));
+	};
+	const argv = ['init', '--yes', '--check', 'make check'];
+
+	it("creates the Signal labels under the Home repo's names while its run holds the owner", async () => {
+		github.other('o/app').commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: (pid) => pid === 4242 })).toBe(0);
+		expect(github.repoLabelNames()).toEqual([
+			'ship-it',
+			'ready-for-agent',
+			'agent-working',
+			'stuck',
+			'ready-for-human',
+			'factory-explore',
+			'by-nightjar'
+		]);
+		expect(out).toContain(
+			'nightjar: o/app holds o with an owner-wide run (pid 4242): creating the labels under its Signal names'
+		);
+		// the labels went to the repo init ran in, never to the Home repo
+		expect(github.other('o/app').repoLabelNames()).toEqual([]);
+		// the factory.json init wrote names the default Signals, which a run would hand back
+		expect(out.join('\n')).toContain(
+			'warning: the signals in factory.json here differ from those of o/app'
+		);
+	});
+
+	it('says nothing of it when the Signal names agree', async () => {
+		github
+			.other('o/app')
+			.commitFile('factory.json', JSON.stringify({ ...HOME_CONFIG, signals: {} }));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('warning: the signals');
+	});
+
+	it("makes the repo's own names when the run that held the owner is dead", async () => {
+		github.other('o/app').commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => false })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(github.repoLabelNames()).not.toContain('ship-it');
+		expect(out.join('\n')).not.toContain('holds o with');
+	});
+
+	it("makes the repo's own names when no run holds the owner", async () => {
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+	});
+
+	it('makes the labels as they are when init runs in the Home repo itself', async () => {
+		github.commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242, 'o/r');
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('holds o with');
+	});
+
+	it("says so, and makes the repo's own names, when the Home repo's factory.json cannot be read", async () => {
+		github.other('o/app');
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(out.join('\n')).toContain(
+			'o/app holds o with an owner-wide run, but its Signal names could not be read (o/app has no committed factory.json); creating the labels under the names of factory.json here'
+		);
+		expect(github.repoLabelNames()).toContain('factory-go');
 	});
 });
 

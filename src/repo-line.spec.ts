@@ -157,3 +157,23 @@ describe('when a run that reaches its project’s repos skips a Feature', () => 
 		);
 	});
 });
+
+// GitHub with tracker.reach "owner" (docs/adr/0026)
+describe('when a run that reaches its owner’s repos skips a Feature', () => {
+	const reach: RepoReach = { own: 'o/r', others: true, recorded: ['o/other'], owner: true };
+
+	it('keeps a Feature with no line however many repos it builds in, as it builds where it lives', () => {
+		expect(skipWhy('No line.', reach, true)).toBeNull();
+	});
+
+	it('keeps one that names another repo of the owner, and knows which', () => {
+		expect(skipWhy('**Repo:** other', reach, true)).toBeNull();
+		expect(otherRepo('**Repo:** other', reach)).toBe('o/other');
+	});
+
+	it('skips one that names a repo of another owner, naming both', () => {
+		expect(skipWhy('**Repo:** p/elsewhere', reach, true)).toBe(
+			'its `**Repo:**` line names `p/elsewhere`, which is not a repo of `o`, the owner this run builds in'
+		);
+	});
+});

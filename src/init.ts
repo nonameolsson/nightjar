@@ -8,9 +8,11 @@ import {
 	readFileSync,
 	writeFileSync
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
+import type { Adapters, LabelNames } from './adapters.js';
 import { appendAgentSection, planAgentSection, type AgentSectionPlan } from './agent-file.js';
 import { askOnStdin, type Ask } from './ask.js';
 import {
@@ -50,8 +52,10 @@ import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
 import { repoFromRemote, type GhRunner } from './github/api.js';
+import { heldOwner } from './owner-lock.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
+import { pidAlive } from './status-reader.js';
 import { clackPrompter, type Prompter } from './prompter.js';
 import { recap } from './recap.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
@@ -83,6 +87,8 @@ export interface InitOptions extends Answering {
 	readonly profile?: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	// whether a pid is alive, which tells a live owner-wide run's lock from a dead one's; the machine's own answer unless a spec passes one
+	readonly alive?: (pid: number) => boolean;
 	// what an Azure DevOps origin names, the default of each Azure DevOps question
 	readonly azure?: AzureRepo;
 	// set when that origin sets up Boards and Azure Repos: the Tracker project's types, null where its process names none
@@ -1293,6 +1299,38 @@ function waitStop(given: AbortSignal | undefined): { signal: AbortSignal; end: (
 const NEXT_STEP = '**Next step**';
 const SIGNATURE = FOOTER.trim();
 
+// The names this repo's Signal labels are made under where another run holds its owner, owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The lock names the Home repo only while its run lives. Null where no run holds the owner, this repo is the Home repo, or the Home repo's factory.json cannot be read, which is said.
+async function homeLabelNames(o: InitOptions, adapters: Adapters): Promise<LabelNames | null> {
+	const { committedFile, repoName } = adapters;
+	if (committedFile === undefined || repoName === null) return null;
+	const owner = repoName.split('/')[0] ?? repoName;
+	const holder = heldOwner(o.env.HOME ?? homedir(), owner, o.alive ?? pidAlive);
+	if (holder === null || holder.repo.toLowerCase() === repoName.toLowerCase()) return null;
+	let home: Pick<Config, 'signals' | 'mark'>;
+	try {
+		const text = await committedFile(holder.repo, CONFIG_FILE);
+		if (text === null) throw new Error(`${holder.repo} has no committed ${CONFIG_FILE}`);
+		const parsed = ConfigSchema.safeParse(JSON.parse(text));
+		if (!parsed.success) throw new Error(`its ${CONFIG_FILE} cannot be read`);
+		home = parsed.data;
+	} catch (fault) {
+		say(
+			`${holder.repo} holds ${owner} with an owner-wide run, but its Signal names could not be read (${why(fault)}); creating the labels under the names of ${CONFIG_FILE} here`
+		);
+		return null;
+	}
+	say(
+		`${holder.repo} holds ${owner} with an owner-wide run (pid ${String(holder.pid)}): creating the labels under its Signal names`
+	);
+	const mine = loadConfig(o.root).signals;
+	if (SIGNALS.some((s) => mine[s] !== home.signals[s])) {
+		say(
+			`warning: the signals in ${CONFIG_FILE} here differ from those of ${holder.repo}, so a run hands a Feature here back; give it the same names`
+		);
+	}
+	return { signals: home.signals, mark: home.mark };
+}
+
 // The last comment Nightjar posted on the item with a Next step, without its signature; null when there is none.
 async function lastStep(tracker: Tracker, id: ItemId): Promise<string | null> {
 	const comments = await tracker.comments(id);
@@ -1422,7 +1460,8 @@ export async function runInit(given: InitOptions): Promise<number> {
 	let problems = failures(checked.lines);
 	if (checked.adapters !== null && checked.trackerOk) {
 		try {
-			for (const line of await checked.adapters.prepareSignals()) say(line);
+			const like = await homeLabelNames(o, checked.adapters);
+			for (const line of await checked.adapters.prepareSignals(like ?? undefined)) say(line);
 		} catch (fault) {
 			console.error(`  FAIL  Signals: ${why(fault)}`);
 			problems += 1;
@@ -1480,6 +1519,7 @@ export interface InitHost {
 	readonly cwd: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	readonly alive?: (pid: number) => boolean;
 	readonly ask?: Ask;
 	readonly prompter?: Prompter;
 	readonly build?: TourBuild;
@@ -1633,6 +1673,7 @@ export async function runInitCommand(argv: readonly string[], host: InitHost): P
 			...(prompter === undefined ? {} : { prompter }),
 			...(host.request === undefined ? {} : { request: host.request }),
 			...(host.gh === undefined ? {} : { gh: host.gh }),
+			...(host.alive === undefined ? {} : { alive: host.alive }),
 			...(host.build === undefined ? {} : { build: host.build }),
 			...(host.tourPoll === undefined ? {} : { tourPoll: host.tourPoll }),
 			...(host.stop === undefined ? {} : { stop: host.stop })

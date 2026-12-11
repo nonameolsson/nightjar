@@ -268,7 +268,8 @@ The page has these views, each at its own address:
 ```
 usage: nightjar sweep ID [--go]
 
-  ID    the Sweep: a work item one level above the Feature's type, with a **Repos:** line and the Tickets every repo gets
+  ID    the Sweep, with a **Repos:** line and the Tickets every repo gets: a work item one level above the Feature's type,
+        or on GitHub any issue of the owner (owner/name#N outside the Home repo)
   --go  also assign each new Feature to you and give it the Go; without it no Feature gets the Go
 ```
 

@@ -334,6 +334,7 @@ td:first-child { color: var(--muted); }
 .cell { align-items: center; display: flex; gap: 8px; min-width: 0; }
 .clip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clip p, .clip .meta { display: inline; margin: 0 0 0 8px; }
+.listrepo { display: inline-block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
 td.col-title { max-width: 0; min-width: 11rem; width: 28%; }
 td.col-outcome { color: var(--muted); max-width: 0; min-width: 12rem; width: 30%; }
 td.progress { max-width: 0; min-width: 15rem; width: 24%; }

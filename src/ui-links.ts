@@ -2,6 +2,7 @@
 import { loadConfig } from './config.js';
 import { repoFromRemote } from './github/api.js';
 import { escape, html, type Html } from './html.js';
+import { repoOfItem } from './repo-line.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import type { View } from './ui-views.js';
 import { idText } from './view-text.js';
@@ -95,7 +96,14 @@ export function linksFor(root: string, origin: string | null): Links {
 		if (repo !== null) {
 			name = 'GitHub';
 			issues = `https://github.com/${part(repo)}/issues`;
-			issue = (id) => (numeric(id) ? `${issues ?? ''}/${id}` : null);
+			issue = (id) => {
+				if (numeric(id)) return `${issues ?? ''}/${id}`;
+				// an issue of another repo of the owner, `owner/name#N` (docs/adr/0026)
+				const other = repoOfItem(id);
+				return other === null
+					? null
+					: `https://github.com/${part(other)}/issues/${id.split('#')[1] ?? ''}`;
+			};
 			assigned = (person) =>
 				`${issues ?? ''}?q=${encodeURIComponent(`is:issue is:open assignee:${person}`)}`;
 		}

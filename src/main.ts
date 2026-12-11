@@ -63,6 +63,7 @@ import {
 } from './queue.js';
 import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
+import { ownerLockRefusal, takeOwnerLock } from './owner-lock.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
 import { RunStatus } from './run-status.js';
@@ -100,6 +101,7 @@ import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
 import { PACKAGE_DIR, packageVersion } from './version.js';
+import { idMark } from './view-text.js';
 
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((done) => {
@@ -164,8 +166,10 @@ export interface Host {
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
 	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
 	readonly now?: () => Date;
-	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
+	// whether a pid is alive, for `nightjar logbook --follow` and an owner-wide run's lock; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
+	// the pid an owner-wide run's lock names; the process's own unless a spec passes one
+	readonly pid?: number;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
 	readonly followPoll?: () => Promise<void>;
 }
@@ -299,6 +303,29 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
+	// An owner-wide run (docs/adr/0026) holds its owner for its whole life, so no second one on this machine races it to a Feature. A lock a dead run left is taken over; a refusal names the run that holds the owner.
+	const { ownerReach } = ready.adapters;
+	if (ownerReach === undefined) return runReady(args, host, env, ready);
+	const lock = takeOwnerLock({
+		home: env.HOME ?? homedir(),
+		owner: ownerReach,
+		repo: ready.adapters.repoName ?? ready.adapters.repo,
+		pid: host.pid ?? process.pid,
+		alive: host.alive ?? pidAlive
+	});
+	if (lock.kind === 'held') {
+		console.error(`nightjar: ${ownerLockRefusal(ownerReach, lock.by)}`);
+		return ended(2);
+	}
+	try {
+		return await runReady(args, host, env, ready);
+	} finally {
+		lock.release();
+	}
+}
+
+// What a --once, --watch or `nightjar <id>` run does once the machine's checks passed and it holds what it must.
+async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise<Built> {
 	const { root, config, adapters } = ready;
 	const clock = host.now ?? (() => new Date());
 	const wait = host.sleep ?? sleep;
@@ -445,7 +472,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			signal: stop.signal
 		};
 		const deps: Deps = {
-			tracker: adapters.tracker,
+			// the run's Tracker, naming its items as this repo's drafts name them
+			tracker: parts.tracker ?? adapters.tracker,
 			codeHost: parts.codeHost,
 			codingAgent: codingAgent(setup, session),
 			runCheck: (command, cwd, env) =>
@@ -493,6 +521,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		homeDir,
 		env,
 		...(adapters.sibling === undefined ? {} : { sibling: adapters.sibling }),
+		...(adapters.ownerReach === undefined ? {} : { owner: true }),
 		make: workOf
 	});
 	// whether the run may build in other repos than its Home repo, so its passes look at each
@@ -515,7 +544,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const stopSlot = (feature: ItemId): boolean => {
 		const own = slotStops.get(feature);
 		if (own === undefined || own.signal.aborted) return own !== undefined;
-		runSay(`#${feature}: stopping, as a person asked from the Fleet`);
+		runSay(`${idMark(feature)}: stopping, as a person asked from the Fleet`);
 		own.abort();
 		return true;
 	};
@@ -539,7 +568,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			await tracker.removeSignal(feature, 'working');
 			await tracker.removeSignal(feature, 'go');
 		} catch (fault) {
-			runSay(`#${feature}: stopped, but could not put needs a person on it: ${why(fault)}`);
+			runSay(`${idMark(feature)}: stopped, but could not put needs a person on it: ${why(fault)}`);
 		}
 		return got;
 	};
@@ -584,16 +613,19 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				publish: (draft) => publishAcross.owner(draft).publish(draft)
 			}
 		: publishOf(repos.home);
-	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go
+	// the build of one Feature, in the repo its `**Repo:**` line names, else on GitHub with reach "owner" the repo it lives in, with the request for changes that started it when it has no Go
 	const build = async (feature: Named, say: Say, portEnv?: PortEnv, started?: Asked) => {
 		building.add(feature);
 		try {
 			const work = spans
-				? await repos.forFeature((await adapters.tracker.feature(feature.id)).body)
+				? await repos.forFeature(
+						(await adapters.tracker.feature(feature.id)).body,
+						adapters.livesIn?.(feature.id) ?? null
+					)
 				: repos.home;
 			status.place(feature.id, work.root);
 			if (work !== repos.home && work.setup.refused === undefined) {
-				say(`#${feature.id} builds in ${work.name}`);
+				say(`${idMark(feature.id)} builds in ${work.name}`);
 			}
 			return await inSlot(feature.id, work, async (signal) => {
 				const slot = slotWork(work, say, portEnv, signal);

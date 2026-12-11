@@ -16,6 +16,12 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/url\((?!"data:)/);
 	});
 
+	it('cuts the repo named after a title with an ellipsis, in one line', () => {
+		expect(STYLE).toMatch(
+			/\.listrepo \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/
+		);
+	});
+
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
 	});

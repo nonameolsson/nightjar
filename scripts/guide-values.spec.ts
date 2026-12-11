@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
-import { DEFAULT_PREFLIGHT } from '../src/config.js';
+import { DEFAULT_PREFLIGHT, DEFAULT_REACH } from '../src/config.js';
 import {
 	DEFAULT_DAILY_USD,
 	DEFAULT_PARALLEL,
@@ -103,7 +103,8 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `came back with ${label('needsInfo')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
-	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`]
+	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
+	['write-a-feature.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
 ];
 
 describe('docs/articles', () => {

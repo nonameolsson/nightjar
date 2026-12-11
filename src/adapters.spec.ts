@@ -45,6 +45,37 @@ describe('makeAdapters', () => {
 		expect((await tracker.comments('1')).map((c) => c.trusted)).toEqual([true]);
 	});
 
+	it('names the owner whose repos one run is for only where the GitHub Tracker has reach "owner"', async () => {
+		const reach = async (tracker: Config['tracker']) =>
+			(await makeAdapters(config({ tracker }), dir, env())).ownerReach;
+		expect(await reach({ type: 'github', repo: 'o/r', reach: 'owner' })).toBe('o');
+		expect(await reach({ type: 'github', repo: 'o/r', reach: 'repo' })).toBeUndefined();
+		expect(await reach({ type: 'github', repo: 'o/r' })).toBeUndefined();
+	});
+
+	it('gives every other repo of the owner, and where an issue lives, only where the GitHub Tracker has reach "owner"', async () => {
+		const owner = await makeAdapters(
+			config({ tracker: { type: 'github', repo: 'o/r', reach: 'owner' } }),
+			dir,
+			env()
+		);
+		if (owner.sibling === undefined) throw new Error('reach "owner" reaches no other repo');
+		const other = owner.sibling('other');
+		expect([other.repo, other.repoName]).toEqual(['o/other', 'o/other']);
+		expect(other.codeHost().branchPrefixes).toEqual(owner.codeHost.branchPrefixes);
+		// with no GitHub origin, the address GitHub gives the repo
+		expect(await other.remote()).toBe('https://github.com/o/other.git');
+		// a build there names a Home repo issue in full and one of its own as #N
+		expect(other.tracker?.reference('2').text).toBe('o/r#2');
+		expect(other.tracker?.reference('o/other#3').text).toBe('#3');
+		expect(owner.livesIn?.('o/other#3')).toBe('o/other');
+		expect(owner.livesIn?.('3')).toBe('o/r');
+
+		const alone = await makeAdapters(config({}), dir, env());
+		expect(alone.sibling).toBeUndefined();
+		expect(alone.livesIn).toBeUndefined();
+	});
+
 	it("trusts only the config's trusted list when it has one", async () => {
 		const { tracker } = await makeAdapters(config({ trusted: ['ann'] }), dir, env());
 		expect((await tracker.comments('1')).map((c) => c.trusted)).toEqual([false]);

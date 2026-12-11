@@ -94,7 +94,12 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 				? null
 				: adapters.sibling === undefined
 					? oneRepo(own)
-					: { own, others: true, recorded: [] };
+					: {
+							own,
+							others: true,
+							recorded: [],
+							...(adapters.ownerReach === undefined ? {} : { owner: true })
+						};
 	} catch (fault) {
 		if (fault instanceof ConfigError) return refuse(fault.message);
 		return refuse(why(fault));

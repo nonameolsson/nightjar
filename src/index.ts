@@ -29,6 +29,7 @@ export {
 } from './tracker.js';
 export { sourceMarker } from './template.js';
 export { featureWriterContract } from './contract/feature-writer.js';
+export { sweepMakerContract } from './contract/sweep-maker.js';
 export { sourcesContract } from './contract/sources.js';
 export { assignContract } from './contract/assign.js';
 export { waitingOnContract } from './contract/waiting-on.js';
@@ -45,6 +46,7 @@ export { botPullsContract } from './contract/bot-pulls.js';
 export { pullStateContract } from './contract/pull-state.js';
 export { reviewThreadsContract } from './contract/review-threads.js';
 export { commitChecksContract } from './contract/commit-checks.js';
+export { releaseStateContract } from './contract/release-state.js';
 export { evidenceContract } from './contract/evidence.js';
 export type {
 	BotPull,
@@ -122,6 +124,7 @@ export {
 	type FeedbackBench,
 	type Given,
 	type PullView,
+	type ReleaseWorld,
 	type ReviewBench,
 	type ShownReview,
 	type ShownThread

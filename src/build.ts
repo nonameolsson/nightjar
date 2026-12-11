@@ -191,7 +191,7 @@ import {
 	type Spend
 } from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
-import { dollars, tokensText } from './view-text.js';
+import { dollars, idMark, tokensText } from './view-text.js';
 import {
 	buildingSentence,
 	feedbackAnsweredSentence,
@@ -541,7 +541,7 @@ const runnerOf = (deps: Deps, setup: Pick<Setup, 'signal'>, tree: Worktree): Run
 	...(setup.signal === undefined ? {} : { signal: setup.signal }),
 	tree: { revert: (commit) => tree.revert(commit), restore: (mark) => tree.restore(mark) }
 });
-const hash = (id: ItemId) => `#${id}`;
+const hash = (id: ItemId) => idMark(id);
 
 // The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick', its Proof round and the fix rounds after it 'proof', and the judge of its Takes 'judge'.
 type Work =
@@ -3215,7 +3215,7 @@ class FeatureRun {
 		// a Code host that attaches to the draft itself answers nothing before the draft opens, and is asked again once it has (attachToDraft)
 		if (links.length === 0) return links;
 		const attached = links.filter((l) => 'url' in l).length;
-		const id = `#${this.feature.id}`;
+		const id = hash(this.feature.id);
 		say(`${id}: attached ${String(attached)} of ${String(files.length)} screenshots to the draft`);
 		const missed = links.find((l) => 'why' in l);
 		if (missed !== undefined && 'why' in missed) say(`${id}: not attached: ${missed.why}`);

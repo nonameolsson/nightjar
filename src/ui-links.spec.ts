@@ -33,6 +33,17 @@ describe('page links', () => {
 		expect(links.commit('abc123')).toBe('https://github.com/o/app/commit/abc123');
 	});
 
+	it('points an issue of another repo of the owner, owner/name#N, at that repo', () => {
+		const links = inRepo({
+			tracker: { type: 'github', repo: 'o/app', reach: 'owner' },
+			codeHost: { type: 'github', repo: 'o/app' },
+			check: 'npm test',
+			allowedCommands: ['npm test']
+		});
+		expect(links.issue('o/other#7')).toBe('https://github.com/o/other/issues/7');
+		expect(links.issue('a/b/c#4')).toBeNull();
+	});
+
 	it('reads the repo from the origin remote when factory.json leaves it out', () => {
 		const links = inRepo(
 			{

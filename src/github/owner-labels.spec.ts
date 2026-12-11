@@ -1,0 +1,60 @@
+// What init and doctor read of an owner's repos for the Signal labels, over a fake GitHub.
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
+import { FakeGitHub } from './fake-github.js';
+import { auditSignalLabels, committedFile, reposOfOwner } from './owner-labels.js';
+
+const NAMES = Object.values(DEFAULT_SIGNAL_NAMES);
+
+describe('committedFile', () => {
+	it('reads the text committed as a path, and gives null where there is none', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.commitFile('factory.json', '{"a":1}');
+		expect(await committedFile(github.gh, 'o/r', 'factory.json')).toBe('{"a":1}');
+		expect(await committedFile(github.gh, 'o/r', 'missing.json')).toBeNull();
+	});
+});
+
+describe('reposOfOwner', () => {
+	it('lists the repos of a user, leaving out an archived one', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.other('o/old').archive();
+		github.other('o/new');
+		expect(await reposOfOwner(github.gh, 'o', 'ann')).toEqual(['o/r', 'o/new']);
+	});
+
+	it('lists an organization through orgs/', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.ownedByOrganization();
+		expect(await reposOfOwner(github.gh, 'o', 'ann')).toEqual(['o/r']);
+		expect(github.calls.some((c) => c.path === 'orgs/o/repos')).toBe(true);
+	});
+
+	it("lists the signed-in person's own repos through user/repos", async () => {
+		const github = new FakeGitHub('ann/r', 'ann');
+		expect(await reposOfOwner(github.gh, 'ann', 'ann')).toEqual(['ann/r']);
+		expect(github.calls.some((c) => c.path === 'user/repos')).toBe(true);
+	});
+});
+
+describe('auditSignalLabels', () => {
+	it('names the labels each repo with a factory.json lacks, and reads only', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.commitFile('factory.json', '{}');
+		for (const name of NAMES) github.addRepoLabel(name);
+		const other = github.other('o/other');
+		other.commitFile('factory.json', '{}');
+		other.addRepoLabel('FACTORY-GO');
+		github.other('o/bare');
+		const audit = await auditSignalLabels(
+			github.gh,
+			'o',
+			'ann',
+			DEFAULT_SIGNAL_NAMES,
+			'factory.json'
+		);
+		expect(audit.checked).toEqual(['o/r', 'o/other']);
+		expect(audit.gaps).toEqual([{ repo: 'o/other', missing: NAMES.slice(1) }]);
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+	});
+});

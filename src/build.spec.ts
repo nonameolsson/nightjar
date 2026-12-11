@@ -1942,6 +1942,21 @@ describe('buildFeature', () => {
 			expect(written(world)).toEqual(['9 building', '9 pull']);
 		});
 
+		it('names a Feature of another repo by its own id in what it says, with no second #', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: 'o/other#9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			const said: string[] = [];
+			await buildFeature({ ...on(world), say: (l) => said.push(l) }, setup(world), 'o/other#9');
+			expect(said.some((l) => l.startsWith('o/other#9 Fix the typo: building on'))).toBe(true);
+			expect(said.some((l) => l.includes('#o/other#9'))).toBe(false);
+		});
+
 		it('writes queue once to a Lone issue it hands back, with the Feature’s waiting', async () => {
 			const world = makeWorld();
 			world.tracker.add({

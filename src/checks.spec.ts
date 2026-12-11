@@ -7,6 +7,7 @@ import {
 	apiKeyCheck,
 	codeHostCheck,
 	issueStatusCheck,
+	reachCheck,
 	trackerCheck,
 	type CheckOptions
 } from './checks.js';
@@ -34,6 +35,30 @@ function adapters(fault: string | null): Adapters {
 		codeHostFix: (m: string) => `${m} Sign in to the host.`
 	});
 }
+
+describe('the reach check', () => {
+	const run = (type: 'github' | 'azure-devops', ownerReach?: string) =>
+		runChecks(
+			[reachCheck],
+			options(),
+			false,
+			fromPartial({
+				adapters: fromPartial<Adapters>({ repo: 'o/app', ...(ownerReach ? { ownerReach } : {}) }),
+				loaded: { config: fromPartial<Config>({ tracker: { type } }), rules: null }
+			})
+		);
+
+	it('says one run for the Home repo by default, and for the owner under reach "owner"', async () => {
+		expect((await run('github')).lines[0]?.detail).toBe('repo, one run for o/app');
+		expect((await run('github', 'o')).lines[0]?.detail).toBe(
+			'owner, one run for the repos of o, under a lock on o'
+		);
+	});
+
+	it('says nothing for a Tracker with no reach', async () => {
+		expect((await run('azure-devops')).lines).toEqual([]);
+	});
+});
 
 describe('the API key check', () => {
 	it('refuses a set key the person did not choose', async () => {

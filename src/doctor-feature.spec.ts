@@ -234,6 +234,20 @@ describe('nightjar doctor FEATURE', () => {
 			expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 		});
 
+		it('says a run with tracker.reach "owner" builds a Feature that names another repo of the owner there, and skips one of another owner', async () => {
+			const tracker = { type: 'github', reach: 'owner' };
+			const github = feature([GOOD], '**Repo:** other\n');
+			expect(await doctor(github, ['doctor', '1'], { tracker })).toBe(0);
+			expect(out[0]).toBe(
+				'nightjar: #1: names the repo other, which a run in o/r fetches and builds in as o/other'
+			);
+			m.remove();
+			out.length = 0;
+			const elsewhere = feature([GOOD], '**Repo:** p/elsewhere\n');
+			expect(await doctor(elsewhere, ['doctor', '1'], { tracker })).toBe(0);
+			expect(out[0]).toBe('nightjar: #1: names the repo p/elsewhere, so a run in o/r skips it');
+		});
+
 		it('fails a line that names no repo, and says why', async () => {
 			const github = feature([GOOD], '**Repo:**\n');
 			expect(await doctor(github, ['doctor', '1'])).toBe(1);

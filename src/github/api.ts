@@ -41,7 +41,9 @@ export const IssueSchema = z.looseObject({
 	// the issue this one is a sub-issue of; null or left out for an issue with no parent
 	parent_issue_url: z.string().nullable().optional(),
 	// the issues list also returns pull requests, which carry this
-	pull_request: z.unknown().optional()
+	pull_request: z.unknown().optional(),
+	// the API address of the repo the issue lives in, such as https://api.github.com/repos/o/r
+	repository_url: z.string().optional()
 });
 
 export type RawIssue = z.infer<typeof IssueSchema>;
@@ -151,4 +153,17 @@ export const ghFix = (message: string): string =>
 export function repoFromRemote(url: string): string | null {
 	const match = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url.trim());
 	return match ? `${match[1] ?? ''}/${match[2] ?? ''}` : null;
+}
+
+// The remote of the repo `name` of origin's owner, in the form origin is in (git@github.com:o/name.git, https://github.com/o/name), so the login that fetches the Home repo fetches it; null for an origin that is no GitHub repo.
+export function siblingRemote(url: string, name: string): string | null {
+	const trimmed = url.trim();
+	const match = /^(.*github\.com[:/][^/\s]+\/)([^/\s]+?)((?:\.git)?\/?)$/.exec(trimmed);
+	if (match === null) return null;
+	return `${match[1] ?? ''}${name}${match[3] ?? ''}`;
+}
+
+// owner/name of the repo a GitHub API address names, such as https://api.github.com/repos/o/r or one of its issues; null for any other address.
+export function repoOfApiUrl(url: string): string | null {
+	return /\/repos\/([^/\s]+\/[^/\s?#]+)/.exec(url)?.[1] ?? null;
 }

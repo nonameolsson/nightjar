@@ -15,6 +15,7 @@ import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
 import { publishContract } from './publish.js';
 import { pullStateContract } from './pull-state.js';
+import { releaseStateContract } from './release-state.js';
 import { reviewThreadsContract } from './review-threads.js';
 import { ContractRefusal, formatReport, runContract } from './run.js';
 import { featureWriterContract } from './feature-writer.js';
@@ -25,12 +26,13 @@ import { shelfContract } from './shelf.js';
 import { sourcesContract } from './sources.js';
 import { statusNoteContract } from './status-note.js';
 import { closeFeatureContract } from './close-feature.js';
+import { sweepMakerContract } from './sweep-maker.js';
 import { ticketCountsContract } from './ticket-counts.js';
 import { waitingOnContract } from './waiting-on.js';
 import type { TrackerHarness } from './tracker.js';
 import type { FakeTracker } from '../fakes/tracker.js';
 import { isStatusNote } from '../tracker.js';
-import type { Pull, Review } from '../code-host.js';
+import type { Pull, ReleaseState, Review } from '../code-host.js';
 
 // A Tracker that never knows who is signed in.
 const forgetful: TrackerHarness = async (world) => {
@@ -56,6 +58,7 @@ describe('runContract', () => {
 			'Tracker referenced',
 			'Tracker explorations',
 			'Tracker close Feature',
+			'Tracker Sweeps',
 			'Code host',
 			'Code host Nightjar drafts',
 			'Code host feedback',
@@ -96,30 +99,33 @@ describe('runContract', () => {
 			closeFeatureContract.map((c) => c.name)
 		);
 		expect(report.suites[11]?.results.map((r) => r.name)).toEqual(
-			codeHostContract.map((c) => c.name)
+			sweepMakerContract.map((c) => c.name)
 		);
 		expect(report.suites[12]?.results.map((r) => r.name)).toEqual(
-			nightjarDraftsContract.map((c) => c.name)
+			codeHostContract.map((c) => c.name)
 		);
 		expect(report.suites[13]?.results.map((r) => r.name)).toEqual(
-			feedbackContract.map((c) => c.name)
+			nightjarDraftsContract.map((c) => c.name)
 		);
 		expect(report.suites[14]?.results.map((r) => r.name)).toEqual(
-			openPullsContract.map((c) => c.name)
+			feedbackContract.map((c) => c.name)
 		);
 		expect(report.suites[15]?.results.map((r) => r.name)).toEqual(
-			publishContract.map((c) => c.name)
+			openPullsContract.map((c) => c.name)
 		);
 		expect(report.suites[16]?.results.map((r) => r.name)).toEqual(
-			botPullsContract.map((c) => c.name)
+			publishContract.map((c) => c.name)
 		);
 		expect(report.suites[17]?.results.map((r) => r.name)).toEqual(
-			pullStateContract.map((c) => c.name)
+			botPullsContract.map((c) => c.name)
 		);
 		expect(report.suites[18]?.results.map((r) => r.name)).toEqual(
-			reviewThreadsContract.map((c) => c.name)
+			pullStateContract.map((c) => c.name)
 		);
 		expect(report.suites[19]?.results.map((r) => r.name)).toEqual(
+			reviewThreadsContract.map((c) => c.name)
+		);
+		expect(report.suites[20]?.results.map((r) => r.name)).toEqual(
 			commitChecksContract.map((c) => c.name)
 		);
 		expect(report.failed).toBe(0);
@@ -306,7 +312,8 @@ describe('runContract', () => {
 			'Tracker Status note',
 			'Tracker referenced',
 			'Tracker explorations',
-			'Tracker close Feature'
+			'Tracker close Feature',
+			'Tracker Sweeps'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -328,7 +335,8 @@ describe('runContract', () => {
 			'Tracker Status note',
 			'Tracker referenced',
 			'Tracker explorations',
-			'Tracker close Feature'
+			'Tracker close Feature',
+			'Tracker Sweeps'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -525,7 +533,8 @@ describe('runContract', () => {
 			'Tracker Status note',
 			'Tracker referenced',
 			'Tracker explorations',
-			'Tracker close Feature'
+			'Tracker close Feature',
+			'Tracker Sweeps'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -672,6 +681,34 @@ describe('runContract', () => {
 		expect(report.failed).toBe(0);
 	});
 
+	it('runs no releaseState suite unless the harness gives a release world, as a module written before it', async () => {
+		// the fake Code host has releaseState, and its harness gives no release world
+		const report = await runContract({ codeHostHarness: fakeCodeHostHarness });
+		expect(report.suites.map((s) => s.title)).not.toContain('Code host release state');
+		expect(report.failed).toBe(0);
+	});
+
+	it('names a releaseState that says in release for every pull request as failed, once the harness gives a release world', async () => {
+		const wrong: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			const done = () => Promise.resolve();
+			return {
+				...subject,
+				release: { cut: done, commit: done, pick: done },
+				codeHost: Object.assign(subject.codeHost, {
+					releaseState: () => Promise.resolve<ReleaseState>('in release')
+				})
+			};
+		};
+		const report = await runContract({ codeHostHarness: wrong });
+		const suite = report.suites.find((s) => s.title === 'Code host release state')?.results ?? [];
+		expect(suite).toHaveLength(releaseStateContract.length);
+		expect(suite.filter((r) => !r.ok).map((r) => r.name)).toContain(
+			'says no release branch for a merged pull request when the repo has none'
+		);
+		expect(suite.filter((r) => r.ok).length).toBeGreaterThan(0);
+	});
+
 	it('names a commitChecks that never reads a commit as failed', async () => {
 		const wrong: CodeHostHarness = async () => {
 			const subject = await fakeCodeHostHarness();
@@ -766,7 +803,8 @@ describe('runContract', () => {
 				statusNoteContract.length +
 				referencedContract.length +
 				explorationsContract.length +
-				closeFeatureContract.length
+				closeFeatureContract.length +
+				sweepMakerContract.length
 		);
 		const text = formatReport(report);
 		expect(text).toContain('FAIL  names the signed-in person');

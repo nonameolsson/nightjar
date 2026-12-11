@@ -10,8 +10,9 @@ import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
 import { publishContract } from './publish.js';
 import { pullStateContract } from './pull-state.js';
+import { releaseStateContract } from './release-state.js';
 import { reviewThreadsContract } from './review-threads.js';
-import { canCreate } from '../tracker.js';
+import { canCreate, canSweep } from '../tracker.js';
 import { featureWriterContract } from './feature-writer.js';
 import { trackerContract, type TrackerHarness, type TrackerSubject } from './tracker.js';
 import { explorationsContract } from './explorations.js';
@@ -19,6 +20,7 @@ import { referencedContract } from './referenced.js';
 import { shelfContract } from './shelf.js';
 import { statusNoteContract } from './status-note.js';
 import { closeFeatureContract } from './close-feature.js';
+import { sweepMakerContract } from './sweep-maker.js';
 import { sourcesContract } from './sources.js';
 import { ticketCountsContract } from './ticket-counts.js';
 import { waitingOnContract } from './waiting-on.js';
@@ -94,6 +96,7 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 	refers: boolean;
 	explores: boolean;
 	closes: boolean;
+	sweeps: boolean;
 }> {
 	let subject: TrackerSubject;
 	try {
@@ -109,7 +112,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			notes: false,
 			refers: false,
 			explores: false,
-			closes: false
+			closes: false,
+			sweeps: false
 		};
 	}
 	try {
@@ -123,7 +127,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			notes: typeof subject.tracker.statusNote === 'function',
 			refers: typeof subject.tracker.referenced === 'function',
 			explores: typeof subject.tracker.explorations === 'function',
-			closes: typeof subject.tracker.closeFeature === 'function'
+			closes: typeof subject.tracker.closeFeature === 'function',
+			sweeps: canCreate(subject.tracker) && canSweep(subject.tracker)
 		};
 	} finally {
 		await subject.close?.();
@@ -155,6 +160,21 @@ async function hasMethod(
 	}
 }
 
+// Whether the Code host has `releaseState` and the harness gives the `release` world its suite needs; a module written before the suite gives none, and is skipped.
+async function hasRelease(harness: CodeHostHarness): Promise<boolean> {
+	let subject: CodeHostSubject;
+	try {
+		subject = await harness();
+	} catch {
+		return false;
+	}
+	try {
+		return typeof subject.codeHost.releaseState === 'function' && subject.release !== undefined;
+	} finally {
+		await subject.close?.();
+	}
+}
+
 // Whether the Code host answers feedback, and whether it lists its open pull requests too. A harness that cannot make a Code host has failed every case already, so it is asked nothing more.
 async function hasFeedback(
 	harness: CodeHostHarness
@@ -176,7 +196,7 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the explorations suite when it has explorations, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, the commit checks suite when it has commitChecks, and the evidence suite when it has attachEvidence.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the explorations suite when it has explorations, the close Feature suite when it has closeFeature, the Sweeps suite when it makes Features and has sweep, createFeatureUnder and sweeps, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, the commit checks suite when it has commitChecks, and the evidence suite when it has attachEvidence.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
 	const tracker = trackerHarnessOf(exports);
 	const codeHost = codeHostHarnessOf(exports);
@@ -217,6 +237,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		if (has.closes) {
 			suites.push(await runSuite('Tracker close Feature', closeFeatureContract, tracker));
 		}
+		if (has.sweeps) {
+			suites.push(await runSuite('Tracker Sweeps', sweepMakerContract, tracker));
+		}
 	}
 	if (codeHost !== undefined) {
 		suites.push(await runSuite('Code host', codeHostContract, codeHost));
@@ -244,6 +267,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		}
 		if (await hasMethod(codeHost, 'commitChecks')) {
 			suites.push(await runSuite('Code host commit checks', commitChecksContract, codeHost));
+		}
+		if (await hasRelease(codeHost)) {
+			suites.push(await runSuite('Code host release state', releaseStateContract, codeHost));
 		}
 		if (await hasMethod(codeHost, 'attachEvidence')) {
 			suites.push(await runSuite('Code host evidence', evidenceContract, codeHost));

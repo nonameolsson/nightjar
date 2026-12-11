@@ -20,12 +20,14 @@ import {
 	publishContract,
 	pullStateContract,
 	referencedContract,
+	releaseStateContract,
 	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
 	shelfContract,
 	statusNoteContract,
 	closeFeatureContract,
+	sweepMakerContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract,
@@ -50,7 +52,13 @@ const CONFIGURED: SignalNames = {
 
 // With a trusted list every author gets write access, so only the list can make the world's trust.
 const gitHubTracker =
-	(names: SignalNames, trust: 'write access' | 'trusted list') => (world: TrackerWorld) => {
+	(
+		names: SignalNames,
+		trust: 'write access' | 'trusted list',
+		// tracker.reach: "owner" reads every repo of o, and searches them all for Sweeps
+		reach: 'repo' | 'owner' = 'repo'
+	) =>
+	(world: TrackerWorld) => {
 		const { github, id } = gitHubWorld(world, names);
 		const list = trust === 'trusted list' ? world.trusted : undefined;
 		if (list) {
@@ -62,7 +70,7 @@ const gitHubTracker =
 			for (const person of world.trusted) github.grant(person, 'write');
 		}
 		return Promise.resolve({
-			tracker: new GitHubTracker('o/r', github.gh, names, list),
+			tracker: new GitHubTracker('o/r', github.gh, names, list, undefined, reach),
 			id: (key: string) => String(id(key))
 		});
 	};
@@ -158,6 +166,12 @@ async function gitHubCodeHost() {
 	return {
 		codeHost: new GitHubCodeHost('o/r', github.gh, pushing),
 		drafts: gitHubDrafts(github),
+		release: {
+			cut: (name: string) => Promise.resolve(github.cutBranch(name)),
+			commit: (name: string, message: string) => Promise.resolve(github.commitOnto(name, message)),
+			pick: (name: string, pull: Pull, line: boolean) =>
+				Promise.resolve(github.cherryPick(name, pull.id, line))
+		},
 		base: 'main',
 		commit,
 		branch: async (name: string) => {
@@ -283,6 +297,15 @@ describe('GitHubTracker meets the creation contract', () => {
 	for (const c of featureWriterContract) it(c.name, () => c.run(harness));
 });
 
+describe('GitHubTracker meets the SweepMaker contract', () => {
+	for (const reach of ['repo', 'owner'] as const) {
+		describe(`with tracker.reach "${reach}"`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, 'write access', reach);
+			for (const c of sweepMakerContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
 describe('GitHubTracker meets the waitingOn contract', () => {
 	for (const [label, names, trust] of [
 		['default', DEFAULT_SIGNAL_NAMES, 'write access'],
@@ -391,6 +414,10 @@ describe('GitHubCodeHost meets the botPulls contract', () => {
 
 describe('GitHubCodeHost meets the pullState contract', () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the releaseState contract', () => {
+	for (const c of releaseStateContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
 describe('GitHubCodeHost meets the reviewThreads contract', () => {

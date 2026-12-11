@@ -19,8 +19,18 @@ const repo = z
 	.optional()
 	.meta({ description: 'owner/name on GitHub; when left out, read from the origin remote' });
 
+// What `tracker.reach` is when `factory.json` leaves it out: one run builds in the Home repo alone.
+export const DEFAULT_REACH = 'repo';
+
 const GitHubTracker = z
-	.strictObject({ type: z.literal('github'), repo })
+	.strictObject({
+		type: z.literal('github'),
+		repo,
+		reach: z.enum(['repo', 'owner'], { error: 'must be "repo" or "owner"' }).optional().meta({
+			description:
+				'Which repos one run builds in: "repo" (the default) builds in the Home repo alone; "owner" lets one run build in every repo of the Home repo\'s owner that commits its own factory.json, and takes a lock so only one such run holds the owner on a machine. Only the Home repo\'s value counts.'
+		})
+	})
 	.meta({ description: 'GitHub Issues: a Feature is an issue with sub-issues, its Tickets' });
 
 const missingOr = (what: string) => (issue: { input: unknown }) =>

@@ -85,7 +85,7 @@ The other commands:
 - `nightjar diagnose FEATURE [--out FILE]` prints a Feature's Case file, one Markdown document to paste into a conversation when it is stuck ([Diagnose a stuck Feature](troubleshooting.md#diagnose-a-stuck-feature-nightjar-diagnose)).
 - `nightjar preflight FEATURE` asks whether a Feature can be built before the Go ([Check a Feature before the Go](preflight.md)).
 - `nightjar intake [--port PORT] [--host HOST]` runs the Sources ([Make Features from Sources](sources.md)).
-- `nightjar sweep ID [--go]` makes a Sweep's Features ([One change for many repos](write-a-feature.md#one-change-for-many-repos-a-sweep-azure-devops-boards)).
+- `nightjar sweep ID [--go]` makes a Sweep's Features ([One change for many repos](write-a-feature.md#one-change-for-many-repos-a-sweep)).
 - `nightjar mcp` serves the repo's builds to Claude Code ([Talk to Nightjar from Claude Code](going-further.md#talk-to-nightjar-from-claude-code-nightjar-mcp)).
 - `nightjar repair-ledger [--dry-run]` repairs a ledger an older Nightjar wrote ([Repair an older ledger](troubleshooting.md#repair-an-older-ledger-nightjar-repair-ledger)).
 

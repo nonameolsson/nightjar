@@ -25,8 +25,10 @@ import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import type { Cause } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
-import { sweepsReader } from '../src/ui-sweeps.js';
-import { detailFrom, listsFrom, remoteFrom } from '../src/ui-tracker.js';
+import { FakeGitHub } from '../src/github/fake-github.js';
+import { ownerSweep } from '../src/github/fake-owner-sweep.js';
+import { sweepsFrom, sweepsReader } from '../src/ui-sweeps.js';
+import { detailFrom, listsFrom, openPageTracker, remoteFrom } from '../src/ui-tracker.js';
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 import { uiDevClock } from './ui-dev-clock.js';
 
@@ -39,6 +41,7 @@ const SCENARIOS = [
 	'fleet',
 	'many-repos',
 	'sweep',
+	'github-sweep',
 	'idle',
 	'paused',
 	'stopped',
@@ -1763,6 +1766,32 @@ if (scenario === 'sweep') {
 	});
 }
 
+// `github-sweep`: the Fleet's Sweep grid on GitHub with `tracker.reach` "owner" (docs/adr/0026): one Sweep of the owner `acme` over six repos, read through the run's own GitHub adapters over a fake GitHub with a repo for each, in the states a row can show (no draft, red Pull checks, merged and in release by its merge commit or by a `-x` line, merged and not yet, merged with no release branch).
+if (scenario === 'github-sweep') {
+	const github = new FakeGitHub('acme/app', 'ann');
+	const made = await ownerSweep(github, () => {
+		const dir = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-repo-'));
+		siblings.push(dir);
+		return dir;
+	});
+	repos.push(...made.repos);
+	writeFileSync(
+		join(root, 'factory.json'),
+		JSON.stringify({
+			tracker: { type: 'github', repo: 'acme/app', reach: 'owner' },
+			codeHost: { type: 'github', repo: 'acme/app' },
+			check: 'npm test',
+			allowedCommands: ['npm test']
+		})
+	);
+	const opened = await openPageTracker(
+		root,
+		{ PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: root },
+		{ gh: github.gh }
+	);
+	sweeps = sweepsFrom(() => Promise.resolve(opened), { root, repos: () => repos });
+}
+
 const page = () =>
 	Promise.resolve({
 		tracker,
@@ -1784,7 +1813,10 @@ const ui = await startUi({
 	remote: remoteFrom(page),
 	repos: () => repos,
 	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
-	...(scenario === 'fleet' || scenario === 'many-repos' || scenario === 'sweep'
+	...(scenario === 'fleet' ||
+	scenario === 'many-repos' ||
+	scenario === 'sweep' ||
+	scenario === 'github-sweep'
 		? { signals: () => Promise.resolve(tracker) }
 		: {}),
 	...(sweeps === undefined ? {} : { sweeps })
