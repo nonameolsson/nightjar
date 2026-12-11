@@ -1,5 +1,5 @@
 // The lock one owner-wide run holds on a GitHub owner (docs/adr/0026): `tracker.reach: "owner"` makes a run's Queue span every repo of the owner, so two such runs on a machine would race to claim one Feature. A file under ~/.nightjar/ holds the run's pid and its Home repo; a run that finds a live holder refuses, and one that finds a dead holder takes the lock over. Runs on two machines are not guarded: only the working Signal is.
-import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 // What the lock file holds: the run that has the owner.
@@ -45,6 +45,29 @@ function create(path: string, holder: LockHolder): boolean {
 	}
 }
 
+// Removes the lock file only if it still holds the run this caller read (null: a file that held none). A plain remove would delete a lock another run created between the caller's read and its remove. The file is renamed aside first, an atomic step that takes whatever is there; what came aside is read, and put back when it is not the run read.
+function clearStale(path: string, seen: LockHolder | null, pid: number): void {
+	const aside = `${path}.${String(pid)}.stale`;
+	try {
+		renameSync(path, aside);
+	} catch (fault) {
+		if (fault instanceof Error && 'code' in fault && fault.code === 'ENOENT') return;
+		throw fault;
+	}
+	try {
+		const taken = readHolder(aside);
+		if ((taken?.pid ?? null) === (seen?.pid ?? null)) return;
+		// another run's fresh lock: give it back
+		try {
+			linkSync(aside, path);
+		} catch (fault) {
+			if (!(fault instanceof Error && 'code' in fault && fault.code === 'EEXIST')) throw fault;
+		}
+	} finally {
+		rmSync(aside, { force: true });
+	}
+}
+
 export type OwnerLock =
 	| {
 			readonly kind: 'taken';
@@ -78,7 +101,7 @@ export function takeOwnerLock(o: OwnerLockOptions): OwnerLock {
 			return { kind: 'held', by: holder };
 		}
 		if (holder?.pid === o.pid) return { kind: 'taken', release };
-		rmSync(path, { force: true });
+		clearStale(path, holder, o.pid);
 	}
 	const holder = readHolder(path);
 	return holder === null

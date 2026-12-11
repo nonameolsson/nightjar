@@ -94,6 +94,33 @@ describe('the owner lock', () => {
 		expect(held()).toEqual({ pid: 200, repo: 'acme/other' });
 	});
 
+	it('leaves a lock another run took over from the same dead holder while this one decided', () => {
+		takeOwnerLock(as({ pid: 100 }));
+		const path = ownerLockPath(home, 'acme');
+		let raced = false;
+		// run B has read dead pid 100's lock and asks whether it lives; run A takes the lock over in that gap
+		const second = takeOwnerLock(
+			as({
+				pid: 300,
+				repo: 'acme/b',
+				alive: (pid) => {
+					if (pid === 200) return true;
+					if (!raced) {
+						raced = true;
+						rmSync(path);
+						expect(takeOwnerLock(as({ pid: 200, repo: 'acme/a', alive: () => false })).kind).toBe(
+							'taken'
+						);
+					}
+					return false;
+				}
+			})
+		);
+		expect(second).toEqual({ kind: 'held', by: { pid: 200, repo: 'acme/a' } });
+		expect(held()).toEqual({ pid: 200, repo: 'acme/a' });
+		expect(readdirSync(dirname(path))).toEqual(['acme.json']);
+	});
+
 	it('takes over a file that holds no run', () => {
 		const path = ownerLockPath(home, 'acme');
 		mkdirSync(dirname(path), { recursive: true });
