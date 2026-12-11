@@ -14,6 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
+	causeWords,
 	readRun,
 	runBanners,
 	overageWords,
@@ -21,6 +22,7 @@ import {
 	warningWords,
 	watchRun,
 	type BusySlot,
+	type CauseAct,
 	type RunRead,
 	type RunView,
 	type RunWatch
@@ -1004,5 +1006,13 @@ describe('the package surface of @nonameolsson/nightjar/run', () => {
 		const loaded = [...seen].map((f) => relative(src, f));
 		expect(loaded).toContain('status-reader.ts');
 		expect(loaded.filter((f) => /^(github|azure-devops)\//.test(f))).toEqual([]);
+	});
+});
+
+describe('the Causes a client reads', () => {
+	it('exports where each Cause’s move is made, so a client gives the same button the page gives', () => {
+		const acts: readonly CauseAct[] = causeWords('conflict').acts;
+		expect(acts).toEqual(['go', 'pull']);
+		expect(causeWords('question').acts).toEqual(['answer']);
 	});
 });

@@ -1754,12 +1754,13 @@ describe('nightjar ui board', () => {
 		expect(under('Broke')).toMatch(
 			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
-		// the drawer keeps all the card leaves out: the plain sentence, the whole reason and every step
+		// the drawer keeps all the card leaves out: its Cause's move leading, the whole reason and every step under it
 		const drawer =
 			page.split('<div data-drawer="3">')[1]?.split('<section class="where">')[0] ?? '';
 		expect(drawer).toContain(
-			'<p>Nightjar could not go on without an answer: answer what it asked, then give the Go again.</p><p class="cause">git commit failed: error: 1Password: agent returned an error</p>'
+			'<p>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.</p><p class="cause">git commit failed: error: 1Password: agent returned an error</p>'
 		);
+		expect(drawer).not.toContain('could not go on');
 		expect(drawer).toContain(
 			'<p class="first"><span>Next step</span></p><ol><li>Fix the cause it stopped on.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
 		);
@@ -1856,9 +1857,9 @@ describe('nightjar ui board', () => {
 		expect(rowOf('Imports')).toContain(
 			'<p class="move">Answer the questions on the Tracker, then give the Go again.</p>'
 		);
-		// other needs info keeps its sentence
+		// other needs info leads its drawer with its Cause's move, as its row does
 		expect(drawerOf('5')).toContain(
-			'<p>Nightjar could not go on without an answer: answer what it asked, then give the Go again.</p>'
+			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
 		);
 		expect(cardOf('Imports')).not.toContain('Another Feature');
 		expect(drawerOf('5')).not.toContain('Another Feature');

@@ -26,7 +26,20 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 
 ### Your move
 
-**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it, each with one line of what to do and its buttons (Open pull request, Answer).
+**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it, each with one line of what to do and the buttons for where you do it:
+
+| Cause | Buttons |
+|---|---|
+| Question to answer | Answer, on the Tracker |
+| Out of reach | Open on the Tracker (it says the Tracker's name, as Open on GitHub) |
+| Review not satisfied, Pull checks red, Note to read | Open pull request |
+| Changes requested | Open pull request, Give the Go |
+| Check failed, Merge conflict | Give the Go, then Open pull request when there is one |
+| Machine problem, Passing fault | Give the Go |
+| Stranded | Open the Feature, Give the Go |
+| Cause unknown | Open the Feature, with Answer where `needs-info` or `needs-human` asks you |
+
+A Feature that waits for other Features to merge first gives Give the Go, whatever its Cause. A pull request's row always links it. Open the Feature opens the drawer its title opens. A Cause unknown row shows the first line of the recorded reason in place of a move. A pull request handed back with no Cause recorded goes in the group of its Code host facts, as one not handed back does. The drawer starts with the Cause's move, the same sentence as the row, then the whole reason and the Next step.
 
 ### Running
 
@@ -65,7 +78,7 @@ A card that has built shows its **Steps bar**, one segment per part of the build
 
 ### A Pull request row
 
-A Pull request row on the Board, and in Today's Done, is two lines: the Feature's id and title, then its pull request's draft or published mark, the one worst fact the Code host gave of it, with the mark the Table gives it (a conflict, else red Pull checks, else changes requested, else Pull checks running, else green) and how long ago it opened (`2h ago`, the exact time in its tooltip), with Open pull request as a link under them. Who moves next shows only when it is Nightjar, as a pull request otherwise waits on you. Everything else is in the drawer its title opens: when it opened, every fact the Code host gave, how many recent runs built it, the last run's time and cost, its Tickets and Steps bar, and the cost by part of the build and by model. A Feature handed back while its pull request is open ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)) leads its row with its Cause beside Waiting on you's amber diamond and one short line of why (a Review's Open issues counted, as `2 Open issues (Standards, Spec)`, else its reason's first line), then Answer before Open pull request; the drawer lists its Open issues, its whole reason and every line of its Next step. Waiting on you's Mat says how many such Features stand in Pull request (`+1 handed back, in Pull request`), so its count never reads as nothing waiting while one does. On a wide Board a Mat with nothing in it takes half a column, leaving the room to the Mats that hold Features.
+A Pull request row on the Board, and in Today's Done, is two lines: the Feature's id and title, then its pull request's draft or published mark, the one worst fact the Code host gave of it, with the mark the Table gives it (a conflict, else red Pull checks, else changes requested, else Pull checks running, else green) and how long ago it opened (`2h ago`, the exact time in its tooltip), with Open pull request as a link under them. Who moves next shows only when it is Nightjar, as a pull request otherwise waits on you. Everything else is in the drawer its title opens: when it opened, every fact the Code host gave, how many recent runs built it, the last run's time and cost, its Tickets and Steps bar, and the cost by part of the build and by model. A Feature handed back while its pull request is open ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)) leads its row with its Cause beside Waiting on you's amber diamond and one short line of why (a Review's Open issues counted, as `2 Open issues (Standards, Spec)`, else its reason's first line), then the buttons of its Cause before Open pull request ([Your move](#your-move) lists them); the drawer lists its Open issues, its whole reason and every line of its Next step. Waiting on you's Mat says how many such Features stand in Pull request (`+1 handed back, in Pull request`), so its count never reads as nothing waiting while one does. On a wide Board a Mat with nothing in it takes half a column, leaving the room to the Mats that hold Features.
 
 ## The Table
 

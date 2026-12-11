@@ -106,7 +106,7 @@ import {
 	type StepStands
 } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
-import { CAUSES, causeWords, type Cause } from './cause.js';
+import { CAUSES, causeWords, type Cause, type CauseAct } from './cause.js';
 import type { Retrying } from './passing-retry.js';
 import type {
 	Doing,
@@ -1844,9 +1844,59 @@ function cardCause(card: WaitingCard): Cause {
 const causeLabelHtml = (card: WaitingCard): Html =>
 	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>`;
 
-// The action a waiting Feature's card gives: Answer on the Tracker for a Signal that asks the person, Give the Go for a Stranded Feature, which has no Signal to answer; none for a failed build, or where the Tracker has no page for it
-function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): Html {
-	return card.answer?.stranded === undefined ? actionLink(u, links) : giveTheGo(card, links);
+// Where a row's actions may lead: `pull`, the url of the Feature's pull request, which a row that links it already leaves out; `opens`, false where no drawer opens from a button (the drawer itself, the Table, a Logbook page)
+interface ActsAt {
+	readonly pull?: string;
+	readonly opens: boolean;
+}
+
+// The actions a Feature that waits on the person gives, in the order of its Cause's acts (cause.ts), so the button is where its move is made: Answer for a question, the Feature on the Tracker for Out of reach, its pull request for a move made there, Give the Go for one the machine's next run makes, its drawer where the page must show more first. A Feature handed back for its Blocking Features has no question to answer: Give the Go, once they merge. One whose Cause nothing recorded keeps Answer where a Signal asks the person. An act with nowhere to lead (no pull request, a Tracker the page cannot link, no drawer) is left out.
+function causeActions(
+	card: FeatureCard,
+	cause: Cause,
+	u: Unblock | null,
+	blocked: boolean,
+	links: Links,
+	at: ActsAt
+): Html {
+	const acts: readonly CauseAct[] = blocked
+		? ['go']
+		: cause === 'unknown' && u !== null
+			? ['feature', 'answer']
+			: causeWords(cause).acts;
+	const target = u?.target ?? card.id;
+	const href = target === '' ? null : links.issue(target);
+	const one = (act: CauseAct): Html => {
+		switch (act) {
+			case 'answer':
+				return href === null
+					? html``
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(target))} on ${escape(onTracker(links))}">Answer</a>`;
+			case 'tracker':
+				return href === null
+					? html``
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL}>Open on ${escape(onTracker(links))}</a>`;
+			case 'pull':
+				return at.pull === undefined ? html`` : pullLinkHtml(at.pull, html`Open pull request`);
+			case 'go':
+				return giveTheGo(card, links);
+			case 'feature':
+				return !at.opens || card.id === ''
+					? html``
+					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
+		}
+	};
+	return joinHtml(acts.map(one));
+}
+
+// The actions a waiting Feature gives, by its Cause, with its pull request where its failed run left one
+function waitingAction(
+	card: WaitingCard,
+	u: Unblock | null,
+	links: Links,
+	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
+): Html {
+	return causeActions(card, cardCause(card), u, blockedSentence(card) !== null, links, at);
 }
 
 // A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
@@ -2106,7 +2156,11 @@ function moveAction(card: Card, links: Links): Html {
 			const u = unblock(waiting, links);
 			// a Stranded Feature has no Signal to answer: its label's sentence leads, as on its card
 			const label = a.stranded === undefined ? html`` : html`<p>${escape(STRANDED)}</p>`;
-			return html`${label}<p>${escape(remedyText(waiting, u))}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links)}`;
+			const at = {
+				opens: false,
+				...(waiting.pull === undefined ? {} : { pull: waiting.pull.url })
+			};
+			return html`${label}<p>${escape(remedyText(waiting, u))}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links, at)}`;
 		}
 		case 'pull': {
 			// a card that is no pull request card has no pull request to link
@@ -2116,7 +2170,7 @@ function moveAction(card: Card, links: Links): Html {
 			const facts = pullDrawerFacts(p);
 			if (p.back !== undefined) {
 				const u = unblock(p.back, links);
-				return html`<p>${escape(remedyText(p.back, u))}</p>${waitingMore(p.back, true)}${waitingTicketsHtml(p.back, links)}${waitingAction(p.back, u, links)}${link}${facts}`;
+				return html`<p>${escape(remedyText(p.back, u))}</p>${waitingMore(p.back, true)}${waitingTicketsHtml(p.back, links)}${waitingAction(p.back, u, links, { opens: false })}${link}${facts}`;
 			}
 			if (a.next === 'nightjar')
 				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}${facts}`;
@@ -2318,7 +2372,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 		back === undefined
 			? pullLinkHtml(card.url, html`Open pull request`, true)
 			: joinHtml([
-					waitingAction(back, unblock(back, links), links),
+					waitingAction(back, unblock(back, links), links, { opens: true }),
 					pullLinkHtml(card.url, html`Open pull request`, true)
 				]);
 	return nest(
@@ -2513,21 +2567,24 @@ function blockedSentence(card: WaitingCard): string | null {
 	return `${one ? 'Another Feature has' : 'Other Features have'} to merge first: see to ${one ? 'Feature' : 'Features'} ${list}, then give the Go again.`;
 }
 
-// What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
+// What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same, above its Next step. Only what the page already knows: a Blocking Feature, its recorded Cause's move, the kind of help a Signal asks for, else the failed build
 function remedyText(card: WaitingCard, u: Unblock | null): string {
 	// the card's label says what the next run does; this says why
 	if (card.answer?.stranded !== undefined)
 		return 'The run that took it ended without saying how the Feature stands.';
-	if (u === null) return 'Look into why the last build failed, then give the Go again.';
 	// needs info for a Blocking Feature is no question to answer
 	const blocked = blockedSentence(card);
 	if (blocked !== null) return blocked;
+	// a recorded Cause says the move in the words its Your move row and its Cause's label use
+	const cause = card.handBack?.cause;
+	if (cause !== undefined && cause !== 'unknown') return causeWords(cause).move;
+	if (u === null) return 'Look into why the last build failed, then give the Go again.';
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
 }
 
-// The action the Board's Waiting card gives a Feature (Answer, or Give the Go for a Stranded one), for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
+// The actions the Board's Waiting card gives a Feature, by its Cause, for its Logbook page's Waiting on you line, where no drawer opens; none where it has none (a Tracker not read)
 export function answerOf(
 	feature: string,
 	view: FactoryView,
@@ -2535,7 +2592,9 @@ export function answerOf(
 	tracker?: TrackerLists
 ): Html {
 	const card = waitingCardOf(feature, view, tracker);
-	return card === undefined ? html`` : waitingAction(card, unblock(card, links), links);
+	if (card === undefined) return html``;
+	const at = { opens: false, ...(card.pull === undefined ? {} : { pull: card.pull.url }) };
+	return waitingAction(card, unblock(card, links), links, at);
 }
 
 // The Board's Waiting on you card of a Feature, when it has one
@@ -2552,11 +2611,6 @@ function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists
 	const card = waitingCardOf(feature, view, tracker);
 	if (card?.answer?.stranded === undefined) return html``;
 	return escape(waitingSaid(card, ': '));
-}
-
-function actionLink(u: Unblock | null, links: Links): Html {
-	if (u?.href == null) return html``;
-	return html`<a class="act ext" href="${escape(u.href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(u.target))} on ${escape(onTracker(links))}">Answer</a>`;
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
@@ -2663,10 +2717,10 @@ const DONE_SHOWN = 8;
 const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | '' = '') =>
 	html`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
 
-// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request the Code host has not said enough of is unknown.
+// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person and one was recorded; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request neither tells is unknown.
 function pullCause(card: PullCard): Cause {
-	if (card.back !== undefined) return cardCause(card.back);
-	if (card.answer?.waitsOnYou === true) return 'unknown';
+	const back = card.back === undefined ? 'unknown' : cardCause(card.back);
+	if (back !== 'unknown') return back;
 	if (card.open?.conflict === true) return 'conflict';
 	if (card.open?.checks === 'red') return 'pullChecks';
 	if (card.open?.changes === true) return 'changes';
@@ -2685,6 +2739,15 @@ function yourRow(
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
 	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(move ?? causeWords(cause).move)}</p>${act}</article>`;
+}
+
+// What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of
+function unknownMove(card: WaitingCard | undefined, links: Links): string | null {
+	if (card === undefined) return null;
+	const first = (text: string | undefined) => (text ?? '').trim().split('\n')[0]?.trim() ?? '';
+	const line = first(card.handBack?.why) || first(card.handBack?.next?.[0]);
+	if (line === '') return remedyText(card, unblock(card, links));
+	return line.length > CAUSE_MAX ? `${line.slice(0, CAUSE_MAX - 1).trimEnd()}…` : line;
 }
 
 // A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
@@ -2710,28 +2773,27 @@ const CAUSE_FACT: Partial<Readonly<Record<Cause, PullMark>>> = {
 function todayYours(all: Features, lists: Lists, links: Links): Html {
 	const rows = new Map<Cause, Html[]>();
 	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
+	// a row's move: a Blocking Feature's sentence, else its Cause's, else for a Cause nothing recorded what the Feature itself says
+	const moveOf = (cause: Cause, back: WaitingCard | undefined) =>
+		(back === undefined ? null : blockedSentence(back)) ??
+		(cause === 'unknown' ? unknownMove(back, links) : null);
 	for (const c of all.waiting) {
 		const cause = cardCause(c);
 		add(
 			cause,
-			yourRow(c, cause, waitingAction(c, unblock(c, links), links), links, blockedSentence(c))
+			yourRow(c, cause, waitingAction(c, unblock(c, links), links), links, moveOf(cause, c))
 		);
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
-		const link = pullLinkHtml(c.url, html`Open pull request`);
-		const back =
-			c.back === undefined ? html`` : waitingAction(c.back, unblock(c.back, links), links);
-		add(
-			cause,
-			yourRow(
-				c,
-				cause,
-				joinHtml([link, back]),
-				links,
-				c.back === undefined ? null : blockedSentence(c.back)
-			)
-		);
+		const back = c.back;
+		const u = back === undefined ? null : unblock(back, links);
+		const blocked = back !== undefined && blockedSentence(back) !== null;
+		// its pull request is linked on every row, after the acts of a Cause whose move is made elsewhere
+		const acts = causeActions(c, cause, u, blocked, links, { opens: true, pull: c.url });
+		const linked = !blocked && causeWords(cause).acts.includes('pull');
+		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
+		add(cause, yourRow(c, cause, action, links, moveOf(cause, back)));
 	}
 	const groups = joinHtml(
 		CAUSES.flatMap((cause) => {
@@ -3013,7 +3075,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			...ranFor(card.done),
 			outcome: said,
 			outcomeText: html`${escape(said)}${earlierHtml(card)}`,
-			action: actionLink(unblock(card, links), links),
+			action: waitingAction(card, unblock(card, links), links, { opens: false }),
 			progress: card.progress
 		});
 	}
