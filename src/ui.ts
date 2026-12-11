@@ -3169,14 +3169,14 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		(a, b) =>
 			PERSON_FIRST.indexOf(a.state) - PERSON_FIRST.indexOf(b.state) || healthRank(a) - healthRank(b)
 	);
-	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark
+	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark; its name is a button that folds the Standing's rows away and back
 	const groupHead = (state: Standing, lead: boolean) => {
 		const mine = rows.filter((r) => r.state === state);
 		const tally =
 			state === 'pull'
 				? pullTally(mine.flatMap((r) => (r.card.state === 'pull' ? [r.card] : [])))
 				: html``;
-		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
+		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><button type="button" class="gfold" data-gfold="${state}" aria-expanded="true"><i class="chev" aria-hidden="true"></i><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span></button>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
 	};
 	// who moves next, only where it is not who usually moves in the row's Standing (Nightjar fixing a pull request)
 	const moverCell = (r: Row) =>

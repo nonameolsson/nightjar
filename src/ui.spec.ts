@@ -2800,9 +2800,9 @@ describe('nightjar ui Table', () => {
 			focused: () => focused,
 			panels,
 			location,
-			load: () => {
+			load: (matchMedia: (q: string) => { matches: boolean } = noMedia) => {
 				runInStandIn(code, {
-					matchMedia: noMedia,
+					matchMedia,
 					location,
 					document: {
 						getElementById: () => panels,
@@ -2834,9 +2834,15 @@ describe('nightjar ui Table', () => {
 					setInterval: () => 0
 				});
 			},
-			click: (item: { dataset: Record<string, string> }, attr: 'sort' | 'chip' | 'pick' | 'goto') =>
+			click: (
+				item: { dataset: Record<string, string> },
+				attr: 'sort' | 'chip' | 'pick' | 'goto' | 'gfold'
+			) =>
 				panels.onclick?.({
-					target: { closest: (sel: string) => (sel === `[data-${attr}]` ? item : null) }
+					target: {
+						closest: (sel: string) =>
+							sel === `[data-${attr}]` || sel === `button[data-${attr}]` ? item : null
+					}
 				}),
 			refresh: () => message?.({ data: JSON.stringify('') }),
 			withRows
@@ -2883,6 +2889,42 @@ describe('nightjar ui Table', () => {
 			'true',
 			'false'
 		]);
+	});
+
+	it("folds a Standing's rows under its head and back, keeps the fold over a reload, and shows them while a column's sort hides the heads", async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		const table = await tableHtml();
+		// each head's name is the button that folds it
+		expect(table).toContain(
+			'<button type="button" class="gfold" data-gfold="waiting" aria-expanded="true"><i class="chev" aria-hidden="true"></i><i class="gm"></i>Waiting on you <span class="gn" data-group-count>'
+		);
+		const store: Record<string, string> = {};
+		// with reduced motion the rows fold at once, with no animation to wait for
+		const still = () => ({ matches: true, addEventListener: () => {} });
+		const s = sandbox(page, store);
+		s.load(still);
+		const hidden = () => s.rows().map((r) => `${r.dataset['id'] ?? ''}:${String(r.hidden)}`);
+		s.click({ dataset: { gfold: 'waiting' } }, 'gfold');
+		expect(hidden()).toEqual(['3:true', '32:true', '31:false', '9:false', '10:false']);
+		expect(JSON.parse(store['nightjar-table'] ?? '{}')).toMatchObject({ folded: ['waiting'] });
+		const again = sandbox(page, store);
+		again.load(still);
+		expect(again.rows().filter((r) => r.hidden)).toHaveLength(2);
+		// a column's sort mixes the Standings and hides their heads, so nothing stays folded under one
+		again.click(defined(again.sorts[0], 'sort'), 'sort');
+		expect(again.rows().filter((r) => r.hidden)).toHaveLength(0);
+		again.click(defined(again.sorts[0], 'sort'), 'sort');
+		again.click(defined(again.sorts[0], 'sort'), 'sort');
+		s.click({ dataset: { gfold: 'waiting' } }, 'gfold');
+		expect(s.rows().filter((r) => r.hidden)).toHaveLength(0);
+		// the rows leave and come back by a short fade, which reduced motion turns off
+		expect(STYLE).toContain('@keyframes row-in {');
+		expect(STYLE).toContain(
+			'.table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; }'
+		);
+		expect(STYLE).toContain('tr.group[data-folded="true"] .chev {');
 	});
 
 	it('offers the outcomes as a labelled group of buttons beside the state chips', async () => {
