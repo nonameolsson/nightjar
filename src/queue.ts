@@ -6,6 +6,7 @@ import {
 	handedEnd,
 	handedOver,
 	letGo,
+	mirrorQueued,
 	noteTickets,
 	pauseDetail,
 	payOwedWrites,
@@ -163,6 +164,8 @@ export interface QueueDeps {
 	readonly newer?: Newer;
 	// factory.json's Signal names, for the Next step of a Feature handed back on a fault
 	readonly signals?: SignalNames;
+	// factory.json's `issueStatus`: true has each Status note the queue writes with a state, a hand-back or a pause, also mirror the Feature's Standing to the Tracker's own status, as the build loop's do (docs/adr/0043)
+	readonly issueStatus?: boolean;
 	// the revisit pass, when factory.json turns it on and the Code host can list Nightjar's drafts
 	readonly pullChecks?: PullChecksPass;
 	// the Conflict fix pass, when factory.json turns `conflicts` on and the Code host can list Nightjar's drafts; --watch only
@@ -1103,17 +1106,22 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		await deps.tracker.addSignal(id, 'human');
 		const feature = await deps.tracker.feature(id);
 		const tickets = await deps.tracker.tickets(id);
-		await askAPerson(deps, feature, {
-			ask: {
-				sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
-				cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
-				pull: { url },
-				next
+		await askAPerson(
+			deps,
+			feature,
+			{
+				ask: {
+					sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
+					cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
+					pull: { url },
+					next
+				},
+				cause: 'changes',
+				tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
+				session: null
 			},
-			cause: 'changes',
-			tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
-			session: null
-		});
+			noteOf(deps, id)
+		);
 	} catch (fault) {
 		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not hand #${id} to a person: ${why(fault)}`);
@@ -1315,6 +1323,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 		return true;
 	};
+	// the Features whose Standing this run wrote as Queue, when `issueStatus` is on, so a poll does not write it again
+	const queuedMirrored = new Set<ItemId>();
 	// the Queue last read, less the Features in a Slot
 	let queued: Named[] = [];
 
@@ -1361,6 +1371,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
 			(f) => !busy.has(f.id)
 		);
+		// each Feature listed in the Queue gets its Standing written once for the run, before any build claims it (docs/adr/0043); a Rate limit is thrown, so it is written after the pause
+		for (const f of features) {
+			if (queuedMirrored.has(f.id)) continue;
+			await mirrorQueued(deps, f.id, noteOf(deps, f.id));
+			queuedMirrored.add(f.id);
+		}
 		// a Feature waiting for its next try after a passing fault keeps its place in the Queue, and is not taken before then
 		const next = exploring === null ? features.find((f) => !waitsForTry(f)) : undefined;
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build

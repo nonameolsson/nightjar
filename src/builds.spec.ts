@@ -173,8 +173,31 @@ describe('the Builds of a repo', () => {
 		expect(builds({ alive: true }).find((b) => b.feature === '7')?.state).toBe('building');
 		expect(builds({ alive: false }).find((b) => b.feature === '7')).toMatchObject({
 			state: 'failed',
-			reason: 'the run that took it ended without an outcome'
+			reason: 'the run that took it ended without an outcome',
+			cause: 'stranded'
 		});
+	});
+
+	it('carries the Cause the entry that ended a Build recorded, Stranded for one a run took in, and none where nothing recorded one', () => {
+		started('2', 0);
+		log('2', 12, {
+			kind: 'fault',
+			place: 'the commit for Ticket 1',
+			why: 'git commit failed: error: 1Password: agent returned an error',
+			passing: false,
+			cause: 'machine'
+		});
+		started('3', 0);
+		log('3', 12, { kind: 'handed', to: 'needsInfo', why: 'the check failed', cause: 'check' });
+		started('4', 0);
+		log('4', 12, { kind: 'stranded', started: t(0), why: 'no outcome', pushed: false });
+		// a hand-back from before Causes were recorded
+		started('5', 0);
+		log('5', 12, { kind: 'handed', to: 'human', why: 'the Review asks for changes' });
+		expect(of('2')[0]).toMatchObject({ state: 'failed', cause: 'machine' });
+		expect(of('3')[0]).toMatchObject({ state: 'handedBack', cause: 'check' });
+		expect(of('4')[0]).toMatchObject({ state: 'handedBack', cause: 'stranded' });
+		expect(of('5')[0]).not.toHaveProperty('cause');
 	});
 
 	it("reads a build in a Slot as Building, with no duration, its Session's latest Tool call as its last step, and what its Sessions cost so far", () => {
@@ -311,6 +334,8 @@ describe('the Builds of a repo', () => {
 				capOf: () => 30
 			})[0];
 		expect(read()).toMatchObject({ state: 'building', sessionUsd: 23, capUsd: 30 });
+		// what the Session in flight has cost, which no ledger line holds yet, on its own, so a view adds it to what the Build's lines cost
+		expect(read()?.inFlightUsd).toBe(20);
 		// the Session ended on its result line, and its line is in the ledger, while the Slot still names it
 		appendFileSync(
 			join(root, '.factory', 'logs', 'live-22.jsonl'),
@@ -328,6 +353,8 @@ describe('the Builds of a repo', () => {
 			outcome: 'ok'
 		});
 		expect(read()?.sessionUsd).toBe(23);
+		// once its ledger line is written, nothing is in flight
+		expect(read()).not.toHaveProperty('inFlightUsd');
 	});
 
 	it('reads a Transcript again once its Session has left the Slot and come back', () => {

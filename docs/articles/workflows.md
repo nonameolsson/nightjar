@@ -17,9 +17,11 @@ A Workflow lives in `factory.json` under `workflows`, and a Feature picks one wi
 
 A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no Step runs and it builds as usual. A name no Workflow has marks the Feature as needing info, with a comment naming the Workflows that exist.
 
+`nightjar ui`'s Workflows page (`/workflows`) draws each Workflow's build loop as a map of boxes, or as a table, each box opening its detail. A box's mark says who does it: the **Coding agent**, **Nightjar, no agent**, or **a person**; a box tinted in the accent is a Step of this Workflow, a grey one is off in `factory.json`, and a loop means it goes round again. The Conflict fix and the Pull-check fix boxes wear the mark the Table gives the fact each answers, a conflict and red Pull checks, and their detail says "Answers" beside that fact's chip; on a box that is off, the mark is grey.
+
 ## Use a shipped Workflow
 
-Nightjar ships twelve, in [`templates/workflows/`](../../templates/workflows/): the three below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships fourteen, in [`templates/workflows/`](../../templates/workflows/): the five below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -38,6 +40,97 @@ Copy the `bug` entry from [`templates/workflows/bug.json`](../../templates/workf
 ```
 
 Then write `**Workflow:** bug` in the Feature.
+
+### `refactor`: change the structure, prove nothing else changed
+
+For a Feature that is a refactor, such as one [`nightjar survey`](survey.md) proposes, or one you write. Its `prompt` tells each Ticket's Session the Ticket is a refactor and nothing else: first make sure tests pin what the code does through its public interface, writing characterisation tests and seeing them pass on the code as it is where none do; then change the structure in small steps, running the tests after each; change no existing test's assertions, only follow a rename or a move, as the tests passing unchanged is the proof; keep the interface, outputs, errors and side effects unless the Ticket says otherwise; add no feature and fix no bug, but name a bug it finds in its final answer for a person; and say there which tests pin the behaviour and which it added.
+
+Each Ticket sees only its own change, so one `afterAllTickets` Step, `verify`, reads the whole Feature's diff and lists in the notes folder each change of behaviour, as `file:line`, worst first: a public signature, a default, an error, ordering or output, a side effect, a test assertion changed rather than moved. It puts back what was plainly not meant, keeps the new structure, and leaves a change a Ticket asks for, or one it cannot judge, for a person. It has `until`, `maxRounds: 2` and a `budgetUsd` of 5, and works from the diff alone when the notes are missing. Like `docs`, it needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on every machine.
+
+It differs from the [`simplify`](#more-recipes-a-bot-for-each-feature) recipe, an add-on Step that tidies what any Feature's diff touched: `refactor` is the Workflow a Feature picks for its whole build, when the refactor is the Feature. With `nightjar survey`, the Survey proposes the refactor and you add `**Workflow:** refactor` to its Feature.
+
+Copy it from [`templates/workflows/refactor.json`](../../templates/workflows/refactor.json), and pick it with `**Workflow:** refactor`.
+
+### `migrate`: move the code to a new library, version or API
+
+For a Feature that moves the code from one thing to another: a major upgrade (React 18 to 19, Node 20 to 24, Python 3.9 to 3.12), a swap (moment to date-fns, Jest to Vitest, request to `fetch`), or moving off a deprecated internal API. Each Ticket is one slice of the migration, and two Steps after the last Ticket finish what the Tickets left. It needs no skill, `serve`, `ports`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do.
+
+Its `prompt`, added to every Ticket's Session, has the agent:
+
+- change only what its Ticket's slice covers (a module, a package, one API), and keep behaviour the same;
+- leave the check passing at the end of the Ticket, so the branch can ship after each one. The old and the new may live side by side until the last Ticket, through a thin adapter where the slice meets code still on the old API;
+- use the new API the way its own docs and types say, not through a compatibility layer, unless the Ticket asks for one;
+- change no test's assertions except where the new API forces it, and say which and why in its final answer, with what still uses the old API, as `file:line`. That answer is the commit message, so a later Ticket reads it in `git log`; when the uses outnumber what fits, it names the folders and a count.
+
+Then two `afterAllTickets` Steps:
+
+- `leftovers` searches the whole repo, not only the diff, for what still uses the old: imports, calls, types, mocks, config, build and CI files, manifests, docs, and the adapters the Tickets added. It lists each in the notes folder as `file:line`, mechanical first (it has a direct counterpart in the new API), then those that need a decision. It changes no file.
+- `finish` moves each mechanical item to the new API, removes the adapters nothing calls any more, and leaves on the list what needs a decision: a behaviour that differs, an old feature with no counterpart, a change to a public interface, an assertion the move would change, or the old dependency's removal. It has `until: "the list in the notes folder is empty, or only items a person must decide remain"`, `maxRounds: 3` and a `budgetUsd` of 5. When the notes are missing, as on a later run on another machine, it searches the repo itself. What it leaves goes into the pull request body.
+
+Copy it from [`templates/workflows/migrate.json`](../../templates/workflows/migrate.json), and pick it with `**Workflow:** migrate`.
+
+### `migrate` and the network: the new version comes from outside
+
+A Session has no network ([What no setting changes](limits.md#what-no-setting-changes)), so no Ticket can install the new version, and a lockfile edited by hand will not install: its entries carry download addresses and hashes only the registry knows. `setup` (as `npm ci`) installs from the lockfile on the branch, outside the sandbox, once before a run's first Ticket, and again on a later run only when a lockfile, `.nvmrc` or `mise.toml` changed since; never between two Tickets of one run ([`setup`](configure.md#setup-install-what-the-build-needs)). So the prompt has every Ticket leave the manifest's versions, the lockfile and the toolchain files alone, and a Ticket that finds the new version not installed asks for it rather than building.
+
+Make the bump first, on a branch of its own, and have the Feature build on top of it with a `**Base:**` line, as a [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) does:
+
+1. On a branch from `main`, make the version change with the network: `npm install date-fns`, `npm install react@19 react-dom@19`, a new `.nvmrc` or `mise.toml` (with `setup` installing the toolchain it names, as `mise install && npm ci`), or the like. Commit the manifest and the lockfile, and push the branch.
+2. Name it in the Feature: `**Base:** deps/date-fns`. The build cuts the Feature's branch from it, `setup` installs the new version, and the Tickets change the code offline. The draft pull request opens against `main` and holds the bump's commits and the migration; the Review and the Steps read only what Nightjar added on top ([The Ticket contract](../ticket-contract.md)).
+
+A dependency bot's pull request is such a branch already. A swap adds the new package beside the old, so the check passes on that branch and each Ticket moves one slice. A major upgrade of one package replaces it, so the check may be red on that branch: then Ticket 1 makes it pass with the smallest changes the new version forces, and the Tickets after it move off what the new version deprecates. Moving off an internal API needs no bump and no `**Base:**` line. Removing the old package from the manifest and lockfile needs a reinstall, so `finish` leaves it on the list for a person, after the merge.
+
+The agent cannot read the new version's release notes or migration guide online either. It works from what is in the repo and installed: the Feature's body, the new version's type definitions, changelog and docs under `node_modules` or the vendor directory, and the errors and deprecation warnings the check prints. Paste the parts of the guide the migration needs into the Feature's spec, or commit the guide to the repo (on the bump branch, say) and name its path there.
+
+### Slice a migration into Tickets
+
+One Ticket per package or module, in a Build order from the leaves up: the code that depends on nothing else of the migration first, the code that calls it after. The Feature's shape is the usual one ([Write a Feature](write-a-feature.md)):
+
+```markdown
+# Move from moment to date-fns
+
+**Workflow:** migrate
+**Base:** deps/date-fns
+
+moment is in maintenance mode and is most of our bundle. Move every
+use to date-fns 4, installed on deps/date-fns beside moment. Dates
+must format and parse exactly as they do now, in every locale we ship.
+
+From the date-fns migration notes: format tokens differ (`YYYY` is
+`yyyy`, `DD` is `dd`, `Do` is `do`); date-fns never mutates and takes
+a native Date; durations are `intervalToDuration` and `formatDuration`.
+
+## Ticket 1: Move src/lib/dates to date-fns
+
+Rewrite the date helpers on date-fns. Their signatures stay the same.
+
+### Acceptance criteria
+
+- [ ] src/lib/dates imports nothing from moment
+- [ ] its specs pass unchanged
+
+## Ticket 2: Move src/reports to date-fns
+
+**Blocked by:** 1
+
+### Acceptance criteria
+
+- [ ] src/reports imports nothing from moment, through src/lib/dates or directly
+
+## Ticket 3: Move src/ui to date-fns
+
+**Blocked by:** 1
+
+### Acceptance criteria
+
+- [ ] src/ui imports nothing from moment
+```
+
+`leftovers` and `finish` then catch the uses no Ticket named, such as a test helper, a config file or a doc, and leave `moment` in `package.json` on the list for you to remove.
+
+### `migrate` beside `weekly-deps` and `botPulls`
+
+A dependency bot bumps versions; `migrate` changes the code to the new API. A [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) makes a Feature with one Ticket for a bot's bump that goes red, to pass after a small fix. The [`weekly-deps` template](sources.md#shipped-templates) bumps nothing: it moves the code off what the installed versions deprecate, so the next bump has less to change. When a bump needs more than that, such as a bot's red major upgrade, write a `migrate` Feature whose `**Base:**` line names the bot's branch, and slice the work into Tickets.
 
 ### `exploration`: answer a question, change no code
 
@@ -110,7 +203,7 @@ Pair it with the halves that need the network, which Nightjar runs outside the s
 
 - A known-vulnerability check that must hold a Feature goes in the `check` command, as `npm audit --audit-level=high` [below](#a-scan-that-must-pass-doesnt-go-in-a-step).
 - A licence rule that must hold a Feature goes there too, as a licence checker with an allow-list of the licences you accept: the check fails on the first package outside it, which `audit` can only report.
-- Dependency updates on a schedule come from the `weekly-deps` template ([Sources](sources.md#shipped-templates)).
+- Dependency updates on a schedule come from a dependency bot, which has the network. The `weekly-deps` template moves the code off what the installed versions deprecate, between updates ([Sources](sources.md#shipped-templates)).
 - A dependency bot's red pull requests come to a `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)).
 
 ### `code-review` fixes before the Review
@@ -153,6 +246,8 @@ A Feature picks one Workflow, so to run several recipes on every Feature, copy t
 7. `review` and `address`, from `code-review.json`, so they review the code as the Steps above left it;
 8. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
 
+`refactor` is not one of these: its `prompt` is for a Feature that is a refactor, so it is no `defaultWorkflow`. To run recipes on a refactor too, copy their Steps after `verify` into its entry.
+
 Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
 
 ### Bots that start work, not finish it
@@ -161,13 +256,15 @@ Some bots other factories run are not about one Feature's diff. Nightjar does th
 
 | The bot | In Nightjar |
 | --- | --- |
-| Dependency updates on a schedule | A `schedule` Source with the `weekly-deps` template ([Sources](sources.md#shipped-templates)) |
+| Dependency updates on a schedule | A dependency bot (Dependabot, Renovate), which has the network, with a `botPulls` Source for its red pull requests ([Sources](sources.md#red-dependency-bot-pull-requests)) |
+| Moving off deprecated dependency APIs on a schedule | A `schedule` Source with the `weekly-deps` template ([Sources](sources.md#shipped-templates)) |
 | Fixing a dependency bot's red pull request | A `botPulls` Source ([Sources](sources.md#red-dependency-bot-pull-requests)) |
 | A vulnerability audit of the dependencies | `npm audit` or another scanner in the `check` command ([below](#a-scan-that-must-pass-doesnt-go-in-a-step)), with the [`deps`](#deps-and-the-network) recipe for what a Feature's diff changes |
 | Turning alerts into issues | A `sentry` or `webhook` Source ([Sources](sources.md)) |
 | A CI doctor that fixes failed checks | `pullChecks`, on Nightjar's own drafts ([Going further](going-further.md#let-nightjar-fix-its-own-red-pull-requests-pullchecks)) |
 | Issue triage: is this ready to build? | `nightjar preflight` ([Check a Feature before the Go](preflight.md)) |
-| A refactor or duplicate-code finder over the whole repo | `nightjar survey` ([Find code that is hard to change](survey.md)) |
+| A migration bot that moves the repo to a new library or API | A Feature that picks the [`migrate`](#migrate-move-the-code-to-a-new-library-version-or-api) Workflow, built on the bump's branch |
+| A refactor or duplicate-code finder over the whole repo | `nightjar survey` ([Find code that is hard to change](survey.md)), whose Feature can pick the [`refactor`](#refactor-change-the-structure-prove-nothing-else-changed) Workflow |
 | Learning from failed runs | `nightjar retro` ([Learn from failures](retro.md)) |
 
 A job you want on a schedule over the whole repo, such as a weekly test-coverage pass, is a `schedule` Source whose template is a Feature asking for it, picking a recipe with its `**Workflow:**` line.
@@ -208,6 +305,16 @@ What a Step changes goes through the check command and its fix rounds, then is c
 Steps share one notes folder, `.factory/notes/` in the worktree, which is never committed. Nightjar passes nothing else from one Step to the next, so a Step that needs what an earlier one found reads it there.
 
 `nightjar doctor` looks up each `/skill` a Step's prompt names among the skills a headless Claude session loads, so run it after adding one. A skill that is missing is an error for that Workflow only: a Feature that picks it stops with a comment, and the others build as usual. (A word like `/tmp/notes` is a path, not a skill; a bare `/word` in a prompt is read as one.)
+
+## Helpers: a Session's own help
+
+A **Helper** is a named piece of work a Session hands off, with its own instructions, tools and model; it hands back only its answer, so what it read stays out of the Session's context. It runs inside the Session's sandbox and deny rules, and what it spends counts against the Session's budget.
+
+Nightjar ships a plugin of Helpers, `nightjar-session`, and loads it into its Sessions from its own install: a repo commits nothing to get it. It holds one Helper, `nightjar-session:check-reader`, which reads a red check's saved output and answers with the failing tests and the likely cause. It reads files and searches them and nothing else, on the smallest model. A Step of yours may name it in its prompt. Nightjar itself offers it to a Quick round or a fix round whose report cut the check's output from the middle and names the file that holds all of it: the prompt says the round may hand that file to the check reader, so its own context holds the answer and not the log. A round that may use it is never required to; a short output, which the report holds whole, gets no offer. The Pull-check fix's first prompt holds only the log tail the Code host gave, so it gets none either, but the fix rounds after it do.
+
+A repo adds Helpers the way it adds skills: a plugin folder that `factory.json`'s `plugins` lists may hold an `agents/` folder of Helper definitions beside its `skills/`. A Helper's name carries its plugin's (`<plugin>:<helper>`), so yours sits beside Nightjar's and never replaces one. A Step's prompt names the Helpers and skills it wants.
+
+Nightjar's own Helpers and the repo's reach every Session but four: a Ticket's build, its Quick and fix rounds, the Step rounds, the Feedback round, the Review round, the Pull-check fix and the Conflict fix load them. The Preflight, the Review, the Retro and the Survey load no plugin and have no way to hand work off, so the branch under review has no say in how it is reviewed. The judge of the Takes reads as the Review does and loads none either.
 
 ## Build every Ticket more than once
 

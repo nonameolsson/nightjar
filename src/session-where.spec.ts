@@ -159,6 +159,8 @@ describe('where a Session sits, read from the files of a repo', () => {
 			model: 'claude-sonnet-5-5',
 			attempt: null
 		});
+		// what the Code host says of the draft is the page's live read, never the Logbook's
+		expect(read('sess-1')).not.toHaveProperty('pullFacts');
 	});
 
 	it('names the effort of the latest ledger line, and says an older line has none', () => {

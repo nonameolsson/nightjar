@@ -108,6 +108,12 @@ const mat = (html: string, state: string) =>
 		.split(`<section class="mat" data-state="${state}"`)[1]
 		?.split('<section')[0] ?? '';
 
+// What the drawer holds of one Feature, which the page keeps out of sight
+function drawerOf(html: string, id: string): string {
+	const part = html.split('<div class="drawers" hidden>')[1]?.split(`<div data-drawer="${id}">`)[1];
+	return part?.split('<div data-drawer=')[0] ?? '';
+}
+
 function cardOf(html: string, state: string, text: string): string {
 	const cards = mat(html, state).split('<article').slice(1);
 	return cards.find((c) => c.includes(text)) ?? '';
@@ -187,12 +193,93 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(published).toContain('<i class="prk published"></i>published</span>');
 		expect(published).toContain('>Open pull request</a>');
 		expect(published).not.toContain('draft pull request');
+		// a row says only the worst fact, a conflict before red Pull checks; the drawer says them all
 		const failing = cardOf(html, 'pull', 'Import');
-		expect(failing).toContain('<span class="chk red">Pull checks red</span>');
-		expect(failing).toContain('<span class="cf">conflict</span>');
+		// a row says only the worst fact, a conflict before red Pull checks; the drawer says each by its mark, what stands in the way first
+		expect(failing).toMatch(/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/);
+		expect(failing).not.toContain('Pull checks red');
+		expect(drawerOf(html, '3')).toMatch(
+			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span><span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+		);
 		const running = cardOf(html, 'pull', 'Search');
-		expect(running).toContain('<span class="chk running">Pull checks running</span>');
+		expect(running).toMatch(
+			/<span class="pf chk running"><svg class="fm"[^]*?<\/svg>Pull checks running<\/span>/
+		);
 		expect(running).not.toContain('conflict');
+	});
+
+	it("lists the Table's pull requests to fix first, each fact by its mark, under a head row that counts them", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const busy = await drafted(host, '3');
+		host.setChecks(busy, { pending: true, failed: [] });
+		const clash = await drafted(host, '4');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import', '4': 'Search' }));
+		const html = page(await look(host), lists);
+		const table = html.split('<div class="table">')[1] ?? '';
+		// the conflict, then the checks running, then the green ones, whatever the Queue order
+		expect(
+			[...table.matchAll(/<tr data-state="pull" data-health="(\w+)"[^>]*data-id="(\d+)"/g)].map(
+				(m) => `${m[2] ?? ''} ${m[1] ?? ''}`
+			)
+		).toEqual(['4 fix', '3 running', '2 ready']);
+		const head = /<tr class="group" data-group="pull"[^]*?<\/tr>/.exec(table)?.[0] ?? '';
+		expect(head).toContain('Pull request <span class="gn" data-group-count>3</span>');
+		expect(head).toMatch(/<span class="pf cf"><svg[^]*?<\/svg>1 conflict<\/span>/);
+		expect(head).toMatch(
+			/<span class="pf chk running"><svg[^]*?<\/svg>1 Pull checks running<\/span>/
+		);
+		expect(head).toMatch(/<span class="pf chk green"><svg[^]*?<\/svg>1 Pull checks green<\/span>/);
+		// the row's facts by their marks; draft is left to its link, which says it
+		const row = table.split('<tr ').find((r) => r.includes('data-id="4"')) ?? '';
+		expect(row).toMatch(/<span class="pf cf"><svg[^]*?<\/svg>conflict<\/span>/);
+		expect(row).not.toContain('class="kind"');
+		expect(row).toContain('draft pull request');
+	});
+
+	it("lists the Board's pull requests to fix first, and counts each fact by its mark in the Mat's head", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const clash = await drafted(host, '3');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import' }));
+		const html = page(await look(host), lists);
+		const pulls = mat(html, 'pull');
+		// the conflict first, whatever the order the Code host listed them in
+		expect(pulls.indexOf('Import')).toBeLessThan(pulls.indexOf('Export'));
+		const head = /<div class="tab">[^]*?<\/div>/.exec(pulls)?.[0] ?? '';
+		expect(head).toMatch(
+			/<span class="pf cf" title="1 conflict"><svg[^]*?<\/svg><span aria-hidden="true">1<\/span><span class="sr">1 conflict<\/span><\/span>/
+		);
+		expect(head).toContain('<span class="sr">1 Pull checks green</span>');
+		expect(head).not.toContain('Pull checks red');
+	});
+
+	it("lists the Overview's pull requests to fix first, each fact by its mark at the row's end, under a head that counts them", async () => {
+		const host = new FakeCodeHost();
+		const green = await drafted(host, '2');
+		host.setChecks(green, { pending: false, failed: [] });
+		const clash = await drafted(host, '3');
+		host.setConflict(clash, 'yes');
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import' }));
+		const html = page(await look(host), lists);
+		const section =
+			(html.split('<div class="overview">')[1] ?? '')
+				.split('<section id="pull">')[1]
+				?.split('</section>')[0] ?? '';
+		expect(section.indexOf('Import')).toBeLessThan(section.indexOf('Export'));
+		const head = /<h2>[^]*?<\/h2>/.exec(section)?.[0] ?? '';
+		expect(head).toMatch(/<span class="gt"><span class="pf cf"><svg[^]*?<\/svg>1 conflict<\/span>/);
+		expect(head).toContain('1 Pull checks green</span>');
+		const row = section.split('<li>').find((r) => r.includes('Import')) ?? '';
+		expect(row).toMatch(
+			/<span class="end"><span class="pf cf"><svg[^]*?<\/svg>conflict<\/span> <a class="act ext"/
+		);
+		// draft is left to the link, which says it
+		expect(row).not.toContain('class="kind"');
 	});
 
 	it('says changes requested: give the Go for a trusted request nothing has answered', async () => {
@@ -207,7 +294,9 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const lists = await read(tracker({ '5': 'Alpha', '6': 'Bravo', '7': 'Charlie' }));
 		const known = await look(host);
 		const html = page(known, lists);
-		expect(cardOf(html, 'pull', 'Alpha')).toContain('changes requested: give the Go');
+		// the row says it short; the drawer says what to do
+		expect(cardOf(html, 'pull', 'Alpha')).toContain('changes requested</span>');
+		expect(drawerOf(html, '5')).toContain('changes requested: give the Go');
 		// an account nobody trusts, and a request a Feedback round answered since
 		expect(cardOf(html, 'pull', 'Bravo')).not.toContain('changes requested');
 		expect(cardOf(html, 'pull', 'Charlie')).not.toContain('changes requested');
@@ -263,11 +352,126 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(mat(html, 'waiting')).not.toContain('Nine');
 		expect(mat(html, 'waiting')).not.toContain('Ten');
 		const ten = cardOf(html, 'pull', 'Ten');
-		expect(ten).toContain('<p class="causelabel">Review not satisfied</p>');
+		expect(ten).toContain('class="entry pull handed"');
+		// its Cause beside Waiting on you's diamond (docs/adr/0042), its reason under it
+		expect(ten).toContain(
+			'<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>Review not satisfied</p>'
+		);
 		expect(ten).toContain('its Review left 1 issue for a person to settle');
-		expect(ten).toContain('<p class="mover you"');
 		expect(ten).toContain('>Open pull request</a>');
-		expect(cardOf(html, 'pull', 'Nine')).toContain('<p class="causelabel">Cause unknown</p>');
+		// the drawer says it is the person's move
+		expect(drawerOf(html, '10')).toContain('<p class="mover you"');
+		expect(cardOf(html, 'pull', 'Nine')).toContain('</i>Cause unknown</p>');
+		// Waiting on you's head says the two stand in Pull request, so its count never reads as nothing waiting
+		expect(mat(html, 'waiting')).toContain('+2 handed back, in Pull request</p>');
+	});
+});
+
+describe('a Pull request row, two lines', () => {
+	it('says only the worst fact the Code host gave, a conflict before red Pull checks before a request for changes before checks running', async () => {
+		const host = new FakeCodeHost();
+		const all = await drafted(host, '2');
+		host.setChecks(all, {
+			pending: false,
+			failed: [{ check: 'CI', job: 'test', step: 'Run', logTail: '' }]
+		});
+		host.requestChanges(all, { author: 'bob', trusted: true });
+		const asked = await drafted(host, '3');
+		host.setChecks(asked, { pending: true, failed: [] });
+		host.requestChanges(asked, { author: 'bob', trusted: true });
+		const quiet = await drafted(host, '4');
+		host.setChecks(quiet, { pending: true, failed: [] });
+		const lists = await read(tracker({ '2': 'Red', '3': 'Asked', '4': 'Quiet' }));
+		const html = page(await look(host), lists);
+		const red = cardOf(html, 'pull', 'Red');
+		expect(red).toMatch(
+			/<span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+		);
+		expect(red).not.toContain('changes requested');
+		const asking = cardOf(html, 'pull', 'Asked');
+		expect(asking).toMatch(
+			/<span class="pf ask"><svg class="fm"[^]*?<\/svg>changes requested<\/span>/
+		);
+		expect(asking).not.toContain('Pull checks running');
+		expect(cardOf(html, 'pull', 'Quiet')).toMatch(
+			/<span class="pf chk running"><svg class="fm"[^]*?<\/svg>Pull checks running<\/span>/
+		);
+		// each row: its draft mark and how long ago it opened, the exact time in the tooltip, and the pull request as a link in its line
+		expect(red).toContain('<i class="prk draft"></i>draft</span>');
+		expect(red).toMatch(
+			/<time class="in" data-since="[^"]+" data-ago datetime="[^"]+" title="opened [^"]+"><\/time>/
+		);
+		expect(red).toContain('<a class="act ext plain"');
+	});
+
+	it('counts the Open issues of a Review hand-back on its row, and lists them in the drawer', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '10');
+		const t = new FakeTracker('ann', () => at).add({
+			id: '10',
+			title: 'Ten',
+			assignees: ['ann'],
+			signals: ['human']
+		});
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8
+		});
+		file.happened({
+			kind: 'needs-info',
+			feature: '10',
+			ticket: null,
+			why: 'its Review left issues for a person to settle',
+			cause: 'review',
+			open: [
+				{ axis: 'standards', text: 'Specs test behaviour: it asserts a call count', fix: 'person' },
+				{ axis: 'spec', text: 'The note stays true after a merge', fix: 'person' }
+			]
+		});
+		const html = page(await look(host), await read(t));
+		const ten = cardOf(html, 'pull', 'Ten');
+		expect(ten).toContain('<p class="cause">2 Open issues (Standards, Spec)</p>');
+		expect(ten).not.toContain('it asserts a call count');
+		const drawer = drawerOf(html, '10');
+		expect(drawer).toContain('<ul class="open-issues">');
+		expect(drawer).toContain('it asserts a call count');
+		expect(drawer).toContain('The note stays true after a merge');
+	});
+});
+
+describe('the "Waits on Feature" line on Pull request and Merged cards', () => {
+	it('is on the Pull request card of a draft whose Feature waits on a Blocking Feature that is on the page, and never on a Merged card', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		host.merge(await drafted(host, '18', true), ago(1));
+		const read17 = await readUpcoming(
+			{
+				tracker: tracker({ '17': 'Seventeen', '21': 'Twenty-one' }, { '18': 'Eighteen' }),
+				person: 'ann'
+			},
+			() => at
+		);
+		const blocking = new Map([
+			['17', ['21']],
+			['18', ['21']]
+		]);
+		const html = page(await look(host), { last: { ...read17, blocking }, fault: null });
+		expect(cardOf(html, 'pull', 'Seventeen')).toMatch(
+			/<p class="meta waits">Waits on Feature <button type="button" class="open" data-feature="21"[^>]*>#21<\/button><\/p>/
+		);
+		// the Merged card, which Nightjar titles as its pull request is
+		expect(cardOf(html, 'merged', 'Feature 18')).toContain('merged');
+		expect(cardOf(html, 'merged', 'Feature 18')).not.toContain('Waits on');
+	});
+
+	it('is on no card of a Feature with no open Ticket that waits', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		const html = page(await look(host), await read(tracker({ '17': 'Seventeen' })));
+		expect(html).not.toContain('Waits on');
 	});
 });
 

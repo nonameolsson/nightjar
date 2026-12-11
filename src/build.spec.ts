@@ -65,7 +65,7 @@ import type {
 	StepRequest
 } from './coding-agent.js';
 import type { Env } from './git.js';
-import { CHECK_OUTPUT } from './check.js';
+import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
 import { gateReport } from './gate.js';
 import type { CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -175,6 +175,8 @@ interface World {
 	readonly quicks: { readonly command: string; readonly cwd: string; readonly env: Env }[];
 	// how each run of the quick command ends, the first run first; a run past the list is green
 	quickOk: (boolean | 'broken')[];
+	// the output a red quick command gives, read as a gate report that names the quick log; a short stand-in when unset
+	quickOutput?: string;
 	// each serve command started, and how many have been stopped
 	readonly serves: {
 		readonly command: string;
@@ -229,6 +231,8 @@ interface World {
 	checkOk: boolean;
 	// what a red check prints, read by the real gate report with no gate set, or by the run's number (1 for the first check); unset, a red check reports one lint line
 	checkOutput: string | ((run: number) => string) | undefined;
+	// a red check and a red quick command whose whole output could not be saved to a file, so their results name none
+	outputUnsaved: boolean;
 	// a failing check that never ran, as a missing command makes
 	checkBroken: boolean;
 	// the run's Base runs, which two builds on one world share as two Slots do
@@ -456,6 +460,7 @@ function worldOf(o: {
 		models: undefined,
 		checkOk: true,
 		checkOutput: undefined,
+		outputUnsaved: false,
 		checkBroken: false,
 		baseRuns: baseRuns(undefined, turns),
 		baseTurns: turns,
@@ -633,7 +638,9 @@ function deps(world: World): Deps {
 					tail: red.report,
 					excerpt: red.excerpt,
 					fingerprint: red.fingerprint,
-					failing: red.failing
+					failing: red.failing,
+					...(world.outputUnsaved ? {} : { saved: CHECK_OUTPUT }),
+					...(red.cut ? { cut: true as const } : {})
 				});
 			}
 			const tail = `lint: 1 problem (run ${String(world.checks.length)})`;
@@ -644,6 +651,15 @@ function deps(world: World): Deps {
 			const ok = world.quickOk[world.quicks.length - 1] ?? true;
 			if (ok === 'broken') {
 				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
+			}
+			if (!ok && world.quickOutput !== undefined) {
+				const red = gateReport(world.quickOutput, {}, () => null, QUICK_OUTPUT);
+				return Promise.resolve({
+					ok: false,
+					tail: red.report,
+					...(world.outputUnsaved ? {} : { saved: QUICK_OUTPUT }),
+					...(red.cut ? { cut: true as const } : {})
+				});
 			}
 			const tail = `src/a.ts(1,1): error TS2322 (quick run ${String(world.quicks.length)})`;
 			return Promise.resolve(ok ? { ok: true, tail: '' } : { ok: false, tail });
@@ -1878,6 +1894,192 @@ describe('buildFeature', () => {
 		});
 	});
 
+	describe("the Standing mirrored to the Tracker's own status, with issueStatus on", () => {
+		const on = (world: World): Deps => ({ ...deps(world), issueStatus: true });
+		const written = (world: World) => world.tracker.mirrored.map((m) => `${m.id} ${m.standing}`);
+
+		it('writes building when a build claims the Feature and pull when it opens the draft, once each', async () => {
+			const world = makeWorld();
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got).toMatchObject({ kind: 'pull' });
+			// each Ticket's Building note says the same Standing, so it is written once; the Tickets' own calls are the ones the Ticket moments make
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 pull']);
+		});
+
+		it("writes each Ticket's Standing: building as its Session starts, pull once the draft opens", async () => {
+			const world = makeWorld();
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world)).toEqual([
+				'1 building',
+				'2 building',
+				'3 building',
+				'2 pull',
+				'3 pull',
+				'1 pull'
+			]);
+		});
+
+		it('writes building to a Ticket before its Session starts', async () => {
+			const world = makeWorld();
+			const seen: string[] = [];
+			world.settle = (req) => {
+				if (req.kind === 'build') seen.push(`${req.ticket.id}: ${written(world).join(', ')}`);
+				return undefined;
+			};
+			await buildFeature(on(world), setup(world), '1');
+			expect(seen).toEqual(['2: 1 building, 2 building', '3: 1 building, 2 building, 3 building']);
+		});
+
+		it('writes queue to a Ticket it hands back, and pull to the ones built', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world)).toEqual([
+				'1 building',
+				'2 building',
+				'3 building',
+				'3 queue',
+				'2 pull',
+				'1 waiting'
+			]);
+		});
+
+		it('writes the Feature’s calls alone for a Lone issue, one for each moment', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			const got = await buildFeature(on(world), setup(world), '9');
+			expect(got).toMatchObject({ kind: 'pull', built: ['9'] });
+			expect(written(world)).toEqual(['9 building', '9 pull']);
+		});
+
+		it('writes queue once to a Lone issue it hands back, with the Feature’s waiting', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			world.acts['9'] = 'ask';
+			await buildFeature(on(world), setup(world), '9');
+			expect(written(world)).toEqual(['9 building', '9 waiting']);
+		});
+
+		it('writes building again when the Feature is built again, as the claim is a change', async () => {
+			const world = makeWorld();
+			await buildFeature(on(world), setup(world), '1');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual([
+				'1 building',
+				'1 pull',
+				'1 building',
+				'1 pull'
+			]);
+		});
+
+		it('writes waiting when the build hands the Feature back', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(on(world), setup(world), '1');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 waiting']);
+		});
+
+		it('writes queue when the build pauses', async () => {
+			const world = makeWorld();
+			world.settle = (req) =>
+				req.kind === 'build'
+					? { kind: 'paused', why: 'the usage limit was reached', sessionId: 's', costUsd: 0 }
+					: undefined;
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got.kind).toBe('paused');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 queue']);
+		});
+
+		it('writes waiting when a person stops the build', async () => {
+			const world = makeWorld();
+			world.settle = (req) =>
+				req.kind === 'build' ? { kind: 'aborted', sessionId: 'session-x', costUsd: 1 } : undefined;
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got.kind).toBe('stopped');
+			expect(written(world).filter((w) => w.startsWith('1 '))).toEqual(['1 building', '1 waiting']);
+		});
+
+		it('writes nothing with issueStatus off, and the build is as before', async () => {
+			const world = makeWorld();
+			const got = await buildFeature(deps(world), setup(world), '1');
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(world.tracker.mirrored).toEqual([]);
+		});
+
+		it('builds as before on a Tracker that has no mirrorStanding', async () => {
+			const plain = makeWorld();
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = makeWorld();
+			const { mirrorStanding: _gone, ...older } = world.tracker;
+			const got = await buildFeature({ ...on(world), tracker: older }, setup(world), '1');
+			expect(got).toMatchObject({ kind: expected.kind });
+			expect(world.tracker.signalsOf('1')).toEqual(plain.tracker.signalsOf('1'));
+			expect(world.tracker.note('1')).toEqual(plain.tracker.note('1'));
+			expect(world.tracker.mirrored).toEqual([]);
+			expect(world.logbook.all().filter((e) => e.kind === 'mirrorFailed')).toEqual([]);
+		});
+
+		it('says a refusal and writes it to the Logbook, and the outcome, Signals and Status note are as they would have been', async () => {
+			const plain = makeWorld();
+			plain.acts['3'] = 'ask';
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			const said: string[] = [];
+			world.tracker.mirrorStanding = () => Promise.reject(new Error('Not Found'));
+			const got = await buildFeature(
+				{ ...on(world), say: (line) => said.push(line) },
+				setup(world),
+				'1'
+			);
+
+			expect(got).toEqual(expected);
+			for (const id of ['1', '2', '3']) {
+				expect(world.tracker.signalsOf(id)).toEqual(plain.tracker.signalsOf(id));
+			}
+			expect(world.tracker.note('1')).toEqual(plain.tracker.note('1'));
+			expect(world.tracker.said('1')).toEqual(plain.tracker.said('1'));
+			expect(said).toContain('#1: could not write its status, Building, to the Tracker: Not Found');
+			expect(said).toContain(
+				'#1: could not write its status, Waiting on you, to the Tracker: Not Found'
+			);
+			expect(world.logbook.all().filter((e) => e.kind === 'mirrorFailed')).toMatchObject([
+				{ feature: '1', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '2', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '3', standing: 'building', why: 'Not Found' },
+				{ feature: '1', ticket: '3', standing: 'queue', why: 'Not Found' },
+				{ feature: '1', ticket: '2', standing: 'pull', why: 'Not Found' },
+				{ feature: '1', standing: 'waiting', why: 'Not Found' }
+			]);
+			expect(said).toContain('#3: could not write its status, Queue, to the Tracker: Not Found');
+			// it is no owed write: nothing in the Logbook says the run owes it
+			expect(world.logbook.all().filter((e) => e.kind === 'owed')).toEqual([]);
+		});
+
+		it('pauses the run on a Rate limit, as the Status note does, and writes no refusal', async () => {
+			const world = makeWorld();
+			world.tracker.mirrorStanding = () => Promise.reject(new RateLimit("GitHub's rate limit"));
+			const got = await buildFeature(on(world), setup(world), '1');
+			expect(got.kind).toBe('paused');
+			expect(world.logbook.all().filter((e) => e.kind === 'mirrorFailed')).toEqual([]);
+		});
+	});
+
 	it('waits for the open blocker of a lone issue and says which one', async () => {
 		const world = makeWorld();
 		world.tracker.add({
@@ -1892,9 +2094,221 @@ describe('buildFeature', () => {
 		expect(got).toMatchObject({ kind: 'nothing' });
 		expect(askedOf(world, 'build')).toEqual([]);
 		expect(JSON.stringify(got)).toContain('blocked by');
+		// #2 is a Ticket of Feature #1, which has the Go and no pull request yet
 		expect(world.tracker.said('9')[0]).toContain(
-			"#9 Fix the typo: blocked by #2, a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again."
+			'#9 Fix the typo: blocked by #2, a Ticket of Feature #1, which has no pull request yet (queued). Next step: wait for it, then give the Go again.'
 		);
+	});
+
+	describe('a Feature whose Tickets wait on Blocking Features', () => {
+		// Feature #1's #2 is blocked by #11, a Ticket of Feature #10, which has no Go; #3 waits for #2
+		function blockedWorld(): World {
+			const world = makeWorld();
+			world.tracker.add({ id: '11', title: 'Their Ticket' });
+			world.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			const two = world.tracker.items.get('2');
+			if (two) world.tracker.items.set('2', { ...two, blockedBy: ['11'] });
+			return world;
+		}
+
+		// the worktrees the build opened, by branch
+		function opening(world: World, d: Deps = deps(world)): { deps: Deps; opened: string[] } {
+			const opened: string[] = [];
+			return {
+				opened,
+				deps: {
+					...d,
+					openWorktree: (root, worktrees, branch, ...rest) => {
+						opened.push(branch);
+						return d.openWorktree(root, worktrees, branch, ...rest);
+					}
+				}
+			};
+		}
+
+		const WAITS_LINE =
+			'- #2 Share the function: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.';
+
+		it('hands it back with needs info before any worktree, setup, Preflight or Session when every open Ticket waits', async () => {
+			const world = blockedWorld();
+			const { deps: d, opened } = opening(world);
+			const got = await buildFeature(
+				d,
+				setup(world, { setupCommand: 'make deps', preflight: { enabled: true } }),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(world.asked).toEqual([]);
+			expect(world.setups).toEqual([]);
+			expect(opened).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(
+				'**Waiting on you**: Waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			const [asked, ...more] = world.tracker.said('1');
+			expect(more).toEqual([]);
+			expect(asked?.split('\n')[0]).toBe(
+				'**Waiting on you**: Waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			expect(asked).toContain(WAITS_LINE);
+			expect(asked).toContain('- #3 Use it in marks: blocked by #2');
+			expect(asked).toContain('1. Give #10 the Go.\n2. Then hand it back:');
+			// the Status note's Ticket line names the wait too
+			expect(world.tracker.note('1')).toContain(
+				'- #2 Share the function: waiting, blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
+			);
+		});
+
+		it('records the hand-back as Blocking Features, with their ids, in the status and the Logbook', async () => {
+			const world = blockedWorld();
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.happened).toMatchObject([
+				{
+					kind: 'needs-info',
+					feature: '1',
+					ticket: null,
+					why: 'its Tickets wait on another Feature: #10',
+					blocking: ['10']
+				}
+			]);
+			expect(world.logbook.all().filter((e) => e.kind === 'handed')).toMatchObject([
+				{ feature: '1', to: 'needsInfo', blocking: ['10'] }
+			]);
+		});
+
+		it('names every Blocking Feature and where it stands, with a link to its pull request', async () => {
+			const world = blockedWorld();
+			world.tracker.add({ id: '21', title: 'Second Ticket' });
+			world.tracker.add({ id: '20', title: 'Second', signals: ['go'], children: ['21'] });
+			const pull = await world.host.createDraft({
+				title: 'Second',
+				head: branchFor('20', 'Second'),
+				base: 'main',
+				body: 'Built.'
+			});
+			await world.tracker.block('3', '21');
+			await buildFeature(deps(world), setup(world), '1');
+
+			// in the Feature's own order of its Tickets, #3 before #2
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(
+				`**Waiting on you**: Waits on 2 other Features: #20 (draft open), #10 (no Go yet).`
+			);
+			const asked = world.tracker.said('1')[0] ?? '';
+			expect(asked).toContain(WAITS_LINE);
+			expect(asked).toContain(
+				`1. Merge #${String(pull.id)}, then give the Go again.\n2. Give #10 the Go.`
+			);
+			expect(world.happened[0]).toMatchObject({ blocking: ['20', '10'] });
+		});
+
+		it('does not keep the Go, so a later pass of the run does not take it again', async () => {
+			const world = blockedWorld();
+			const d = deps(world);
+			const s = setup(world);
+			const built: string[] = [];
+			const stop = new AbortController();
+			await queue(
+				{
+					tracker: world.tracker,
+					person: 'ann',
+					build: ({ id }) => {
+						built.push(id);
+						return buildFeature(d, s, id);
+					},
+					status: d.status,
+					now: d.now,
+					say: () => undefined,
+					// the run's first idle tick ends it
+					sleep: () => {
+						stop.abort();
+						return Promise.resolve();
+					},
+					signal: stop.signal,
+					signals: DEFAULT_SIGNAL_NAMES
+				},
+				false
+			);
+			expect(built).toEqual(['1']);
+			expect(world.tracker.signalsOf('1')).not.toContain('go');
+		});
+
+		it('builds every Ticket before one that waits, and says from its first Status note where the build stops', async () => {
+			const world = makeWorld();
+			world.tracker.add({ id: '11', title: 'Their Ticket' });
+			world.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			await world.tracker.block('3', '11');
+			const notes: string[] = [];
+			const write = world.tracker.statusNote;
+			world.tracker.statusNote = (id, body) => {
+				notes.push(body);
+				return write(id, body);
+			};
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2']);
+			expect(notes[0]?.split('\n')[1]).toBe(
+				'**Building**: Nightjar picked this Feature up and is building it. The build stops at #3, which waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			const body = world.host.pulls[0]?.body ?? '';
+			expect(body.split('\n')[0]).toBe(
+				'**Waiting on you**: Stopped with 1 Ticket waiting: #3. Waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			expect(body).toContain(
+				'- #3 Use it in marks: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
+			);
+			expect(world.tracker.said('1')[0]).toContain(
+				'- #3 Use it in marks: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
+			);
+			expect(world.happened.find((h) => h.kind === 'needs-info')).toMatchObject({
+				blocking: ['10']
+			});
+		});
+
+		it('records no Blocking Features when a Ticket handed back with a question, a red check or repeated failures stopped the run too', async () => {
+			const asks = makeWorld();
+			asks.tracker.add({ id: '11', title: 'Their Ticket' });
+			asks.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			await asks.tracker.block('3', '11');
+			// #2 asks a question, and #3 waits on Feature #10: the question is the cause the page shows
+			asks.acts['2'] = 'ask';
+			await buildFeature(deps(asks), setup(asks), '1');
+			const handed = asks.happened.find((h) => h.kind === 'needs-info' && h.ticket === null);
+			expect(handed).toBeDefined();
+			expect(handed).not.toHaveProperty('blocking');
+			const logged = asks.logbook.all().filter((e) => e.kind === 'handed');
+			expect(logged.length).toBeGreaterThan(0);
+			for (const entry of logged) expect(entry).not.toHaveProperty('blocking');
+
+			const red = makeWorld();
+			red.tracker.add({ id: '11', title: 'Their Ticket' });
+			red.tracker.add({ id: '10', title: 'Other Feature', children: ['11'] });
+			await red.tracker.block('3', '11');
+			red.checkOk = false;
+			await buildFeature(deps(red), setup(red), '1');
+			const stopped = red.happened.find((h) => h.kind === 'needs-info' && h.ticket === null);
+			expect(stopped).toBeDefined();
+			expect(stopped).not.toHaveProperty('blocking');
+		});
+
+		it("keeps today's words on a Tracker without featureOf, and still hands it back before any Session", async () => {
+			const world = blockedWorld();
+			Reflect.deleteProperty(world.tracker, 'featureOf');
+			const { deps: d, opened } = opening(world);
+			await buildFeature(d, setup(world), '1');
+
+			expect(world.asked).toEqual([]);
+			expect(opened).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			const asked = world.tracker.said('1')[0] ?? '';
+			expect(asked.split('\n')[0]).toBe(
+				'**Waiting on you**: Waits on #11, a Ticket outside this Feature.'
+			);
+			expect(asked).toContain(
+				"- #2 Share the function: blocked by #11, a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again."
+			);
+			expect(world.happened[0]).toMatchObject({ blocking: ['11'] });
+		});
 	});
 
 	it("asks for each Ticket's build in the worktree, with the Tickets built before it and the Ticket's budget", async () => {
@@ -3565,6 +3979,33 @@ describe('buildFeature', () => {
 		expect(stops(broken)).toEqual([]);
 	});
 
+	it('names no file for the check reader when the report holds the whole of a short red output', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = ' FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4';
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [first] = askedOf(world, 'fix');
+		expect(first).toBeDefined();
+		expect(first).not.toHaveProperty('whole');
+	});
+
+	it('names no file for the check reader when the report cut the output and the whole of it was not saved', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.outputUnsaved = true;
+		world.checkOutput = [
+			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
+			' FAIL  src/a.spec.ts > a > adds',
+			'AssertionError: expected 3 to be 4'
+		].join('\n');
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [first] = askedOf(world, 'fix');
+		expect(first?.tail).toMatch(/lines cut from the middle/);
+		expect(first).not.toHaveProperty('whole');
+	});
+
 	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
 		const world = makeWorld();
 		world.checkOk = false;
@@ -3588,6 +4029,8 @@ describe('buildFeature', () => {
 			'Errors of the failing tests:\n\n FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4\n- Expected\n+ Received\n ❯ src/a.spec.ts:5:15'
 		);
 		expect(report).toContain(`\`${CHECK_OUTPUT}\``);
+		// the report cut the output and names its file, so the round may hand that file to the check reader
+		expect(first?.whole).toBe(CHECK_OUTPUT);
 		// the head and the tail, with the middle cut
 		expect(report).toMatch(
 			/The output, \d+ of its 3008 lines cut from the middle:\n> app@1\.0\.0 check\n/
@@ -6061,6 +6504,33 @@ describe('the Pull-check pass in --watch', () => {
 		// then Feature 10, built as before
 		expect(rest.map((r) => r.kind)).toEqual(['build', 'review']);
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
+	});
+
+	it("offers the check reader to a fix round after the Pull-check fix whose check's output was cut, and not to the Pull-check fix", async () => {
+		const world = makeWorld();
+		await redDraft(world);
+		world.checkOk = false;
+		world.checkOutput = [
+			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
+			' FAIL  src/a.spec.ts > a > adds',
+			'AssertionError: expected 3 to be 4'
+		].join('\n');
+		const fixed = world.fixAgent;
+		world.fixAgent = (req) => {
+			if (req.of.kind === 'build') world.checkOk = true;
+			return fixed(req);
+		};
+		await queue(watch(world), false);
+
+		const fixes = askedOf(world, 'fix');
+		const pullFix = fixes.find((f) => f.of.kind === 'pullChecks');
+		const after = fixes.find((f) => f.of.kind === 'build');
+		// the Pull-check fix's prompt holds only the Code host's log tail, with no file of the whole output
+		expect(pullFix).toBeDefined();
+		expect(pullFix).not.toHaveProperty('whole');
+		// the fix round after it ran the check, whose report cut the output and names the file
+		expect(after?.tail).toMatch(/lines cut from the middle/);
+		expect(after?.whole).toBe(CHECK_OUTPUT);
 	});
 
 	it('puts the Nightjar mark on the red draft it fixed, one from before the mark existed', async () => {
@@ -13111,6 +13581,58 @@ describe('Quick rounds', () => {
 			outcome: "paused: the plan's usage limit was reached"
 		});
 		expect(world.trees.subjects(tree())).toEqual([]);
+	});
+
+	describe('hands a Quick round the quick log for the check reader', () => {
+		const quickRounds = (world: World) =>
+			askedOf(world, 'fix').filter((r) => r.quick !== undefined);
+		const fixed = (world: World) => {
+			world.fixAgent = (req) => ({
+				kind: 'fixed',
+				summary: 'fixed',
+				sessionId: req.resume,
+				costUsd: 1
+			});
+		};
+
+		it('when its report cut the output', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.quickOutput = Array.from(
+				{ length: 3000 },
+				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
+			).join('\n');
+			fixed(world);
+			await buildFeature(ran(world).deps, quickSetup(world), '1');
+
+			expect(quickRounds(world)[0]?.whole).toBe(QUICK_OUTPUT);
+		});
+
+		it('not when its report cut the output and the whole of it was not saved', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.outputUnsaved = true;
+			world.quickOutput = Array.from(
+				{ length: 3000 },
+				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
+			).join('\n');
+			fixed(world);
+			await buildFeature(ran(world).deps, quickSetup(world), '1');
+
+			expect(quickRounds(world)[0]?.tail).toMatch(/lines cut from the middle/);
+			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
+		});
+
+		it('not when its report holds the whole output', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.quickOutput = 'error line 1';
+			fixed(world);
+			await buildFeature(ran(world).deps, quickSetup(world), '1');
+
+			expect(quickRounds(world)).toHaveLength(1);
+			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
+		});
 	});
 
 	const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');

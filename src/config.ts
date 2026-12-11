@@ -882,6 +882,10 @@ export const ConfigSchema = z
 			.meta({
 				description: `The Nightjar mark: the label (GitHub) or tag (Azure DevOps) Nightjar puts on each Feature a build takes and on each draft pull request it opens, so you can filter for Nightjar's work. It never comes off and Nightjar never reads it; it is no Signal. "${DEFAULT_MARK}" when left out. needs-triage, wontfix and the name of any Signal are refused.`
 			}),
+		issueStatus: z.boolean().default(false).meta({
+			description:
+				"true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out"
+		}),
 		workflows: z.record(oneLine('a Workflow name'), Workflow).optional().meta({
 			description:
 				'Work a repo adds to the build loop, by name. A Feature picks one with a **Workflow:** line; Nightjar still keeps the branch, the commits, the Signals and the pull request.'

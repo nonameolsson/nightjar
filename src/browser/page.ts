@@ -128,14 +128,37 @@ function applyTable() {
 	const rows = Array.from(document.querySelectorAll<HTMLElement>('tr[data-state]'));
 	const parent = rows[0] && rows[0].parentNode;
 	rows.sort((a, b) => compareRows(a, b, tableState.sort, tableState.dir, now));
+	// each Standing's head row goes before its rows while the Table keeps its own order, with the count shown; a column's sort mixes the Standings, so the heads hide
+	const heads = new Map<string, HTMLElement>();
+	for (const h of document.querySelectorAll<HTMLElement>('tr[data-group]'))
+		if (h.dataset.group !== undefined) heads.set(h.dataset.group, h);
+	const counts = new Map<string, number>();
 	let shown = 0;
+	let last: string | undefined;
 	for (const row of rows) {
 		row.hidden =
 			(tableState.states.length > 0 &&
 				(row.dataset.state === undefined || !tableState.states.includes(row.dataset.state))) ||
 			!outcomeOf(row, tableState.outcome);
-		if (!row.hidden) shown += 1;
+		const state = row.dataset.state ?? '';
+		if (!row.hidden) {
+			shown += 1;
+			counts.set(state, (counts.get(state) ?? 0) + 1);
+		}
+		const head = heads.get(state);
+		if (parent && head && tableState.sort === null && state !== last) parent.appendChild(head);
+		last = state;
 		if (parent) parent.appendChild(row);
+	}
+	let lead = true;
+	for (const head of document.querySelectorAll<HTMLElement>('tr[data-group]')) {
+		const n = counts.get(head.dataset.group ?? '') ?? 0;
+		head.hidden = tableState.sort !== null || n === 0;
+		// the first head shown has no gap above it
+		attr(head, 'data-lead', String(lead && !head.hidden));
+		if (!head.hidden) lead = false;
+		const count = 'querySelector' in head ? head.querySelector('[data-group-count]') : null;
+		if (count) count.textContent = String(n);
 	}
 	const filtered = tableState.states.length > 0 || tableState.outcome !== 'any';
 	for (const n of document.querySelectorAll('[data-shown]'))
@@ -280,6 +303,7 @@ if (typeof addEventListener === 'function')
 panels.onclick = (e: MouseEvent) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (fleetClick(t)) return;
+	if (surveyClick(t)) return;
 	const win = t && t.closest<HTMLElement>('button[data-window]');
 	if (win) {
 		const w = win.dataset.window;
@@ -430,6 +454,18 @@ function follow(route: Route) {
 	panels.dataset.window = route.window;
 	applyWindow();
 }
+// The compact bar's row scrolls sideways, so the view's own entry is brought inside it, clear of the fade at its edges, rather than left cut off at the right
+function revealSide(link: HTMLElement) {
+	const row = link.closest ? link.closest<HTMLElement>('.side-in') : null;
+	if (!row || row.scrollWidth <= row.clientWidth || !link.getBoundingClientRect) return;
+	const at = link.getBoundingClientRect();
+	const box = row.getBoundingClientRect();
+	// the fade's width, as the style draws it
+	const fade = 32;
+	if (at.right > box.right - fade) row.scrollLeft += at.right - box.right + fade;
+	else if (at.left < box.left + fade) row.scrollLeft -= box.left + fade - at.left;
+	sideEdge();
+}
 function show(view: string) {
 	panels.dataset.view = view;
 	for (const b of document.querySelectorAll<HTMLElement>('#views [data-view]')) {
@@ -437,6 +473,7 @@ function show(view: string) {
 		b.dataset.on = String(b.dataset.view === view);
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
+			revealSide(b);
 			// the scrolling region is named for the view it holds, as its link in the sidebar names it
 			const name = nameOf(b);
 			if (name !== '') attr(scroller, 'aria-label', name);
@@ -485,7 +522,9 @@ function tick() {
 	const now = Date.now();
 	for (const t of document.querySelectorAll<HTMLElement>('time[data-since]')) {
 		const since = t.dataset.since;
-		if (since !== undefined) t.textContent = elapsed(now - Date.parse(since));
+		if (since === undefined) continue;
+		const ms = now - Date.parse(since);
+		t.textContent = t.dataset.ago === undefined ? elapsed(ms) : ago(ms);
 	}
 	for (const t of document.querySelectorAll<HTMLElement>('time[data-until]')) {
 		const until = t.dataset.until;
@@ -511,6 +550,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'fopen',
 			'ffilter',
 			'faction',
+			'smake',
 			'help',
 			'copy',
 			'feature',
@@ -568,6 +608,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	}
 	applyTable();
 	applyFleet();
+	applySurvey();
 	applyWindow();
 	applyOpenAll();
 	announce();

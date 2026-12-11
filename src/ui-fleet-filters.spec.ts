@@ -168,7 +168,7 @@ describe('the Fleet’s filters and shelves, as served', () => {
 		// the latest Build's state: need you, building now and queued, as pressable counts in the health strip, need you first
 		const toggles = [
 			...fleet.matchAll(
-				/<button type="button" class="stat" data-stat="(\w+)" (data-fchip="\w+"|data-fneed) aria-pressed="false"/g
+				/<button type="button" class="stat(?: need)?" data-stat="(\w+)" (data-fchip="\w+"|data-fneed) aria-pressed="false"/g
 			)
 		];
 		expect(toggles.map((m) => `${m[1] ?? ''} ${m[2] ?? ''}`)).toEqual([
@@ -178,9 +178,9 @@ describe('the Fleet’s filters and shelves, as served', () => {
 		]);
 		// and no row of a chip per state beside them
 		expect(fleet).not.toContain('<button type="button" data-fchip');
-		// the switch that opens every Feature's history
+		// the switch that opens every Feature's history, named for what its press does
 		expect(fleet).toContain(
-			'<button type="button" data-fall aria-pressed="false">Open every Feature</button>'
+			'<button type="button" data-fall>Show every Feature\'s Builds</button>'
 		);
 		// each menu is a labelled select, "any" first
 		const menu = (key: string) =>
@@ -315,16 +315,18 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		[
 			...fleet.matchAll(
 				new RegExp(
-					`<button type="button"(?: class="stat" data-stat="\\w+")? data-${attr}(?:="([^"]*)")?`,
+					`<button type="button"(?: class="stat(?: need)?" data-stat="\\w+")? data-${attr}(?:="([^"]*)")?`,
 					'g'
 				)
 			)
-		].map((m) => ({ dataset: { [attr]: m[1] ?? '' } }));
+		].map((m) => ({ dataset: { [attr]: m[1] ?? '' }, textContent: '' }));
 	const chips = button('fchip');
 	const alls = button('fall');
 	const needs = [
-		...fleet.matchAll(/<button type="button" class="stat" data-stat="needyou" data-fneed/g)
+		...fleet.matchAll(/<button type="button" class="stat need" data-stat="needyou" data-fneed/g)
 	].map((): { dataset: Record<string, string> } => ({ dataset: { fneed: '' } }));
+	// the words that say no line is left, which the server draws hidden
+	const none = { hidden: true };
 	const menus = [...fleet.matchAll(/<select data-ffilter="(\w+)">(.*?)<\/select>/g)].map((m) => ({
 		dataset: { ffilter: m[1] ?? '' },
 		options: [...(m[2] ?? '').matchAll(/<option value="([^"]*)"/g)].map((o) => ({
@@ -358,6 +360,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 						'button[data-fneed]': needs,
 						'select[data-ffilter]': menus,
 						'[data-fshown]': [shown],
+						'[data-fnone]': [none],
 						'button[data-fclear]': [clear]
 					})[sel] ?? []
 			},
@@ -412,6 +415,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		alls,
 		needs,
 		clear,
+		none,
 		menus,
 		shown,
 		opener,
@@ -426,11 +430,12 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		pressed: () =>
 			[
 				...chips.map((c) => [c, c.dataset['fchip']] as const),
-				...alls.map((c) => [c, 'all'] as const),
 				...needs.map((c) => [c, 'need'] as const)
 			]
 				.filter(([c]) => c.dataset['on'] === 'true')
 				.map(([, name]) => name ?? '')
+				// the switch that opens every Feature is on while it offers to hide them
+				.concat(alls.filter((c) => c.textContent.startsWith('Hide')).map(() => 'all'))
 	};
 }
 
@@ -594,20 +599,27 @@ describe('the Fleet’s filters', () => {
 		range(s, 'hour');
 		expect(s.features()).toEqual(['11']);
 		expect(s.shown.textContent).toBe('Showing 1 of 6 Features');
+		expect(s.none.hidden).toBe(true);
 		s.choose(menu(s, 'base'), 'release/1');
 		expect(s.features()).toEqual([]);
 		expect(s.shelvesShown()).toEqual([]);
 		expect(s.shown.textContent).toBe('Showing 0 of 6 Features');
+		// with no line left, the words that say so show where the lines were
+		expect(s.none.hidden).toBe(false);
 		s.choose(menu(s, 'base'), 'main');
 		s.choose(menu(s, 'feature'), '11');
 		expect(s.features()).toEqual(['11']);
-		// a state ands with need you: no Feature that builds needs the person here
+		// the strip's switches add up, as they look alike: need you and building now show the Features of either, within the range and base still chosen
 		s.choose(menu(s, 'feature'), '');
 		s.choose(menu(s, 'repo'), '');
 		s.press(chip(s, 'building'), 'fchip');
-		expect(s.features()).toEqual([]);
+		expect(s.features()).toEqual(['11', '31']);
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
 		expect(s.features()).toEqual(['31']);
+		range(s, 'any');
+		s.choose(menu(s, 'base'), '');
+		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		expect(s.features()).toEqual(['11', '12', '21', '31']);
 	});
 
 	it('keeps the filters over a live swap and a reload', async () => {

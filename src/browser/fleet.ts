@@ -15,13 +15,24 @@ const FLEET_MENUS = ['repo', 'feature', 'base', 'sweep'] as const satisfies read
 // the menu a `data-ffilter` names, or undefined for none of them
 const fleetMenu = (name: string | undefined): FleetMenu | undefined =>
 	FLEET_MENUS.find((m) => m === name);
-// Stop ends a running Session and Give the Go starts paid work, so each asks for a second press
-const FLEET_ASK: Readonly<Record<string, string | undefined>> = {
-	stop: 'Stop it?',
-	giveGo: 'Give the Go?'
-};
-// the button pressed once and waiting for its second press, by its line and action
+// the button pressed once and waiting for its second press, by its line and action; every action asks (FLEET_ASK), and an ask left alone is called off after a while, by Escape, or by focus leaving it
 let fleetArmed: { key: string | null; action: string | null | undefined } | null = null;
+// how long an ask waits for its second press
+const FLEET_ARMED_MS = 5000;
+let fleetArmTimer: ReturnType<typeof setTimeout> | undefined;
+function disarm() {
+	if (fleetArmTimer !== undefined) clearTimeout(fleetArmTimer);
+	fleetArmTimer = undefined;
+	if (fleetArmed === null) return;
+	fleetArmed = null;
+	showArmed();
+}
+function arm(armed: { key: string | null; action: string | null | undefined }) {
+	fleetArmed = armed;
+	showArmed();
+	if (fleetArmTimer !== undefined) clearTimeout(fleetArmTimer);
+	fleetArmTimer = setTimeout(disarm, FLEET_ARMED_MS);
+}
 function showArmed() {
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-faction]')) {
 		const tr = b.closest('tr');
@@ -34,6 +45,9 @@ function showArmed() {
 		// the selector holds the attribute, so it is there
 		const action = b.dataset.faction ?? '';
 		b.textContent = (armed ? FLEET_ASK[action] : FLEET_BUTTON[action]) ?? '';
+		// the label a screen reader hears says the ask too, as the words on the button do
+		if (b.dataset.fnamed !== undefined && b.setAttribute)
+			b.setAttribute('aria-label', b.textContent + ' ' + b.dataset.fnamed);
 	}
 }
 // what each press said, by the line it was made on, kept across a live swap
@@ -116,11 +130,15 @@ function applyFleet() {
 			saveFleet();
 		}
 	}
+	// the strip's switches look alike, so they add up alike: a line shows when it is any pressed switch's (it needs you, or its latest Build's state is one pressed), and every line shows with none pressed
+	const switched = fleetState.states.length > 0 || fleetState.need;
+	const picked = (d: DOMStringMap) =>
+		!switched ||
+		(fleetState.need && d.need !== undefined) ||
+		(d.lstate !== undefined && fleetState.states.includes(d.lstate));
 	// a Feature whose latest Build is in a Slot, or waiting for one, is current, so no range hides it
 	const shows = (d: DOMStringMap) =>
-		(fleetState.states.length === 0 ||
-			(d.lstate !== undefined && fleetState.states.includes(d.lstate))) &&
-		(!fleetState.need || d.need !== undefined) &&
+		picked(d) &&
 		(fleetState.repo === '' || d.repo === fleetState.repo) &&
 		(fleetState.feature === '' || d.feature === fleetState.feature) &&
 		(fleetState.base === '' || (d.bases || '').split(' ').includes(fleetState.base)) &&
@@ -137,6 +155,9 @@ function applyFleet() {
 	}
 	const opened = (k: string | undefined) =>
 		fleetState.all || (k !== undefined && fleetState.open.includes(k));
+	// a line's reason row goes with its line
+	for (const w of document.querySelectorAll<HTMLElement>('tr[data-fwhy]'))
+		w.hidden = !shown.has(w.dataset.fwhy);
 	for (const h of document.querySelectorAll<HTMLElement>('tr[data-fbuilds]'))
 		h.hidden = !shown.has(h.dataset.fbuilds) || !opened(h.dataset.fbuilds);
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fopen]'))
@@ -158,6 +179,9 @@ function applyFleet() {
 		fleetState.sweep !== '';
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fclear]'))
 		b.hidden = !filtered;
+	// every line hidden by the filters says so where the lines were, with a way back
+	for (const n of document.querySelectorAll<HTMLElement>('[data-fnone]'))
+		n.hidden = lines.length === 0 || shown.size > 0;
 	for (const n of document.querySelectorAll('[data-fshown]'))
 		n.textContent = filtered
 			? 'Showing ' +
@@ -172,8 +196,11 @@ function applyFleet() {
 	};
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fchip]'))
 		on(b, b.dataset.fchip !== undefined && fleetState.states.includes(b.dataset.fchip));
-	for (const b of document.querySelectorAll<HTMLElement>('button[data-fall]'))
-		on(b, fleetState.all);
+	// the switch that opens every Feature says what its next press does
+	for (const b of document.querySelectorAll<HTMLElement>('button[data-fall]')) {
+		const words = fleetState.all ? FLEET_ALL.hide : FLEET_ALL.show;
+		if (b.textContent !== words) b.textContent = words;
+	}
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-fneed]'))
 		on(b, fleetState.need);
 	showFleetResults();
@@ -228,13 +255,10 @@ async function fleetAct(button: HTMLElement) {
 			? { ok: true, text: FLEET_DONE[action] }
 			: {
 					ok: false,
-					text:
-						String(FLEET_FAILED[action]) +
-						': ' +
-						(said || 'the page answered ' + String(res.status))
+					text: String(FLEET_FAILED[action]) + ': ' + (said || unansweredWhy(res.status))
 				};
 	} catch {
-		result = { ok: false, text: String(FLEET_FAILED[action]) + ': the page did not answer' };
+		result = { ok: false, text: String(FLEET_FAILED[action]) + ': ' + unansweredWhy(0) };
 	}
 	fleetResults[key] = result;
 	// only this line's: another line's press may still be in flight
@@ -244,20 +268,17 @@ async function fleetAct(button: HTMLElement) {
 }
 // a press on one of the chips, a Feature's open button, the switch that opens them all, or an action; true when it was one
 function fleetClick(t: Element | null): boolean {
+	// each repo's spend lies over the lines while it is open, so a click anywhere else closes it
+	if (!(t && t.closest('details.spend'))) closeSpend(false);
 	const act = t && t.closest<HTMLElement>('[data-faction]');
 	const tr = act && act.closest('tr');
 	const key = tr ? fleetRowKey(tr) : null;
 	const action = act ? act.dataset.faction : null;
 	const confirmed = fleetArmed !== null && fleetArmed.key === key && fleetArmed.action === action;
-	if (fleetArmed !== null) {
-		fleetArmed = null;
-		showArmed();
-	}
+	disarm();
 	if (act) {
-		if (action != null && FLEET_ASK[action] && !confirmed) {
-			fleetArmed = { key, action };
-			showArmed();
-		} else void fleetAct(act);
+		if (action != null && FLEET_ASK[action] && !confirmed) arm({ key, action });
+		else void fleetAct(act);
 		return true;
 	}
 	const chip = t && t.closest<HTMLElement>('[data-fchip]');
@@ -323,4 +344,72 @@ function fleetChange(e: Event) {
 	}
 	saveFleet();
 	applyFleet();
+}
+// Closes each repo's spend where it is open, and with `refocus` puts focus back on its summary when focus was inside it; true when one was open
+function closeSpend(refocus: boolean): boolean {
+	let closed = false;
+	for (const d of document.querySelectorAll<HTMLDetailsElement>('details.spend[open]')) {
+		const inside = refocus && d.contains(document.activeElement);
+		d.open = false;
+		closed = true;
+		if (inside) d.querySelector<HTMLElement>('summary')?.focus();
+	}
+	return closed;
+}
+// The Fleet's keys, when the Fleet shows and focus is not in a menu: j and k (or the arrows, on a line's open button) move to the next and the previous line shown, onto its open button, and o opens or closes the line focus is in; Escape calls off a press waiting for its second. Each line is one stop for them, as its run of marks is out of the Tab order.
+function fleetKey(e: KeyboardEvent): void {
+	if (e.key === 'Escape' && fleetArmed !== null) {
+		disarm();
+		return;
+	}
+	if (e.key === 'Escape' && closeSpend(true)) return;
+	if (panels.dataset.view !== 'fleet' || e.ctrlKey || e.metaKey || e.altKey) return;
+	const t = e.target instanceof HTMLElement ? e.target : null;
+	if (t && (t.closest('input, textarea, select, [contenteditable], dialog') || t.isContentEditable))
+		return;
+	const onOpener = t !== null && t.matches('button[data-fopen]');
+	const down = e.key === 'j' || (onOpener && e.key === 'ArrowDown');
+	const up = e.key === 'k' || (onOpener && e.key === 'ArrowUp');
+	const line = t ? t.closest<HTMLElement>('tr[data-fline]') : null;
+	if (e.key === 'o' && line) {
+		const opener = line.querySelector<HTMLElement>('button[data-fopen]');
+		if (opener) {
+			e.preventDefault();
+			opener.click();
+			opener.focus();
+		}
+		return;
+	}
+	if (!down && !up) return;
+	const shown = Array.from(document.querySelectorAll<HTMLElement>('tr[data-fline]')).filter(
+		(l) => !l.hidden && !(l.closest<HTMLElement>('[data-shelf]')?.hidden ?? false)
+	);
+	if (shown.length === 0) return;
+	const at = line ? shown.indexOf(line) : -1;
+	const next =
+		shown[
+			at < 0
+				? down
+					? 0
+					: shown.length - 1
+				: Math.min(shown.length - 1, Math.max(0, at + (down ? 1 : -1)))
+		];
+	const opener = next?.querySelector<HTMLElement>('button[data-fopen]');
+	if (!opener) return;
+	e.preventDefault();
+	opener.focus();
+	opener.scrollIntoView({ block: 'nearest' });
+}
+if (typeof addEventListener === 'function') {
+	addEventListener('keydown', fleetKey);
+	// an ask is called off once focus moves from its button to something else; a live swap that draws the button again, which puts focus back on its twin, keeps it
+	addEventListener('focusout', (e: FocusEvent) => {
+		const left = e.target instanceof HTMLElement ? e.target : null;
+		if (fleetArmed === null || !left || left.dataset.armed !== 'true') return;
+		setTimeout(() => {
+			const now = document.activeElement;
+			if (!(now instanceof HTMLElement) || now === document.body) return;
+			if (now.dataset.armed !== 'true') disarm();
+		}, 0);
+	});
 }

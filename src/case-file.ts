@@ -635,6 +635,13 @@ const RUN_WORDS: Readonly<Record<RunState, string>> = {
 function standsLines(c: CaseFile): string[] {
 	const { build, run: state, pause, slot, lastRun, held, reason } = c.stands;
 	const lines: string[] = [];
+	// first, as either one outdates what this machine last saw
+	const { tracker, codeHost } = c.remote;
+	if (tracker.kind === 'read' && tracker.value.standing.kind === 'read')
+		if (tracker.value.standing.value.closed) lines.push('- On the Tracker: the Feature is closed.');
+	if (codeHost.kind === 'read' && codeHost.value.merged.kind === 'read')
+		if (codeHost.value.merged.value.length > 0)
+			lines.push('- On the Code host: a pull request of its branch merged (see Branch).');
 	if (build === null) lines.push('- Build state: no Build of it began on this machine.');
 	else {
 		const why =

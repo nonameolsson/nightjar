@@ -142,7 +142,9 @@ const rows = (html: string) =>
 const rowOf = (html: string, repoName: string, feature: string) =>
 	rows(html).find((row) => row.includes(`data-repo="${repoName}" data-feature="${feature}"`)) ?? '';
 const stat = (html: string, name: string) =>
-	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>([^<]*)</b>`).exec(html)?.[1];
+	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>(?:<i[^>]*></i>)?([^<]*)</b>`).exec(
+		html
+	)?.[1];
 
 // the Tracker read as the page reads it, with a Feature that has the Go for each body
 function queue(...features: readonly { id: string; title: string; body?: string }[]) {

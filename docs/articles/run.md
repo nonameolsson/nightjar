@@ -48,6 +48,8 @@ For each Ticket, in Build order:
 
 Then it runs a review of the whole change, fixes what the review found, pushes the branch and opens a **draft** pull request. It keeps a **Status note** comment on the Feature up to date throughout.
 
+A Ticket blocked by an open Ticket of another Feature waits for that Feature to merge. When every open Ticket waits so, Nightjar hands the Feature back at once, before any Session, and names the Feature it waits on (see [A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
+
 ## Every command
 
 From anywhere inside the repo:
@@ -62,7 +64,7 @@ nightjar doctor
 | `doctor`               | Checks this machine and `factory.json`, lists the Features it would build, builds nothing. Start here, and run it any time something is wrong. `--dry-run` is its old name and still works. |
 | `doctor FEATURE`       | Checks that Feature's open Tickets against the Ticket contract, with no machine check, and prints one line per Ticket: `ok` or each fault. Also reports faults across the Tickets (see [the Ticket contract](../ticket-contract.md)). Writes nothing to the Tracker; exits 1 when any fails. |
 | `retro [--create]` | Reads the sessions of the last 30 days that failed or were handed back, the Review's issues, the Preflight's questions and the Corrections on Nightjar's merged pull requests, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`, recording what it found in `.factory/retros/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](retro.md). |
-| `survey [PATH] [--create]` | Measures the repo from git, and has one read-only session propose one refactor of code that is hard to change as a Feature file in `.factory/plans/`; `PATH` narrows it to a folder or file, and `--create` makes it on the Tracker, with no Signal. See [Find code that is hard to change](survey.md). |
+| `survey [PATH] [--create]` | Measures the repo from git, and has one read-only session rank up to five refactors of code that is hard to change, each as a Feature file, and writes the top one in `.factory/plans/`; `PATH` narrows it to a folder or file, and `--create` makes the top one on the Tracker, with no Signal. See [Find code that is hard to change](survey.md). |
 | `explore <id>`         | Investigates that issue now, building nothing: one sandboxed Session (at most $3 and 20 minutes, or `explore` in `factory.json`) in a worktree thrown away after it, which posts the cause as one comment. Any open issue will do, a Feature or not. It refuses an issue not assigned to you, without the explore Signal, or already carrying the working Signal. See [Find a bug's cause](going-further.md#find-a-bugs-cause-nightjar-explore). |
 | `--once`               | Builds the oldest Feature assigned to you with the Go, then exits.                                     |
 | `--watch`              | Explores the issues assigned to you with the explore Signal, oldest first, then builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`, or at once when Give the Go is pressed on a Fleet row of `nightjar ui`. |
@@ -110,7 +112,8 @@ Read the draft's **Assumptions** first: it is where you check what the agent gue
 - **`.factory/logbook/<id>.jsonl`**: each Feature's Logbook, the decisions Nightjar made between its sessions ([The Logbook](logbook.md)).
 - **`.factory/measures.json`**: what the Code host last said of each pull request opened in the last 180 days (merged or not, when, and its commits), written by `nightjar ui` at most once an hour for its [Measures](ui.md#measures) tab, and by `nightjar retro` before its session, for the Corrections.
 - **`.factory/plans/retro-<date>.md`**: the Feature file a Retro proposes (see [Learn from failures](retro.md)).
-- **`.factory/plans/survey-<date>.md`**: the Feature file a Survey proposes (see [Find code that is hard to change](survey.md)).
+- **`.factory/plans/survey-<date>.md`**: the Feature file of the top candidate a Survey proposes (see [Find code that is hard to change](survey.md)).
+- **`.factory/plans/survey-<date>.json`**: what a Survey measured (every file's lines, its commits in the window and whether a test names it, and the files that change together), the Session's summary and cost, and every candidate it kept, best first, each with its title, kind, files, why, ADR and Feature file; written whenever its Session answers, even when it proposes nothing.
 - **`.factory/retros/retro-<date>.json`**: what each Retro found, whether it proposed a change or not: its summary, each piece of evidence with its category, its proposals, its For Nightjar text, the Feature made from it, and whether the last merged Retro Feature helped (see [Learn from failures](retro.md)).
 
 Nightjar never merges and never takes a pull request out of draft unless you turn that on (see [Going further](going-further.md)).
@@ -246,7 +249,7 @@ For a run nobody watches, such as `--watch` overnight, give Claude Code a long-l
    security add-generic-password -a "$USER" -s claude-code-oauth-token -w
    ```
 
-That is all on macOS: when `CLAUDE_CODE_OAUTH_TOKEN` is not set, Nightjar reads the token from this Keychain item itself, so it reaches the Sessions in any shell, including one an app starts without your `~/.zshrc`. A token you set yourself wins. On Linux, read it into each new shell instead: add `export CLAUDE_CODE_OAUTH_TOKEN="<the token>"` to your shell's startup file, or read it from your own secret store there.
+That is all on macOS: when `CLAUDE_CODE_OAUTH_TOKEN` is not set, Nightjar reads the token from this Keychain item itself, so it reaches the Sessions in any shell, including one an app starts without your `~/.zshrc`. A token you set yourself wins. On Linux, set it for Nightjar alone, for example with a function in your shell's startup file: `nightjar() { CLAUDE_CODE_OAUTH_TOKEN="<the token>" command nightjar "$@"; }`, or read the token from your own secret store there. Do not export it for every shell: the token wins over the login of every `claude` you start, so a profile you sign in with `CLAUDE_CONFIG_DIR` no longer picks the account.
 
 Run `nightjar doctor`: it names the account the Sessions run as, and ends that line with "token from the Keychain" when it used the Keychain's. `--profile` (or `profile` in your settings) drops this token, does not read the Keychain, and uses that profile's folder. `--use-api-key` does not read the Keychain either. To sign a profile in again, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. See [When the run pauses](limits.md#when-the-run-pauses).
 

@@ -224,7 +224,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(notes(design)).toEqual(['after each Ticket', 'after all Tickets']);
 	});
 
-	it("holds a Workflow's page in order: its heading, the other Workflows, the build loop with its map, table, legend and box details, then what it adds and where a person comes in", async () => {
+	it("holds a Workflow's page in order: its heading, the other Workflows, the build loop with its map, table and box details, then what it adds and where a person comes in", async () => {
 		write(ALL_ON);
 		const html = await page();
 		for (const id of ids(html)) {
@@ -236,7 +236,6 @@ describe('nightjar ui Workflows page', () => {
 				'<button type="button" data-show="table" aria-pressed="false">Table</button>',
 				'<svg class="wm-svg"',
 				'<div class="scroll wf-table wf-stack"><table>',
-				'<ul class="wf-legend" aria-label="Legend">',
 				'<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p><section class="wf-box"',
 				'<div class="wf-side">',
 				'<h2 id="own">What it adds to the loop</h2>',
@@ -258,7 +257,7 @@ describe('nightjar ui Workflows page', () => {
 				'<button type="button" data-show="map" aria-pressed="true">Map</button>'
 			);
 			expect(STYLE).toContain(
-				'.wf-loop[data-view="map"] .wf-table, .wf-loop[data-view="table"] :is(.wf-map, .wf-key) { display: none; }'
+				'.wf-loop[data-view="map"] .wf-table, .wf-loop[data-view="table"] .wf-map { display: none; }'
 			);
 		}
 		// with one Workflow there is no other to go to
@@ -383,8 +382,9 @@ describe('nightjar ui Workflows page', () => {
 
 	// what a box shows: its group, then the words of who does it, the states, and the mark's class
 	const groupOf = (html: string, name: string) => {
-		const svg = html.slice(html.indexOf('<svg'), html.indexOf('</svg>'));
-		const found = [...svg.matchAll(/<g[^>]*>.*?<\/g>/g)]
+		// a box's group runs to its link's end, past a fact's mark, which is an svg and a group of its own
+		const svg = html.slice(html.indexOf('<svg class="wm-svg"'));
+		const found = [...svg.matchAll(/<g class="wm-by-[^>]*>.*?<\/a><\/g>/g)]
 			.map((m) => m[0])
 			.find((g) => g.includes(`<title>${name}</title>`));
 		if (found === undefined) throw new Error(`no box ${name}`);
@@ -452,6 +452,34 @@ describe('nightjar ui Workflows page', () => {
 		// no box is told by its hue: the two marks are different shapes
 		expect(design).toMatch(/<circle class="wm-agent"/);
 		expect(design).toMatch(/<rect class="wm-nightjar"/);
+	});
+
+	it('marks each box that answers a fact of the draft with that fact’s mark, as every view draws it, and says so in its detail and its row', async () => {
+		write(ALL_ON);
+		const design = await mapOf('design');
+		const answers = { 'Conflict fix': 'conflict', 'Pull-check fix': 'red' };
+		for (const [name, fact] of Object.entries(answers)) {
+			// on the map, the mark before the box's name, which moves over to make room
+			expect(groupOf(design, name), name).toMatch(
+				new RegExp(
+					`<g class="wm-fact wm-fact-${fact}" transform="translate\\([^)]*\\)"><(?:rect|circle) class="fm-`
+				)
+			);
+			expect(panelOf(design, name), name).toMatch(/<p class="wf-answers">Answers <span class="pf /);
+			// in the table, the mark before the box's link
+			expect(design).toMatch(
+				new RegExp(
+					`<td data-label="Box"><span class="wm-fact wm-fact-${fact}"><svg class="fm"[^]*?<\\/svg><\\/span> <a [^>]*>${name}<\\/a>`
+				)
+			);
+		}
+		// a box that answers none wears none; nor does the Feedback round, though it answers changes requested, as a person's amber diamond stays the one amber mark on the map
+		for (const name of ['Review', 'Feedback round'])
+			expect(groupOf(design, name), name).not.toContain('wm-fact');
+		expect(panelOf(design, 'Review')).not.toContain('wf-answers');
+		// the mark wears its fact's hue, and Muted on a box that is off
+		expect(STYLE).toContain('.wm-fact-conflict, .wm-fact-red { color: var(--fault); }');
+		expect(STYLE).toContain('.wm-off .wm-fact, .wf-row-off .wm-fact { color: var(--muted); }');
 	});
 
 	it('washes each box in the hue of who runs it, a Step of the Workflow stronger, and a box that is off in none', async () => {
@@ -946,7 +974,10 @@ describe('nightjar ui Workflows page', () => {
 			expect(new Set(panels).size).toBe(panels.length);
 			// each box in the drawing and each row of the table links to its own
 			const drawn = all(own, /<a href="#([^"]+)" data-box="[^"]+" aria-controls="[^"]+"><title>/g);
-			const rows = all(own, /<td data-label="Box"><a href="#([^"]+)" data-box=/g);
+			const rows = all(
+				own,
+				/<td data-label="Box">(?:<span class="wm-fact[^]*?<\/span> )?<a href="#([^"]+)" data-box=/g
+			);
 			expect(drawn, id).toEqual(panels);
 			expect(rows, id).toEqual(panels);
 			// only one shows: the Workflow's first Step, else the first box

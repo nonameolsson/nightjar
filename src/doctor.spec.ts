@@ -444,6 +444,63 @@ describe('nightjar doctor over publish', () => {
 	});
 });
 
+describe('nightjar doctor over issueStatus', () => {
+	it('says nothing of issue statuses with issueStatus off, whatever the repo has', async () => {
+		github.setIssueStatuses(null);
+		expect(await doctor()).toBe(0);
+		expect(out.join('\n')).not.toContain('issueStatus');
+		expect(github.calls.filter((c) => c.path.endsWith('planning-statuses'))).toEqual([]);
+	});
+
+	it('passes when the repo has Todo, In progress and In review', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, issueStatus: true });
+		expect(await start()).toBe(0);
+		expect(out).toContain(
+			'  ok    issueStatus: o/r has the issue statuses Todo, In progress and In review'
+		);
+		expect(err).toEqual([]);
+	});
+
+	it('fails, saying how to turn them on, when the repo has no issue statuses', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, issueStatus: true });
+		github.setIssueStatuses(null);
+		expect(await start()).toBe(2);
+		expect(err.join('\n')).toMatch(
+			/FAIL {2}issueStatus: o\/r has no issue statuses.*Turn issue statuses on/s
+		);
+		expect(err.join('\n')).toContain('issueStatus cannot be written');
+		expect(out).toContain('nightjar: would build #1 One escape');
+	});
+
+	it('fails naming the status the repo lacks', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, issueStatus: true });
+		github.setIssueStatuses(['Backlog', 'Todo', 'In progress', 'Done']);
+		expect(await start()).toBe(2);
+		expect(err.join('\n')).toMatch(/issueStatus: The issue statuses of o\/r lack In review/);
+	});
+
+	it('does not stop a build: the checks a build runs go on to ready', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, issueStatus: true });
+		github.setIssueStatuses(null);
+		const checked = await checkMachine({
+			useApiKey: false,
+			env: m.env,
+			cwd: m.root,
+			failFast: true,
+			os: LINUX,
+			gh: github.gh
+		});
+		expect(checked.ready).not.toBeNull();
+		expect(checked.lines.filter((l) => l.status === 'fail').map((l) => l.name)).toEqual([
+			'issueStatus'
+		]);
+	});
+});
+
 describe('nightjar doctor over the globs of a tests entry', () => {
 	async function over(tests?: unknown[]) {
 		m = machine();
@@ -944,7 +1001,9 @@ describe('nightjar doctor over Workflows', () => {
 				'security',
 				'deps',
 				'code-review',
-				'changelog'
+				'changelog',
+				'migrate',
+				'refactor'
 			].map((name) => {
 				const recipe: unknown = JSON.parse(
 					readFileSync(new URL(`../templates/workflows/${name}.json`, import.meta.url), 'utf8')
@@ -960,8 +1019,10 @@ describe('nightjar doctor over Workflows', () => {
 		expect(out).toContain('  ok    Workflow security: 2 Steps');
 		expect(out).toContain('  ok    Workflow deps: 2 Steps');
 		expect(out).toContain('  ok    Workflow code-review: 2 Steps');
+		expect(out).toContain('  ok    Workflow migrate: 2 Steps');
+		expect(out).toContain('  ok    Workflow refactor: 1 Step');
 		expect(err.join('\n')).not.toMatch(
-			/Workflow (tests|simplify|performance|accessibility|security|deps|code-review|changelog)/
+			/Workflow (tests|simplify|performance|accessibility|security|deps|code-review|changelog|migrate|refactor)/
 		);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});

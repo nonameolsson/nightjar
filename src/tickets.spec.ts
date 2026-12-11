@@ -9,6 +9,7 @@ import {
 	signalsFrom,
 	tallyChecks,
 	ticketSettings,
+	type BlockedTicket,
 	type Feature,
 	type Signal,
 	type SignalNames,
@@ -92,6 +93,27 @@ describe('checkTickets', () => {
 			ref
 		);
 		expect(known.feature).toEqual([]);
+	});
+
+	it('names the Blocking Feature of an outside blocker when given what the reader found, and only the blocker without', () => {
+		const tickets = [ticket('2', { blockedBy: [{ id: '90', open: true }] })];
+		const found: BlockedTicket[] = [
+			{
+				ticket: { id: '2', title: 'Ticket 2' },
+				blocker: '90',
+				feature: { id: '89', title: 'Other' },
+				pull: null,
+				state: 'queued'
+			}
+		];
+		expect(checkTickets(feature, tickets, [], ref, found).tickets.get('2')).toEqual([
+			'It waits on #90, a Ticket of Feature #89, which has no pull request yet (queued). Next step: wait for it, then give the Go again.'
+		]);
+		expect(checkTickets(feature, tickets, [], ref).tickets.get('2')).toEqual([
+			expect.stringContaining(
+				'It is blocked by #90, which is open and not a Ticket of this Feature'
+			)
+		]);
 	});
 
 	it('does not check a closed Ticket', () => {

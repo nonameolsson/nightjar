@@ -18,6 +18,15 @@ export const elapsed = (ms: number) => {
 	return `${String(Math.floor(s / 60))}m ${two(s % 60)}s`;
 };
 
+// How long ago, in the one unit that matters: "just now", 12m, 3h, 2d; run in the browser too, so a quiet row does not tick every second
+export const ago = (ms: number) => {
+	const m = Math.floor(Math.max(0, ms) / 60_000);
+	if (m < 1) return 'just now';
+	if (m < 60) return `${String(m)}m ago`;
+	const h = Math.floor(m / 60);
+	return h < 24 ? `${String(h)}h ago` : `${String(Math.floor(h / 24))}d ago`;
+};
+
 const STEP_TEXT: Readonly<Record<string, string>> = {
 	quick: 'Quick round',
 	proof: 'Proof round',

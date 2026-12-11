@@ -65,6 +65,16 @@ export interface FileLines {
 	readonly lines: number;
 }
 
+// One measured file as the Survey tab draws it: every file in `files`, not only the top lists'.
+export interface FileMeasure {
+	readonly file: string;
+	readonly lines: number;
+	// commits that changed it in the window; 0 when none, and a sweep counts for none
+	readonly commits: number;
+	// whether a test file's path names it, by the rule `untested` uses; a test file is itself tested
+	readonly tested: boolean;
+}
+
 export interface Churn {
 	readonly file: string;
 	// commits that changed it in the period
@@ -93,6 +103,8 @@ export interface SurveyMeasures {
 	readonly path: string | null;
 	// every tracked text file measured, under `path`
 	readonly files: readonly FileLines[];
+	// every file in `files`, with its commits and whether a test names it
+	readonly perFile: readonly FileMeasure[];
 	readonly largest: readonly FileLines[];
 	readonly churn: readonly Churn[];
 	readonly together: readonly Together[];
@@ -244,6 +256,16 @@ function togetherOf(
 	return list;
 }
 
+// The lower-cased paths of the test files anywhere in the repo.
+const testPaths = (all: readonly FileLines[], isTest: (file: string) => boolean): string[] =>
+	all.filter((f) => isTest(f.file)).map((f) => f.file.toLowerCase());
+
+// Whether a test file's path contains the file's name without the extension; false for a file with no name.
+function namedByTest(file: string, tests: readonly string[]): boolean {
+	const name = basename(file, extname(file)).toLowerCase();
+	return name !== '' && tests.some((test) => test.includes(name));
+}
+
 // A source file is untested when no test file's path, anywhere in the repo, contains its name without the extension.
 function untestedOf(
 	files: readonly FileLines[],
@@ -251,12 +273,28 @@ function untestedOf(
 	isSource: (file: string) => boolean,
 	isTest: (file: string) => boolean
 ): FileLines[] {
-	const tests = all.filter((f) => isTest(f.file)).map((f) => f.file.toLowerCase());
+	const tests = testPaths(all, isTest);
 	return files.filter(({ file }) => {
 		if (!isSource(file) || isTest(file)) return false;
 		const name = basename(file, extname(file)).toLowerCase();
-		return name !== '' && !tests.some((test) => test.includes(name));
+		return name !== '' && !namedByTest(file, tests);
 	});
+}
+
+// Every measured file with its lines, its commits in the window (0 when none) and whether a test names it by the rule `untested` uses; a test file is itself tested.
+function perFileOf(
+	files: readonly FileLines[],
+	all: readonly FileLines[],
+	commitsOf: ReadonlyMap<string, number>,
+	isTest: (file: string) => boolean
+): FileMeasure[] {
+	const tests = testPaths(all, isTest);
+	return files.map(({ file, lines }) => ({
+		file,
+		lines,
+		commits: commitsOf.get(file) ?? 0,
+		tested: isTest(file) || namedByTest(file, tests)
+	}));
 }
 
 async function adrsOf(o: MeasureOptions): Promise<Adr[]> {
@@ -297,6 +335,7 @@ export async function measureRepo(o: MeasureOptions): Promise<SurveyMeasures> {
 		days: SURVEY_DAYS,
 		path,
 		files,
+		perFile: perFileOf(files, all, commitsOf, isTest),
 		largest: top(files, byLines),
 		churn: top(
 			churn,

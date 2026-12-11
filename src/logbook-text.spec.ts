@@ -314,6 +314,10 @@ describe('decisionText', () => {
 				'The Code host refused the Nightjar mark on the draft pull request: Forbidden'
 			],
 			[
+				{ kind: 'mirrorFailed', standing: 'pull', why: 'Not Found' },
+				'The Tracker refused to write Pull request to its status: Not Found'
+			],
+			[
 				{
 					kind: 'stranded',
 					started: '2026-12-03T14:14:00.000Z',

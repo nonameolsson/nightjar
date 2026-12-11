@@ -13,8 +13,10 @@ A **Source** makes Features with nobody writing them: from an alert (such as Sen
 
 ## Find code that is hard to change: `nightjar survey`
 
-Measures your repo from git (its largest files, the ones changed most, the pairs that always change together, the code no test names), and has one read-only Session propose one refactor of the worst of it as a Feature file you can read and build, the other candidates ranked inside it. Name your source and test files with `survey.sourceFiles` and `survey.testFiles` in `factory.json`, or it guesses them and says so. `nightjar survey src/ui` looks at one folder. Costs at most $3.
+Measures your repo from git (its largest files, the ones changed most, the pairs that always change together, the code no test names), and has one read-only Session rank up to five refactors of the worst of it, each as a Feature file of its own: the top one is written for you to read and build, and every candidate is kept in a Survey file beside it. Name your source and test files with `survey.sourceFiles` and `survey.testFiles` in `factory.json`, or it guesses them and says so. `nightjar survey src/ui` looks at one folder. Costs at most $3.
 [Find code that is hard to change](survey.md)
+
+The Survey tab of `nightjar ui` shows the newest Survey: every file by its size and its commits, and a card for each candidate it ranked ([The Survey tab](survey.md#the-survey-tab)).
 
 ## Tune the review
 
@@ -85,7 +87,7 @@ Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts ag
 
 ## Talk to Nightjar from Claude Code: `nightjar mcp`
 
-`nightjar mcp` serves this repo's builds to an MCP client, such as Claude Code or Claude Desktop, so you can ask "what is Nightjar building?" or "why did #42 fail?" in a conversation, and have it give the Go again. Add it once, in the repo:
+`nightjar mcp` serves this repo's builds to an MCP client, such as Claude Code or Claude Desktop, so you can ask "what is Nightjar building?" or "why did #42 fail?" in a conversation, and have it give the Go again. The `nightjar` plugin starts it for you ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)). Without the plugin, add it once, in the repo:
 
 ```bash
 claude mcp add nightjar -- nightjar mcp

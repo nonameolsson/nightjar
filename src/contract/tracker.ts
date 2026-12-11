@@ -499,5 +499,31 @@ export const trackerContract: readonly ContractCase<TrackerHarness>[] = [
 				signals: ['go']
 			});
 		}
+	),
+
+	trackerCase(
+		'names, when it can, the Feature that owns an item: its parent, itself for a Feature, and none for an item with neither',
+		given({
+			items: [
+				{ key: 'feature', title: 'Feature', body: 'The spec.', children: ['a', 'b'] },
+				{ key: 'a', title: 'Ticket a' },
+				{ key: 'b', title: 'Ticket b', open: false },
+				{ key: 'alone', title: 'No parent, no Tickets' }
+			]
+		}),
+		async ({ tracker, id }) => {
+			if (tracker.featureOf === undefined) return;
+			const owner = async (key: string) => {
+				const found = await tracker.featureOf?.(id(key));
+				return found === null || found === undefined
+					? null
+					: { id: found.id, title: found.title, body: found.body };
+			};
+			const feature = { id: id('feature'), title: 'Feature', body: 'The spec.' };
+			assert.deepEqual(await owner('a'), feature);
+			assert.deepEqual(await owner('b'), feature, 'a closed Ticket has its Feature too');
+			assert.deepEqual(await owner('feature'), feature);
+			assert.equal(await owner('alone'), null);
+		}
 	)
 ];
