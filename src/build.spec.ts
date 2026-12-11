@@ -2251,8 +2251,12 @@ describe('buildFeature', () => {
 				'**Building**: Nightjar picked this Feature up and is building it. The build stops at #3, which waits on Feature #10, which has no Go and no pull request yet.'
 			);
 			const body = world.host.pulls[0]?.body ?? '';
-			expect(body.split('\n')[0]).toBe(
+			// the note says what the Ticket waits on; the body's past-tense line leaves it out, as it goes stale
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(
 				'**Waiting on you**: Stopped with 1 Ticket waiting: #3. Waits on Feature #10, which has no Go and no pull request yet.'
+			);
+			expect(body.split('\n')[0]).toBe(
+				"Nightjar's build ended at `1`: it stopped with 1 Ticket waiting: #3."
 			);
 			expect(body).toContain(
 				'- #3 Use it in marks: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
@@ -11186,7 +11190,7 @@ describe('a Review round', () => {
 			expect(comment?.split('\n')[0]).toBe(headline);
 			expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 			expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
-				"Nightjar's build ended at `4`: its Review still asked for changes after 2 Review rounds."
+				"Nightjar's build ended at `5`: its Review still asked for changes after 3 Review rounds."
 			);
 			expect(comment).toContain('still says changes');
 			expect(comment).toContain('in its “Review” section');
