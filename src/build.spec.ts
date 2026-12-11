@@ -3245,7 +3245,7 @@ describe('buildFeature', () => {
 			expect(baseRunsOf(world)[0]).toMatchObject({ base: held, outcome: 'red' });
 		});
 
-		it('publishes a Feature that ends with Base failures as not complete, with a Red on the base too section and the Status note’s headline, hands nothing back, and runs its Review', async () => {
+		it('publishes a Feature that ends with Base failures as not complete, with a Red on the base too section and the Status note’s headline, hands nothing back, runs its Review, and references the Feature', async () => {
 			const world = makeWorld();
 			red(world, failingTest('other', '1.0s', OTHER));
 			await buildFeature(deps(world), setup(world), '1');
@@ -3264,6 +3264,8 @@ describe('buildFeature', () => {
 			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
 			expect(world.tracker.signalsOf('1')).not.toContain('human');
 			expect(askedOf(world, 'review')).toHaveLength(1);
+			// every Ticket is built, so the draft closes the Feature with its Tickets when a person merges it
+			expect(refs(world)).toEqual(['#1', '#2', '#3']);
 		});
 	});
 

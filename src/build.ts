@@ -3578,8 +3578,8 @@ class FeatureRun {
 		for (const t of done) await this.mirrorTicket(t.id, 'pull');
 		const noted = await noteConflicts(this.deps, this.setup, pull, written);
 		const standing = await this.attachToDraft(pull, noted, captured, attached);
-		// a lone issue is its own Ticket, so it is named once
-		const linked = [...new Set([...(complete ? [id] : []), ...done.map((t) => t.id)])];
+		// every Ticket built and the check green: the merge closes the Feature with its Tickets, even while Base failures keep it from complete, as a red base is no reason to leave it open; a lone issue is its own Ticket, so it is named once
+		const linked = [...new Set([...(whole ? [id] : []), ...done.map((t) => t.id)])];
 		await codeHost.placeReferences(
 			pull,
 			linked.map((n) => tracker.reference(n))
