@@ -184,6 +184,42 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/\.mark[^{]*\{[^}]*display: none/);
 	});
 
+	it('keeps the trail to one line, its second part ellipsized in a block box (a flex box drops text-overflow), and the rest unshrunk', () => {
+		const rule = (selector: string) =>
+			new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`, 'm').exec(
+				STYLE
+			)?.[1] ?? '';
+		expect(rule('.trail ol')).not.toContain('flex-wrap: wrap');
+		expect(rule('.trail a')).toContain('display: block;');
+		expect(rule('.trail a')).toContain('text-overflow: ellipsis;');
+		expect(rule('.trail li')).toContain('flex: none;');
+		expect(rule('.trail li:nth-child(2)')).toContain('flex: 0 1 auto;');
+	});
+
+	it('wraps the long values of a Session’s head anywhere rather than cutting them: the resume command, each refused call, a pane’s output', () => {
+		expect(STYLE).toMatch(
+			/^\.resume code \{[^}]*overflow-wrap: anywhere;[^}]*white-space: pre-wrap;/m
+		);
+		expect(STYLE).toMatch(
+			/^\.run \.refused dd > code \{ display: block;[^}]*overflow-wrap: anywhere;/m
+		);
+		expect(STYLE).toMatch(/^\.tx-detail pre \{[^}]*overflow-wrap: anywhere;/m);
+		// the Code host's links in the head are underlined, as the Logbook's is
+		expect(STYLE).toMatch(/^\.run \.more a\.ext \{ text-decoration: underline;/m);
+	});
+
+	it('marks a Session’s end beside its Outcome, names Refused as the timeline’s tag does, and fills its Give the Go as the page’s one filled button', () => {
+		expect(STYLE).toContain('.run dd[data-end="done"]::before { background: var(--built); }');
+		expect(STYLE).toMatch(/^\.run dd\[data-end="failed"\]::before \{[^}]*var\(--fault\)/m);
+		expect(STYLE).toMatch(/^\.run \.refused dt \{ background: var\(--ask-bg\);/m);
+		expect(STYLE).toMatch(
+			/^\.sactions button\.fact\.go:not\(\[data-armed="true"\]\) \{ background: var\(--accent\);/m
+		);
+		expect(STYLE).toMatch(
+			/^\.tx-results-list > li:is\(\[data-result="check"\], \[data-result="quick"\]\) > h3::before \{/m
+		);
+	});
+
 	it('underlines a link in a spec, as the page’s other text links are', () => {
 		expect(STYLE).toMatch(/[,{]?\s?\.md a\.ext[^{]*\{ text-decoration: underline; \}/);
 	});

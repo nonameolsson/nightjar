@@ -284,8 +284,9 @@ describe('the trail of a Session', () => {
 		expect(page.indexOf('<nav class="trail"')).toBeLessThan(
 			page.indexOf('<div id="session-head">')
 		);
-		// the head's own link to the Logbook keeps the view
-		expect(head).toContain('href="/features/264?from=today#build-2"');
+		// the trail's link to the Logbook keeps the view and opens its Build, so the head holds no second one
+		expect(trailOf(page).hrefs).toContain('/features/264?from=today#build-2');
+		expect(head).not.toContain('Open the Logbook of');
 		expect(page.match(/<nav class="trail"/g)).toHaveLength(1);
 	});
 

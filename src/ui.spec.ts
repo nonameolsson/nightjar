@@ -32,7 +32,8 @@ import { NO_LINKS } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
-import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
+import { TRANSCRIPT_SCRIPT, transcriptDetail } from './ui-transcript.js';
+import { sessionPassages } from './passages.js';
 import { STYLE } from './ui-style.js';
 import {
 	detailFrom,
@@ -4339,10 +4340,36 @@ describe('nightjar ui Session page', () => {
 		(page.split('<aside class="detail"')[1] ?? '').split('</aside>')[0] ?? '';
 
 	// the page as drawn for the Session, without a server
+	// the lines the timeline names whose detail the pane was not drawn with, which the page's script asks the server for as each is selected
+	const unshown = (page: string) => {
+		const shown = new Set(
+			[...page.matchAll(/<article class="tx-detail" data-at="([^"]+)"/g)].map((m) => m[1])
+		);
+		return [
+			...new Set(
+				[...page.matchAll(/<a [^>]*data-at="((?:passage|call)-\d+)"/g)].map((m) => m[1] ?? '')
+			)
+		].filter((at) => !shown.has(at));
+	};
+	// the page with every line's detail after it, as the pane shows each once it is selected
 	const rendered = (id: string) => {
 		const found = readSession(root, id);
 		if (found === null) throw new Error(`no transcript for ${id}`);
-		return sessionPage(found);
+		const page = sessionPage(found);
+		const passages = sessionPassages(found.transcript, { env: {}, check: [] });
+		return (
+			page +
+			unshown(page)
+				.map((at) => String(transcriptDetail(passages, found.runs, found.id, at) ?? ''))
+				.join('')
+		);
+	};
+	// the same over HTTP: the page as served, then each line's detail from `/sessions/<id>/lines/<at>`
+	const servedWithLines = async (id: string) => {
+		const page = (await get(`/sessions/${id}`)).text;
+		let all = page;
+		for (const at of unshown(page)) all += (await get(`/sessions/${id}/lines/${at}`)).text;
+		return all;
 	};
 
 	// the timeline, the pane, and one Tool call's line and detail
@@ -4423,14 +4450,15 @@ describe('nightjar ui Session page', () => {
 		expect(lineOf(page, 1)).toContain(
 			'<a href="#call-1" data-at="call-1" aria-controls="tx-pane">'
 		);
-		// the pane holds the words and every Tool call whole, the words shown and the rest hidden until chosen
+		// the pane is drawn with the first line's words alone, shown; every other line's detail is served whole, shown, when it is selected
 		const pane = paneOf(page);
-		expect(pane.match(/<article class="tx-detail"/g)).toHaveLength(4);
+		expect(pane.match(/<article class="tx-detail"/g)).toHaveLength(1);
 		const words = (pane.split('<article class="tx-detail" data-at="passage-1"')[1] ?? '').split(
 			'</article>'
 		)[0];
 		expect(words).not.toContain(' hidden');
-		expect(detailOf(page, 1).startsWith(' aria-labelledby="call-1-h" hidden>')).toBe(true);
+		expect(page.match(/<article class="tx-detail"/g)).toHaveLength(4);
+		expect(detailOf(page, 1).startsWith(' aria-labelledby="call-1-h">')).toBe(true);
 		// the words in full, with their thinking folded under them
 		expect(words).toContain(
 			'<details class="tx-thinking" data-key="thinking-passage-1"><summary>Thinking <small>1 line</small></summary><div class="tx-prose" dir="auto">Which spec?</div></details>'
@@ -4578,8 +4606,11 @@ describe('nightjar ui Session page', () => {
 		expect(timeline).not.toMatch(/<details[^>]* open/);
 		expect(timeline.indexOf('id="passage-1"')).toBeLessThan(timeline.indexOf('fold-1'));
 		expect(timeline.indexOf('id="call-4"')).toBeGreaterThan(timeline.indexOf('</details>'));
-		// the pane still holds the words and every Tool call whole
-		expect(paneOf(page).match(/<article class="tx-detail"/g)).toHaveLength(7);
+		// every Tool call is still served whole, a folded one too
+		expect(
+			new Set([...page.matchAll(/<article class="tx-detail" data-at="([^"]+)"/g)].map((m) => m[1]))
+				.size
+		).toBe(7);
 		expect(detailOf(page, 2)).toContain(
 			'<h2 id="call-2-h">Tool call 2 <small>search · Grep</small></h2>'
 		);
@@ -4657,7 +4688,7 @@ describe('nightjar ui Session page', () => {
 		// the first line is selected until the script reads the address
 		expect(page).toContain('data-at="passage-1" aria-controls="tx-pane" aria-current="true"');
 		expect(page).toContain(
-			'<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0">'
+			'<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0" data-lines="/sessions/sess-1/lines/">'
 		);
 		// the page's own script, which it runs last
 		const script = page.split('<script>').at(-1)?.split('</script>')[0] ?? '';
@@ -4683,7 +4714,7 @@ describe('nightjar ui Session page', () => {
 		expect(page).toContain('<dt>Feature</dt><dd>#261</dd>');
 		expect(page).toContain('<dt>Ticket</dt><dd>#266</dd>');
 		expect(page).toContain('<dt>Kind</dt><dd>fix round</dd>');
-		expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 		expect(page).toContain('<dt>Cost</dt><dd>$1.50</dd>');
 		expect(page).toContain('<dt>Duration</dt><dd>2m 05s</dd>');
 		// a Session that resumed another has a line each; one over the whole Feature has no Ticket
@@ -4698,7 +4729,7 @@ describe('nightjar ui Session page', () => {
 		const page = rendered('sess-1');
 		expect(page).toContain('<dt>Kind</dt><dd>Review</dd>');
 		expect(page).toContain('<dt>Axis</dt><dd>Standards</dd>');
-		expect(page).toContain('<dt>Outcome</dt><dd>changes</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">changes</dd>');
 		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
 		logged({ session: 'sess-2', ticket: null, step: 'review', outcome: 'approve' });
 		expect(rendered('sess-2')).not.toContain('<dt>Axis</dt>');
@@ -4718,7 +4749,7 @@ describe('nightjar ui Session page', () => {
 			outcome: 'built'
 		});
 		const page = rendered('sess-1');
-		expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">built</dd>');
 		expect(page).not.toContain('<dt>Duration</dt>');
 	});
 
@@ -4860,6 +4891,14 @@ describe('nightjar ui Session page', () => {
 		logged();
 		expect(rendered('sess-1')).toContain(
 			'<a class="open" href="/features/261">Open the Logbook of #261</a>'
+		);
+	});
+
+	it('gives its Outcome the end it reads as, so the mark beside the words says done or failed', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ outcome: 'failed: the check stayed red' });
+		expect(rendered('sess-1')).toContain(
+			'<dt>Outcome</dt><dd data-end="failed">failed: the check stayed red</dd>'
 		);
 	});
 
@@ -5089,8 +5128,9 @@ describe('nightjar ui Session page', () => {
 			);
 		const init = { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5' };
 		// what the page says above the Transcript
+		// the trail and the head: the Logbook's link is the trail's, so the head needs none of its own
 		const headOf = (page: string) =>
-			(page.split('<header>')[1] ?? '').split('class="tx-view"')[0] ?? '';
+			(page.split('<nav class="trail"')[1] ?? '').split('class="tx-view"')[0] ?? '';
 
 		it('says its repo, base and branch, its Build and its model, with links to the Logbook at that Build, the commit and the draft pull request', async () => {
 			transcript('sess-1', [init, assistant({ type: 'text', text: 'hello' })]);
@@ -5110,9 +5150,8 @@ describe('nightjar ui Session page', () => {
 			// the Tracker, the Logbook at its Build, the commit and the draft pull request
 			expect(head).toContain('href="https://github.com/o/app/issues/261"');
 			expect(head).toContain('href="https://github.com/o/app/issues/266"');
-			expect(head).toContain(
-				'<a class="open" href="/features/261#build-1">Open the Logbook of #261</a>'
-			);
+			expect(head).toContain('<a href="/features/261#build-1">Logbook</a>');
+			expect(head).not.toContain('Open the Logbook of');
 			expect(head).toContain(
 				'<a class="open ext" href="https://github.com/o/app/commit/0123456789abcdef" target="_blank" rel="noreferrer noopener" title="Open the commit">Open the commit <code>0123456</code></a>'
 			);
@@ -5187,9 +5226,7 @@ describe('nightjar ui Session page', () => {
 			expect(head).toContain('<dt>Try</dt><dd>2nd try</dd>');
 			expect(head).toContain('<dt>Build</dt><dd>2nd Build</dd>');
 			// a repo the run builds in besides the Home repo is named in the Logbook's address
-			expect(head).toContain(
-				'<a class="open" href="/features/261?repo=o%2Fapp#build-2">Open the Logbook of #261</a>'
-			);
+			expect(head).toContain('<a href="/features/261?repo=o%2Fapp#build-2">Logbook</a>');
 			expect(head).toContain('href="https://example.test/commit/0123456789abcdef"');
 			// a pull request address that is no web address is no link
 			expect(head).not.toContain('javascript:');
@@ -5224,10 +5261,40 @@ describe('nightjar ui Session page', () => {
 			expect(head).toContain('<dt>Repo</dt><dd><code>o/app</code></dd>');
 			for (const name of ['Base', 'Branch', 'Build', 'Try', 'Model'])
 				expect(head).not.toContain(`<dt>${name}</dt>`);
-			expect(head).toContain('<a class="open" href="/features/261">Open the Logbook of #261</a>');
+			expect(head).toContain('<a href="/features/261">Logbook</a>');
 			expect(head).not.toContain('/commit/');
 			expect(head).not.toContain('Open the draft pull request');
 		});
+	});
+
+	it('serves one line’s detail at its own address, and nothing for a line, a Session or an address it does not have', async () => {
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'hello' }),
+			assistant({ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } }),
+			{
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'a.ts' }] }
+			}
+		]);
+		await open();
+		const line = await fetch(`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1/lines/call-1`);
+		expect(line.status).toBe(200);
+		expect(line.headers.get('content-security-policy')).toBe("default-src 'none'");
+		const text = await line.text();
+		expect(
+			text.startsWith('<article class="tx-detail" data-at="call-1" aria-labelledby="call-1-h">')
+		).toBe(true);
+		expect(text).toContain('a.ts');
+		for (const path of [
+			'sess-1/lines/call-9',
+			'sess-1/lines/call-1x',
+			'sess-1/lines/call-1/x',
+			'sess-1/lines',
+			'nope/lines/call-1'
+		])
+			expect((await fetch(`http://127.0.0.1:${String(ui?.port)}/sessions/${path}`)).status).toBe(
+				404
+			);
 	});
 
 	it('hides every secret it knows, on the page and in the text a line copies, and leaves the transcript as it was', async () => {
@@ -5262,7 +5329,7 @@ describe('nightjar ui Session page', () => {
 			alive: () => alive,
 			env: { DEPLOY_TOKEN: own, HOME: '/home/someone' }
 		});
-		const page = (await get('/sessions/sess-1')).text;
+		const page = await servedWithLines('sess-1');
 		expect(page).not.toContain(token);
 		expect(page).not.toContain('ghp_');
 		expect(page).not.toContain(own);
@@ -5334,7 +5401,7 @@ describe('nightjar ui Session page', () => {
 			answer('c')
 		]);
 		await open();
-		const page = (await get('/sessions/sess-1')).text;
+		const page = await servedWithLines('sess-1');
 		expect(page).not.toContain(token);
 		// an edit: the lines it lost and gained, each marked by a sign, its file named
 		const edit = detailOf(page, 1);
@@ -5391,7 +5458,7 @@ describe('nightjar ui Session page', () => {
 			answer('b')
 		]);
 		await open();
-		const page = (await get('/sessions/sess-1')).text;
+		const page = await servedWithLines('sess-1');
 		const multi = detailOf(page, 1);
 		expect(multi).toContain(
 			'<h3>Edit 1 of 2</h3><pre class="tx-diff">' +
@@ -5441,7 +5508,7 @@ describe('nightjar ui Session page', () => {
 		const offered = (page: string) => {
 			const command = escape(copyCommand(worktree(), 'sess-1'));
 			return page.includes(
-				`<p class="more">Open a copy in Claude Code: <code>${command}</code> <button type="button" class="copy" data-copy="${command}">copy</button></p>`
+				`<div class="resume"><span id="resume-h">Open a copy in Claude Code</span><button type="button" class="copy" data-copy="${command}" aria-describedby="resume-h">copy</button><code>${command}</code></div>`
 			);
 		};
 
@@ -5605,7 +5672,9 @@ describe('nightjar ui Session page', () => {
 			expect(more?.view).toContain('<li id="passage-1"');
 			// a test run factory.json does not name is a command
 			expect(more?.view).toContain('<li id="call-1" class="tx-call" data-kind="command">');
-			expect(more?.view).toContain('3 passed\n1 failed');
+			// the pane holds only the selected line's detail; the new Tool call's is served on its own
+			expect(more?.view).not.toContain('3 passed\n1 failed');
+			expect((await get('/sessions/sess-1/lines/call-1')).text).toContain('3 passed\n1 failed');
 			expect(more?.done).toBe(false);
 
 			grow(assistant({ type: 'text', text: 'all green' }));
@@ -5616,7 +5685,7 @@ describe('nightjar ui Session page', () => {
 			const ended = await next(reader);
 			expect(ended?.done).toBe(true);
 			expect(ended?.head).not.toContain('running');
-			expect(ended?.head).toContain('<dt>Outcome</dt><dd>built</dd>');
+			expect(ended?.head).toContain('<dt>Outcome</dt><dd data-end="done">built</dd>');
 			// the stream stops sending
 			expect(await next(reader)).toBeNull();
 		});
@@ -5663,12 +5732,13 @@ describe('nightjar ui Session page', () => {
 			logged();
 			await open();
 			const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1`);
-			expect(got.headers.get('content-security-policy')).not.toContain('connect-src');
+			// it follows nothing, but asks this server for each line's detail as it is selected
+			expect(got.headers.get('content-security-policy')).toContain("connect-src 'self';");
 			const page = await got.text();
 			expect(page).not.toContain('data-events');
 			expect(page).not.toContain('EventSource');
 			expect(page).not.toContain('<span class="state"');
-			expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			expect(page).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 			// its Transcript, with nothing to follow
 			expect(page).toContain('<li id="passage-1" class="tx-passage">');
 			expect(page).not.toContain('id="follow"');
@@ -5692,7 +5762,7 @@ describe('nightjar ui Session page', () => {
 				'data-events="/sessions/sess-1/events?from=today"'
 			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
-			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
+			expect(page).toContain('<dt>Outcome</dt><dd data-end="done">built</dd>');
 			const events = await fetch(eventsUrl());
 			const reader = defined(events.body, 'event stream').getReader();
 			expect((await next(reader))?.done).toBe(false);
@@ -6056,10 +6126,10 @@ describe('nightjar ui Session page', () => {
 			expect(other).toContain('aria-label="Session try-3"');
 			// the header of each: its id, its Ticket, its outcome and its cost
 			expect(mine).toContain('<header><h2>Session</h2> <span>try-2</span></header>');
-			expect(mine).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			expect(mine).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 			expect(mine).toContain('<dt>Cost</dt><dd>$1.25</dd>');
 			expect(other).toContain('<header><h2>Session</h2> <span>try-3</span></header>');
-			expect(other).toContain('<dt>Outcome</dt><dd>round 3</dd>');
+			expect(other).toContain('<dt>Outcome</dt><dd data-end="done">round 3</dd>');
 			expect(other).toContain('<dt>Cost</dt><dd>$2.00</dd>');
 			// each its own Transcript, in a region that scrolls by itself and takes the keyboard
 			expect(mine).toContain('Second try edits the ledger');

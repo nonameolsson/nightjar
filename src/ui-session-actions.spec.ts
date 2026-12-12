@@ -287,9 +287,9 @@ describe('the Session page’s actions', () => {
 			expect(page).not.toContain('data-sresult');
 			expect(page).not.toContain('function sactClick');
 		}
-		// an ended Session's page then posts nothing, so it may connect nowhere
+		// an ended Session's page then posts nothing, and connects only to this server, for each line's detail as it is selected
 		const ended = await fetch(`${base()}/sessions/s-2`);
-		expect(ended.headers.get('content-security-policy')).not.toContain('connect-src');
+		expect(ended.headers.get('content-security-policy')).toContain("connect-src 'self';");
 	});
 
 	it('carries the place a press’s result shows, the script that posts it, and a policy that lets it post to the page alone', async () => {
@@ -438,7 +438,7 @@ describe('the Session page’s header, drawn', () => {
 	it('holds a button for each action offered, Stop last, then the place a press’s result shows and the script that posts it', () => {
 		const page = drawn(['giveGo', 'takeOver']);
 		expect(headOf(page)).toContain(
-			'</header><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
+			'</span><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact go" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
 		);
 		expect(page).toContain('<p class="fresult sresult" data-sresult role="status" hidden></p>');
 		expect(page).toContain('function sactClick');
@@ -687,7 +687,7 @@ describe('the Feature page’s Give the Go', () => {
 		const banner = bannerOf(page);
 		expect([...banner.matchAll(/<button/g)]).toHaveLength(1);
 		expect(banner).toContain(
-			'<button type="button" class="fact" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
+			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
 		);
 		expect(banner.indexOf('Reply in the Review thread')).toBeLessThan(
 			banner.indexOf('data-saction')

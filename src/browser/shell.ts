@@ -12,21 +12,65 @@ document.addEventListener('change', (e) => {
 	if (menu instanceof HTMLSelectElement && menu.dataset.sideRepos !== undefined)
 		location.href = '/?repo=' + encodeURIComponent(menu.value) + '#fleet';
 });
-// a copy button puts its command on the clipboard
+// a copy button puts its command on the clipboard and says so on itself for a moment. Where the page may not write the clipboard (an address that is not this machine's, or a refused permission), it selects the command beside the button instead, for Cmd/Ctrl+C. A second press while it says so starts the moment again rather than keeping the word.
+const copyTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 document.addEventListener('click', (e) => {
 	const button = e.target instanceof Element ? e.target.closest('button[data-copy]') : null;
 	if (!(button instanceof HTMLElement)) return;
 	const text = button.dataset.copy;
 	if (text === undefined) return;
-	try {
-		void navigator.clipboard.writeText(text).then(() => {
-			const was = button.textContent;
-			button.textContent = 'copied';
+	button.dataset.label ??= button.textContent;
+	const label = button.dataset.label;
+	// the word on the button is for the eye; a screen reader hears the same news from one polite status the page keeps for it
+	const heard = (news: string) => {
+		const status = document.getElementById('copy-said');
+		if (status) {
+			status.textContent = news;
+			return;
+		}
+		// a status made now is heard only once it is in the page, so its first news waits a moment
+		const made = document.createElement('p');
+		made.id = 'copy-said';
+		made.className = 'sr';
+		made.setAttribute('role', 'status');
+		document.body.append(made);
+		setTimeout(() => {
+			made.textContent = news;
+		}, 100);
+	};
+	const say = (word: string) => {
+		heard(
+			word === 'copied'
+				? 'Copied the command.'
+				: word === 'selected'
+					? 'Could not copy it: the command is selected, press Command or Control C.'
+					: 'Could not copy it.'
+		);
+		button.textContent = word;
+		clearTimeout(copyTimers.get(button));
+		copyTimers.set(
+			button,
 			setTimeout(() => {
-				button.textContent = was;
-			}, 1500);
-		});
-	} catch {}
+				button.textContent = label;
+			}, 1500)
+		);
+	};
+	const select = () => {
+		const code = button.parentElement?.querySelector('code');
+		const range = document.createRange();
+		if (code) range.selectNodeContents(code);
+		const selection = getSelection();
+		selection?.removeAllRanges();
+		if (code) selection?.addRange(range);
+		say(code ? 'selected' : 'not copied');
+	};
+	try {
+		navigator.clipboard.writeText(text).then(() => {
+			say('copied');
+		}, select);
+	} catch {
+		select();
+	}
 });
 // the Case file button fetches the Markdown the page serves and puts it on the clipboard; the write begins inside the click, with the text still to come, as Safari asks
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;

@@ -1,7 +1,7 @@
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { sessionPassages } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
+import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
 
 const assistant = (content: object[], message: object = {}) =>
 	JSON.stringify({ type: 'assistant', message: { ...message, content } });
@@ -27,10 +27,42 @@ const detailOf = (page: string, n: number | string) =>
 	).split('</article>')[0] ?? '';
 
 describe('transcriptView', () => {
+	it('draws a pane with only the first line’s detail when asked to, and serves any line’s detail whole and shown', () => {
+		const lines = [
+			assistant([{ type: 'text', text: 'Reading the views.' }]),
+			assistant([tool('a', 'Bash', { command: 'npm test' })]),
+			user([result('a', '3 passed')])
+		];
+		const found = sessionPassages(lines, { env: {}, check: [] });
+		const page = transcriptView(found, [], 'sess-1', {
+			kind: 'chosen',
+			lines: '/sessions/sess-1/lines/'
+		});
+		expect(page).toContain('data-lines="/sessions/sess-1/lines/"');
+		expect(page.match(/<article class="tx-detail"/g)).toHaveLength(1);
+		expect(page).toContain('data-at="passage-1"');
+		expect(page).not.toContain('3 passed');
+		const call = String(transcriptDetail(found, [], 'sess-1', 'call-1'));
+		expect(call).toContain(
+			'<article class="tx-detail" data-at="call-1" aria-labelledby="call-1-h">'
+		);
+		expect(call).toContain('3 passed');
+		expect(transcriptDetail(found, [], 'sess-1', 'call-9')).toBeNull();
+		// drawn whole by default, every line's detail in the pane
+		expect(drawn(lines).match(/<article class="tx-detail"/g)).toHaveLength(2);
+	});
+
 	it('says plainly when the Transcript has nothing to show yet', () => {
 		const page = drawn([JSON.stringify({ type: 'system', subtype: 'init' })]);
 		expect(page).toContain('The Transcript has nothing to show yet.');
 		expect(page).not.toContain('tx-pane');
+	});
+
+	it('says its keys to a screen reader only, as the Article writes them and the page shows no legend', () => {
+		const page = drawn([assistant([{ type: 'text', text: 'Reading the views.' }])]);
+		expect(page).toContain(
+			'<p class="tx-keys sr">Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</p>'
+		);
 	});
 
 	it("tags a Tool call the Session's settings refused, on its line and in the pane", () => {
@@ -508,7 +540,7 @@ describe('transcriptView', () => {
 		);
 		// the follow script names the Tool call to select once it has drawn the Tool calls again
 		expect(TRANSCRIPT_SCRIPT.source).toMatch(
-			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*if \(e instanceof CustomEvent && typeof e\.detail === 'string'\)\s*select\(e\.detail, \{\}\);/
+			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*fetched\.clear\(\);\s*if \(e instanceof CustomEvent && typeof e\.detail === 'string'\)\s*select\(e\.detail, \{\}\);/
 		);
 		// a click, a key, a jump or the address is the person's choice, and stops following
 		expect(TRANSCRIPT_SCRIPT.source).toMatch(

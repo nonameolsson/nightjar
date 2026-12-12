@@ -128,10 +128,13 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .prose blockquote { border-left: 2px solid var(--line-strong); color: var(--muted); padding-left: 14px; }
 /* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
 .trail { min-width: 0; }
-.trail ol { align-items: center; display: flex; flex-wrap: wrap; gap: 0 6px; margin: 0; }
-.trail li { align-items: center; color: var(--muted); display: inline-flex; gap: 6px; min-width: 0; }
+.trail ol { align-items: center; display: flex; gap: 0 6px; margin: 0; }
+/* the trail keeps to one line: its second part (the Feature and its title, or a Workflow's name) gives way with an ellipsis, the short parts around it never do */
+.trail li { align-items: center; color: var(--muted); display: inline-flex; flex: none; gap: 6px; min-width: 0; }
+.trail li:nth-child(2) { flex: 0 1 auto; }
+.trail li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trail li + li::before { content: "›"; content: "›" / ""; color: var(--muted); }
-.trail a { align-items: center; color: var(--muted); display: inline-flex; max-width: 24rem; min-height: 24px; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.trail a { color: var(--muted); display: block; line-height: 24px; max-width: 24rem; min-height: 24px; min-width: 0; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .trail a:hover { color: var(--ink); text-decoration: underline; }
 .trail [aria-current="page"] { color: var(--ink); font-weight: 500; }
 #scroll { background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 12px 12px; border-top: 0; box-shadow: var(--shadow-panel); grid-area: main; margin: 0 8px 8px 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -170,6 +173,8 @@ header { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; min
 h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 header span { color: var(--muted); font-size: 12px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
+/* the Session page's one move (Give the Go, Take over, Stop) ends its heading's line rather than taking a line of its own between the heading and its facts */
+header > .sactions { margin: 0 0 0 auto; }
 header .state { background: var(--surface-3); border-radius: 6px; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 8px; }
 header .stale { color: var(--ask); }
 /* the run header reads as identity at its left (the repo and how the run stands) and freshness at its right (when the Tracker and the Code host were read), its numbers on the line under them */
@@ -963,6 +968,13 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .run dt { color: var(--muted); font-size: 12px; font-weight: 500; }
 .run dd { margin: 0; overflow-wrap: anywhere; }
 .run .more { margin: 8px 0 0; padding: 0; }
+/* the head's links on read as links, the Code host's as plainly as the Logbook's */
+.run .more a.ext { text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
+.run .more a.ext:hover { text-decoration-color: currentColor; }
+/* the command that opens a copy in Claude Code: its label and copy button on one line, the command under them as a block that wraps anywhere, so a long worktree path never runs off the panel */
+.resume { align-items: center; color: var(--muted); display: grid; font-size: 12px; gap: 4px 8px; grid-template-columns: auto auto 1fr; margin: 8px 0 4px; max-width: 64rem; }
+.resume button.copy { margin-left: 0; }
+.resume code { color: var(--ink); display: block; grid-column: 1 / -1; line-height: 1.6; overflow-wrap: anywhere; padding: 6px 10px; white-space: pre-wrap; }
 /* the Session page's head (and each side of a compare): the ledger's facts and where it sits, each a line of name and value pairs, no box; a Hairline under the last one */
 :is(#panels, #session-head, .cmp-head) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
 :is(#panels, #session-head, .cmp-head) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
@@ -1009,7 +1021,16 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log summary small::before, .log summary em::before, .log .out > span small::before { color: var(--muted); content: "·"; content: "·" / ""; margin-inline-end: 6px; }
 .log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
 .run dl > div.refused { grid-column: 1 / -1; }
-.run .refused code { display: inline-block; margin: 0 4px 2px 0; }
+/* a Session's end leads its Outcome as a 10px mark in the end's hue, the word beside it: done Built's green disc, failed Fault Red's ring with a cross, questions and gave up the person's amber diamond, stopped and paused a Muted ring */
+.run dd[data-end]::before { border-radius: 50%; content: ""; display: inline-block; flex: none; height: 10px; margin-inline-end: 6px; vertical-align: -1px; width: 10px; }
+.run dd[data-end="done"]::before { background: var(--built); }
+.run dd[data-end="failed"]::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
+.run dd:is([data-end="questions"], [data-end="gaveUp"])::before { background: var(--ask); border-radius: 1px; height: 8px; margin-inline: 1px 7px; transform: rotate(45deg); width: 8px; }
+.run dd:is([data-end="stopped"], [data-end="paused"])::before { box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* Refused is the timeline's refused tag, the amber wash of a move the person makes (allowing a command), so the head and the timeline name it alike */
+.run .refused dt { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font-size: 11.5px; padding: 0 8px; }
+.run .refused dd > code { display: block; margin: 0 0 2px; max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
+.run .refused dt { align-self: start; line-height: 20px; }
 .book .run dl > div.refused { flex-basis: 100%; }
 .book .run dl > div.refused::before { content: none; }
 .book .run dl > div.refused dt { clip: auto; clip-path: none; height: auto; margin-inline-end: 6px; overflow: visible; position: static; white-space: normal; width: auto; }
@@ -1115,7 +1136,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: 13.5px; font-weight: 600; margin: 14px 0 4px; }
 .tx-detail .md pre { color: var(--ink); }
 .tx-detail .md pre code { background: none; padding: 0; }
-.tx-detail pre { max-height: none; }
+.tx-detail pre { max-height: none; overflow-wrap: anywhere; }
 .tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
 .tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
 .tx-jump { font-size: 12px; margin: 4px 0 0; }
@@ -1151,6 +1172,10 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-results-list { margin: 0; }
 .tx-results-list > li + li { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
 .tx-results-list h3 small { font-weight: 400; }
+.tx-results-list > li > h3::before { border-radius: 50%; content: ""; display: inline-block; height: 10px; margin-inline-end: 6px; vertical-align: -1px; width: 10px; }
+.tx-results-list > li:is([data-result="check"], [data-result="quick"]) > h3::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
+.tx-results-list > li[data-result="flaky"] > h3::before { background: var(--built); }
+.tx-results-list > li > h3 { color: var(--ink); }
 .tx-results-list p { margin: 4px 0 0; }
 .tx-results-list ul { margin: 4px 0 0; padding-inline-start: 18px; }
 .tx-results-list pre { max-height: 14rem; }
@@ -1631,6 +1656,9 @@ tbody tr[data-state]:hover { background: var(--surface-2); }
 .fleet td.col-act button.fact.take { grid-column: 1; }
 .fleet td.col-act button.fact:is(.go, .stop) { grid-column: 2; }
 /* the action its Cause's move names: an Ink border and semibold, the one to press, without a fill that would outshout an armed ask */
+/* Give the Go on a Session's page is the page's one filled button, as everywhere (The One Filled Button Rule); armed for its second press it takes the fault wash like any action */
+.sactions button.fact.go:not([data-armed="true"]) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
+.sactions button.fact.go:not([data-armed="true"]):hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
 .fleet button.fact[data-suggested]:not([data-armed="true"]) { border-color: var(--ink); font-weight: 600; }
 .fleet button.fact[aria-disabled="true"] { color: var(--muted); cursor: progress; }
 /* a reason row's Give the Go to every Feature with its Cause: a quiet bordered button, as the line's own */
@@ -1941,7 +1969,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-row + .wf-row .wf-sum dt { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 	.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }
 	.tx-timeline { padding-inline-end: 16px; }
-	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; max-height: calc(100dvh - 72px); overflow: auto; padding-block: 4px 8px; padding-inline: 16px 0; position: sticky; top: 0; }
+	/* the pane starts at the Transcript's rule, its heading on the Transcript heading's line, rather than 20px above both */
+	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; margin-top: 20px; max-height: calc(100dvh - 72px); overflow: auto; padding-block: 10px 8px; padding-inline: 16px 0; position: sticky; top: 0; }
 	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.cmp-scroll { max-height: calc(100dvh - 120px); }
 	.mwin { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
@@ -1957,6 +1986,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 @media (pointer: coarse) {
 	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
+	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
