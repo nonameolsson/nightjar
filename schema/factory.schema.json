@@ -297,6 +297,15 @@
 				"description": "One runner: its test files and the command that runs them"
 			}
 		},
+		"tripwires": {
+			"description": "Globs of the repo's own guarded files, from the repo root, such as \"migrations/**\". A change to one that neither the Feature nor a Ticket names holds the Feature for a person (a Tripwire). They add to Nightjar's own guarded files, such as the check's config, the CI workflows and factory.json, and never remove from them.",
+			"minItems": 1,
+			"type": "array",
+			"items": {
+				"type": "string",
+				"pattern": "\\S"
+			}
+		},
 		"allowedCommands": {
 			"type": "array",
 			"items": {

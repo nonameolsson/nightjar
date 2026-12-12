@@ -15157,6 +15157,52 @@ describe('a Tripwire', () => {
 		expect(bodyOf(world)).toContain('## Tripwires');
 		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
 	});
+
+	describe("with the repo's own globs in factory.json's tripwires", () => {
+		const GLOBS = { tripwires: ['migrations/**', 'infra/**'] };
+
+		it('hands the Feature back for a file a glob matches that no Ticket names', async () => {
+			const world = touching({ 'migrations/001.sql': 'create table t (id int);\n' });
+			await buildFeature(deps(world), setup(world, GLOBS), '1');
+
+			expect(bodyOf(world)).toContain(
+				"- `migrations/001.sql`: one of the repo's own guarded files (factory.json's tripwires)"
+			);
+			expect(handedCauses(world)).toEqual(['tripwire']);
+			expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
+		});
+
+		it('leaves the same file alone without the key', async () => {
+			const world = touching({ 'migrations/001.sql': 'create table t (id int);\n' });
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(bodyOf(world)).not.toContain('## Tripwires');
+			expect(handedCauses(world)).toEqual([]);
+		});
+
+		it('is lifted by a Ticket that names the file', async () => {
+			const world = touching({ 'migrations/001.sql': 'create table t (id int);\n' });
+			world.tracker.add({
+				id: '3',
+				title: 'Add the table',
+				signals: ['ready'],
+				blockedBy: ['2'],
+				body: 'Create the table in migrations/001.sql.\n\n### Acceptance criteria\n\n- [ ] it works'
+			});
+			await buildFeature(deps(world), setup(world, GLOBS), '1');
+
+			expect(bodyOf(world)).not.toContain('## Tripwires');
+			expect(handedCauses(world)).toEqual([]);
+		});
+
+		it("still trips on Nightjar's own guarded paths, whatever the key holds", async () => {
+			const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+			await buildFeature(deps(world), setup(world, GLOBS), '1');
+
+			expect(bodyOf(world)).toContain('- `package.json`: a file the check reads');
+			expect(handedCauses(world)).toEqual(['tripwire']);
+		});
+	});
 });
 
 // a person read the Tripwire the draft listed and gave the Go again: the same file is not handed back twice (docs/adr/0050)

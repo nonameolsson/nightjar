@@ -422,6 +422,8 @@ export interface Setup extends WorkflowSettings {
 	readonly rules?: string;
 	// the files the Review reads from the base branch, besides CLAUDE.md and AGENTS.md: factory.json's review.standards and rules
 	readonly reviewFiles?: { readonly standards?: string; readonly rules?: string };
+	// factory.json's tripwires: the repo's own guarded globs, which add to Nightjar's list and never remove from it
+	readonly tripwires?: readonly string[];
 	// factory.json's setup: run once in each new worktree, before the first session
 	readonly setupCommand?: string;
 	// factory.json's tests: the test files and how to run them, which a Ticket's Proof run reads; none, no Proof run
@@ -5202,7 +5204,7 @@ function handOverConflicts(
 
 // The Tripwires of a Feature's branch as it stands (docs/adr/0050): its whole diff with its base, read against `texts`, the Feature's and its built Tickets', and against the Tripwires the Feature's Logbook says a person was shown on this branch, which do not fire again while their file's content is the same. Every push of the branch is followed by this, whichever round made it.
 async function branchTripwires(
-	setup: Pick<Setup, 'reviewFiles'>,
+	setup: Pick<Setup, 'reviewFiles' | 'tripwires'>,
 	logbook: Pick<Logbook, 'read'>,
 	feature: Pick<Feature, 'id'>,
 	tree: Worktree,
@@ -5214,7 +5216,7 @@ async function branchTripwires(
 		added,
 		texts,
 		rules: reviewRuleFiles(setup.reviewFiles),
-		globs: [],
+		globs: setup.tripwires ?? [],
 		shown: shownOnBranch(logbook.read(feature.id) ?? [], tree.at.branch)
 	});
 }

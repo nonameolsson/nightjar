@@ -404,6 +404,32 @@ describe('loadConfig', () => {
 		expect(refusal()).toContain(`factory.json: ${said}`);
 	});
 
+	it("loads the repo's own guarded globs of tripwires, and sets none by itself", () => {
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('tripwires');
+		write({ ...VALID, tripwires: ['migrations/**', 'infra/**'] });
+		expect(loadConfig(root).tripwires).toEqual(['migrations/**', 'infra/**']);
+	});
+
+	it.each([
+		['an absolute glob', '/etc/**'],
+		['a glob that leaves the repo', '../other/**'],
+		['a glob with .. inside', 'a/../../b/**']
+	])('refuses a tripwires entry that is %s, naming it', (_, glob) => {
+		write({ ...VALID, tripwires: ['migrations/**', glob] });
+		const said = refusal();
+		expect(said).toContain('factory.json: tripwires.1: ');
+		expect(said).toContain(JSON.stringify(glob));
+	});
+
+	it.each([
+		['an empty list', []],
+		['an empty glob', [' ']]
+	])('refuses tripwires with %s', (_, tripwires) => {
+		write({ ...VALID, tripwires });
+		expect(refusal()).toMatch(/^factory\.json: tripwires/m);
+	});
+
 	it('loads a quick check, sets none by itself, and refuses an empty one', () => {
 		write(VALID);
 		expect(loadConfig(root)).not.toHaveProperty('quickCheck');

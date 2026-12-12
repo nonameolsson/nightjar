@@ -212,6 +212,12 @@ Type: `array of string`
 
 Globs of the files a test needs beside it, such as fixtures, stand-ins and page objects: each one the Feature changed is copied onto the base with the tests. A Ticket that changes only test and support files gets no Proof run.
 
+## `tripwires` Unreleased
+
+Type: `array of string`
+
+Globs of the repo's own guarded files, from the repo root, such as "migrations/**". A change to one that neither the Feature nor a Ticket names holds the Feature for a person (a Tripwire). They add to Nightjar's own guarded files, such as the check's config, the CI workflows and factory.json, and never remove from them.
+
 ## `allowedCommands`
 
 Type: `array of string`

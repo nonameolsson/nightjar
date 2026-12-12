@@ -63,6 +63,18 @@ A test that passes without the change shows nothing. List your test files and ho
 
 Proof changes no Signal and no verdict. The full rules are in [Proof](proof.md).
 
+### `tripwires`: guard more of your files
+
+Nightjar holds a Feature for you when its branch changes what judges it and no Ticket asked: the check's config, the CI workflows, `factory.json` and the rules files the Review reads ([Tripwires](run.md#tripwires)). List the globs of files that matter in your repo, from the repo root, and a change to one is held the same way:
+
+```json
+"tripwires": ["migrations/**", "infra/**"]
+```
+
+- They only add to Nightjar's own list. Nothing in this key removes a guarded file from it.
+- A Ticket or the Feature that names a file, by its path or its file name, lifts its Tripwire before the build, as for any other guarded file.
+- A glob that is absolute or leaves the repo (`/etc/**`, `../other/**`) is refused, naming it, as the `tests` globs are. An empty list is refused too: leave the key out instead.
+
 ### `model` and `effort`: how hard the agent works
 
 The defaults for every Session:
