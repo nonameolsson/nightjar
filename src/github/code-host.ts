@@ -27,7 +27,7 @@ import type {
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
-import { firstLine, pushFault, type Run } from '../git.js';
+import { firstLine, pushFault, type Env, type Run } from '../git.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
@@ -39,8 +39,17 @@ import { newSideLines } from './diff.js';
 import { Kept, type KeptRead } from './kept.js';
 import { GitHubTrust } from './trust.js';
 
-// git in `cwd`, reading `input` on stdin when it is given
-export type GitRunner = (args: readonly string[], cwd: string, input?: string) => Promise<Run>;
+// git in `cwd`, reading `input` on stdin when it is given, with `env` added to its environment when it is given
+export type GitRunner = (
+	args: readonly string[],
+	cwd: string,
+	input?: string,
+	env?: Env
+) => Promise<Run>;
+
+// What a git push says when GitHub refused the token it carried: a token it does not know, or one that may not write the repo.
+const TOKEN_REFUSED =
+	/Authentication failed|Invalid username or token|returned error: 40[13]|Permission to .* denied/i;
 
 // What one git command of the evidence commit gave: its output, trimmed, or why it failed.
 type Plumbed =
@@ -59,6 +68,8 @@ export interface GitHubCodeHostOptions {
 	readonly mark?: string;
 	// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
 	readonly actingLogin?: () => Promise<string>;
+	// a token of the Nightjar App for this repo, which a push carries as a header (docs/adr/0050); left out without an App, when git pushes with its own credentials
+	readonly pushToken?: () => Promise<string>;
 }
 
 // How long a kept answer about something that changes without touching the pull request lasts, when the glance could not be read: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
@@ -456,9 +467,11 @@ export class GitHubCodeHost implements CodeHost {
 		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
 		this.mark = options.mark ?? DEFAULT_MARK;
 		this.actingLogin = options.actingLogin;
+		this.pushToken = options.pushToken;
 	}
 
 	private readonly actingLogin: (() => Promise<string>) | undefined;
+	private readonly pushToken: (() => Promise<string>) | undefined;
 
 	readonly branchPrefixes: readonly string[];
 
@@ -474,10 +487,43 @@ export class GitHubCodeHost implements CodeHost {
 		return this.kept.get(key, `${p.updated_at} ${p.head.sha}`, read, options);
 	}
 
+	// Where a push goes and what it adds to git's environment. Without a Nightjar App it goes to origin with git's own credentials. With one, it goes to the repo's https address, as an origin that is an ssh remote would ignore a header and push as the person, and carries the App's token as a header for github.com alone: never in a URL or a config file, and with no credential helper to ask the person's login once the token is refused.
+	private async pushTo(): Promise<{ remote: string; upstream: string[]; env: Env | undefined }> {
+		if (this.pushToken === undefined) return { remote: 'origin', upstream: ['-u'], env: undefined };
+		const basic = Buffer.from(`x-access-token:${await this.pushToken()}`).toString('base64');
+		return {
+			remote: `https://github.com/${this.repo}.git`,
+			upstream: [],
+			env: {
+				GIT_TERMINAL_PROMPT: '0',
+				GIT_CONFIG_COUNT: '2',
+				GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+				GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+				GIT_CONFIG_KEY_1: 'credential.helper',
+				GIT_CONFIG_VALUE_1: ''
+			}
+		};
+	}
+
+	// A refused push said as one: of the App's token, when the push carried it and GitHub did not take it.
+	private pushRefusal(err: string): string {
+		if (this.pushToken !== undefined && TOKEN_REFUSED.test(err)) {
+			return `GitHub refused the Nightjar App's token (${pushFault(err)}); Nightjar does not push as you instead, so check that the App is installed on ${this.repo} with write access to its contents`;
+		}
+		return pushFault(err);
+	}
+
 	async push(folder: string, branch: string): Promise<void> {
-		const got = await this.git(['push', '-q', '-u', 'origin', `HEAD:refs/heads/${branch}`], folder);
+		const to = await this.pushTo();
+		const got = await this.git(
+			['push', '-q', ...to.upstream, to.remote, `HEAD:refs/heads/${branch}`],
+			folder,
+			undefined,
+			to.env
+		);
 		if (got.missing) throw new GitHubFailure('git is not on the PATH.');
-		if (!got.ok) throw new GitHubFailure(`git could not push ${branch}: ${pushFault(got.err)}`);
+		if (!got.ok)
+			throw new GitHubFailure(`git could not push ${branch}: ${this.pushRefusal(got.err)}`);
 	}
 
 	// GitHub has no API to put an image in a pull request's body, so the screenshots go on a branch of their own (docs/adr/0025): one commit with no parent, holding only them, force-pushed to EVIDENCE_PREFIX and the branch's name. It is made with git's plumbing, which writes objects and nothing else, so the Feature's branch, index and working tree are never touched. Each link names the commit, so a later build's push leaves an earlier draft's images where they were.
@@ -501,14 +547,14 @@ export class GitHubCodeHost implements CodeHost {
 		const made = await this.evidenceCommit(folder, branch, each);
 		if (!made.ok)
 			return unattached(`git could not make the commit of ${ref}: ${firstLine(made.why)}`);
-		const pushed = await this.plumbing(folder, [
-			'push',
-			'-q',
-			'--force',
-			'origin',
-			`${made.out}:refs/heads/${ref}`
-		]);
-		if (!pushed.ok) return unattached(`git could not push ${ref}: ${pushFault(pushed.why)}`);
+		const to = await this.pushTo();
+		const pushed = await this.plumbing(
+			folder,
+			['push', '-q', '--force', to.remote, `${made.out}:refs/heads/${ref}`],
+			undefined,
+			to.env
+		);
+		if (!pushed.ok) return unattached(`git could not push ${ref}: ${this.pushRefusal(pushed.why)}`);
 		return [
 			...each.map(([name, file]) => ({
 				file,
@@ -551,9 +597,10 @@ export class GitHubCodeHost implements CodeHost {
 	private async plumbing(
 		folder: string,
 		args: readonly string[],
-		input?: string
+		input?: string,
+		env?: Env
 	): Promise<Plumbed> {
-		const got = await this.git(args, folder, input).catch((fault: unknown): Run => ({
+		const got = await this.git(args, folder, input, env).catch((fault: unknown): Run => ({
 			ok: false,
 			out: '',
 			err: fault instanceof Error ? fault.message : String(fault),

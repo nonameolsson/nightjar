@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Pull } from '../code-host.js';
-import type { Run } from '../git.js';
+import { run, type Env, type Run } from '../git.js';
+import { PassingFault } from '../passing-fault.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure } from './api.js';
 import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
@@ -43,6 +47,152 @@ describe('GitHubCodeHost', () => {
 		expect(ran).toEqual([
 			{ args: ['push', '-q', '-u', 'origin', 'HEAD:refs/heads/factory/1-a'], cwd: '/work/1-a' }
 		]);
+	});
+
+	describe('with a Nightjar App', () => {
+		const ran: { args: readonly string[]; env: Env | undefined }[] = [];
+		const recording =
+			(result: Run): GitRunner =>
+			(args, _cwd, _input, env) => {
+				ran.push({ args, env });
+				return Promise.resolve(result);
+			};
+		const pushed: Run = { ok: true, out: '', err: '', missing: false };
+		const token = () => Promise.resolve('ghs_1');
+		beforeEach(() => {
+			ran.length = 0;
+		});
+
+		it("pushes to the repo's https address with the token as a header for github.com alone", async () => {
+			await new GitHubCodeHost('o/r', fakeGh().gh, recording(pushed), { pushToken: token }).push(
+				'/work/1-a',
+				'factory/1-a'
+			);
+			expect(ran).toEqual([
+				{
+					args: ['push', '-q', 'https://github.com/o/r.git', 'HEAD:refs/heads/factory/1-a'],
+					env: {
+						GIT_TERMINAL_PROMPT: '0',
+						GIT_CONFIG_COUNT: '2',
+						GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+						GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from('x-access-token:ghs_1').toString('base64')}`,
+						GIT_CONFIG_KEY_1: 'credential.helper',
+						GIT_CONFIG_VALUE_1: ''
+					}
+				}
+			]);
+			// no argument holds the token
+			expect(JSON.stringify(ran[0]?.args)).not.toContain('ghs_1');
+		});
+
+		it('names the App when its token is refused, and pushes once, never as the person', async () => {
+			const refused = failed(
+				"remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/o/r.git/'"
+			);
+			const fault: unknown = await new GitHubCodeHost('o/r', fakeGh().gh, recording(refused), {
+				pushToken: token
+			})
+				.push('/w', 'factory/1-a')
+				.catch((e: unknown) => e);
+			if (!(fault instanceof GitHubFailure)) throw fault;
+			expect(fault.message).toMatch(
+				/^git could not push factory\/1-a: GitHub refused the Nightjar App's token \(.*\); Nightjar does not push as you instead/
+			);
+			expect(ran).toHaveLength(1);
+		});
+
+		it('says a push that failed for another reason as it is', async () => {
+			const rejected = failed(' ! [rejected]        HEAD -> factory/1-a (fetch first)');
+			await expect(
+				new GitHubCodeHost('o/r', fakeGh().gh, recording(rejected), { pushToken: token }).push(
+					'/w',
+					'factory/1-a'
+				)
+			).rejects.toThrow(
+				new GitHubFailure(
+					'git could not push factory/1-a: ! [rejected] HEAD -> factory/1-a (fetch first)'
+				)
+			);
+		});
+
+		it('does not push when no token can be had, so nothing goes out as the person', async () => {
+			const fault = new PassingFault('the Nightjar App got no token for o/r');
+			const host = new GitHubCodeHost('o/r', fakeGh().gh, recording(pushed), {
+				pushToken: () => Promise.reject(fault)
+			});
+			await expect(host.push('/w', 'factory/1-a')).rejects.toBe(fault);
+			expect(ran).toEqual([]);
+		});
+
+		it("sends the evidence ref's push with the token too", async () => {
+			const git: GitRunner = (args, _cwd, _input, env) => {
+				if (args[0] === 'push') ran.push({ args, env });
+				const out = args[0] === 'hash-object' ? 'blob1\n' : 'abc123\n';
+				return Promise.resolve<Run>({ ok: true, out, err: '', missing: false });
+			};
+			const links = await new GitHubCodeHost('o/r', fakeGh().gh, git, {
+				pushToken: token
+			}).attachEvidence('/w', 'factory/1-a', ['/w/shot.png']);
+			expect(links).toHaveLength(1);
+			expect(ran).toHaveLength(1);
+			expect(ran[0]?.args.slice(0, 4)).toEqual([
+				'push',
+				'-q',
+				'--force',
+				'https://github.com/o/r.git'
+			]);
+			expect(ran[0]?.env).toMatchObject({
+				GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+				GIT_CONFIG_KEY_1: 'credential.helper',
+				GIT_CONFIG_VALUE_1: ''
+			});
+			expect(ran[0]?.env?.GIT_CONFIG_VALUE_0).toMatch(/^Authorization: Basic /);
+		});
+
+		it('leaves the token in no git config and no remote, with real git', async () => {
+			const base = await mkdtemp(join(tmpdir(), 'nightjar-github-push-'));
+			try {
+				const origin = join(base, 'origin.git');
+				const folder = join(base, 'work');
+				// the repo's https address is answered by a bare repo of our own, as git's own config can say
+				const config = join(base, 'gitconfig');
+				await writeFile(config, `[url "${origin}"]\n\tinsteadOf = https://github.com/o/r.git\n`);
+				const env = {
+					...process.env,
+					GIT_CONFIG_GLOBAL: config,
+					GIT_CONFIG_NOSYSTEM: '1',
+					GIT_AUTHOR_NAME: 'Test',
+					GIT_AUTHOR_EMAIL: 'test@example.com',
+					GIT_COMMITTER_NAME: 'Test',
+					GIT_COMMITTER_EMAIL: 'test@example.com'
+				};
+				const git = async (args: readonly string[], cwd: string) => {
+					const got = await run('git', args, cwd, env);
+					if (!got.ok) throw new Error(`git ${args.join(' ')} failed: ${got.err}`);
+					return got.out.trim();
+				};
+				await git(['init', '-q', '--bare', '-b', 'main', origin], base);
+				await git(['init', '-q', '-b', 'main', folder], base);
+				await git(['commit', '-q', '--allow-empty', '-m', 'one'], folder);
+				const host = new GitHubCodeHost(
+					'o/r',
+					fakeGh().gh,
+					(args, cwd, _input, extra) => run('git', args, cwd, { ...env, ...extra }),
+					{ pushToken: token }
+				);
+				await host.push(folder, 'factory/1-a');
+				expect(await git(['rev-parse', 'refs/heads/factory/1-a'], origin)).toBe(
+					await git(['rev-parse', 'HEAD'], folder)
+				);
+				const secret = /ghs_1|x-access-token|Authorization|eC1hY2Nlc3MtdG9rZW46/;
+				for (const file of [join(folder, '.git', 'config'), join(origin, 'config'), config]) {
+					expect(await readFile(file, 'utf8')).not.toMatch(secret);
+				}
+				expect(await git(['remote'], folder)).toBe('');
+			} finally {
+				await rm(base, { recursive: true, force: true });
+			}
+		});
 	});
 
 	it('names the reason a push failed', async () => {

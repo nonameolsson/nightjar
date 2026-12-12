@@ -255,18 +255,22 @@ export class AppTokens {
 	}
 }
 
-// A gh whose every call about `repo` carries that repo's installation token as GH_TOKEN, so it acts as the App and never as the person gh is signed in as. A token it cannot get is a passing fault (docs/adr/0038), never a call through the person's login.
-export function appGh(gh: GhRunner, tokens: AppTokens, repo: string): GhRunner {
-	return async (args, env?: Env) => {
-		let token: string;
+// A token for `repo`, as a call that gives one; a token it cannot get is a passing fault (docs/adr/0038), never a call through the person's login.
+export function tokenFor(tokens: AppTokens, repo: string): () => Promise<string> {
+	return async () => {
 		try {
-			token = await tokens.token(repo);
+			return await tokens.token(repo);
 		} catch (fault) {
 			throw new PassingFault(
 				`the Nightjar App got no token for ${repo}, and Nightjar does not call GitHub as you instead: ${why(fault)}`,
 				{ cause: fault }
 			);
 		}
-		return gh(args, { ...env, GH_TOKEN: token });
 	};
+}
+
+// A gh whose every call about `repo` carries that repo's installation token as GH_TOKEN, so it acts as the App and never as the person gh is signed in as.
+export function appGh(gh: GhRunner, tokens: AppTokens, repo: string): GhRunner {
+	const token = tokenFor(tokens, repo);
+	return async (args, env?: Env) => gh(args, { ...env, GH_TOKEN: await token() });
 }

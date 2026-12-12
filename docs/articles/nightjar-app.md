@@ -11,7 +11,7 @@ With the App set up, every GitHub read and write of a run goes through it: the T
 - You still give the Go: assign the Feature to yourself and add `factory-go` ([The Go](the-go.md)). GitHub cannot assign an issue to an App.
 - A run still builds one person's Features: `assignee` in your `config.json` ([Your own settings](settings.md)). With the App it is needed, as the bot is no person.
 - Trust is unchanged: people with write access, or your `trusted` list. The App is never trusted as a person.
-- Your commits keep your git name and signing key, and the branch push still goes through git's own credentials on the machine.
+- Your commits keep your git name and signing key. The push goes through the App ([How the push signs in](#how-the-push-signs-in)).
 - Your browser and Nightjar no longer share one rate limit.
 
 ## Set it up on your laptop
@@ -60,6 +60,18 @@ An organization makes one App for its server, so the whole company reads as one 
 5. Run `nightjar doctor` as that user.
 
 The server's commits use the git identity and signing key the server is given.
+
+## How the push signs in
+
+With the App set up, the push of a Feature's branch, and of the screenshots Nightjar shows in its draft, signs in with the repo's installation token, not with git's own credentials:
+
+- The push goes to `https://github.com/<owner>/<repo>.git`, whatever `origin` is. An `origin` that is an SSH remote would ignore the token and push with your SSH key.
+- The token rides in git's environment as an `http.https://github.com/.extraHeader` for `github.com` alone, as Nightjar's Azure Repos push does for Azure DevOps. It is never written into a remote URL or a git config file, so no file in the checkout, the worktree or `~/.gitconfig` holds it.
+- No credential helper runs for the push. If GitHub refuses the token, git cannot ask your login instead.
+- A refused token fails the push, and says that GitHub refused the App's token, and that the App needs to be installed on the repo with write access to its contents. Nightjar does not push again as you.
+- With no App, the push is as it was: `git push -u origin` with the credentials git has on the machine.
+
+The token comes from the same source as every other call, so one that cannot be had stops the build as a passing fault, as [below](#when-a-token-cannot-be-had).
 
 ## What doctor checks
 

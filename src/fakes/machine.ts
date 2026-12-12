@@ -22,6 +22,7 @@ issue() { printf '{"number":%s,"title":"%s","body":"## Acceptance criteria\\n- [
 feature() { printf '{"number":1,"title":"One escape","body":"%s","state":"open","labels":[{"name":"%s"}],"assignees":[{"login":"%s"}],"user":{"login":"ann"},"created_at":"2026-10-30T08:00:00Z","sub_issues_summary":{"total":1}}' "@{FAKE_GH_FEATURE_BODY}" "@{FAKE_GH_FEATURE_LABEL:-factory-go}" "@{FAKE_GH_FEATURE_ASSIGNEE:-ann}"; }
 for a in "$@"; do case "$a" in
   user) echo '{"login":"ann"}'; exit 0 ;;
+  repos/o/r) echo '{"full_name":"o/r"}'; exit 0 ;;
   repos/o/r/labels) echo '{}'; exit 0 ;;
   repos/o/r/issues\?*) echo "[$(feature)]"; exit 0 ;;
   repos/o/r/issues/1) feature; exit 0 ;;

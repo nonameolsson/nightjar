@@ -17,7 +17,7 @@ import type { CodeHost } from './code-host.js';
 import { CONFIG_FILE, ConfigError, type Config } from './config.js';
 import { run, type Env } from './git.js';
 import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
-import { appGh, AppTokens, type AppRequest } from './github/app-token.js';
+import { appGh, AppTokens, tokenFor, type AppRequest } from './github/app-token.js';
 import { appSetting, type AppSetting } from './person-config.js';
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
@@ -145,6 +145,8 @@ interface Machine {
 	readonly ghFor: (repo: string) => GhRunner;
 	// the Nightjar App's bot login, for the GitHub Adapters to read in place of `user`; undefined without an App
 	readonly actingLogin: () => (() => Promise<string>) | undefined;
+	// the Nightjar App's token for GitHub repo `repo`, which the push carries as a header; undefined without an App, when git pushes with its own credentials
+	readonly pushToken: (repo: string) => (() => Promise<string>) | undefined;
 	// how a failed gh call is said with its fix: with an App, not with `gh auth login`
 	readonly ghFix: () => Fix;
 	readonly env: Env;
@@ -282,17 +284,20 @@ const CODE_HOSTS: {
 		const repo = spec.repo ?? (await m.fromOrigin('codeHost.repo'));
 		const gh = m.ghFor(repo);
 		const acting = m.actingLogin();
+		const pushToken = m.pushToken(repo);
 		return {
 			codeHost: new GitHubCodeHost(
 				repo,
 				gh,
-				(args, cwd, input) => run('git', args, cwd, m.env, input === undefined ? {} : { input }),
+				(args, cwd, input, env) =>
+					run('git', args, cwd, { ...m.env, ...env }, input === undefined ? {} : { input }),
 				{
 					trusted: m.config.trusted,
 					trustedChecks: spec.trustedChecks,
 					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
 					mark: m.config.mark,
-					...(acting === undefined ? {} : { actingLogin: acting })
+					...(acting === undefined ? {} : { actingLogin: acting }),
+					...(pushToken === undefined ? {} : { pushToken })
 				}
 			),
 			repo,
@@ -444,6 +449,10 @@ export async function makeAdapters(
 		actingLogin: () => {
 			const app = appTokens();
 			return app === null ? undefined : () => app.login();
+		},
+		pushToken: (repo) => {
+			const app = appTokens();
+			return app === null ? undefined : tokenFor(app, repo);
 		},
 		ghFix: () => (appTokens() === null ? ghFix : appFix),
 		context: {
