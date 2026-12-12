@@ -11168,6 +11168,39 @@ describe('a Review round', () => {
 			);
 		});
 
+		describe('an unverified acceptance criterion', () => {
+			const unverified = (req: ReviewRequest): ReviewOutcome => ({
+				kind: 'reviewed',
+				review: {
+					verdict: 'approve',
+					summary: 'Reads well.',
+					issues: [],
+					criteria: [{ ticket: 2, criterion: 'it logs', status: 'unverified', evidence: '' }]
+				},
+				sessionId: req.sessionId,
+				costUsd: 0.5
+			});
+
+			it('is given to a Review round as an agent issue, and a decline reaches the pull request with its reason', async () => {
+				const world = makeWorld();
+				world.reviewAgent = (req) => unverified(req);
+				world.reviewRoundWrites = false;
+				world.reviewRoundAgent = (req) => decline(req, 0);
+
+				await buildFeature(deps(world), setup(world), '1');
+				const [round] = askedOf(world, 'reviewRound');
+				expect(round?.issues).toHaveLength(1);
+				expect(round?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec' });
+				expect(round?.issues[0]?.problem).toContain('"it logs"');
+				// the decline stands: the next Review does not raise the criterion again, and the build is not handed back
+				expect(kinds(world)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
+				expect(body(world)).toContain('### Issues declined');
+				expect(body(world)).toContain('Reason 0.');
+				expect(body(world)).not.toContain('### Still open');
+				expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			});
+		});
+
 		const roundEntries = (world: World) =>
 			world.logbook.all().flatMap((e) => (e.kind === 'reviewRound' ? [e] : []));
 

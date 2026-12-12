@@ -6051,7 +6051,8 @@ async function reviewFeature(
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
 	if (standards.kind === 'paused') return { paused: standards.pause };
 	if (spec.kind === 'paused') return { paused: spec.pause };
-	return joinAxes({ standards, spec });
+	// the Proof results and the declines take part in the join: an unverified criterion is an issue a round may decline
+	return joinAxes({ standards, spec }, proofs, declined);
 }
 
 // One axis of the Review: its Session, through the Session runner, logged with its axis.

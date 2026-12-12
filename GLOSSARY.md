@@ -236,7 +236,7 @@ The one Feature per repo that tells a person the base is red: made by Nightjar t
 _Avoid_: alert, base-red issue, base report
 
 **Proof run**:
-The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run, and the draft's Proof section shows beside it the acceptance criterion the Ticket's Session says it shows, when it named one that is the Ticket's (kept as a `Factory-Test` trailer on the Ticket's commit). It needs `tests` in `factory.json`, and is advisory: it changes no Signal, verdict or Publish.
+The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run, and the draft's Proof section shows beside it the acceptance criterion the Ticket's Session says it shows, when it named one that is the Ticket's (kept as a `Factory-Test` trailer on the Ticket's commit). It needs `tests` in `factory.json`, and it stops no build: it changes no Signal and no Publish. It reaches the Review in one way: an acceptance criterion the Spec axis calls met, where every file the Proof run shows beside it is not proven, counts as unverified, as one the axis calls unverified does. Either becomes an `agent` issue that holds the verdict and goes to a Review round, and a decline reaches the person like any declined issue.
 _Avoid_: baseline test, mutation test, test validation
 
 **Proof round**:
