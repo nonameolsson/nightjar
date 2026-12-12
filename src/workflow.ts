@@ -7,6 +7,7 @@ import {
 	type CodingAgent,
 	type Ended,
 	type Fixing,
+	type ModelEffort,
 	type StepOutcome
 } from './coding-agent.js';
 import { DEFAULT_ROUNDS, promptFileOf, type Config } from './config.js';
@@ -66,6 +67,35 @@ export function chooseWorkflow(settings: WorkflowSettings, body: string): Chosen
 		return { kind: 'refused', why: `the Workflow \`${name}\` cannot run: ${broken}` };
 	}
 	return { kind: 'workflow', name, workflow };
+}
+
+// The model and effort a Feature's chosen Workflow sets, which its Sessions take in place of the repo's defaults, key by key; ready to spread into a request, and empty on no Workflow or one that sets neither.
+export function workflowDefaults(workflow: Pick<WorkflowConfig, 'model' | 'effort'> | undefined): {
+	readonly workflowDefaults?: ModelEffort;
+} {
+	const model = workflow?.model;
+	const effort = workflow?.effort;
+	if (model === undefined && effort === undefined) return {};
+	return {
+		workflowDefaults: {
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		}
+	};
+}
+
+// A Step as it runs: with no model or effort of its own, it takes its Workflow's, each key on its own, and only then the repo's defaults.
+export function onWorkflow(
+	step: StepConfig,
+	workflow: Pick<WorkflowConfig, 'model' | 'effort'>
+): StepConfig {
+	const model = step.model ?? workflow.model;
+	const effort = step.effort ?? workflow.effort;
+	return {
+		...step,
+		...(model === undefined ? {} : { model }),
+		...(effort === undefined ? {} : { effort })
+	};
 }
 
 // What a Step is called in a commit trailer, which tells a later run it is done.
@@ -377,7 +407,9 @@ export class WorkflowRun {
 			run.say(`${label}: ${why}`);
 			return { kind: 'undone', why };
 		}
-		const given: StepConfig = prompt.text === step.prompt ? step : { ...step, prompt: prompt.text };
+		// the Step as its Sessions are given it, its fix rounds too: the prompt its file holds, and the Workflow's model and effort where it names none
+		const runs = onWorkflow(step, workflow);
+		const given: StepConfig = prompt.text === step.prompt ? runs : { ...runs, prompt: prompt.text };
 		const before = await tree.head();
 		// the Step's Session the usage limit cut off in a run before: the Step goes on from the round it was cut in, under what is left of its cap
 		const resumed = (await run.resume?.(key)) ?? null;
@@ -517,7 +549,7 @@ export class WorkflowRun {
 				sessionId,
 				cap,
 				spent,
-				of: { kind: 'step', step, extras },
+				of: { kind: 'step', step: runs, extras },
 				stepRound,
 				...(cut === null ? {} : { resumed: { rounds: cut.rounds, quickRounds: cut.quickRounds } })
 			});

@@ -1,6 +1,12 @@
 // Azure DevOps Boards as a Tracker: a work item's state is read and set only to close a Feature Nightjar made (`closeFeature`); no Signal is ever a state (docs/adr/0002).
 import { z } from 'zod';
-import { featureSignals, signalsFrom, type Signal, type SignalNames } from '../signals.js';
+import {
+	DEFAULT_MARK,
+	featureSignals,
+	signalsFrom,
+	type Signal,
+	type SignalNames
+} from '../signals.js';
 import { rankOrder } from '../ticket-making.js';
 import type {
 	Account,
@@ -152,7 +158,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		private readonly settings: AzureBoardsSettings,
 		private readonly names: SignalNames,
 		// factory.json's trusted list; when set it replaces the Contributors default
-		trusted?: readonly string[]
+		trusted?: readonly string[],
+		// the Nightjar mark's name, factory.json's `mark`
+		private readonly mark: string = DEFAULT_MARK
 	) {
 		this.project = encodeURIComponent(settings.project);
 		this.trust = new AzureTrust(api, settings.project, trusted);
@@ -356,7 +364,21 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			: assigned.data.id === me.id
 				? me.name
 				: (assigned.data.uniqueName ?? assigned.data.displayName ?? null);
-		return { assignees: name === null ? [] : [name], signals: this.signalsOf(item) };
+		return {
+			assignees: name === null ? [] : [name],
+			signals: this.signalsOf(item),
+			...(item.fields[CLOSED_DATE] === undefined ? {} : { closed: true as const })
+		};
+	}
+
+	// The work item itself when it is of `featureType`, else the item its Hierarchy-Reverse link names; none for an item with neither.
+	async featureOf(id: ItemId): Promise<Feature | null> {
+		const item = await this.item(workItem(id));
+		if (same(text(item.fields['System.WorkItemType']), this.settings.featureType)) {
+			return this.toFeature(item);
+		}
+		const [parent] = linked(item, PARENT);
+		return parent === undefined ? null : this.toFeature(await this.item(parent));
 	}
 
 	async tickets(featureId: ItemId): Promise<Ticket[]> {
@@ -492,6 +514,13 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	addSignal(id: ItemId, signal: Signal): Promise<void> {
 		const tag = this.names[signal];
 		return this.setTags(id, (tags) => (tags.some((t) => same(t, tag)) ? null : [...tags, tag]));
+	}
+
+	// The Nightjar mark as a tag, which appears on first use; a work item that already has it is left as it is.
+	addMark(id: ItemId): Promise<void> {
+		return this.setTags(id, (tags) =>
+			tags.some((t) => same(t, this.mark)) ? null : [...tags, this.mark]
+		);
 	}
 
 	removeSignal(id: ItemId, signal: Signal): Promise<void> {

@@ -1,8 +1,10 @@
-// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, under a health strip, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
+// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Features still in play in every repo the person's run builds in (a settled one, whose draft opened or merged, has left it), under a health strip whose need you, building now and queued are its filters, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
+import { causeWords, type Cause } from './cause.js';
 import type { ReleaseState } from './code-host.js';
 import { escape, html, joinHtml, type Html } from './html.js';
+import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { firstOpenIssueLine } from './review-choices.js';
 import { sameRepo } from './repo-line.js';
@@ -12,14 +14,18 @@ import {
 	ACTION_PATH,
 	ACTION_WORDS,
 	FLEET_ACTIONS,
+	inSlots,
 	offeredActions,
+	suggestedAction,
+	unansweredWhy,
 	type ActionContext,
+	type FleetAction,
 	type RowContext
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
-import { keyOf } from './ui-map.js';
-import { dollars, elapsed, idText, ordinal } from './view-text.js';
+import { factChip, factMark, marksOf, type PullMark } from './ui-pull-facts.js';
+import { dollars, elapsed, idText, ordinal, took } from './view-text.js';
 
 const STAMP: Intl.DateTimeFormatOptions = {
 	month: 'short',
@@ -29,11 +35,13 @@ const STAMP: Intl.DateTimeFormatOptions = {
 };
 
 // A moment, with its day, as Logbooks and Builds reach back past today
-export const stampHtml = (iso: string) => {
+// An instant as the page writes it, in plain text, as for a tooltip
+export const stampText = (iso: string) => {
 	const when = new Date(iso);
-	const text = Number.isNaN(when.getTime()) ? iso : when.toLocaleString([], STAMP);
-	return html`<time datetime="${escape(iso)}">${escape(text)}</time>`;
+	return Number.isNaN(when.getTime()) ? iso : when.toLocaleString([], STAMP);
 };
+export const stampHtml = (iso: string) =>
+	html`<time datetime="${escape(iso)}">${escape(stampText(iso))}</time>`;
 
 // The same words the Logbook's map uses for a piece of work
 export const KIND_WORDS = {
@@ -76,6 +84,10 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
+	// the facts of a Feature's open pull request, worst first, as the other views draw them; none where the page knows none
+	readonly pullFactsOf?: (feature: string) => readonly PullMark[];
+	// whether a Feature's open pull request asks of the person more than a review, as Today's Your move counts it; left out, a Feature in Pull request needs the person when its latest Build Failed or was Handed back
+	readonly pullAsksOf?: (feature: string) => boolean;
 }
 
 // The person's two limits (their own config, beside `parallel`): how long a Building Build may write nothing before it is Stuck, and what share of its cap its running work may pass before it is Costly.
@@ -103,10 +115,35 @@ export interface FleetInput {
 	readonly actions?: { readonly goes: ReadonlySet<string> };
 }
 
-// The name a line gives its Feature: the title its Build recorded, else the one the page knows from the Tracker, else its id, so a Feature never reads as a word that is not its name
-function titleOf(feature: string, recorded: string | null, input: FleetInput): string {
+// The title the page knows for a Feature: the one its Build recorded, else the one the Tracker's last read gave; null when neither has one yet
+function knownTitle(feature: string, recorded: string | null, input: FleetInput): string | null {
 	if (recorded !== null && recorded !== '') return recorded;
-	return input.titles?.get(feature) ?? idText(feature);
+	const read = input.titles?.get(feature);
+	return read === undefined || read === '' ? null : read;
+}
+
+// The name a Feature goes by where a word must stand for it (a tooltip, a screen reader's label): its title, else its id, so a Feature never reads as a word that is not its name
+const titleOf = (feature: string, recorded: string | null, input: FleetInput): string =>
+	knownTitle(feature, recorded, input) ?? idText(feature);
+
+// What a line shows where the title goes when the page has none yet: words in Muted, not the id again, which its own cell already shows
+const UNTITLED = 'title not read yet';
+
+// A Feature's title as a line shows it, a link to its Logbook where it has one: its title, or "title not read yet" in Muted
+function nameHtml(
+	feature: string,
+	recorded: string | null,
+	input: FleetInput,
+	book: Html | null
+): Html {
+	const known = knownTitle(feature, recorded, input);
+	const text = known === null ? html`<span class="untitled">${UNTITLED}</span>` : escape(known);
+	const named = escape(titleOf(feature, recorded, input));
+	const shown =
+		book === null
+			? text
+			: html`<a class="open" href="${book}" title="Open the Logbook of ${named}">${text}</a>`;
+	return html`<span class="clip" title="${known === null ? escape(`${idText(feature)}: ${UNTITLED}`) : named}">${shown}</span>`;
 }
 
 // What is wrong with a Building Build: Stuck (it has written no Logbook entry and no Transcript line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
@@ -134,6 +171,20 @@ interface Line {
 	readonly troubles: readonly Trouble[];
 }
 
+// The states a Build ends in with needs info or needs a person on its Feature, as the Fleet reads them where the page cannot place the Feature: a Stop puts needs a person on too
+const WAITS_ON_YOU: readonly BuildState[] = ['failed', 'handedBack', 'stopped'];
+
+// Whether a Feature's latest Build needs the person (GLOSSARY.md: need you): it is Stuck or Costly, it Failed and its Feature is not back in the Queue or building, or its Feature waits on them as Today's Your move counts it, in Waiting on you or in a pull request that asks more than a review. Where the page cannot place the Feature, or knows nothing of its pull request, its Build's state speaks: Failed, Handed back or Stopped. Its line is washed.
+function needsYou(l: Line): boolean {
+	if (l.troubles.length > 0) return true;
+	const { feature, state } = l.build;
+	const standing = l.repo.standingOf(feature);
+	if (state === 'failed' && standing !== 'queue' && standing !== 'building') return true;
+	if (standing === 'waiting') return true;
+	if (standing === 'pull') return l.repo.pullAsksOf?.(feature) ?? WAITS_ON_YOU.includes(state);
+	return standing === null && WAITS_ON_YOU.includes(state);
+}
+
 // Every Build of every repo, each with what is wrong with it at `now`
 const linesOf = (input: Pick<FleetInput, 'repos' | 'now' | 'limits'>): Line[] =>
 	input.repos.flatMap((repo) =>
@@ -144,17 +195,17 @@ const linesOf = (input: Pick<FleetInput, 'repos' | 'now' | 'limits'>): Line[] =>
 		}))
 	);
 
-// Where a Line sits: Failed, Handed back, Stuck, Costly, Building, Queued, then the rest.
-function rank({ build: b, troubles }: Line): number {
-	if (b.state === 'failed') return 0;
-	if (b.state === 'handedBack') return 1;
-	if (troubles.includes('stuck')) return 2;
-	if (troubles.includes('costly')) return 3;
-	if (b.state === 'building') return 4;
-	return b.state === 'queued' ? 5 : 6;
+// Where a Line sits: within need you, those that spend money now first (Costly, then Stuck), then Failed, Handed back and the rest that wait on the person; then Building, Queued, and the rest.
+function rank(l: Line): number {
+	const { build: b, troubles } = l;
+	if (troubles.includes('costly')) return 0;
+	if (troubles.includes('stuck')) return 1;
+	if (needsYou(l)) return b.state === 'failed' ? 2 : b.state === 'handedBack' ? 3 : 4;
+	if (b.state === 'building') return 5;
+	return b.state === 'queued' ? 6 : 7;
 }
 
-// Problems first: Failed, Handed back, Stuck, Costly, Building, Queued, then the rest. Within each the latest to begin first, but the Queued in the order the Queue holds them.
+// Problems first, by `rank`. Within each the latest to begin first, but the Queued in the order the Queue holds them.
 function ordered(lines: readonly Line[]): Line[] {
 	const began = (b: Build) => Date.parse(b.startedAt ?? '') || 0;
 	return [...lines].sort((a, b) => {
@@ -194,22 +245,38 @@ export function logbookHref(repo: FleetRepo | undefined, feature: string): Html 
 const outLink = (href: string, text: Html, title: string) =>
 	html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
 
-// The Actions cell of a Feature's line: a button for each action offered on its latest Build, and the place the press's result shows, which the page script fills (and fills again after a live swap)
-function actionsCell(b: Build, title: string, context: ActionContext, at: RowContext): Html {
+// The class of each action's button, which places it in its slot
+const SLOT_CLASS = { takeOver: 'take', giveGo: 'go', stop: 'stop' } as const satisfies Readonly<
+	Record<FleetAction, string>
+>;
+
+// The Actions cell of a Feature's line: a button for each action offered on its latest Build, the one its Cause's move names drawn as the one to press (`data-suggested`). The press's result shows on a row of its own beneath the line (`resultRow`), so the line keeps its height.
+function actionsCell(
+	b: Build,
+	troubles: readonly Trouble[],
+	title: string,
+	context: ActionContext,
+	at: RowContext
+): Html {
 	const id = idText(b.feature);
 	const named = title === id ? id : `${id}, ${title}`;
-	// Stop last, apart from Take over, so a press meant for one does not land on the other
-	const offered = offeredActions(b, context, at).sort(
-		(x, y) => Number(x === 'stop') - Number(y === 'stop')
-	);
+	// each in a slot of its own on every line (`inSlots`)
+	const offered = inSlots(offeredActions(b, context, at));
+	const suggested = suggestedAction(offered, causeOfBuild(b)?.cause, troubles.includes('costly'));
 	const buttons = joinHtml(
 		offered.map(
 			(a) =>
-				html`<button type="button" class="fact${a === 'stop' ? ' stop' : ''}" data-faction="${a}" data-ftarget="${escape(b.feature)}" aria-label="${escape(ACTION_WORDS[a].button)} ${escape(named)}" title="${escape(ACTION_WORDS[a].hint)}">${escape(ACTION_WORDS[a].button)}</button>`
+				html`<button type="button" class="fact ${SLOT_CLASS[a]}"${a === suggested ? ' data-suggested' : ''} data-faction="${a}" data-ftarget="${escape(b.feature)}" data-fnamed="${escape(named)}" aria-label="${escape(ACTION_WORDS[a].button)} ${escape(named)}" title="${escape(ACTION_WORDS[a].hint)}">${escape(ACTION_WORDS[a].button)}</button>`
 		),
 		html` `
 	);
-	return html`<td class="col-act"><div class="cell">${buttons}<span class="fresult" data-fresult role="status" hidden></span></div></td>`;
+	return html`<td class="col-act"><div class="cell">${buttons}</div></td>`;
+}
+
+// The row beneath a Feature's line where a press's result shows, as wide as the columns from the title on and on the line's wash, so a long fault wraps there and the line keeps its height; hidden until a press, and the page script fills it (and fills it again after a live swap)
+function resultRow(s: Shelved, width: number): Html {
+	const { build: b } = s.latest;
+	return html`<tr class="fres" data-fres="${escape(s.key)}" data-repo="${escape(s.repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}" data-lstate="${b.state}"${needsYou(s.latest) ? ' data-need' : ''} hidden><td colspan="2"></td><td colspan="${width - 2}"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>`;
 }
 
 // One Feature in one repo: its Builds newest first, so the first is the latest, which its line speaks for and an action belongs to
@@ -238,6 +305,13 @@ function shelve(lines: readonly Line[]): Shelved[] {
 	return shelved.sort((a, b) => order.indexOf(a.latest) - order.indexOf(b.latest));
 }
 
+// Whether a Feature is still in play on the Fleet: its latest Build did not open its draft, and its draft has not merged. A settled Feature has nothing left for the Fleet to stop or start, so the Fleet leaves it to the Board, the Table and Measures.
+const inPlay = (s: Shelved): boolean =>
+	s.latest.build.state !== 'draftOpened' && s.repo.standingOf(s.latest.build.feature) !== 'merged';
+
+// The Features the Fleet lists, in the problems-first order of their latest Builds
+const shelvedInPlay = (lines: readonly Line[]): Shelved[] => shelve(lines).filter(inPlay);
+
 // When a Build ended: it began, then ran its time; none for one still in a Slot or waiting for one
 function endedAt(b: Build): string | null {
 	if (b.state === 'queued' || b.state === 'building' || b.startedAt === null) return null;
@@ -246,33 +320,52 @@ function endedAt(b: Build): string | null {
 	return new Date(began + (b.durationMs ?? 0)).toISOString();
 }
 
-// A Build in a Slot's Workflow Steps beside its Feature's title, as a building row of the Table holds them: each by its mark and name, the running one in Blue Ink, how each stands in its tooltip and for a screen reader
+// A Build in a Slot's Workflow Steps beside its Feature's title, folded to one, so the title keeps its room: the running Step (else the last that ran, else the first) by its mark and name, in Blue Ink while it runs, and where it is among them, "lint-fix, 1 of 3"; how each stands in its tooltip and for a screen reader. The opened Build row holds what the Build is doing now.
 function stepsHtml(steps: readonly StepStanding[]): Html {
 	const said = steps.map((s) => `${s.name} ${s.said}`).join(', ');
-	return html`<small class="why fsteps" title="${escape(said)}">${joinHtml(
-		steps.map(
-			(s) =>
-				html`<span class="wfrow wf-${s.state}">${stateIcon(s.state)}${escape(s.name)}<span class="sr">: ${escape(s.said)}</span></span>`
-		)
-	)}</small>`;
+	const live = steps.findIndex((s) => s.state === 'live');
+	const ran = steps.findLastIndex((s) => s.state !== 'neutral');
+	const at = live >= 0 ? live : Math.max(0, ran);
+	const step = steps[at];
+	if (step === undefined) return html``;
+	return html`<small class="why fsteps" title="${escape(said)}"><span class="wfrow wf-${step.state}">${stateIcon(step.state)}${escape(step.name)}</span>, Step ${at + 1} of ${steps.length}<span class="sr">: ${escape(said)}</span></small>`;
 }
 
-// What a Build is doing now, or why it ended as it did; a reason a newer Build of the same Feature gave already is named by that Build, so a repeated fault is read once
+// The Cause a Build was handed to the person for (GLOSSARY.md: Cause), as its Logbook recorded it, with its label and its move; none where it recorded none, or one it could not place
+function causeOfBuild(
+	b: Build
+): { readonly cause: Cause; readonly label: string; readonly move: string } | null {
+	return b.cause === undefined || b.cause === 'unknown'
+		? null
+		: { cause: b.cause, ...causeWords(b.cause) };
+}
+
+// A reason as a line or a Build row says it: its Cause's label first where one was recorded, then the reason as it was written
+function reasonHtml(b: Build, text: string): Html {
+	const cause = causeOfBuild(b);
+	return cause === null ? escape(text) : html`<b>${escape(cause.label)}:</b> ${escape(text)}`;
+}
+
+// What a Build is doing now, or why it ended as it did, whole and wrapped, as the opened Builds are where a reason is read in full; a reason a newer Build of the same Feature gave already is named by that Build, so a repeated fault is read once
 function saidHtml(b: Build, sameAs: number | null): Html {
 	if (b.state === 'building' && b.lastStep !== null)
 		return html`<code class="clip" title="${escape(b.lastStep)}">${escape(b.lastStep)}</code>`;
 	if (b.reason === null) return html``;
 	if (sameAs !== null)
-		return html`<span class="clip same" title="${escape(b.reason)}">Same reason as the ${escape(ordinal(sameAs))} Build</span>`;
-	return html`<span class="clip" title="${escape(b.reason)}">${escape(b.reason)}</span>`;
+		return html`<span class="said same" title="${escape(b.reason)}">Same reason as the ${escape(ordinal(sameAs))} Build</span>`;
+	return html`<span class="said">${reasonHtml(b, b.reason)}</span>`;
 }
 
-// One Build in its Feature's history: what kind it was, its state, its base, when it began, how long it ran, its cost, what it did or why it ended, and its links
+// What a running Build's cost cell says while nothing is on its ledger and no Transcript gives an estimate: a cost not known yet, never a cost of nothing
+const NOT_KNOWN_YET = html`<span class="none" title="Not known until its first Session ends">—</span>`;
+
+// One Build in its Feature's history: what kind it was, its state (the latest's mark ringed, as in the run of marks), its base, when it began, how long it ran, its cost, what it did or why it ended, and its links; a pull request link only where a newer Build has not shown the same one
 function buildRow(
 	{ repo, build: b, troubles }: Line,
 	sameAs: number | null,
 	standing: Standing | null,
-	input: FleetInput
+	input: FleetInput,
+	row: { readonly latest: boolean; readonly pull: boolean }
 ): Html {
 	const book = logbookHref(repo, b.feature);
 	// a running Build counts in the browser, as the Table's does, so the row stays the same between events
@@ -280,26 +373,32 @@ function buildRow(
 	if (b.state === 'building' && b.startedAt !== null)
 		time = html`<time data-since="${escape(b.startedAt)}"></time>`;
 	else if (b.durationMs !== null)
-		time = html`<time class="took">${escape(elapsed(b.durationMs))}</time>`;
+		time = html`<time class="took" title="${escape(elapsed(b.durationMs))}">${escape(took(b.durationMs))}</time>`;
 	const out: Html[] = [];
 	if (book !== null)
 		out.push(
 			html`<a class="act" href="${book}#${buildAnchor(b.nth)}" title="Open the Logbook at the ${escape(ordinal(b.nth))} Build">Logbook</a>`
 		);
-	if (b.pullUrl !== null && safeUrl(b.pullUrl))
+	if (row.pull && b.pullUrl !== null && safeUrl(b.pullUrl))
 		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request'));
 	// the branch is pushed to the Build's own repo, so its compare view is that repo's
 	const compare =
 		b.state === 'building' && b.branch !== null ? repo.compare(b.branch, b.base) : null;
 	if (compare !== null) out.push(outLink(compare, html`compare`, "Compare the Feature's branch"));
 	return joinHtml([
-		html`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${standing === null ? html`` : html` data-standing="${standing}"`}>`,
+		html`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${row.latest ? ' data-last' : ''}${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${standing === null ? html`` : html` data-standing="${standing}"`}>`,
 		html`<td class="col-kind">${KIND_WORDS[b.kind]} <small>${escape(ordinal(b.nth))} Build</small></td>`,
 		html`<td class="col-bstate">${stateHtml(b, troubles, input)}</td>`,
 		html`<td class="col-base">${b.base === null ? html`` : html`<code>${escape(b.base)}</code>`}</td>`,
 		html`<td class="col-time">${b.startedAt === null ? html`` : stampHtml(b.startedAt)}</td>`,
 		html`<td class="col-time">${time}</td>`,
-		html`<td class="cost">${b.state === 'queued' ? html`` : escape(dollars(b.costUsd))}</td>`,
+		html`<td class="cost">${
+			b.state === 'queued'
+				? html``
+				: b.state === 'building' && b.costUsd === 0 && (b.inFlightUsd ?? 0) === 0
+					? NOT_KNOWN_YET
+					: escape(dollars(b.costUsd))
+		}</td>`,
 		html`<td class="col-outcome"><div class="cell">${saidHtml(b, sameAs)}</div></td>`,
 		html`<td class="col-links"><div class="cell">${joinHtml(out, html` `)}</div></td>`,
 		html`</tr>`
@@ -320,9 +419,8 @@ const BUILD_COLUMNS = [
 // The most Builds a Feature's run of marks draws; the earlier ones are counted before it
 const RUN_MARKS = 12;
 
-// A Feature's Builds as a run of their state marks, oldest first and the latest ringed, each opening the Logbook at that Build, so the person reads how its Builds went before opening it. One Build draws none: its mark would repeat the state beside it.
+// A Feature's Builds as a run of their state marks, oldest first and the latest ringed, each opening the Logbook at that Build, so the person reads how its Builds went before opening it; one Build draws its one mark, so the column is never blank. The marks are out of the Tab order, as the opened Builds hold the same links, each a stop of its own.
 function runHtml(s: Shelved): Html {
-	if (s.lines.length === 1) return html``;
 	const book = logbookHref(s.repo, s.latest.build.feature);
 	const oldest = [...s.lines].reverse();
 	const shown = oldest.slice(-RUN_MARKS);
@@ -336,28 +434,121 @@ function runHtml(s: Shelved): Html {
 		const mark = html`<i class="bmark" data-bstate="${b.state}" aria-hidden="true"></i>`;
 		return book === null
 			? html`<span class="bhit"${last} role="img" aria-label="${words}" title="${words}">${mark}</span>`
-			: html`<a class="bhit"${last} href="${book}#${buildAnchor(b.nth)}" aria-label="${words}" title="${words}">${mark}</a>`;
+			: html`<a class="bhit"${last} href="${book}#${buildAnchor(b.nth)}" tabindex="-1" aria-label="${words}" title="${words}">${mark}</a>`;
 	});
 	return html`<span class="buildrun">${earlier === 0 ? html`` : html`<small>${earlier} earlier</small>`}${joinHtml(marks)}</span>`;
 }
 
-// One Feature's line on its repo's shelf: its latest Build's state with the button that opens its history, its id and title, the run of its Builds' marks, its Standing, when its latest Build ended or how long it runs, what all its Builds cost, and the actions on it; its history follows as a hidden row the page script opens.
+// Whether a line's Standing says what its latest Build's state says already (a Queued Build of a Feature in the Queue, a Building one of a Feature in Building), so its cell is left blank and the column says only what differs
+const sameAsState = (state: BuildState, standing: Standing | null): boolean =>
+	(state === 'queued' && standing === 'queue') || (state === 'building' && standing === 'building');
+
+// When a line's latest Build ended, as the When column says it: for one that ended today, how long ago, which the page counts in the browser as it does a pull request's, with the day and time in its tooltip; for one that ended before today, the day and time
+function whenHtml(ended: string, now: Date): Html {
+	const at = new Date(ended);
+	if (at.toDateString() !== now.toDateString() || at.getTime() > now.getTime())
+		return stampHtml(ended);
+	return html`<time data-since="${escape(ended)}" data-ago datetime="${escape(ended)}" title="${escape(stampText(ended))}"></time>`;
+}
+
+// Why a Failed or Handed back Build ended, on a row of its own under its Feature's line, on the line's wash and as wide as the columns from the title on, so the line stays one line: the Cause's label and the reason, wrapped to two lines, then the Cause's move, so the line says what to do next. The opened Builds hold the reason whole.
+function whyRow(s: Shelved, whys: readonly Why[], width: number): Html {
+	const { build: b, troubles } = s.latest;
+	return html`<tr class="fwhy" data-fwhy="${escape(s.key)}" data-lstate="${b.state}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${needsYou(s.latest) ? ' data-need' : ''}><td colspan="2"></td><td colspan="${width - 2}">${joinHtml(whys.map(whyLine))}</td></tr>`;
+}
+
+// What a line's reason row says of one thing that needs the person: its name in semibold (a Cause's label, or Stuck or Costly), the words, the move that says what to do, and where more than one line shares the Cause and each offers Give the Go, one button that gives it to them all
+interface Why {
+	readonly label: string | null;
+	readonly text: string;
+	readonly move: string | null;
+	readonly openIssue?: boolean;
+	readonly batch?: Html;
+}
+
+// The Features in play that share a Cause and each offer Give the Go on their line, by Cause: a reason row whose Cause has more than one offers to give them all the Go at once
+export type Kin = ReadonlyMap<
+	Cause,
+	readonly { readonly feature: string; readonly named: string }[]
+>;
+
+// The button on a reason row that gives the Go to every Feature in play with its Cause: two presses, as each line's own Give the Go asks
+function batchButton(cause: Cause, kin: Kin): Html | undefined {
+	const all = kin.get(cause) ?? [];
+	if (all.length < 2) return undefined;
+	const words = `Give the Go to the ${String(all.length)} Features with this Cause`;
+	const named = all.map((k) => k.named).join('; ');
+	return html`<button type="button" class="fbatch" data-fbatch="${cause}" data-ftargets="${escape(all.map((k) => k.feature).join(' '))}" data-fnamed="${escape(named)}" title="${escape(named)}">${escape(words)}</button>`;
+}
+
+// Why a Failed or Handed back Build ended, with its recorded Cause's label and move where it has one
+function causeWhy(b: Build, told: string, openIssue: boolean, kin: Kin): Why {
+	const cause = causeOfBuild(b);
+	const batch = cause === null ? undefined : batchButton(cause.cause, kin);
+	return {
+		label: cause?.label ?? null,
+		text: told,
+		move: cause?.move ?? null,
+		openIssue,
+		...(batch === undefined ? {} : { batch })
+	};
+}
+
+// What each trouble of a Building Build says in its reason row: what was seen, in words that do not change with the clock, and what the person can do
+function troubleWhy(t: Trouble, b: Build, input: FleetInput): Why {
+	if (t === 'stuck')
+		return {
+			label: TROUBLE_WORDS.stuck,
+			text: `nothing written to its Logbook or its Transcript for ${String(Math.round(input.limits.stuckMs / 60_000))} minutes or more`,
+			move: 'Open its Logbook to see what it did last, and Stop it if it hangs.'
+		};
+	const share = b.capUsd === null || b.capUsd === 0 ? 0 : (b.sessionUsd ?? 0) / b.capUsd;
+	return {
+		label: TROUBLE_WORDS.costly,
+		text: `about ${dollars(b.sessionUsd ?? 0)} of its ${dollars(b.capUsd ?? 0)} cap (${String(Math.round(share * 100))}%), the Session in flight estimated from its Transcript`,
+		move: 'Stop it now, or let it run on: at its cap Nightjar hands it back to you.'
+	};
+}
+
+// Why a Stopped or Paused line that waits on the person is washed: what ended it, and what to do, so no washed line goes without a reason row
+function heldWhy(b: Build): Why {
+	return {
+		label: BUILD_STATE_WORDS[b.state],
+		text: b.reason ?? (b.state === 'stopped' ? 'a person stopped it' : 'a Pause ended it'),
+		move: 'Give the Go to build it again, or build it yourself.'
+	};
+}
+
+// One reason and its move as a block, the move always on a line of its own under the reason: the row under a line holds it, and so does the line's own title cell, which shows it only where the line stacks (760px and below), so it reads before the buttons there
+function whyLine(why: Why): Html {
+	return html`<div class="whyline"><small class="why${why.openIssue === true ? ' open-issue' : ''}" title="${escape(why.text)}">${why.label === null ? html`` : html`<b>${escape(why.label)}:</b> `}${escape(why.text)}</small>${why.move === null ? html`` : html`<small class="fmove">${escape(why.move)}</small>`}${why.batch ?? html``}</div>`;
+}
+
+// A Feature's id on its line, a link to the Tracker that opens in a new tab, which a screen reader hears and the opens-elsewhere arrow shows
+function idLink(feature: string, links: Links): Html {
+	const text = escape(idText(feature));
+	const href = links.issue(feature);
+	return href === null
+		? text
+		: html`<a class="ext" href="${escape(href)}" ${EXTERNAL} title="Open ${text} on ${escape(links.tracker ?? 'the Tracker')}">${text}<span class="sr"> (opens in a new tab)</span></a>`;
+}
+
+// One Feature's line on its repo's shelf: its latest Build's state with the button that opens its history, its id and title, the run of its Builds' marks, its Standing where it says more than the state, when its latest Build ended or how long it runs, what all its Builds cost, and the actions on it; its history follows as a hidden row the page script opens.
 function featureLines(
 	s: Shelved,
 	index: number,
 	input: FleetInput,
 	sweep: string | null,
 	context: ActionContext | null,
-	width: number
+	width: number,
+	kin: Kin
 ): Html {
 	const { repo, build: b, troubles } = s.latest;
 	const standing = repo.standingOf(b.feature);
+	// in Pull request, what stands in its pull request's way, by its mark, as the other views draw it
+	const facts = standing === 'pull' ? (repo.pullFactsOf?.(b.feature) ?? []) : [];
 	const title = titleOf(b.feature, b.title, input);
 	const book = logbookHref(repo, b.feature);
-	const name =
-		book === null
-			? escape(title)
-			: html`<a class="open" href="${book}" title="Open the Logbook of ${escape(title)}">${escape(title)}</a>`;
 	const count = s.lines.length === 1 ? html`1 Build` : html`${s.lines.length} Builds`;
 	const id = html`fleet-builds-${index}`;
 	const toggle = html`<button type="button" class="fopen" data-fopen="${escape(s.key)}" aria-expanded="false" aria-controls="${id}" aria-label="Show the ${count} of ${escape(title === idText(b.feature) ? title : `${idText(b.feature)}, ${title}`)}" title="Show its ${count}"></button>`;
@@ -366,33 +557,69 @@ function featureLines(
 		time = html`running <time data-since="${escape(b.startedAt)}"></time>`;
 	else {
 		const ended = endedAt(b);
-		if (ended !== null) time = stampHtml(ended);
+		if (ended !== null) time = whenHtml(ended, input.now);
 	}
-	// why a Failed or Handed back Build ended, else its kind when it is not a first Build from the Go
+	// why a Failed or Handed back Build ended (a Review's first Open issue where it left one), else its Steps while it builds, else its kind when it is not a first Build from the Go
 	const why = b.state === 'failed' || b.state === 'handedBack' ? b.reason : null;
 	const open = b.state === 'handedBack' ? firstOpenIssueLine(b.handed?.open) : null;
+	const told = open ?? why;
+	// what the reason row says: why it ended, or what is wrong with it while it builds
+	const whys: Why[] =
+		told !== null
+			? [causeWhy(b, told, open !== null, kin)]
+			: troubles.length > 0
+				? troubles.map((t) => troubleWhy(t, b, input))
+				: (b.state === 'stopped' || b.state === 'paused') && needsYou(s.latest)
+					? [heldWhy(b)]
+					: [];
+	const said = standing === null || sameAsState(b.state, standing) ? null : standing;
+	// a Build in a Slot's Workflow Steps, folded to the one it is on: in the Standing cell where that says nothing, so the title keeps its room, else under the title
+	const steps =
+		told === null && b.state === 'building' && b.steps !== undefined && b.steps.length > 0
+			? stepsHtml(b.steps)
+			: null;
+	const stepsStand = steps !== null && said === null && facts.length === 0;
+	const under =
+		told !== null
+			? html``
+			: steps !== null
+				? stepsStand
+					? html``
+					: steps
+				: b.kind === 'build' && b.nth === 1
+					? html``
+					: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
 	const subtitle =
-		open !== null
-			? html`<small class="why open-issue" title="${escape(open)}">${escape(open)}</small>`
-			: why !== null
-				? html`<small class="why" title="${escape(why)}">${escape(why)}</small>`
-				: b.state === 'building' && b.steps !== undefined && b.steps.length > 0
-					? stepsHtml(b.steps)
-					: b.kind === 'build' && b.nth === 1
-						? html``
-						: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
-	const spent = s.lines.reduce(
-		(sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd),
-		0
-	);
+		whys.length === 0
+			? under
+			: html`${under}<div class="whys">${joinHtml(whys.map(whyLine))}</div>`;
+	// what all its Builds cost, a running one's Session in flight too, estimated from its Transcript until its ledger line is written
+	const inFlight = s.lines.reduce((sum, l) => sum + (l.build.inFlightUsd ?? 0), 0);
+	const spent =
+		s.lines.reduce((sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd), 0) +
+		inFlight;
+	// a Feature with only Queued Builds has cost nothing yet, and says nothing, as its Build row does; one building with nothing on its ledger and no estimate from a Transcript yet has a cost the page does not know, not a cost of nothing
+	const unspent = s.lines.every((l) => l.build.state === 'queued');
+	const unknown = !unspent && b.state === 'building' && spent === 0;
+	const cost = unspent
+		? html`<td class="cost"></td>`
+		: unknown
+			? html`<td class="cost">${NOT_KNOWN_YET}</td>`
+			: inFlight > 0
+				? html`<td class="cost" title="What its ${count} cost so far, the Session in flight estimated from its Transcript">~${escape(dollars(spent))}</td>`
+				: html`<td class="cost" title="What its ${count} cost">${escape(dollars(spent))}</td>`;
 	const bases = [...new Set(s.lines.flatMap((l) => (l.build.base === null ? [] : [l.build.base])))];
-	// each Build names the newest Build that gave its reason before it, so a repeated fault is said once
+	// each Build names the newest Build that gave its reason before it, so a repeated fault is said once; a pull request is linked on the newest Build that opened it
 	const firstWith = new Map<string, number>();
-	const rows = s.lines.map((l) => {
+	const pulls = new Set<string>();
+	const rows = s.lines.map((l, i) => {
 		const reason = l.build.state === 'building' ? null : l.build.reason;
 		const sameAs = reason === null ? null : (firstWith.get(reason) ?? null);
 		if (reason !== null && sameAs === null) firstWith.set(reason, l.build.nth);
-		return buildRow(l, sameAs, standing, input);
+		const url = l.build.pullUrl;
+		const pull = url !== null && !pulls.has(url);
+		if (url !== null) pulls.add(url);
+		return buildRow(l, sameAs, standing, input, { latest: i === 0, pull });
 	});
 	const head = joinHtml(
 		BUILD_COLUMNS.map(
@@ -401,17 +628,26 @@ function featureLines(
 	);
 	return joinHtml([
 		html`<tr class="fline" data-fline="${escape(s.key)}" data-lstate="${b.state}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${needsYou(s.latest) ? ' data-need' : ''}${standing === null ? html`` : html` data-standing="${standing}"`}${bases.length === 0 ? html`` : html` data-bases="${escape(bases.join(' '))}"`}${b.startedAt === null ? html`` : html` data-started="${escape(b.startedAt)}"`}${sweep === null ? html`` : html` data-sweep="${escape(sweep)}"`}>`,
-		html`<td class="col-bstate"${b.reason === null || b.state === 'building' ? html`` : html` title="${escape(b.reason)}"`}><div class="cell">${toggle}<span>${stateHtml(b, troubles, input)}</span></div></td>`,
-		html`<td>${idHtml(b.feature, input.links)}</td>`,
-		html`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span>${subtitle}</div></td>`,
+		html`<td class="col-bstate"><div class="cell">${toggle}<span>${stateHtml(b, troubles, input)}</span></div></td>`,
+		html`<td class="col-id">${idLink(b.feature, input.links)}</td>`,
+		html`<td class="col-title"><div class="cell">${nameHtml(b.feature, b.title, input, book)}${subtitle}</div></td>`,
 		html`<td class="col-run">${runHtml(s)}</td>`,
-		html`<td${standing === null ? '' : ' class="col-state"'}>${standing === null ? html`` : escape(input.standingWords[standing])}</td>`,
+		html`<td${said === null ? (stepsStand ? ' class="col-steps"' : '') : ' class="col-state"'}>${said === null ? (stepsStand ? steps : html``) : escape(input.standingWords[said])}${
+			facts.length === 0
+				? html``
+				: html` <span class="pfs">${joinHtml(
+						facts.map((k) => factChip(k)),
+						html` `
+					)}</span>`
+		}</td>`,
 		html`<td class="col-time">${time}</td>`,
-		html`<td class="cost" title="What its ${count} cost">${escape(dollars(spent))}</td>`,
+		cost,
 		context === null
 			? html``
-			: actionsCell(b, title, context, { latest: true, merged: standing === 'merged' }),
+			: actionsCell(b, troubles, title, context, { latest: true, merged: standing === 'merged' }),
 		html`</tr>`,
+		whys.length === 0 ? html`` : whyRow(s, whys, width),
+		context === null ? html`` : resultRow(s, width),
 		html`<tr class="fbuilds" data-fbuilds="${escape(s.key)}" id="${id}" hidden><td colspan="${width}"><table class="builds" aria-label="The Builds of ${escape(idText(b.feature))}, newest first"><thead><tr>${head}</tr></thead><tbody>${joinHtml(rows)}</tbody></table></td></tr>`
 	]);
 }
@@ -422,7 +658,7 @@ const COLUMNS = [
 	['', 'Feature'],
 	['', 'Its Builds'],
 	['', 'Standing'],
-	['col-time', 'Ended'],
+	['col-time', 'When'],
 	['col-cost', 'Cost']
 ] as const;
 
@@ -431,16 +667,6 @@ const columnsOf = (
 	input: FleetInput
 ): readonly (readonly ['' | 'col-time' | 'col-cost' | 'col-act', string])[] =>
 	input.actions === undefined ? COLUMNS : [...COLUMNS, ['col-act', 'Actions']];
-
-// The Key holds only the trouble marks: the state chips already name each state beside its mark
-const STATE_KEY = html`<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
-	Object.keys(TROUBLE_WORDS)
-		.filter((t): t is Trouble => Object.hasOwn(TROUBLE_WORDS, t))
-		.map(
-			(t) =>
-				html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
-		)
-)}</p>`;
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -454,11 +680,6 @@ function failedLately(b: Build, now: Date): boolean {
 // How many Features have a latest Build that Failed in the last 24 hours: the health strip's "failed in the last 24 hours"
 const failedCount = (shelved: readonly Shelved[], now: Date): number =>
 	shelved.filter((s) => failedLately(s.latest.build, now)).length;
-
-// The same count, for a page that shows it without the Fleet (the sidebar's), so the two never count apart
-export function failedInLastDay(input: Pick<FleetInput, 'repos' | 'now' | 'limits'>): number {
-	return failedCount(shelve(linesOf(input)), input.now);
-}
 
 // What each problem says of its repo, with the repo's folder written by `code`: as code in the Fleet's note, as plain text where a tag cannot go (an attribute)
 const PROBLEM_WORDS: Readonly<
@@ -475,26 +696,30 @@ const PROBLEM_WORDS: Readonly<
 export const repoProblemWords = (repo: FleetRepo): Html | null =>
 	repo.problem === null ? null : PROBLEM_WORDS[repo.problem](repo, escape);
 
-// A Feature whose latest Build waits on the person or should be looked at now: its line is washed
-const needsYou = (l: Line): boolean =>
-	l.build.state === 'failed' || l.build.state === 'handedBack' || l.troubles.length > 0;
+// How many Features need the person: the health strip's "need you", which the sidebar's Fleet entry shows too
+const needYouCount = (shelved: readonly Shelved[]): number =>
+	shelved.filter((s) => needsYou(s.latest)).length;
+
+// The same count, for a page that shows it without the Fleet (the sidebar's), so the two never count apart
+export const needYouOf = (input: Pick<FleetInput, 'repos' | 'now' | 'limits'>): number =>
+	needYouCount(shelvedInPlay(linesOf(input)));
 
 // How many Features need the person in each repo, by the repo's name: the health strip's "need you", split by repo, so the repos' counts add up to it. A repo with none is not in the map.
 export function needYouByRepo(
 	input: Pick<FleetInput, 'repos' | 'now' | 'limits'>
 ): ReadonlyMap<string, number> {
 	const counts = new Map<string, number>();
-	for (const s of shelve(linesOf(input)))
+	for (const s of shelvedInPlay(linesOf(input)))
 		if (needsYou(s.latest)) counts.set(s.repo.name, (counts.get(s.repo.name) ?? 0) + 1);
 	return counts;
 }
 
-// The health of the Fleet, counted in Features by their latest Build: building now, Queued, Failed in the last 24 hours, needing the person, and the spend today across repos, which opens into each repo's. Building, Queued and need you are switches that show only those Features. A repo that cannot be listed has its note beneath.
+// The health of the Fleet, counted in Features by their latest Build. First the switches, each a chip that shows only its Features, any pressed together showing the Features of every one: need you, its figure the largest on the strip in Ink with Waiting on you's amber diamond, building now and queued. Then two facts that are not switches, in plain text: Failed in the last 24 hours, with Failed's mark, and the spend today across repos, which opens into each repo's below it without moving the strip (with one repo, it is that repo's, and opens to nothing). A repo that cannot be listed has its note beneath.
 function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 	const latest = shelved.map((s) => s.latest);
 	const count = (state: BuildState) => latest.filter((l) => l.build.state === state).length;
 	const failed = failedCount(shelved, input.now);
-	const needYou = latest.filter(needsYou).length;
+	const needYou = needYouCount(shelved);
 	const toggle = (state: BuildState, words: Html) =>
 		html`<button type="button" class="stat" data-stat="${state}" data-fchip="${state}" aria-pressed="false"><span>${words}</span> <b>${count(state)}</b></button>`;
 	const total = input.repos.reduce((sum, r) => sum + r.spentTodayUsd, 0);
@@ -514,16 +739,19 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 					html`<p class="fleetnote" data-repo="${escape(r.name)}" data-problem="${problem}"><code>${escape(r.name)}</code> ${PROBLEM_WORDS[problem](r, (text) => html`<code>${escape(text)}</code>`)}</p>`
 			)
 	);
-	const repos =
-		input.repos.length === 1 ? html`in 1 repo` : html`across ${input.repos.length} repos`;
 	return joinHtml([
 		html`<section class="fleetstrip" aria-label="Fleet health"><div class="stats">`,
+		html`<div class="ftoggles" role="group" aria-label="Show only the Features that">`,
+		html`<button type="button" class="stat need" data-stat="needyou" data-fneed aria-pressed="false"${needYou > 0 ? ' data-ask' : ''} title="Features in play that wait on you, as Today's Your move counts them, whose latest Build Failed, or that are Stuck or Costly"><span>need you</span> <b>${needYou > 0 ? html`<i class="held-mark" aria-hidden="true"></i>` : html``}${needYou}</b></button>`,
 		toggle('building', html`building now`),
 		toggle('queued', html`queued`),
-		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed}</b></div>`,
-		html`<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false"${needYou > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>need you</span> <b>${needYou}</b></button>`,
-		html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>`,
-		html`</div>${noted}</section>`
+		html`</div><div class="facts">`,
+		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed > 0 ? html`<i class="bmark" data-bstate="failed" aria-hidden="true"></i>` : html``}${failed}</b></div>`,
+		// with one repo its spend is the total, so there is nothing to open
+		input.repos.length === 1
+			? html`<div class="stat" data-stat="spent"><span>spent today</span> <b>${escape(dollars(total))}</b></div>`
+			: html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>across ${input.repos.length} repos</small></summary><ul>${spent}</ul></details></div>`,
+		html`</div></div>${noted}</section>`
 	]);
 }
 
@@ -537,17 +765,18 @@ const RANGES = [
 
 const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever the range';
 
-// The filters: the latest Build's state as chips, the time range, the repo, the Feature and the base branch as menus, and the switch that opens every Feature's history. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
-function filters(lines: readonly Line[], input: FleetInput): Html {
+// The switch that opens every Feature's Builds, in the words of what its press does next
+const FALL_WORDS = {
+	show: "Show every Feature's Builds",
+	hide: "Hide every Feature's Builds"
+} as const;
+
+// The filters past the health strip as menus, each a native select a keyboard reaches: the Repo beside the count where the Fleet lists more than one repo, as the one a person picks most (with one repo there is nothing to pick), and the rest (the time range, the Feature, the base branch and the Sweep) folded behind More filters. The page script applies them.
+function filters(
+	lines: readonly Line[],
+	input: FleetInput
+): { readonly repo: Html; readonly more: Html } {
 	const sweeps = input.sweeps?.reads ?? [];
-	const states = joinHtml(
-		Object.keys(BUILD_STATE_WORDS)
-			.filter((s): s is BuildState => Object.hasOwn(BUILD_STATE_WORDS, s))
-			.map(
-				(s) =>
-					html`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
-			)
-	);
 	// one native select, not four chips, so the filter bar stays short; "any" is its value with no limit
 	const ranges = html`<label class="fpick" title="${FILTER_NOTE}"><span class="chips-label">Started</span><select data-ffilter="range">${joinHtml(
 		RANGES.map(([k, name]) => html`<option value="${k}">${name}</option>`)
@@ -567,7 +796,10 @@ function filters(lines: readonly Line[], input: FleetInput): Html {
 	// every repo the Fleet lists, one with no Build yet too, so the sidebar's link to it finds its option
 	const repos = [...new Set(input.repos.map((r) => r.name))].sort(natural);
 	const features = [...titles]
-		.map(([id, title]): [string, string] => [id, `${idText(id)} ${title}`.trim()])
+		.map(([id, title]): [string, string] => [
+			id,
+			title === '' ? `${idText(id)} (${UNTITLED})` : `${idText(id)} ${title}`
+		])
 		.sort((a, b) => natural(a[1], b[1]));
 	const bases = [
 		...new Set(lines.flatMap((l) => (l.build.base === null ? [] : [l.build.base])))
@@ -582,22 +814,26 @@ function filters(lines: readonly Line[], input: FleetInput): Html {
 					html`Any Sweep`,
 					sweeps.map((s): [string, string] => [s.id, `${idText(s.id)} ${s.title}`.trim()])
 				);
-	return joinHtml([
-		html`<div class="filters fleetfilters">`,
-		html`<div class="chips" role="group" aria-label="Latest Build's state">${states}</div>`,
-		html`<div class="chips">${ranges}${menu(
-			html`repo`,
-			html`Repo`,
-			html`Any repo`,
-			repos.map((r) => [r, r])
-		)}${menu(html`feature`, html`Feature`, html`Any Feature`, features)}${menu(
-			html`base`,
-			html`Base`,
-			html`Any base`,
-			bases.map((b) => [b, b])
-		)}${sweepMenu}</div>`,
-		html`</div><p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>`
-	]);
+	const repoMenu = menu(
+		html`repo`,
+		html`Repo`,
+		html`Any repo`,
+		repos.map((r) => [r, r])
+	);
+	const outside = input.repos.length > 1;
+	return {
+		repo: outside ? repoMenu : html``,
+		more: joinHtml([
+			html`<details class="fleetfilters" data-key="fleet-filters"><summary data-fold="fleet-filters">More filters</summary>`,
+			html`<div class="chips">${ranges}${menu(html`feature`, html`Feature`, html`Any Feature`, features)}${menu(
+				html`base`,
+				html`Base`,
+				html`Any base`,
+				bases.map((b) => [b, b])
+			)}${sweepMenu}</div>`,
+			html`</details>`
+		])
+	};
 }
 
 const DRAFT_WORDS = {
@@ -622,9 +858,16 @@ const RELEASE_WORDS = {
 // a cell with nothing to say yet
 const NONE = '<span class="none" title="not known">-</span>';
 
-// the order of the grid: a Feature's latest Build ranks as the Fleet ranks it; one with no Build yet comes after the rest
+// the order of the grid, which speaks of each repo's Build: its latest Build ranks by its state and troubles, as the Fleet ranks a line that needs the person (Costly, Stuck, Failed, Handed back), then Building, Queued and the rest; one with no Build yet comes after the rest
 function gridRank(latest: Line | undefined): number {
-	return latest === undefined ? 7 : rank(latest);
+	if (latest === undefined) return 8;
+	const { build: b, troubles } = latest;
+	if (troubles.includes('costly')) return 0;
+	if (troubles.includes('stuck')) return 1;
+	if (b.state === 'failed') return 2;
+	if (b.state === 'handedBack') return 3;
+	if (b.state === 'building') return 5;
+	return b.state === 'queued' ? 6 : 7;
 }
 
 // One row of a Sweep's grid: the Feature in its repo, its latest Build's state, its draft, its Pull checks and whether its change is in release. The repo's words come from the Sweep's own read; the Build is the Fleet's.
@@ -651,10 +894,23 @@ function gridRow(
 		row.draft === null
 			? NONE
 			: html`<i class="prk ${row.draft}" aria-hidden="true"></i>${DRAFT_WORDS[row.draft]}`;
+	// the Pull checks, with a conflict and changes requested beside them, worst first, each by the mark every view draws it with
+	const facts = marksOf({
+		...(row.checks === null ? {} : { checks: row.checks }),
+		...(row.conflict === true ? { conflict: true } : {}),
+		...(row.changes === true ? { changes: true } : {})
+	});
 	const checks =
-		row.checks === null
+		facts.length === 0
 			? NONE
-			: html`<i class="cmark" data-checks="${row.checks}" aria-hidden="true"></i>${CHECKS_WORDS[row.checks]}`;
+			: html`<span class="pfs">${joinHtml(
+					facts.map((k) =>
+						k === 'red' || k === 'running' || k === 'green'
+							? html`<span class="pf chk ${k}">${factMark(k)}${CHECKS_WORDS[k]}</span>`
+							: factChip(k)
+					),
+					html` `
+				)}</span>`;
 	// the release cell speaks only of a merged change; a draft not merged has none to move
 	const release =
 		row.release === null
@@ -693,7 +949,7 @@ function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput):
 	const out = sweep.rows.filter((r) => !r.inSweep).length;
 	const count = html`${sweep.rows.length} ${sweep.rows.length === 1 ? 'repo' : 'repos'}`;
 	const head = joinHtml(
-		(['Repo', 'Feature', 'Build', 'Draft', 'Pull checks', 'Release', 'Links'] as const).map(
+		(['Repo', 'Feature', 'Build', 'Draft', 'Pull request', 'Release', 'Links'] as const).map(
 			(name) => html`<th>${name}</th>`
 		)
 	);
@@ -717,7 +973,7 @@ function sweepGrids(lines: readonly Line[], input: FleetInput): Html {
 	const fault =
 		known.fault === null
 			? html``
-			: html`<p class="fleetnote" data-sweeps-fault>The Sweeps could not be read: ${escape(known.fault.why)}</p>`;
+			: html`<p class="fleetnote" data-sweeps-fault title="${escape(known.fault.why)}">The Sweeps could not be read: ${escape(offlineWords(known.fault.why))}</p>`;
 	return html`${fault}${joinHtml(known.reads.map((s) => sweepGrid(s, lines, input)))}`;
 }
 
@@ -728,7 +984,8 @@ function shelf(
 	start: number,
 	input: FleetInput,
 	sweepOf: ReadonlyMap<string, string>,
-	context: ActionContext | null
+	context: ActionContext | null,
+	kin: Kin
 ): Html {
 	const columns = columnsOf(input);
 	const head = joinHtml(
@@ -736,8 +993,7 @@ function shelf(
 			([cls, name]) => html`<th${cls === '' ? html`` : html` class="${cls}"`}>${escape(name)}</th>`
 		)
 	);
-	const builds = shelved.reduce((sum, s) => sum + s.lines.length, 0);
-	const said = html`${shelved.length === 1 ? html`1 Feature` : html`${shelved.length} Features`}, ${builds === 1 ? html`1 Build` : html`${builds} Builds`}, ${repo.problem === 'missing' ? html`missing` : html`${escape(dollars(repo.spentTodayUsd))} today`}`;
+	const said = html`${shelved.length === 1 ? html`1 Feature` : html`${shelved.length} Features`}, ${repo.problem === 'missing' ? html`missing` : html`${escape(dollars(repo.spentTodayUsd))} today`}`;
 	const lines = joinHtml(
 		shelved.map((s, i) =>
 			featureLines(
@@ -746,7 +1002,8 @@ function shelf(
 				input,
 				sweepOf.get(s.latest.build.feature) ?? null,
 				context,
-				columns.length
+				columns.length,
+				kin
 			)
 		)
 	);
@@ -760,7 +1017,7 @@ function shelf(
 	]);
 }
 
-// The Fleet's panel: the health strip, then a grid for each Sweep, then a shelf per repo, the repo with the worst trouble first, each holding a line per Feature in the problems-first order of its latest Build, on Paper unless it is in trouble, with its Builds as a run of marks and its history beneath for the page script to open. The filters narrow the lines in the browser.
+// The Fleet's panel: the health strip, then a grid for each Sweep, then the count with More filters, then a shelf per repo of the Features in play, the repo with the worst trouble first, each holding a line per Feature in the problems-first order of its latest Build, on Paper unless it is in trouble, with its Builds as a run of marks and its history beneath for the page script to open. The filters narrow the lines in the browser.
 export function fleetPanel(input: FleetInput): Html {
 	const lines = linesOf(input);
 	// each Feature's Sweep, by the Sweeps the page read; a Feature is under one
@@ -777,33 +1034,61 @@ export function fleetPanel(input: FleetInput): Html {
 					),
 					latest: new Set(shelve(lines).map((s) => s.latest.build))
 				};
-	const shelved = shelve(lines);
+	const shelved = shelvedInPlay(lines);
+	// the Features in play that offer Give the Go, by their latest Build's Cause, so a reason row can offer it to all that share one
+	const kin = new Map<Cause, { feature: string; named: string }[]>();
+	if (context !== null)
+		for (const { latest, repo } of shelved) {
+			const { build: b } = latest;
+			const cause = causeOfBuild(b)?.cause;
+			if (cause === undefined) continue;
+			const merged = repo.standingOf(b.feature) === 'merged';
+			if (!offeredActions(b, context, { latest: true, merged }).includes('giveGo')) continue;
+			const title = titleOf(b.feature, b.title, input);
+			const id = idText(b.feature);
+			kin.set(cause, [
+				...(kin.get(cause) ?? []),
+				{ feature: b.feature, named: title === id ? id : `${id}, ${title}` }
+			]);
+		}
+	// the Builds of the Features in play, which the filter menus list
+	const playing = shelved.flatMap((s) => s.lines);
 	// the repos in the order of their first Feature, which is the worst trouble each holds
 	const repos = [...new Set(shelved.map((s) => s.repo))];
 	let start = 0;
 	const shelves = repos.map((repo) => {
 		const own = shelved.filter((s) => s.repo === repo);
-		const html = shelf(repo, own, start, input, sweepOf, context);
+		const html = shelf(repo, own, start, input, sweepOf, context, kin);
 		start += own.length;
 		return html;
 	});
-	const features = shelved.length === 1 ? html`1 Feature` : html`${shelved.length} Features`;
-	const builds = lines.length === 1 ? html`1 Build` : html`${lines.length} Builds`;
-	const body =
-		lines.length === 0
-			? html`<p class="empty">no Builds yet</p>`
-			: html`${filters(lines, input)}<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall aria-pressed="false">Open every Feature</button></div>${joinHtml(shelves)}`;
-	return html`<div class="fleet">${strip(shelved, input)}${keyOf(STATE_KEY)}${sweepGrids(lines, input)}${body}</div>`;
+	const features =
+		shelved.length === 1 ? html`1 Feature in play` : html`${shelved.length} Features in play`;
+	let body: Html;
+	if (lines.length === 0) body = html`<p class="empty">no Builds yet</p>`;
+	else if (shelved.length === 0)
+		body = html`<p class="empty">Nothing in play: no Feature is building, queued or waiting on you. Drafts opened and merged are on the Board.</p>`;
+	else {
+		const { repo, more } = filters(playing, input);
+		body = html`<div class="fleetcount chips"><p class="meta">${features}</p><button type="button" data-fall>${FALL_WORDS.show}</button>${repo}${more}<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p></div>${joinHtml(shelves)}<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p><div class="fnotice" data-fnotice hidden></div>`;
+	}
+	return html`<div class="fleet"><h2 class="sr">Fleet</h2>${strip(shelved, input)}${sweepGrids(lines, input)}${body}</div>`;
 }
 
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".
 export const FLEET_SCRIPT = joinScripts(
 	serverValues({
-		FLEET_STATES: Object.keys(BUILD_STATE_WORDS),
+		// the states the health strip filters by; one an older page's chips stored is dropped, so no filter hides lines that no toggle shows pressed
+		FLEET_STATES: ['building', 'queued'] satisfies BuildState[],
 		FLEET_RANGES: Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])),
 		FLEET_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
 		FLEET_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
 		FLEET_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
+		FLEET_ASK: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].ask])),
+		FLEET_AGAIN: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].again])),
+		FLEET_WORKING: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].working])),
+		FLEET_ALL: FALL_WORDS,
+		unansweredWhy,
 		ACTION_PATH
 	}),
 	browserScript('fleet')

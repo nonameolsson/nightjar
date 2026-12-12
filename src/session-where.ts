@@ -6,6 +6,7 @@ import { handedForReview } from './review-choices.js';
 import { onNoFeature, type Entry } from './spend.js';
 import type { Building } from './status-shape.js';
 import type { ItemId } from './tracker.js';
+import type { PullMark } from './ui-pull-facts.js';
 import { KIND_TEXT } from './view-text.js';
 
 // What a running Session is, from the Slot that holds it, as the ledger has no line for it yet.
@@ -38,6 +39,8 @@ export interface SessionWhere {
 	readonly commit: string | null;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
+	// what the Code host's last read says of that pull request now, worst first; left out where the page has no read of it
+	readonly pullFacts?: readonly PullMark[];
 	// what it is while it runs with no ledger line yet; null otherwise
 	readonly running: RunningSession | null;
 	// whether its Build was handed back because its Review still asks for changes, so Give the Go says what it starts (src/review-choices.ts)

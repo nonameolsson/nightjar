@@ -1,7 +1,7 @@
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { sessionPassages } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
+import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
 
 const assistant = (content: object[], message: object = {}) =>
 	JSON.stringify({ type: 'assistant', message: { ...message, content } });
@@ -27,10 +27,42 @@ const detailOf = (page: string, n: number | string) =>
 	).split('</article>')[0] ?? '';
 
 describe('transcriptView', () => {
+	it('draws a pane with only the first line’s detail when asked to, and serves any line’s detail whole and shown', () => {
+		const lines = [
+			assistant([{ type: 'text', text: 'Reading the views.' }]),
+			assistant([tool('a', 'Bash', { command: 'npm test' })]),
+			user([result('a', '3 passed')])
+		];
+		const found = sessionPassages(lines, { env: {}, check: [] });
+		const page = transcriptView(found, [], 'sess-1', {
+			kind: 'chosen',
+			lines: '/sessions/sess-1/lines/'
+		});
+		expect(page).toContain('data-lines="/sessions/sess-1/lines/"');
+		expect(page.match(/<article class="tx-detail"/g)).toHaveLength(1);
+		expect(page).toContain('data-at="passage-1"');
+		expect(page).not.toContain('3 passed');
+		const call = String(transcriptDetail(found, [], 'sess-1', 'call-1'));
+		expect(call).toContain(
+			'<article class="tx-detail" data-at="call-1" aria-labelledby="call-1-h">'
+		);
+		expect(call).toContain('3 passed');
+		expect(transcriptDetail(found, [], 'sess-1', 'call-9')).toBeNull();
+		// drawn whole by default, every line's detail in the pane
+		expect(drawn(lines).match(/<article class="tx-detail"/g)).toHaveLength(2);
+	});
+
 	it('says plainly when the Transcript has nothing to show yet', () => {
 		const page = drawn([JSON.stringify({ type: 'system', subtype: 'init' })]);
 		expect(page).toContain('The Transcript has nothing to show yet.');
 		expect(page).not.toContain('tx-pane');
+	});
+
+	it('says its keys to a screen reader only, as the Article writes them and the page shows no legend', () => {
+		const page = drawn([assistant([{ type: 'text', text: 'Reading the views.' }])]);
+		expect(page).toContain(
+			'<p class="tx-keys sr">Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</p>'
+		);
 	});
 
 	it("tags a Tool call the Session's settings refused, on its line and in the pane", () => {
@@ -44,6 +76,25 @@ describe('transcriptView', () => {
 		expect(lineOf(page, 1)).toContain('<span class="tx-refused">refused</span>');
 		expect(detailOf(page, 1)).toContain('<span class="tx-refused">refused</span>');
 		expect(lineOf(page, 2)).not.toContain('tx-refused');
+	});
+
+	it("shows a Helper's Moves in the pane of the Agent call that started them", () => {
+		const page = drawn([
+			assistant([tool('a', 'Agent', { description: 'read', prompt: 'Read the log' })]),
+			JSON.stringify({
+				type: 'assistant',
+				parent_tool_use_id: 'a',
+				message: {
+					content: [{ type: 'text', text: 'FAIL <x>' }, tool('h', 'Read', { file_path: 'c.log' })]
+				}
+			}),
+			user([result('a', 'x fails')])
+		]);
+		const pane = detailOf(page, 1);
+		expect(pane).toContain('<h3>Helper\'s moves</h3><ol class="tx-helper"');
+		expect(pane).toContain('<li class="said"><p dir="auto">FAIL &#60;x&#62;</p></li>');
+		expect(pane).toContain('<code>Read: c.log</code>');
+		expect(pane.indexOf("Helper's moves")).toBeLessThan(pane.indexOf('<h3>Answer</h3>'));
 	});
 
 	it('shows any other call with its input and result as code, named by its tool', () => {
@@ -421,6 +472,11 @@ describe('transcriptView', () => {
 			expect(bar).toContain(
 				'<li data-loop="2"><span class="tx-loop">loop 2</span> <span class="tx-loop-text">npm test · failed 3 times with the same output</span>'
 			);
+			// the loops sit in a fold, closed, keyed so a running Session's push keeps it open
+			expect(bar).toContain(
+				'<details class="tx-loops-fold" data-key="loops"><summary>2 loops <small>each with its Tool calls</small></summary><ol class="tx-loops">'
+			);
+			expect(bar).not.toContain('<details class="tx-loops-fold" data-key="loops" open');
 			// each Tool call of a loop is marked on its line, in words, and one in two loops names both
 			expect(page).toContain(
 				'<li id="call-1" class="tx-call" data-kind="command" data-failed="true" data-loop="1 2">'
@@ -484,7 +540,7 @@ describe('transcriptView', () => {
 		);
 		// the follow script names the Tool call to select once it has drawn the Tool calls again
 		expect(TRANSCRIPT_SCRIPT.source).toMatch(
-			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*if \(e instanceof CustomEvent && typeof e\.detail === 'string'\)\s*select\(e\.detail, \{\}\);/
+			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*fetched\.clear\(\);\s*if \(e instanceof CustomEvent && typeof e\.detail === 'string'\)\s*select\(e\.detail, \{\}\);/
 		);
 		// a click, a key, a jump or the address is the person's choice, and stops following
 		expect(TRANSCRIPT_SCRIPT.source).toMatch(

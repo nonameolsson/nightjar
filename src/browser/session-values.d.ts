@@ -2,4 +2,6 @@
 declare const SACT_DONE: Readonly<Record<string, string>>;
 declare const SACT_FAILED: Readonly<Record<string, string>>;
 declare const SACT_BUTTON: Readonly<Record<string, string>>;
+declare const SACT_ASK: Readonly<Record<string, string | undefined>>;
+declare function unansweredWhy(status: number): string;
 declare const ACTION_PATH: string;

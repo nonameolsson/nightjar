@@ -13,6 +13,7 @@ import type {
 	EvidenceLink,
 	FailedCheck,
 	Feedback,
+	MergedNightjarPull,
 	NightjarDraft,
 	OpenPull,
 	PostedReview,
@@ -25,8 +26,10 @@ import type {
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
-import { logTail } from '../log-tail.js';
+import { DEFAULT_MARK } from '../signals.js';
+import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
 import { why } from '../say.js';
 import {
 	isReviewText,
@@ -58,6 +61,8 @@ export interface AzureReposSettings {
 	readonly trustedChecks?: readonly string[] | undefined;
 	// the prefixes of Nightjar's branches (branchPrefixesOf); `factory/` alone when left out
 	readonly branchPrefixes?: readonly string[] | undefined;
+	// the Nightjar mark's name, factory.json's `mark`; `nightjar` when left out
+	readonly mark?: string | undefined;
 }
 
 const API = 'api-version=7.1';
@@ -65,8 +70,7 @@ const API = 'api-version=7.1';
 // Azure Repos keeps no more of a pull request's description than this.
 export const DESCRIPTION_LIMIT = 4000;
 
-// Everything after it in a body is the references Nightjar placed.
-export const REFERENCES_MARK = '<!-- nightjar:references -->';
+export { REFERENCES_MARK };
 
 const CUT = '\n\n(Cut short: Azure Repos keeps 4000 characters of a description.)';
 
@@ -102,6 +106,9 @@ const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
 
+// the labels on a pull request
+const LabelsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
+
 const LinkedSchema = z.looseObject({ value: z.array(z.looseObject({ id: z.coerce.string() })) });
 
 const ListedSchema = z.looseObject({
@@ -111,6 +118,18 @@ const ListedSchema = z.looseObject({
 			isDraft: z.boolean().nullish(),
 			sourceRefName: z.string(),
 			// set when the source branch is in a fork
+			forkSource: z.unknown().optional()
+		})
+	)
+});
+
+// a completed or abandoned pull request as the list of them gives it, with when it closed
+const ClosedListedSchema = z.looseObject({
+	value: z.array(
+		z.looseObject({
+			pullRequestId: z.int(),
+			sourceRefName: z.string(),
+			closedDate: z.string().nullish(),
 			forkSource: z.unknown().optional()
 		})
 	)
@@ -472,16 +491,10 @@ function firstRed(records: readonly TimelineRecord[]): TimelineRecord | undefine
 	return ran.find((r) => r.result === 'failed') ?? ran.find((r) => RED.has(r.result ?? ''));
 }
 
-function split(body: string): { text: string; lines: string[] } {
-	const at = body.indexOf(REFERENCES_MARK);
-	if (at < 0) return { text: body.trimEnd(), lines: [] };
-	const lines = body
-		.slice(at + REFERENCES_MARK.length)
-		.split('\n')
-		.map((l) => l.trim())
-		.filter((l) => l !== '');
-	return { text: body.slice(0, at).trimEnd(), lines };
-}
+// A line `placeReferences` writes: a bullet.
+const isReference = (line: string) => /^- \S/.test(line);
+
+const split = (body: string) => splitReferences(body, isReference);
 
 // The body with its references, cut to what Azure Repos keeps; the references are never cut.
 function join(text: string, lines: readonly string[]): string {
@@ -630,9 +643,28 @@ export class AzureReposCodeHost implements CodeHost {
 		});
 	}
 
+	// The Nightjar mark as a pull request label. Azure Repos refuses a label the pull request already has, so the labels are read first and the mark is added only when it is missing.
+	async markPull(pull: Pull): Promise<void> {
+		const n = String(pull.id);
+		const mark = this.settings.mark ?? DEFAULT_MARK;
+		const have = await this.api.parse(
+			`read the labels of pull request ${n}`,
+			{ method: 'GET', url: this.at(`pullRequests/${n}/labels?${API}`) },
+			LabelsSchema
+		);
+		if (have.value.some((l) => l.name.toLowerCase() === mark.toLowerCase())) return;
+		await this.api.call(`label pull request ${n} ${mark}`, {
+			method: 'POST',
+			url: this.at(`pullRequests/${n}/labels?${API}`),
+			body: { name: mark }
+		});
+	}
+
 	async editBody(pull: Pull, body: string): Promise<void> {
+		// `body` may hold references blocks already, as a body read back does: the one block is made from both
+		const given = split(body);
 		const { lines } = split((await this.read(pull)).description ?? '');
-		await this.setBody(pull, join(body.trimEnd(), lines));
+		await this.setBody(pull, join(given.text, unionLines(lines, given.lines)));
 	}
 
 	async conflicts(pull: Pull): Promise<ConflictState> {
@@ -843,6 +875,38 @@ export class AzureReposCodeHost implements CodeHost {
 			if (page.value.length < LISTED) break;
 		}
 		return found.sort((a, b) => a.id - b.id);
+	}
+
+	// Azure Repos calls a merged pull request completed, and lists those closed at or after a time by itself; only one from this repo's own Nightjar branches is read again for its whole description, which the list cuts short.
+	async mergedNightjarPulls(since: string): Promise<MergedNightjarPull[]> {
+		const found: MergedNightjarPull[] = [];
+		for (let skip = 0; ; skip += LISTED) {
+			const query = new URLSearchParams({
+				'searchCriteria.status': 'completed',
+				'searchCriteria.queryTimeRangeType': 'closed',
+				'searchCriteria.minTime': since,
+				$top: String(LISTED),
+				$skip: String(skip)
+			});
+			const page = await this.api.parse(
+				"list Nightjar's merged pull requests",
+				{ method: 'GET', url: this.at(`pullrequests?${query.toString()}&${API}`) },
+				ClosedListedSchema
+			);
+			for (const p of page.value) {
+				const branch = p.sourceRefName.replace(/^refs\/heads\//, '');
+				if (p.forkSource != null || branch === p.sourceRefName) continue;
+				if (!this.branchPrefixes.some((prefix) => branch.startsWith(prefix))) continue;
+				const pull: Pull = { id: p.pullRequestId, url: this.pullUrl(p.pullRequestId) };
+				if (p.closedDate != null && Date.parse(p.closedDate) < Date.parse(since)) continue;
+				const { description, closedDate } = await this.read(pull);
+				const at = closedDate ?? p.closedDate;
+				if (at == null) continue;
+				found.push({ pull, branch, body: description ?? '', mergedAt: at });
+			}
+			if (page.value.length < LISTED) break;
+		}
+		return found.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
 	}
 
 	// Open draft pull requests from this repo's own Nightjar branches, oldest first, and those Nightjar published itself.
@@ -1093,11 +1157,13 @@ export class AzureReposCodeHost implements CodeHost {
 		if (logId != null) log = await this.quietly(`${build}/logs/${String(logId)}?${API}`, logText);
 		const issues = [step, job].flatMap((r) => r?.issues ?? []);
 		const errors = lines(...issues.filter((i) => i.type === 'error').map((i) => i.message));
-		const failure = {
+		const read = log !== null && log.trim() !== '' ? log : null;
+		const failure: Omit<FailedCheck, 'check'> = {
 			job: job.name,
 			step: step?.name ?? '',
 			// an expired log, or a token that may not read it, leaves the errors the build reported
-			logTail: log !== null && log.trim() !== '' ? logTail(log) : errors || said.logTail
+			logTail: read === null ? errors || said.logTail : logTail(read),
+			...(read === null ? {} : { log: wholeLog(read) })
 		};
 		this.builds.set(buildId, failure);
 		return { check, ...failure };

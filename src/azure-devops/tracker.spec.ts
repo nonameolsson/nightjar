@@ -106,6 +106,20 @@ describe('AzureBoardsTracker', () => {
 		}
 	});
 
+	it('names the Feature that owns a work item by its Hierarchy-Reverse link, itself for one of featureType, none for neither', async () => {
+		const { ado, tracker } = setUp();
+		const epic = ado.workItem({ type: 'Epic', title: 'Above' });
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		const ticket = ado.workItem({ type: 'Task', title: 'Ticket' });
+		const alone = ado.workItem({ type: 'Task', title: 'No parent' });
+		ado.addChild(epic, feature);
+		ado.addChild(feature, ticket);
+		const owner = { id: String(feature), title: 'Feature', body: '' };
+		expect(await tracker.featureOf(String(ticket))).toEqual(owner);
+		expect(await tracker.featureOf(String(feature))).toEqual(owner);
+		expect(await tracker.featureOf(String(alone))).toBeNull();
+	});
+
 	it('references a Ticket as AB#<id>, which the Azure Boards app links from a pull request', () => {
 		const { tracker } = setUp();
 		expect(tracker.reference('42')).toEqual({ id: '42', text: 'AB#42' });
@@ -378,7 +392,71 @@ describe('AzureBoardsTracker', () => {
 	});
 });
 
+describe('AzureBoardsTracker.addMark', () => {
+	const markedBy = (mark?: string) => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', ANN);
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const tracker = new AzureBoardsTracker(
+			api,
+			{ project: 'Fabrikam', featureType: 'Product Backlog Item' },
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			mark
+		);
+		return { ado, tracker };
+	};
+
+	it('tags the work item with nightjar, beside its Signals, and tags no other item', async () => {
+		const { ado, tracker } = markedBy();
+		const feature = ado.workItem({
+			type: 'Product Backlog Item',
+			title: 'Feature',
+			tags: [DEFAULT_SIGNAL_NAMES.go]
+		});
+		const ticket = ado.workItem({ type: 'Task', title: 'Ticket' });
+		ado.addChild(feature, ticket);
+		await tracker.addMark(String(feature));
+		expect(ado.tagsOf(feature)).toEqual([DEFAULT_SIGNAL_NAMES.go, 'nightjar']);
+		expect(ado.tagsOf(ticket)).toEqual([]);
+	});
+
+	it('tags it with the name factory.json gives', async () => {
+		const { ado, tracker } = markedBy('built-by-nightjar');
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		await tracker.addMark(String(feature));
+		expect(ado.tagsOf(feature)).toEqual(['built-by-nightjar']);
+	});
+
+	it('is no fault when the work item already has the tag, whatever its case, and writes nothing', async () => {
+		const { ado, tracker } = markedBy();
+		const feature = ado.workItem({
+			type: 'Product Backlog Item',
+			title: 'Feature',
+			tags: ['Nightjar']
+		});
+		await tracker.addMark(String(feature));
+		await tracker.addMark(String(feature));
+		expect(ado.tagsOf(feature)).toEqual(['Nightjar']);
+		expect(ado.asked.filter((c) => c.method === 'PATCH')).toEqual([]);
+	});
+
+	it('names the work item in the fault when Azure DevOps refuses', async () => {
+		const { ado, tracker } = markedBy();
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		ado.failNext(/workitems\/\d+\?/, 403);
+		await expect(tracker.addMark(String(feature))).rejects.toThrow(/tag work item/);
+	});
+});
+
 describe('AzureBoardsTracker explorations', () => {
+	it('says a closed work item is closed, and says nothing of an open one', async () => {
+		const { ado, tracker } = setUp();
+		const open = ado.workItem({ type: 'Bug', title: 'Open' });
+		const done = ado.workItem({ type: 'Bug', title: 'Done', closed: true });
+		expect((await tracker.standing(String(open))).closed).toBeUndefined();
+		expect((await tracker.standing(String(done))).closed).toBe(true);
+	});
+
 	it('shows the explore Signal as a tag, set and cleared as the other Signals are', async () => {
 		const { ado, tracker } = setUp();
 		const bug = ado.workItem({ type: 'Bug', title: 'Slow', assignedTo: ANN, tags: ['perf'] });

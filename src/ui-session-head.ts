@@ -3,6 +3,7 @@ import { escape, html, joinHtml, type Html } from './html.js';
 import { DEFAULT_EFFORT } from './session.js';
 import type { SessionWhere } from './session-where.js';
 import { buildAnchor } from './ui-fleet.js';
+import { factChip } from './ui-pull-facts.js';
 import { EXTERNAL, featureHref, safeUrl, type Links } from './ui-links.js';
 import type { View } from './ui-views.js';
 import { ordinal } from './view-text.js';
@@ -51,7 +52,14 @@ function linksHtml(where: SessionWhere, links: Links): Html | '' {
 	}
 	if (where.pullUrl !== null && safeUrl(where.pullUrl))
 		found.push(
-			out(where.pullUrl, html`Open the draft pull request`, 'Open the draft pull request')
+			html`${out(where.pullUrl, html`Open the draft pull request`, 'Open the draft pull request')}${
+				(where.pullFacts ?? []).length === 0
+					? html``
+					: html`<span class="pfs">${joinHtml(
+							(where.pullFacts ?? []).map((m) => factChip(m)),
+							html` `
+						)}</span>`
+			}`
 		);
 	return found.length === 0 ? '' : html`<p class="more">${joinHtml(found, html` `)}</p>`;
 }

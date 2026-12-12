@@ -1,4 +1,4 @@
-// The counts of the sidebar of `nightjar ui`: Today's Your move and the Fleet's Builds failed in the last 24 hours, as the page and each event draw them, and as a page of its own shows them as of its request.
+// The counts of the sidebar of `nightjar ui`: Today's Your move and the Fleet's need you, as the page and each event draw them, and as a page of its own shows them as of its request.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -131,8 +131,8 @@ const headerMoves = (panels: string) =>
 	/your move<\/span> <b data-moves="(\d+)">/.exec(panels)?.[1];
 const bandMoves = (panels: string) =>
 	/<h2 id="band-yours">Your move<\/h2><i class="tally">(\d+)<\/i>/.exec(panels)?.[1];
-const stripFailed = (panels: string) =>
-	/data-stat="failed"[^>]*><span>failed in the last 24 hours<\/span> <b>(\d+)<\/b>/.exec(
+const stripNeed = (panels: string) =>
+	/data-stat="needyou"[^>]*><span>need you<\/span> <b>(?:<i[^>]*><\/i>)?(\d+)<\/b>/.exec(
 		panels
 	)?.[1];
 
@@ -152,26 +152,26 @@ describe('the counts of the sidebar, as an event draws them', () => {
 		});
 	});
 
-	it('count the Fleet by the failed in the last 24 hours number the health strip shows, with Failed’s red mark and words for a screen reader', () => {
+	it('count the Fleet by the need you number the health strip shows, with the amber diamond, words for a screen reader and the same words as its tooltip', () => {
 		failedBuild('8');
 		const panels = panelsNow();
-		const failed = stripFailed(panels);
-		expect(failed).toBe('1');
+		const need = stripNeed(panels);
+		expect(need).toBe('1');
 		expect(slotOf(partOf(panels), 'fleet')).toEqual({
-			heard: ', 1 failed in the last 24 hours',
+			heard: ', 1 need you',
 			seen: '1',
 			hidden: 'true',
-			mark: 'bmark',
+			mark: 'held-mark',
 			empty: false
 		});
-		// the mark is the Failed Build's own
-		expect(partOf(panels)).toContain('<i class="bmark" data-bstate="failed"></i>');
+		// each count says what it counts on hover, so Today's and the Fleet's side by side are told apart
+		expect(partOf(panels)).toContain('<span class="cnt" aria-hidden="true" title="1 need you">');
 	});
 
 	it('count nothing where there is nothing to count: the slots stay, empty, with no mark and no number', () => {
 		const panels = panelsNow();
 		expect(headerMoves(panels)).toBe('0');
-		expect(stripFailed(panels)).toBe('0');
+		expect(stripNeed(panels)).toBe('0');
 		expect(partOf(panels).trim()).toBe(
 			'<span data-count="today"></span><span data-count="fleet"></span>'
 		);
@@ -190,16 +190,13 @@ describe('the counts of the sidebar, as an event draws them', () => {
 
 describe('the counts of the sidebar, on a page of its own', () => {
 	const links = () => linksFor(root, null);
-	const COUNTS: SideCounts = { moves: 3, failed: 2 };
+	const COUNTS: SideCounts = { moves: 3, need: 2 };
 	const nav = (page: string) => /<nav class="side"[^>]*>.*?<\/nav>/s.exec(page)?.[0] ?? '';
 
 	it('name each count on its entry for a screen reader, as the entry’s words and then the count', () => {
 		const side = nav(noSessionPage('s-404', links(), COUNTS));
 		expect(slotOf(side, 'today')).toMatchObject({ heard: ', 3 waiting on you', seen: '3' });
-		expect(slotOf(side, 'fleet')).toMatchObject({
-			heard: ', 2 failed in the last 24 hours',
-			seen: '2'
-		});
+		expect(slotOf(side, 'fleet')).toMatchObject({ heard: ', 2 need you', seen: '2' });
 		// the counts sit on the Today and Fleet entries, whose words come first
 		expect(side).toMatch(/<a href="\/#today" data-view="today">Today<span data-count="today">/);
 		expect(side).toMatch(/<a href="\/#fleet" data-view="fleet">Fleet<span data-count="fleet">/);
@@ -265,7 +262,7 @@ describe('nightjar ui serving the counts of the sidebar', () => {
 		const page = await get('/');
 		const side = nav(page);
 		expect(slotOf(side, 'today')?.seen).toBe(headerMoves(page));
-		expect(slotOf(side, 'fleet')?.seen).toBe(stripFailed(page));
+		expect(slotOf(side, 'fleet')?.seen).toBe(stripNeed(page));
 		expect(slotOf(side, 'fleet')?.seen).toBe('1');
 	});
 

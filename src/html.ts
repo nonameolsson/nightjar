@@ -50,6 +50,10 @@ export const escape = (text: Text): Html =>
 export const scriptElement = (js: Script): Html =>
 	markup(`<script>${js.source.replace(/<\/(script)/gi, '<\\/$1')}</script>`);
 
+// The head's one script, the theme (src/browser/theme.ts), marked apart from the body's scripts, which run after the page is drawn
+export const headScriptElement = (js: Script): Html =>
+	markup(`<script data-head>${js.source.replace(/<\/(script)/gi, '<\\/$1')}</script>`);
+
 // A stylesheet as the page inlines it, in an element of its own; a `</style` in it is written `<\/style`, so nothing in it can end the element early. A `Stylesheet` only src/stylesheet.ts makes, from rules this program wrote, as a `Script` only src/browser-script.ts makes.
 export const styleElement = (sheet: Stylesheet): Html =>
 	markup(`<style>${sheet.css.replace(/<\/(style)/gi, '<\\/$1')}</style>`);

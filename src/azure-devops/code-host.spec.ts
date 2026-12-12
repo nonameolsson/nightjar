@@ -179,6 +179,33 @@ describe('AzureReposCodeHost', () => {
 		);
 	});
 
+	it('keeps one references block when the body it is given holds blocks already, and keeps the marks', async () => {
+		const ado = world();
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const host = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'text' },
+			noGit
+		);
+		const pull = await host.createDraft({
+			title: 'A',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'First'
+		});
+		await host.placeReferences(pull, [{ id: '7', text: '#7' }]);
+		const block = `${REFERENCES_MARK}\n- #7`;
+		await host.editBody(
+			pull,
+			`Built.\n\n${block}\n\n<!-- nightjar-published -->\n\n${block}\n\n<!-- nightjar-conflicts: handed to a person -->`
+		);
+		const body = ado.pullRequestAt(pull.id).description;
+		expect(body.split(REFERENCES_MARK)).toHaveLength(2);
+		expect(body).toContain('<!-- nightjar-published -->');
+		expect(body).toContain('<!-- nightjar-conflicts: handed to a person -->');
+		expect(body.endsWith(block)).toBe(true);
+	});
+
 	it('links work items without naming them in the body, and gives the pull request page', async () => {
 		const ado = world();
 		const ticket = ado.workItem({ type: 'Product Backlog Item', title: 'A' });
@@ -210,6 +237,67 @@ describe('AzureReposCodeHost', () => {
 		await expect(
 			new AzureReposCodeHost(api, { ...settings, repo: 'gone' }, noGit).check()
 		).rejects.toThrow(/could not read the repo gone: HTTP 404/);
+	});
+});
+
+describe('AzureReposCodeHost.markPull', () => {
+	const setUp = (mark?: string) => {
+		const ado = world();
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const host = new AzureReposCodeHost(
+			api,
+			{
+				project: 'Fabrikam',
+				repo: 'app',
+				referencesAs: 'text',
+				...(mark === undefined ? {} : { mark })
+			},
+			noGit
+		);
+		const draft = (head: string) =>
+			host.createDraft({ title: 'A Feature', head, base: 'main', body: 'The body' });
+		return { ado, host, draft };
+	};
+
+	it('puts the nightjar label on the pull request and on no other', async () => {
+		const { ado, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		const theirs = await draft('feature/by-a-person');
+		await host.markPull(mine);
+		expect(ado.labelsOf(mine.id)).toEqual(['nightjar']);
+		expect(ado.labelsOf(theirs.id)).toEqual([]);
+	});
+
+	it('puts the name factory.json gives', async () => {
+		const { ado, host, draft } = setUp('built-by-nightjar');
+		const mine = await draft('factory/1-a');
+		await host.markPull(mine);
+		expect(ado.labelsOf(mine.id)).toEqual(['built-by-nightjar']);
+	});
+
+	it('is no fault when the pull request already has the label, whatever its case', async () => {
+		const { ado, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		await host.markPull(mine);
+		await host.markPull(mine);
+		expect(ado.labelsOf(mine.id)).toEqual(['nightjar']);
+		const other = await draft('factory/2-b');
+		await new AzureDevOpsApi('contoso', ado.signIn(), ado.request).call('label it by hand', {
+			method: 'POST',
+			url:
+				'https://dev.azure.com/contoso/Fabrikam/_apis/git/repositories/app/pullRequests/' +
+				`${String(other.id)}/labels?api-version=7.1`,
+			body: { name: 'Nightjar' }
+		});
+		await host.markPull(other);
+		expect(ado.labelsOf(other.id)).toEqual(['Nightjar']);
+	});
+
+	it('names the pull request in the fault when Azure DevOps refuses', async () => {
+		const { ado, host, draft } = setUp();
+		const mine = await draft('factory/1-a');
+		ado.failNext(/\/labels\?/, 403);
+		await expect(host.markPull(mine)).rejects.toThrow(/read the labels of pull request/);
 	});
 });
 
@@ -281,6 +369,52 @@ describe('AzureReposCodeHost.nightjarDrafts conflicts', () => {
 		expect((await one(a)).conflicts).toBe('yes');
 		expect((await one(b)).conflicts).toBe('no');
 		expect((await one(c)).conflicts).toBe('unknown');
+	});
+});
+
+describe('AzureReposCodeHost.mergedNightjarPulls', () => {
+	it("lists the completed pull requests of Nightjar's own branches closed since a time, newest first, each with its whole description", async () => {
+		const { ado, host, open } = drafting();
+		const marker = '<!-- nightjar-feature: 2 -->';
+		const older = await open('factory/1-a');
+		const newer = await open('factory/2-b', `${'Nightjar built it. '.repeat(30)}\n\n${marker}`);
+		const before = await open('factory/3-c');
+		const abandoned = await open('factory/4-d');
+		const person = await open('person/5-e');
+		const forked = await open('factory/6-f');
+		await open('factory/7-g');
+		ado.complete(before.id, undefined, '2026-10-01T10:00:00.000Z');
+		ado.complete(older.id, undefined, '2026-11-02T10:00:00.000Z');
+		ado.complete(newer.id, undefined, '2026-11-02T11:00:00.000Z');
+		ado.abandon(abandoned.id);
+		ado.complete(person.id, undefined, '2026-11-02T10:00:00.000Z');
+		ado.fork(forked.id);
+		ado.complete(forked.id, undefined, '2026-11-02T10:00:00.000Z');
+		const found = await host.mergedNightjarPulls('2026-11-01T00:00:00.000Z');
+		expect(found.map((m) => [m.pull, m.branch, m.mergedAt])).toEqual([
+			[newer, 'factory/2-b', '2026-11-02T11:00:00.000Z'],
+			[older, 'factory/1-a', '2026-11-02T10:00:00.000Z']
+		]);
+		// the list cuts a description short, so the marker at its end is read from the pull request itself
+		expect(found[0]?.body).toContain(marker);
+	});
+
+	it('asks Azure Repos for the completed ones closed since the time, a page at a time', async () => {
+		const { ado, host, open } = drafting();
+		for (let n = 1; n <= 102; n += 1) {
+			const pull = await open(`factory/${String(n)}-x`);
+			ado.complete(pull.id, undefined, '2026-11-02T10:00:00.000Z');
+		}
+		const found = await host.mergedNightjarPulls('2026-11-01T00:00:00.000Z');
+		expect(found).toHaveLength(102);
+		const lists = ado.asked
+			.map((c) => new URL(c.url))
+			.filter((u) => u.pathname.endsWith('/pullrequests') && u.searchParams.has('$skip'))
+			.map((u) => u.searchParams);
+		expect(lists.map((q) => q.get('$skip'))).toEqual(['0', '100']);
+		expect(lists[0]?.get('searchCriteria.status')).toBe('completed');
+		expect(lists[0]?.get('searchCriteria.queryTimeRangeType')).toBe('closed');
+		expect(lists[0]?.get('searchCriteria.minTime')).toBe('2026-11-01T00:00:00.000Z');
 	});
 });
 
@@ -372,10 +506,12 @@ describe('AzureReposCodeHost.nightjarDrafts', () => {
 		// a policy about reviewers is no Pull check
 		ado.policy(pull.id, { type: 'reviewers', status: 'rejected' });
 		const tail = Array.from({ length: 2000 }, (_, i) => `line ${String(i + 51)}`).join('\n');
+		// the whole log too, without its times, for the Pull-check pass to save; a status has no log
+		const whole = Array.from({ length: 2050 }, (_, i) => `line ${String(i + 1)}`).join('\n');
 		expect((await one(pull)).checks).toEqual({
 			pending: false,
 			failed: [
-				{ check: 'CI', job: 'Test', step: 'npm test', logTail: tail },
+				{ check: 'CI', job: 'Test', step: 'npm test', logTail: tail, log: whole },
 				{ check: 'sonar/quality-gate', job: '', step: '', logTail: 'Coverage is 40%' }
 			]
 		});

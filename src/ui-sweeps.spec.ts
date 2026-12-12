@@ -148,6 +148,27 @@ describe('reading the Sweeps', () => {
 		expect(rowOf(sweep, '53')).toMatchObject({ draft: 'published', checks: 'red', release: null });
 	});
 
+	it('reads what else stands in an open draft’s way: a conflict with its base and a trusted request for changes', async () => {
+		const t = tracker();
+		const conflicting = await drafted(HOME, '50');
+		host(HOME).setConflict(conflicting, 'yes');
+		const asked = await drafted(API, '51');
+		host(API).give(
+			asked,
+			{ kind: 'review', author: 'bea', trusted: true, body: 'Rename it.' },
+			true
+		);
+		await drafted(SHOP, '53');
+		const sweep = (await sweepsReader(sourceOf(t))())[0];
+		expect(rowOf(sweep, '50')).toMatchObject({ conflict: true });
+		expect(rowOf(sweep, '50')).not.toHaveProperty('changes');
+		expect(rowOf(sweep, '51')).toMatchObject({ changes: true });
+		expect(rowOf(sweep, '51')).not.toHaveProperty('conflict');
+		// a draft with neither says neither
+		expect(rowOf(sweep, '53')).not.toHaveProperty('conflict');
+		expect(rowOf(sweep, '53')).not.toHaveProperty('changes');
+	});
+
 	it('reads a draft a person marked ready as published, its checks not known', async () => {
 		const pull = await drafted(HOME, '50');
 		host(HOME).markReady(pull);

@@ -311,9 +311,13 @@ export class FakeAzureDevOps {
 	private readonly branchCommits = new Map<string, PushedCommit[]>();
 	// the commit a completed pull request left on its target branch, where a spec says; else its head push stands for it
 	private readonly mergeCommits = new Map<number, string>();
+	// when each completed or abandoned pull request closed, as Azure Repos stamps its closedDate
+	private readonly closedDates = new Map<number, string>();
 	// the commit of each push to a pull request: iteration n is at n - 1
 	private readonly iterations = new Map<number, string[]>();
 	private readonly threads = new Map<number, PullThread[]>();
+	// the labels on each pull request, in the order they were put on
+	private readonly labels = new Map<number, string[]>();
 	// the files attached to each pull request, by name
 	private readonly attachments = new Map<number, Map<string, Uint8Array>>();
 	// the diff from the commit a pull request's branch shares with its base to each pushed commit; none until a spec sets one
@@ -468,6 +472,12 @@ export class FakeAzureDevOps {
 		return found;
 	}
 
+	// The names of the labels on pull request `id`, in the order they were put on.
+	labelsOf(id: number): string[] {
+		this.pullRequestAt(id);
+		return [...(this.labels.get(id) ?? [])];
+	}
+
 	// The work items linked to a pull request, by id.
 	linkedWorkItems(pullId: number): number[] {
 		const link = this.artifactOf(this.pullRequestAt(pullId));
@@ -515,12 +525,14 @@ export class FakeAzureDevOps {
 
 	abandon(id: number): void {
 		this.replacePull({ ...this.pullRequestAt(id), status: 'abandoned' });
+		this.closedDates.set(id, this.tick());
 	}
 
-	// `mergeCommit` is the commit it leaves on its target branch; left out, its head push stands for it
-	complete(id: number, mergeCommit?: string): void {
+	// `mergeCommit` is the commit it leaves on its target branch; left out, its head push stands for it. `at`, ISO, is when it closed; left out, the fake's next minute.
+	complete(id: number, mergeCommit?: string, at?: string): void {
 		this.replacePull({ ...this.pullRequestAt(id), status: 'completed', isDraft: false });
 		if (mergeCommit !== undefined) this.mergeCommits.set(id, mergeCommit);
+		this.closedDates.set(id, at ?? this.tick());
 	}
 
 	// A person comments on a pull request in a thread of their own, on a line of a file when `on` says so; `system` is a note Azure Repos writes for their action. Gives the thread and the comment, as the ids spell them.
@@ -861,13 +873,15 @@ export class FakeAzureDevOps {
 			);
 		}
 		const shape = new RegExp(
-			`^${project}/_apis/git/repositories/([^/]+)(?:/(pullrequests)(?:/(\\d+)(?:/(workitems|threads|statuses|iterations|commits)(?:/(\\d+)(?:/(comments|changes))?)?)?)?)?$`,
+			`^${project}/_apis/git/repositories/([^/]+)(?:/(pullrequests)(?:/(\\d+)(?:/(workitems|threads|statuses|iterations|commits|labels)(?:/(\\d+)(?:/(comments|changes))?)?)?)?)?$`,
 			'i'
 		).exec(url.pathname);
 		if (!shape) return null;
 		this.query(url, { 'api-version': API }, [
 			'searchCriteria.sourceRefName',
 			'searchCriteria.status',
+			'searchCriteria.minTime',
+			'searchCriteria.queryTimeRangeType',
 			'$top',
 			'$skip'
 		]);
@@ -903,6 +917,23 @@ export class FakeAzureDevOps {
 				url: this.itemUrl(id)
 			}));
 			return json(200, { count: value.length, value });
+		} else if (part.toLowerCase() === 'labels' && threadText === undefined) {
+			const id = pull.pullRequestId;
+			const names = this.labels.get(id) ?? [];
+			if (call.method === 'GET') {
+				const value = names.map((name, i) => ({ id: guid(7000 + i), name, active: true }));
+				return json(200, { count: value.length, value });
+			}
+			if (call.method === 'POST') {
+				const name = fieldsOf(body).name;
+				if (typeof name !== 'string' || name === '') throw fault('a label carries { name }');
+				// Azure Repos names a label once on a pull request, whatever its case
+				if (names.some((n) => n.toLowerCase() === name.toLowerCase())) {
+					return refusal(409, `The label ${name} is already on the pull request.`);
+				}
+				this.labels.set(id, [...names, name]);
+				return json(200, { id: guid(7000 + names.length), name, active: true });
+			}
 		} else if (part.toLowerCase() === 'threads' && threadText === undefined) {
 			if (call.method === 'GET') return this.renderThreads(pull.pullRequestId);
 			if (call.method === 'POST') return this.startThread(pull.pullRequestId, body);
@@ -1310,13 +1341,25 @@ export class FakeAzureDevOps {
 	private listPulls(repo: Repository, search: URLSearchParams): AzureDevOpsReply {
 		const source = search.get('searchCriteria.sourceRefName');
 		const status = search.get('searchCriteria.status') ?? 'active';
-		if (status !== 'active') throw fault(`searchCriteria.status=${status}`);
+		if (status !== 'active' && status !== 'completed')
+			throw fault(`searchCriteria.status=${status}`);
+		// a time range is of when each pull request closed, the only range Nightjar asks for
+		const minTime = search.get('searchCriteria.minTime');
+		const range = search.get('searchCriteria.queryTimeRangeType');
+		if (minTime !== null && range !== 'closed') {
+			throw fault('searchCriteria.minTime without searchCriteria.queryTimeRangeType=closed');
+		}
+		const closedSince = (p: FakePullRequest) => {
+			if (minTime === null) return true;
+			const closed = this.closedDates.get(p.pullRequestId);
+			return closed !== undefined && Date.parse(closed) >= Date.parse(minTime);
+		};
 		// newest first, a page at a time; Azure Repos cuts a listed description short
 		const skip = Number(search.get('$skip') ?? '0');
 		const top = Number(search.get('$top') ?? '101');
 		const shown = this.pulls.filter((p) => p.repository === repo.id && p.status === status);
 		const value = shown
-			.filter((p) => source === null || p.sourceRefName === source)
+			.filter((p) => (source === null || p.sourceRefName === source) && closedSince(p))
 			.reverse()
 			.slice(skip, skip + top)
 			.map((p) => ({ ...this.renderPull(p), description: p.description.slice(0, 400) }));
@@ -1526,6 +1569,9 @@ export class FakeAzureDevOps {
 				? { forkSource: { repository: { name: 'fork' } } }
 				: {}),
 			isDraft: pull.isDraft,
+			...(this.closedDates.has(pull.pullRequestId)
+				? { closedDate: this.closedDates.get(pull.pullRequestId) }
+				: {}),
 			mergeStatus: this.mergeStatuses.get(pull.pullRequestId) ?? 'succeeded',
 			// each pull request opens a minute after the one before
 			creationDate: new Date(Date.UTC(2026, 9, 30, 8, pull.pullRequestId)).toISOString(),

@@ -1,5 +1,6 @@
 // What `nightjar ui` reads of the Sweeps for the Fleet's grids (docs/adr/0023): each open Sweep from the Tracker, and for each Feature under it the draft, its Pull checks and whether its change is in release, from the Code host of the Feature's repo. Read-only: a Sweep's grid never makes a Feature, gives a Signal or makes the cherry-pick into a release branch.
 import { featureOfBody } from './build.js';
+import { newRequest } from './feedback-round.js';
 import {
 	nightjarPulls,
 	type NightjarDraft,
@@ -37,6 +38,9 @@ export interface SweepRow {
 	// each null where the page cannot say: no Code host for the repo, no pull request yet, or a Code host that does not tell
 	readonly draft: DraftWord | null;
 	readonly checks: ChecksWord | null;
+	// what else stands in the way of an open pull request, as the Code host reads it: a conflict with its base, a trusted reviewer's request for changes; left out where it has neither or the page cannot say
+	readonly conflict?: true;
+	readonly changes?: true;
 	// only for a merged pull request
 	readonly release: ReleaseState | null;
 }
@@ -47,7 +51,7 @@ export interface SweepRead {
 	readonly rows: readonly SweepRow[];
 }
 
-type Facts = Pick<SweepRow, 'draft' | 'checks' | 'release'>;
+type Facts = Pick<SweepRow, 'draft' | 'checks' | 'release' | 'conflict' | 'changes'>;
 
 const UNKNOWN: Facts = { draft: null, checks: null, release: null };
 
@@ -121,7 +125,13 @@ export function sweepsReader(source: SweepSource): () => Promise<SweepRead[]> {
 						: d !== undefined && !publishedByNightjar(d.body)
 							? 'draft'
 							: 'published';
-				return { draft, checks: d === undefined ? null : (checksOf(d) ?? null), release: null };
+				return {
+					draft,
+					checks: d === undefined ? null : (checksOf(d) ?? null),
+					release: null,
+					...(d?.conflicts === 'yes' ? { conflict: true as const } : {}),
+					...(newRequest(own) === null ? {} : { changes: true as const })
+				};
 			}
 			const logged = code.logged.get(feature);
 			const pull = logged === undefined ? null : pullOfUrl(logged);

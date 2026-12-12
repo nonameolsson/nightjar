@@ -38,13 +38,13 @@ import {
 	readExploreAnswer,
 	readFeedbackAnswer,
 	readJudgeAnswer,
-	readPlanAnswer,
 	readRetroAnswer,
 	readPreflightAnswer,
 	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
 	readStepAnswer,
+	readSurveyAnswer,
 	retroPrompt,
 	reviewRoundPrompt,
 	specPrompt,
@@ -60,6 +60,7 @@ import {
 	type Page,
 	type RetroContext,
 	type RetroFindings,
+	type SurveyCandidate,
 	type TestNamed,
 	type Question,
 	type Declined,
@@ -70,6 +71,7 @@ import {
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
+import { PACKAGE_DIR } from './version.js';
 import {
 	BUILD_TOOLS,
 	PREFLIGHT_TOOLS,
@@ -143,6 +145,9 @@ export const envOf = (setup: Pick<AgentSetup, 'env' | 'portEnv'>): Env => ({
 
 export const logsPath = (root: string) => join(root, '.factory', 'logs');
 
+// Nightjar's own plugin of Helpers (docs/adr/0018), found in Nightjar's install and never in the repo's worktree: every open Session loads it before the repo's `plugins`.
+export const SESSION_PLUGIN = join(PACKAGE_DIR, 'plugin', 'nightjar-session');
+
 export { ticketLine } from './ticket-contract.js';
 
 // What every request carries: the Feature's worktree, and what is left of the work's budget.
@@ -155,7 +160,12 @@ interface Work {
 	readonly minutes?: number;
 }
 
-export interface BuildRequest extends Work {
+// The model and effort of the Feature's Workflow (`workflow` of `workflowDefaults`), which stand in for the repo's defaults key by key. Only a Session that would run on the repo's defaults takes them: a build, a fresh Pull-check fix, a Feedback round and a Conflict fix; the Review, the judge and the Preflight never do.
+interface OnWorkflow {
+	readonly workflowDefaults?: ModelEffort;
+}
+
+export interface BuildRequest extends Work, OnWorkflow {
 	readonly kind: 'build';
 	readonly sessionId: string;
 	readonly feature: Feature;
@@ -194,7 +204,8 @@ export type Fixing =
 			};
 	  };
 
-export interface FixRequest extends Work {
+// A fresh Pull-check fix alone takes `workflowDefaults`: every other fix round resumes its Session, or runs on its Step's or the Review's model.
+export interface FixRequest extends Work, OnWorkflow {
 	readonly kind: 'fix';
 	readonly of: Fixing;
 	// the Session of the work it fixes, which the fix resumes; a Pull-check fix with `fresh` starts a new Session under this id
@@ -202,6 +213,10 @@ export interface FixRequest extends Work {
 	readonly round: number;
 	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape; for a Quick round, the quick command's
 	readonly tail: string;
+	// the file holding the whole output, relative to the worktree, when `tail` cut the output and names that file (the check's output log, or a Quick round's quick log): the prompt then offers the check reader for it. Left out when the output was not cut or not saved; a Pull-check fix's logs are `wholeLogs`.
+	readonly whole?: string;
+	// a Pull-check fix: the files holding the whole log of each failed check whose log `tail` cut and names (src/check.ts, `PULL_LOGS`), in the checks' order: the prompt offers the check reader for them. Left out where the report cut none that was saved, as for a Code host that gives only a log tail.
+	readonly wholeLogs?: readonly string[];
 	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
 	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
@@ -234,7 +249,7 @@ export interface StepRequest extends Work {
 	readonly left: readonly string[];
 }
 
-export interface FeedbackRequest extends Work {
+export interface FeedbackRequest extends Work, OnWorkflow {
 	readonly kind: 'feedback';
 	readonly sessionId: string;
 	readonly feature: Feature;
@@ -263,7 +278,7 @@ export interface ReviewRoundRequest extends Work {
 }
 
 // A Conflict fix: Nightjar's merge of the base into the branch stopped on `files`, which a new Session resolves, or stopped on none and the repo's check fails on it, which the Session fixes.
-export interface ConflictsRequest extends Work {
+export interface ConflictsRequest extends Work, OnWorkflow {
 	readonly kind: 'conflicts';
 	readonly sessionId: string;
 	readonly feature: Feature;
@@ -473,14 +488,19 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
-// How a Survey's Session ends: a Feature file, or nothing to propose.
-export type PlanOutcome = Outcome<
-	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
-	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
+// How a Retro's or a Survey's Session ends, as far as the ledger reads it: it proposed, it found nothing to propose, or it ended without an answer.
+export type PlanOutcome = Outcome<{ readonly kind: 'proposed' } | { readonly kind: 'nothing' }>;
+
+// How a Survey's Session ends: the candidates it ranked, best first, or nothing to propose.
+export type SurveyOutcome = Outcome<
+	// `candidates`: 1 to 5, in the Session's words, their files not yet checked against the measures nor their Feature files against the Feature file's shape
+	| {
+			readonly kind: 'proposed';
+			readonly summary: string;
+			readonly candidates: readonly SurveyCandidate[];
+	  }
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
-
-export type SurveyOutcome = PlanOutcome;
 
 // `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
 export type RetroOutcome = Outcome<
@@ -557,10 +577,10 @@ const pauseWhy = (
 				);
 
 export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
-	// A CLI flag, then the work's own setting, then the repo's defaults.
-	const pick = (own: ModelEffort = {}): ModelEffort => ({
-		model: setup.model ?? own.model ?? setup.defaults?.model,
-		effort: setup.effort ?? own.effort ?? setup.defaults?.effort
+	// A CLI flag, then the work's own setting, then its Feature's Workflow's, then the repo's defaults; each key on its own.
+	const pick = (own: ModelEffort = {}, workflow: ModelEffort = {}): ModelEffort => ({
+		model: setup.model ?? own.model ?? workflow.model ?? setup.defaults?.model,
+		effort: setup.effort ?? own.effort ?? workflow.effort ?? setup.defaults?.effort
 	});
 
 	// A request with a `cut` resumes that Session, whose transcript it goes on writing, and says only CUT_PROMPT.
@@ -581,7 +601,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			budgetUsd: work.budgetUsd,
 			minutes: work.minutes ?? setup.limits.ticketMinutes,
 			log: join(logsPath(setup.root), `${id}.jsonl`),
-			plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
+			plugins: [SESSION_PLUGIN, ...(setup.plugins ?? []).map((p) => join(work.at.folder, p))],
 			allowApiKey: setup.allowApiKey,
 			env: envOf(setup),
 			signal: setup.signal,
@@ -667,10 +687,13 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...(req.tests === true ? { schema: TESTS_SCHEMA } : {}),
 				...noting(req.output),
 				sessionId: req.sessionId,
-				...pick({
-					...ticketSettings(req.ticket.body),
-					...(req.model === undefined ? {} : { model: req.model })
-				})
+				...pick(
+					{
+						...ticketSettings(req.ticket.body),
+						...(req.model === undefined ? {} : { model: req.model })
+					},
+					req.workflowDefaults
+				)
 			}),
 			(output) => {
 				const answer = readBuildAnswer(output);
@@ -712,7 +735,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					req.quick,
 					setup.check,
 					req.tail,
-					req.of.kind === 'build'
+					req.of.kind === 'build',
+					req.whole
 				);
 			}
 			if (req.of.kind !== 'pullChecks') {
@@ -724,10 +748,13 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					setup.quickCheck,
 					req.outside,
 					req.onBase,
-					req.of.kind === 'build'
+					req.of.kind === 'build',
+					req.whole
 				);
 			}
-			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);
+			if (fresh === undefined) {
+				return pullChecksPrompt(setup.check, req.tail, setup.quickCheck, req.wholeLogs);
+			}
 			return freshPullChecksPrompt({
 				feature: fresh.feature,
 				base: req.at.base,
@@ -736,14 +763,15 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				check: setup.check,
 				...(setup.quickCheck === undefined ? {} : { quick: setup.quickCheck }),
 				...(setup.rules === undefined ? {} : { rules: setup.rules }),
-				report: req.tail
+				report: req.tail,
+				...(req.wholeLogs === undefined ? {} : { whole: req.wholeLogs })
 			});
 		};
 		return outcomeOf(
 			request(req, {
 				prompt: prompt(),
 				sessionId: req.resume,
-				...(fresh === undefined ? { resume: req.resume } : pick()),
+				...(fresh === undefined ? { resume: req.resume } : pick({}, req.workflowDefaults)),
 				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...(req.of.kind === 'step' ? stepSession(req.of.step, req.of.extras) : {}),
 				...(req.of.kind === 'feedback' ? { schema: FEEDBACK_SCHEMA } : {}),
@@ -860,7 +888,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				sessionId: req.sessionId,
 				schema: FEEDBACK_SCHEMA,
 				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
-				...pick()
+				...pick({}, req.workflowDefaults)
 			}),
 			(output) => {
 				const answer = readFeedbackAnswer(output);
@@ -888,7 +916,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				sessionId: req.sessionId,
 				schema: CONFLICTS_SCHEMA,
 				minutes: req.minutes,
-				...pick()
+				...pick({}, req.workflowDefaults)
 			}),
 			(output) => {
 				const answer = readConflictsAnswer(output);
@@ -945,6 +973,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				tools: REVIEW_TOOLS,
 				settings: reviewSettings(),
 				minutes: req.minutes ?? setup.limits.reviewMinutes,
+				plugins: [],
 				...pick(setup.review)
 			}),
 			(output) => {
@@ -1042,10 +1071,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		outcomeOf(
 			readOnly(req, surveyPrompt({ measures: req.measures, path: req.path }), SURVEY_SCHEMA),
 			(output) => {
-				const answer = readPlanAnswer(output);
+				const answer = readSurveyAnswer(output);
 				if (answer === null) return null;
 				return answer.outcome === 'proposed'
-					? { kind: 'proposed' as const, summary: answer.summary, featureFile: answer.featureFile }
+					? { kind: 'proposed' as const, summary: answer.summary, candidates: answer.candidates }
 					: { kind: 'nothing' as const, summary: answer.summary };
 			}
 		);
@@ -1106,6 +1135,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						tools: REVIEW_TOOLS,
 						settings: reviewSettings(),
 						minutes: req.minutes ?? setup.limits.reviewMinutes,
+						// the branch under review has no say in how it is reviewed (docs/adr/0013, 0018)
+						plugins: [],
 						...pick(setup.review)
 					}),
 					(output) => {

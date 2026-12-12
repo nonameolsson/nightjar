@@ -4,7 +4,7 @@ import { defineConfig } from 'eslint/config';
 import ts from 'typescript-eslint';
 
 export default defineConfig(
-	{ ignores: ['dist/', 'node_modules/', '.factory/', '.agents/', '.claude/'] },
+	{ ignores: ['dist/', 'node_modules/', '.factory/', '.agents/', '.claude/', 'site-dist/'] },
 	js.configs.recommended,
 	...ts.configs.strictTypeChecked,
 	prettier,

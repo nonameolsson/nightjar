@@ -5,7 +5,7 @@ import { Script } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildSite, writeSite, type Page } from './build.js';
-import { readIndex } from './reader.js';
+import { readIndex } from '../../src/handbook/reader.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -148,7 +148,7 @@ describe('buildSite', () => {
 				)
 			)
 		).toThrow(
-			'docs/articles/run.md:5: a picture nope.png that scripts/site/pictures.ts does not list'
+			'docs/articles/run.md:5: a picture nope.png that src/handbook/pictures.ts does not list'
 		);
 	});
 

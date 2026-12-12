@@ -35,6 +35,26 @@ describe('createSignalLabels', () => {
 		expect(calls.filter((c) => c.method !== 'POST' && c.method !== 'GET')).toEqual([]);
 	});
 
+	it('creates the Nightjar mark label beside them, with its description', async () => {
+		const { gh, calls } = fakeGh(on('POST', 'repos/o/r/labels', ok({})));
+		const said = await createSignalLabels(gh, 'o/r', DEFAULT_SIGNAL_NAMES, 'built-by-nightjar');
+		const last = calls[calls.length - 1];
+		expect(last?.fields.name).toBe('built-by-nightjar');
+		expect(last?.fields.description).toBe('Nightjar: built by Nightjar');
+		expect(said).toContain('created the label built-by-nightjar');
+	});
+
+	it('leaves an existing mark label as it is', async () => {
+		const { gh } = fakeGh(
+			on('POST', 'repos/o/r/labels', (call) =>
+				call.fields.name === 'nightjar' ? failed('gh: Validation Failed (HTTP 422)') : ok({})
+			),
+			on('GET', 'repos/o/r/labels/nightjar', ok({ name: 'nightjar' }))
+		);
+		const said = await createSignalLabels(gh, 'o/r', DEFAULT_SIGNAL_NAMES, 'nightjar');
+		expect(said).toContain('the label nightjar exists already');
+	});
+
 	it('makes one label of two Signals that share a name', async () => {
 		const { gh, calls } = fakeGh(on('POST', 'repos/o/r/labels', ok({})));
 		await createSignalLabels(gh, 'o/r', { ...DEFAULT_SIGNAL_NAMES, go: 'ready-for-agent' });

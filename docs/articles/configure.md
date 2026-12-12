@@ -61,7 +61,7 @@ A test that passes without the change shows nothing. List your test files and ho
 - Each file comes out **proven** (it fails on the base), **not proven** (it passes there) or **not run** (it could not be judged). A file not proven gets one Proof round from its Session.
 - A runner whose failing tests the default `gate` does not read needs a `gate.failingTest` that names them with their file.
 
-Proof changes no Signal and no verdict. The full rules are in [Proof](run.md#proof-a-tickets-tests-run-on-the-base).
+Proof changes no Signal and no verdict. The full rules are in [Proof](proof.md).
 
 ### `model` and `effort`: how hard the agent works
 
@@ -72,7 +72,7 @@ The defaults for every Session:
 "effort": "high"
 ```
 
-A Ticket can override them with its own `**Model:**` and `**Effort:**` lines. For a one-off, `nightjar --watch --model opus` overrides both.
+A Workflow can override them for the Features on it with its own `model` and `effort` ([a Workflow's model and effort](workflows.md#a-workflows-model-and-effort)), and a Ticket with its own `**Model:**` and `**Effort:**` lines, which win over its Workflow's. For a one-off, `nightjar --watch --model opus` overrides them all.
 
 ### `limits`: how much a Ticket may spend
 
@@ -108,6 +108,50 @@ If your repo already uses other label names, map them:
 ```
 
 Leave out the ones you keep. The defaults are `factory-go`, `ready-for-agent`, `agent-working`, `needs-info`, `ready-for-human` and `factory-explore`.
+
+### `mark`: the Nightjar mark
+
+Nightjar puts one more label on each Feature a build takes and on each draft pull request it opens, so you can filter your Tracker and your pull request list for what Nightjar built: `nightjar` unless you rename it.
+
+```json
+"mark": "built-by-nightjar"
+```
+
+Where it goes, and where it does not:
+
+- It goes on a Feature each time a build takes it (a Lone issue too), so a Feature built before the mark existed gets it on its next build.
+- It goes on the draft pull request each time a build opens or updates the draft, so an older draft gets it on its next update.
+- Only Nightjar's own draft carries it: never the pull request of a dependency bot a `botPulls` Source built the Feature for, and never one a person opened.
+- It never goes on a Ticket or a Sweep, and Nightjar never takes it off, so it stays on a Feature handed back to you and on a pull request that merged.
+
+It is no Signal: Nightjar never reads it, and still finds its drafts by their branch prefix, so deleting it or adding it by hand changes nothing about a build. A name that is a Signal's, or `needs-triage` or `wontfix`, is refused. If the Tracker or the Code host refuses the write, the build goes on and the refusal is in the Feature's [Logbook](logbook.md).
+
+On Azure DevOps the mark is a tag on the Feature's work item and a label on the draft pull request, so filter the work item list by tag and the pull request list by label. Both appear on first use, so `init` creates nothing. A work item that already has the tag, or a pull request that already has the label, is left as it is.
+
+### `issueStatus`: show the Standing on the issue
+
+The Signals are labels, so a board that lays issues out by their status cannot tell where Nightjar is with a Feature. Turn `issueStatus` on and Nightjar writes each Feature's Standing to the issue's own status as it changes:
+
+```json
+"issueStatus": true
+```
+
+| The Feature | Its status |
+| --- | --- |
+| On your Shelf | left alone |
+| In the Queue, or paused with the Go back on | Todo |
+| Being built | In progress |
+| Waiting on you (needs info, needs a person, or stopped) | In progress |
+| Its draft pull request open | In review |
+| Merged | Done, set by GitHub when the pull request closes the issue |
+
+Nightjar writes it at the moments the Status note changes state: when a build claims the Feature, hands it back, pauses, is stopped, and opens the draft. No build runs when you give the Go, so the run also writes Todo the first time it lists a Feature in its Queue, once for each run (a Feature it builds straight away reads Todo, then In progress). It writes it only when the Standing changes, so a card you drag to another column stays there until Nightjar's next real step. It never reads the status back: the Signals still decide everything. It never writes Done, Not planned or Duplicate, as setting one of those closes the issue; closing stays with the merge. A status the Tracker refuses is said in the terminal and recorded in the Feature's [Logbook](logbook.md), and the build goes on.
+
+A Ticket is In progress while its Session runs (written as it gets `agent-working`), In review once its commit is on the open draft, and Todo when it is handed back. A Lone issue is its own Ticket, so it gets the Feature's writes alone, not two of each. A refused write to a Ticket is said and recorded in the Feature's Logbook under that Ticket, and the build goes on.
+
+On GitHub the repo must have issue statuses on (a public preview feature) with Todo, In progress and In review among them; Nightjar reads the repo's list once, with `GET repos/{owner}/{repo}/planning-statuses`, and matches them by name. With `issueStatus` on, `nightjar doctor` has an `issueStatus` line that says whether the repo has them, and `FAIL`s with what is missing when it does not. A build does not stop for it: each write that cannot be made says what is missing and the build goes on. With `issueStatus` off, `doctor` says nothing of issue statuses.
+
+It needs a Tracker that can write a status: on GitHub, the native issue status. A [Tracker module](another-tracker.md) writes one with `mirrorStanding`; one without it, and Azure DevOps, write nothing. Off when left out ([ADR 0043](../adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 ### On Azure DevOps
 
@@ -156,18 +200,20 @@ A full `factory.json`:
 | `nightjar` | no | The lowest Nightjar version the file needs, as a plain `X.Y.Z` (`"0.9.3"`; no range, no `>=`). A Nightjar older than it stops at the config check with one line naming both versions and how to upgrade, instead of a list of keys it does not know. `nightjar init` writes the version that wrote the file. Raise it when you add a key a release introduced. |
 | `tracker` | yes | `{ "type": "github" }`: Features are issues, their Tickets sub-issues. `repo` (`owner/name`) is read from the `origin` remote when left out. Or `{ "type": "azure-devops" }` with `organization` (as in `dev.azure.com/<organization>`), `project`, and `featureType`, the work item type that plays the Feature (`Feature`, `Epic`, `Product Backlog Item`, …): its child work items are its Tickets. `ticketType`, optional, is the work item type `nightjar create` makes each Ticket as (`User Story`, `Product Backlog Item`, `Issue`, …). Or `{ "type": "module", "path": "./my-tracker.js" }`, with optional `options` handed to the module: see [Another Tracker or Code host](another-tracker.md). |
 | `codeHost` | yes | `{ "type": "github" }`: the branch is pushed to `origin` and a draft pull request opened. `repo` as above. Or `{ "type": "azure-devops" }` with `organization`, `project` and `repo`, the Git repo on Azure Repos the branch is pushed to and the draft pull request opened on. Or a `module`, as for `tracker`. On GitHub, the optional `trustedChecks` lists the slugs of the GitHub Apps (`["lint-bot"]`) whose failed checks on the pull request count as feedback for the agent; GitHub Actions always counts, and a failed check from any other app is left out. |
-| `check` | yes | The shell command that checks the work in the worktree, run after each Ticket. A non-zero exit means it failed. Nightjar assumes no language or toolchain, so there is no default. A red check gets fix rounds, but first a [Flake re-run and a Base run](run.md#a-red-check-the-flake-re-run-and-the-base-run) tell a failure the Feature caused from one it did not. |
+| `check` | yes | The shell command that checks the work in the worktree, run after each Ticket. A non-zero exit means it failed. Nightjar assumes no language or toolchain, so there is no default. A red check gets fix rounds, but first a [Flake re-run and a Base run](red-check.md) tell a failure the Feature caused from one it did not. |
 | `quickCheck` | no | A fast, static shell command, such as `npm run typecheck && npm run lint`, run after a Ticket's build and before the `check`, outside the sandbox as the `check` is. When it fails, Nightjar resumes the build's Session in a **Quick round** with its output (cut and saved to `.factory/check/quick.log` by the `gate` rules) and skips the `check` that time. A Quick round counts toward the Ticket's money cap but not toward its fix rounds; after 2 (`limits.quickRounds`) the `check` runs anyway, and a red `check`'s first fix round gets the last quick output first. `nightjar init` offers the repo's `typecheck` and `lint` scripts. Left out, the `check` runs alone. |
 | `allowedCommands` | yes | What the agent may run, as Claude Code Bash permission patterns without `Bash( )`, such as `make test` or `make lint *`. A pattern without `*` matches only that exact command: `make test` allows `make test` and not `make test src/a.test`, so end a pattern in ` *` where the agent should add arguments, such as one test file to run; `doctor` warns on a known test runner, such as `npm test` or `pytest`, that only an exact pattern allows. Committing, pushing, switching branches, the network and `gh` stay denied whatever you list, so an install such as `npm install` or `pip install` cannot fetch anything here: put it in `setup`. `doctor` warns on one. The list may be empty. |
-| `gate` | no | What the report on a red `check` holds. A fix round gets the red stages, every failing test once from the whole output with its error block (message, diff, top of the stack), and about 30,000 characters of the output without colour codes, cut from the middle so its head and tail both stay; the whole output is in `.factory/check/output.log` in the worktree, which no commit holds. The pull request gets a short excerpt: the red stages, the failing tests, the files their failing lines name and the last 40 lines. `failingTest` is a regular expression whose first group names a failing test (default: a `FAIL name` line). `ignore` matches lines to drop, such as notes about slow tests. `loadFailure` is a regular expression, tried on each failing test name, that matches a file failing to load rather than a test failing; its first group is the file, and the [Proof run](run.md#proof-a-tickets-tests-run-on-the-base) does not count such a name as proof (default: Vitest's `x.spec.ts [ x.spec.ts ]`, also with a project, `\|unit\| x.spec.ts [ x.spec.ts ]`). `stages` is for a check split into stages: `red` is a regular expression whose first group names a red stage, and `log`, optional, is where a stage leaves its whole log, relative to the worktree, with `{stage}` for its name (`.cache/{stage}.log`); its failing tests join the report. Left out, a red check still gets its failing tests and their error blocks from Vitest-style `FAIL` lines. `stages` is for a check split into stages: `red` is a regular expression whose first group names a red stage, and `log`, optional, is where a stage leaves its whole log, relative to the worktree, with `{stage}` for its name (`.cache/{stage}.log`); its failing tests join the report. Left out, a red check still gets its failing tests and their error blocks from Vitest-style `FAIL` lines. |
-| `tests` | no | The repo's test files and how to run some of them, one entry per runner, for the [Proof run](run.md#proof-a-tickets-tests-run-on-the-base). `files` lists globs of the test files from the repo's root, `run` is a shell command with `{files}` where the files go (refused without it), and `support`, optional, lists globs of the helpers a test needs beside it (fixtures, stand-ins, page objects), copied onto the base with the tests. A file two entries match goes to the first. Left out, no Proof run. |
+| `gate` | no | What the report on a red `check` holds. A fix round gets the red stages, every failing test once from the whole output with its error block (message, diff, top of the stack), and about 30,000 characters of the output without colour codes, cut from the middle so its head and tail both stay; the whole output is in `.factory/check/output.log` in the worktree, which no commit holds. The pull request gets a short excerpt: the red stages, the failing tests, the files their failing lines name and the last 40 lines. `failingTest` is a regular expression whose first group names a failing test (default: a `FAIL name` line). `ignore` matches lines to drop, such as notes about slow tests. `loadFailure` is a regular expression, tried on each failing test name, that matches a file failing to load rather than a test failing; its first group is the file, and the [Proof run](proof.md) does not count such a name as proof (default: Vitest's `x.spec.ts [ x.spec.ts ]`, also with a project, `\|unit\| x.spec.ts [ x.spec.ts ]`). `stages` is for a check split into stages: `red` is a regular expression whose first group names a red stage, and `log`, optional, is where a stage leaves its whole log, relative to the worktree, with `{stage}` for its name (`.cache/{stage}.log`); its failing tests join the report. Left out, a red check still gets its failing tests and their error blocks from Vitest-style `FAIL` lines. |
+| `tests` | no | The repo's test files and how to run some of them, one entry per runner, for the [Proof run](proof.md). `files` lists globs of the test files from the repo's root, `run` is a shell command with `{files}` where the files go (refused without it), and `support`, optional, lists globs of the helpers a test needs beside it (fixtures, stand-ins, page objects), copied onto the base with the tests. A file two entries match goes to the first. Left out, no Proof run. |
 | `signals` | no | The name each Signal has on the Tracker (a label on GitHub, a tag on Azure DevOps), matched in any case when Nightjar reads it: `Ready-For-Agent` counts as `ready-for-agent`. Leave out the ones you do not rename. Defaults are shown above. `needs-triage` and `wontfix` are refused: Nightjar never reads or sets them. |
+| `mark` | no | The name of the Nightjar mark, the label Nightjar puts on each Feature a build takes so you can filter for its work; `nightjar` when left out. It is no Signal, and Nightjar never reads it or takes it off. A Signal's name, `needs-triage` and `wontfix` are refused. See [`mark`](#mark-the-nightjar-mark). |
+| `issueStatus` | no | `true` has Nightjar write each Feature's Standing to the issue's own status as it changes: Todo, In progress or In review, never a status that closes the issue. Nightjar never reads it back. `false` when left out. See [`issueStatus`](#issuestatus-show-the-standing-on-the-issue). |
 | `trusted` | no | The logins whose comments reach the agent (on Azure DevOps, sign-in names such as `ann@contoso.com`, in any case). Replaces the default: on GitHub anyone with write access, on Azure DevOps the members of the project's Contributors group. |
 | `setup` | no | A shell command run in each new worktree before the first session, and again before a later run when what it left (`node_modules`) is gone or a lock file, `.nvmrc` or `mise.toml` changed since it ran, a Conflict fix's merge of the base included. Installs go here, not in `allowedCommands`: Nightjar runs `setup` itself, with the network, outside any session. If it fails, the Feature stops with a comment saying why. |
 | `branchPrefix` | no | What every Feature's branch starts with, ending in a slash, such as `"nightjar/"`; `factory/` when left out. Branches under `factory/` stay Nightjar's after a change: their open drafts are still found by the Pull-check fix, the Conflict fix, Publish and Feedback rounds, and a Feature whose last build was on its `factory/` branch goes on there; a new Feature takes the new prefix. With many repos, each repo's must match the Home repo's ([ADR 0037](../adr/0037-a-repo-names-its-branch-prefix.md)). |
 | `serveReadySeconds` | no | How long a Workflow's or `explore`'s `serve` command may take to answer on its port before the Step or Exploration fails; `60` when left out. |
 | `ports` | no | Reserve `count` (1 to 100) ports per run, held until the process ends so two runs never share one. `env` names the variables that carry them: the first name gets the first port, the next name the next, and so on. At most `count` names. |
-| `plugins` | no | Plugin directories, relative to the repo root, loaded by every session (`claude --plugin-dir`). A restricted session ignores the repo's own `.claude/skills`, so a skill a Workflow Step names as `/skill` must come from one: `[".claude"]` loads the skills committed there, which `doctor` then sees as `.claude:<skill>`. |
+| `plugins` | no | Plugin directories, relative to the repo root, loaded by every session but the Preflight, the Review, the Retro and the Survey (`claude --plugin-dir`), after Nightjar's own `nightjar-session` plugin. They may hold Helpers as well as skills: see [Helpers](workflows.md#helpers-a-sessions-own-help). A restricted session ignores the repo's own `.claude/skills`, so a skill a Workflow Step names as `/skill` must come from one: `[".claude"]` loads the skills committed there, which `doctor` then sees as `.claude:<skill>`. |
 | `rules` | no | A text file, relative to the repo root, added to the agent's prompt; the review reads it from the base branch. Conventions normally live in `CLAUDE.md` or `AGENTS.md`. |
 | `model`, `effort` | no | The default model and effort of every session. |
 | `review` | no | The read-only review of the whole diff, run before the draft pull request opens: see [`review`](#review). |
@@ -198,7 +244,7 @@ Each axis lists the issues it found, and says of each who should fix it: `agent`
 
 On a complete Feature (every Ticket built, the check green, the run not paused), a review with an `agent` issue on either axis starts a **Review round**: a Session given both axes' `agent` issues, the Feature's diff, and the Feature's built Tickets (each one's id, title and body exactly as written, in Build order, no comments, as the Spec axis sees them, and none for a Lone issue, which is its own Ticket) fixes them, goes through the check and its fix rounds, and lands as one commit with a `Factory-Review:` trailer; then both axes run again. `person` issues get no round: they go to the draft pull request, marked as a person's to settle in the Review section's Still open list, the review comment and its Review threads.
 
-`fixRounds` (0 to 5, default 2) is how many rounds a build gets; a new Go gives them again, and `0` keeps the review advisory: its issues, `person` ones too, go on the pull request, but hand no one the Feature. `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, and the Retro's and the judge of a Ticket's Takes too; a Review round spends as a Ticket does (`limits`). When the rounds end with any issue still open, `agent` or `person`, the Feature gets needs a person and the pull request is never published on its own. A review with no issue starts no round, nor does a partial build, whose review stays advisory.
+`fixRounds` (0 to 5, default 3) is how many rounds a build gets; a new Go gives them again, and `0` keeps the review advisory: its issues, `person` ones too, go on the pull request, but hand no one the Feature. `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, and the Retro's and the judge of a Ticket's Takes too; a Review round spends as a Ticket does (`limits`). When the rounds end with any issue still open, `agent` or `person`, the Feature gets needs a person and the pull request is never published on its own. A review with no issue starts no round, nor does a partial build, whose review stays advisory.
 
 A round may decline an issue with a written reason when the review is wrong: the next review is told which issues were declined and why, and the pull request's Review section lists the issues declined, with their reasons, after the issues still open. A round that declines every issue and changes no file is not a failed round; the review runs again. A round that fails is thrown away onto the branch's `-attempt-review` side branch and no more rounds run. Each round runs on a Ticket's spend and minutes, on the review's `model` and `effort`, and the ledger records it as its own kind of work.
 
@@ -245,7 +291,7 @@ Fully on Azure DevOps, with the code on Azure Repos:
 }
 ```
 
-**Feedback rounds work on Azure Repos** as they do on GitHub (see [What you get](run.md#what-you-get)). What counts as feedback there:
+**Feedback rounds work on Azure Repos** as they do on GitHub (see [Feedback on the draft](run.md#feedback-on-the-draft)). What counts as feedback there:
 
 - a comment a person typed in a pull request thread, on a line of a file or in the conversation. A system thread (a push, a policy result, a change of reviewers) is not feedback. A line comment on a line the head push no longer has is marked as on an earlier version;
 - a reviewer's vote of **Waiting for author** or **Rejected**, as a review. Only Waiting for author counts as a request for changes that starts a Feedback round under `--watch` with no Go; a Rejected vote reaches the agent when a Go starts a round;

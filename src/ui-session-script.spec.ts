@@ -63,7 +63,13 @@ function follow(drawn: readonly string[], hash = '') {
 	}
 	// happy-dom runs each of the page's scripts in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window here
 	const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
-	Object.assign(window, { EventSource, Idiomorph: morph });
+	// the lines whose detail the pane asks the server for; an answer never comes, so the pane keeps the line it showed
+	const asked: string[] = [];
+	const fetch = (url: unknown) => {
+		asked.push(String(url));
+		return new Promise(() => undefined);
+	};
+	Object.assign(window, { EventSource, Idiomorph: morph, fetch });
 	const document = window.document;
 	document.write(sessionPage(session(drawn), undefined, { live: true }));
 	const view = document.getElementById('session-view');
@@ -93,6 +99,7 @@ function follow(drawn: readonly string[], hash = '') {
 		sources,
 		selected,
 		shown,
+		asked,
 		head: document.getElementById('session-head')
 	};
 }
@@ -110,21 +117,26 @@ describe('a followed Session page', () => {
 	});
 
 	it('opens its events, and follows the end of the Transcript from the first', () => {
-		const { sources, selected, shown, document } = follow([text('Reading'), read('a', 'a.ts')]);
+		const { sources, selected, shown, asked, document } = follow([
+			text('Reading'),
+			read('a', 'a.ts')
+		]);
 		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events']);
 		expect(selected()).toBe('call-1');
-		expect(shown()).toEqual(['call-1']);
+		// the pane was drawn with the first line's words; the newest line's detail is asked for, and the words stay until it comes
+		expect(asked.at(-1)).toBe('/sessions/sess-1/lines/call-1');
+		expect(shown()).toEqual(['passage-1']);
 		expect(document.getElementById('follow-said')?.textContent).toBe(
 			'Following the end of the Transcript.'
 		);
 	});
 
 	it('draws the whole view an event brings, and selects the newest line while following', () => {
-		const { view, send, selected, shown } = follow([text('Reading'), read('a', 'a.ts')]);
+		const { view, send, selected, asked } = follow([text('Reading'), read('a', 'a.ts')]);
 		send([answer('a', 'x'), text('Running'), read('b', 'b.ts')]);
 		expect(view.querySelectorAll('.tx-passage')).toHaveLength(2);
 		expect(selected()).toBe('call-2');
-		expect(shown()).toEqual(['call-2']);
+		expect(asked.at(-1)).toBe('/sessions/sess-1/lines/call-2');
 	});
 
 	it('keeps an open fold open and the line the person chose, and pauses following', () => {

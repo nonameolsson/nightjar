@@ -81,8 +81,8 @@ function failed(root: string, feature: string, minutes = 60) {
 	});
 }
 
-// a Build that opened its draft, which needs nobody
-function drafted(root: string, feature: string) {
+// a Build a Pause ended, which needs nobody and is still in play on the Fleet (one that opened its draft has left it; a Stopped one waits on the person, as a Stop puts needs a person on)
+function paused(root: string, feature: string) {
 	const book = fileLogbook(root);
 	book.write({
 		at: ago(90),
@@ -96,9 +96,8 @@ function drafted(root: string, feature: string) {
 	book.write({
 		at: ago(80),
 		feature,
-		kind: 'pullOpened',
-		url: `https://github.com/o/app/pull/${feature}`,
-		created: true
+		kind: 'paused',
+		why: 'the daily cap'
 	});
 }
 
@@ -126,8 +125,8 @@ const get = async (path = '/') =>
 // The Fleet over five repos: the Home repo (app) with a draft and no need, web with two Failed Features, billing and cache with one each, api with a draft and no need
 async function five() {
 	const [app, api, web, billing, cache] = [repo(), repo(), repo(), repo(), repo()];
-	drafted(app, '1');
-	drafted(api, '40');
+	paused(app, '1');
+	paused(api, '40');
 	failed(web, '10');
 	failed(web, '11');
 	failed(billing, '20');
@@ -185,7 +184,9 @@ async function nextPanels(reader: ReadableStreamDefaultReader<Uint8Array>): Prom
 	return panels;
 }
 const stat = (page: string, name: string) =>
-	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>([^<]*)</b>`).exec(page)?.[1];
+	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>(?:<i[^>]*></i>)?([^<]*)</b>`).exec(
+		page
+	)?.[1];
 
 describe('the Repos section of the sidebar', () => {
 	it('is not there when the run builds in one repo', async () => {
@@ -207,8 +208,8 @@ describe('the Repos section of the sidebar', () => {
 		expect(entries(page).map((e) => e.repo)).toEqual([HOME, WEB, BILLING, CACHE, API]);
 		// between Views and Pages
 		const side = nav(page);
-		expect(side.indexOf('id="side-views"')).toBeLessThan(side.indexOf('id="side-repos"'));
-		expect(side.indexOf('id="side-repos"')).toBeLessThan(side.indexOf('id="side-pages"'));
+		expect(side.indexOf('id="views"')).toBeLessThan(side.indexOf('id="side-repos"'));
+		expect(side.indexOf('id="side-repos"')).toBeLessThan(side.indexOf('class="side-pages"'));
 	});
 
 	it('shows each repo’s need-you count, which adds up to the health strip’s, with the amber diamond and words for a screen reader, and nothing at zero', async () => {

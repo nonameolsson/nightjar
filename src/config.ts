@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_VIEWPORTS, PAGE_PATH } from './capture.js';
 import { cronFault } from './cron.js';
-import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
+import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
 import { MAX_TAKES, MIN_TAKES, MODEL_NAME, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
 import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
@@ -135,7 +135,7 @@ export const noChecksWaitMs = (
 		: DEFAULT_NO_CHECKS_MINUTES) * 60_000;
 
 // How many Review rounds a build gets when factory.json names none.
-export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
+export const DEFAULT_REVIEW_FIX_ROUNDS = 3;
 
 // The Preflight's caps when factory.json names none.
 export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
@@ -208,8 +208,12 @@ const Step = z
 				description:
 					'afterEachTicket runs after each Ticket is built; afterAllTickets runs once, after every Ticket, before the review'
 			}),
-		model: modelField.meta({ description: "The Step's own model; else the default model" }),
-		effort: effortField.meta({ description: "The Step's own effort; else the default effort" }),
+		model: modelField.meta({
+			description: "The Step's own model; else its Workflow's model, else the default model"
+		}),
+		effort: effortField.meta({
+			description: "The Step's own effort; else its Workflow's effort, else the default effort"
+		}),
 		budgetUsd: z.number().positive().optional().meta({
 			description: "The most one run of the Step may cost in dollars; else a Ticket's budget"
 		}),
@@ -294,6 +298,10 @@ const Capture = z
 
 const Workflow = z
 	.strictObject({
+		description: z.string().regex(/\S/, 'description is empty').optional().meta({
+			description:
+				'One line on what the Workflow is for and when to pick it. Nightjar never acts on it and the agent is never given it: it is for the person, /nightjar:feature and the nightjar ui Workflows page'
+		}),
 		prompt: z.string().regex(/\S/, 'prompt is empty').optional().meta({
 			description:
 				"Text added to the build Session's instructions for each Ticket of a Feature that picks the Workflow, such as how to build a bug fix. A Workflow with a prompt may have no Steps."
@@ -339,6 +347,14 @@ const Workflow = z
 				description:
 					"Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\"."
 			}),
+		model: modelField.meta({
+			description:
+				"The model a Feature on the Workflow builds on, in place of the top-level model: its Tickets, Steps, Feedback rounds, Pull-check fixes and Conflict fixes. --model, a Ticket's **Model:** line and a Step's own model win over it; the Review, the judge and the Preflight never run on it"
+		}),
+		effort: effortField.meta({
+			description:
+				"The effort a Feature on the Workflow builds on, in place of the top-level effort, as model is. --effort, a Ticket's **Effort:** line and a Step's own effort win over it"
+		}),
 		capture: Capture.optional()
 	})
 	.refine((w) => w.steps.length > 0 || w.prompt !== undefined, {
@@ -688,11 +704,11 @@ export const ConfigSchema = z
 			}),
 		model: modelField.meta({
 			description:
-				"The default model of every session; a Ticket's **Model:** line overrides it and --model overrides both"
+				"The default model of every session; a Workflow's model, then a Ticket's **Model:** line, override it, and --model overrides all"
 		}),
 		effort: effortField.meta({
 			description:
-				"The default effort of every session; a Ticket's **Effort:** line overrides it and --effort overrides both"
+				"The default effort of every session; a Workflow's effort, then a Ticket's **Effort:** line, override it, and --effort overrides all"
 		}),
 		review: z
 			.strictObject({
@@ -872,6 +888,20 @@ export const ConfigSchema = z
 					'An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing'
 			}),
 		signals: Signals,
+		mark: z
+			.string()
+			.regex(/\S/, 'the mark name is empty')
+			.refine((name) => !RESERVED.includes(name.trim().toLowerCase()), {
+				error: 'this is a triage role; Nightjar never reads or sets it'
+			})
+			.default(DEFAULT_MARK)
+			.meta({
+				description: `The Nightjar mark: the label (GitHub) or tag (Azure DevOps) Nightjar puts on each Feature a build takes and on each draft pull request it opens, so you can filter for Nightjar's work. It never comes off and Nightjar never reads it; it is no Signal. "${DEFAULT_MARK}" when left out. needs-triage, wontfix and the name of any Signal are refused.`
+			}),
+		issueStatus: z.boolean().default(false).meta({
+			description:
+				"true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out"
+		}),
 		workflows: z.record(oneLine('a Workflow name'), Workflow).optional().meta({
 			description:
 				'Work a repo adds to the build loop, by name. A Feature picks one with a **Workflow:** line; Nightjar still keeps the branch, the commits, the Signals and the pull request.'
@@ -1029,6 +1059,13 @@ export const ConfigSchema = z
 					'true (or { "enabled": true }) has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.'
 			})
 	})
+	.refine(
+		(c) =>
+			Object.values(c.signals).every(
+				(name) => name.trim().toLowerCase() !== c.mark.trim().toLowerCase()
+			),
+		{ path: ['mark'], error: 'this name is a Signal’s; the mark needs a name of its own' }
+	)
 	.refine(
 		(c) => c.defaultWorkflow === undefined || c.workflows?.[c.defaultWorkflow] !== undefined,
 		{

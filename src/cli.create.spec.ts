@@ -161,6 +161,23 @@ describe('nightjar create', () => {
 		expect(calls()).toBe('');
 	});
 
+	it('refuses a Feature whose Workflow line names no Workflow, before it makes anything', () => {
+		const { root, nightjar, calls } = world();
+		writeFileSync(
+			join(root, 'plans', 'design.md'),
+			FILE.replace(
+				'Two renderers escape HTML their own way.\n',
+				'Two renderers escape HTML their own way.\n\n**Workflow:** design\n'
+			)
+		);
+		const run = nightjar(['create', 'design.md']);
+		expect(run.stderr).toBe(
+			"nightjar: design.md: the Feature's `**Workflow:**` line names `design`, which is no Workflow. The Workflows known: factory.json names none.\n"
+		);
+		expect(run.status).toBe(2);
+		expect(calls()).toBe('');
+	});
+
 	it('refuses a Tracker that cannot make Features, before it makes anything', () => {
 		const { nightjar, calls } = world({
 			type: 'azure-devops',

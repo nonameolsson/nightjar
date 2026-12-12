@@ -16,7 +16,7 @@ The page still only reads: nothing changes on the Tracker.
 - **Keep it in Waiting on you.** Rejected: the person reads the Board to find their pull requests, and one they must act on was missing from Pull request.
 - **Only needs a person, not needs info.** Rejected: one rule is easier to read, and the Cause headline already says which kind of move it asks.
 - **Take the Signal off on the Tracker when a draft is open.** Rejected: the Signal is how the run knows not to build it, and the page never writes to the Tracker.
-- **A new mark on the card.** Rejected: the card already shows "Your move", and the Cause headline says why.
+- **A new mark on the card.** Rejected: the card already shows "Your move", and the Cause headline says why. Revisited by [ADR 0042](0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md): the row now carries Waiting on you's own diamond, and Waiting on you's Mat counts it.
 
 ## Consequences
 

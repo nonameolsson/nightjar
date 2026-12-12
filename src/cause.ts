@@ -3,61 +3,77 @@ import type { Cause } from './status-shape.js';
 
 export type { Cause } from './status-shape.js';
 
-// What a Cause says: its label, a few plain words a heading or a card's headline holds, and its move, one sentence that tells the person what to do.
+// Where a Cause's move is made, as a button or link a row gives: Answer on the Tracker, the Feature on the Tracker, its pull request, Give the Go, or the Feature's own drawer, which holds what the page knows of it.
+export type CauseAct = 'answer' | 'tracker' | 'pull' | 'go' | 'feature';
+
+// What a Cause says: its label, a few plain words a heading or a card's headline holds; its move, one sentence that tells the person what to do; and its acts, where that move is made, the first the main one.
 export interface CauseWords {
 	readonly label: string;
 	readonly move: string;
+	readonly acts: readonly CauseAct[];
 }
 
 // Each Cause's words, in the order a person reads them: their own moves first, then the machine's, then the one nothing recorded. A Record, so a Cause added to the type without words does not compile.
 const WORDS: Readonly<Record<Cause, CauseWords>> = {
 	question: {
 		label: 'Question to answer',
-		move: 'Answer the questions on the Tracker, then give the Go again.'
+		move: 'Answer the questions on the Tracker, then give the Go again.',
+		acts: ['answer']
 	},
 	outOfReach: {
 		label: 'Out of reach',
-		move: 'Change the Feature or its Tickets so Nightjar can build them, or build it yourself.'
+		move: 'Change the Feature or its Tickets so Nightjar can build them, or build it yourself.',
+		acts: ['tracker']
 	},
 	review: {
 		label: 'Review not satisfied',
-		move: 'Settle what the Review left open on the pull request, or merge it as it stands.'
+		move: 'Settle what the Review left open on the pull request, or merge it as it stands.',
+		acts: ['pull']
 	},
 	check: {
 		label: 'Check failed',
-		move: "Make the repo's check pass on the branch, then give the Go again."
+		move: "Make the repo's check pass on the branch, then give the Go again.",
+		acts: ['go', 'pull']
 	},
 	pullChecks: {
 		label: 'Pull checks red',
-		move: 'Fix the failing Pull checks on the pull request.'
+		move: 'Fix the failing Pull checks on the pull request.',
+		acts: ['pull']
 	},
 	conflict: {
 		label: 'Merge conflict',
-		move: 'Resolve the conflict on the branch, then give the Go again.'
+		move: 'Resolve the conflict on the branch, then give the Go again.',
+		acts: ['go', 'pull']
 	},
 	changes: {
 		label: 'Changes requested',
-		move: 'Answer the request for changes on the pull request, or give the Go to have Nightjar try again.'
+		move: 'Answer the request for changes on the pull request, or give the Go to have Nightjar try again.',
+		acts: ['pull', 'go']
 	},
 	note: {
 		label: 'Note to read',
-		move: 'Read the note on the pull request; it holds findings, not code.'
+		move: 'Read the note on the pull request; it holds findings, not code.',
+		acts: ['pull']
 	},
 	machine: {
 		label: 'Machine problem',
-		move: 'Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.'
+		move: 'Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.',
+		acts: ['go']
 	},
 	passing: {
 		label: 'Passing fault',
-		move: 'Give the Go again once the network or the service is back.'
+		move: 'Give the Go again once the network or the service is back.',
+		acts: ['go']
 	},
 	stranded: {
 		label: 'Stranded',
-		move: 'See what the last run left, then give the Go again.'
+		move: 'See what the last run left, then give the Go again.',
+		acts: ['feature', 'go']
 	},
 	unknown: {
 		label: 'Cause unknown',
-		move: 'Read the reason and the Next step, then do what they ask.'
+		move: 'Read the reason and the Next step, then do what they ask.',
+		acts: ['feature']
 	}
 };
 

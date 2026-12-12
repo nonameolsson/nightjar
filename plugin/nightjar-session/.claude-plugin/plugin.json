@@ -1,0 +1,5 @@
+{
+	"name": "nightjar-session",
+	"version": "0.1.0",
+	"description": "Helpers Nightjar hands to its own Sessions, such as the check reader that reads a red check's whole output. Loaded from Nightjar's install, never installed by a person."
+}

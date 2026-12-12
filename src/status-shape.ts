@@ -163,6 +163,12 @@ export interface HandedReview {
 	readonly reviewUsd?: number;
 }
 
+// What a build records when it hands a Feature back with Tickets that wait on Blocking Features (GLOSSARY.md), so the page tells it apart from other needs info hand-backs. Older files, and every other hand-back, lack it.
+export interface HandedBlocked {
+	// each Blocking Feature's id, once, or the blocker's own id when it has no Feature or the Tracker cannot tell
+	readonly blocking?: readonly string[];
+}
+
 export type Happened =
 	| { readonly kind: 'built'; readonly feature: string; readonly ticket: string }
 	| ({
@@ -174,7 +180,8 @@ export type Happened =
 			readonly next?: readonly string[];
 			// why the build handed it back (cause.ts); older files lack it, and a reader takes that as unknown
 			readonly cause?: Cause;
-	  } & HandedReview)
+	  } & HandedReview &
+			HandedBlocked)
 	| {
 			readonly kind: 'failed';
 			readonly feature: string;
@@ -204,7 +211,7 @@ export type Happened =
 export type Event = Happened & { readonly seq: number; readonly at: string };
 
 // Why Nightjar last handed a Feature, or one of its Tickets, to a person, and the Next step its comment gave.
-export interface HandBack extends HandedReview {
+export interface HandBack extends HandedReview, HandedBlocked {
 	readonly feature: string;
 	// null when the Feature itself was handed back
 	readonly ticket: string | null;

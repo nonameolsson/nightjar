@@ -137,9 +137,11 @@ describe('the repos’ counts an event carries, drawn without the server', () =>
 		expect(by.get(`repo:${BILLING}`)).toMatchObject({ heard: ', 1 need you', seen: '1' });
 		expect(by.get(`repo:${HOME}`)?.empty).toBe(true);
 		expect(by.get(`repo:${API}`)?.empty).toBe(true);
-		expect(/data-stat="needyou"[^>]*><span>[^<]*<\/span> <b>([^<]*)<\/b>/.exec(panels)?.[1]).toBe(
-			'3'
-		);
+		expect(
+			/data-stat="needyou"[^>]*><span>[^<]*<\/span> <b>(?:<i[^>]*><\/i>)?([^<]*)<\/b>/.exec(
+				panels
+			)?.[1]
+		).toBe('3');
 	});
 
 	it('say a repo that is gone from disk is missing, in the words of the Fleet’s note, on its mark and to a screen reader', () => {
@@ -155,7 +157,7 @@ describe('the repos’ counts an event carries, drawn without the server', () =>
 });
 
 describe('the Repos section on a page of its own', () => {
-	const counts = (repos: SideCounts['repos']): SideCounts => ({ moves: 0, failed: 0, repos });
+	const counts = (repos: SideCounts['repos']): SideCounts => ({ moves: 0, need: 0, repos });
 	const side = (page: string) =>
 		documentOf(/<nav class="side"[^>]*>.*?<\/nav>/s.exec(page)?.[0] ?? '');
 
@@ -178,8 +180,8 @@ describe('the Repos section on a page of its own', () => {
 			])
 		);
 		const nav = side(html);
-		expect(html.indexOf('id="side-views"')).toBeLessThan(html.indexOf('id="side-repos"'));
-		expect(html.indexOf('id="side-repos"')).toBeLessThan(html.indexOf('id="side-pages"'));
+		expect(html.indexOf('id="views"')).toBeLessThan(html.indexOf('id="side-repos"'));
+		expect(html.indexOf('id="side-repos"')).toBeLessThan(html.indexOf('class="side-pages"'));
 		const links = [...nav.querySelectorAll('.side-repos a')];
 		expect(links.map((a) => a.getAttribute('href'))).toEqual([
 			`/?repo=${encodeURIComponent(HOME)}#fleet`,

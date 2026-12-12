@@ -8,8 +8,10 @@ import type { Env } from './git.js';
 import type { Ticket } from './tracker.js';
 import {
 	chooseWorkflow,
+	onWorkflow,
 	openWorkflow,
 	skillsNamed,
+	workflowDefaults,
 	workflowLine,
 	type FixEnd,
 	type FixWork,
@@ -23,6 +25,41 @@ import {
 const flow: WorkflowConfig = {
 	steps: [{ name: 'critique', prompt: 'look', point: 'afterAllTickets' }]
 };
+
+describe('workflowDefaults', () => {
+	it('gives the model and effort a Workflow sets, each on its own', () => {
+		expect(workflowDefaults({ model: 'opus', effort: 'high' })).toEqual({
+			workflowDefaults: { model: 'opus', effort: 'high' }
+		});
+		expect(workflowDefaults({ effort: 'max' })).toEqual({ workflowDefaults: { effort: 'max' } });
+	});
+
+	it('gives nothing on no Workflow, or one that sets neither', () => {
+		expect(workflowDefaults(undefined)).toEqual({});
+		expect(workflowDefaults(flow)).toEqual({});
+	});
+});
+
+describe('onWorkflow', () => {
+	const step: StepConfig = { name: 'critique', prompt: 'look', point: 'afterAllTickets' };
+
+	it("gives a Step with none of its own the Workflow's model and effort, each on its own", () => {
+		expect(onWorkflow(step, { model: 'opus', effort: 'high' })).toEqual({
+			...step,
+			model: 'opus',
+			effort: 'high'
+		});
+		expect(onWorkflow({ ...step, model: 'sonnet' }, { model: 'opus', effort: 'high' })).toEqual({
+			...step,
+			model: 'sonnet',
+			effort: 'high'
+		});
+	});
+
+	it('leaves a Step as it is on a Workflow that sets neither', () => {
+		expect(onWorkflow(step, {})).toEqual(step);
+	});
+});
 
 describe('workflowLine', () => {
 	it.each([

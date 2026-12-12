@@ -101,6 +101,17 @@ describe('where a Session sits, as the header says it', () => {
 		expect(html.match(/target="_blank" rel="noreferrer noopener"/g)).toHaveLength(2);
 	});
 
+	it('puts the draft’s facts, worst first, after its link, with the marks every view draws', () => {
+		const draft = { ...nothing, pullUrl: 'https://example.test/pull/9' };
+		const shown = whereHtml({ ...draft, pullFacts: ['conflict', 'green'] }, links);
+		expect(shown).toMatch(
+			/>Open the draft pull request<\/a><span class="pfs"><span class="pf cf">[^]*conflict<\/span> <span class="pf chk green">[^]*Pull checks green<\/span><\/span>/
+		);
+		// none read, or none that has a mark: the link alone
+		expect(whereHtml(draft, links)).not.toContain('class="pfs"');
+		expect(whereHtml({ ...draft, pullFacts: [] }, links)).not.toContain('class="pfs"');
+	});
+
 	it('links the branch’s compare view only while the Build runs', () => {
 		const place = { ...nothing, branch: 'factory/261-logbook', base: 'main', build: 1 };
 		const building = whereHtml({ ...place, building: true }, links);

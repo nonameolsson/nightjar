@@ -96,6 +96,9 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 				if (writer === undefined) throw new Error('the Tracker cannot take a Signal from the page');
 				return writer;
 			},
+			// the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets, with no Signal, as `nightjar create` does; a Tracker that cannot make one is said on each card
+			features: async () =>
+				(await page()).maker ?? 'the Tracker cannot make a Feature from the page',
 			feature: detailFrom(page),
 			// a Feature's Case file, which reads the same Tracker and Code host, and writes nothing
 			remote: remoteFrom(page),

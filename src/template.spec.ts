@@ -317,6 +317,19 @@ describe('a template on disk', () => {
 		expect(templateFaults(root, 'bot-pull')).toEqual([]);
 	});
 
+	it('has the weekly-deps template work offline, from the installed versions, and bump nothing', () => {
+		// a Session has no network and setup never runs between Tickets: a bump it made would not install
+		const text = readTemplate(root, 'weekly-deps');
+		expect(text).toMatch(/updates no dependency/);
+		expect(text).toMatch(/installed version/);
+		expect(text).toMatch(/deprecated/);
+		expect(text).toMatch(
+			/Do not change a dependency's version, the manifest's dependencies or the lockfile/
+		);
+		expect(text).not.toMatch(/newest version/);
+		expect(text).not.toMatch(/lock file is updated/);
+	});
+
 	describe('as `nightjar create --dry-run` reads it', () => {
 		let out: string[];
 		beforeEach(() => {
@@ -401,10 +414,10 @@ describe('a template on disk', () => {
 			writeFileSync(file, text);
 			expect(await runCreateCommand(['--dry-run', file])).toBe(0);
 			expect(out.join('\n')).toContain(
-				'would make the Feature Update the dependencies, 2026-11-03'
+				'would make the Feature Move off deprecated dependency APIs, 2026-11-03'
 			);
 			expect(out.join('\n')).toContain(
-				'would make Ticket 1 Update the dependencies the check command still passes with'
+				'would make Ticket 1 Replace the uses of what the installed dependencies deprecate'
 			);
 			expect(out.join('\n')).not.toContain('would make Ticket 2');
 		});

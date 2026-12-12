@@ -5,6 +5,7 @@ import { commitChecksContract } from './commit-checks.js';
 import { codeHostContract, type CodeHostHarness, type CodeHostSubject } from './code-host.js';
 import { evidenceContract } from './evidence.js';
 import { feedbackContract } from './feedback.js';
+import { mergedPullsContract } from './merged-pulls.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
 import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
@@ -141,6 +142,7 @@ async function hasMethod(
 		| 'postReview'
 		| 'commitChecks'
 		| 'attachEvidence'
+		| 'mergedNightjarPulls'
 ): Promise<boolean> {
 	let subject: CodeHostSubject;
 	try {
@@ -176,7 +178,7 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the explorations suite when it has explorations, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, the commit checks suite when it has commitChecks, and the evidence suite when it has attachEvidence.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the explorations suite when it has explorations, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, the commit checks suite when it has commitChecks, the evidence suite when it has attachEvidence, and the merged pull requests suite when it has mergedNightjarPulls.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
 	const tracker = trackerHarnessOf(exports);
 	const codeHost = codeHostHarnessOf(exports);
@@ -247,6 +249,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		}
 		if (await hasMethod(codeHost, 'attachEvidence')) {
 			suites.push(await runSuite('Code host evidence', evidenceContract, codeHost));
+		}
+		if (await hasMethod(codeHost, 'mergedNightjarPulls')) {
+			suites.push(await runSuite('Code host merged pull requests', mergedPullsContract, codeHost));
 		}
 	}
 	const all = suites.flatMap((s) => s.results);

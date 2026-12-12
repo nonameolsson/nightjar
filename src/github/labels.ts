@@ -12,17 +12,22 @@ const MEANING = {
 	explore: 'Nightjar: investigate this issue and write up its cause'
 } as const;
 
+const MARK_MEANING = 'Nightjar: built by Nightjar';
+
 // What was done for each label name, one line each.
+// The Nightjar mark's label is made beside them, when a mark name is given.
 export async function createSignalLabels(
 	gh: GhRunner,
 	repo: string,
-	names: SignalNames
+	names: SignalNames,
+	mark?: string
 ): Promise<string[]> {
 	const api = new GitHubApi(repo, gh);
 	const said: string[] = [];
 	const seen = new Set<string>();
-	for (const signal of SIGNALS) {
-		const name = names[signal];
+	const wanted: [string, string][] = SIGNALS.map((s) => [names[s], MEANING[s]]);
+	if (mark !== undefined) wanted.push([mark, MARK_MEANING]);
+	for (const [name, description] of wanted) {
 		if (seen.has(name)) continue;
 		seen.add(name);
 		const made = await api.raw([
@@ -32,7 +37,7 @@ export async function createSignalLabels(
 			'-f',
 			`name=${name}`,
 			'-f',
-			`description=${MEANING[signal]}`
+			`description=${description}`
 		]);
 		if (made.ok) {
 			said.push(`created the label ${name}`);

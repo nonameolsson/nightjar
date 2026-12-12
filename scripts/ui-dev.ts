@@ -2,20 +2,22 @@
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
 // `NIGHTJAR_UI_NOW=2026-11-02T09:30:00Z` holds the page's clock, and the made-up history it measures back from, at that instant.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { FakeCodeHost } from '../src/fakes/code-host.js';
 import { featureMarker } from '../src/build.js';
-import { ticketCommitMessage } from '../src/worktree.js';
+import { branchFor, ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
 import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
 import { writeRetroRecord } from '../src/retro-record.js';
+import { writeSurveyFile } from '../src/survey-file.js';
+import type { SurveyCandidate } from '../src/prompt.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
@@ -47,7 +49,9 @@ const SCENARIOS = [
 	'preflight-stopped',
 	'long-session',
 	'measures',
-	'causes'
+	'causes',
+	'blocked',
+	'survey'
 ] as const;
 
 const usage = (): never => {
@@ -502,7 +506,8 @@ note(46, {
 	kind: 'handed',
 	to: 'needsInfo',
 	why: 'the check failed after 3 fix rounds',
-	ticket: '1'
+	ticket: '1',
+	cause: 'check'
 });
 
 // a Logbook entry on any Feature
@@ -626,6 +631,7 @@ entry('262', 26, {
 	place: 'the commit for Ticket 1',
 	why: 'git commit failed: error: 1Password: agent returned an error',
 	passing: false,
+	cause: 'machine',
 	stack:
 		'Error: git commit failed\n    at commit (src/worktree.ts:188:9)\n    at buildTicket (src/build.ts:540:7)',
 	ticket: '1',
@@ -636,7 +642,8 @@ entry('262', 26, { kind: 'signal', signal: 'working', on: false });
 entry('262', 26, {
 	kind: 'handed',
 	to: 'needsInfo',
-	why: 'git commit failed: error: 1Password: agent returned an error'
+	why: 'git commit failed: error: 1Password: agent returned an error',
+	cause: 'machine'
 });
 
 // #264's Logbook: the Review kept asking for changes after its rounds, so a person takes it
@@ -705,6 +712,7 @@ entry('264', 44, {
 	kind: 'handed',
 	to: 'human',
 	why: 'Its Review still asks for changes.',
+	cause: 'review',
 	...(scenario === 'review-handed' ? handedReview : {})
 });
 
@@ -1033,6 +1041,64 @@ if (scenario === 'causes') {
 	});
 	entry('517', 40, { kind: 'signal', signal: 'working', on: true, pid: 2 ** 22 });
 }
+// `blocked`: Feature #530 is on the Shelf, and its Ticket #531 waits on #472, a Ticket of Feature #471, whose draft pull request is open (it is made below, with the Code host stand-in); so the drawer of #530 (`--get '/feature?id=530'`) names #471 and its pull request. One card of each kind that carries "Waits on Feature #N" stands on the Board: #530 on the Shelf, #540 in the Queue, #550 in Waiting on you (it waits on #471, which is on the page, and on #480, Bob's, which is not: its id links to the Tracker), and #560 in Pull request, a draft with a Ticket built and one that waits; #471 itself is in Pull request and waits on none.
+if (scenario === 'blocked') {
+	tracker
+		.add({ id: '472', title: 'Save a view' })
+		.add({ id: '471', title: 'Saved views', assignees: ['ann'], children: ['472'] })
+		.add({
+			id: '531',
+			title: 'Export a view as CSV',
+			signals: ['ready'],
+			blockedBy: ['472'],
+			body: '### Acceptance criteria\n\n- [ ] a view downloads as a CSV'
+		})
+		.add({ id: '530', title: 'Export views', assignees: ['ann'], children: ['531'] })
+		.add({ id: '541', title: 'Copy a link to a view', signals: ['ready'], blockedBy: ['472'] })
+		.add({
+			id: '540',
+			title: 'Share views',
+			assignees: ['ann'],
+			signals: ['go'],
+			children: ['541']
+		})
+		.add({ id: '481', title: 'Chart a view' })
+		.add({ id: '480', title: 'Team reports', assignees: ['bob'], children: ['481'] })
+		.add({ id: '551', title: 'Print a view', signals: ['ready'], blockedBy: ['472'] })
+		.add({ id: '552', title: 'Print a chart', signals: ['ready'], blockedBy: ['481'] })
+		.add({
+			id: '550',
+			title: 'Print views',
+			assignees: ['ann'],
+			signals: ['needsInfo'],
+			children: ['551', '552']
+		})
+		.add({ id: '561', title: 'Rename a view', open: false })
+		.add({ id: '562', title: 'Rename a view in a link', signals: ['ready'], blockedBy: ['472'] })
+		.add({ id: '560', title: 'Rename views', assignees: ['ann'], children: ['561', '562'] });
+	await tracker.statusNote(
+		'550',
+		waitingNote(
+			'550',
+			'Waits on Features #471, whose draft pull request #340 is open, and #480, which has no Go and no pull request yet. Nightjar built nothing for this Feature.',
+			['Merge #340, then give the Go again.', 'Give #480 the Go.']
+		)
+	);
+	// what the hand-back recorded, so its Waiting on you card says "Another Feature has to merge first" (and not "answer what it asked"), its Next step worded for the card
+	file.happened({
+		kind: 'needs-info',
+		feature: '550',
+		ticket: null,
+		why: 'its Tickets wait on other Features: #471, #480',
+		next: [
+			'Merge #340, then give the Go again.',
+			'Give #480 the Go.',
+			'Then hand it back: on this Feature, remove `needs-info` and add `go` (keep it assigned to you). Nightjar builds the Feature again.'
+		],
+		cause: 'question',
+		blocking: ['471', '480']
+	});
+}
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');
 tracker
@@ -1216,7 +1282,43 @@ if (
 			]
 		});
 	}
-} else if (scenario === 'idle' || scenario === 'preflight-stopped' || scenario === 'causes') {
+	// `fleet`: each trouble the Fleet names, so its words and marks show. #272 is Costly, its Ticket's try in flight past 80% of its cap after an earlier try's spend, and #283 in a second Slot is Stuck, its Session and Logbook quiet for longer than the Stuck time
+	if (scenario === 'fleet') {
+		ran('272', 6, '3', 'build', 's-272-3a', 12.6, 'failed: overloaded', 'passing');
+		tracker.add({ id: '283', title: 'Invoice PDFs', assignees: ['ann'], signals: ['working'] });
+		log('dev-3', ['Reading src/invoice.ts', 'Bash npm run render-pdf']);
+		const quiet = new Date(now.getTime() - 16 * 60_000);
+		utimesSync(join(logs, 'dev-3.jsonl'), quiet, quiet);
+		logbook.write({
+			at: ago(19),
+			feature: '283',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'nightjar/283',
+			base: 'main',
+			workflow: 'default'
+		});
+		file.doing({
+			kind: 'building',
+			feature: '283',
+			title: 'Invoice PDFs',
+			ticket: '1',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: 'dev-3',
+			startedAt: ago(19),
+			featureStartedAt: ago(19),
+			tickets: [{ id: '1', title: 'Render an invoice', state: 'building' }]
+		});
+	}
+} else if (
+	scenario === 'idle' ||
+	scenario === 'preflight-stopped' ||
+	scenario === 'causes' ||
+	scenario === 'blocked' ||
+	scenario === 'survey'
+) {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
 	// Claude's five-hour usage limit, reached three hours before it resets, with the weekly window warning beneath it
@@ -1534,6 +1636,159 @@ if (scenario === 'measures') {
 	retro(3 * DAY_MIN);
 }
 
+// `survey`: the newest Survey of an invoicing app for the Survey tab (/#survey): 119 measured files, the pairs that change together, and five candidates, each with a Feature file of its own
+if (scenario === 'survey') {
+	let seed = 11;
+	// the same files on every start
+	const random = () => {
+		seed = (seed * 16807) % 2147483647;
+		return (seed - 1) / 2147483646;
+	};
+	const between = (low: number, high: number) => Math.round(low + random() * (high - low));
+	// the candidates' files: large, busy, and some no test names
+	const hot = [
+		{ file: 'src/invoices/service.ts', lines: 2140, commits: 41, tested: true },
+		{ file: 'src/invoices/totals.ts', lines: 610, commits: 33, tested: true },
+		{ file: 'src/tax/rates.ts', lines: 480, commits: 27, tested: false },
+		{ file: 'src/tax/vat.ts', lines: 350, commits: 22, tested: false },
+		{ file: 'src/pdf/render.ts', lines: 1320, commits: 14, tested: false },
+		{ file: 'src/pdf/layout.ts', lines: 870, commits: 11, tested: false },
+		{ file: 'src/payments/client.ts', lines: 290, commits: 19, tested: true },
+		{ file: 'src/payments/stripe.ts', lines: 760, commits: 17, tested: true },
+		{ file: 'src/payments/retry.ts', lines: 140, commits: 12, tested: false },
+		{ file: 'src/reminders/schedule.ts', lines: 520, commits: 9, tested: false },
+		{ file: 'src/jobs/cron.ts', lines: 230, commits: 8, tested: true }
+	];
+	const folders = ['customers', 'invoices', 'api', 'ui', 'db', 'auth', 'reports', 'email', 'util'];
+	const names = [
+		'index',
+		'routes',
+		'model',
+		'view',
+		'form',
+		'query',
+		'format',
+		'errors',
+		'types',
+		'list',
+		'export',
+		'import'
+	];
+	// each folder and name once
+	const rest = Array.from({ length: folders.length * names.length }, (_, i) => {
+		const folder = folders[i % folders.length] ?? 'util';
+		const name = names[Math.floor(i / folders.length) % names.length] ?? 'index';
+		const big = random() < 0.15;
+		return {
+			file: `src/${folder}/${name}.ts`,
+			lines: big ? between(400, 1500) : between(12, 380),
+			commits: random() < 0.35 ? 0 : between(1, big ? 16 : 7),
+			tested: random() < 0.6
+		};
+	});
+	const plan = (title: string, why: string, tickets: readonly string[]) =>
+		[
+			`# ${title}`,
+			'',
+			why,
+			'',
+			...tickets.flatMap((t, i) => [
+				`## Ticket ${String(i + 1)}: ${t}`,
+				'',
+				'**Model:** sonnet',
+				'**Effort:** medium',
+				...(i === 0 ? [] : ['', `**Blocked by:** ${String(i)}`]),
+				'',
+				'Keep the check green and change no behaviour.',
+				'',
+				'### Acceptance criteria',
+				'',
+				'- [ ] the check passes',
+				'- [ ] no behaviour changes',
+				''
+			])
+		].join('\n');
+	const candidate = (
+		title: string,
+		kind: SurveyCandidate['kind'],
+		files: readonly string[],
+		why: string,
+		adr: string | null,
+		tickets: readonly string[]
+	) => ({ title, kind, files, why, adr, featureFile: plan(title, why, tickets) });
+	writeSurveyFile(root, `survey-${ago(0).slice(0, 10)}`, {
+		at: ago(42),
+		path: null,
+		days: 90,
+		costUsd: 2.38,
+		summary:
+			'Tax is worked out in three places that change together in most invoice commits, and the invoice service has grown to hold drafting, sending and crediting. The PDF renderer is large and no test names it. I ranked the tax rules first: they change most, and every later candidate touches them less once they sit in one module.',
+		perFile: [...hot, ...rest],
+		together: [
+			{ files: ['src/invoices/totals.ts', 'src/tax/rates.ts'], count: 19, shares: [0.58, 0.7] },
+			{ files: ['src/tax/rates.ts', 'src/tax/vat.ts'], count: 16, shares: [0.59, 0.73] },
+			{
+				files: ['src/invoices/service.ts', 'src/invoices/totals.ts'],
+				count: 14,
+				shares: [0.34, 0.42]
+			},
+			{ files: ['src/pdf/layout.ts', 'src/pdf/render.ts'], count: 9, shares: [0.82, 0.64] },
+			{
+				files: ['src/payments/client.ts', 'src/payments/stripe.ts'],
+				count: 8,
+				shares: [0.42, 0.47]
+			},
+			{ files: ['src/jobs/cron.ts', 'src/reminders/schedule.ts'], count: 5, shares: [0.63, 0.56] }
+		],
+		candidates: [
+			candidate(
+				'Gather the tax rules into one module',
+				'logic split across files',
+				['src/invoices/totals.ts', 'src/tax/rates.ts', 'src/tax/vat.ts'],
+				'Totals, rates and VAT change together in 19 of 33 commits to totals.ts; a rate change today edits three files and rounding is done twice.',
+				'Keeps the app’s ADR 4, Money is integer cents: every amount stays in integer cents.',
+				[
+					'Pin today’s totals with characterising tests',
+					'Move rate lookup into src/tax/rules.ts',
+					'Round once, in the tax module'
+				]
+			),
+			candidate(
+				'Split the invoice service by what it does',
+				'large file',
+				['src/invoices/service.ts'],
+				'At 2,140 lines and 41 commits it is the largest and busiest file; drafting, sending and crediting share one class and most Features touch it.',
+				null,
+				['Move crediting into its own module', 'Move sending into its own module']
+			),
+			candidate(
+				'Pin the PDF renderer before changing it',
+				'no tests at a boundary',
+				['src/pdf/render.ts', 'src/pdf/layout.ts'],
+				'1,320 and 870 lines that no test names, changed together in 9 commits; every invoice a customer sees goes through them.',
+				'The app’s ADR 9, PDFs on the server, still holds; the tests render on the server as it does.',
+				['Snapshot three invoices as the renderer draws them now', 'Name the layout steps']
+			),
+			candidate(
+				'Deepen the payments client',
+				'shallow module',
+				['src/payments/client.ts', 'src/payments/stripe.ts', 'src/payments/retry.ts'],
+				'The client passes every call straight through to stripe.ts, and retry.ts, which no test names, is called from both.',
+				null,
+				['Test retry on its own', 'Fold the pass-through calls into the client']
+			),
+			candidate(
+				'Give reminders one schedule',
+				'other',
+				['src/reminders/schedule.ts', 'src/jobs/cron.ts'],
+				'Reminder times are worked out in the schedule and again in the cron job; the two changed together in 5 commits.',
+				null,
+				['Read reminder times from the schedule alone']
+			)
+		]
+	});
+}
+
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
 const codeHost = new FakeCodeHost();
 codeHost.commitsAt = () => [ticketCommitMessage('277', 'Ticket 277', 'Built it.', 'dev')];
@@ -1550,9 +1805,15 @@ const pull = async (
 	title: string,
 	id: number,
 	openedMinutes: number,
-	more: { readonly mergedMinutes?: number; readonly conflict?: true; readonly draft?: false } = {}
+	more: {
+		readonly mergedMinutes?: number;
+		readonly conflict?: true;
+		readonly draft?: false;
+		// the branch, where it is not `factory/<id>`: a Blocking Feature's is found by the name src/worktree.ts's `branchFor` gives it
+		readonly head?: string;
+	} = {}
 ) => {
-	const head = `factory/${feature}`;
+	const head = more.head ?? `factory/${feature}`;
 	await codeHost.push(`/dev/${feature}`, head);
 	const made = await codeHost.createDraft({
 		title,
@@ -1592,6 +1853,11 @@ for (const p of pastPulls) {
 	);
 }
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
+// `blocked`: Feature #471's draft, which the Tickets of #530, #540, #550 and #560 wait on; and #560's own draft, partial as its Ticket #562 waits
+if (scenario === 'blocked') {
+	await pull('471', 'Saved views', 340, 90, { head: branchFor('471', 'Saved views') });
+	await pull('560', 'Rename views', 341, 50);
+}
 // `causes`: two more drafts that ask of the person, one with red Pull checks and one with a request for changes (#269's conflict is above); no run watches, so the person moves next
 if (scenario === 'causes') {
 	const asking = async (
@@ -1629,7 +1895,7 @@ if (scenario === 'causes') {
 	});
 }
 
-// `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
+// `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red and in conflict with main; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
 let sweeps: Parameters<typeof startUi>[0]['sweeps'];
 if (scenario === 'sweep') {
 	const names = {
@@ -1689,6 +1955,7 @@ if (scenario === 'sweep') {
 			pending: false,
 			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
 		});
+		hostOf(names.api).setConflict(apiPull, 'yes');
 		fileLogbook(rootOf(names.api)).write({
 			at: ago(70),
 			feature: '602',
@@ -1749,6 +2016,12 @@ const ui = await startUi({
 	// a Feature's Case file reads the same fake Tracker and Code host
 	remote: remoteFrom(page),
 	repos: () => repos,
+	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
+	...(scenario === 'fleet' || scenario === 'many-repos' || scenario === 'sweep'
+		? { signals: () => Promise.resolve(tracker) }
+		: {}),
+	// the Survey's cards make their Feature on the fake Tracker, so Make this the Feature is drawn and a press links the Feature it made
+	...(scenario === 'survey' ? { features: () => Promise.resolve(tracker) } : {}),
 	...(sweeps === undefined ? {} : { sweeps })
 });
 const stop = async (code: number) => {

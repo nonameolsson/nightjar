@@ -25,5 +25,8 @@ export const DEFAULT_SIGNAL_NAMES: SignalNames = {
 	explore: 'factory-explore'
 };
 
-// Triage roles of someone else's process: Nightjar never reads or sets them, so no Signal may take one.
+// Triage roles of someone else's process: Nightjar never reads or sets them, so no Signal, and not the Nightjar mark, may take one.
 export const RESERVED_NAMES = ['needs-triage', 'wontfix'] as const;
+
+// The Nightjar mark's name when factory.json leaves `mark` unset. The mark is no Signal: Nightjar puts it on and never reads it.
+export const DEFAULT_MARK = 'nightjar';

@@ -150,7 +150,7 @@ Type: `string`
 
 A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report
 
-### `gate.loadFailure` Unreleased
+### `gate.loadFailure`
 
 Type: `string`
 
@@ -176,13 +176,13 @@ Type: `string`
 
 Where a red stage leaves its whole log, relative to the worktree, with {stage} for its name; its failing tests join the report
 
-## `tests` Unreleased
+## `tests`
 
 Type: `array of object`
 
 The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run.
 
-## `tests[]` Unreleased
+## `tests[]`
 
 Type: `object`
 
@@ -190,7 +190,7 @@ Required.
 
 One runner: its test files and the command that runs them
 
-### `tests[].files` Unreleased
+### `tests[].files`
 
 Type: `array of string`
 
@@ -198,7 +198,7 @@ Required.
 
 Globs of the test files this entry runs, from the repo root, such as "src/**/*.spec.ts"
 
-### `tests[].run` Unreleased
+### `tests[].run`
 
 Type: `string`
 
@@ -206,7 +206,7 @@ Required.
 
 The shell command that runs some of these test files, with {files} where they go: each file quoted for the shell and relative to the worktree's root, such as "npx vitest run {files}". It runs as the check does, in the check's environment with the reserved ports, and its output is read with gate.
 
-### `tests[].support` Unreleased
+### `tests[].support`
 
 Type: `array of string`
 
@@ -236,13 +236,13 @@ Plugin directories, relative to the repo root, that every session loads (claude 
 
 Type: `string`
 
-The default model of every session; a Ticket's **Model:** line overrides it and --model overrides both
+The default model of every session; a Workflow's model, then a Ticket's **Model:** line, override it, and --model overrides all
 
 ## `effort`
 
 Type: `string`
 
-The default effort of every session; a Ticket's **Effort:** line overrides it and --effort overrides both
+The default effort of every session; a Workflow's effort, then a Ticket's **Effort:** line, override it, and --effort overrides all
 
 ## `review`
 
@@ -280,7 +280,7 @@ Type: `integer`
 
 Allowed: at least 0, at most 5.
 
-How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. 2 when left out; 0 keeps the review advisory
+How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. 3 when left out; 0 keeps the review advisory
 
 ### `review.usd`
 
@@ -392,19 +392,19 @@ Type: `string`
 
 The Preflight session's own effort; else the default effort
 
-## `survey` Unreleased
+## `survey`
 
 Type: `object`
 
 What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it
 
-### `survey.sourceFiles` Unreleased
+### `survey.sourceFiles`
 
 Type: `array of string`
 
 Globs relative to the repo's root, such as ["src/**/*.ts"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.
 
-### `survey.testFiles` Unreleased
+### `survey.testFiles`
 
 Type: `array of string`
 
@@ -494,6 +494,22 @@ Default: `"factory-explore"`
 
 The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building
 
+## `mark`
+
+Type: `string`
+
+Default: `"nightjar"`
+
+The Nightjar mark: the label (GitHub) or tag (Azure DevOps) Nightjar puts on each Feature a build takes and on each draft pull request it opens, so you can filter for Nightjar's work. It never comes off and Nightjar never reads it; it is no Signal. "nightjar" when left out. needs-triage, wontfix and the name of any Signal are refused.
+
+## `issueStatus`
+
+Type: `boolean`
+
+Default: `false`
+
+true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out
+
 ## `workflows`
 
 Type: `object of object`
@@ -505,6 +521,12 @@ Work a repo adds to the build loop, by name. A Feature picks one with a **Workfl
 Type: `object`
 
 A named list of Steps, and a prompt for each Ticket, that a Feature picks with a **Workflow:** line
+
+### `workflows.<name>.description` Unreleased
+
+Type: `string`
+
+One line on what the Workflow is for and when to pick it. Nightjar never acts on it and the agent is never given it: it is for the person, /nightjar:feature and the nightjar ui Workflows page
 
 ### `workflows.<name>.prompt`
 
@@ -564,13 +586,13 @@ afterEachTicket runs after each Ticket is built; afterAllTickets runs once, afte
 
 Type: `string`
 
-The Step's own model; else the default model
+The Step's own model; else its Workflow's model, else the default model
 
 ### `workflows.<name>.steps[].effort`
 
 Type: `string`
 
-The Step's own effort; else the default effort
+The Step's own effort; else its Workflow's effort, else the default effort
 
 ### `workflows.<name>.steps[].budgetUsd`
 
@@ -623,6 +645,18 @@ true lets the Workflow's Steps reach localhost, and nothing else on the network
 Type: `integer | array of string`
 
 Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output "note".
+
+### `workflows.<name>.model` Unreleased
+
+Type: `string`
+
+The model a Feature on the Workflow builds on, in place of the top-level model: its Tickets, Steps, Feedback rounds, Pull-check fixes and Conflict fixes. --model, a Ticket's **Model:** line and a Step's own model win over it; the Review, the judge and the Preflight never run on it
+
+### `workflows.<name>.effort` Unreleased
+
+Type: `string`
+
+The effort a Feature on the Workflow builds on, in place of the top-level effort, as model is. --effort, a Ticket's **Effort:** line and a Step's own effort win over it
 
 ### `workflows.<name>.capture`
 

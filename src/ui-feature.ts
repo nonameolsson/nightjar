@@ -1,4 +1,5 @@
 // The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009).
+import { blockingStateWords, type BlockedTicket, type BlockingState } from './blocking-words.js';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
 import { escape, html, joinHtml, type Html } from './html.js';
@@ -7,7 +8,7 @@ import { why } from './say.js';
 import type { Signal } from './signals.js';
 import { acceptanceCriteria } from './ticket-contract.js';
 import type { ItemId, Ticket } from './tracker.js';
-import { EXTERNAL, idHtml, type Links } from './ui-links.js';
+import { EXTERNAL, idHtml, safeUrl, type Links } from './ui-links.js';
 import type { FeatureDetail } from './ui-tracker.js';
 import { idText } from './view-text.js';
 
@@ -44,15 +45,49 @@ const signalsHtml = (signals: readonly Signal[], links: Links) =>
 				html` `
 			)}</p>`;
 
-// What blocks a Ticket: each blocker, open or closed, and whether it is a Ticket of another Feature
-function blockersHtml(ticket: Ticket, own: ReadonlySet<ItemId>, links: Links): Html {
-	if (ticket.blockedBy.length === 0) return html``;
-	const each = ticket.blockedBy.map((b) => {
+// The waits of a Ticket whose Blocking Feature the reader could tell, by the blocker; a wait with no state known reads as before, in the Ticket's blockers line
+function readWaits(ticket: Ticket, blocking: readonly BlockedTicket[]): Map<ItemId, BlockedTicket> {
+	const waits = new Map<ItemId, BlockedTicket>();
+	for (const b of blocking) {
+		if (b.ticket.id === ticket.id && b.state !== null) waits.set(b.blocker, b);
+	}
+	return waits;
+}
+
+// What blocks a Ticket: each blocker, open or closed, and whether it is a Ticket of another Feature; a blocker whose Blocking Feature is read (`waits`) has its own line instead
+function blockersHtml(
+	ticket: Ticket,
+	own: ReadonlySet<ItemId>,
+	links: Links,
+	waits: ReadonlyMap<ItemId, BlockedTicket>
+): Html {
+	const plain = ticket.blockedBy.filter((b) => !waits.has(b.id));
+	if (plain.length === 0) return html``;
+	const each = plain.map((b) => {
 		const notes = [b.open ? 'open' : 'closed', ...(own.has(b.id) ? [] : ['of another Feature'])];
 		return html`${idHtml(b.id, links)} <small>${escape(notes.join(', '))}</small>`;
 	});
 	return html`<p class="blockers">blocked by ${joinHtml(each, html`, `)}</p>`;
 }
+
+// One wait on a Blocking Feature, Muted: "Waits on #472, a Ticket of Feature #471 · draft open · #520", the pull request linked. The words of the state are src/blocking-words.ts's.
+function waitHtml(b: BlockedTicket & { readonly state: BlockingState }, links: Links): Html {
+	const blocker = idHtml(b.blocker, links);
+	const on =
+		b.feature === null
+			? html`Waits on ${blocker}`
+			: b.feature.id === b.blocker
+				? html`Waits on Feature ${blocker}`
+				: html`Waits on ${blocker}, a Ticket of Feature ${idHtml(b.feature.id, links)}`;
+	const pull =
+		b.pull !== null && safeUrl(b.pull.url)
+			? html` · <a class="ext" href="${escape(b.pull.url)}" ${EXTERNAL}>${escape(b.pull.reference)}</a>`
+			: html``;
+	return html`<p class="blockers wait">${on} · ${escape(blockingStateWords(b, idText))}${pull}</p>`;
+}
+
+const known = (b: BlockedTicket): b is BlockedTicket & { readonly state: BlockingState } =>
+	b.state !== null;
 
 // A Ticket's acceptance criteria, folded until the person opens them
 function criteriaHtml(body: string): Html {
@@ -90,14 +125,17 @@ function ticketHtml(
 	ticket: Ticket,
 	own: ReadonlySet<ItemId>,
 	checks: TicketChecks,
-	links: Links
+	links: Links,
+	blocking: readonly BlockedTicket[]
 ): Html {
 	const state = ticket.open ? 'open' : 'closed';
+	const waits = readWaits(ticket, blocking);
 	return joinHtml([
 		html`<li class="${state}"><i class="egg ${ticket.open ? 'waiting' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>`,
 		verdictHtml(ticket, checks),
 		signalsHtml(ticket.signals, links),
-		blockersHtml(ticket, own, links),
+		blockersHtml(ticket, own, links, waits),
+		joinHtml([...waits.values()].filter(known).map((b) => waitHtml(b, links))),
 		criteriaHtml(ticket.body),
 		html`</li>`
 	]);
@@ -105,7 +143,7 @@ function ticketHtml(
 
 // The panel for a Feature read well: its spec, then its Tickets in Build order, then its Logbook (`logbook`, the section's markup, which the page reads from .factory/ and never from the Tracker).
 export function featurePanel(detail: FeatureDetail, links: Links, logbook = ''): string {
-	const { feature, tickets, checks } = detail;
+	const { feature, tickets, checks, blocking } = detail;
 	const lone = feature.lone === true;
 	const own = new Set(tickets.map((t) => t.id));
 	const spec =
@@ -115,7 +153,7 @@ export function featurePanel(detail: FeatureDetail, links: Links, logbook = ''):
 	const list =
 		tickets.length === 0
 			? html`<p class="empty">no Tickets yet</p>`
-			: html`<ol class="steps">${joinHtml(tickets.map((t) => ticketHtml(t, own, checks, links)))}</ol>`;
+			: html`<ol class="steps">${joinHtml(tickets.map((t) => ticketHtml(t, own, checks, links, blocking)))}</ol>`;
 	return (
 		title(feature.id, feature.title, links) +
 		(lone ? '<p class="sub">Lone issue: its body is both the spec and its one Ticket</p>' : '') +
