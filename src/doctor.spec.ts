@@ -15,8 +15,10 @@ import {
 	leftWorkingCheck,
 	publishCheck,
 	pullChecksCheck,
+	pushProtectionCheck,
 	type CheckOptions
 } from './checks.js';
+import type { PushProtection } from './code-host.js';
 import type { PersonConfig } from './person-config.js';
 import { loadConfig, type Config } from './config.js';
 import { dryRunReady, failures, printLines } from './doctor.js';
@@ -396,6 +398,49 @@ describe('nightjar doctor over a working Signal left on a Ticket', () => {
 	it('still exits 0 in the real command, and lists nothing on a clean Tracker', async () => {
 		expect(await doctor()).toBe(0);
 		expect(out.join('\n')).not.toContain('working Signal');
+	});
+});
+
+describe('nightjar doctor over push protection', () => {
+	const read = (pushProtection?: () => Promise<PushProtection>) =>
+		pushProtectionCheck.run(
+			{ adapters: fromPartial<Adapters>({ repo: 'o/app', codeHost: { pushProtection } }) },
+			fromPartial<CheckOptions>({})
+		);
+
+	it('warns, naming the setting and not failing, for a GitHub repo with push protection off', async () => {
+		github.setPushProtection('no');
+		expect(await doctor()).toBe(0);
+		expect(err).toEqual([]);
+		const line = out.find((l) => l.includes('push protection'));
+		expect(line).toMatch(/^ {2}warn {2}push protection: push protection is off on o\/r,/);
+		expect(line).toContain('Push protection');
+	});
+
+	it('says nothing for a GitHub repo with it on, or one whose settings it cannot read', async () => {
+		github.setPushProtection('yes');
+		expect(await doctor()).toBe(0);
+		expect(out.join('\n')).not.toContain('push protection');
+		out = [];
+		github.setPushProtection('unknown');
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).not.toContain('push protection');
+	});
+
+	it('says nothing when the Code host answers unknown, as Azure Repos does, or has no such read', async () => {
+		m = machine();
+		expect((await read(() => Promise.resolve('unknown'))).lines ?? []).toEqual([]);
+		expect((await read()).lines ?? []).toEqual([]);
+	});
+
+	it('counts a read that fails as unknown, and warns only on no', async () => {
+		m = machine();
+		expect((await read(() => Promise.reject(new Error('gh: HTTP 403')))).lines ?? []).toEqual([]);
+		expect((await read(() => Promise.resolve('yes'))).lines ?? []).toEqual([]);
+		const lines = (await read(() => Promise.resolve('no'))).lines ?? [];
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.status).toBe('warn');
+		expect(failures(lines)).toBe(0);
 	});
 });
 

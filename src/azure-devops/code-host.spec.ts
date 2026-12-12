@@ -724,6 +724,18 @@ describe('AzureReposCodeHost.releaseState', () => {
 	});
 });
 
+describe('AzureReposCodeHost.pushProtection', () => {
+	it('says unknown, as Nightjar reads no Advanced Security setting', async () => {
+		const api = new AzureDevOpsApi('contoso', tokens(), world().request);
+		const host: CodeHost = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'work items' },
+			noGit
+		);
+		expect(await host.pushProtection?.()).toBe('unknown');
+	});
+});
+
 describe('AzureReposCodeHost.commitChecks', () => {
 	it('is left out, so a caller reads a commit as one it cannot tell the checks of', () => {
 		const api = new AzureDevOpsApi('contoso', tokens(), world().request);

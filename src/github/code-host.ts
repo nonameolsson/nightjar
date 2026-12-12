@@ -24,6 +24,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	PushProtection,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -380,6 +381,15 @@ type CheckRun = z.infer<typeof CheckRunSchema>;
 
 const CheckRunsSchema = z.looseObject({ check_runs: z.array(CheckRunSchema) });
 
+// The repo's security settings, which GitHub shows only to a token that may administer the repo: `security_and_analysis` is left out of the answer for any other.
+const RepoSecuritySchema = z.looseObject({
+	security_and_analysis: z
+		.looseObject({
+			secret_scanning_push_protection: z.looseObject({ status: z.string() }).nullish()
+		})
+		.nullish()
+});
+
 // What a check ends in when it is feedback; a pass, a skip and a neutral one say nothing to answer.
 const FAILED = ['failure', 'timed_out'];
 
@@ -646,6 +656,18 @@ export class GitHubCodeHost implements CodeHost {
 		const pending =
 			runs.some((r) => r.status !== 'completed') || statuses.some((s) => s.state === 'pending');
 		return pending ? 'pending' : 'passed';
+	}
+
+	// Secret scanning's push protection, as the repo's settings say: `enabled` is yes, `disabled` is no, and a token that cannot see the settings, or a status GitHub gives that is neither, is unknown.
+	async pushProtection(): Promise<PushProtection> {
+		const repo = await this.api.parse(
+			'read the repo settings',
+			[`repos/${this.repo}`],
+			RepoSecuritySchema
+		);
+		const status = repo.security_and_analysis?.secret_scanning_push_protection?.status;
+		if (status === 'enabled') return 'yes';
+		return status === 'disabled' ? 'no' : 'unknown';
 	}
 
 	async createDraft(request: DraftRequest): Promise<Pull> {

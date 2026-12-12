@@ -21,6 +21,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	PushProtection,
 	ReleaseState,
 	Review
 } from '../code-host.js';
@@ -598,6 +599,11 @@ export class AzureReposCodeHost implements CodeHost {
 				`git could not push ${branch} to Azure Repos: ${pushFault(got.err)}`
 			);
 		}
+	}
+
+	// Azure Repos' Advanced Security push protection is a setting Nightjar does not read, so it cannot tell, and `nightjar doctor` says nothing.
+	pushProtection(): Promise<PushProtection> {
+		return Promise.resolve('unknown');
 	}
 
 	async openPull(branch: string): Promise<Pull | null> {

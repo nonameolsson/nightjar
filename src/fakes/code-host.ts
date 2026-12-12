@@ -19,6 +19,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	PushProtection,
 	ReleaseState,
 	Review
 } from '../code-host.js';
@@ -266,6 +267,15 @@ export class FakeCodeHost implements CodeHost {
 	// what the host's own checks say of the commit, which a person's or a pull request's makes no difference to
 	setCommitChecks(commit: string, state: CommitCheckState): void {
 		this.commitStates.set(commit, state);
+	}
+
+	private protection: PushProtection = 'unknown';
+
+	// what the repo's settings say of push protection; unknown until a spec sets it
+	pushProtection = (): Promise<PushProtection> => Promise.resolve(this.protection);
+
+	setPushProtection(state: PushProtection): void {
+		this.protection = state;
 	}
 
 	// none until a spec sets it, so the fake shows the Evidence as a Code host written before it does
