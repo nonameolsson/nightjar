@@ -33,7 +33,13 @@ import {
 } from './fault.js';
 import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
-import { tripwireLine, tripwires, tripwiresSection, type Tripwire } from './tripwires.js';
+import {
+	tripwireLine,
+	tripwires,
+	tripwiresSection,
+	withTripwires,
+	type Tripwire
+} from './tripwires.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
 import {
@@ -4102,29 +4108,13 @@ class FeatureRun {
 	}
 
 	// The Tripwires of the branch as it was pushed (docs/adr/0050): its whole diff with its base, read against the texts of the Feature and the Tickets built.
-	private async tripwires(done: readonly Ticket[]): Promise<Tripwire[]> {
-		const { changed, added } = await this.tree.branchChanges();
-		return tripwires({
-			changed,
-			added,
-			texts: [this.feature.body, ...done.map((t) => t.body)],
-			rules: reviewRuleFiles(this.setup.reviewFiles),
-			globs: [],
-			shown: []
-		});
+	private tripwires(done: readonly Ticket[]): Promise<Tripwire[]> {
+		return branchTripwires(this.setup, this.tree, [this.feature.body, ...done.map((t) => t.body)]);
 	}
 
 	// One Logbook entry for each Tripwire shown on the draft.
 	private noteTripwires(found: readonly Tripwire[]): void {
-		for (const t of found) {
-			this.note({
-				kind: 'tripwire',
-				file: t.file,
-				content: t.content,
-				tripped: t.kind,
-				...(t.kind === 'path' ? { guard: t.guard } : { line: t.line, pattern: t.pattern })
-			});
-		}
+		noteTripwires(this.note, found);
 	}
 
 	// A Tripwire holds the Feature for a person: the draft is open with its Review and lists each one, and the run's end gives it needs a person. Publish leaves the draft, as the body's mark says a Tripwire holds.
@@ -4997,11 +4987,24 @@ async function fixRedDraft(
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		await deps.codeHost.editBody(
-			pull,
-			ran({ outcome: 'pushed', summary: got.summary, usd: got.usd })
-		);
-		await markDraft(deps, pull, feature.id, note);
+		const pushed = ran({ outcome: 'pushed', summary: got.summary, usd: got.usd });
+		// the push may have added what no Ticket asked for: a Tripwire holds the Feature for a person, here as in a build (docs/adr/0050)
+		const { found, built } = await revisitTripwires(deps, setup, feature, tree);
+		if (found.length === 0) {
+			await deps.codeHost.editBody(pull, pushed);
+			await markDraft(deps, pull, feature.id, note);
+		} else {
+			await markDraft(deps, pull, feature.id, note);
+			await holdOnTripwires(
+				deps,
+				setup,
+				{ feature, note, built, session: last, head: await tree.head() },
+				pull,
+				found,
+				pushed
+			);
+			return got;
+		}
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
@@ -5089,6 +5092,8 @@ interface HandOverAsk {
 	readonly detail: string;
 	readonly section?: string;
 	readonly next: NextStep;
+	// the clause the body's first line says it in, in the past tense; the sentence with "Nightjar" as "it" when left out
+	readonly ended?: string;
 }
 
 // The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment saying why and naming the pull request.
@@ -5107,7 +5112,7 @@ async function handOver(
 	const tickets = await deps.tracker.tickets(feature.id);
 	await deps.codeHost.editBody(
 		pull,
-		withEndedLine(withoutConflictsNotice(body), endedLine(of.head, asClause(sentence)))
+		withEndedLine(withoutConflictsNotice(body), endedLine(of.head, ask.ended ?? asClause(sentence)))
 	);
 	const asking: Asking = {
 		ask: {
@@ -5188,6 +5193,73 @@ function handOverConflicts(
 			next: conflictsStep(setup.signals, of.base)
 		},
 		markConflictsHandedOver(body)
+	);
+}
+
+// The Tripwires of a Feature's branch as it stands (docs/adr/0050): its whole diff with its base, read against `texts`, the Feature's and its built Tickets'. Every push of the branch is followed by this, whichever round made it.
+async function branchTripwires(
+	setup: Pick<Setup, 'reviewFiles'>,
+	tree: Worktree,
+	texts: readonly string[]
+): Promise<Tripwire[]> {
+	const { changed, added } = await tree.branchChanges();
+	return tripwires({
+		changed,
+		added,
+		texts,
+		rules: reviewRuleFiles(setup.reviewFiles),
+		globs: [],
+		shown: []
+	});
+}
+
+// One Logbook entry for each Tripwire a draft shows a person.
+function noteTripwires(note: Note, found: readonly Tripwire[]): void {
+	for (const t of found) {
+		note({
+			kind: 'tripwire',
+			file: t.file,
+			content: t.content,
+			tripped: t.kind,
+			...(t.kind === 'path' ? { guard: t.guard } : { line: t.line, pattern: t.pattern })
+		});
+	}
+}
+
+// The Tripwires a revisit pass's pushed fix leaves on its branch, and the Tickets the branch built.
+async function revisitTripwires(deps: Deps, setup: Setup, feature: Feature, tree: Worktree) {
+	const built = await tree.built();
+	const tickets = await deps.tracker.tickets(feature.id);
+	const done = tickets.filter((t) => built.has(t.id));
+	const found = await branchTripwires(setup, tree, [feature.body, ...done.map((t) => t.body)]);
+	return { found, built };
+}
+
+// A revisit pass's fix pushed and left Tripwires on the branch: the draft's body gets them, with the Publish mark saying one holds, and the Feature goes to a person with the Cause tripwire, as a build's does.
+async function holdOnTripwires(
+	deps: Deps,
+	setup: Setup,
+	of: HandingOver,
+	pull: Pull,
+	found: readonly Tripwire[],
+	// the pull request body as the fix wrote it
+	body: string
+): Promise<void> {
+	noteTripwires(of.note, found);
+	await handOver(
+		deps,
+		of,
+		pull,
+		{
+			why: `its branch trips ${plural(found.length, 'Tripwire')}`,
+			cause: 'tripwire',
+			sentence: tripwireSentence(found.length),
+			ended: tripwireSentence(found.length, 'then'),
+			detail: found.map(tripwireLine).join('\n'),
+			section: 'Tripwires',
+			next: tripwireStep(setup.signals)
+		},
+		withTripwires(body, found)
 	);
 }
 
@@ -5637,11 +5709,24 @@ async function resolveConflicting(
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		await deps.codeHost.editBody(
-			pull,
-			ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd })
-		);
-		await markDraft(deps, pull, feature.id, note);
+		const fixed = ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd });
+		// the merge and the resolution may have added what no Ticket asked for: a Tripwire holds the Feature for a person, here as in a build (docs/adr/0050)
+		const { found, built } = await revisitTripwires(deps, setup, feature, tree);
+		if (found.length === 0) {
+			await deps.codeHost.editBody(pull, fixed);
+			await markDraft(deps, pull, feature.id, note);
+		} else {
+			await markDraft(deps, pull, feature.id, note);
+			await holdOnTripwires(
+				deps,
+				setup,
+				{ feature, note, built, session: last, head: await tree.head() },
+				pull,
+				found,
+				fixed
+			);
+			return got;
+		}
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);

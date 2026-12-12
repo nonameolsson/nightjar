@@ -31,6 +31,15 @@ export function publishMarkOf(body: string): PublishMark | null {
 	return { complete: last[1] === 'yes', approved: last[2] === 'yes', tripwire: last[3] === 'yes' };
 }
 
+// The body with its mark's `tripwire` field set, for a round that finds a Tripwire on a draft whose build wrote the mark without one; a body with no mark is as it was.
+export function withTripwireMark(body: string, tripwire: boolean): string {
+	return body.replace(
+		MARK,
+		(_all, complete: string, approved: string) =>
+			`<!-- nightjar-publish: complete=${complete} approved=${approved} tripwire=${yesNo(tripwire)} -->`
+	);
+}
+
 // Whether the mark lets Publish take the draft out of draft: complete, approved, and no Tripwire holding it.
 export const markPublishable = (mark: PublishMark | null): boolean =>
 	mark !== null && mark.complete && mark.approved && !mark.tripwire;

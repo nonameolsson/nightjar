@@ -15159,6 +15159,221 @@ describe('a Tripwire', () => {
 	});
 });
 
+// every round that pushes the Feature's branch checks for Tripwires, not only the build's
+describe('a Tripwire in a round after the first draft', () => {
+	// a line that quiets a lint rule, which no Ticket of the Feature asks for
+	const QUIET = "// eslint-disable-next-line no-console\nconsole.log('x');\n";
+	const FILE = 'src/quiet.ts';
+	const BRANCH = 'factory/1-one-escape';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const lastSaid = (world: World) => world.tracker.said('1').at(-1) ?? '';
+
+	// a Session of `kind` writes the quieting line, as it would while changing the code
+	const quieting = (world: World, kind: Work['kind']) => {
+		world.settle = (req) => {
+			if (req.kind === kind) world.trees.write(req.at.folder, FILE, QUIET);
+			return undefined;
+		};
+	};
+
+	// the Tripwire the round left on the draft: the section, a mark Publish refuses, and the Feature with a person
+	const held = (world: World) => {
+		const body = bodyOf(world);
+		expect(body).toContain('## Tripwires');
+		expect(body).toContain(`- \`${FILE}:1\` adds \`eslint-disable\``);
+		const mark = publishMarkOf(body);
+		expect(mark).toMatchObject({ tripwire: true });
+		expect(markPublishable(mark)).toBe(false);
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(world.tracker.note('1')).toContain('**Cause**: Tripwire');
+		expect(lastSaid(world)).toContain('1 Tripwire holds it for a person');
+		// the body's first line says it in the past tense, at the commit
+		expect(body.split('\n')[0]).toMatch(
+			/^Nightjar's build ended at `[0-9a-z@]+`: 1 Tripwire held it/
+		);
+		const entries = (world.logbook.read('1') ?? []).filter((e) => e.kind === 'tripwire');
+		expect(entries).toMatchObject([
+			{ file: FILE, tripped: 'pattern', line: 1, pattern: 'eslint-disable' }
+		]);
+	};
+
+	// nothing the round did is held: no section, a mark that does not hold, no hand-back
+	const free = (world: World) => {
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: false });
+		expect(handedCauses(world)).toEqual([]);
+		expect(world.tracker.signalsOf('1')).not.toContain('human');
+	};
+
+	describe('a Feedback round', () => {
+		async function opened(world: World) {
+			const d = deps(world);
+			await buildFeature(d, setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				body: 'Name it escapeHtml.',
+				trusted: true,
+				path: 'src/marks.ts',
+				line: 3
+			});
+			return () => buildFeature(d, setup(world), '1');
+		}
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked', async () => {
+			const world = touching({});
+			const again = await opened(world);
+			free(world);
+			quieting(world, 'feedback');
+			await again();
+			expect(world.asked.map((r) => r.kind)).toContain('feedback');
+			held(world);
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			const again = await opened(world);
+			await again();
+			expect(world.asked.map((r) => r.kind)).toContain('feedback');
+			free(world);
+		});
+	});
+
+	describe('a Review round', () => {
+		const changes = (world: World) => {
+			let reviews = 0;
+			world.reviewAgent = (req) =>
+				(reviews += 1) <= 1
+					? reviewed(req, 'changes', [
+							{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.', fix: 'agent' }
+						])
+					: reviewed(req, 'approve');
+		};
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked', async () => {
+			const world = touching({});
+			changes(world);
+			quieting(world, 'reviewRound');
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.asked.map((r) => r.kind)).toContain('reviewRound');
+			held(world);
+			// the Review approved after the round, and the draft still shows it
+			expect(bodyOf(world)).toContain('## Review');
+			expect(publishMarkOf(bodyOf(world))).toMatchObject({ complete: true, approved: true });
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			changes(world);
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.asked.map((r) => r.kind)).toContain('reviewRound');
+			free(world);
+		});
+	});
+
+	describe('a Pull-check fix', () => {
+		const FAILURES = [
+			{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error: TZ is not set' }
+		];
+
+		async function redDraft(world: World) {
+			await buildFeature(deps(world), setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.setChecks(pull, { pending: false, failed: FAILURES });
+			return {
+				feature: '1',
+				draft: {
+					pull: { id: pull.id, url: pull.url },
+					branch: pull.head,
+					headCommit: '',
+					body: pull.body,
+					checks: pull.checks,
+					personEngaged: false
+				}
+			};
+		}
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked, the body updated after the push', async () => {
+			const world = touching({});
+			const red = await redDraft(world);
+			free(world);
+			quieting(world, 'fix');
+			const got = await fixPullChecks(deps(world), setup(world), red);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			expect(world.host.pushes.filter((p) => p.branch === BRANCH)).toHaveLength(2);
+			held(world);
+			// the round's own record stays in the body
+			expect(bodyOf(world)).toContain('## Pull checks');
+			expect(bodyOf(world).indexOf('## Tripwires')).toBeLessThan(bodyOf(world).indexOf('## Cost'));
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			const red = await redDraft(world);
+			world.settle = (req) => {
+				if (req.kind === 'fix') world.trees.write(req.at.folder, 'src/fixed.ts', 'export {};\n');
+				return undefined;
+			};
+			const got = await fixPullChecks(deps(world), setup(world), red);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			free(world);
+			expect(bodyOf(world)).toContain('## Pull checks');
+		});
+	});
+
+	describe('a Conflict fix', () => {
+		// Feature 1 built into a draft, then the base moved on: it wrote Ticket 2's file differently; the Code host says the draft conflicts
+		async function conflicting(world: World) {
+			await buildFeature(deps(world), setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+			world.host.setConflict(pull, 'yes');
+			return {
+				feature: '1',
+				draft: {
+					pull: { id: pull.id, url: pull.url },
+					branch: pull.head,
+					headCommit: '',
+					body: pull.body,
+					checks: pull.checks,
+					personEngaged: false,
+					conflicts: 'yes' as const
+				}
+			};
+		}
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked, the body updated after the push', async () => {
+			const world = touching({});
+			const draft = await conflicting(world);
+			free(world);
+			quieting(world, 'conflicts');
+			const got = await fixConflicts(deps(world), setup(world), draft);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			expect(world.host.pushes.filter((p) => p.branch === BRANCH)).toHaveLength(2);
+			held(world);
+			expect(bodyOf(world)).toContain('## Conflicts');
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			const draft = await conflicting(world);
+			const got = await fixConflicts(deps(world), setup(world), draft);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			free(world);
+			expect(bodyOf(world)).toContain('## Conflicts');
+		});
+	});
+});
+
 describe('limitsOf', () => {
 	it('keeps every default when factory.json names no limits', () => {
 		expect(limitsOf(null)).toEqual(LIMITS);

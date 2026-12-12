@@ -4,7 +4,8 @@ import {
 	tripwiresSection,
 	type AddedLine,
 	type ChangedFile,
-	type TripwireInput
+	type TripwireInput,
+	withTripwires
 } from './tripwires.js';
 
 const RULES = ['CODING_STANDARDS.md', 'CLAUDE.md', 'AGENTS.md'];
@@ -165,5 +166,35 @@ describe('the Tripwires section of the draft', () => {
 
 	it('is not written when there are none', () => {
 		expect(tripwiresSection([])).toBeNull();
+	});
+});
+
+describe('the Tripwires a round adds to a draft body', () => {
+	const found = tripwires(branch(['package.json']));
+	const MARK = '<!-- nightjar-publish: complete=yes approved=yes tripwire=no -->';
+	const body = `Opening line.\n\n## Review\n\nAll good.\n\n## Cost\n\n$1.00\n\n<!-- nightjar-feature: 1 -->\n\n${MARK}`;
+
+	it('makes the section before Cost and sets the mark, leaving the rest as it was', () => {
+		const got = withTripwires(body, found);
+		expect(got).toContain('## Review\n\nAll good.\n\n## Tripwires\n\n');
+		expect(got.indexOf('## Tripwires')).toBeLessThan(got.indexOf('## Cost'));
+		expect(got).toContain('- `package.json`: a file the check reads\n\n## Cost\n\n$1.00');
+		expect(got).toContain('complete=yes approved=yes tripwire=yes -->');
+		expect(got).not.toContain('tripwire=no');
+	});
+
+	it('replaces the section a body holds, and an old two-field mark gains the field', () => {
+		const again = withTripwires(
+			withTripwires(body, found).replace(' tripwire=yes', ''),
+			tripwires(branch(['factory.json']))
+		);
+		expect(again.match(/## Tripwires/g)).toHaveLength(1);
+		expect(again).toContain('- `factory.json`');
+		expect(again).not.toContain('- `package.json`');
+		expect(again).toContain('complete=yes approved=yes tripwire=yes -->');
+	});
+
+	it('leaves a body as it is when it finds none', () => {
+		expect(withTripwires(body, [])).toBe(body);
 	});
 });

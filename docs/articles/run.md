@@ -108,7 +108,7 @@ Read the draft's **Assumptions** first: it is where you check what the agent gue
 
 ## Tripwires
 
-A **Tripwire** is a change no Ticket asked for to what judges the branch. Nightjar's own code looks for them in the branch's whole diff with its base each time the build pushes, whether the Review and `publish` are on or off; no Session and no Review decides it, so nothing in the diff can talk Nightjar out of one ([ADR 0050](../adr/0050-a-tripwire-holds-a-feature-for-a-person.md)). It trips on:
+A **Tripwire** is a change no Ticket asked for to what judges the branch. Nightjar's own code looks for them in the branch's whole diff with its base each time it pushes the branch, whether the build, a Feedback round, a Review round, a Pull-check fix or a Conflict fix pushes, and whether the Review and `publish` are on or off; no Session and no Review decides it, so nothing in the diff can talk Nightjar out of one ([ADR 0050](../adr/0050-a-tripwire-holds-a-feature-for-a-person.md)). It trips on:
 
 - **A guarded file the branch changes, adds or deletes:** a file the check reads (`package.json`, `tsconfig*.json`, the config of the common test runners, linters and formatters, `pyproject.toml`, `Makefile` and the like), anything under `.github/workflows/`, `factory.json`, and the rules files the Review's Standards axis reads: the standards file (`CODING_STANDARDS.md`, or the file `review.standards` names), `CLAUDE.md`, `AGENTS.md` and the `rules` file.
 - **An added line that skips a test or quiets a check:** one holding `.skip(`, `.only(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`, `t.Skip`, `eslint-disable`, `@ts-expect-error` or `@ts-ignore`. Lines added to prose (`.md`, `.txt` and the like) are not read, since they write about a pattern rather than use it.
@@ -119,7 +119,7 @@ A Tripwire refuses nothing. The push goes up, the Review runs, and the draft ope
 - The draft's hidden publish mark says `tripwire=yes`, so `publish` never takes it out of draft while it holds.
 - The Logbook records a `tripwire` entry for each one, with its file and the id of the file's content at that commit.
 
-A stop on a red check or on waiting Tickets keeps its own Cause; the draft still lists the Tripwires and Publish still leaves it.
+A stop on a red check or on waiting Tickets keeps its own Cause; the draft still lists the Tripwires and Publish still leaves it. A Pull-check fix or a Conflict fix that adds one updates the draft's body the same way (the section and the mark) and hands the Feature back with the Cause **Tripwire**, so no later round adds what the first draft did not have. A round whose diff has no Tripwire changes nothing.
 
 **What lifts one.** Name the file in the Feature or in a Ticket, by its path or its file name, before the build: a Feature meant to change `package.json` or a workflow then builds without a hand-back. After a hand-back, undo the change on the branch, or name the file in the Feature, then give the Go again. An edit or delete of an existing test is never a Tripwire: it stays in **Tests no Ticket asked to change**.
 
