@@ -29,6 +29,7 @@ import { pushFault, type Env, type Run } from '../git.js';
 import { DEFAULT_MARK } from '../signals.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
 import { why } from '../say.js';
 import {
 	isReviewText,
@@ -69,8 +70,7 @@ const API = 'api-version=7.1';
 // Azure Repos keeps no more of a pull request's description than this.
 export const DESCRIPTION_LIMIT = 4000;
 
-// Everything after it in a body is the references Nightjar placed.
-export const REFERENCES_MARK = '<!-- nightjar:references -->';
+export { REFERENCES_MARK };
 
 const CUT = '\n\n(Cut short: Azure Repos keeps 4000 characters of a description.)';
 
@@ -491,16 +491,10 @@ function firstRed(records: readonly TimelineRecord[]): TimelineRecord | undefine
 	return ran.find((r) => r.result === 'failed') ?? ran.find((r) => RED.has(r.result ?? ''));
 }
 
-function split(body: string): { text: string; lines: string[] } {
-	const at = body.indexOf(REFERENCES_MARK);
-	if (at < 0) return { text: body.trimEnd(), lines: [] };
-	const lines = body
-		.slice(at + REFERENCES_MARK.length)
-		.split('\n')
-		.map((l) => l.trim())
-		.filter((l) => l !== '');
-	return { text: body.slice(0, at).trimEnd(), lines };
-}
+// A line `placeReferences` writes: a bullet.
+const isReference = (line: string) => /^- \S/.test(line);
+
+const split = (body: string) => splitReferences(body, isReference);
 
 // The body with its references, cut to what Azure Repos keeps; the references are never cut.
 function join(text: string, lines: readonly string[]): string {
@@ -667,8 +661,10 @@ export class AzureReposCodeHost implements CodeHost {
 	}
 
 	async editBody(pull: Pull, body: string): Promise<void> {
+		// `body` may hold references blocks already, as a body read back does: the one block is made from both
+		const given = split(body);
 		const { lines } = split((await this.read(pull)).description ?? '');
-		await this.setBody(pull, join(body.trimEnd(), lines));
+		await this.setBody(pull, join(given.text, unionLines(lines, given.lines)));
 	}
 
 	async conflicts(pull: Pull): Promise<ConflictState> {
