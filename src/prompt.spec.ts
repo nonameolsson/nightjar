@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Feedback } from './code-host.js';
 import { gateReport } from './gate.js';
 import {
+	bareLabel,
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
 	PROOF_SCHEMA,
@@ -1420,5 +1421,21 @@ describe('plain-language comments', () => {
 				check: 'c'
 			})
 		).toContain(marker);
+	});
+});
+
+describe('a Choice label', () => {
+	it('drops the periods it ends with, and only those', () => {
+		expect(bareLabel('Write the entry.')).toBe('Write the entry');
+		expect(bareLabel('Wait...')).toBe('Wait');
+		expect(bareLabel('Use v1.2 as is')).toBe('Use v1.2 as is');
+		expect(bareLabel('...')).toBe('');
+	});
+
+	it('reads a label of many periods quickly', () => {
+		const label = `${'.'.repeat(100_000)}x`;
+		const start = performance.now();
+		expect(bareLabel(label)).toBe(label);
+		expect(performance.now() - start).toBeLessThan(1000);
 	});
 });

@@ -1153,9 +1153,16 @@ export const issueLine = (i: ReviewIssue) => `- ${issueText(i)}`;
 // What a Review thread tells a person under its Choices.
 export const REPLY_LINE = 'Reply with a letter, or in your own words.';
 
+// A Choice's label without the periods it ends with, so `label. consequence` never shows two. A loop, not a regex: `/\.+$/` runs slow on a label of many periods (CodeQL's polynomial regex).
+export const bareLabel = (label: string) => {
+	let end = label.length;
+	while (end > 0 && label[end - 1] === '.') end -= 1;
+	return label.slice(0, end);
+};
+
 // One Choice as a line: its letter, `(recommended)` on the one the Review advises, then its label and what follows.
 export const choiceLine = (c: Choice) =>
-	`**${c.letter}**${c.recommended ? ' (recommended)' : ''}: ${c.label.replace(/\.+$/, '')}. ${c.consequence}`;
+	`**${c.letter}**${c.recommended ? ' (recommended)' : ''}: ${bareLabel(c.label)}. ${c.consequence}`;
 
 // An issue's Choices, a line each; none for an issue with none.
 export const choiceLines = (choices: readonly Choice[] | undefined): string[] =>
@@ -1185,7 +1192,7 @@ export interface Settled {
 
 // The Choice a settled issue came to, as `B: label`.
 export const pickedText = (s: Pick<Settled, 'choice'>) =>
-	`${s.choice.letter}: ${s.choice.label.replace(/\.+$/, '')}`;
+	`${s.choice.letter}: ${bareLabel(s.choice.label)}`;
 
 // A settled issue as a line of a list: its problem, then the Choice picked, who picked it, the note, and the commit.
 export const settledLine = (s: Settled) =>

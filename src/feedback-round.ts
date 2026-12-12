@@ -13,7 +13,7 @@ import type { CodingAgent, FeedbackOutcome, ModelEffort } from './coding-agent.j
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
-import type { Settled } from './prompt.js';
+import { bareLabel, type Settled } from './prompt.js';
 import { TRIES, type RunRound, type Stopped } from './session-runner.js';
 import type { WaitingComment } from './status-note.js';
 import type { Allowance, Entry } from './spend.js';
@@ -459,7 +459,7 @@ export function feedbackLine(u: Unanswered): string {
 export const replyText = (commit: string, note: string, choice?: Choice) =>
 	choice === undefined
 		? `Answered in ${commit}: ${note}`
-		: `Answered in ${commit}: ${choice.letter}, ${choice.label.replace(/\.+$/, '')}. ${note}`;
+		: `Answered in ${commit}: ${choice.letter}, ${bareLabel(choice.label)}. ${note}`;
 
 // What a Feature whose round was thrown away tells a person: why, in the sentence the comment and the Status note open with, and each piece left unanswered. The pull request's Feedback section holds the rest.
 export function thrownAwayAsk(
