@@ -129,9 +129,8 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 /* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
 .trail { min-width: 0; }
 .trail ol { align-items: center; display: flex; gap: 0 6px; margin: 0; }
-.trail li { align-items: center; color: var(--muted); display: inline-flex; gap: 6px; min-width: 0; }
 /* the trail keeps to one line: its second part (the Feature and its title, or a Workflow's name) gives way with an ellipsis, the short parts around it never do */
-.trail li { flex: none; }
+.trail li { align-items: center; color: var(--muted); display: inline-flex; flex: none; gap: 6px; min-width: 0; }
 .trail li:nth-child(2) { flex: 0 1 auto; }
 .trail li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trail li + li::before { content: "›"; content: "›" / ""; color: var(--muted); }
