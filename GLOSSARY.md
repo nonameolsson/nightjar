@@ -195,6 +195,10 @@ _Avoid_: board, backlog, issue system
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
 
+**Nightjar App**:
+The GitHub App, owned by a person or their organization, that Nightjar acts through, so its comments, reviews and drafts are not the person's own. The person still gives the Go (docs/adr/0050).
+_Avoid_: bot, bot account, Nightjar account, machine user
+
 **Rate limit**:
 A Tracker's or Code host's refusal to answer any more requests until a time it names. It pauses the run; it is never a fault in the Feature.
 _Avoid_: throttle, quota error, API limit
