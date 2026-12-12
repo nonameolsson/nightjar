@@ -227,7 +227,7 @@ import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance
 import { MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
+import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
 import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
 import {
@@ -4046,7 +4046,7 @@ const sessionView = (
 	passages: PassagesOptions,
 	book: readonly LogbookEntry[]
 ): Html =>
-	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id)}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
+	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
@@ -5350,7 +5350,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
+			// `<id>`, `<id>/events` or `<id>/lines/<passage-n|call-n>`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
 			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
 			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {
@@ -5358,7 +5358,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end('Not a Session id\n');
 				return;
 			}
-			if (more.length > 0 || (events !== undefined && events !== 'events')) {
+			const line = events === 'lines' && more.length === 1 ? (more[0] ?? '') : null;
+			if (line === null && (more.length > 0 || (events !== undefined && events !== 'events'))) {
 				res.writeHead(404).end();
 				return;
 			}
@@ -5374,6 +5375,28 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			// `?from=<view>`: the view the link was in, where the page's trail starts, and which its link to the Logbook keeps
 			const from = viewOf(searchOf(req.url).get('from'));
+			// one line's pane detail, which the page's script asks for when the line is selected
+			if (line !== null) {
+				const detail =
+					followed === null || !/^(?:passage|call)-\d+$/.test(line)
+						? null
+						: transcriptDetail(
+								sessionPassages(followed.session.transcript, passagesOptions(at)),
+								followed.session.runs,
+								followed.session.id,
+								line
+							);
+				if (detail === null) res.writeHead(404).end();
+				else {
+					res.writeHead(200, {
+						'content-type': 'text/html; charset=utf-8',
+						'cache-control': 'no-store',
+						'content-security-policy': "default-src 'none'"
+					});
+					res.end(req.method === 'HEAD' ? undefined : detail);
+				}
+				return;
+			}
 			if (events !== undefined) {
 				if (followed === null) res.writeHead(404).end();
 				else streamSession(res, id, at, from);
@@ -5409,13 +5432,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				};
 			}
 			let page: string;
-			// a page that offers the Fleet's actions posts them, which its content security policy allows as a live page's events are
-			let posts = false;
 			if (followed === null) page = noSessionPage(id, links, counts);
 			else {
 				const where = whereOf(at, followed);
 				const actions = compared === null ? sessionActions(at, where) : undefined;
-				posts = actions !== undefined;
 				page =
 					compared === null
 						? sessionPage(followed.session, links, {
@@ -5444,7 +5464,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								counts
 							);
 			}
-			htmlHead(res, followed === null ? 404 : 200, (live || posts) && compared === null);
+			// a Session's own page asks for each line's detail as it is selected, so it may fetch from this server, as a live page's events and a press of its actions do
+			htmlHead(res, followed === null ? 404 : 200, followed !== null && compared === null);
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

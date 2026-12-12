@@ -287,9 +287,9 @@ describe('the Session page’s actions', () => {
 			expect(page).not.toContain('data-sresult');
 			expect(page).not.toContain('function sactClick');
 		}
-		// an ended Session's page then posts nothing, so it may connect nowhere
+		// an ended Session's page then posts nothing, and connects only to this server, for each line's detail as it is selected
 		const ended = await fetch(`${base()}/sessions/s-2`);
-		expect(ended.headers.get('content-security-policy')).not.toContain('connect-src');
+		expect(ended.headers.get('content-security-policy')).toContain("connect-src 'self';");
 	});
 
 	it('carries the place a press’s result shows, the script that posts it, and a policy that lets it post to the page alone', async () => {

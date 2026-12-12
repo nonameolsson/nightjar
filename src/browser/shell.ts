@@ -21,7 +21,31 @@ document.addEventListener('click', (e) => {
 	if (text === undefined) return;
 	button.dataset.label ??= button.textContent;
 	const label = button.dataset.label;
+	// the word on the button is for the eye; a screen reader hears the same news from one polite status the page keeps for it
+	const heard = (news: string) => {
+		const status = document.getElementById('copy-said');
+		if (status) {
+			status.textContent = news;
+			return;
+		}
+		// a status made now is heard only once it is in the page, so its first news waits a moment
+		const made = document.createElement('p');
+		made.id = 'copy-said';
+		made.className = 'sr';
+		made.setAttribute('role', 'status');
+		document.body.append(made);
+		setTimeout(() => {
+			made.textContent = news;
+		}, 100);
+	};
 	const say = (word: string) => {
+		heard(
+			word === 'copied'
+				? 'Copied the command.'
+				: word === 'selected'
+					? 'Could not copy it: the command is selected, press Command or Control C.'
+					: 'Could not copy it.'
+		);
 		button.textContent = word;
 		clearTimeout(copyTimers.get(button));
 		copyTimers.set(
