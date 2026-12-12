@@ -1224,7 +1224,7 @@ function serveNeeds(t: WorkflowTemplate, config: Config, cls: 'wf-gets' | 'wm-li
 const repoMapOf = (maps: readonly WorkflowMap[], name: string) =>
 	maps.find((m) => m.workflow === name);
 
-// One line of the Templates list. A template the repo lacks: its name opening its map, its description and the Copy JSON button; the facts of its Steps, model and sandbox are on its page, not repeated on fourteen lines. One the repo has: marked added, its name opening the repo's own map, as the repo's copy may differ from the template now.
+// One line of the Templates list. A template the repo lacks: its name opening its map, its description and the Copy JSON button; the facts of its Steps, model and sandbox are on its page, not repeated on every line. One the repo has: marked added, its name opening the repo's own map, as the repo's copy may differ from the template now.
 function templateRow(
 	t: WorkflowTemplate,
 	config: Config,
