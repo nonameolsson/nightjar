@@ -57,7 +57,7 @@ _Avoid_: lane, worker, runner, thread
 ### Workflows
 
 **Workflow**:
-A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
+A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, set the model and effort the Feature builds on in place of the repo's defaults, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
 _Avoid_: Flow, pipeline, process
 
 **Step**:

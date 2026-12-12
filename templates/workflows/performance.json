@@ -1,4 +1,5 @@
 {
+	"description": "Adds a read of the Feature's diff for code that is slower or heavier than it needs to be, then a fix of what it lists. Pick it for a Feature on a hot path, a query or a large data set.",
 	"steps": [
 		{
 			"name": "profile",

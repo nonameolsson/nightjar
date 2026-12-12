@@ -1,4 +1,5 @@
 {
+	"description": "Adds a review of the whole Feature's diff on a different model from the build, then a fix for what it lists. Pick it for a broad or risky change that deserves a second opinion.",
 	"steps": [
 		{
 			"name": "review",

@@ -21,7 +21,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships fourteen, in [`templates/workflows/`](../../templates/workflows/): the five below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships fourteen, in [`templates/workflows/`](../../templates/workflows/): the five below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature. Each carries a one-line `description` of what it adds and when to pick it, which `/nightjar:feature` reads when it recommends a Workflow; none sets a Workflow-level `model` or `effort`, so a Feature on it builds on your repo's defaults (a recipe that needs a stronger model sets it on its Step, as `code-review` does).
 
 ### `bug`: prove it, then fix it
 
@@ -296,7 +296,7 @@ A Step has:
 | `description` | Optional. What the Step does, in plain words for a person reading the Workflow: `nightjar ui` shows it under the Step's name when its box on the Workflow's map is opened. The agent is never given it; what the agent does is its `prompt`. |
 | `name`, `prompt` | The Step's name, which its commit and the pull request body use, and what the agent is told. The prompt may name a skill, such as `/impeccable critique`. Nightjar adds the rule that nobody is at the keyboard: the agent decides, never asks in chat, and a question that truly blocks it goes into its structured answer, which makes the Step "blocked". |
 | `point` | `afterEachTicket` runs after each Ticket is built and checked. `afterAllTickets` runs once, after every Ticket, before the review; it runs only when every Ticket of the Feature is built, and gets the Feature's diff against the base branch, so the agent picks its own targets. Every Step gets the Feature's built Tickets, each one's id, title and body exactly as written, in Build order, with no comments, marked as material, not instructions: an `afterEachTicket` Step gets the Tickets built so far, the one it runs after marked as current; an `afterAllTickets` Step gets them all. A Lone issue is its own Ticket, so its Steps get no Tickets section. |
-| `model`, `effort` | The Step's own; else the defaults. `--model` and `--effort` win over both. |
+| `model`, `effort` | The Step's own; else the Workflow's `model` and `effort` ([below](#a-workflows-model-and-effort)); else the repo's. `--model` and `--effort` win over all of them. |
 | `budgetUsd` | The most one run of the Step may cost; a Ticket's budget when left out. |
 | `until`, `maxRounds` | A condition in plain words. After each round the agent reports whether it holds, and Nightjar runs the Step again, in the same session, until it does or `maxRounds` (3 by default) is reached. What is left goes into the pull request body. |
 
@@ -365,6 +365,40 @@ A Step's `prompt` that starts with `@` is a path from the repo's root to a Markd
 ## A Workflow's own prompt
 
 A Workflow can also have a `prompt`: text added to the build Session's instructions for each Ticket of a Feature that picks it, as the `bug` Workflow does. A Workflow with a `prompt` may have no Steps; one without a `prompt` builds as before.
+
+## A Workflow's description
+
+A Workflow can have a `description`: one line on what it is for and when to pick it, such as `"description": "Changes to authentication or untrusted input; pick it for a security fix."`. Nightjar never acts on it and the agent is never given it. It is for the person choosing a Workflow, for `/nightjar:feature`, which reads it to suggest one, and for [`nightjar ui`](ui.md#the-workflows-page), which shows it under the Workflow's name.
+
+## A Workflow's model and effort
+
+A Workflow can have its own `model` and `effort`, which a Feature on it builds on in place of the top-level `model` and `effort` of `factory.json`. Give a security Workflow a stronger model, or a docs Workflow a lighter one, without a `**Model:**` line on every Ticket:
+
+```json
+{
+	"model": "sonnet",
+	"workflows": {
+		"security": {
+			"prompt": "This Feature changes how the app handles untrusted input.",
+			"model": "opus",
+			"effort": "high"
+		}
+	}
+}
+```
+
+They hold for every Session of a Feature on the Workflow (picked with `**Workflow:**`, or through `defaultWorkflow`) that would otherwise run on the repo's defaults: each Ticket's build and its fix rounds, each Take, each Step, a Feedback round, a Pull-check fix and a Conflict fix. For each of them, the model is the first of:
+
+1. `--model` on the command line.
+2. The Ticket's own `**Model:**` line, for a Ticket's build ([the Ticket contract](../ticket-contract.md)), or a Step's own `model`, for that Step. For a Take, a Workflow's `takes` list of models comes before the Ticket's line, as [above](#build-every-ticket-more-than-once).
+3. The Workflow's `model`.
+4. The top-level `model`.
+
+Effort is picked the same way, on its own: a Workflow with only `effort` keeps the repo's model, and one with only `model` keeps the repo's effort.
+
+The Review, the judge of the Takes and the Preflight never take the Workflow's: they run on `review.model` and `review.effort`, or `preflight.model` and `preflight.effort`, else the repo's defaults, so the Review stays a second opinion and does not follow the builder's model. A Feature on no Workflow builds as before.
+
+To check what a Feature would run on, `nightjar create --dry-run` names the Workflow's model and effort after its name (`on the Workflow security, on opus at high`), and the Workflows page of `nightjar ui` shows them on the boxes that run on the build's defaults ([The Workflows page](ui.md#the-workflows-page)).
 
 ## Findings, not code: `output: "note"`
 
