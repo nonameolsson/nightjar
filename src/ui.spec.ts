@@ -5089,8 +5089,9 @@ describe('nightjar ui Session page', () => {
 			);
 		const init = { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5' };
 		// what the page says above the Transcript
+		// the trail and the head: the Logbook's link is the trail's, so the head needs none of its own
 		const headOf = (page: string) =>
-			(page.split('<header>')[1] ?? '').split('class="tx-view"')[0] ?? '';
+			(page.split('<nav class="trail"')[1] ?? '').split('class="tx-view"')[0] ?? '';
 
 		it('says its repo, base and branch, its Build and its model, with links to the Logbook at that Build, the commit and the draft pull request', async () => {
 			transcript('sess-1', [init, assistant({ type: 'text', text: 'hello' })]);
@@ -5110,9 +5111,8 @@ describe('nightjar ui Session page', () => {
 			// the Tracker, the Logbook at its Build, the commit and the draft pull request
 			expect(head).toContain('href="https://github.com/o/app/issues/261"');
 			expect(head).toContain('href="https://github.com/o/app/issues/266"');
-			expect(head).toContain(
-				'<a class="open" href="/features/261#build-1">Open the Logbook of #261</a>'
-			);
+			expect(head).toContain('<a href="/features/261#build-1">Logbook</a>');
+			expect(head).not.toContain('Open the Logbook of');
 			expect(head).toContain(
 				'<a class="open ext" href="https://github.com/o/app/commit/0123456789abcdef" target="_blank" rel="noreferrer noopener" title="Open the commit">Open the commit <code>0123456</code></a>'
 			);
@@ -5187,9 +5187,7 @@ describe('nightjar ui Session page', () => {
 			expect(head).toContain('<dt>Try</dt><dd>2nd try</dd>');
 			expect(head).toContain('<dt>Build</dt><dd>2nd Build</dd>');
 			// a repo the run builds in besides the Home repo is named in the Logbook's address
-			expect(head).toContain(
-				'<a class="open" href="/features/261?repo=o%2Fapp#build-2">Open the Logbook of #261</a>'
-			);
+			expect(head).toContain('<a href="/features/261?repo=o%2Fapp#build-2">Logbook</a>');
 			expect(head).toContain('href="https://example.test/commit/0123456789abcdef"');
 			// a pull request address that is no web address is no link
 			expect(head).not.toContain('javascript:');
@@ -5224,7 +5222,7 @@ describe('nightjar ui Session page', () => {
 			expect(head).toContain('<dt>Repo</dt><dd><code>o/app</code></dd>');
 			for (const name of ['Base', 'Branch', 'Build', 'Try', 'Model'])
 				expect(head).not.toContain(`<dt>${name}</dt>`);
-			expect(head).toContain('<a class="open" href="/features/261">Open the Logbook of #261</a>');
+			expect(head).toContain('<a href="/features/261">Logbook</a>');
 			expect(head).not.toContain('/commit/');
 			expect(head).not.toContain('Open the draft pull request');
 		});

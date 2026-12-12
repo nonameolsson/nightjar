@@ -217,7 +217,7 @@ function timeline(found: SessionPassages, runs: SessionView['runs']): Html {
 				: html`<ol class="tx-list" aria-labelledby="resume-${resume.n}">${passages.map((p) => passageItem(p, folds, first, loops))}</ol>`;
 		return html`<div class="tx-part">${resumeHeading(resume.n, runs[resume.n - 1], passages.length)}${list}</div>`;
 	});
-	return html`<section class="tx-timeline" aria-labelledby="transcript-h"><h2 class="part" id="transcript-h">Transcript <small>${escape(passagesText(found.passages.length))} · ${escape(callsText(found.calls.length))}</small></h2>${loopBar(found)}<p class="tx-keys"><small>Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</small></p>${parts}</section>`;
+	return html`<section class="tx-timeline" aria-labelledby="transcript-h"><h2 class="part" id="transcript-h">Transcript <small>${escape(passagesText(found.passages.length))} · ${escape(callsText(found.calls.length))}</small></h2>${loopBar(found)}<p class="tx-keys sr">Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</p>${parts}</section>`;
 }
 
 const linesText = (text: string) => count(text.split('\n').length, 'line', 'lines');

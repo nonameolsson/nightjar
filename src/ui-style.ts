@@ -173,6 +173,8 @@ header { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; min
 h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 header span { color: var(--muted); font-size: 12px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
+/* the Session page's one move (Give the Go, Take over, Stop) ends its heading's line rather than taking a line of its own between the heading and its facts */
+header > .sactions { margin: 0 0 0 auto; }
 header .state { background: var(--surface-3); border-radius: 6px; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 8px; }
 header .stale { color: var(--ask); }
 /* the run header reads as identity at its left (the repo and how the run stands) and freshness at its right (when the Tracker and the Code host were read), its numbers on the line under them */
@@ -1950,7 +1952,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-row + .wf-row .wf-sum dt { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 	.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }
 	.tx-timeline { padding-inline-end: 16px; }
-	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; max-height: calc(100dvh - 72px); overflow: auto; padding-block: 4px 8px; padding-inline: 16px 0; position: sticky; top: 0; }
+	/* the pane starts at the Transcript's rule, its heading on the Transcript heading's line, rather than 20px above both */
+	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; margin-top: 20px; max-height: calc(100dvh - 72px); overflow: auto; padding-block: 10px 8px; padding-inline: 16px 0; position: sticky; top: 0; }
 	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.cmp-scroll { max-height: calc(100dvh - 120px); }
 	.mwin { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }

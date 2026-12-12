@@ -3845,12 +3845,13 @@ function refusedField(
 	return html`<div class="refused"><dt>Refused</dt><dd>${calls}${hint(html`Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>`)}</dd></div>`;
 }
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there; `book` false leaves that link out, on a page whose trail already holds it.
 function sessionRun(
 	run: SessionView['runs'][number],
 	links: Links,
 	where: SessionWhere | null,
-	hide: (text: string) => string
+	hide: (text: string) => string,
+	withBook = true
 ): Html {
 	let about: Html | '' = '';
 	let book: Html | '' = '';
@@ -3858,7 +3859,8 @@ function sessionRun(
 	if (!onNoFeature(run.kind)) {
 		const ticket = run.ticket === null ? html`the whole Feature` : idHtml(run.ticket, links);
 		about = html`${headField(html`Feature`, idHtml(run.feature, links))}${headField(html`Ticket`, ticket)}`;
-		book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
+		if (withBook)
+			book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
 	}
 	return joinHtml([
 		html`<section class="run"><dl>${about}`,
@@ -4000,7 +4002,14 @@ function sessionHead(
 		runs = joinHtml(
 			session.runs.map((r, i) =>
 				// the Build is the newest line's: an older line of a resumed Session keeps the page's Logbook link
-				sessionRun(r, links, where === null || i === last ? where : { ...where, build: null }, hide)
+				sessionRun(
+					r,
+					links,
+					where === null || i === last ? where : { ...where, build: null },
+					hide,
+					// a page of one Session whose trail runs through this Feature's Logbook needs no second link to it; a compared side has no trail
+					heading === 'h2' || (where?.feature ?? null) !== r.feature
+				)
 			)
 		);
 	else if (live) {
@@ -4011,7 +4020,8 @@ function sessionHead(
 	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
-	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${act}${runs}${sits}`;
+	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
+	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}${act}</header>${runs}${sits}`;
 }
 
 // How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
