@@ -4683,7 +4683,7 @@ describe('nightjar ui Session page', () => {
 		expect(page).toContain('<dt>Feature</dt><dd>#261</dd>');
 		expect(page).toContain('<dt>Ticket</dt><dd>#266</dd>');
 		expect(page).toContain('<dt>Kind</dt><dd>fix round</dd>');
-		expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 		expect(page).toContain('<dt>Cost</dt><dd>$1.50</dd>');
 		expect(page).toContain('<dt>Duration</dt><dd>2m 05s</dd>');
 		// a Session that resumed another has a line each; one over the whole Feature has no Ticket
@@ -4698,7 +4698,7 @@ describe('nightjar ui Session page', () => {
 		const page = rendered('sess-1');
 		expect(page).toContain('<dt>Kind</dt><dd>Review</dd>');
 		expect(page).toContain('<dt>Axis</dt><dd>Standards</dd>');
-		expect(page).toContain('<dt>Outcome</dt><dd>changes</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">changes</dd>');
 		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
 		logged({ session: 'sess-2', ticket: null, step: 'review', outcome: 'approve' });
 		expect(rendered('sess-2')).not.toContain('<dt>Axis</dt>');
@@ -4718,7 +4718,7 @@ describe('nightjar ui Session page', () => {
 			outcome: 'built'
 		});
 		const page = rendered('sess-1');
-		expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">built</dd>');
 		expect(page).not.toContain('<dt>Duration</dt>');
 	});
 
@@ -4860,6 +4860,14 @@ describe('nightjar ui Session page', () => {
 		logged();
 		expect(rendered('sess-1')).toContain(
 			'<a class="open" href="/features/261">Open the Logbook of #261</a>'
+		);
+	});
+
+	it('gives its Outcome the end it reads as, so the mark beside the words says done or failed', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ outcome: 'failed: the check stayed red' });
+		expect(rendered('sess-1')).toContain(
+			'<dt>Outcome</dt><dd data-end="failed">failed: the check stayed red</dd>'
 		);
 	});
 
@@ -5614,7 +5622,7 @@ describe('nightjar ui Session page', () => {
 			const ended = await next(reader);
 			expect(ended?.done).toBe(true);
 			expect(ended?.head).not.toContain('running');
-			expect(ended?.head).toContain('<dt>Outcome</dt><dd>built</dd>');
+			expect(ended?.head).toContain('<dt>Outcome</dt><dd data-end="done">built</dd>');
 			// the stream stops sending
 			expect(await next(reader)).toBeNull();
 		});
@@ -5666,7 +5674,7 @@ describe('nightjar ui Session page', () => {
 			expect(page).not.toContain('data-events');
 			expect(page).not.toContain('EventSource');
 			expect(page).not.toContain('<span class="state"');
-			expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			expect(page).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 			// its Transcript, with nothing to follow
 			expect(page).toContain('<li id="passage-1" class="tx-passage">');
 			expect(page).not.toContain('id="follow"');
@@ -5690,7 +5698,7 @@ describe('nightjar ui Session page', () => {
 				'data-events="/sessions/sess-1/events?from=today"'
 			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
-			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
+			expect(page).toContain('<dt>Outcome</dt><dd data-end="done">built</dd>');
 			const events = await fetch(eventsUrl());
 			const reader = defined(events.body, 'event stream').getReader();
 			expect((await next(reader))?.done).toBe(false);
@@ -6054,10 +6062,10 @@ describe('nightjar ui Session page', () => {
 			expect(other).toContain('aria-label="Session try-3"');
 			// the header of each: its id, its Ticket, its outcome and its cost
 			expect(mine).toContain('<header><h2>Session</h2> <span>try-2</span></header>');
-			expect(mine).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			expect(mine).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 			expect(mine).toContain('<dt>Cost</dt><dd>$1.25</dd>');
 			expect(other).toContain('<header><h2>Session</h2> <span>try-3</span></header>');
-			expect(other).toContain('<dt>Outcome</dt><dd>round 3</dd>');
+			expect(other).toContain('<dt>Outcome</dt><dd data-end="done">round 3</dd>');
 			expect(other).toContain('<dt>Cost</dt><dd>$2.00</dd>');
 			// each its own Transcript, in a region that scrolls by itself and takes the keyboard
 			expect(mine).toContain('Second try edits the ledger');

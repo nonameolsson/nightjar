@@ -202,6 +202,18 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.run \.more a\.ext \{ text-decoration: underline;/m);
 	});
 
+	it('marks a Session’s end beside its Outcome, names Refused as the timeline’s tag does, and fills its Give the Go as the page’s one filled button', () => {
+		expect(STYLE).toContain('.run dd[data-end="done"]::before { background: var(--built); }');
+		expect(STYLE).toMatch(/^\.run dd\[data-end="failed"\]::before \{[^}]*var\(--fault\)/m);
+		expect(STYLE).toMatch(/^\.run \.refused dt \{ background: var\(--ask-bg\);/m);
+		expect(STYLE).toMatch(
+			/^\.sactions button\.fact\.go:not\(\[data-armed="true"\]\) \{ background: var\(--accent\);/m
+		);
+		expect(STYLE).toMatch(
+			/^\.tx-results-list > li:is\(\[data-result="check"\], \[data-result="quick"\]\) > h3::before \{/m
+		);
+	});
+
 	it('underlines a link in a spec, as the page’s other text links are', () => {
 		expect(STYLE).toMatch(/[,{]?\s?\.md a\.ext[^{]*\{ text-decoration: underline; \}/);
 	});

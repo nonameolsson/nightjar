@@ -8,7 +8,7 @@ import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
-import { localDay, onNoFeature, type Entry } from './spend.js';
+import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig, publishOn } from './config.js';
@@ -3866,7 +3866,8 @@ function sessionRun(
 		html`<section class="run"><dl>${about}`,
 		headField(html`Kind`, escape(KIND_TEXT[run.kind])),
 		run.axis === undefined ? html`` : headField(html`Axis`, escape(AXIS_NAMES[run.axis])),
-		headField(html`Outcome`, escape(run.outcome)),
+		// how it ended, read as the Measures read it, so the stylesheet leads the words with that end's mark (done, failed, stopped, paused, questions, gave up)
+		html`<div><dt>Outcome</dt><dd data-end="${sessionEndOf(run)}">${escape(run.outcome)}</dd></div>`,
 		headField(html`Cost`, escape(dollars(run.costUsd))),
 		run.durationMs === undefined
 			? html``

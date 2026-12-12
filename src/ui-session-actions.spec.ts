@@ -438,7 +438,7 @@ describe('the Session page’s header, drawn', () => {
 	it('holds a button for each action offered, Stop last, then the place a press’s result shows and the script that posts it', () => {
 		const page = drawn(['giveGo', 'takeOver']);
 		expect(headOf(page)).toContain(
-			'</span><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
+			'</span><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact go" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
 		);
 		expect(page).toContain('<p class="fresult sresult" data-sresult role="status" hidden></p>');
 		expect(page).toContain('function sactClick');
@@ -687,7 +687,7 @@ describe('the Feature page’s Give the Go', () => {
 		const banner = bannerOf(page);
 		expect([...banner.matchAll(/<button/g)]).toHaveLength(1);
 		expect(banner).toContain(
-			'<button type="button" class="fact" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
+			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
 		);
 		expect(banner.indexOf('Reply in the Review thread')).toBeLessThan(
 			banner.indexOf('data-saction')

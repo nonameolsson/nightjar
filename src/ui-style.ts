@@ -1021,6 +1021,14 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log summary small::before, .log summary em::before, .log .out > span small::before { color: var(--muted); content: "·"; content: "·" / ""; margin-inline-end: 6px; }
 .log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
 .run dl > div.refused { grid-column: 1 / -1; }
+/* a Session's end leads its Outcome as a 10px mark in the end's hue, the word beside it: done Built's green disc, failed Fault Red's ring with a cross, questions and gave up the person's amber diamond, stopped and paused a Muted ring */
+.run dd[data-end]::before { border-radius: 50%; content: ""; display: inline-block; flex: none; height: 10px; margin-inline-end: 6px; vertical-align: -1px; width: 10px; }
+.run dd[data-end="done"]::before { background: var(--built); }
+.run dd[data-end="failed"]::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
+.run dd:is([data-end="questions"], [data-end="gaveUp"])::before { background: var(--ask); border-radius: 1px; height: 8px; margin-inline: 1px 7px; transform: rotate(45deg); width: 8px; }
+.run dd:is([data-end="stopped"], [data-end="paused"])::before { box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* Refused is the timeline's refused tag, the amber wash of a move the person makes (allowing a command), so the head and the timeline name it alike */
+.run .refused dt { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font-size: 11.5px; padding: 0 8px; }
 .run .refused dd > code { display: block; margin: 0 0 2px; max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
 .run .refused dt { align-self: start; line-height: 20px; }
 .book .run dl > div.refused { flex-basis: 100%; }
@@ -1164,6 +1172,10 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-results-list { margin: 0; }
 .tx-results-list > li + li { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
 .tx-results-list h3 small { font-weight: 400; }
+.tx-results-list > li > h3::before { border-radius: 50%; content: ""; display: inline-block; height: 10px; margin-inline-end: 6px; vertical-align: -1px; width: 10px; }
+.tx-results-list > li:is([data-result="check"], [data-result="quick"]) > h3::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
+.tx-results-list > li[data-result="flaky"] > h3::before { background: var(--built); }
+.tx-results-list > li > h3 { color: var(--ink); }
 .tx-results-list p { margin: 4px 0 0; }
 .tx-results-list ul { margin: 4px 0 0; padding-inline-start: 18px; }
 .tx-results-list pre { max-height: 14rem; }
@@ -1642,6 +1654,9 @@ tbody tr[data-state]:hover { background: var(--surface-2); }
 .fleet td.col-act button.fact.take { grid-column: 1; }
 .fleet td.col-act button.fact:is(.go, .stop) { grid-column: 2; }
 /* the action its Cause's move names: an Ink border and semibold, the one to press, without a fill that would outshout an armed ask */
+/* Give the Go on a Session's page is the page's one filled button, as everywhere (The One Filled Button Rule); armed for its second press it takes the fault wash like any action */
+.sactions button.fact.go:not([data-armed="true"]) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
+.sactions button.fact.go:not([data-armed="true"]):hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
 .fleet button.fact[data-suggested]:not([data-armed="true"]) { border-color: var(--ink); font-weight: 600; }
 .fleet button.fact[aria-disabled="true"] { color: var(--muted); cursor: progress; }
 /* a reason row's Give the Go to every Feature with its Cause: a quiet bordered button, as the line's own */
