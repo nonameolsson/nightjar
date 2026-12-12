@@ -106,7 +106,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
-	['write-a-feature.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
+	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
 ];
 
 describe('docs/articles', () => {

@@ -130,7 +130,7 @@ describe('runContract', () => {
 		expect(report.suites[20]?.results.map((r) => r.name)).toEqual(
 			commitChecksContract.map((c) => c.name)
 		);
-		expect(report.suites[20]?.results.map((r) => r.name)).toEqual(
+		expect(report.suites[21]?.results.map((r) => r.name)).toEqual(
 			mergedPullsContract.map((c) => c.name)
 		);
 		expect(report.failed).toBe(0);
