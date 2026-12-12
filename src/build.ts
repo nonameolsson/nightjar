@@ -34,6 +34,7 @@ import {
 import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import {
+	shownOnBranch,
 	tripwireLine,
 	tripwires,
 	tripwiresSection,
@@ -4109,7 +4110,10 @@ class FeatureRun {
 
 	// The Tripwires of the branch as it was pushed (docs/adr/0050): its whole diff with its base, read against the texts of the Feature and the Tickets built.
 	private tripwires(done: readonly Ticket[]): Promise<Tripwire[]> {
-		return branchTripwires(this.setup, this.tree, [this.feature.body, ...done.map((t) => t.body)]);
+		return branchTripwires(this.setup, this.deps.logbook, this.feature, this.tree, [
+			this.feature.body,
+			...done.map((t) => t.body)
+		]);
 	}
 
 	// One Logbook entry for each Tripwire shown on the draft.
@@ -5196,9 +5200,11 @@ function handOverConflicts(
 	);
 }
 
-// The Tripwires of a Feature's branch as it stands (docs/adr/0050): its whole diff with its base, read against `texts`, the Feature's and its built Tickets'. Every push of the branch is followed by this, whichever round made it.
+// The Tripwires of a Feature's branch as it stands (docs/adr/0050): its whole diff with its base, read against `texts`, the Feature's and its built Tickets', and against the Tripwires the Feature's Logbook says a person was shown on this branch, which do not fire again while their file's content is the same. Every push of the branch is followed by this, whichever round made it.
 async function branchTripwires(
 	setup: Pick<Setup, 'reviewFiles'>,
+	logbook: Pick<Logbook, 'read'>,
+	feature: Pick<Feature, 'id'>,
 	tree: Worktree,
 	texts: readonly string[]
 ): Promise<Tripwire[]> {
@@ -5209,7 +5215,7 @@ async function branchTripwires(
 		texts,
 		rules: reviewRuleFiles(setup.reviewFiles),
 		globs: [],
-		shown: []
+		shown: shownOnBranch(logbook.read(feature.id) ?? [], tree.at.branch)
 	});
 }
 
@@ -5231,7 +5237,10 @@ async function revisitTripwires(deps: Deps, setup: Setup, feature: Feature, tree
 	const built = await tree.built();
 	const tickets = await deps.tracker.tickets(feature.id);
 	const done = tickets.filter((t) => built.has(t.id));
-	const found = await branchTripwires(setup, tree, [feature.body, ...done.map((t) => t.body)]);
+	const found = await branchTripwires(setup, deps.logbook, feature, tree, [
+		feature.body,
+		...done.map((t) => t.body)
+	]);
 	return { found, built };
 }
 

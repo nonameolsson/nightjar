@@ -121,7 +121,7 @@ A Tripwire refuses nothing. The push goes up, the Review runs, and the draft ope
 
 A stop on a red check or on waiting Tickets keeps its own Cause; the draft still lists the Tripwires and Publish still leaves it. A Pull-check fix or a Conflict fix that adds one updates the draft's body the same way (the section and the mark) and hands the Feature back with the Cause **Tripwire**, so no later round adds what the first draft did not have. A round whose diff has no Tripwire changes nothing.
 
-**What lifts one.** Name the file in the Feature or in a Ticket, by its path or its file name, before the build: a Feature meant to change `package.json` or a workflow then builds without a hand-back. After a hand-back, undo the change on the branch, or name the file in the Feature, then give the Go again. An edit or delete of an existing test is never a Tripwire: it stays in **Tests no Ticket asked to change**.
+**What lifts one.** Name the file in the Feature or in a Ticket, by its path or its file name, before the build: a Feature meant to change `package.json` or a workflow then builds without a hand-back. After a hand-back, undo the change on the branch, or name the file in the Feature, then give the Go again; or read it and give the Go as it is: a file with the same content as when you were shown its Tripwire does not fire again, as the Logbook records each Tripwire shown on the branch. A file that changed since, or another file, fires as before, and the draft lists only the Tripwires that fired in that build. An edit or delete of an existing test is never a Tripwire: it stays in **Tests no Ticket asked to change**.
 
 ## Feedback on the draft
 

@@ -15159,6 +15159,92 @@ describe('a Tripwire', () => {
 	});
 });
 
+// a person read the Tripwire the draft listed and gave the Go again: the same file is not handed back twice (docs/adr/0050)
+describe('a Tripwire a person was shown', () => {
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const entriesOf = (world: World) =>
+		(world.logbook.read('1') ?? []).flatMap((e) => (e.kind === 'tripwire' ? [e] : []));
+	const PACKAGE = '{"scripts":{"check":"true"}}\n';
+
+	// the first build, which hands the Feature back for package.json
+	async function shown(world: World) {
+		const d = deps(world);
+		await buildFeature(d, setup(world), '1');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		return () => buildFeature(d, setup(world), '1');
+	}
+
+	// a request for changes on the draft, whose Session then writes `files` on the branch
+	function feedbackWrites(world: World, files: Readonly<Record<string, string>>) {
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.give(pull, {
+			kind: 'comment',
+			author: 'ann',
+			body: 'Name it escapeHtml.',
+			trusted: true,
+			path: 'src/marks.ts',
+			line: 3
+		});
+		world.settle = (req) => {
+			if (req.kind === 'feedback')
+				for (const [file, text] of Object.entries(files))
+					world.trees.write(req.at.folder, file, text);
+			return undefined;
+		};
+	}
+
+	it('does not hand the Feature back again on a Go with the file unchanged, and the draft is Publishable', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const again = await shown(world);
+		const shownEntries = entriesOf(world);
+		expect(shownEntries).toHaveLength(1);
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({
+			complete: true,
+			approved: true,
+			tripwire: false
+		});
+		// nothing new was shown
+		expect(entriesOf(world)).toEqual(shownEntries);
+	});
+
+	it('trips again when the file changed after it was shown', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const again = await shown(world);
+		feedbackWrites(world, { 'package.json': '{"scripts":{"check":"exit 0"}}\n' });
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire', 'tripwire']);
+		expect(bodyOf(world)).toContain('- `package.json`: a file the check reads');
+		const [first, second] = entriesOf(world);
+		expect(second).toMatchObject({ file: 'package.json' });
+		expect(second?.content).not.toBe(first?.content);
+	});
+
+	it('still trips on another file, and the draft lists only the Tripwire that fired in this build', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const again = await shown(world);
+		feedbackWrites(world, { '.github/workflows/check.yml': 'on: push\n' });
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire', 'tripwire']);
+		const body = bodyOf(world);
+		expect(body).toContain('- `.github/workflows/check.yml`: a CI workflow');
+		expect(body).not.toContain('- `package.json`');
+		expect(entriesOf(world).map((e) => e.file)).toEqual([
+			'package.json',
+			'.github/workflows/check.yml'
+		]);
+	});
+});
+
 // every round that pushes the Feature's branch checks for Tripwires, not only the build's
 describe('a Tripwire in a round after the first draft', () => {
 	// a line that quiets a lint rule, which no Ticket of the Feature asks for

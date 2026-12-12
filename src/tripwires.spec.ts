@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { LogbookEntry } from './logbook.js';
 import {
+	shownOnBranch,
 	tripwires,
 	tripwiresSection,
 	type AddedLine,
@@ -149,6 +151,60 @@ describe('what lifts a Tripwire', () => {
 				(t) => t.file
 			)
 		).toEqual(['package.json', 'src/a.ts']);
+	});
+});
+
+describe('the Tripwires a person was shown, read from the Logbook', () => {
+	const AT = { at: '2026-01-01T00:00:00Z', feature: '1' };
+	const started = (branch: string): LogbookEntry => ({
+		...AT,
+		kind: 'buildStarted',
+		by: 'go',
+		branch,
+		workflow: null
+	});
+	const tripped = (file: string, content: string | null): LogbookEntry => ({
+		...AT,
+		kind: 'tripwire',
+		file,
+		content,
+		tripped: 'path',
+		guard: 'check'
+	});
+
+	it("is each file and content id of the Feature's Builds on the branch, across Builds", () => {
+		const entries = [
+			started('factory/1-a'),
+			tripped('package.json', 'id-1'),
+			started('factory/1-a'),
+			tripped('factory.json', 'id-2'),
+			tripped('package.json', 'id-3')
+		];
+		expect(shownOnBranch(entries, 'factory/1-a')).toEqual([
+			{ file: 'package.json', content: 'id-1' },
+			{ file: 'factory.json', content: 'id-2' },
+			{ file: 'package.json', content: 'id-3' }
+		]);
+	});
+
+	it('leaves out what a Build on another branch showed', () => {
+		const entries = [
+			started('factory/1-old'),
+			tripped('package.json', 'id-1'),
+			started('factory/1-a'),
+			tripped('factory.json', 'id-2')
+		];
+		expect(shownOnBranch(entries, 'factory/1-a')).toEqual([
+			{ file: 'factory.json', content: 'id-2' }
+		]);
+	});
+
+	it('keeps a deleted file, which has no content id, and shows nothing for a Logbook with no Build', () => {
+		expect(shownOnBranch([started('b'), tripped('package.json', null)], 'b')).toEqual([
+			{ file: 'package.json', content: null }
+		]);
+		expect(shownOnBranch([tripped('package.json', 'id-1')], 'b')).toEqual([]);
+		expect(shownOnBranch([], 'b')).toEqual([]);
 	});
 });
 

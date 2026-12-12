@@ -1,5 +1,6 @@
 // Tripwires (GLOSSARY.md, docs/adr/0050): a change no Ticket or the Feature asked for to a guarded file or pattern, found here by Nightjar's code and never by a Session. It refuses nothing; the build hands the Feature to a person and Publish leaves the draft while one holds. Pure: the build reads the branch and the Logbook and passes them in.
 import { posix } from 'node:path';
+import type { LogbookEntry } from './logbook.js';
 import { withTripwireMark } from './publish.js';
 import { isCheckFile, namesFile } from './touched-tests.js';
 
@@ -24,6 +25,21 @@ export interface AddedLine {
 export interface ShownTripwire {
 	readonly file: string;
 	readonly content: string | null;
+}
+
+// The Tripwires a person was shown on `branch`, from a Feature's Logbook entries (oldest first): each `tripwire` entry written while a Build of that branch ran. A Build opens with `buildStarted`, which names its branch, and a later round of the draft (a Pull-check or Conflict fix) writes none of its own, so an entry belongs to the branch the last `buildStarted` before it names. A Build on another branch, such as one before factory.json's `branchPrefix` changed, shows nothing.
+export function shownOnBranch(
+	entries: readonly LogbookEntry[],
+	branch: string
+): readonly ShownTripwire[] {
+	const shown: ShownTripwire[] = [];
+	let on: string | null = null;
+	for (const e of entries) {
+		if (e.kind === 'buildStarted') on = e.branch;
+		else if (e.kind === 'tripwire' && on === branch)
+			shown.push({ file: e.file, content: e.content });
+	}
+	return shown;
 }
 
 export type Tripwire =
