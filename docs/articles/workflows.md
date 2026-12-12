@@ -17,7 +17,7 @@ A Workflow lives in `factory.json` under `workflows`, and a Feature picks one wi
 
 A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no Step runs and it builds as usual. A name no Workflow has marks the Feature as needing info, with a comment naming the Workflows that exist.
 
-`nightjar ui`'s Workflows page (`/workflows`) draws each Workflow's build loop as a map of boxes, or as a table, each box opening its detail. The Conflict fix and the Pull-check fix boxes wear the mark the Table gives the fact each answers, a conflict and red Pull checks, and their detail says "Answers" beside that fact's chip; on a box that is off, the mark is grey.
+`nightjar ui`'s Workflows page (`/workflows`) draws each Workflow's build loop as a map of boxes, or as a table, each box opening its detail. A box's mark says who does it: the **Coding agent**, **Nightjar, no agent**, or **a person**; a box tinted in the accent is a Step of this Workflow, a grey one is off in `factory.json`, and a loop means it goes round again. The Conflict fix and the Pull-check fix boxes wear the mark the Table gives the fact each answers, a conflict and red Pull checks, and their detail says "Answers" beside that fact's chip; on a box that is off, the mark is grey.
 
 ## Use a shipped Workflow
 
@@ -43,7 +43,7 @@ Then write `**Workflow:** bug` in the Feature.
 
 ### `refactor`: change the structure, prove nothing else changed
 
-For a Feature that is a refactor, such as the one [`nightjar survey`](survey.md) proposes, or one you write. Its `prompt` tells each Ticket's Session the Ticket is a refactor and nothing else: first make sure tests pin what the code does through its public interface, writing characterisation tests and seeing them pass on the code as it is where none do; then change the structure in small steps, running the tests after each; change no existing test's assertions, only follow a rename or a move, as the tests passing unchanged is the proof; keep the interface, outputs, errors and side effects unless the Ticket says otherwise; add no feature and fix no bug, but name a bug it finds in its final answer for a person; and say there which tests pin the behaviour and which it added.
+For a Feature that is a refactor, such as one [`nightjar survey`](survey.md) proposes, or one you write. Its `prompt` tells each Ticket's Session the Ticket is a refactor and nothing else: first make sure tests pin what the code does through its public interface, writing characterisation tests and seeing them pass on the code as it is where none do; then change the structure in small steps, running the tests after each; change no existing test's assertions, only follow a rename or a move, as the tests passing unchanged is the proof; keep the interface, outputs, errors and side effects unless the Ticket says otherwise; add no feature and fix no bug, but name a bug it finds in its final answer for a person; and say there which tests pin the behaviour and which it added.
 
 Each Ticket sees only its own change, so one `afterAllTickets` Step, `verify`, reads the whole Feature's diff and lists in the notes folder each change of behaviour, as `file:line`, worst first: a public signature, a default, an error, ordering or output, a side effect, a test assertion changed rather than moved. It puts back what was plainly not meant, keeps the new structure, and leaves a change a Ticket asks for, or one it cannot judge, for a person. It has `until`, `maxRounds: 2` and a `budgetUsd` of 5, and works from the diff alone when the notes are missing. Like `docs`, it needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on every machine.
 
@@ -305,6 +305,16 @@ What a Step changes goes through the check command and its fix rounds, then is c
 Steps share one notes folder, `.factory/notes/` in the worktree, which is never committed. Nightjar passes nothing else from one Step to the next, so a Step that needs what an earlier one found reads it there.
 
 `nightjar doctor` looks up each `/skill` a Step's prompt names among the skills a headless Claude session loads, so run it after adding one. A skill that is missing is an error for that Workflow only: a Feature that picks it stops with a comment, and the others build as usual. (A word like `/tmp/notes` is a path, not a skill; a bare `/word` in a prompt is read as one.)
+
+## Helpers: a Session's own help
+
+A **Helper** is a named piece of work a Session hands off, with its own instructions, tools and model; it hands back only its answer, so what it read stays out of the Session's context. It runs inside the Session's sandbox and deny rules, and what it spends counts against the Session's budget.
+
+Nightjar ships a plugin of Helpers, `nightjar-session`, and loads it into its Sessions from its own install: a repo commits nothing to get it. It holds one Helper, `nightjar-session:check-reader`, which reads a red check's saved output and answers with the failing tests and the likely cause. It reads files and searches them and nothing else, on the smallest model. A Step of yours may name it in its prompt. Nightjar itself offers it to a Quick round, a fix round or a Pull-check fix whose report cut an output from the middle and names the file that holds all of it: the prompt says the round may hand that file to the check reader, so its own context holds the answer and not the log. A round that may use it is never required to; a short output, which the report holds whole, gets no offer. The Pull-check fix's files are the failed jobs' logs: Nightjar saves each whole log the Code host read, under `.factory/check/pull/` in the Feature's worktree (a folder no commit holds), and the report names the file in that check's section. A prompt whose report cut several logs names each file. A check whose log the Code host could not read (an expired log, a token that may not read it, a status with only a description) has no file and gets no offer.
+
+A repo adds Helpers the way it adds skills: a plugin folder that `factory.json`'s `plugins` lists may hold an `agents/` folder of Helper definitions beside its `skills/`. A Helper's name carries its plugin's (`<plugin>:<helper>`), so yours sits beside Nightjar's and never replaces one. A Step's prompt names the Helpers and skills it wants.
+
+Nightjar's own Helpers and the repo's reach every Session but four: a Ticket's build, its Quick and fix rounds, the Step rounds, the Feedback round, the Review round, the Pull-check fix and the Conflict fix load them. The Preflight, the Review, the Retro and the Survey load no plugin and have no way to hand work off, so the branch under review has no say in how it is reviewed. The judge of the Takes reads as the Review does and loads none either.
 
 ## Build every Ticket more than once
 

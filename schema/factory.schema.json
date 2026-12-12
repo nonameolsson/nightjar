@@ -539,6 +539,11 @@
 			"type": "string",
 			"pattern": "\\S"
 		},
+		"issueStatus": {
+			"default": false,
+			"description": "true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out",
+			"type": "boolean"
+		},
 		"workflows": {
 			"description": "Work a repo adds to the build loop, by name. A Feature picks one with a **Workflow:** line; Nightjar still keeps the branch, the commits, the Signals and the pull request.",
 			"type": "object",

@@ -693,7 +693,7 @@ describe('the run card', () => {
 		expect(card).toMatch(/<circle class="lb-neutral"/);
 		expect(card).toContain('<tspan class="wm-who" x="');
 		expect(card).toContain('>built </tspan>');
-		expect(card).toContain('<ul class="wf-legend" aria-label="Legend">');
+		expect(card).not.toContain('wf-legend');
 	});
 
 	// how the Feature's latest Build stands by the fold, which the Fleet shows too

@@ -1,6 +1,6 @@
 {
 	"name": "@nonameolsson/nightjar",
-	"version": "0.10.3",
+	"version": "0.10.4",
 	"description": "Builds a repo's Features from its Tracker with nobody at the keyboard, one draft pull request per Feature.",
 	"license": "MIT",
 	"repository": {
@@ -46,9 +46,12 @@
 		"schema",
 		"templates",
 		".claude-plugin",
+		"docs/articles",
 		"docs/ticket-contract.md",
+		"docs/custom-adapters.md",
 		"plugin/nightjar",
 		"plugin/nightjar-status",
+		"plugin/nightjar-session",
 		"!plugin/**/*.spec.ts",
 		"src/status-shape.ts"
 	],
@@ -58,7 +61,7 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json && tsc -p src/browser/tsconfig.json",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p plugin && npm run typecheck:browser",
-		"typecheck:browser": "tsc -p src/browser/tsconfig.board.json && tsc -p src/browser/tsconfig.logbook.json && tsc -p src/browser/tsconfig.workflows.json && tsc -p src/browser/tsconfig.session.json",
+		"typecheck:browser": "tsc -p src/browser/tsconfig.board.json && tsc -p src/browser/tsconfig.logbook.json && tsc -p src/browser/tsconfig.workflows.json && tsc -p src/browser/tsconfig.session.json && tsc -p src/browser/tsconfig.theme.json",
 		"lint": "eslint .",
 		"quick": "npm run typecheck && npm run lint",
 		"format": "prettier --write .",

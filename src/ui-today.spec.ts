@@ -135,21 +135,27 @@ const bandOf = (html: string, band: string) =>
 	todayOf(html).split(`<section class="band" data-band="${band}"`)[1]?.split('</section>')[0] ?? '';
 const ids = (part: string, attr = 'data-id') =>
 	[...part.matchAll(new RegExp(`<article[^>]* ${attr}="([^"]+)"`, 'g'))].map((m) => m[1]);
-// Your move's groups: each Cause's key, heading text and count, and the Features in its rows
+// Your move's groups: each Cause's key, heading text and count, and the Features in its rows. A lone row's group has no head: its label leads the row's move, and its count is 1.
 const groupsOf = (part: string) =>
 	part
-		.split('<div class="cgroup"')
+		.split(/<div class="cgroup(?: lone)?"/)
 		.slice(1)
-		.map((g) => ({
-			cause: /data-cause="(\w+)"/.exec(g)?.[1],
-			// its words, past a pull request Cause's mark and chip
-			heading: /^(.+) (\d+)$/
-				.exec(
-					(/<h3[^>]*>([^]*?)<\/h3>/.exec(g)?.[1] ?? '').replace(/<svg[^]*?<\/svg>|<[^>]+>/g, '')
-				)
-				?.slice(1),
-			ids: ids(g)
-		}));
+		.map((g) => {
+			const words = (h: string) => h.replace(/<svg[^]*?<\/svg>|<[^>]+>/g, '');
+			const head = /<h3[^>]*>([^]*?)<\/h3>/.exec(g)?.[1];
+			const lone = /<b class="clabel">([^]*?)<\/b>/.exec(g)?.[1];
+			return {
+				cause: /data-cause="(\w+)"/.exec(g)?.[1],
+				// its words, past a pull request Cause's mark and chip
+				heading:
+					head === undefined
+						? lone === undefined
+							? undefined
+							: [words(lone), '1']
+						: /^(.+) (\d+)$/.exec(words(head))?.slice(1),
+				ids: ids(g)
+			};
+		});
 
 describe('Today', () => {
 	it('opens on three bands in the order a person comes back to them: Your move, Done, Running', async () => {
@@ -160,6 +166,8 @@ describe('Today', () => {
 		expect(html.indexOf('<div class="today">')).toBeLessThan(html.indexOf('<div class="board">'));
 		expect(html).not.toContain('id="yours"');
 		expect(STYLE).not.toContain('#yours');
+		// nothing builds: Running's sentence says so, and its head shows no 0 pill
+		expect(bandOf(html, 'running')).toContain('<h2 id="band-running">Running</h2></div>');
 	});
 
 	it('puts in Your move what waits on the person, and a pull request that asks more of them than a review', async () => {
@@ -187,13 +195,34 @@ describe('Today', () => {
 		};
 		const GREEN = { pending: false, failed: [] };
 
-		it("draws a pull request Cause with its fact's mark and chip, as the Table and the Board do, and leaves the other Causes plain", async () => {
+		it("draws a pull request Cause with its fact's mark, as the Table and the Board do, and leaves the other Causes plain; a lone row's move leads with its Cause in place of a head", async () => {
 			const html = await page();
 			const yours = bandOf(html, 'yours');
 			expect(yours).toMatch(
-				/<h3 id="cause-conflict"><span class="pf cf"><svg class="fm"[^]*?<\/svg>Merge conflict<\/span> <i class="tally">1<\/i><\/h3>/
+				/<div class="cgroup lone" data-cause="conflict"><article[^>]*>[^]*?<p class="move" title="[^"]+"><b class="clabel"><span class="pf cf"><svg class="fm"[^]*?<\/svg>Merge conflict<\/span><\/b><\/p>/
 			);
-			expect(yours).toContain('<h3 id="cause-unknown">Cause unknown <i class="tally">1</i></h3>');
+			expect(yours).toContain('<p class="move"><b class="clabel">Cause unknown</b> ');
+			expect(yours).not.toContain('<h3');
+		});
+
+		it('gives a Cause with two rows or more a head with its label and count, and its rows no label', async () => {
+			const t = tracker();
+			t.add({ id: '7', title: 'Imports', assignees: ['ann'], signals: ['needsInfo'] }).add({
+				id: '8',
+				title: 'Webhooks',
+				assignees: ['ann'],
+				signals: ['needsInfo']
+			});
+			const s = status();
+			for (const feature of ['7', '8'])
+				s.happened({ kind: 'needs-info', feature, ticket: null, why: 'asks', cause: 'question' });
+			const html = await page(undefined, t, ['1', '2', '3', '4', '5', '7', '8']);
+			const group =
+				bandOf(html, 'yours').split('<div class="cgroup" data-cause="question"')[1] ?? '';
+			expect(group).toContain(
+				'<h3 id="cause-question">Question to answer <i class="tally">2</i></h3>'
+			);
+			expect(group.split('</div></div>')[0]).not.toContain('class="clabel"');
 		});
 
 		it('shows one group per Cause present, each with its label and count, in the order of the Cause list and unknown last', async () => {
@@ -236,7 +265,7 @@ describe('Today', () => {
 			expect(html).toMatch(/your move<\/span> <b data-moves="5">5<\/b>/);
 		});
 
-		it('says in a row the Feature, its Cause’s move and the card’s action, and its title opens the drawer holding the whole reason and the Next step', async () => {
+		it('says in a row the Feature, its Cause’s label (its move as the tooltip, not as words) and the card’s action, and its title opens the drawer holding the whole reason and the Next step', async () => {
 			status().happened({
 				kind: 'needs-info',
 				feature: '4',
@@ -254,7 +283,7 @@ describe('Today', () => {
 			expect(row).toContain('<button type="button" class="open" data-feature="4"');
 			expect(row).toContain('>Audit log</button>');
 			expect(row).toContain(
-				'<p class="move">Answer the questions on the Tracker, then give the Go again.</p>'
+				'<p class="move" title="Answer the questions on the Tracker, then give the Go again."><b class="clabel">Question to answer</b></p>'
 			);
 			expect(row).toContain(
 				'<div class="act"><a class="act ext" href="https://github.com/o/app/issues/4"'
@@ -298,7 +327,7 @@ describe('Today', () => {
 			expect(yours).not.toContain('data-id="14"');
 		});
 
-		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request and the Answer, and its drawer says the hand-back’s move', async () => {
+		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request as its action, and its drawer says the hand-back’s move', async () => {
 			const t = new FakeTracker('ann', () => at);
 			t.add({ id: '15', title: 'Sidebar', assignees: ['ann'], signals: ['human'] });
 			const h = new FakeCodeHost();
@@ -320,13 +349,94 @@ describe('Today', () => {
 			]);
 			const row = yours.split('<article class="yrow" data-id="15">')[1] ?? '';
 			expect(row.indexOf('>Open pull request</a>')).toBeGreaterThan(-1);
-			expect(row.indexOf('>Open pull request</a>')).toBeLessThan(row.indexOf('>Answer</a>'));
+			// a Review not satisfied is settled on the pull request: nothing to answer on the Tracker
+			expect(row.split('</article>')[0]).not.toContain('>Answer</a>');
 			expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
 			const drawer = html.split('<div data-drawer="15">')[1]?.split('<div data-drawer=')[0] ?? '';
 			expect(drawer).not.toContain('Review the pull request, then merge it.');
 			expect(drawer).toContain('its Review left 1 issue for a person to settle');
 			expect(drawer).toContain('Settle the issue on the pull request.');
 			expect(drawer).toContain('>Open pull request</a>');
+		});
+
+		it('gives each row the action where its Cause’s move is made, and leaves Answer to a question', async () => {
+			const t = new FakeTracker('ann', () => at);
+			const causes = {
+				'21': 'question',
+				'22': 'outOfReach',
+				'23': 'check',
+				'24': 'machine',
+				'25': 'passing'
+			} as const;
+			for (const id of Object.keys(causes))
+				t.add({ id, title: `Feature ${id}`, assignees: ['ann'], signals: ['needsInfo'] });
+			// one handed back before Causes were recorded
+			t.add({ id: '26', title: 'Feature 26', assignees: ['ann'], signals: ['needsInfo'] });
+			const s = status();
+			for (const [feature, cause] of Object.entries(causes))
+				s.happened({ kind: 'needs-info', feature, ticket: null, why: 'stopped', cause });
+			const html = await page(new FakeCodeHost(), t, [...Object.keys(causes), '26'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			// each button's words, in order
+			const actsOf = (id: string) =>
+				[
+					...(
+						yours.split(`<article class="yrow" data-id="${id}">`)[1]?.split('</article>')[0] ?? ''
+					).matchAll(/<(?:a|button)[^>]* class="act[^"]*"[^>]*>([^<]+)<\/(?:a|button)>/g)
+				].map((m) => m[1]);
+			expect(actsOf('21')).toEqual(['Answer']);
+			expect(actsOf('22')).toEqual(['Open on GitHub']);
+			// no draft to open: the Go alone
+			expect(actsOf('23')).toEqual(['Give the Go']);
+			expect(actsOf('24')).toEqual(['Give the Go']);
+			expect(actsOf('25')).toEqual(['Give the Go']);
+			// a Cause nothing recorded keeps Answer for the Signal that asks; its title opens the drawer, so no button repeats it
+			expect(actsOf('26')).toEqual(['Answer']);
+			expect(yours).not.toContain('Open the Feature');
+			// the drawer leads with the Cause's move and gives the same action, but no button to open itself
+			const drawer = html.split('<div data-drawer="24">')[1]?.split('<div data-drawer=')[0] ?? '';
+			expect(drawer).toContain(
+				'<p>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.</p>'
+			);
+			expect(drawer).toContain('>Give the Go</a>');
+			expect(drawer).not.toContain('>Answer</a>');
+			const unknown = html.split('<div data-drawer="26">')[1]?.split('<div data-drawer=')[0] ?? '';
+			expect(unknown).toContain('>Answer</a>');
+			expect(unknown).not.toContain('Open the Feature');
+		});
+
+		it('says a Cause unknown row’s recorded reason in place of a move that points at the drawer', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '27', title: 'Locales', assignees: ['ann'], signals: ['needsInfo'] });
+			status().happened({
+				kind: 'needs-info',
+				feature: '27',
+				ticket: null,
+				why: 'Ticket #9 asks which locale comes first\nthe rest of the log'
+			});
+			const html = await page(new FakeCodeHost(), t, ['27'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours).map((g) => g.cause)).toEqual(['unknown']);
+			expect(yours).toContain(
+				'<p class="move"><b class="clabel">Cause unknown</b> Ticket #9 asks which locale comes first</p>'
+			);
+			expect(yours).not.toContain('Read the reason and the Next step');
+		});
+
+		it('puts a pull request handed back with no Cause recorded in the group of its Code host facts', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '28', title: 'Search', assignees: ['ann'], signals: ['needsInfo'] });
+			const h = new FakeCodeHost();
+			const pull = await drafted(h, '28', 2);
+			h.setConflict(pull, 'yes');
+			status().happened({ kind: 'needs-info', feature: '28', ticket: null, why: 'stuck' });
+			const html = await page(h, t, ['28'], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(groupsOf(yours).map((g) => [g.cause, g.ids])).toEqual([['conflict', ['28']]]);
+			// a Merge conflict's move ends with the Go, and its pull request is linked
+			const row = yours.split('<article class="yrow" data-id="28">')[1] ?? '';
+			expect(row.indexOf('>Give the Go</a>')).toBeGreaterThan(-1);
+			expect(row.indexOf('>Give the Go</a>')).toBeLessThan(row.indexOf('>Open pull request</a>'));
 		});
 
 		it('keeps the band’s “Nothing needs you” state and its count when no row is left', async () => {
@@ -413,11 +523,15 @@ describe('Today', () => {
 			});
 
 		it('shows in Running beside the Queue with its Cause, the fault, the try that comes and a countdown, and not in Your move', async () => {
-			retrying(1, 'gh could not read issue #5: network is unreachable\nmore', minutesOn(5));
+			retrying(
+				1,
+				'gh could not read issue #5: Get "https://api.github.com/repos/o/app/issues/5": dial tcp 4.225.11.201:443: connect: network is unreachable\nmore',
+				minutesOn(5)
+			);
 			const html = await page();
 			const running = bandOf(html, 'running');
 			expect(running).toMatch(
-				/<p class="queue retry" data-retry="5">.*Saved filters.*: Passing fault: gh could not read issue #5: network is unreachable; next try 2 of 3 in <time data-until="[^"]+"><\/time>/
+				/<p class="queue retry" data-retry="5">.*Saved filters.*: Passing fault: gh could not read issue #5: no connection to api\.github\.com; next try 2 of 3 in <time data-until="[^"]+"><\/time>/
 			);
 			expect(running).toContain(`data-until="${minutesOn(5)}"`);
 			expect(running).not.toContain('more');

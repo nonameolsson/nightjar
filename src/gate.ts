@@ -145,13 +145,13 @@ export function middleCut(lines: readonly string[], budget: number): { text: str
 }
 
 // The output under `label`, cut from the middle to the budget, saying how many lines were cut.
-function outputSection(label: string, lines: readonly string[]): string {
+function outputSection(label: string, lines: readonly string[]): { text: string; cut: boolean } {
 	const { text, cut } = middleCut(lines, OUTPUT_CHARS);
 	const said =
 		cut === 0
 			? label
 			: `${label}, ${String(cut)} of its ${String(lines.length)} lines cut from the middle`;
-	return `${said}:\n${text}`;
+	return { text: `${said}:\n${text}`, cut: cut > 0 };
 }
 
 // The names, one a line, the first `most` of them, saying how many more there are.
@@ -232,6 +232,8 @@ export interface GateReport {
 	readonly failing: readonly string[];
 	// what a fix round gets: the red stages, the failing tests and their error blocks, where the whole output is, and the output cut from the middle
 	readonly report: string;
+	// whether the report cut the output from the middle: its lines did not all fit
+	readonly cut: boolean;
 	// what a person reads on the draft: the red stages, the failing tests and the files the failing lines name, and the end of the output
 	readonly excerpt: string;
 	// the failure as the stop rule and the flake re-run compare it: the failing tests if any are named, else the red stages, else the end of the output, without timings
@@ -268,9 +270,11 @@ export function gateReport(
 			[...failures].flatMap(([name, block]) => (block === null ? [] : [[name, block.lines]]))
 		)
 	};
+	const full = report(lines, found, saved);
 	return {
 		failing: found.failing,
-		report: report(lines, found, saved),
+		report: full.text,
+		cut: full.cut,
 		excerpt: excerpt(lines, found),
 		fingerprint: fingerprintOf(lines, found)
 	};
@@ -307,7 +311,11 @@ export function sandboxBlockedIn(report: string): string[] {
 	return names;
 }
 
-function report(lines: readonly string[], found: Found, saved: string | undefined): string {
+function report(
+	lines: readonly string[],
+	found: Found,
+	saved: string | undefined
+): { text: string; cut: boolean } {
 	const parts: string[] = [];
 	if (found.red.length > 0) parts.push(`Red: ${found.red.join(', ')}`);
 	if (found.failing.length > 0) parts.push(failingSection(found.failing, MOST_LISTED));
@@ -320,8 +328,9 @@ function report(lines: readonly string[], found: Found, saved: string | undefine
 			`The whole output, without colour codes, is in \`${saved}\`: grep it for what is cut here.`
 		);
 	}
-	parts.push(outputSection('The output', lines));
-	return parts.join('\n\n');
+	const output = outputSection('The output', lines);
+	parts.push(output.text);
+	return { text: parts.join('\n\n'), cut: output.cut };
 }
 
 // Short, for a person reading the draft at a glance (#442).
@@ -360,10 +369,14 @@ export function failedAt(f: FailedCheck): string {
 		.join(', ');
 }
 
-// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, and its log cut from the middle to the same budget.
-export function pullChecksReport(failed: readonly FailedCheck[]): string {
+// The failed Pull checks in the fix round's report's shape: the red checks, then for each its job and step, its failing tests with their error blocks, its log cut from the middle to the same budget, and the file holding its whole log when saved. With the report goes `whole`: the saved files of the logs it cut from the middle, in the checks' order, which the Pull-check fix's prompt offers the check reader for. A log that fit the report, or has no file, is not among them.
+export function pullChecksGate(
+	failed: readonly FailedCheck[],
+	saved: readonly (string | undefined)[] = []
+): { report: string; whole: string[] } {
 	const parts = [`Red: ${failed.map((f) => f.check).join(', ')}`];
-	for (const f of failed) {
+	const whole: string[] = [];
+	for (const [i, f] of failed.entries()) {
 		const lines = plain(f.logTail).replaceAll('\r\n', '\n').trimEnd().split('\n');
 		const failures = new Map<string, Block | null>();
 		failuresIn(lines, new RegExp(DEFAULT_FAILING_TEST), failures);
@@ -374,8 +387,16 @@ export function pullChecksReport(failed: readonly FailedCheck[]): string {
 			new Map([...failures].flatMap(([name, b]) => (b === null ? [] : [[name, b.lines]])))
 		);
 		if (blocks !== null) own.push(blocks);
-		own.push(outputSection('The log', lines));
+		const file = saved[i];
+		if (file !== undefined) {
+			own.push(
+				`The whole log, without colour codes or times, is in \`${file}\`: grep it for what is cut here.`
+			);
+		}
+		const output = outputSection('The log', lines);
+		own.push(output.text);
+		if (output.cut && file !== undefined) whole.push(file);
 		parts.push(own.join('\n\n'));
 	}
-	return parts.join('\n\n');
+	return { report: parts.join('\n\n'), whole };
 }

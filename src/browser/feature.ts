@@ -113,7 +113,10 @@ declare var refreshDrawer: (() => void) | undefined;
 	dialog.addEventListener('close', () => {
 		reading++;
 		copied = null;
-		swapIn(top, '');
+		// emptied once its slide out (160ms, in the style) is over, so it leaves with what it showed; a drawer opened again meanwhile keeps its new Feature
+		setTimeout(() => {
+			if (!dialog.open) swapIn(top, '');
+		}, 200);
 		// an event may have swapped the panels while it was open: focus the shown twin of its title
 		const back =
 			opener &&

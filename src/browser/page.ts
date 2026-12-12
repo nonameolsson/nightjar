@@ -52,11 +52,19 @@ if (document.addEventListener)
 // a view's name: the words that lead its link, before the slot of a count it may hold
 const nameOf = (link: HTMLElement) => (link.firstChild ?? link).textContent ?? '';
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
-let tableState: { sort: string | null; dir: number; states: string[]; outcome: string } = {
+// `folded`: the Standings whose rows the person folded away under their head
+let tableState: {
+	sort: string | null;
+	dir: number;
+	states: string[];
+	outcome: string;
+	folded: string[];
+} = {
 	sort: null,
 	dir: 1,
 	states: [],
-	outcome: 'any'
+	outcome: 'any',
+	folded: []
 };
 try {
 	const raw = localStorage.getItem('nightjar-table');
@@ -64,10 +72,16 @@ try {
 	if (typeof kept === 'object' && kept !== null && 'states' in kept && Array.isArray(kept.states)) {
 		const outcome = 'outcome' in kept ? kept.outcome : undefined;
 		tableState = {
-			sort: 'sort' in kept && typeof kept.sort === 'string' ? kept.sort : null,
+			// the Table had a State column once; its Standings now head their own rows
+			sort:
+				'sort' in kept && typeof kept.sort === 'string' && kept.sort !== 'state' ? kept.sort : null,
 			dir: 'dir' in kept && kept.dir === -1 ? -1 : 1,
 			states: kept.states.filter((s): s is string => typeof s === 'string'),
-			outcome: typeof outcome === 'string' && OUTCOMES.includes(outcome) ? outcome : 'any'
+			outcome: typeof outcome === 'string' && OUTCOMES.includes(outcome) ? outcome : 'any',
+			folded:
+				'folded' in kept && Array.isArray(kept.folded)
+					? kept.folded.filter((s): s is string => typeof s === 'string')
+					: []
 		};
 	}
 } catch {}
@@ -145,6 +159,8 @@ function applyTable() {
 			shown += 1;
 			counts.set(state, (counts.get(state) ?? 0) + 1);
 		}
+		// a folded Standing keeps its count on its head; its rows hide only while the heads show
+		if (tableState.sort === null && tableState.folded.includes(state)) row.hidden = true;
 		const head = heads.get(state);
 		if (parent && head && tableState.sort === null && state !== last) parent.appendChild(head);
 		last = state;
@@ -159,6 +175,10 @@ function applyTable() {
 		if (!head.hidden) lead = false;
 		const count = 'querySelector' in head ? head.querySelector('[data-group-count]') : null;
 		if (count) count.textContent = String(n);
+		const on = tableState.folded.includes(head.dataset.group ?? '');
+		attr(head, 'data-folded', String(on));
+		const fold = 'querySelector' in head ? head.querySelector('[data-gfold]') : null;
+		attr(fold, 'aria-expanded', String(!on));
 	}
 	const filtered = tableState.states.length > 0 || tableState.outcome !== 'any';
 	for (const n of document.querySelectorAll('[data-shown]'))
@@ -184,6 +204,52 @@ function applyTable() {
 		b.dataset.on = String(chip !== undefined && tableState.states.includes(chip));
 		attr(b, 'aria-pressed', b.dataset.on);
 	}
+}
+// the rows of one Standing, as the Table shows them now
+const groupRows = (state: string) =>
+	Array.from(document.querySelectorAll<HTMLElement>('tr[data-state]')).filter(
+		(r) => r.dataset.state === state && !r.hidden
+	);
+const stillMotion = () => {
+	try {
+		return matchMedia('(prefers-reduced-motion: reduce)').matches;
+	} catch {
+		return true;
+	}
+};
+// fold a Standing's rows away under its head, or back: rows leave by fading up, then hide; rows that come back fade down into place, one just after another
+function foldGroup(state: string) {
+	const folding = !tableState.folded.includes(state);
+	const commit = () => {
+		tableState = {
+			...tableState,
+			folded: folding ? [...tableState.folded, state] : tableState.folded.filter((s) => s !== state)
+		};
+		saveTable();
+		applyTable();
+	};
+	if (stillMotion()) {
+		commit();
+		return;
+	}
+	if (folding) {
+		const leaving = groupRows(state);
+		leaving.forEach((r) => attr(r, 'data-motion', 'out'));
+		setTimeout(() => {
+			leaving.forEach((r) => r.removeAttribute && r.removeAttribute('data-motion'));
+			commit();
+		}, 140);
+		return;
+	}
+	commit();
+	groupRows(state).forEach((r, i) => {
+		if (r.style) r.style.setProperty('--i', String(Math.min(i, 12)));
+		attr(r, 'data-motion', 'in');
+		setTimeout(
+			() => r.removeAttribute && r.removeAttribute('data-motion'),
+			260 + Math.min(i, 12) * 16
+		);
+	});
 }
 // the "what to do" panels the person opened, kept across each swap of the panels
 const helpOpen = new Set<string>();
@@ -218,6 +284,64 @@ function applyFolds() {
 		const mat = b.closest ? b.closest<HTMLElement>('.mat') : null;
 		if (mat && mat.dataset) mat.dataset.folded = String(on);
 	}
+}
+// motion is for a person who has not asked for less of it
+const stillPlease = () =>
+	typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// A Mat folded or unfolded by hand moves, rather than jumps (FLIP, on the Mats themselves and nothing else): the layout is drawn at once, then each Mat slides from where it stood, and one that grew is uncovered from its old size, so its cards are never stretched, cut short against a box of another size, or drawn twice. The Mat that changed fades its new content in. Only transform, clip-path and opacity move, on six elements at most, and a second press takes over from where the first had got to. Under reduced motion the fold is drawn at once.
+const FOLD_MS = 260;
+function foldInPlace(state: string) {
+	// a page with no Mats in view, or no layout to measure, folds at once
+	const box = 'querySelector' in document ? document.querySelector('.mats') : null;
+	if (!box || stillPlease() || typeof box.getBoundingClientRect !== 'function') {
+		applyFolds();
+		return;
+	}
+	const mats = Array.from(document.querySelectorAll<HTMLElement>('.mat[data-state]'));
+	// a press during a fold measures where the Mats truly stand, not where the last one had them
+	for (const m of mats)
+		for (const a of m.getAnimations ? m.getAnimations({ subtree: true }) : [])
+			if (a.id === 'fold') a.cancel();
+	const at = (m: HTMLElement) => {
+		const o = box.getBoundingClientRect();
+		const r = m.getBoundingClientRect();
+		return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
+	};
+	const before = new Map(mats.map((m) => [m, at(m)] as const));
+	applyFolds();
+	const ease = 'cubic-bezier(0.2, 0, 0, 1)';
+	for (const m of mats) {
+		const was = before.get(m);
+		if (!was || !m.getClientRects().length) continue;
+		const is = at(m);
+		const dx = was.x - is.x;
+		const dy = was.y - is.y;
+		const right = Math.max(0, is.w - was.w);
+		const bottom = Math.max(0, is.h - was.h);
+		if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && right < 1 && bottom < 1) continue;
+		const px = (n: number) => String(Math.round(n)) + 'px';
+		m.animate(
+			[
+				{
+					transform: 'translate(' + px(dx) + ', ' + px(dy) + ')',
+					clipPath: 'inset(0 ' + px(right) + ' ' + px(bottom) + ' 0 round 10px)'
+				},
+				{ transform: 'none', clipPath: 'inset(0 0 0 0 round 10px)' }
+			],
+			{ duration: FOLD_MS, easing: ease, id: 'fold' }
+		);
+	}
+	// what the pressed Mat now shows, its cards or its rail, fades in as it opens
+	const pressed = mats.find((m) => m.dataset.state === state);
+	const shows = pressed && pressed.querySelector(folded(state) ? '.tab' : '.lines');
+	if (shows)
+		shows.animate([{ opacity: 0 }, { opacity: 1 }], {
+			duration: 200,
+			delay: 40,
+			easing: 'ease-out',
+			fill: 'backwards',
+			id: 'fold'
+		});
 }
 function copied(button: HTMLElement) {
 	const was = button.textContent;
@@ -303,6 +427,7 @@ if (typeof addEventListener === 'function')
 panels.onclick = (e: MouseEvent) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (fleetClick(t)) return;
+	if (surveyClick(t)) return;
 	const win = t && t.closest<HTMLElement>('button[data-window]');
 	if (win) {
 		const w = win.dataset.window;
@@ -370,12 +495,18 @@ panels.onclick = (e: MouseEvent) => {
 	const help = t && t.closest<HTMLElement>('[data-help]');
 	const copy = t && t.closest<HTMLElement>('[data-copy]');
 	const fold = t && t.closest<HTMLElement>('button[data-mat]');
+	const gfold = t && t.closest<HTMLElement>('button[data-gfold]');
+	if (gfold) {
+		const state = gfold.dataset.gfold;
+		if (state !== undefined) foldGroup(state);
+		return;
+	}
 	if (fold) {
 		const state = fold.dataset.mat;
 		if (state === undefined) return;
 		folds[state] = !folded(state);
 		saveFolds();
-		applyFolds();
+		foldInPlace(state);
 		return;
 	}
 	if (help) {
@@ -453,6 +584,30 @@ function follow(route: Route) {
 	panels.dataset.window = route.window;
 	applyWindow();
 }
+// The compact bar's row scrolls sideways, so the view's own entry is brought inside it, clear of the fade at its edges, rather than left cut off at the right
+function revealSide(link: HTMLElement) {
+	const row = link.closest ? link.closest<HTMLElement>('.side-in') : null;
+	if (!row || row.scrollWidth <= row.clientWidth || !link.getBoundingClientRect) return;
+	const at = link.getBoundingClientRect();
+	const box = row.getBoundingClientRect();
+	// the fade's width, as the style draws it
+	const fade = 32;
+	if (at.right > box.right - fade) {
+		let by = at.right - box.right + fade;
+		// an entry the scroll would leave cut at the left edge (Today's count alone, which reads as a count of the view beside it) goes out of sight whole, where the view's own entry stays clear of the fade
+		const entries: Iterable<HTMLElement> =
+			'querySelectorAll' in row ? row.querySelectorAll<HTMLElement>('a, select') : [];
+		for (const entry of entries) {
+			const r = entry.getBoundingClientRect();
+			if (r.right - by <= box.left || r.left - by >= box.left + fade) continue;
+			const more = r.right - by - box.left;
+			if (at.left - by - more >= box.left + fade) by += more;
+			break;
+		}
+		row.scrollLeft += by;
+	} else if (at.left < box.left + fade) row.scrollLeft -= box.left + fade - at.left;
+	sideEdge();
+}
 function show(view: string) {
 	panels.dataset.view = view;
 	for (const b of document.querySelectorAll<HTMLElement>('#views [data-view]')) {
@@ -460,6 +615,7 @@ function show(view: string) {
 		b.dataset.on = String(b.dataset.view === view);
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
+			revealSide(b);
 			// the scrolling region is named for the view it holds, as its link in the sidebar names it
 			const name = nameOf(b);
 			if (name !== '') attr(scroller, 'aria-label', name);
@@ -520,7 +676,7 @@ function tick() {
 new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	const drawn: unknown = JSON.parse(e.data);
 	if (typeof drawn !== 'string') return;
-	// a swap that changes the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link loses its focus; put focus back on its twin
+	// a swap that changes the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link loses its focus; put focus back on its twin. A Fleet line's action is put back by the Fleet's own script (`restoreFleetFocus`), on its own line, as two lines' buttons share their action
 	const active = document.activeElement;
 	const was = active instanceof HTMLElement ? active : null;
 	const data: DOMStringMap = (was && was.dataset) || {};
@@ -535,12 +691,14 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'fchip',
 			'fopen',
 			'ffilter',
-			'faction',
+			'fbatch',
+			'smake',
 			'help',
 			'copy',
 			'feature',
 			'fold',
-			'mat'
+			'mat',
+			'gfold'
 		].find((k) => data[k]) ||
 		['fall', 'fneed'].find((k) => data[k] !== undefined) ||
 		(was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
@@ -593,6 +751,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	}
 	applyTable();
 	applyFleet();
+	applySurvey();
 	applyWindow();
 	applyOpenAll();
 	announce();

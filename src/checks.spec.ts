@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { Adapters } from './adapters.js';
 import { runChecks } from './check-runner.js';
-import { apiKeyCheck, codeHostCheck, trackerCheck, type CheckOptions } from './checks.js';
+import {
+	apiKeyCheck,
+	codeHostCheck,
+	issueStatusCheck,
+	trackerCheck,
+	type CheckOptions
+} from './checks.js';
+import type { Config } from './config.js';
 
 const options = (over: Partial<CheckOptions> = {}): CheckOptions => ({
 	useApiKey: false,
@@ -102,5 +109,55 @@ describe('the Code host check', () => {
 		expect(lines).toEqual([
 			{ name: 'Code host', status: 'skip', detail: 'needs a usable factory.json', summary: null }
 		]);
+	});
+});
+
+describe('the issueStatus check', () => {
+	const loaded = (issueStatus: boolean) => ({
+		config: fromPartial<Config>({ issueStatus }),
+		rules: null
+	});
+	const reading = (answer: () => Promise<string>): Adapters =>
+		fromPartial({ checkIssueStatuses: answer });
+
+	it('says what the adapter found when the repo holds the statuses Nightjar writes', async () => {
+		const { lines } = await runChecks([issueStatusCheck], options(), false, {
+			adapters: reading(() => Promise.resolve('o/app has the statuses')),
+			loaded: loaded(true)
+		});
+		expect(lines).toEqual([
+			{ name: 'issueStatus', status: 'ok', detail: 'o/app has the statuses', summary: null }
+		]);
+	});
+
+	it('fails with what the adapter says is missing, without throwing', async () => {
+		const { lines } = await runChecks([issueStatusCheck], options(), false, {
+			adapters: reading(() => Promise.reject(new Error('o/app lacks In review.'))),
+			loaded: loaded(true)
+		});
+		expect(lines).toEqual([
+			{ name: 'issueStatus', status: 'fail', detail: 'o/app lacks In review.', summary: null }
+		]);
+	});
+
+	it('says nothing with issueStatus off, and reads nothing', async () => {
+		let read = false;
+		const { lines } = await runChecks([issueStatusCheck], options(), false, {
+			adapters: reading(() => {
+				read = true;
+				return Promise.resolve('read');
+			}),
+			loaded: loaded(false)
+		});
+		expect(lines).toEqual([]);
+		expect(read).toBe(false);
+	});
+
+	it('says nothing on a Tracker whose statuses cannot be read', async () => {
+		const { lines } = await runChecks([issueStatusCheck], options(), false, {
+			adapters: fromPartial<Adapters>({}),
+			loaded: loaded(true)
+		});
+		expect(lines).toEqual([]);
 	});
 });

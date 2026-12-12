@@ -2,18 +2,171 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STYLE } from './ui-style.js';
 
+// A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
+function rowDisplayFaults(css: string): string[] {
+	const faults: string[] = [];
+	for (const { selectorList, body } of styleRules(css)) {
+		const display = /(?:^|[;\s{])display\s*:\s*([^;}]*)/.exec(body);
+		// `display: none` hides a row, so it never brings one back
+		if (!display || /^none\b/.test(display[1]?.trim() ?? '')) continue;
+		for (const selector of splitTop(selectorList, /,/)) {
+			if (hitsRow(selector)) faults.push(selector.replace(/\s+/g, ' ').trim());
+		}
+	}
+	return faults;
+}
+
+// Every style rule of the stylesheet, however many lines it takes, with those inside @media, @supports, @layer and @container; other at-rule blocks (@font-face, @keyframes) hold no selector a row can match.
+function styleRules(css: string): { selectorList: string; body: string }[] {
+	const rules: { selectorList: string; body: string }[] = [];
+	const walk = (text: string): void => {
+		let start = 0;
+		let i = 0;
+		while (i < text.length) {
+			const c = text[i];
+			if (c === '"' || c === "'") {
+				i = endOfString(text, i);
+			} else if (c === ';') {
+				start = ++i; // an at-rule with no block, such as @import
+			} else if (c === '{') {
+				const close = matchingBrace(text, i);
+				const prelude = text.slice(start, i).trim();
+				const inner = text.slice(i + 1, close);
+				if (!prelude.startsWith('@')) rules.push({ selectorList: prelude, body: inner });
+				else if (/^@(?:media|supports|layer|container)\b/.test(prelude)) walk(inner);
+				start = i = close + 1;
+			} else {
+				i++;
+			}
+		}
+	};
+	walk(css.replace(/\/\*[\s\S]*?\*\//g, ''));
+	return rules;
+}
+
+// The index just past the string that opens at `open`.
+function endOfString(text: string, open: number): number {
+	let i = open + 1;
+	while (i < text.length && text[i] !== text[open]) i += text[i] === '\\' ? 2 : 1;
+	return i + 1;
+}
+
+// The index of the `}` that closes the `{` at `open`, or the end of the text when none does.
+function matchingBrace(text: string, open: number): number {
+	let depth = 0;
+	let i = open;
+	while (i < text.length) {
+		const c = text[i];
+		if (c === '"' || c === "'") {
+			i = endOfString(text, i);
+			continue;
+		}
+		if (c === '{') depth++;
+		else if (c === '}' && --depth === 0) return i;
+		i++;
+	}
+	return text.length;
+}
+
+// Whether the selector's last compound is a `tr` without `:not([hidden])`, or an `:is()`/`:where()` list holding one.
+function hitsRow(selector: string): boolean {
+	const compound = lastCompound(selector);
+	if (/^tr(?![\w-])/.test(compound) && !compound.includes(':not([hidden])')) return true;
+	for (const match of compound.matchAll(/:(?:is|where)\(/g)) {
+		const open = match.index + match[0].length;
+		let depth = 1;
+		let end = open;
+		while (end < compound.length && depth > 0) {
+			if (compound[end] === '(') depth++;
+			else if (compound[end] === ')') depth--;
+			end++;
+		}
+		if (splitTop(compound.slice(open, end - 1), /,/).some(hitsRow)) return true;
+	}
+	return false;
+}
+
+// Split at the characters `sep` matches, outside parentheses and brackets.
+function splitTop(text: string, sep: RegExp): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let start = 0;
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i] ?? '';
+		if (c === '(' || c === '[') depth++;
+		else if (c === ')' || c === ']') depth--;
+		else if (depth === 0 && sep.test(c)) {
+			parts.push(text.slice(start, i));
+			start = i + 1;
+		}
+	}
+	parts.push(text.slice(start));
+	return parts;
+}
+
+function lastCompound(selector: string): string {
+	const compounds = splitTop(selector, /[\s>+~]/).filter((part) => part !== '');
+	return compounds[compounds.length - 1] ?? '';
+}
+
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
-	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and nothing else decides', () => {
+	it('lets no rule set display on a table row without :not([hidden]), which would bring back a filtered row', () => {
+		expect(rowDisplayFaults('.table tbody tr { display: grid; }')).toEqual(['.table tbody tr']);
+		expect(rowDisplayFaults('.table tbody tr:not([hidden]) { display: grid; }')).toEqual([]);
+		expect(rowDisplayFaults('tr[hidden] { display: none; }')).toEqual([]);
+		expect(rowDisplayFaults('.a td, .b > tr.x { display: flex; }')).toEqual(['.b > tr.x']);
+		expect(rowDisplayFaults('.fleet tbody > tr.fwhy { display: none; }')).toEqual([]);
+		expect(rowDisplayFaults('tr > td { display: block; }')).toEqual([]);
+		expect(rowDisplayFaults('.t tr { color: red; }')).toEqual([]);
+		expect(rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr { display: grid; }\n}')).toEqual([
+			'.t tr'
+		]);
+		expect(
+			rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr:not([hidden]) { display: grid; }\n}')
+		).toEqual([]);
+		expect(rowDisplayFaults('.w :is(table, tr, td) { display: block; }')).toEqual([
+			'.w :is(table, tr, td)'
+		]);
+		expect(rowDisplayFaults('.w :is(table, tr:not([hidden]), td) { display: block; }')).toEqual([]);
+		// a rule over several lines, in a block over several lines, and one after a string holding a brace
+		expect(rowDisplayFaults('.t td,\n.t tr {\n\tcolor: red;\n\tdisplay: grid;\n}')).toEqual([
+			'.t tr'
+		]);
+		expect(
+			rowDisplayFaults('@media (max-width: 600px) {\n\t.t tr\n\t{\n\t\tdisplay: flex\n\t}\n}')
+		).toEqual(['.t tr']);
+		expect(rowDisplayFaults('.q::before { content: "}"; }\n.t tr { display: grid; }')).toEqual([
+			'.t tr'
+		]);
+		expect(rowDisplayFaults('@font-face { font-family: x; }\n.t tr { display: grid; }')).toEqual([
+			'.t tr'
+		]);
+		expect(rowDisplayFaults(STYLE)).toEqual([]);
+	});
+
+	it('holds light tokens on :root and dark ones under the machine’s dark scheme, and the same two under a theme the switch holds', () => {
 		expect(STYLE).toMatch(/^:root \{ color-scheme: light;/m);
 		expect(STYLE).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');
-		expect(STYLE).not.toContain('data-theme');
+		// a held theme's tokens are the scheme's, word for word, so the two never drift
+		const block = (re: RegExp) => re.exec(STYLE)?.[1] ?? 'missing';
+		const light = block(/^:root \{ color-scheme: light; (--canvas.*?) --sans:/m);
+		expect(block(/^:root\[data-theme="light"\] \{ color-scheme: light; (.*) \}$/m)).toBe(light);
+		expect(block(/^:root\[data-theme="dark"\] \{ color-scheme: dark; (.*) \}$/m)).toBe(
+			block(/^:root \{ color-scheme: dark; (.*) \}$/m)
+		);
 	});
 
 	it('has no banner and draws no image but the data: icon mask', () => {
 		expect(STYLE).not.toContain('.banner');
 		expect(STYLE).not.toContain('background-image');
 		expect(STYLE).not.toMatch(/url\((?!"data:)/);
+	});
+
+	it("sets a Helper's Moves apart with a tint, not a side stripe", () => {
+		expect(STYLE).toMatch(/^\.tx-helper \{[^}]*background: color-mix/m);
+		expect(STYLE).toMatch(/^\.log \.call > \.helper \{[^}]*background: color-mix/m);
+		expect(STYLE).not.toMatch(/\.(tx-)?helper[^{]*\{[^}]*border-(left|inline-start)/);
 	});
 
 	it('has no theme switch', () => {
@@ -27,6 +180,18 @@ describe('the page stylesheet', () => {
 
 	it('underlines a link in a spec, as the page’s other text links are', () => {
 		expect(STYLE).toMatch(/[,{]?\s?\.md a\.ext[^{]*\{ text-decoration: underline; \}/);
+	});
+
+	it('underlines the id in a card’s "Waits on Feature" line as a title’s is, and keeps the line’s ink as the Muted facts', () => {
+		expect(STYLE).toContain(
+			':is(.who, .col-title, .waits) button.open { font-weight: 500; text-decoration: underline 1px transparent;'
+		);
+		expect(STYLE).toContain(
+			':is(.who, .col-title, .waits) button.open:hover { text-decoration-color: currentColor; }'
+		);
+		// the line is a Muted fact among the others: no rule of its own sets its ink
+		expect(STYLE).not.toMatch(/^\.waits\b/m);
+		expect(STYLE).not.toMatch(/^p\.waits\b/m);
 	});
 
 	it('sets a Shelf card’s date apart from its Give the Go, and a Pull request card’s link apart from its time, on the Board and on Today', () => {
@@ -48,7 +213,7 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.pf:is(.cf, .red) .fm { color: var(--fault); }');
 		// a head row's mark differs in shape for each Standing, as the Overview's do
 		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
-			expect(STYLE).toContain(`tr[data-group="${state}"] .gm {`);
+			expect(STYLE).toContain(`tr:is([data-group="${state}"], [data-state="${state}"]) .gm {`);
 		expect(STYLE).toContain(
 			'tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }'
 		);
@@ -61,7 +226,7 @@ describe('the page stylesheet', () => {
 	});
 
 	it('puts Pull request’s tally on a line of its own where the Board’s Mats are columns, and hides it on a folded Mat', () => {
-		const columns = STYLE.split('@container board (min-width: 1200px) {')[1]?.split('\n}')[0] ?? '';
+		const columns = STYLE.split('@container board (min-width: 1080px) {')[1]?.split('\n}')[0] ?? '';
 		expect(columns).toContain('.mat .facts-tally { order: 1; width: 100%; }');
 		expect(STYLE).toContain('.mat[data-folded="true"] .facts-tally { display: none; }');
 		// a card’s facts wrap inside a narrow Mat
@@ -204,6 +369,45 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.measures \.first \{[^}]*margin: 0 0 16px;/m);
 	});
 
+	it('keeps the Survey tab’s rules to the Survey, and hides it on every other view as it hides the others on it', () => {
+		const block = STYLE.split('/* The Survey tab:')[1]?.split('\n.entry > .who {')[0] ?? '';
+		const rules = block
+			.split('\n')
+			.filter((line) => line.includes('{'))
+			.map((line) => line.split('{')[0]?.trim() ?? '');
+		expect(rules.length).toBeGreaterThan(10);
+		for (const selector of rules)
+			// a comma inside :is() is not a selector of its own
+			for (const part of selector.split(/,\s*(?![^(]*\))/))
+				expect(part, selector).toMatch(/^\.survey\b/);
+		expect(STYLE).toContain(
+			'#panels[data-view="survey"] :is(.today, .board, .table, .overview, .fleet, .measures)'
+		);
+		expect(STYLE).toContain(
+			'#panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet, .survey)'
+		);
+	});
+
+	it('draws the Survey’s scatter in Ink alone, a file no test names hollow and a candidate’s a numbered disc, with Focus Blue only on a hovered or focused number', () => {
+		expect(STYLE).toContain('.survey .tested circle { fill: var(--bar); }');
+		expect(STYLE).toContain(
+			'.survey .untested circle { fill: var(--bg); stroke: var(--bar); stroke-width: 1.5; }'
+		);
+		expect(STYLE).toMatch(/^\.survey \.pick circle \{ fill: var\(--ink\);/m);
+		expect(STYLE).toContain('.survey .medians line { stroke: var(--muted); stroke-dasharray: 4 4;');
+		const block = STYLE.split('/* The Survey tab:')[1]?.split('\n.entry > .who {')[0] ?? '';
+		const hues = [...block.matchAll(/var\(--(fault|built|ask|blue|purple|gray|accent)\)/g)];
+		expect(
+			hues.every(
+				(h) =>
+					h[1] === 'accent' ||
+					// the unreadable Survey's diamond, Waiting on you's, as a fault the person acts on
+					h[1] === 'ask'
+			)
+		).toBe(true);
+		expect(block).toContain('.survey .pick a:focus-visible circle { stroke: var(--accent);');
+	});
+
 	it('shows a figure’s definition under its change, so opening it leaves the value in place', () => {
 		expect(STYLE).toMatch(/^\.figure > \.def \{[^}]*display: none;/m);
 		expect(STYLE).toContain('.figure:has(.define[open]) > .def { display: block; }');
@@ -225,7 +429,10 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(
 			/^\.fleet \.fleetfilters\[open\] > summary::after \{[^}]*rotate\(-135deg\)/m
 		);
-		expect(STYLE).toMatch(/^\.fleet \.fleetfilters\[open\] \{ flex-basis: 100%; \}/m);
+		// it is the count row's last item and takes what is left of it, so its menus open beneath it and nothing before it moves
+		expect(STYLE).toMatch(/^\.fleet \.fleetfilters \{ flex: 1 1 12rem; min-width: 0; \}/m);
+		expect(STYLE).not.toMatch(/\.fleetfilters\[open\] \{ flex-basis/);
+		expect(STYLE).toMatch(/^\.fleet \.fleetcount \{ align-items: baseline;/m);
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toContain('.fleet .fleetfilters > summary,');
 		expect(STYLE).toMatch(
@@ -233,10 +440,46 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('draws the Fleet’s strip switches as chips at rest, the facts beside them as plain text, and opens the spend below the strip', () => {
+		expect(STYLE).toMatch(
+			/^button\.stat \{[^}]*border: 1px solid var\(--line\);[^}]*border-radius: 9999px;/m
+		);
+		expect(STYLE).not.toMatch(/button\.stat b \{[^}]*underline/);
+		expect(STYLE).toMatch(/^button\.stat\.need b \{[^}]*font-size: 16px;/m);
+		expect(STYLE).toMatch(/^\.fleetstrip \.spend ul \{[^}]*position: absolute;/m);
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toContain('button.stat,');
+		// a line's open button and its marks are 44px tall to a finger, as is its id
+		expect(touch).toMatch(/button\.fopen, \.fleet \.buildrun \.bhit \{[^}]*height: 44px;/);
+		expect(touch).toMatch(
+			/\.fleet td\.col-id a\.ext, \.fleet button\.fbatch, [^{]*\{ min-height: 44px; \}/
+		);
+		// every action one width, Stop as wide as the rest
+		expect(STYLE).not.toMatch(/\.fleet td\.col-act button\.fact\.stop \{[^}]*width: auto/);
+		// Clear filters keeps its Focus Blue on Paper when hovered among the chips
+		expect(STYLE).toMatch(/^\.chips button\.fclear:hover \{ background: none;/m);
+	});
+
+	it('draws the opens-elsewhere arrow only on a link that opens elsewhere, and keeps the compact bar’s words for a screen reader inside its row', () => {
+		expect(STYLE).toMatch(/^a\.act\.ext::after, /m);
+		expect(STYLE).not.toMatch(/^a\.act::after/m);
+		const compact = STYLE.split('@media (max-width: 1099px) {')[1]?.split('\n}')[0] ?? '';
+		expect(compact).toMatch(/\.side-in \{[^}]*overflow-x: auto;[^}]*position: relative;/);
+	});
+
+	it('stacks a Fleet line on a phone with its id and title on one line and why it ended before its buttons', () => {
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain(
+			'grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run stand stand" "act act act act";'
+		);
+		expect(phone).toContain('.fleet .scroll > table > tbody > tr.fwhy { display: none; }');
+		expect(STYLE).toMatch(/^\.fleet tr\.fline td\.col-title \.whys \{ display: none; \}/m);
+	});
+
 	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
 		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
 		expect(STYLE).toMatch(
-			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border-top: 1px solid var\(--line\);/m
+			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border: 1px solid var\(--line\);/m
 		);
 	});
 
@@ -276,5 +519,55 @@ describe('the page stylesheet', () => {
 
 	it('gives an empty Mat half a column on the wide Board, so the Mats that hold Features get the room', () => {
 		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
+	});
+
+	it("slides the drawer out faster than in, and leaves a Mat's fold to the page script, with no view transition", () => {
+		const ms = (rule: RegExp) => Number(rule.exec(STYLE)?.[1]);
+		const out = ms(/^#feature \{[^}]*transform (\d+)ms/m);
+		const into = ms(/^#feature\[open\] \{[^}]*transform (\d+)ms/m);
+		expect(out).toBeGreaterThan(0);
+		expect(out).toBeLessThan(into);
+		expect(STYLE).toContain(
+			'@starting-style {\n\t#feature[open] { opacity: 0; transform: translateX(32px); }'
+		);
+		// a Mat's fold moves the Mats themselves (foldInPlace in src/browser/page.ts); no view transition snapshots the page, which froze it and drew reflowed words twice
+		expect(STYLE).not.toContain('view-transition');
+	});
+
+	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
+		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
+		expect(STYLE).toMatch(
+			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
+		);
+		expect(STYLE).toMatch(
+			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--ink\);[^}]*font-weight: 600;/m
+		);
+		// a Cause with one row has no head; its row's move leads with the label, and the move itself is Ink
+		expect(STYLE).toMatch(/^\.yrow \.clabel \{[^}]*font-weight: 600;/m);
+		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*color: var\(--ink\);/m);
+		const lists =
+			/^\.band:is\(\[data-band="done"\], \[data-band="running"\]\) \.lines \{([^}]*)\}/m.exec(
+				STYLE
+			)?.[1] ?? '';
+		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
+	});
+
+	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
+		// opacity, not display, so Tab still reaches a hidden action and shows it
+		expect(STYLE).toContain(
+			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
+		);
+		// on a phone the title takes a line, then the Cause beside its actions
+		expect(STYLE).toContain('.yrow { grid-template-areas: "who who" "move act";');
+	});
+
+	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
+		expect(STYLE).toMatch(/^\.how-open\[data-how\] \{ display: none; \}$/m);
+		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures', 'survey'])
+			expect(STYLE).toContain(`body:has(#panels[data-view="${v}"]) .how-open[data-how="${v}"]`);
+		// How this works is a box over the page, in the panel's paper
+		expect(STYLE).toMatch(/^\.how \{[^}]*background: var\(--bg\);[^}]*position: fixed;/m);
+		expect(STYLE).not.toMatch(/\.(legend|fleetkey|wf-legend)\b/);
+		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
 	});
 });

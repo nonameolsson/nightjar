@@ -121,6 +121,31 @@ It goes on a Lone issue too, and on a Feature each time a build takes it again, 
 
 On Azure DevOps the mark is a tag on the Feature's work item and a label on the draft pull request, so filter the work item list by tag and the pull request list by label. Both appear on first use, so `init` creates nothing. A work item that already has the tag, or a pull request that already has the label, is left as it is.
 
+### `issueStatus`: show the Standing on the issue
+
+The Signals are labels, so a board that lays issues out by their status cannot tell where Nightjar is with a Feature. Turn `issueStatus` on and Nightjar writes each Feature's Standing to the issue's own status as it changes:
+
+```json
+"issueStatus": true
+```
+
+| The Feature | Its status |
+| --- | --- |
+| On your Shelf | left alone |
+| In the Queue, or paused with the Go back on | Todo |
+| Being built | In progress |
+| Waiting on you (needs info, needs a person, or stopped) | In progress |
+| Its draft pull request open | In review |
+| Merged | Done, set by GitHub when the pull request closes the issue |
+
+Nightjar writes it at the moments the Status note changes state: when a build claims the Feature, hands it back, pauses, is stopped, and opens the draft. No build runs when you give the Go, so the run also writes Todo the first time it lists a Feature in its Queue, once for each run (a Feature it builds straight away reads Todo, then In progress). It writes it only when the Standing changes, so a card you drag to another column stays there until Nightjar's next real step. It never reads the status back: the Signals still decide everything. It never writes Done, Not planned or Duplicate, as setting one of those closes the issue; closing stays with the merge. A status the Tracker refuses is said in the terminal and recorded in the Feature's [Logbook](logbook.md), and the build goes on.
+
+A Ticket is In progress while its Session runs (written as it gets `agent-working`), In review once its commit is on the open draft, and Todo when it is handed back. A Lone issue is its own Ticket, so it gets the Feature's writes alone, not two of each. A refused write to a Ticket is said and recorded in the Feature's Logbook under that Ticket, and the build goes on.
+
+On GitHub the repo must have issue statuses on (a public preview feature) with Todo, In progress and In review among them; Nightjar reads the repo's list once, with `GET repos/{owner}/{repo}/planning-statuses`, and matches them by name. With `issueStatus` on, `nightjar doctor` has an `issueStatus` line that says whether the repo has them, and `FAIL`s with what is missing when it does not. A build does not stop for it: each write that cannot be made says what is missing and the build goes on. With `issueStatus` off, `doctor` says nothing of issue statuses.
+
+It needs a Tracker that can write a status: on GitHub, the native issue status. A [Tracker module](another-tracker.md) writes one with `mirrorStanding`; one without it, and Azure DevOps, write nothing. Off when left out ([ADR 0043](../adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
+
 ### On Azure DevOps
 
 The Tracker and Code host name your organization and project:
@@ -175,12 +200,13 @@ A full `factory.json`:
 | `tests` | no | The repo's test files and how to run some of them, one entry per runner, for the [Proof run](run.md#proof-a-tickets-tests-run-on-the-base). `files` lists globs of the test files from the repo's root, `run` is a shell command with `{files}` where the files go (refused without it), and `support`, optional, lists globs of the helpers a test needs beside it (fixtures, stand-ins, page objects), copied onto the base with the tests. A file two entries match goes to the first. Left out, no Proof run. |
 | `signals` | no | The name each Signal has on the Tracker (a label on GitHub, a tag on Azure DevOps), matched in any case when Nightjar reads it: `Ready-For-Agent` counts as `ready-for-agent`. Leave out the ones you do not rename. Defaults are shown above. `needs-triage` and `wontfix` are refused: Nightjar never reads or sets them. |
 | `mark` | no | The name of the Nightjar mark, the label Nightjar puts on each Feature a build takes so you can filter for its work; `nightjar` when left out. It is no Signal, and Nightjar never reads it or takes it off. A Signal's name, `needs-triage` and `wontfix` are refused. See [`mark`](#mark-the-nightjar-mark). |
+| `issueStatus` | no | `true` has Nightjar write each Feature's Standing to the issue's own status as it changes: Todo, In progress or In review, never a status that closes the issue. Nightjar never reads it back. `false` when left out. See [`issueStatus`](#issuestatus-show-the-standing-on-the-issue). |
 | `trusted` | no | The logins whose comments reach the agent (on Azure DevOps, sign-in names such as `ann@contoso.com`, in any case). Replaces the default: on GitHub anyone with write access, on Azure DevOps the members of the project's Contributors group. |
 | `setup` | no | A shell command run in each new worktree before the first session, and again before a later run when what it left (`node_modules`) is gone or a lock file, `.nvmrc` or `mise.toml` changed since it ran, a Conflict fix's merge of the base included. Installs go here, not in `allowedCommands`: Nightjar runs `setup` itself, with the network, outside any session. If it fails, the Feature stops with a comment saying why. |
 | `branchPrefix` | no | What every Feature's branch starts with, ending in a slash, such as `"nightjar/"`; `factory/` when left out. Branches under `factory/` stay Nightjar's after a change: their open drafts are still found by the Pull-check fix, the Conflict fix, Publish and Feedback rounds, and a Feature whose last build was on its `factory/` branch goes on there; a new Feature takes the new prefix. With many repos, each repo's must match the Home repo's ([ADR 0037](../adr/0037-a-repo-names-its-branch-prefix.md)). |
 | `serveReadySeconds` | no | How long a Workflow's or `explore`'s `serve` command may take to answer on its port before the Step or Exploration fails; `60` when left out. |
 | `ports` | no | Reserve `count` (1 to 100) ports per run, held until the process ends so two runs never share one. `env` names the variables that carry them: the first name gets the first port, the next name the next, and so on. At most `count` names. |
-| `plugins` | no | Plugin directories, relative to the repo root, loaded by every session (`claude --plugin-dir`). A restricted session ignores the repo's own `.claude/skills`, so a skill a Workflow Step names as `/skill` must come from one: `[".claude"]` loads the skills committed there, which `doctor` then sees as `.claude:<skill>`. |
+| `plugins` | no | Plugin directories, relative to the repo root, loaded by every session but the Preflight, the Review, the Retro and the Survey (`claude --plugin-dir`), after Nightjar's own `nightjar-session` plugin. They may hold Helpers as well as skills: see [Helpers](workflows.md#helpers-a-sessions-own-help). A restricted session ignores the repo's own `.claude/skills`, so a skill a Workflow Step names as `/skill` must come from one: `[".claude"]` loads the skills committed there, which `doctor` then sees as `.claude:<skill>`. |
 | `rules` | no | A text file, relative to the repo root, added to the agent's prompt; the review reads it from the base branch. Conventions normally live in `CLAUDE.md` or `AGENTS.md`. |
 | `model`, `effort` | no | The default model and effort of every session. |
 | `review` | no | The read-only review of the whole diff, run before the draft pull request opens: see [`review`](#review). |

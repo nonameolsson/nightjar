@@ -38,7 +38,9 @@ const LONE_METHODS = [
 	'account',
 	'referenced',
 	'explorations',
-	'addMark'
+	'addMark',
+	'mirrorStanding',
+	'featureOf'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.

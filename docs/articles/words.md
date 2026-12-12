@@ -2,6 +2,10 @@
 
 Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in `nightjar ui`, so here they are in plain language. The full list is in [GLOSSARY.md](../../GLOSSARY.md).
 
+## The story in one paragraph
+
+You write a **Feature**, split into **Tickets**, on your **Tracker**. You give it the **Go**. Nightjar starts a **Session** of the **Coding agent** for each Ticket, runs your **Check**, and opens one draft pull request on the **Code host**. A **Status note** on the Feature tells you what happened and what to do next. If you read nothing else, read this paragraph and the Signals table.
+
 ## The work
 
 - **Feature**: one piece of work you want built, written as an issue (or an Azure DevOps work item) with a spec. It becomes one branch and one draft pull request.
@@ -78,4 +82,4 @@ If you know the AI Coding Dictionary, these are the words Nightjar uses in their
 | automated review  | **Review**.                                                                 |
 | software factory  | Nightjar itself.                                                            |
 
-Next: [Install](install.md)
+Next: [Write a Feature](write-a-feature.md)

@@ -145,6 +145,10 @@ _Avoid_: re-run, backoff, Pause (the whole run waits in one)
 The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Features still in play across every repo their run builds in on their own machine (a Feature whose latest Build opened its draft, or whose draft merged, is settled and has left it), one line per Feature on its repo's shelf with its Builds beneath, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
 _Avoid_: fleet view, control room, dashboard, runs view
 
+**Need you**:
+The Fleet's count of its Features in play that want the person now, which its health strip, its repos in the sidebar and the sidebar's Fleet entry show beside Waiting on you's amber diamond, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. So it differs from Your move's count only in that: it adds Stuck and Costly Builds and a Failed one Your move has not placed, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
+_Avoid_: needs attention, attention, problems, alerts
+
 **Standing**:
 Where a Feature stands in its life, as the page works it out from its Signals, its run and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. A Feature with needs info or needs a person whose pull request the Code host says is open stands in Pull request, not Waiting on you, and waits on the person there (docs/adr/0039).
 _Avoid_: status, stage, phase, column, state
@@ -368,7 +372,7 @@ One Session, started by a person, that only reads: it reads four sources of the 
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
 
 **Survey**:
-One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and proposes one refactor of code that is hard to change as a Feature file. Nightjar writes the file; a person reads it, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
+One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and ranks up to five refactors of code that is hard to change, each a candidate with a Feature file of its own. Nightjar writes the top one as the plan file and keeps them all in the Survey's file; a person picks one, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
 _Avoid_: architecture review, audit, scan, analysis
 
 **Correction**:
@@ -382,3 +386,11 @@ _Avoid_: plugin, provider, driver, integration
 **Article**:
 A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on the docs site. Its index, `docs/articles/README.md`, lists every Article under a group heading; `docs/ticket-contract.md` and `docs/custom-adapters.md` stay where they are and are read as Articles too.
 _Avoid_: guide page, doc page, post
+
+**Handbook**:
+The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, and the open Article's sections (ADR 0045).
+_Avoid_: help center, docs page, manual
+
+**How this works**:
+The box a page's **?** button opens: what that view or page is for, the first sentence of its section of an Article, a link to each part under that section, and Read more, which opens the section in the Handbook. Read from the Articles, never written apart from them; the page explains none of its marks in place (ADR 0045).
+_Avoid_: help, tooltip, Key, legend

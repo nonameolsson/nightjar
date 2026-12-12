@@ -75,7 +75,7 @@ Which Signal each item carries, and when it changes, under the default names:
 
 The pass counts a pull request's rounds from the `Factory-Pull-Fix` trailers on its branch, so neither a new run nor taking `ready-for-human` off resets them. Once it hands a Feature to a person it marks the pull request's body, and leaves the pull request alone from then on; the Go runs a normal build on the branch, which writes the body afresh.
 
-Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field, bar closing a Feature it made itself as done ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
+Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field, bar closing a Feature it made itself as done ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)). With `factory.json`'s `issueStatus` on, it also writes each Feature's Standing, and each Ticket's progress, to the issue's own status as they change (Todo, In progress, In review), as a mirror for people: it never reads that status to decide anything, and never writes one that closes the issue ([`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue), [docs/adr/0043](adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 Every comment Nightjar leaves for a person ends with a **Next step**: first the person's task, worded from what was handed back (for example "Answer the questions above"), then, as its last step, "Then hand it back: …", which names the Signal to take off and put on and the Go to give again, by the names `factory.json` sets (`src/next-step.ts`).
 
@@ -155,7 +155,20 @@ A Ticket on the Tracker is held to the same contract before its Session. One wit
 - a Feature with no open Tickets, since a build has nothing to do;
 - a `**Workflow:**` line naming a Workflow `factory.json` does not have.
 
-It reads only what every Tracker gives (the Feature, its Tickets and their blockers), and changes nothing.
+The fault of an open blocker outside the Feature names its **Blocking Feature** (the blocker itself, when it is a Feature), that Feature's pull request with its address or that it has none yet, where it stands and the Next step that fits:
+
+| Where it stands                                         | Next step                                       |
+| ------------------------------------------------------- | ----------------------------------------------- |
+| no Go yet: no Go and no pull request                    | give the Blocking Feature the Go                |
+| queued: the Go, no pull request yet                     | wait for it, then give the Go again             |
+| draft open: its pull request is open                    | merge that pull request, then give the Go again |
+| waits on a person: needs info or needs a person         | see to the Blocking Feature                     |
+| merged, the blocker still open: its pull request merged | close the blocker, then give the Go again       |
+| the blocker has no Feature: a lone issue, or no parent  | close the blocker, then give the Go again       |
+
+Only the first level is read: what the Blocking Feature itself waits on is not. A Tracker without `featureOf` ([custom-adapters.md](custom-adapters.md)) names only the blocker.
+
+It reads the Feature, its Tickets and their blockers, and for each open blocker outside the Feature, that blocker's Feature, its Signals and its pull request on the Code host; it changes nothing.
 
 `nightjar create --dry-run FILE` reads the file and says what it would make, making nothing, and names the Workflow the Feature builds on: its `**Workflow:**` line, else `defaultWorkflow`. A file out of this shape is refused before anything is made, with every fault and its line, and so is a `**Workflow:**` line naming a Workflow `factory.json` does not have (outside a checkout with a `factory.json`, the dry run names the line unchecked).
 

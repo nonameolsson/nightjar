@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
-import { handedReviewShape } from './handed-review.js';
+import { handedBlockedShape, handedReviewShape } from './handed-review.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
@@ -238,6 +238,12 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the Tracker refused to put the Nightjar mark on the Feature, or with `on` set to `pull` the Code host refused it on the Feature's draft pull request, `why`; the build went on, and the next touch tries it again. It is no owed write.
 	z.object({ kind: z.literal('markFailed'), why: z.string(), on: z.literal('pull').optional() }),
+	// the Tracker refused to write the Feature's Standing, or the entry's Ticket's, `standing`, to its own status (factory.json's `issueStatus`, docs/adr/0043), `why`; the build went on, and the next change of Standing writes it again. It is no owed write.
+	z.object({
+		kind: z.literal('mirrorFailed'),
+		standing: z.enum(['queue', 'building', 'waiting', 'pull']),
+		why: z.string()
+	}),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body
 	z.object({ kind: z.literal('pullOpened'), url: z.string(), created: z.boolean() }),
 	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out; with the entry's Session, that Session was cut off by Claude's usage limit and its work kept for it to go on
@@ -289,13 +295,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
 	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
-	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts); older entries lack it.
+	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts), and one with Tickets that wait on Blocking Features their ids (`HandedBlocked`); older entries lack them.
 	z.object({
 		kind: z.literal('handed'),
 		to: z.enum(['needsInfo', 'human']),
 		why: z.string(),
 		cause: CauseField,
-		...handedReviewShape
+		...handedReviewShape,
+		...handedBlockedShape
 	}),
 	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),

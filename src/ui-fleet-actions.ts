@@ -1,6 +1,7 @@
 // What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Build, BuildState } from './builds.js';
+import type { Cause } from './cause.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { requestStop } from './stop-request.js';
@@ -17,29 +18,60 @@ export type SignalAction = Exclude<FleetAction, 'stop'>;
 export const isFleetAction = (name: string): name is FleetAction =>
 	FLEET_ACTIONS.some((action) => action === name);
 
-// The button's words, what the row says once the action went through, and what it says when it did not
+// The button's words, what it asks on the first press (each acts only on a second: Stop ends a running Session, Give the Go starts paid work, Take over takes the Go off and needs a person to give it back) and what a screen reader hears with the ask, what the line's result row says while the press is on its way (before the Feature's id), once the action went through, and when it did not
 export const ACTION_WORDS: Readonly<
-	Record<FleetAction, { button: string; hint: string; done: string; failed: string }>
+	Record<
+		FleetAction,
+		{
+			button: string;
+			ask: string;
+			again: string;
+			hint: string;
+			working: string;
+			done: string;
+			failed: string;
+		}
+	>
 > = {
 	stop: {
 		button: 'Stop',
+		ask: 'Stop it?',
+		again: 'Press again to stop it, Escape to keep it running',
 		hint: 'End the running Session and free its Slot',
+		working: 'Stopping',
 		done: 'Stopping',
 		failed: 'Could not stop'
 	},
 	giveGo: {
 		button: 'Give the Go',
+		ask: 'Give the Go?',
+		again: 'Press again to give the Go, Escape to leave it',
 		hint: 'Put the Go on the Feature so Nightjar builds it again',
+		working: 'Giving the Go to',
 		done: 'Go given',
 		failed: 'Could not give the Go'
 	},
 	takeOver: {
 		button: 'Take over',
+		ask: 'Take it over?',
+		again: 'Press again to take it over, Escape to leave it',
 		hint: 'Put needs a person on the Feature and take the Go off, so Nightjar leaves it to you',
+		working: 'Taking over',
 		done: 'Taken over',
 		failed: 'Could not take over'
 	}
 };
+
+// Why a press went wrong when the page's server answered without saying why, by its answer's status, in words that say what to do next and never the bare number; `0` is no answer at all. It runs in the browser as written, so it reads nothing outside itself.
+export function unansweredWhy(status: number): string {
+	if (status === 0)
+		return 'the page did not answer. Check that nightjar ui still runs in its terminal, then reload the page and press again';
+	if (status === 403)
+		return 'the page refused it, as it takes a press only from its own address. Open the address nightjar ui printed and press again';
+	if (status >= 500)
+		return 'the page hit a fault. Its terminal says what; reload the page and press again';
+	return 'the page could not take it. Reload the page and press again';
+}
 
 // The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Give the Go on one that ended without a draft, by the person's own hand or by a Pause, Take over on one that is waiting, running, failed or done
 const OFFERED: Readonly<Record<FleetAction, readonly BuildState[]>> = {
@@ -85,6 +117,32 @@ export function offeredActions(
 	return actions;
 }
 
+// The action a Cause's move names (src/cause.ts), which a line draws as the one to press: Give the Go where the move ends in giving the Go again, Take over where it asks the person to build the Feature themselves; none where the move is work on the pull request or a choice between two
+export const CAUSE_ACTION: Readonly<Record<Cause, FleetAction | null>> = {
+	question: 'giveGo',
+	outOfReach: 'takeOver',
+	review: null,
+	check: 'giveGo',
+	pullChecks: null,
+	conflict: 'giveGo',
+	changes: null,
+	note: null,
+	machine: 'giveGo',
+	passing: 'giveGo',
+	stranded: 'giveGo',
+	unknown: null
+};
+
+// The action a line suggests among those it offers: Stop on a Costly Build, whose reason row's move is to stop it now; else the one its Cause's move names; none where it offers that action not, or names none
+export function suggestedAction(
+	offered: readonly FleetAction[],
+	cause: Cause | undefined,
+	costly: boolean
+): FleetAction | null {
+	const named = costly ? 'stop' : cause === undefined ? null : CAUSE_ACTION[cause];
+	return named !== null && offered.includes(named) ? named : null;
+}
+
 // What Nightjar says of a Signal action its Feature's lines do not offer now, and what the page adds, whose lines may be older than the Fleet
 export const NOT_OFFERED_NOW =
 	'the Feature is not in a state this is offered on now, so nothing changed';
@@ -96,7 +154,7 @@ export interface ActionRepo {
 	readonly standingOf: (feature: ItemId) => string | null;
 }
 
-// Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it; a Feature with no Build offers none.
+// Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it. A Feature with no Build offers none, but Give the Go where it waits on the person (in Waiting on you, or in Pull request) with no Go: the Fleet's notice offers it to undo a Take over that took a Queued line, and with it the Feature's only Build, off the Fleet.
 export function stillOffered(
 	action: SignalAction,
 	feature: ItemId,
@@ -104,6 +162,16 @@ export function stillOffered(
 	goes: ReadonlySet<ItemId>
 ): boolean {
 	const { latest, context } = fleetLines(repos, goes);
+	if (!latest.some(({ build }) => build.feature === feature))
+		return (
+			action === 'giveGo' &&
+			!goes.has(feature) &&
+			repos.some((r) => {
+				// needs a person on a Feature with an open pull request stands it in Pull request (ADR 0039)
+				const standing = r.standingOf(feature);
+				return standing === 'waiting' || standing === 'pull';
+			})
+		);
 	return latest.some(
 		({ build, repo }) =>
 			build.feature === feature && lineActions(build, repo, context).includes(action)
@@ -135,6 +203,10 @@ function fleetLines(
 	return { latest, context };
 }
 
+// Actions in the order every line and every Session's header draws them, each in a slot of its own so a press lands where the same button stood on the line above: Take over first, then Give the Go or Stop, which no Build offers together (Stop is offered only while it builds, Give the Go only once it ended)
+export const inSlots = (actions: readonly FleetAction[]): FleetAction[] =>
+	[...actions].sort((x, y) => Number(x !== 'takeOver') - Number(y !== 'takeOver'));
+
 // The actions a Feature's line offers on its latest Build in its repo
 const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
 	offeredActions(build, context, {
@@ -142,7 +214,7 @@ const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
 		merged: repo.standingOf(build.feature) === 'merged'
 	});
 
-// The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. Stop last, as on the line.
+// The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. In the line's order (`inSlots`).
 export function buildActions(
 	feature: ItemId,
 	nth: number,
@@ -153,9 +225,7 @@ export function buildActions(
 	const { latest, context } = fleetLines(repos, goes);
 	const line = latest.find((l) => l.repo === repo && l.build.feature === feature);
 	if (line === undefined || line.build.nth !== nth) return [];
-	return lineActions(line.build, repo, context).sort(
-		(x, y) => Number(x === 'stop') - Number(y === 'stop')
-	);
+	return inSlots(lineActions(line.build, repo, context));
 }
 
 // Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Give the Go takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Take over takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.

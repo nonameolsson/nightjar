@@ -1,0 +1,131 @@
+// The Handbook: the Articles of docs/articles, shipped with Nightjar and read by its own reader, as `nightjar ui` shows them at /handbook. Each Article is known by its file's name without `.md` (`ui`, `cli`), as the docs site names its page, the index (README.md) by ''. How this works, the dialog a page's ? button opens, is read from it and never written: the page's section of its Article, that section's first paragraph, its headings, and Read more at the section.
+import { readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+	ArticleError,
+	plain,
+	readArticle,
+	readIndex,
+	type Article,
+	type Block,
+	type Inline
+} from './reader.js';
+
+export const ARTICLES = 'docs/articles';
+export const INDEX = `${ARTICLES}/README.md`;
+export const HANDBOOK_PATH = '/handbook';
+
+// the package's own folder: this module sits one folder under src/ (or dist/), which sits under it
+export const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+export interface Listed {
+	readonly slug: string;
+	readonly title: string;
+}
+
+export interface Handbook {
+	readonly index: Article;
+	readonly groups: readonly { readonly name: string; readonly items: readonly Listed[] }[];
+	// every Article by its slug, the index's '' among them
+	readonly articles: ReadonlyMap<string, Article>;
+	// each Article's slug by its path under the repo, such as `docs/articles/reference/cli.md` to `cli`
+	readonly slugs: ReadonlyMap<string, string>;
+}
+
+/** The Handbook read from the repo or package at `root`; fails with an ArticleError where the reader does. Each Article is known by its file's name without `.md`, as the docs site names its page. */
+export function readHandbook(root: string = PACKAGE_ROOT): Handbook {
+	const read = (path: string) => readFileSync(join(root, path), 'utf8');
+	const index = readIndex(INDEX, read(INDEX));
+	const articles = new Map<string, Article>([['', index.article]]);
+	const slugs = new Map<string, string>([[INDEX, '']]);
+	const groups = index.groups.map((g) => ({
+		name: g.name,
+		items: g.articles.map((a): Listed => {
+			const path = posix.normalize(posix.join(ARTICLES, a.href));
+			if (!path.endsWith('.md') || a.href.includes('#') || /^[a-z][a-z0-9+.-]*:/i.test(a.href))
+				throw new ArticleError(INDEX, a.line, `${a.href} is not an Article: list a .md file`);
+			const slug = posix.basename(path, '.md');
+			if (!articles.has(slug)) articles.set(slug, readArticle(path, read(path)));
+			slugs.set(path, slug);
+			return { slug, title: plain(a.title) };
+		})
+	}));
+	return { index: index.article, groups, articles, slugs };
+}
+
+let cached: Handbook | null = null;
+
+/** The package's Handbook, read once; null where its Articles cannot be read, so a page goes on without it. */
+export function shippedHandbook(): Handbook | null {
+	if (cached !== null) return cached;
+	try {
+		cached = readHandbook();
+		return cached;
+	} catch {
+		return null;
+	}
+}
+
+/** The Handbook's address of an Article, at a heading of it when one is given. */
+export const handbookHref = (slug: string, anchor = ''): string =>
+	`${HANDBOOK_PATH}${slug === '' ? '' : `/${slug}`}${anchor === '' ? '' : `#${anchor}`}`;
+
+export interface Heading {
+	readonly text: string;
+	readonly anchor: string;
+}
+
+export interface Section {
+	readonly title: string;
+	// what it is for, in one sentence: the first of the first paragraph under it; null where it opens on anything else
+	readonly lead: readonly Inline[] | null;
+	// the headings one level under it: an Article's `##`s, a `##` section's `###`s
+	readonly headings: readonly Heading[];
+}
+
+/** A paragraph's first sentence: up to the first full stop, question or exclamation mark followed by a space in its plain text, as marks inside code, a link or bold never end one. */
+export function firstSentence(text: readonly Inline[]): readonly Inline[] {
+	const out: Inline[] = [];
+	for (const i of text) {
+		if (i.kind !== 'text') {
+			out.push(i);
+			continue;
+		}
+		const end = /[.?!](?=\s)/.exec(i.text);
+		if (end === null) {
+			out.push(i);
+			continue;
+		}
+		out.push({ kind: 'text', text: i.text.slice(0, end.index + 1) });
+		return out;
+	}
+	return out;
+}
+
+const headingOf = (b: Extract<Block, { kind: 'heading' }>): Heading => ({
+	text: plain(b.text),
+	anchor: b.anchor
+});
+
+/** An Article's section at `anchor`, or the whole Article for ''; null for a heading it lacks. */
+export function sectionOf(article: Article, anchor = ''): Section | null {
+	const at =
+		anchor === ''
+			? -1
+			: article.blocks.findIndex((b) => b.kind === 'heading' && b.anchor === anchor);
+	const head = at < 0 ? undefined : article.blocks[at];
+	if (anchor !== '' && head?.kind !== 'heading') return null;
+	const level = head?.kind === 'heading' ? head.level : 1;
+	const rest = article.blocks.slice(at + 1);
+	const end = rest.findIndex((b) => b.kind === 'heading' && b.level <= level);
+	const body = end < 0 ? rest : rest.slice(0, end);
+	const first = body[0];
+	return {
+		title: head?.kind === 'heading' ? plain(head.text) : plain(article.title),
+		lead: first?.kind === 'paragraph' ? firstSentence(first.text) : null,
+		headings: body.flatMap((b) =>
+			b.kind === 'heading' && b.level === level + 1 ? [headingOf(b)] : []
+		)
+	};
+}

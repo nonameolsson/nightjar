@@ -224,7 +224,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(notes(design)).toEqual(['after each Ticket', 'after all Tickets']);
 	});
 
-	it("holds a Workflow's page in order: its heading, the other Workflows, the build loop with its map, table, legend and box details, then what it adds and where a person comes in", async () => {
+	it("holds a Workflow's page in order: its heading, the other Workflows, the build loop with its map, table and box details, then what it adds and where a person comes in", async () => {
 		write(ALL_ON);
 		const html = await page();
 		for (const id of ids(html)) {
@@ -236,7 +236,6 @@ describe('nightjar ui Workflows page', () => {
 				'<button type="button" data-show="table" aria-pressed="false">Table</button>',
 				'<svg class="wm-svg"',
 				'<div class="scroll wf-table wf-stack"><table>',
-				'<ul class="wf-legend" aria-label="Legend">',
 				'<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p><section class="wf-box"',
 				'<div class="wf-side">',
 				'<h2 id="own">What it adds to the loop</h2>',
@@ -258,7 +257,7 @@ describe('nightjar ui Workflows page', () => {
 				'<button type="button" data-show="map" aria-pressed="true">Map</button>'
 			);
 			expect(STYLE).toContain(
-				'.wf-loop[data-view="map"] .wf-table, .wf-loop[data-view="table"] :is(.wf-map, .wf-key) { display: none; }'
+				'.wf-loop[data-view="map"] .wf-table, .wf-loop[data-view="table"] .wf-map { display: none; }'
 			);
 		}
 		// with one Workflow there is no other to go to

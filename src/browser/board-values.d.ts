@@ -16,7 +16,19 @@ declare const FLEET_RANGES: Readonly<Record<string, number>>;
 declare const FLEET_DONE: Readonly<Record<string, string>>;
 declare const FLEET_FAILED: Readonly<Record<string, string>>;
 declare const FLEET_BUTTON: Readonly<Record<string, string>>;
+declare const FLEET_ASK: Readonly<Record<string, string | undefined>>;
+declare const FLEET_AGAIN: Readonly<Record<string, string | undefined>>;
+declare const FLEET_WORKING: Readonly<Record<string, string | undefined>>;
+declare const FLEET_ALL: { readonly show: string; readonly hide: string };
+declare function unansweredWhy(status: number): string;
 declare const ACTION_PATH: string;
+// the Survey tab's (src/ui-survey.ts)
+declare const SURVEY_MAKE_PATH: string;
+declare const SURVEY_WORDS: {
+	readonly button: string;
+	readonly making: string;
+	readonly failed: string;
+};
 // the drawer's (src/ui-feature.ts)
 declare const FEATURE_PATH: string;
 // the glance's (src/ui-glance.ts)

@@ -121,6 +121,55 @@ describe('renderSession', () => {
 		]);
 	});
 
+	describe("a Helper's Moves", () => {
+		const agent = { type: 'tool_use', id: 'a1', name: 'Agent', input: { description: 'read log' } };
+		const by = (parent: string, type: 'assistant' | 'user', ...content: object[]) =>
+			JSON.stringify({ type, parent_tool_use_id: parent, message: { content } });
+		const withHelper = [
+			assistant(text('Handing the log off.'), agent),
+			by('a1', 'assistant', text('Reading the log'), {
+				type: 'tool_use',
+				id: 'h1',
+				name: 'Read',
+				input: { file_path: 'check.log' }
+			}),
+			by('a1', 'user', { type: 'tool_result', tool_use_id: 'h1', content: 'FAIL x' }),
+			user({ type: 'tool_result', tool_use_id: 'a1', content: 'x fails' })
+		];
+
+		it('marks each line a Helper wrote with the Agent call that started it, in summary mode', () => {
+			expect(renderSession(withHelper)).toEqual([
+				{ kind: 'text', text: 'Handing the log off.' },
+				{ kind: 'tool', text: 'Agent: read log', id: 'a1' },
+				{ kind: 'text', text: 'Reading the log', helper: 'a1' },
+				{ kind: 'tool', text: 'Read: check.log', helper: 'a1' }
+			]);
+		});
+
+		it("adds the Helper's results, nested the same way, in full mode", () => {
+			expect(renderSession(withHelper, 'full')).toEqual([
+				{ kind: 'text', text: 'Handing the log off.' },
+				{ kind: 'tool', text: 'Agent: read log', id: 'a1' },
+				{ kind: 'text', text: 'Reading the log', helper: 'a1' },
+				{ kind: 'tool', text: 'Read: check.log', helper: 'a1' },
+				{ kind: 'result', text: 'FAIL x', helper: 'a1' },
+				{ kind: 'result', text: 'x fails' }
+			]);
+		});
+
+		it('renders a Helper line whose parent names no call, unnested', () => {
+			expect(renderSession([by('gone', 'assistant', text('Lost'))])).toEqual([
+				{ kind: 'text', text: 'Lost' }
+			]);
+		});
+
+		it('renders an Agent call no Helper line names exactly as any other call', () => {
+			expect(renderSession([assistant(agent)])).toEqual([
+				{ kind: 'tool', text: 'Agent: read log' }
+			]);
+		});
+	});
+
 	it('skips a line that does not parse, and a kind it does not know', () => {
 		const lines = [
 			'{"type":"assistant","message":',
