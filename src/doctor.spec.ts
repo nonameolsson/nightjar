@@ -1325,7 +1325,7 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		tracker.add({ id: '20', title: 'Done 20', assignees: ['ann'] });
 		const host = new FakeCodeHost();
 		await host.push('/work/20', 'factory/20-done');
-		const body = `Nightjar built all of it.\n\n${featureMarker('20')}\n${publishMark({ complete: true, approved: true })}`;
+		const body = `Nightjar built all of it.\n\n${featureMarker('20')}\n${publishMark({ complete: true, approved: true, tripwire: false })}`;
 		const pull = await host.createDraft({
 			title: 'Done',
 			head: 'factory/20-done',

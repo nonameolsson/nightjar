@@ -27,9 +27,54 @@ import {
 	takeBranch,
 	ticketCommitMessage,
 	worktreesFor,
+	addedLinesOf,
+	rawDiffFiles,
 	type OpenWorktree,
 	type Worktree
 } from './worktree.js';
+
+describe("reading a branch's diff for the Tripwire check", () => {
+	it('takes each file of a raw diff with its new blob id, and none for a file deleted', () => {
+		const zero = '0'.repeat(40);
+		const a = 'a'.repeat(40);
+		const b = 'b'.repeat(40);
+		const raw = `:100644 100644 ${a} ${b} M\0src/b.ts\0:100644 000000 ${a} ${zero} D\0eslint.config.js\0`;
+		expect(rawDiffFiles(raw)).toEqual([
+			{ file: 'eslint.config.js', content: null },
+			{ file: 'src/b.ts', content: b }
+		]);
+	});
+
+	it("takes each added line with its number in the new file, and no deleted file's, header or removed line", () => {
+		const diff = [
+			'diff --git a/a.ts b/a.ts',
+			'--- a/a.ts',
+			'+++ b/a.ts',
+			'@@ -3 +3,2 @@',
+			'-old',
+			'+new',
+			'+++ looks like a header',
+			'@@ -10,0 +12 @@',
+			"+it.skip('x')",
+			'diff --git a/gone.ts b/gone.ts',
+			'--- a/gone.ts',
+			'+++ /dev/null',
+			'@@ -1 +0,0 @@',
+			'-it.skip(1)',
+			'diff --git "a/odd \\"name\\".ts" "b/odd \\"name\\".ts"',
+			'--- "a/odd \\"name\\".ts"',
+			'+++ "b/odd \\"name\\".ts"',
+			'@@ -0,0 +1 @@',
+			'+// @ts-expect-error'
+		].join('\n');
+		expect(addedLinesOf(diff)).toEqual([
+			{ file: 'a.ts', line: 3, text: 'new' },
+			{ file: 'a.ts', line: 4, text: '++ looks like a header' },
+			{ file: 'a.ts', line: 12, text: "it.skip('x')" },
+			{ file: 'odd "name".ts', line: 1, text: '// @ts-expect-error' }
+		]);
+	});
+});
 
 describe('ticketCommitMessage', () => {
 	it('puts an Assumptions paragraph of `- ` lines between the summary and the trailers', () => {
@@ -222,7 +267,7 @@ describe('evidenceBranchFor', () => {
 interface Harness {
 	readonly open: OpenWorktree;
 	readonly worktrees: string;
-	write(tree: Worktree, file: string): void;
+	write(tree: Worktree, file: string, text?: string): void;
 	has(tree: Worktree, file: string): boolean;
 	// the files written and not committed
 	left(tree: Worktree): string[];
@@ -279,7 +324,7 @@ function gitHarness(): Harness {
 		worktrees,
 		open: (_root, folders, branch, baseBranch) =>
 			openWorktree(join(repo, 'app'), folders, branch, baseBranch, env),
-		write: (tree, file) => writeFileSync(join(tree.at.folder, file), 'work\n'),
+		write: (tree, file, text = 'work\n') => writeFileSync(join(tree.at.folder, file), text),
 		has: (tree, file) => existsSync(join(tree.at.folder, file)),
 		left: (tree) => lines(inTree(tree, 'status', '--porcelain')).map((l) => l.slice(3)),
 		subjects: (tree) => lines(inTree(tree, 'log', '--format=%s', `${tree.at.base}..HEAD`)),
@@ -308,7 +353,7 @@ function memoryHarness(): Harness {
 	return {
 		worktrees: '/memory/worktrees',
 		open: trees.open,
-		write: (tree, file) => trees.write(tree.at.folder, file),
+		write: (tree, file, text) => trees.write(tree.at.folder, file, text),
 		has: (tree, file) => trees.has(tree.at.folder, file),
 		left: (tree) => trees.left(tree.at.folder),
 		subjects: (tree) => trees.subjects(tree.at.folder),
@@ -748,6 +793,29 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
 		world.write(tree, 'a.txt');
 		expect(await tree.branchFiles()).toEqual(['a.txt', 'b.txt']);
+	});
+
+	it("reads what the branch's commits change against its base: each file with its content id, and each line added where it stands", async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.ts', 'one\n// eslint-disable-next-line\n');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		const first = await tree.branchChanges();
+		expect(first.changed.map((c) => c.file)).toEqual(['a.ts']);
+		expect(first.changed[0]?.content).toEqual(expect.any(String));
+		expect(first.added).toEqual([
+			{ file: 'a.ts', line: 1, text: 'one' },
+			{ file: 'a.ts', line: 2, text: '// eslint-disable-next-line' }
+		]);
+
+		world.write(tree, 'a.ts', 'one\ntwo\n// eslint-disable-next-line\n');
+		await tree.commitTicket('3', 'Share it more', 'Done.', 's2');
+		const second = await tree.branchChanges();
+		expect(second.changed[0]?.content).not.toBe(first.changed[0]?.content);
+		expect(second.added.map((l) => [l.line, l.text])).toEqual([
+			[1, 'one'],
+			[2, 'two'],
+			[3, '// eslint-disable-next-line']
+		]);
 	});
 
 	it('commits a Pull-check fix as a new commit with its round, and counts the fixes on the branch', async () => {

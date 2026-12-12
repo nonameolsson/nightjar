@@ -15,6 +15,7 @@ export type Cause =
 	| 'machine'
 	| 'passing'
 	| 'stranded'
+	| 'tripwire'
 	| 'unknown';
 
 // A Feature or Ticket as a view names it.

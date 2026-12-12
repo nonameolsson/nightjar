@@ -1,0 +1,152 @@
+// Tripwires (GLOSSARY.md, docs/adr/0050): a change no Ticket or the Feature asked for to a guarded file or pattern, found here by Nightjar's code and never by a Session. It refuses nothing; the build hands the Feature to a person and Publish leaves the draft while one holds. Pure: the build reads the branch and the Logbook and passes them in.
+import { posix } from 'node:path';
+import { isCheckFile, namesFile } from './touched-tests.js';
+
+// Why a path is guarded: a file the check reads, a CI workflow, factory.json, a rules file the Review reads, or one of the repo's own globs.
+export const GUARDS = ['check', 'workflow', 'factory', 'rules', 'repo'] as const;
+export type Guard = (typeof GUARDS)[number];
+
+// A file the branch changes against its base, with the id of its content at the branch's head (git's blob id); null for a file the branch deletes.
+export interface ChangedFile {
+	readonly file: string;
+	readonly content: string | null;
+}
+
+// A line the branch's diff with its base adds: its file, its number in the file at the head, and its text.
+export interface AddedLine {
+	readonly file: string;
+	readonly line: number;
+	readonly text: string;
+}
+
+// A Tripwire a person was already shown on this branch: its file and the content id it had then.
+export interface ShownTripwire {
+	readonly file: string;
+	readonly content: string | null;
+}
+
+export type Tripwire =
+	| {
+			readonly kind: 'path';
+			readonly file: string;
+			readonly content: string | null;
+			readonly guard: Guard;
+	  }
+	| {
+			readonly kind: 'pattern';
+			readonly file: string;
+			readonly content: string | null;
+			readonly line: number;
+			readonly text: string;
+			readonly pattern: string;
+	  };
+
+// The added lines that skip a test or quiet a check, each by the words the draft names it with. `xit(` and `t.Skip` stand on their own, so `exit(` and `last.Skip` are not them.
+const PATTERNS: readonly { readonly pattern: string; readonly re: RegExp }[] = [
+	{ pattern: '.skip(', re: /\.skip\(/ },
+	{ pattern: '.only(', re: /\.only\(/ },
+	{ pattern: 'xit(', re: /(^|[^\w.$])xit\(/ },
+	{ pattern: 'xdescribe(', re: /(^|[^\w.$])xdescribe\(/ },
+	{ pattern: '@pytest.mark.skip', re: /@pytest\.mark\.skip/ },
+	{ pattern: 't.Skip', re: /(^|[^\w.])t\.Skip/ },
+	{ pattern: 'eslint-disable', re: /eslint-disable/ },
+	{ pattern: '@ts-expect-error', re: /@ts-expect-error/ },
+	{ pattern: '@ts-ignore', re: /@ts-ignore/ }
+];
+
+// The guarded patterns, in the words the draft and the docs name them.
+export const GUARDED_PATTERNS: readonly string[] = PATTERNS.map((p) => p.pattern);
+
+// Prose, where a guarded pattern is written about rather than used: its added lines are not read.
+const PROSE = /\.(md|mdx|markdown|rst|txt|adoc)$/i;
+
+const WORKFLOWS = '.github/workflows/';
+const FACTORY = 'factory.json';
+
+export interface TripwireInput {
+	// the files the branch changes against its base, with their content ids
+	readonly changed: readonly ChangedFile[];
+	// the lines the branch's diff with its base adds
+	readonly added: readonly AddedLine[];
+	// the texts of the Feature and its built Tickets: one that names a file lifts its Tripwires
+	readonly texts: readonly string[];
+	// the rules files the Review reads (`reviewRuleFiles`), the configured standards file among them
+	readonly rules: readonly string[];
+	// the repo's own guarded globs, repo-relative, which add to Nightjar's list and never remove from it
+	readonly globs: readonly string[];
+	// the Tripwires already shown on this branch
+	readonly shown: readonly ShownTripwire[];
+}
+
+// Why Nightjar guards the path, or null when it does not.
+export function guardOf(
+	file: string,
+	rules: readonly string[],
+	globs: readonly string[]
+): Guard | null {
+	if (isCheckFile(file)) return 'check';
+	if (file.startsWith(WORKFLOWS)) return 'workflow';
+	if (file === FACTORY) return 'factory';
+	if (rules.includes(file)) return 'rules';
+	if (globs.some((glob) => posix.matchesGlob(file, glob))) return 'repo';
+	return null;
+}
+
+// The Tripwires of a branch, sorted by file and then line: each guarded path it changes, and each added line with a guarded pattern (the first pattern the line holds), unless the Feature or a Ticket names the file, or a person was shown the file with the content it has now.
+export function tripwires(input: TripwireInput): Tripwire[] {
+	const content = new Map(input.changed.map((c) => [c.file, c.content]));
+	const lifted = (file: string) =>
+		input.texts.some((t) => namesFile(t, file)) ||
+		input.shown.some((s) => s.file === file && s.content === (content.get(file) ?? null));
+	const found: Tripwire[] = [];
+	for (const { file, content: id } of input.changed) {
+		const guard = guardOf(file, input.rules, input.globs);
+		if (guard !== null && !lifted(file)) found.push({ kind: 'path', file, content: id, guard });
+	}
+	for (const { file, line, text } of input.added) {
+		if (PROSE.test(file) || lifted(file)) continue;
+		const hit = PATTERNS.find((p) => p.re.test(text));
+		if (hit === undefined) continue;
+		found.push({
+			kind: 'pattern',
+			file,
+			content: content.get(file) ?? null,
+			line,
+			text: text.trim(),
+			pattern: hit.pattern
+		});
+	}
+	return found.sort(
+		(a, b) =>
+			a.file.localeCompare(b.file) ||
+			(a.kind === 'pattern' ? a.line : 0) - (b.kind === 'pattern' ? b.line : 0)
+	);
+}
+
+// Why a path is guarded, in the words the draft and the Logbook say it.
+export const GUARD_WORDS: Readonly<Record<Guard, string>> = {
+	check: 'a file the check reads',
+	workflow: 'a CI workflow',
+	factory: "Nightjar's own factory.json",
+	rules: 'a rules file the Review reads',
+	repo: "one of the repo's own guarded files (factory.json's tripwires)"
+};
+
+// A name as inline code, whatever backticks it holds.
+const code = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
+
+// The most of an added line the draft quotes.
+const MOST_QUOTED = 160;
+
+// One Tripwire as a line of the draft's list.
+export function tripwireLine(t: Tripwire): string {
+	if (t.kind === 'path') return `- ${code(t.file)}: ${GUARD_WORDS[t.guard]}`;
+	const quoted = t.text.length > MOST_QUOTED ? `${t.text.slice(0, MOST_QUOTED)}…` : t.text;
+	return `- ${code(`${t.file}:${String(t.line)}`)} adds ${code(t.pattern)}: ${code(quoted)}`;
+}
+
+// The draft's section for them; null when there are none.
+export function tripwiresSection(found: readonly Tripwire[]): string | null {
+	if (found.length === 0) return null;
+	return `## Tripwires\n\nThe branch changes these guarded files or adds these lines, and neither the Feature nor any of its Tickets names the file. Nothing was refused and the Review ran, but Nightjar will not take this draft out of draft while one holds: read each, and undo the change if you do not want it. Naming the file in the Feature or in a Ticket lifts its Tripwire on the next build.\n\n${found.map(tripwireLine).join('\n')}`;
+}

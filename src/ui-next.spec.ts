@@ -110,7 +110,9 @@ const rowOf = (html: string, id: string) =>
 
 // A Feature's draft pull request, its body marked as the build that wrote it marks one Publish may take out of draft
 async function drafted(host: FakeCodeHost, feature: string, ready = false): Promise<Pull> {
-	const mark = ready ? `\n\n${publishMark({ complete: true, approved: true })}` : '';
+	const mark = ready
+		? `\n\n${publishMark({ complete: true, approved: true, tripwire: false })}`
+		: '';
 	return host.createDraft({
 		title: `Feature ${feature}`,
 		head: `factory/${feature}-x`,

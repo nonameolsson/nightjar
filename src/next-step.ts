@@ -148,6 +148,13 @@ export const reviewStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. A new build gets its Review rounds again.`
 ];
 
+// A Feature a Tripwire holds (docs/adr/0050): its draft is open with the Review in it, and Nightjar will not Publish it while one holds.
+export const tripwireStep = (n: SignalNames): NextStep => [
+	'Read the Tripwires section of the pull request: each is a guarded file the branch changes, or a line it adds that skips a test or quiets a check, that no Ticket asked for.',
+	'Undo on the branch each change you do not want. For one you want, name its file in the Feature or in a Ticket, or review and merge the pull request yourself.',
+	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. A Tripwire whose file is named no longer holds it.`
+];
+
 // A Feedback round that was thrown away: its feedback stays unanswered, so the next Go starts a round on it again.
 export const feedbackStep = (n: SignalNames): NextStep => [
 	FEEDBACK_WHY,

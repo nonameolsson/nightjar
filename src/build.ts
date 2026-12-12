@@ -33,6 +33,7 @@ import {
 } from './fault.js';
 import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
+import { tripwireLine, tripwires, tripwiresSection, type Tripwire } from './tripwires.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
 import {
@@ -156,9 +157,11 @@ import {
 	reviewStep,
 	stoppedStep,
 	ticketStep,
+	tripwireStep,
 	type NextStep,
 	type TicketHandBack
 } from './next-step.js';
+import { reviewRuleFiles } from './base-rules.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
 import {
@@ -3559,25 +3562,32 @@ class FeatureRun {
 				tense
 			);
 		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
+		// what the pushed branch changes that no Ticket asked for, found by this code and never by a Session (docs/adr/0050); it runs whether the Review or Publish is on or off
+		const tripped = await this.tripwires(done);
+		// a paused run gets the Go back and checks again at its next push, so only a run that lets the Feature go hands it back for them
+		const handsTripwire = tripped.length > 0 && paused === null;
 		const handedIn = (tense: Tense) =>
 			stops
 				? stoppedIn(tense)
-				: handsReview && open !== null
-					? reviewSentence(open, tense)
-					: noteName !== null
-						? noteSentence(noteName, tense)
-						: null;
+				: handsTripwire
+					? tripwireSentence(tripped.length, tense)
+					: handsReview && open !== null
+						? reviewSentence(open, tense)
+						: noteName !== null
+							? noteSentence(noteName, tense)
+							: null;
 		// the branch was pushed, so its head is the draft's
 		const head = await this.tree.head();
 		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
 		const assumptions = await this.tree.assumptions();
-		const unasked = unaskedChanges(await this.tree.branchFiles(), await this.tree.branchEdits(), [
+		const unasked = unaskedChanges(await this.tree.branchEdits(), [
 			this.feature.body,
 			...done.map((t) => t.body)
 		]);
 		const body = pullBody({
 			assumptions,
 			unasked,
+			tripwires: tripped,
 			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
 			tracker,
 			feature: this.feature,
@@ -3640,6 +3650,8 @@ class FeatureRun {
 				total: this.tickets.length
 			}
 		});
+		// each Tripwire the draft now shows a person, so the Case file and the Retro can tell what held the Feature
+		if (handsTripwire) this.noteTripwires(tripped);
 		// what hands the Feature to a person, with its own Next step: one new comment, and the Status note says it
 		let ask: HandsTo | null = null;
 		if (stopped !== null) {
@@ -3712,6 +3724,8 @@ class FeatureRun {
 					next
 				}
 			};
+		} else if (handsTripwire) {
+			ask = { signal: 'human', cause: 'tripwire', ask: this.handTripwire(pull, tripped) };
 		} else if (open !== null && review !== null && review !== 'off') {
 			ask = { signal: 'human', cause: 'review', ask: this.handReview(pull, open, review, head) };
 		} else if (noteName !== null) {
@@ -4083,6 +4097,54 @@ class FeatureRun {
 			cause: reviewOpenCause(open, review),
 			// the pull request body holds the issues the Review found
 			pull: { url: pull.url, section: 'Review' },
+			next
+		};
+	}
+
+	// The Tripwires of the branch as it was pushed (docs/adr/0050): its whole diff with its base, read against the texts of the Feature and the Tickets built.
+	private async tripwires(done: readonly Ticket[]): Promise<Tripwire[]> {
+		const { changed, added } = await this.tree.branchChanges();
+		return tripwires({
+			changed,
+			added,
+			texts: [this.feature.body, ...done.map((t) => t.body)],
+			rules: reviewRuleFiles(this.setup.reviewFiles),
+			globs: [],
+			shown: []
+		});
+	}
+
+	// One Logbook entry for each Tripwire shown on the draft.
+	private noteTripwires(found: readonly Tripwire[]): void {
+		for (const t of found) {
+			this.note({
+				kind: 'tripwire',
+				file: t.file,
+				content: t.content,
+				tripped: t.kind,
+				...(t.kind === 'path' ? { guard: t.guard } : { line: t.line, pattern: t.pattern })
+			});
+		}
+	}
+
+	// A Tripwire holds the Feature for a person: the draft is open with its Review and lists each one, and the run's end gives it needs a person. Publish leaves the draft, as the body's mark says a Tripwire holds.
+	private handTripwire(pull: Pull, found: readonly Tripwire[]): Ask {
+		const next = tripwireStep(this.setup.signals);
+		const why = `its branch trips ${plural(found.length, 'Tripwire')}`;
+		const cause: Cause = 'tripwire';
+		this.deps.status.happened({
+			kind: 'needs-info',
+			feature: this.feature.id,
+			ticket: null,
+			why,
+			next,
+			cause
+		});
+		this.note({ kind: 'handed', to: 'human', why, cause });
+		return {
+			sentence: tripwireSentence(found.length),
+			cause: found.map(tripwireLine).join('\n'),
+			pull: { url: pull.url, section: 'Tripwires' },
 			next
 		};
 	}
@@ -6035,6 +6097,12 @@ function reviewSentence(open: ReviewLeftOpen, tense: Tense = 'now'): string {
 	}
 }
 
+// Why Tripwires hold the Feature: its branch changes what judges it, and no Ticket names the file.
+const tripwireSentence = (n: number, tense: Tense = 'now'): string =>
+	tense === 'now'
+		? `${plural(n, 'Tripwire')} ${n === 1 ? 'holds' : 'hold'} it for a person: its branch changes a guarded file or adds a guarded line that neither the Feature nor its Tickets name.`
+		: `${plural(n, 'Tripwire')} held it for a person, as its branch changes what no Ticket names.`;
+
 // Which Workflow wrote the note, and where it is.
 const noteSentence = (workflow: string, tense: Tense = 'now'): string =>
 	tense === 'now'
@@ -6112,8 +6180,10 @@ function assumptionsSection(
 function pullBody(p: {
 	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
 	assumptions: readonly TicketAssumptions[];
-	// the tests and check files the branch changed that no Ticket names
+	// the tests the branch edited or deleted that no Ticket names
 	unasked: readonly Unasked[];
+	// the Tripwires of the pushed branch: listed after the Review, and the publish mark says one holds
+	tripwires: readonly Tripwire[];
 	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
 	ended: string;
 	tracker: Tracker;
@@ -6216,13 +6286,15 @@ function pullBody(p: {
 	if (p.workflow !== null) parts.push(p.workflow);
 	if (p.feedback !== null) parts.push(p.feedback);
 	if (p.reviewSessions !== 'off') parts.push(reviewSection(p.reviewSessions, p.declined));
+	const tripped = tripwiresSection(p.tripwires);
+	if (tripped !== null) parts.push(tripped);
 	parts.push(costSection(p.spent, p.costs, ref, p.titleOf));
 	parts.push(featureMarker(p.feature.id));
 	// the last Review of the build, whatever a round did after it
 	const last =
 		p.reviewSessions === 'off' ? undefined : p.reviewSessions.findLast((r) => r.kind === 'review');
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
-	parts.push(publishMark({ complete: p.complete, approved }));
+	parts.push(publishMark({ complete: p.complete, approved, tripwire: p.tripwires.length > 0 }));
 	return `${parts.join('\n\n')}${FOOTER}`;
 }
 

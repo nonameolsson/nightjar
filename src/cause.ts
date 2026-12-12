@@ -70,6 +70,11 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 		move: 'See what the last run left, then give the Go again.',
 		acts: ['feature', 'go']
 	},
+	tripwire: {
+		label: 'Tripwire',
+		move: 'Read the Tripwires on the pull request: undo a change you do not want, or name its file in the Feature, then give the Go again.',
+		acts: ['pull', 'go']
+	},
 	unknown: {
 		label: 'Cause unknown',
 		move: 'Read the reason and the Next step, then do what they ask.',
@@ -90,6 +95,7 @@ export const CAUSES = [
 	'machine',
 	'passing',
 	'stranded',
+	'tripwire',
 	'unknown'
 ] as const satisfies readonly Cause[];
 

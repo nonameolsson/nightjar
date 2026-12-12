@@ -316,7 +316,7 @@ A change that no Ticket or the Feature asked for to a guarded file or pattern, s
 _Avoid_: guard, unasked change, red flag, safety check
 
 **Publish**:
-Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.
+Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, no Tripwire holds it, its Pull checks are green and no person has engaged. A Tripwire is lifted by the Feature or a Ticket naming its file; while one holds, the hidden mark the build writes in the body says so and Publish leaves the draft. Nightjar never turns a pull request back into a draft, and never merges one.
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
 
 **Evidence**:

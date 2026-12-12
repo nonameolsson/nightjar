@@ -6,6 +6,7 @@ import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt
 import type { SignalNames } from './signals.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import { takeModelText, takeOutcomeText, takesFrom, wonText } from './takes.js';
+import { GUARD_WORDS } from './tripwires.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -367,6 +368,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'stranded':
 			return {
 				line: `Stranded: the run that took this Feature at ${untilText(entry.started)} ended without an outcome${why(entry.why)}. Handed back with \`${signals.needsInfo}\`; ${entry.pushed ? 'its branch was pushed' : 'nothing was pushed'}`
+			};
+		case 'tripwire':
+			return {
+				line:
+					entry.tripped === 'path'
+						? `Tripwire shown: ${entry.file} changed, ${GUARD_WORDS[entry.guard ?? 'check']}`
+						: `Tripwire shown: ${entry.file}:${String(entry.line ?? 0)} adds ${entry.pattern ?? 'a guarded pattern'}`
 			};
 		case 'stopped':
 			return {

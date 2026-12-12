@@ -9,23 +9,31 @@ export interface PublishMark {
 	readonly complete: boolean;
 	// the last Review of the build said approve; false when it said changes, did not finish or is switched off
 	readonly approved: boolean;
+	// a Tripwire holds the Feature for a person (docs/adr/0050)
+	readonly tripwire: boolean;
 }
 
-const MARK = /<!-- nightjar-publish: complete=(yes|no) approved=(yes|no) -->/g;
+// The third field came with Tripwires: a mark written before them has two, and reads as no Tripwire.
+const MARK =
+	/<!-- nightjar-publish: complete=(yes|no) approved=(yes|no)(?: tripwire=(yes|no))? -->/g;
 
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
 // The hidden line the build writes into the pull request body.
 export function publishMark(mark: PublishMark): string {
-	return `<!-- nightjar-publish: complete=${yesNo(mark.complete)} approved=${yesNo(mark.approved)} -->`;
+	return `<!-- nightjar-publish: complete=${yesNo(mark.complete)} approved=${yesNo(mark.approved)} tripwire=${yesNo(mark.tripwire)} -->`;
 }
 
 // The mark a pull request body carries, the last one when it has several; null for a body written without one, which Publish never takes out of draft.
 export function publishMarkOf(body: string): PublishMark | null {
 	const last = [...body.matchAll(MARK)].at(-1);
 	if (last === undefined) return null;
-	return { complete: last[1] === 'yes', approved: last[2] === 'yes' };
+	return { complete: last[1] === 'yes', approved: last[2] === 'yes', tripwire: last[3] === 'yes' };
 }
+
+// Whether the mark lets Publish take the draft out of draft: complete, approved, and no Tripwire holding it.
+export const markPublishable = (mark: PublishMark | null): boolean =>
+	mark !== null && mark.complete && mark.approved && !mark.tripwire;
 
 const PUBLISHED = '<!-- nightjar-published -->';
 
@@ -46,7 +54,7 @@ export const NO_CHECKS_WAIT_MS = DEFAULT_NO_CHECKS_MINUTES * 60_000;
 export const hasTrailer = (message: string) =>
 	[...trailersOf(message).keys()].some((k) => k.startsWith(TRAILER_PREFIX));
 
-// Whether a draft meets the four conditions of Publish: the Feature was complete and the last Review approved (the body's mark), the Pull checks on the head commit finished green, and no person has engaged by reviewing, commenting or pushing. One Nightjar published already is no draft to publish; with the Conflict fix on (`conflicts`), neither is one the Code host says conflicts, which waits for that fix.
+// Whether a draft meets the conditions of Publish: the Feature was complete, the last Review approved and no Tripwire holds (the body's mark), the Pull checks on the head commit finished green, and no person has engaged by reviewing, commenting or pushing. One Nightjar published already is no draft to publish; with the Conflict fix on (`conflicts`), neither is one the Code host says conflicts, which waits for that fix.
 export function readyToPublish(
 	draft: NightjarDraft,
 	now: Date,
@@ -54,8 +62,7 @@ export function readyToPublish(
 ): boolean {
 	if (publishedByNightjar(draft.body)) return false;
 	if (o.conflicts === true && draft.conflicts === 'yes') return false;
-	const mark = publishMarkOf(draft.body);
-	if (mark === null || !mark.complete || !mark.approved) return false;
+	if (!markPublishable(publishMarkOf(draft.body))) return false;
 	if (draft.personEngaged) return false;
 	// a Code host that does not list the commits cannot say a person did not push
 	if (draft.commits === undefined || draft.commits.some((c) => !hasTrailer(c.message)))

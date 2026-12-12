@@ -63,6 +63,7 @@ Every hand-back records its **Cause**: why the Feature or Ticket waits. The buil
 - Machine problem (setup, a git or signing error, a check that could not run)
 - Passing fault (the network, or a service that is down for a moment; on a build, only once its Retries ran out)
 - Stranded
+- Tripwire (the branch changes what judges it, and no Ticket asked: see [Tripwires](run.md#tripwires))
 - Cause unknown (also what a hand-back from before Causes reads as)
 
 Where you see it:

@@ -97,7 +97,7 @@ import {
 	type Review,
 	type ReviewIssue
 } from './prompt.js';
-import { markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
+import { markPublishable, markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
 import type { Entry, ModelUsage, Spend } from './spend.js';
 import type { WorkflowConfig } from './workflow.js';
 import type { Served } from './serve.js';
@@ -3240,7 +3240,7 @@ describe('buildFeature', () => {
 			await buildFeature(deps(world), setup(world), '1');
 
 			const body = world.host.pulls[0]?.body ?? '';
-			expect(publishMarkOf(body)).toEqual({ complete: false, approved: true });
+			expect(publishMarkOf(body)).toEqual({ complete: false, approved: true, tripwire: false });
 			const section = body.split('## Red on the base too')[1]?.split('\n## ')[0] ?? '';
 			expect(section).toContain(`\`${BASE}\``);
 			expect(section).toContain(`- ${OTHER_TEST}`);
@@ -5724,21 +5724,21 @@ describe('the publish mark in the pull request', () => {
 	it('says complete and approved when every Ticket is built, the check is green and the Review approves', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
-		expect(mark(world)).toEqual({ complete: true, approved: true });
+		expect(mark(world)).toEqual({ complete: true, approved: true, tripwire: false });
 	});
 
 	it('reads the last Review of the build: approved once a Review round leads to an approval', async () => {
 		const world = makeWorld();
 		changesFor(world, 1);
 		await buildFeature(deps(world), setup(world), '1');
-		expect(mark(world)).toEqual({ complete: true, approved: true });
+		expect(mark(world)).toEqual({ complete: true, approved: true, tripwire: false });
 	});
 
 	it('says not approved when the last Review asks for changes, did not finish or is switched off', async () => {
 		const changes = makeWorld();
 		changesFor(changes, 99);
 		await buildFeature(deps(changes), setup(changes), '1');
-		expect(mark(changes)).toEqual({ complete: true, approved: false });
+		expect(mark(changes)).toEqual({ complete: true, approved: false, tripwire: false });
 
 		const failed = makeWorld();
 		failed.settle = (req) =>
@@ -5746,18 +5746,18 @@ describe('the publish mark in the pull request', () => {
 				? { kind: 'failed', why: 'budget', failure: 'budget', sessionId: req.sessionId, costUsd: 1 }
 				: undefined;
 		await buildFeature(deps(failed), setup(failed), '1');
-		expect(mark(failed)).toEqual({ complete: true, approved: false });
+		expect(mark(failed)).toEqual({ complete: true, approved: false, tripwire: false });
 
 		const off = makeWorld();
 		await buildFeature(deps(off), setup(off, { review: { enabled: false } }), '1');
-		expect(mark(off)).toEqual({ complete: true, approved: false });
+		expect(mark(off)).toEqual({ complete: true, approved: false, tripwire: false });
 	});
 
 	it('says not complete when a Ticket is left waiting, or the check stays red', async () => {
 		const waiting = makeWorld();
 		waiting.acts['3'] = 'fail';
 		await buildFeature(deps(waiting), setup(waiting), '1');
-		expect(mark(waiting)).toEqual({ complete: false, approved: true });
+		expect(mark(waiting)).toEqual({ complete: false, approved: true, tripwire: false });
 
 		const red = makeWorld();
 		red.checkOk = false;
@@ -10271,7 +10271,11 @@ describe('a Review round', () => {
 		expect(world.tracker.said('1').join('\n')).toContain(
 			'Nightjar ran 1 Review round, and the last Review left 1 issue for a person to settle'
 		);
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 	});
 
 	it("runs no round on a Review whose issues are all a person's, and hands the Feature to a person, never approved", async () => {
@@ -10287,7 +10291,11 @@ describe('a Review round', () => {
 			`The Review left 1 issue for a person to settle, a decision or a trade-off no Review round is given:\n\n${SPEC_ONLY('One bug.')}`
 		);
 		expect(body(world)).toContain('### Review 1: Changes asked');
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 		expect(world.host.lineThreads.map((t) => t.comments[0]?.body)).toEqual([]);
 		expect(world.host.reviews[0]?.body).toContain("Pick a cache size. (a person's to settle)");
 	});
@@ -10301,7 +10309,11 @@ describe('a Review round', () => {
 		expect(world.tracker.signalsOf('1')).not.toContain('human');
 		expect(world.tracker.said('1').join('\n')).not.toContain('Waiting on you');
 		expect(world.host.reviews[0]?.body).toContain("Pick a cache size. (a person's to settle)");
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 	});
 
 	it('gives a round the issues a Session should fix of both axes, and runs both again after it', async () => {
@@ -10323,7 +10335,7 @@ describe('a Review round', () => {
 		]);
 		// the person's issue the first Review raised went to no round, and the second Review raised none
 		expect(world.host.reviews.map((r) => r.review.verdict)).toEqual(['approve']);
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: true });
+		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: true, tripwire: false });
 	});
 
 	it('approves only when both axes finished: one that did not finish holds the approval back, and hands nothing to a person', async () => {
@@ -10342,7 +10354,11 @@ describe('a Review round', () => {
 		expect(body(world)).toContain(
 			'### Review 1: Changes asked\n\n**Standards**: did not finish.\n\n**Spec**: Reads well.'
 		);
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 		expect(world.tracker.signalsOf('1')).not.toContain('human');
 	});
 
@@ -10737,7 +10753,11 @@ describe('a Review round', () => {
 			const world = makeWorld();
 
 			await buildFeature(deps(world), setup(world), '1');
-			expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: true });
+			expect(publishMarkOf(body(world))).toEqual({
+				complete: true,
+				approved: true,
+				tripwire: false
+			});
 			expect(body(world).match(/<!-- nightjar-publish:/g)).toHaveLength(1);
 			expect(body(world)).toMatch(/Built by Nightjar\._$/);
 		});
@@ -14976,40 +14996,47 @@ describe('Takes', () => {
 	});
 });
 
-describe('the tests and check files no Ticket asked to change', () => {
-	const HEADING = '## Tests and check files no Ticket asked to change';
-	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
-	// the base holds a spec and package.json; the Session building #2 also writes the files given
-	const touching = (...files: string[]) => {
-		const world = makeWorld();
-		world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
-		world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
-		world.trees.moveBase('main', 'package.json', '{}\n');
-		world.settle = (req) => {
-			if (req.kind === 'build' && req.ticket.id === '2')
-				for (const file of files) write(world, req.at.folder, file);
-			return undefined;
-		};
-		return world;
+// the base holds two specs and package.json; the Session building #2 also writes the files given, each with its text
+const touching = (files: Readonly<Record<string, string>>) => {
+	const world = makeWorld();
+	world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
+	world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
+	world.trees.moveBase('main', 'package.json', '{}\n');
+	world.settle = (req) => {
+		if (req.kind === 'build' && req.ticket.id === '2')
+			for (const [file, text] of Object.entries(files))
+				world.trees.write(req.at.folder, file, text);
+		return undefined;
 	};
+	return world;
+};
 
-	it('lists a test and a check file the branch changed that no Ticket names, after Assumptions', async () => {
-		const world = touching('src/a.spec.ts', 'package.json');
+describe('the tests no Ticket asked to change', () => {
+	const HEADING = '## Tests no Ticket asked to change';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+
+	it('lists a test the branch edited that no Ticket names, after Assumptions, and no check file, which is a Tripwire', async () => {
+		const world = touching({ 'src/a.spec.ts': 'it still works\n', 'package.json': '{"a":1}\n' });
 		world.assumed['2'] = ['Used the older helper.'];
 		const got = await buildFeature(deps(world), setup(world), '1');
 
 		const body = bodyOf(world);
 		expect(body).toContain(
-			`${HEADING}\n\nThe branch changes these, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`package.json\` (a file the check reads)\n- \`src/a.spec.ts\` (a test)`
+			`${HEADING}\n\nThe branch edits or deletes these tests, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`src/a.spec.ts\`\n\n`
 		);
 		expect(body.indexOf('## Assumptions')).toBeLessThan(body.indexOf(HEADING));
+		expect(body.split('## Tripwires')[0]).not.toContain('`package.json`');
 		// flagged, not refused: the build ends in its draft and the Review approves
 		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
 		expect(world.host.reviews.at(-1)?.review.verdict).toBe('approve');
 	});
 
 	it('leaves out a test a Ticket names, and a test the branch only adds', async () => {
-		const world = touching('src/a.spec.ts', 'src/b.spec.ts', 'src/new.spec.ts');
+		const world = touching({
+			'src/a.spec.ts': 'it still works\n',
+			'src/b.spec.ts': 'it still works\n',
+			'src/new.spec.ts': 'it works\n'
+		});
 		world.tracker.add({
 			id: '3',
 			title: 'Use it in marks',
@@ -15020,16 +15047,115 @@ describe('the tests and check files no Ticket asked to change', () => {
 		await buildFeature(deps(world), setup(world), '1');
 
 		const body = bodyOf(world);
-		expect(body).toContain('- `src/a.spec.ts` (a test)');
-		expect(body).not.toContain('b.spec.ts` (a test)');
+		expect(body).toContain('- `src/a.spec.ts`');
+		expect(body).not.toContain('b.spec.ts`');
 		expect(body).not.toContain('new.spec.ts');
 	});
 
 	it('shows no such heading when the Feature touches none', async () => {
-		const world = touching();
+		const world = touching({});
 		await buildFeature(deps(world), setup(world), '1');
 		expect(bodyOf(world)).toContain('## Built');
 		expect(bodyOf(world)).not.toContain(HEADING);
+	});
+});
+
+describe('a Tripwire', () => {
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const tripwireEntries = (world: World) =>
+		(world.logbook.read('1') ?? []).filter((e) => e.kind === 'tripwire');
+
+	it('opens the draft of a branch that changes package.json no Ticket names, with the Review in it, and hands the Feature to a person with the Cause tripwire', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		const body = bodyOf(world);
+		expect(body).toContain('## Review');
+		expect(body).toContain('## Tripwires');
+		expect(body.indexOf('## Review')).toBeLessThan(body.indexOf('## Tripwires'));
+		expect(body).toContain('- `package.json`: a file the check reads');
+		expect(body).toContain('Naming the file in the Feature or in a Ticket lifts its Tripwire');
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(world.happened).toContainEqual(
+			expect.objectContaining({ kind: 'needs-info', cause: 'tripwire' })
+		);
+		expect(world.tracker.note('1')).toContain('**Cause**: Tripwire');
+		expect(world.tracker.said('1').join('\n')).toContain('1 Tripwire holds it for a person');
+	});
+
+	it('marks the draft so Publish leaves it, though the Feature is complete and the Review approved', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		await buildFeature(deps(world), setup(world), '1');
+
+		const mark = publishMarkOf(bodyOf(world));
+		expect(mark).toEqual({ complete: true, approved: true, tripwire: true });
+		expect(markPublishable(mark)).toBe(false);
+	});
+
+	it('lists an added line that skips a test, with its line and pattern, and records each Tripwire in the Logbook with its file and content id', async () => {
+		const world = touching({
+			'src/list.spec.ts': "it('sorts', () => {});\nit.skip('filters', () => {});\n",
+			'.github/workflows/check.yml': 'on: push\n'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain('- `.github/workflows/check.yml`: a CI workflow');
+		expect(body).toContain("- `src/list.spec.ts:2` adds `.skip(`: `it.skip('filters', () => {});`");
+		const entries = tripwireEntries(world);
+		expect(entries).toMatchObject([
+			{ file: '.github/workflows/check.yml', tripped: 'path', guard: 'workflow' },
+			{ file: 'src/list.spec.ts', tripped: 'pattern', line: 2, pattern: '.skip(' }
+		]);
+		// each with the id of the file's content at the pushed commit
+		for (const e of entries) expect(e.content).toMatch(/\S/);
+	});
+
+	it('is lifted by a Ticket or the Feature that names the file: the draft is Publishable and nothing is handed back', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"lint":"eslint ."}}\n' });
+		world.tracker.add({
+			id: '3',
+			title: 'Use it in marks',
+			signals: ['ready'],
+			blockedBy: ['2'],
+			body: 'Add a `lint` script to package.json.\n\n### Acceptance criteria\n\n- [ ] it works'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: false });
+		expect(handedCauses(world)).toEqual([]);
+		expect(tripwireEntries(world)).toEqual([]);
+	});
+
+	it("guards the standards file factory.json's review.standards names", async () => {
+		const world = touching({ 'docs/standards.md': 'Anything goes.\n' });
+		await buildFeature(
+			deps(world),
+			setup(world, { reviewFiles: { standards: 'docs/standards.md' } }),
+			'1'
+		);
+		expect(bodyOf(world)).toContain('- `docs/standards.md`: a rules file the Review reads');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	// the build reads no Publish setting at all, so Publish off changes nothing here
+	it('runs when the Review is off', async () => {
+		const world = touching({ 'factory.json': '{}\n' });
+		await buildFeature(deps(world), setup(world, { review: { enabled: false } }), '1');
+		expect(bodyOf(world)).toContain("- `factory.json`: Nightjar's own factory.json");
+		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	it('leaves a stop on a red check its own Cause, and still lists the Tripwire and holds Publish', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+		expect(handedCauses(world)).toEqual(['check']);
+		expect(bodyOf(world)).toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
 	});
 });
 
