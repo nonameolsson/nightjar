@@ -13,11 +13,11 @@ import {
 	readStatusNote,
 	statusNoteText,
 	strandedSentence,
+	ticketsOfNote,
 	withEarlier,
 	untilText,
 	waitingCommentText,
 	waitingOfNote,
-	withHeadline,
 	type NoteState,
 	type StatusNote,
 	type WaitingComment
@@ -124,39 +124,6 @@ describe('waitingOfNote', () => {
 		for (const state of ['building', 'paused', 'pull', 'stopped'] as const) {
 			expect(waitingOfNote(text({ state }), '2026-02-01T00:00:00Z')).toBeNull();
 		}
-	});
-});
-
-describe('withHeadline', () => {
-	const draft = headline('pull', 'Nightjar built 2 of 2 Tickets into a draft pull request.');
-	const waiting = headline('waiting', 'Nightjar could not make the Pull checks green.');
-
-	it('opens a body that has no headline with it, the rest kept', () => {
-		expect(withHeadline('Nightjar built all of #1 One.\n\n## Built', draft)).toBe(
-			`${draft}\n\nNightjar built all of #1 One.\n\n## Built`
-		);
-	});
-
-	it('swaps the headline a body opens with, and only that line', () => {
-		const body = `${draft}\n\nNightjar built all of #1 One.\n\n## Built`;
-		expect(withHeadline(body, waiting)).toBe(
-			`${waiting}\n\nNightjar built all of #1 One.\n\n## Built`
-		);
-	});
-
-	it('swaps a paused headline, its time too', () => {
-		const paused = headline('paused', 'The usage limit was reached.', '2026-10-30T09:30:00.000Z');
-		expect(withHeadline(`${paused}\n\nrest`, draft)).toBe(`${draft}\n\nrest`);
-	});
-
-	it('swaps the headline of a body with Windows line ends', () => {
-		expect(withHeadline(`${draft}\r\n\r\nrest`, waiting)).toBe(`${waiting}\r\n\r\nrest`);
-	});
-
-	it('does not take bold text that is no state word for a headline', () => {
-		expect(withHeadline('**Note**: read it.\n\nrest', draft)).toBe(
-			`${draft}\n\n**Note**: read it.\n\nrest`
-		);
 	});
 });
 
@@ -651,5 +618,30 @@ describe('reading a Status note back', () => {
 			expect(readAgain({ at, state: 'stopped', sentence: againSentence(2, 'x') })).toBeNull();
 			expect(readAgain({ at, sentence: 'Something else.' })).toBeNull();
 		});
+	});
+});
+
+describe('ticketsOfNote', () => {
+	it('reads back the Tickets a note lists, each with its state, reason and link, so a note written over it keeps them', () => {
+		const tickets = [
+			{ id: '12', title: 'Parse the config: strictly', state: 'built' as const },
+			{ id: '13', title: 'Wire it, in', state: 'building' as const },
+			{
+				id: '14',
+				title: 'Ask about it',
+				state: 'waiting' as const,
+				why: 'needs info',
+				handBack: 'https://example.com/issues/14#comment-1'
+			},
+			{ id: '15', title: 'Plain wait', state: 'waiting' as const, why: 'blocked by #14' }
+		];
+		const body = statusNoteText({ ...BARE, tickets });
+		expect(ticketsOfNote(body)).toEqual(tickets);
+		expect(ticketsOfNote(body.replaceAll('\n', '\r\n'))).toEqual(tickets);
+	});
+
+	it('reads none from a note that lists none, as a Lone issue’s', () => {
+		expect(ticketsOfNote(statusNoteText(BARE))).toEqual([]);
+		expect(ticketsOfNote('')).toEqual([]);
 	});
 });

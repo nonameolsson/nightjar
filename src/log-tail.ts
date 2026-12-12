@@ -8,6 +8,11 @@ const STAMP = /^\uFEFF?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?/;
 
 const unstamped = (line: string) => line.replace(/\r$/, '').replace(STAMP, '');
 
+// The whole log, each line without its time: what the Pull-check pass saves to a file, before `logTail` keeps only the end.
+export function wholeLog(log: string): string {
+	return log.trimEnd().split('\n').map(unstamped).join('\n');
+}
+
 export function logTail(log: string): string {
 	return log.trimEnd().split('\n').slice(-LOG_LINES).map(unstamped).join('\n');
 }

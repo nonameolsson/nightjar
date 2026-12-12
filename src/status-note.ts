@@ -67,7 +67,7 @@ export interface StatusNote {
 // When a paused run goes on, in the person's local time with its weekday and date ("Tue 1 Dec 00:00"), as every Pause says it; the date is always there, as the note is read later than it was written. `zone` is an IANA name, the machine's by default.
 export const untilText = (at: string, zone?: string): string => localStamp(new Date(at), zone);
 
-// The state word and the sentence, the line the note opens with and the pull request body will too; a pause says until when, as "**Paused** until <time>: <why>".
+// The state word and the sentence, the line the note opens with; a pause says until when, as "**Paused** until <time>: <why>". The pull request body never opens with it, as it says no state (docs/adr/0049).
 export const headline = (
 	state: NoteState,
 	sentence: string,
@@ -309,6 +309,35 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	return { current, earlier };
 }
 
+const TICKETS_SECTION = /\*\*Tickets\*\*\n\n((?:- [^\n]*(?:\n|$))+)/;
+// `- #<id> <title>: <state>`, then `, <why>` and ` ([why](<link>))` when the line has them; the title is the longest that leaves a state after it
+const TICKET_LINE =
+	/^- #(\S+) (.*): (built|building|waiting)(?:, (.*?))?(?: \(\[why\]\((\S+)\)\))?$/;
+
+// The Tickets a Status note lists, as `ticketLine` wrote them, in its order: a note written over it, such as Merged, keeps them. None on a note that lists none, as a Lone issue's does.
+export function ticketsOfNote(body: string): NoteTicket[] {
+	const lines = TICKETS_SECTION.exec(body.replaceAll('\r\n', '\n'))?.[1] ?? '';
+	return lines.split('\n').flatMap((line): NoteTicket[] => {
+		const m = TICKET_LINE.exec(line);
+		const [, id, title, state, said, link] = m ?? [];
+		if (id === undefined || title === undefined) return [];
+		if (state !== 'built' && state !== 'building' && state !== 'waiting') return [];
+		return [
+			{
+				id,
+				title,
+				state,
+				...(said === undefined ? {} : { why: said }),
+				...(link === undefined ? {} : { handBack: link })
+			}
+		];
+	});
+}
+
+// The sentence of a Feature whose pull request a person merged (docs/adr/0048), dated by the merge, which is in UTC as every date a note gives.
+export const mergedSentence = (mergedAt: string): string =>
+	`Its pull request was merged on ${mergedAt.slice(0, 10)}, so its work is on the base branch and nothing waits on anyone.`;
+
 const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+)/;
 
 // What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step, and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
@@ -327,15 +356,10 @@ export function waitingOfNote(
 	return { why: current.sentence, next, cause: causeOf(hidden(text.split('\n'), CAUSE_PREFIX)) };
 }
 
-// A pull request body whose first line is `line`, a headline: the one it opens with is replaced, and a body written before bodies opened with one gets it ahead of what it said. The rest of the body is as it was.
-export function withHeadline(body: string, line: string): string {
-	const [first = '', ...rest] = body.split('\n');
-	const cr = first.endsWith('\r') ? '\r' : '';
-	const match = HEADLINE.exec(first.slice(0, first.length - cr.length));
-	if (match !== null && stateOf(match[1] ?? '') !== undefined) {
-		return [`${line}${cr}`, ...rest].join('\n');
-	}
-	return `${line}\n\n${body}`;
+// Whether `line` is a headline: a state word in bold, then its sentence. A pull request body opened with one before it opened with the line of how the build ended (docs/adr/0049).
+export function isHeadline(line: string): boolean {
+	const match = HEADLINE.exec(line);
+	return match !== null && stateOf(match[1] ?? '') !== undefined;
 }
 
 // The note's text with its Earlier runs set to `earlier`, the rest as it was; for a change that is not a build's, such as a Source saying it happened again.

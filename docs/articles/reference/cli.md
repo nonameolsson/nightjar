@@ -206,7 +206,7 @@ usage: nightjar retro [--create] [--model M] [--effort LEVEL] [--use-api-key] [-
   --create  make it on the Tracker, with no Signal
 ```
 
-## `nightjar survey` Unreleased
+## `nightjar survey`
 
 ```
 usage: nightjar survey [PATH] [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
@@ -263,7 +263,7 @@ The page has these views, each at its own address:
 - Overview: `/#overview`
 - Fleet: `/#fleet`
 - Measures: `/#measures`
-- Survey: `/#survey` Unreleased
+- Survey: `/#survey`
 
 ## `nightjar sweep`
 

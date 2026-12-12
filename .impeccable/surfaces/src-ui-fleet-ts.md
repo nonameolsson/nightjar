@@ -9,7 +9,7 @@ related_targets: ["src/ui-style.ts"]
 
 Scope: the Fleet view of `nightjar ui` (src/ui-fleet.ts, its page script FLEET_SCRIPT; styles in the `STYLE` const of src/ui-style.ts). Mode: Operate. Visitor: a developer who opens the Fleet to find what is stuck or failing and act on it within a minute: why it failed, how often, what it cost, then Give the Go, Take over or Stop. The Fleet is a roster of the Features in play, not a history: a settled Feature (its draft opened or merged) leaves it for the Board, the Table and Measures, as a fleet roster drops a unit that has finished. Build path: code-led. The look is DESIGN.md's Colourful Ledger, unchanged; this brief settles composition only.
 
-Constraints: the same as src/ui.ts's brief (one self-contained page, no network, live swaps over server-sent events, GLOSSARY terms, WCAG AA, keyboard operable). Actions stay on a Feature's latest Build only (ADR 0021). Truthful status: a Feature's line shows its latest Build's state, never a better one.
+Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md: one self-contained page, no network, live swaps over server-sent events, GLOSSARY terms, WCAG AA, keyboard operable). Actions stay on a Feature's latest Build only (ADR 0021). Truthful status: a Feature's line shows its latest Build's state, never a better one.
 
 ## Direction contract
 

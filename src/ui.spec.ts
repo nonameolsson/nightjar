@@ -29,7 +29,7 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
-import { pullsView, watchPulls } from './ui-pulls.js';
+import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
@@ -728,14 +728,18 @@ describe('nightjar ui reads the Tracker', () => {
 			.add({ id: '2', title: 'Model', open: false })
 			.add({ id: '3', title: 'View' })
 			.add({ id: '4', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });
-	const readsOf = (tracker: ReadingTracker, fail: () => boolean = () => false) => {
+	const readsOf = (
+		tracker: ReadingTracker,
+		fail: () => boolean = () => false,
+		fault = 'gh: Bad Gateway (HTTP 502)'
+	) => {
 		const read = listsFrom(
 			() => Promise.resolve({ tracker, person: 'ann' }),
 			() => at
 		);
 		return (): Promise<Upcoming> => {
 			reads += 1;
-			return fail() ? Promise.reject(new Error('gh: Bad Gateway (HTTP 502)')) : read();
+			return fail() ? Promise.reject(new Error(fault)) : read();
 		};
 	};
 	const openOn = async (tracker: () => Promise<Upcoming>) => {
@@ -1101,6 +1105,25 @@ describe('nightjar ui reads the Tracker', () => {
 		down = false;
 		minutes[0]?.read();
 		await vi.waitFor(async () => expect(await page()).not.toContain('Bad Gateway'));
+	});
+
+	it('says a lost connection in a few words in the header, and keeps the whole fault for a hover', async () => {
+		const lost =
+			'gh could not list the assigned issues: Get "https://api.github.com/repos/o/app/issues": dial tcp 4.225.11.201:443: connect: network is unreachable';
+		let down = false;
+		await openOn(readsOf(fakeTracker(), () => down, lost));
+		await read();
+		down = true;
+		minutes[0]?.read();
+		await vi.waitFor(async () => expect(await page()).toContain('no connection to api.github.com'));
+		const header = (await page()).split('<header>')[1]?.split('</header>')[0] ?? '';
+		const stale = /<span class="read stale"[^>]*>.*?<\/span>/.exec(header)?.[0] ?? '';
+		expect(stale).toMatch(
+			/: gh could not list the assigned issues: no connection to api\.github\.com<\/span>$/
+		);
+		expect(stale).toContain(
+			'title="gh could not list the assigned issues: Get &#34;https://api.github.com'
+		);
 	});
 
 	it('says why when no read has gone well yet, in place of the lists', async () => {
@@ -1854,10 +1877,9 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		expect(rowOf('Imports')).toContain(
-			'<p class="move">Answer the questions on the Tracker, then give the Go again.</p>'
-		);
-		// other needs info leads its drawer with its Cause's move, as its row does
+		// other needs info leaves its Cause's move off its row, under its Cause's head
+		expect(rowOf('Imports').split('</article>')[0]).not.toContain('Answer the questions');
+		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
 		);
@@ -2681,14 +2703,17 @@ describe('nightjar ui Table', () => {
 	const tableHtml = async () =>
 		atTable((await get('/')).text)[1]?.split('<div class="overview">')[0] ?? '';
 
-	it('adds Table to the toggle and renders a row per Feature with six columns, what needs the person first, then in Queue order', async () => {
+	it('adds Table to the toggle and renders a row per Feature with five sortable columns and no State, what needs the person first, then in Queue order', async () => {
 		seed();
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain('<a href="#table" data-view="table">Table</a>');
 		const table = await tableHtml();
-		for (const name of ['Id', 'Title', 'State', 'Time', 'Cost', 'Outcome'])
+		for (const name of ['Id', 'Title', 'Time', 'Cost', 'Outcome'])
 			expect(table).toContain(`data-sort="${name.toLowerCase()}">${name}</button>`);
+		// each Standing heads its own rows, so no row repeats it in a column
+		expect(table).not.toContain('data-sort="state"');
+		expect(table).not.toContain('class="col-state"');
 		const ids = [...table.matchAll(/<tr data-state="(\w+)"[^>]*data-id="(\d+)"/g)].map(
 			(m) => `${m[1] ?? ''}:${m[2] ?? ''}`
 		);
@@ -2698,6 +2723,25 @@ describe('nightjar ui Table', () => {
 		expect(table).toContain('href="https://example.test/pull/31"');
 		expect(table).toContain('>draft pull request</a>');
 		expect(table).toContain('failed: check red');
+		// a row's pull request and Logbook sit in its links, which the page shows on hover or focus; neither stands beside the title
+		const pull = table.split('data-id="31"')[1]?.split('</tr>')[0] ?? '';
+		expect(pull).toMatch(
+			/<span class="ra"><a class="act ext"[^>]*>draft pull request<\/a> <a class="open book-link"/
+		);
+		expect(pull).not.toMatch(/col-title">[^]*book-link[^]*<\/td><td class="col-time"/);
+		// a row with no Ticket count says nothing, rather than that the count is unknown
+		expect(table).not.toContain('count unknown');
+	});
+
+	it('keeps a Table row quiet at rest: its links on hover or focus, its mark only while a sort mixes the Standings', () => {
+		expect(STYLE).toContain('.table tbody tr:is(:hover, :focus-within) .ra { opacity: 1; }');
+		expect(STYLE).toMatch(/\.ra \{[^}]*opacity: 0;[^}]*position: absolute;/);
+		expect(STYLE).toContain('.table td.col-title .gm { display: none; }');
+		expect(STYLE).toContain(
+			'.table:has(th button[data-sort][data-on="true"]) td.col-title .gm { display: inline-block; }'
+		);
+		// a touch screen has no hover, so the links stay in view there
+		expect(STYLE).toMatch(/@media \(hover: none\) \{\n\t\.ra \{ background: none; opacity: 1;/);
 	});
 
 	// the page script run against rows read from the served table
@@ -2728,7 +2772,7 @@ describe('nightjar ui Table', () => {
 		const item = (attr: string, k: string): { dataset: Record<string, string> } => ({
 			dataset: { [attr]: k }
 		});
-		const sorts = ['id', 'title', 'state', 'time', 'cost', 'outcome'].map((k) => item('sort', k));
+		const sorts = ['id', 'title', 'time', 'cost', 'outcome'].map((k) => item('sort', k));
 		const chips = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'].map((k) =>
 			item('chip', k)
 		);
@@ -2755,9 +2799,9 @@ describe('nightjar ui Table', () => {
 			focused: () => focused,
 			panels,
 			location,
-			load: () => {
+			load: (matchMedia: (q: string) => { matches: boolean } = noMedia) => {
 				runInStandIn(code, {
-					matchMedia: noMedia,
+					matchMedia,
 					location,
 					document: {
 						getElementById: () => panels,
@@ -2789,9 +2833,15 @@ describe('nightjar ui Table', () => {
 					setInterval: () => 0
 				});
 			},
-			click: (item: { dataset: Record<string, string> }, attr: 'sort' | 'chip' | 'pick' | 'goto') =>
+			click: (
+				item: { dataset: Record<string, string> },
+				attr: 'sort' | 'chip' | 'pick' | 'goto' | 'gfold'
+			) =>
 				panels.onclick?.({
-					target: { closest: (sel: string) => (sel === `[data-${attr}]` ? item : null) }
+					target: {
+						closest: (sel: string) =>
+							sel === `[data-${attr}]` || sel === `button[data-${attr}]` ? item : null
+					}
 				}),
 			refresh: () => message?.({ data: JSON.stringify('') }),
 			withRows
@@ -2812,7 +2862,7 @@ describe('nightjar ui Table', () => {
 		expect(order(s)).toEqual(['3', '9', '10', '31', '32']);
 		s.click(idSort, 'sort');
 		expect(order(s)).toEqual(['32', '31', '10', '9', '3']);
-		const time = defined(s.sorts[3], 'sort');
+		const time = defined(s.sorts[2], 'sort');
 		s.click(time, 'sort');
 		// 31 took 5 minutes, 32 took 10; rows with no time come last
 		expect(order(s).slice(0, 2)).toEqual(['31', '32']);
@@ -2838,6 +2888,42 @@ describe('nightjar ui Table', () => {
 			'true',
 			'false'
 		]);
+	});
+
+	it("folds a Standing's rows under its head and back, keeps the fold over a reload, and shows them while a column's sort hides the heads", async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		const table = await tableHtml();
+		// each head's name is the button that folds it
+		expect(table).toContain(
+			'<button type="button" class="gfold" data-gfold="waiting" aria-expanded="true"><i class="chev" aria-hidden="true"></i><i class="gm"></i>Waiting on you <span class="gn" data-group-count>'
+		);
+		const store: Record<string, string> = {};
+		// with reduced motion the rows fold at once, with no animation to wait for
+		const still = () => ({ matches: true, addEventListener: () => {} });
+		const s = sandbox(page, store);
+		s.load(still);
+		const hidden = () => s.rows().map((r) => `${r.dataset['id'] ?? ''}:${String(r.hidden)}`);
+		s.click({ dataset: { gfold: 'waiting' } }, 'gfold');
+		expect(hidden()).toEqual(['3:true', '32:true', '31:false', '9:false', '10:false']);
+		expect(JSON.parse(store['nightjar-table'] ?? '{}')).toMatchObject({ folded: ['waiting'] });
+		const again = sandbox(page, store);
+		again.load(still);
+		expect(again.rows().filter((r) => r.hidden)).toHaveLength(2);
+		// a column's sort mixes the Standings and hides their heads, so nothing stays folded under one
+		again.click(defined(again.sorts[0], 'sort'), 'sort');
+		expect(again.rows().filter((r) => r.hidden)).toHaveLength(0);
+		again.click(defined(again.sorts[0], 'sort'), 'sort');
+		again.click(defined(again.sorts[0], 'sort'), 'sort');
+		s.click({ dataset: { gfold: 'waiting' } }, 'gfold');
+		expect(s.rows().filter((r) => r.hidden)).toHaveLength(0);
+		// the rows leave and come back by a short fade, which reduced motion turns off
+		expect(STYLE).toContain('@keyframes row-in {');
+		expect(STYLE).toContain(
+			'.table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; }'
+		);
+		expect(STYLE).toContain('tr.group[data-folded="true"] .chev {');
 	});
 
 	it('offers the outcomes as a labelled group of buttons beside the state chips', async () => {
@@ -3132,9 +3218,7 @@ describe('nightjar ui page, more', () => {
 					.split('<tr ')
 					.slice(1)
 					.find((r) => r.includes('Retry')) ?? '';
-			expect(row).toContain(
-				'<td class="col-state">Waiting on you<span class="mover you" title="Moves next: You">'
-			);
+			expect(row).toContain('<i class="gm" title="Waiting on you"></i>');
 			expect(row).toContain('data-failed="true"');
 			expect(row).toContain('last build failed: it broke');
 		});
@@ -3213,8 +3297,10 @@ describe('nightjar ui audit fixes', () => {
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		return { page, style };
 	};
+	// the rule a selector leads, alone or first in a list (`a.act, button.act {`)
 	const rule = (style: string, selector: string) =>
-		style.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+		style.split('\n').find((l) => l.startsWith(`${selector} {`) || l.startsWith(`${selector}, `)) ??
+		'';
 
 	it('has a status region outside the panels that stays out of sight', async () => {
 		const { page, style } = await css();
@@ -6550,6 +6636,94 @@ describe('nightjar ui Logbook page', () => {
 			expect(shown).not.toContain('<button');
 		});
 
+		describe('once the Code host says its pull request merged', () => {
+			const mergedAt = '2026-12-11T10:53:00.000Z';
+			const code: PullsView = {
+				known: { reader: 'full', fault: null },
+				now: at,
+				cache: {
+					readAt: at.toISOString(),
+					open: [],
+					unsettled: [],
+					settled: {
+						'https://example.test/pull/9': {
+							feature: '261',
+							title: 'Show the Logbook',
+							mine: true,
+							state: 'merged',
+							at: mergedAt
+						}
+					}
+				}
+			};
+			const page = () =>
+				logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive }),
+					NO_LINKS,
+					undefined,
+					undefined,
+					undefined,
+					['giveGo'],
+					code
+				);
+			const merged = () => {
+				const shown = page();
+				const from = shown.search(/<(div|p) class="lb-standing/);
+				return shown.slice(from, shown.indexOf('<div class="wf-body lb-body">'));
+			};
+
+			it('leads with Merged, says the hand-back as history, and offers no choice', () => {
+				seed();
+				handed({
+					open: [{ axis: 'spec', text: 'Pick a scope.', fix: 'person' }],
+					rounds: { used: 2, limit: 3 },
+					reviewUsd: 1.53
+				});
+				const shown = merged();
+				expect(shown).toMatch(
+					/^<div class="lb-standing lb-merged lb-is-done"><p class="lb-head">.*<strong>Merged<\/strong> <span><time datetime="2026-12-11T10:53:00.000Z">/
+				);
+				expect(shown).toContain('href="https://example.test/pull/9"');
+				expect(shown).toContain(
+					'Before it merged, its last build was handed back: its Review still asks for changes.'
+				);
+				expect(shown).toContain('<summary>The Open issue it left</summary>');
+				expect(shown).toContain('Pick a scope.');
+				expect(shown).not.toContain('Handed back');
+				expect(shown).not.toContain('lb-choices');
+				expect(shown).not.toContain('Give the Go');
+				expect(shown).not.toContain('Review rounds used');
+				expect(shown).not.toContain('Last run');
+			});
+
+			it('ends the map with a Merged part, and names the Feature by its pull request', () => {
+				seed();
+				handed();
+				const shown = page();
+				// the parts' table names each part as the map does, the merge last
+				const rows = [...shown.matchAll(/data-box="[^"]+">([^<]+)<\/a>/g)].map((m) => m[1]);
+				expect(rows.at(-1)).toBe('Merged');
+				expect(rows.at(-2)).toBe('Draft pull request');
+				expect(shown).toContain(
+					'The pull request merged <time datetime="2026-12-11T10:53:00.000Z">'
+				);
+				expect(shown).toContain('<h1><b>#261</b> Show the Logbook</h1>');
+				expect(shown).toContain('<title>nightjar: Show the Logbook, Logbook of #261</title>');
+			});
+
+			it('keeps the hand-back while the pull request is open', () => {
+				seed();
+				handed();
+				const open = logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive })
+				);
+				expect(open).toContain('<strong>Handed back</strong>');
+				expect(open).not.toContain('class="lb-standing lb-merged');
+			});
+		});
+
 		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
 			const conflict = 'The draft conflicts with its base branch';
 			const stale = 'The branch changed after this Review; these may be fixed';
@@ -6920,8 +7094,10 @@ describe('nightjar ui Logbook page', () => {
 
 describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () => {
 	const styleOf = (page: string) => page.split('<style>')[1]?.split('</style>')[0] ?? '';
+	// the rule a selector leads, alone or first in a list (`a.act, button.act {`)
 	const rule = (style: string, selector: string) =>
-		style.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+		style.split('\n').find((l) => l.startsWith(`${selector} {`) || l.startsWith(`${selector}, `)) ??
+		'';
 
 	// a Session with a folded result, and a Logbook with a decision, a Session, a hand-over and its build in flight
 	const seed = () => {
@@ -7253,7 +7429,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		}
 	});
 
-	it('stops any motion under prefers-reduced-motion and carries no scroll drift', () => {
+	it('stops any movement under prefers-reduced-motion, keeping only fades, and carries no scroll drift', () => {
 		const { found } = pages();
 		for (const page of Object.values(found)) {
 			const style = styleOf(page);
@@ -7264,7 +7440,12 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			expect(moving.length).toBeGreaterThan(0);
 			const reduce = '@media (prefers-reduced-motion: reduce)';
 			const still = style.split(reduce)[1]?.split('\n')[0] ?? '';
-			for (const s of moving) expect(still, s).toContain(`${s} { animation: none`);
+			// a card that lands still fades in, without moving, so the change is seen
+			for (const s of moving)
+				expect(still, s).toMatch(
+					new RegExp(`${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{ animation: (none|fade-in )`)
+				);
+			expect(style).toMatch(/@keyframes fade-in \{ from \{ opacity: 0; \} \}/);
 			expect(page).not.toContain('scrollTop || scrollY');
 		}
 	});

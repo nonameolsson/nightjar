@@ -172,10 +172,8 @@ describe('every card says who moves next', () => {
 				'<p class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="mw" aria-hidden="true">Nightjar</span><span class="sr">Moves next: Nightjar</span></p>'
 			);
 		}
-		// the Table's one line keeps the mark alone after the Standing's word
-		expect(rowOf(html, '2')).toContain(
-			'<span class="mover you" title="Moves next: You"><i class="mv"></i><span class="sr">Moves next: You</span></span>'
-		);
+		// the Table's row leaves its Standing's usual mover unsaid, as its group's head names the Standing
+		expect(rowOf(html, '2')).not.toContain('class="mover');
 	});
 
 	it("leaves the word beside a Today card's mover room in its corner, and ends a Board row's line with it", () => {
@@ -214,13 +212,11 @@ describe('every card says who moves next', () => {
 		const html = page(lists, known);
 		expect(cardOf(html, 'pull', 'Checking')).toContain('class="mover nightjar"');
 		expect(cardOf(html, 'pull', 'Settled')).not.toContain('class="mover');
-		// the Table says the same
+		// the Table says the same: Nightjar by its mark and word, the person left unsaid
 		expect(rowOf(html, '5')).toContain(
-			'<td class="col-state">Pull request<span class="mover nightjar" title="Moves next: Nightjar">'
+			'<span class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="mw" aria-hidden="true">Nightjar</span>'
 		);
-		expect(rowOf(html, '6')).toContain(
-			'<td class="col-state">Pull request<span class="mover you" title="Moves next: You">'
-		);
+		expect(rowOf(html, '6')).not.toContain('class="mover');
 	});
 
 	it('says Nightjar for a ready draft only while Publish is on and a run watches', async () => {

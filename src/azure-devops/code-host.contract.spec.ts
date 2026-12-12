@@ -10,6 +10,7 @@ import {
 	evidenceContract,
 	feedbackContract,
 	type EvidenceLink,
+	mergedPullsContract,
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
@@ -281,6 +282,10 @@ describe('AzureReposCodeHost meets the botPulls contract', () => {
 
 describe('AzureReposCodeHost meets the pullState contract', () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(azureReposCodeHost('text')));
+});
+
+describe('AzureReposCodeHost meets the mergedNightjarPulls contract', () => {
+	for (const c of mergedPullsContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
 
 describe('AzureReposCodeHost meets the reviewThreads contract', () => {

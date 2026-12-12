@@ -1348,3 +1348,32 @@ describe('a Sweep grid’s Pull request cell', () => {
 		expect(cellOf(panelWith([{ ...row, feature: '1', checks: null }]))).toContain('class="none"');
 	});
 });
+
+describe('the Fleet’s Sweeps fault', () => {
+	it('says a lost connection in a few words, and keeps the whole fault for a hover', () => {
+		const why =
+			'gh could not list the Sweeps: Get "https://api.github.com/repos/o/app/issues": dial tcp 4.225.11.201:443: connect: network is unreachable';
+		const page = fleetPanel({
+			repos: [],
+			standingWords: {
+				shelf: 'Shelf',
+				queue: 'Queue',
+				building: 'Building',
+				waiting: 'Waiting on you',
+				pull: 'Pull request',
+				merged: 'Merged'
+			},
+			links: NO_LINKS,
+			now: new Date('2026-05-01T12:00:00Z'),
+			limits: DEFAULT_FLEET_LIMITS,
+			sweeps: { reads: [], fault: { at: '2026-05-01T11:59:00Z', why } }
+		});
+		const note = /<p class="fleetnote" data-sweeps-fault[^>]*>([^<]*)<\/p>/.exec(page);
+		expect(note?.[1]).toBe(
+			'The Sweeps could not be read: gh could not list the Sweeps: no connection to api.github.com'
+		);
+		expect(note?.[0]).toContain(
+			'title="gh could not list the Sweeps: Get &#34;https://api.github.com'
+		);
+	});
+});

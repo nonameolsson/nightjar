@@ -708,6 +708,27 @@ describe('reading the Code host', () => {
 		expect(page(await look(host, later), lists)).not.toContain('rate limited');
 	});
 
+	it('says a lost connection in a few words, and keeps the whole fault for a hover', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		const lists = await read(tracker({ '17': 'Seventeen' }));
+		await look(host);
+		const lost =
+			'gh could not list draft pull requests: Get "https://api.github.com/repos/o/app/pulls": dial tcp 4.225.11.201:443: connect: network is unreachable';
+		const broken: CodeHostReader = {
+			...reader(host),
+			openPulls: () => Promise.reject(new Error(lost))
+		};
+		const html = page(await look(broken, new Date(at.getTime() + 60_000)), lists);
+		const stale = /<span class="read stale"[^>]*>.*?<\/span>/.exec(html)?.[0] ?? '';
+		expect(stale).toMatch(
+			/: gh could not list draft pull requests: no connection to api\.github\.com<\/span>$/
+		);
+		expect(stale).toContain(
+			'title="gh could not list draft pull requests: Get &#34;https://api.github.com/repos/o/app/pulls&#34;'
+		);
+	});
+
 	it('says so when the first read fails, and that Merged is not read yet', async () => {
 		const host = new FakeCodeHost();
 		await drafted(host, '18', true);

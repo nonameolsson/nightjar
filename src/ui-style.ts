@@ -279,7 +279,6 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--purple); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
 .mover .mw { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1; }
-td.col-state .mover { margin-left: 10px; }
 .facts { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .kind { align-items: center; color: var(--ink); display: inline-flex; gap: 6px; }
 .prk { border: 1.5px solid var(--gray); display: inline-block; flex: none; height: 10px; width: 10px; }
@@ -316,12 +315,22 @@ td.col-state .mover { margin-left: 10px; }
 .table tbody tr.group:not([data-lead="true"]) th { border-top: 12px solid var(--bg); }
 .gh { align-items: center; color: var(--ink); display: flex; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; gap: 4px 8px; }
 .gm { background: var(--h); border-radius: 50%; flex: none; height: 10px; width: 10px; }
-tr[data-group="shelf"] .gm { background: none; border: 1.5px solid var(--h); }
-tr[data-group="queue"] .gm { border-radius: 2px; }
-tr[data-group="building"] .gm { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
-tr[data-group="waiting"] .gm { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
-tr[data-group="pull"] .gm { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+tr:is([data-group="shelf"], [data-state="shelf"]) .gm { background: none; border: 1.5px solid var(--h); }
+tr:is([data-group="queue"], [data-state="queue"]) .gm { border-radius: 2px; }
+tr:is([data-group="building"], [data-state="building"]) .gm { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
+tr:is([data-group="waiting"], [data-state="waiting"]) .gm { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+tr:is([data-group="pull"], [data-state="pull"]) .gm { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .gn { font-variant-numeric: tabular-nums; }
+/* a head's name folds its Standing's rows away and back: a chevron that turns, the rows fading up as they go and down, one after another, as they come back */
+.gfold { align-items: center; background: none; border: 0; border-radius: 4px; color: inherit; cursor: pointer; display: inline-flex; font: inherit; gap: 8px; margin-left: -6px; min-height: 24px; padding: 0 6px; }
+.gfold:hover { background: color-mix(in oklab, var(--h) 12%, transparent); }
+.gfold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chev { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; display: inline-block; flex: none; height: 6px; margin: -3px 1px 0; transform: rotate(45deg); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), margin 180ms cubic-bezier(0.22, 1, 0.36, 1); width: 6px; }
+tr.group[data-folded="true"] .chev { margin: 0 2px 0 0; transform: rotate(-45deg); }
+@keyframes row-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes row-out { to { opacity: 0; transform: translateY(-6px); } }
+.table tbody tr[data-motion="in"] { animation: row-in 220ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 16ms) both; }
+.table tbody tr[data-motion="out"] { animation: row-out 140ms cubic-bezier(0.5, 0, 0.75, 0) both; }
 .gt { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-weight: 400; gap: 2px 8px; margin-left: 8px; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
 .under { grid-area: under; }
@@ -420,8 +429,6 @@ td.col-outcome { color: var(--muted); max-width: 0; min-width: 12rem; width: 30%
 td.progress { max-width: 0; min-width: 15rem; width: 24%; }
 td.progress p { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 td.col-outcome a.act { flex: none; }
-td.col-title a.book-link { flex: none; margin-left: 0; }
-td.col-state::before { background: var(--h); border-radius: 50%; content: ""; display: inline-block; height: 7px; margin-right: 8px; vertical-align: 1px; width: 7px; }
 tr { --h: var(--blue); }
 tr:is([data-state="waiting"], [data-group="waiting"]) { --h: var(--ask); }
 tr:is([data-state="queue"], [data-group="queue"]) { --h: var(--purple); }
@@ -429,7 +436,7 @@ tr:is([data-state="shelf"], [data-group="shelf"]) { --h: var(--gray); }
 tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }
 tr:is([data-state="merged"], [data-group="merged"]) { --h: var(--ink); }
 tr[data-failed] { --h: var(--fault); }
-tr[data-failed] :is(td.col-state, td.col-outcome) { color: var(--fault); }
+tr[data-failed] td.col-outcome { color: var(--fault); }
 :is(th, td).col-time, td.cost, th.col-cost { text-align: right; }
 th.col-time button, th.col-cost button { flex-direction: row-reverse; }
 td.progress .cell { gap: 10px; }
@@ -442,10 +449,27 @@ td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
 .table tbody tr { height: 32px; }
 .table td.col-title { width: 22%; }
 .table td.col-outcome { width: 34%; }
-/* a row's pull request is a plain link, as Today's Merged row has it: nothing waits to be pressed there; Answer, the one thing a row asks of the person, keeps its box, 24px tall */
+/* Answer or Give the Go, the one thing a row asks of the person, is the only control a row shows at rest, 24px tall */
 .table td.col-outcome a.act { height: 24px; padding: 0 8px; }
-.table tr:not([data-state="waiting"]) td.col-outcome a.act { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
-.table tr:not([data-state="waiting"]) td.col-outcome a.act:hover { background: none; text-decoration-color: currentColor; }
+/* a row's mark stands in for its Standing only while a column's sort mixes the Standings and their heads hide */
+.table td.col-title .gm { display: none; }
+.table:has(th button[data-sort][data-on="true"]) td.col-title .gm { display: inline-block; }
+/* who moves next, only where it is not the Standing's usual (Nightjar fixing a pull request) */
+.table td.col-outcome .mover { color: var(--muted); flex: none; font-size: 12px; font-weight: 400; }
+/* the links every row has, its pull request and its Logbook, laid over the row's end on hover or focus, so at rest a row is only its facts */
+.table td.progress { position: relative; }
+.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1); }
+.table tbody tr:is(:hover, :focus-within) .ra { opacity: 1; }
+.table tbody tr:focus-within { background: var(--surface-2); }
+.ra a.act { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: auto; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.ra a.act:hover { background: none; text-decoration-color: currentColor; }
+.ra a.book-link { margin-left: 0; }
+/* with no pointer to hover, the links stay in view, but a title that opens the drawer already reaches the Logbook */
+@media (hover: none) {
+	.ra { background: none; opacity: 1; padding-left: 0; position: static; transform: none; }
+	.table tr:has(td.col-title button.open) .ra a.book-link { display: none; }
+	.table tr:has(td.col-title button.open) .ra:not(:has(> :not(.book-link))) { display: none; }
+}
 .table .filters { gap: 0 16px; margin-bottom: 8px; }
 .table .chips { gap: 4px; margin: 0; }
 .table .chips button { padding: 1px 10px; }
@@ -809,8 +833,9 @@ tr[hidden] { display: none; }
 .entry > .who a.book-link { margin-left: 0; }
 a.ext { color: inherit; text-decoration: none; }
 a.ext:hover { text-decoration: underline; }
-a.act { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-card); color: var(--ink); display: inline-flex; font-size: 12.5px; font-weight: 500; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; transition: background-color 120ms ease-out; white-space: nowrap; }
-a.act:hover { background: var(--surface-2); text-decoration: none; }
+/* an action is a link out, or a button that opens the drawer (Open the Feature): one look for both */
+a.act, button.act { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-card); color: var(--ink); cursor: pointer; display: inline-flex; font-family: inherit; font-size: 12.5px; font-weight: 500; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; transition: background-color 120ms ease-out; white-space: nowrap; }
+a.act:hover, button.act:hover { background: var(--surface-2); text-decoration: none; }
 /* Give the Go, the one action that starts work, is the page's one filled button, in the accent */
 a.act[aria-label^="Give the Go"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 a.act[aria-label^="Give the Go"]:hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
@@ -850,6 +875,8 @@ button.close:hover { background: var(--surface-2); }
 #feature-body > h2 { display: none; }
 .move { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; padding: 10px 14px; }
 .move p { margin: 4px 0; }
+/* the drawer's actions sit side by side: a gap between them, so they never touch */
+.move .act + .act { margin-left: 8px; }
 .move .mover { font-size: 13.5px; font-weight: 600; margin: 0 0 2px; }
 .move .mover.done { color: var(--muted); }
 .track { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 0; }
@@ -1298,6 +1325,10 @@ span.wm-fact .fm { vertical-align: -2px; }
 .lb-open small { color: var(--muted); font-size: 12px; }
 .lb-rounds, .lb-note { color: var(--muted); font-size: 12px; margin: 0; }
 .lb-note .pf { margin-right: 4px; }
+/* a merged Feature: the merge leads, how its last build ended is a muted line under it, and a hand-back's Open issues wait in a fold; no choices */
+.lb-standing.lb-merged { align-items: stretch; flex-direction: column; gap: 6px; }
+.lb-was summary { color: var(--muted); cursor: pointer; font-size: 12px; }
+.lb-was .lb-open { margin-top: 4px; }
 /* the choices: each its name and the line that says what it starts; Give the Go is the one button, whose own row (.sactions) sits inline in its item */
 .lb-choices { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
 .lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
@@ -1514,25 +1545,30 @@ span.wm-fact .fm { vertical-align: -2px; }
 /* Your move is flat rows, as Linear lists issues: each Cause a quiet head over a Hairline, each Feature one row split from the next by a Hairline; the amber stays on the band's mark and count */
 .causes:has(.yrow) { margin-top: 8px; padding: 0; }
 .causes > .empty { margin: 0; padding: 4px 2px; }
-.cgroup + .cgroup h3 { margin-top: 16px; }
-.cgroup h3 { align-items: center; border-bottom: 1px solid var(--line); color: var(--muted); display: flex; font-size: 12.5px; font-weight: 500; gap: 4px; margin: 0; padding: 6px 0; }
+.cgroup h3 { align-items: center; border-bottom: 1px solid var(--line); color: var(--ink); display: flex; font-size: 12.5px; font-weight: 600; gap: 4px; margin: 0; padding: 6px 0; }
+/* a group of one row has no head: the row starts the group, on a Hairline of its own */
+.cgroup.lone { border-top: 1px solid var(--line); }
+.cgroup.lone + .cgroup.lone { border-top: 0; }
+.cgroup + .cgroup:not(.lone) h3, .cgroup:not(.lone) + .cgroup.lone { margin-top: 16px; }
 .cgroup h3 .tally { background: none; color: var(--muted); font-weight: 500; min-width: 0; padding: 0; }
 .cgroup h3 .tally::before { content: "· " / ""; }
-/* a pull request's Cause wears its fact's chip, in Ink at the head's size */
-.cgroup h3 .pf { background: none; border: 0; color: var(--ink); font-size: 12.5px; font-weight: 500; padding: 0; }
+/* a pull request's Cause wears its fact's mark, with no wash: in Ink at the head's size and weight, as every other Cause's label, so no group outshouts the ones above it */
+:is(.cgroup h3, .yrow .clabel) .pf { background: none; border: 0; color: var(--ink); font-size: inherit; font-weight: inherit; line-height: inherit; padding: 0; }
 .cgroup .rows { display: grid; }
 .yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 16px; grid-template-areas: "who move act"; grid-template-columns: auto minmax(0, 1fr) auto; min-height: 40px; padding: 6px; }
 .yrow:hover { background: var(--surface-2); }
 .yrow p { margin: 0; }
 .yrow .who { grid-area: who; white-space: nowrap; }
 .yrow .who b { display: inline; font-size: 12px; margin: 0 6px 0 0; }
-/* the row's move is a sentence, not the drawer's move box that shares its class */
-.yrow .move { background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 13px; grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* the row's move is a sentence, not the drawer's move box that shares its class: in Ink, as it is what the person came for; a lone row's Cause label leads it, in Ink semibold */
+.yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: 13px; grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
 .yrow .act { align-items: center; display: flex; gap: 6px; grid-area: act; }
-.yrow .act a.act { margin-left: 0; }
-.yrow .act a.act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 6px; }
-.yrow .act a.act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }
+.yrow .clabel { font-weight: 600; margin-right: 4px; }
+.yrow .act .act { margin-left: 0; }
+.yrow .act .act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 6px; }
+.yrow .act .act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: 13px; gap: 8px; padding: 8px 12px; }
 .notice[data-notice="pause"] { background: var(--surface-2); color: var(--ink); }
@@ -1834,18 +1870,26 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .wm-svg g[class] > a:hover > .wm-box { stroke: var(--h, var(--muted)); }
 .wm-svg .wm-on > .wm-box, .wm-svg g[class] > a.wm-on > .wm-box { stroke: var(--ink); }
 .lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: 8px 12px; width: fit-content; }
+/* Merged is nobody's move, so it takes no wash: its mark carries the state */
+.lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }
 .entry.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 .tally.pulse { animation: pulse 900ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes land { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes fade-in { from { opacity: 0; } }
 @keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
 button, a.act, a.book-link, .wf-nav a, .side a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, text-decoration-color 120ms ease-out; }
 .wm-box { transition: fill 150ms ease-out, stroke 150ms ease-out; }
 button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
-#feature[open] { animation: drawer-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }
-#feature[open]::backdrop { animation: scrim-in 200ms ease-out; }
+/* The drawer slides in from the right edge and back out to it, faster out than in; the page script empties it only once it is gone (src/browser/feature.ts) */
+#feature { opacity: 0; transform: translateX(24px); transition: opacity 120ms ease-in, transform 160ms cubic-bezier(0.4, 0, 1, 1), overlay 160ms allow-discrete, display 160ms allow-discrete; }
+#feature[open] { opacity: 1; transform: none; transition: opacity 120ms ease-out, transform 260ms cubic-bezier(0.16, 1, 0.3, 1), overlay 260ms allow-discrete, display 260ms allow-discrete; }
+#feature::backdrop { opacity: 0; transition: opacity 160ms ease-in, overlay 160ms allow-discrete, display 160ms allow-discrete; }
+#feature[open]::backdrop { opacity: 1; transition-duration: 200ms; transition-timing-function: ease-out; }
+@starting-style {
+	#feature[open] { opacity: 0; transform: translateX(32px); }
+	#feature[open]::backdrop { opacity: 0; }
+}
 .wf-box.wf-in { animation: panel-in 220ms cubic-bezier(0.16, 1, 0.3, 1); }
-@keyframes drawer-in { from { opacity: 0; transform: translateX(32px); } 35% { opacity: 1; } }
-@keyframes scrim-in { from { opacity: 0; } }
 @keyframes panel-in { from { opacity: 0.35; transform: translateY(4px); } }
 /* Work in flight moves, once per building Feature: the progress ring's arc runs round its track; a card with no ring (no Tickets counted) and a Table row shuttle the running Step's fill instead. Every other building mark stands still, and a Logbook's one loop is the dashed ring round its part in flight */
 .ring-run { animation: turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-linecap: round; stroke-opacity: 0.8; stroke-width: 2; transform-box: fill-box; transform-origin: center; }
@@ -1855,8 +1899,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 @keyframes shuttle { to { background-position: 100% 0; } }
 @supports (interpolate-size: allow-keywords) {
 	:root { interpolate-size: allow-keywords; }
-	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
-	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)[open]::details-content { block-size: auto; }
+	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 200ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-in, content-visibility 200ms allow-discrete; }
+	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)[open]::details-content { block-size: auto; opacity: 1; transition: block-size 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms 40ms ease-out, content-visibility 240ms allow-discrete; }
 }
 @container board (min-width: 1080px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
@@ -1911,7 +1955,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
@@ -1954,11 +1998,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-row .wf-sum > div { display: grid; gap: 8px; grid-template-columns: 7.5rem minmax(0, 1fr); }
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
 	body { --gut: 12px; }
-	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
+	.yrow { grid-template-areas: "who who" "move act"; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
 	.yrow .who { white-space: normal; }
 	.yrow .move { white-space: normal; }
-	.yrow .act a.act:not([aria-label^="Give the Go"]) { padding: 0 12px 0 0; }
-	.yrow .act { flex-wrap: wrap; margin-top: 2px; }
+	.yrow .act .act:not([aria-label^="Give the Go"]) { padding: 0 12px 0 0; }
+	.yrow .act { flex-wrap: wrap; justify-content: flex-end; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
 	.band:is([data-band="done"], [data-band="running"]) .clock { flex-wrap: wrap; margin-top: 4px; }
@@ -1974,7 +2018,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side-pages { margin-left: 0; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
-	/* the Table stacks each row as a block: the id before the title, then its State with time and cost at the end, then its Outcome and its Progress, each a line across the phone; the column heads stay as a row of sort buttons */
+	/* the Table stacks each row as a block: the id before the title, then its Outcome with time and cost at the end, then its Progress and its links, each a line across the phone; the column heads stay as a row of sort buttons */
 	.table .scroll table { min-width: 0; }
 	.table :is(table, thead, tbody) { display: block; }
 	.table thead tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 14px; padding: 2px 8px; }
@@ -1982,17 +2026,18 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.table thead th { border: 0; padding: 0; }
 	.table tbody tr.group:not([hidden]) { display: block; height: auto; }
 	.table tbody tr.group th { display: block; }
-	.table tbody tr[data-state]:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "id title title title" "state state time cost" "out out out out" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: 6px 8px; }
+	.table tbody tr[data-state]:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "id title title title" "out out time cost" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: 6px 8px; }
 	.table tbody td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
 	.table tbody td:empty { display: none; }
 	.table tbody td:nth-child(1) { grid-area: id; }
 	.table tbody td.col-title { grid-area: title; width: auto; }
-	.table tbody td.col-state { grid-area: state; }
 	.table tbody td.col-time { grid-area: time; }
 	.table tbody td.cost { grid-area: cost; }
 	.table tbody td.col-outcome { font-size: 12.5px; grid-area: out; width: auto; }
 	.table tbody td.progress { grid-area: prog; }
 	.table td.progress .cell:empty { display: none; }
+	.table td.progress { display: flex; flex-direction: column; gap: 4px; }
+	.table td.progress:not(:has(.cell:not(:empty))):not(:has(.ra)) { display: none; }
 	/* the Fleet stacks each line as a block, not a table that scrolls sideways: the latest Build's state with when it ended and its cost, then the id and title, then the run of marks and the Standing, then the actions; the column heads go, as each line says what it holds */
 	.fleet .scroll table { min-width: 0; }
 	.fleet .scroll > table, .fleet .scroll > table > tbody, .fleet tr.fbuilds > td, .fleet table.builds, .fleet table.builds > tbody { display: block; }
@@ -2102,5 +2147,5 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.lb-body .lb-table td:empty { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .yrow.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } .ra { transition: none; } .table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; } .dk i { animation: none; } .entry.arrived { animation: fade-in 240ms ease-out; } .yrow.arrived { animation: fade-in 240ms ease-out; } .tally.pulse { animation: none; } #feature, #feature[open] { transform: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days):is(*, [open])::details-content { transition: opacity 160ms ease-out, content-visibility 160ms allow-discrete; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
 `;

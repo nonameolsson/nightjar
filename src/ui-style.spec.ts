@@ -219,7 +219,7 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.pf:is(.cf, .red) .fm { color: var(--fault); }');
 		// a head row's mark differs in shape for each Standing, as the Overview's do
 		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
-			expect(STYLE).toContain(`tr[data-group="${state}"] .gm {`);
+			expect(STYLE).toContain(`tr:is([data-group="${state}"], [data-state="${state}"]) .gm {`);
 		expect(STYLE).toContain(
 			'tr:is([data-state="pull"], [data-group="pull"]) { --h: var(--built); }'
 		);
@@ -527,19 +527,57 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
 	});
 
+	it("slides the drawer out faster than in, and leaves a Mat's fold to the page script, with no view transition", () => {
+		const ms = (rule: RegExp) => Number(rule.exec(STYLE)?.[1]);
+		const out = ms(/^#feature \{[^}]*transform (\d+)ms/m);
+		const into = ms(/^#feature\[open\] \{[^}]*transform (\d+)ms/m);
+		expect(out).toBeGreaterThan(0);
+		expect(out).toBeLessThan(into);
+		expect(STYLE).toContain(
+			'@starting-style {\n\t#feature[open] { opacity: 0; transform: translateX(32px); }'
+		);
+		// a Mat's fold moves the Mats themselves (foldInPlace in src/browser/page.ts); no view transition snapshots the page, which froze it and drew reflowed words twice
+		expect(STYLE).not.toContain('view-transition');
+	});
+
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
 		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
 		expect(STYLE).toMatch(
 			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
 		);
 		expect(STYLE).toMatch(
-			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--muted\);/m
+			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--ink\);[^}]*font-weight: 600;/m
 		);
+		// a Cause with one row has no head; its row's move leads with the label, and the move itself is Ink
+		expect(STYLE).toMatch(/^\.yrow \.clabel \{[^}]*font-weight: 600;/m);
+		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*color: var\(--ink\);/m);
 		const lists =
 			/^\.band:is\(\[data-band="done"\], \[data-band="running"\]\) \.lines \{([^}]*)\}/m.exec(
 				STYLE
 			)?.[1] ?? '';
 		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
+	});
+
+	it('draws a merged Feature’s Logbook banner as nobody’s move: no wash, the Hairline its edge, the history in a fold of Muted text', () => {
+		const rules = [...STYLE.matchAll(/^\.lb-standing\.lb-merged \{([^}]*)\}$/gm)].map((m) => m[1]);
+		expect(rules.join(';')).toContain('flex-direction: column');
+		// it comes after the banner's wash, so the plain Paper wins
+		const wash = STYLE.indexOf('.lb-standing { background: color-mix(');
+		const plain = STYLE.indexOf(
+			'.lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }'
+		);
+		expect(wash).toBeGreaterThan(-1);
+		expect(plain).toBeGreaterThan(wash);
+		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
+	});
+
+	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
+		// opacity, not display, so Tab still reaches a hidden action and shows it
+		expect(STYLE).toContain(
+			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
+		);
+		// on a phone the title takes a line, then the Cause beside its actions
+		expect(STYLE).toContain('.yrow { grid-template-areas: "who who" "move act";');
 	});
 
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
