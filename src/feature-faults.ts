@@ -1,4 +1,5 @@
 // What is wrong across a Feature's Tickets rather than in one Ticket's body (docs/ticket-contract.md): checked by `nightjar doctor FEATURE` and shown in the `nightjar ui` detail panel (`readFeature` in src/ui-tracker.ts), never before a Session.
+import { blockingFault, type BlockedTicket } from './blocking-words.js';
 import { ticketFaults } from './ticket-contract.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import { workflowLine } from './workflow.js';
@@ -57,12 +58,14 @@ function loops(open: readonly Ticket[]): Ticket[][] {
 
 // The faults across `tickets`, the whole of a Feature's Tickets: an open blocker outside them, a blocking loop,
 // an open Ticket a build would skip, no open Ticket, and a Workflow `workflows` does not name.
-// `ref` spells an item's id as the Tracker does.
+// `ref` spells an item's id as the Tracker does. `blocking`, what the Blocking Features reader (src/blocking-features.ts)
+// found of these Tickets, names each outside blocker's Feature, its pull request and where it stands; without it, only the blocker.
 export function featureFaults(
 	feature: Feature,
 	tickets: readonly Ticket[],
 	workflows: readonly string[],
-	ref: (id: ItemId) => string
+	ref: (id: ItemId) => string,
+	blocking: readonly BlockedTicket[] = []
 ): FeatureFaults {
 	const open = tickets.filter((t) => t.open);
 	const own = new Set(tickets.map((t) => t.id));
@@ -72,10 +75,15 @@ export function featureFaults(
 	for (const ticket of open) {
 		for (const blocker of ticket.blockedBy) {
 			if (blocker.open && !own.has(blocker.id)) {
-				add(
-					ticket.id,
-					`It is blocked by ${ref(blocker.id)}, which is open and not a Ticket of this Feature, so it waits until that Ticket closes, when its Feature's pull request merges; merge that, then give the Go again.`
-				);
+				const found = blocking.find((b) => b.ticket.id === ticket.id && b.blocker === blocker.id);
+				const wait = found ?? {
+					ticket,
+					blocker: blocker.id,
+					feature: null,
+					pull: null,
+					state: null
+				};
+				add(ticket.id, blockingFault(wait, ref));
 			}
 		}
 		if (!ticket.signals.includes('ready')) {
@@ -113,13 +121,15 @@ export interface TicketChecks {
 
 // The check `nightjar doctor FEATURE` runs and the Feature detail panel of `nightjar ui` shows: each open Ticket's own faults
 // (its body, then what its Feature's Tickets say of it), and the Feature's. A lone issue is its own one Ticket, so it is checked as that.
+// `blocking` is what the Blocking Features reader found of these Tickets, as `featureFaults` takes it.
 export function checkTickets(
 	feature: Feature,
 	tickets: readonly Ticket[],
 	workflows: readonly string[],
-	ref: (id: ItemId) => string
+	ref: (id: ItemId) => string,
+	blocking: readonly BlockedTicket[] = []
 ): TicketChecks {
-	const across = featureFaults(feature, tickets, workflows, ref);
+	const across = featureFaults(feature, tickets, workflows, ref, blocking);
 	const checked = new Map<ItemId, readonly string[]>();
 	for (const ticket of tickets) {
 		if (!ticket.open) continue;

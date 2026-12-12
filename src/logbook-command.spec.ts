@@ -274,6 +274,23 @@ describe('nightjar logbook --session ID', () => {
 		]);
 	});
 
+	it("indents a Helper's Moves under the Agent call that started them", async () => {
+		transcript('session-1', [
+			assistant({ type: 'tool_use', id: 'a1', name: 'Agent', input: { description: 'read log' } }),
+			{
+				type: 'assistant',
+				parent_tool_use_id: 'a1',
+				message: { content: [{ type: 'text', text: 'Reading the log' }] }
+			}
+		]);
+		record(ledgerPath(dir), ran(4, {}));
+		expect(await runNightjar(['logbook', '--session', 'session-1'], host(dir))).toBe(0);
+		expect(untimed(out.join('\n')).split('\n').slice(3)).toEqual([
+			'  Agent: read log',
+			'    Reading the log'
+		]);
+	});
+
 	it("ends a tool call the transcript's result line lists as refused with (refused), and the ledger's refused calls under its line", async () => {
 		transcript('session-1', [
 			assistant({ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'npm test' } }),

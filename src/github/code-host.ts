@@ -15,6 +15,7 @@ import type {
 	EvidenceLink,
 	FailedCheck,
 	Feedback,
+	MergedNightjarPull,
 	MergedPull,
 	NightjarDraft,
 	OpenPull,
@@ -28,8 +29,9 @@ import type {
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { firstLine, pushFault, type Run } from '../git.js';
-import { logTail } from '../log-tail.js';
+import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
 import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
@@ -202,6 +204,15 @@ const ListedPullSchema = PullSchema.extend({
 		repo: z.looseObject({ full_name: z.string() }).nullable().optional()
 	})
 });
+
+// a closed pull request as the list of them gives it: merged when it has a merge time
+const ClosedListedSchema = ListedPullSchema.extend({ merged_at: z.string().nullish() });
+
+// How many pull requests the list gives to a page, which `PAGE` asks for.
+const PAGE_SIZE = 100;
+
+// The most pages of closed pull requests one look for merges reads (50 pages of 100, so 5,000 pull requests): a run off for long enough to need more misses the merges past them.
+const MERGED_PAGES = 50;
 
 // The combined status: the latest status of each context.
 const StatusesSchema = z.looseObject({
@@ -413,9 +424,6 @@ const ConversationBodySchema = z.looseObject({
 const gone = (feedbackId: string, n: string) =>
 	new GitHubFailure(`GitHub has no ${feedbackId} on pull request #${n}.`);
 
-// Everything after it in a body is the references Nightjar placed.
-const REFERENCES_MARK = '<!-- nightjar:references -->';
-
 // A GitHub issue gets `Closes` so GitHub closes it on merge: `#N`, and one of `repo` named in full, as `#N`; one of another repo stays `owner/name#N`, which GitHub closes too. Any other Tracker's reference, such as AB#N, stays as written.
 function placed(r: TicketReference, repo: string): string {
 	if (/^#\d+$/.test(r.text)) return `Closes ${r.text}`;
@@ -425,18 +433,12 @@ function placed(r: TicketReference, repo: string): string {
 	return named.toLowerCase() === repo.toLowerCase() ? `Closes #${n}` : `Closes ${r.text}`;
 }
 
+// A line `placed` writes: `Closes #N`, or a Tracker's reference, one word that is no hidden mark.
+const isReference = (line: string) => /^(?:Closes\s+)?[^\s<]\S*$/.test(line);
+
 const toPull = (raw: z.infer<typeof PullSchema>): Pull => ({ id: raw.number, url: raw.html_url });
 
-function split(body: string): { text: string; lines: string[] } {
-	const at = body.indexOf(REFERENCES_MARK);
-	if (at < 0) return { text: body.trimEnd(), lines: [] };
-	const lines = body
-		.slice(at + REFERENCES_MARK.length)
-		.split('\n')
-		.map((l) => l.trim())
-		.filter((l) => l !== '');
-	return { text: body.slice(0, at).trimEnd(), lines };
-}
+const split = (body: string) => splitReferences(body, isReference);
 
 const join = (text: string, lines: readonly string[]) =>
 	lines.length === 0 ? text : `${text}\n\n${REFERENCES_MARK}\n${lines.join('\n')}`;
@@ -601,6 +603,35 @@ export class GitHubCodeHost implements CodeHost {
 		);
 	}
 
+	// The closed pull requests, most recently changed first, a page at a time until one changed before `since`: a merge changes a pull request, so no merge since then is further down. Those from this repo's own branches under Nightjar's prefixes that merged at or after `since` are kept.
+	async mergedNightjarPulls(since: string): Promise<MergedNightjarPull[]> {
+		const from = Date.parse(since);
+		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
+		const query = new URLSearchParams({ state: 'closed', sort: 'updated', direction: 'desc' });
+		const found: MergedNightjarPull[] = [];
+		for (let page = 1; page <= MERGED_PAGES; page += 1) {
+			const raw = await this.api.parse(
+				"list Nightjar's merged pull requests",
+				[`repos/${this.repo}/pulls?${query.toString()}&${PAGE}&page=${String(page)}`],
+				z.array(ClosedListedSchema)
+			);
+			for (const p of raw) {
+				const merged = p.merged_at == null ? NaN : Date.parse(p.merged_at);
+				if (!(merged >= from) || !own(p.head.repo?.full_name)) continue;
+				if (!this.branchPrefixes.some((prefix) => p.head.ref.startsWith(prefix))) continue;
+				found.push({
+					pull: toPull(p),
+					branch: p.head.ref,
+					body: p.body ?? '',
+					mergedAt: p.merged_at ?? ''
+				});
+			}
+			const last = raw.at(-1)?.updated_at;
+			if (raw.length < PAGE_SIZE || (last != null && Date.parse(last) < from)) break;
+		}
+		return found.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
+	}
+
 	// What the commit's check runs and commit statuses say, whatever pull request it is on, with a red one before a pending one (a failure already known does not wait for the rest), the same red conclusions the Pull checks show, and every page of both lists.
 	async commitChecks(commit: string): Promise<CommitCheckState> {
 		const path = `repos/${this.repo}/commits/${commit}`;
@@ -672,8 +703,10 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	async editBody(pull: Pull, body: string): Promise<void> {
+		// `body` may hold references blocks already, as a body read back does: the one block is made from both
+		const given = split(body);
 		const { lines } = split(await this.body(pull));
-		await this.setBody(pull, join(body.trimEnd(), lines));
+		await this.setBody(pull, join(given.text, unionLines(lines, given.lines)));
 	}
 
 	async conflicts(pull: Pull): Promise<ConflictState> {
@@ -1173,12 +1206,14 @@ export class GitHubCodeHost implements CodeHost {
 		if (job === null) return alone;
 		const log = await this.api.raw([`repos/${this.repo}/actions/jobs/${String(r.id)}/logs`]);
 		const workflow = job.workflow_name ?? '';
+		const read = log.ok && log.out.trim() !== '';
 		const failure: FailedCheck = {
 			check: workflow === '' ? job.name : `${workflow} / ${job.name}`,
 			job: job.name,
 			step: (job.steps ?? []).find((s) => RED.has(s.conclusion ?? ''))?.name ?? '',
 			// an expired log, or a token that may not read it, leaves what the check run says
-			logTail: log.ok && log.out.trim() !== '' ? logTail(log.out) : alone.logTail
+			logTail: read ? logTail(log.out) : alone.logTail,
+			...(read ? { log: wholeLog(log.out) } : {})
 		};
 		this.jobs.set(r.id, failure);
 		return failure;

@@ -11,7 +11,6 @@ import { ownLogin } from './fakes/login.js';
 import { fileLogbook } from './logbook.js';
 import { repoLine } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
-import { STOPPED_BY_A_PERSON } from './standing.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
 
@@ -82,8 +81,8 @@ function failed(root: string, feature: string, minutes = 60) {
 	});
 }
 
-// a Build a person stopped, which needs nobody and is still in play on the Fleet (one that opened its draft has left it)
-function stopped(root: string, feature: string) {
+// a Build a Pause ended, which needs nobody and is still in play on the Fleet (one that opened its draft has left it; a Stopped one waits on the person, as a Stop puts needs a person on)
+function paused(root: string, feature: string) {
 	const book = fileLogbook(root);
 	book.write({
 		at: ago(90),
@@ -97,9 +96,8 @@ function stopped(root: string, feature: string) {
 	book.write({
 		at: ago(80),
 		feature,
-		kind: 'thrownAway',
-		branch: null,
-		why: STOPPED_BY_A_PERSON
+		kind: 'paused',
+		why: 'the daily cap'
 	});
 }
 
@@ -127,8 +125,8 @@ const get = async (path = '/') =>
 // The Fleet over five repos: the Home repo (app) with a draft and no need, web with two Failed Features, billing and cache with one each, api with a draft and no need
 async function five() {
 	const [app, api, web, billing, cache] = [repo(), repo(), repo(), repo(), repo()];
-	stopped(app, '1');
-	stopped(api, '40');
+	paused(app, '1');
+	paused(api, '40');
 	failed(web, '10');
 	failed(web, '11');
 	failed(billing, '20');

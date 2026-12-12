@@ -217,7 +217,7 @@ function timeline(found: SessionPassages, runs: SessionView['runs']): Html {
 				: html`<ol class="tx-list" aria-labelledby="resume-${resume.n}">${passages.map((p) => passageItem(p, folds, first, loops))}</ol>`;
 		return html`<div class="tx-part">${resumeHeading(resume.n, runs[resume.n - 1], passages.length)}${list}</div>`;
 	});
-	return html`<section class="tx-timeline" aria-labelledby="transcript-h"><h2 class="part" id="transcript-h">Transcript <small>${escape(passagesText(found.passages.length))} · ${escape(callsText(found.calls.length))}</small></h2>${loopBar(found)}<p class="tx-keys"><small>Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</small></p>${parts}</section>`;
+	return html`<section class="tx-timeline" aria-labelledby="transcript-h"><h2 class="part" id="transcript-h">Transcript <small>${escape(passagesText(found.passages.length))} · ${escape(callsText(found.calls.length))}</small></h2>${loopBar(found)}<p class="tx-keys sr">Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</p>${parts}</section>`;
 }
 
 const linesText = (text: string) => count(text.split('\n').length, 'line', 'lines');
@@ -306,6 +306,23 @@ function outputPre(
 	return html`<p class="tx-jump"><a href="#${end}" data-end="${end}">Jump to the end of the output <small>${escape(count(lines.length, 'line', 'lines'))}</small></a></p><pre${className}>${joinHtml(shown, html`\n`)}</pre>`;
 }
 
+// A Helper's Moves, nested under the `Agent` call that started them and set apart from the Session's own: what it said, each call it made, and in full what came back.
+function helperMoves(call: ToolCall): Html {
+	const moves = call.helper ?? [];
+	if (moves.length === 0) return html``;
+	const items = moves.map((m) =>
+		m.kind === 'text'
+			? html`<li class="said"><p dir="auto">${escape(m.text)}</p></li>`
+			: m.kind === 'tool'
+				? html`<li class="call"><code>${escape(m.text)}</code>${m.refused === true ? html` <span class="tag">refused</span>` : ''}</li>`
+				: html`<li class="out${m.failed === true ? ' failed' : ''}"><details><summary>${m.failed === true ? 'Failed' : 'Output'}</summary><pre dir="auto">${escape(m.text)}</pre></details></li>`
+	);
+	return section(
+		html`Helper's moves`,
+		html`<ol class="tx-helper" aria-label="Helper's moves">${joinHtml(items)}</ol>`
+	);
+}
+
 // What a Tool call holds, whole, as its kind reads best: an edit or a write as its change, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
 function callBody(call: ToolCall): Html {
 	const result = (log: boolean) =>
@@ -325,7 +342,7 @@ function callBody(call: ToolCall): Html {
 		return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, call.result === '' ? nothing : outputPre(call, ' class="tx-code"', readLines(call.result)))}`;
 	if (call.kind === 'subagent') {
 		const prompt = field(call, 'prompt');
-		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : wordsProse(prompt))}${section(html`Answer`, call.result === '' ? nothing : wordsProse(call.result))}`;
+		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : wordsProse(prompt))}${helperMoves(call)}${section(html`Answer`, call.result === '' ? nothing : wordsProse(call.result))}`;
 	}
 	return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, result(false))}`;
 }
@@ -389,31 +406,58 @@ function aboutOf(resume: number, session: string, runs: SessionView['runs']): Ab
 	return { session, feature: run?.feature ?? null, ticket: run?.ticket ?? null };
 }
 
+// Every line's pane detail, in the Transcript's order, each with its address; `first` is the one shown before any is chosen.
+function details(
+	found: SessionPassages,
+	runs: SessionView['runs'],
+	session: string,
+	first: string
+): { readonly at: string; readonly html: Html }[] {
+	const loops = inLoops(found.loops);
+	return found.passages.flatMap((p) => {
+		const about = aboutOf(p.resume, session, runs);
+		const words = `passage-${String(p.n)}`;
+		return [
+			...(p.words === '' ? [] : [{ at: words, html: wordsDetail(p, first === words, about) }]),
+			...p.calls.map((c) => {
+				const at = `call-${String(c.n)}`;
+				return {
+					at,
+					html: callDetail(c, first === at, about, loopsNote(loops.get(c.n) ?? [], found))
+				};
+			})
+		];
+	});
+}
+
+// How the pane is drawn: `all` holds every line's detail, hidden but the first; `chosen` holds only the first, and the page's script asks `lines` (`/sessions/<id>/lines/`) for a line's detail when it is selected, so a Transcript of hundreds of Tool calls is not drawn, nor sent again on each push of a running Session, in full.
+export type PaneDetails =
+	{ readonly kind: 'all' } | { readonly kind: 'chosen'; readonly lines: string };
+
 // The timeline and the pane, or a plain line when the Transcript has nothing to show yet.
 export function transcriptView(
 	found: SessionPassages,
 	runs: SessionView['runs'],
-	session: string
+	session: string,
+	pane: PaneDetails = { kind: 'all' }
 ): Html {
 	if (found.passages.length === 0)
 		return html`<h2 class="part">Transcript</h2><p class="empty">The Transcript has nothing to show yet.</p>`;
-	const loops = inLoops(found.loops);
-	const first = firstLine(found);
-	const details = found.passages.flatMap((p) => {
-		const about = aboutOf(p.resume, session, runs);
-		return [
-			...(p.words === '' ? [] : [wordsDetail(p, first === `passage-${String(p.n)}`, about)]),
-			...p.calls.map((c) =>
-				callDetail(
-					c,
-					first === `call-${String(c.n)}`,
-					about,
-					loopsNote(loops.get(c.n) ?? [], found)
-				)
-			)
-		];
-	});
-	return html`<div class="tx-view">${timeline(found, runs)}<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0">${details}</section></div>`;
+	const first = String(firstLine(found));
+	const all = details(found, runs, session, first);
+	const shown = pane.kind === 'all' ? all : all.filter((d) => d.at === first);
+	const lines = pane.kind === 'all' ? '' : html` data-lines="${escape(pane.lines)}"`;
+	return html`<div class="tx-view">${timeline(found, runs)}<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0"${lines}>${joinHtml(shown.map((d) => d.html))}</section></div>`;
+}
+
+// One line's pane detail, shown, as `/sessions/<id>/lines/<passage-n|call-n>` serves it to the page's script; null for an address the Transcript has no line at.
+export function transcriptDetail(
+	found: SessionPassages,
+	runs: SessionView['runs'],
+	session: string,
+	at: string
+): Html | null {
+	return details(found, runs, session, at).find((d) => d.at === at)?.html ?? null;
 }
 
 // The Transcript's own script, src/browser/transcript.ts: it selects a line, answers the keys and copies a line as text.

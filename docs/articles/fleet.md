@@ -1,0 +1,76 @@
+# The Fleet
+
+Find a Build that is stuck or failing, and Stop it, Give the Go again or Take it over. This is the one place `nightjar ui` writes to your Tracker.
+
+## What a line shows
+
+The Fleet lists each Feature still in play: one whose latest Build Failed, was Handed back, Stopped or Paused, is Building, or is Queued. Each is one line on its repo's shelf, with its Builds drawn as a run of marks. The buttons act on the Feature's latest Build.
+
+- **Marks.** Each mark in the run is one Build, oldest first, the latest ringed, in the shape and colour of its state: **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** (a square with a square at its heart) and **Paused**, as the Logbook names them. A Feature with one Build draws one mark. The marks link to each Build in the Logbook but stay out of the Tab order, as the opened Builds hold the same links.
+- **Builds history.** Open a line (the arrow at its start) to read its Builds newest first, each with how long it ran (`<1m`, `3m 20s`, `41m`) and the reason it ended. A reason a newer Build gave again reads "Same reason as the 3rd Build". The pull request is linked once, on the newest Build that shows it.
+- **When.** How long ago the latest Build ended, if it ended today (the time is in its tooltip); the day and time for an earlier one; how long it has run, for one that is Building.
+- **Standing.** Shown only where it says more than the state beside it, so a Queued Build of a Feature in the Queue, or a Building one in Building, leaves it blank. While a Build runs a Workflow, the line names its Step and where that is among them, such as "lint-fix, Step 1 of 3", under Standing.
+- **Title and id.** A Feature whose title the page has not read yet says "title not read yet" rather than its id twice. The id opens the Feature on the Tracker in a new tab.
+- **Cost.** A Building line's cost includes the Session in flight, estimated from its Transcript until its ledger line is written, marked with `~` (such as `~$13.85`). Before either says anything it shows "—", not known until its first Session ends, rather than $0.00. A Queued Feature that has not run yet leaves its cost blank.
+- **Repos.** When the run builds in more than one repo, the sidebar lists them under **Repos**, the Home repo first and then the others by how many of their Features need you, with that count beside Waiting on you's amber diamond. A repo the page cannot read shows the diamond and says why. A repo opens the Fleet with its Repo menu set to it (`/?repo=<name>#fleet`), which stays your choice as one made in the menu does; on a phone the repos are one menu. Every repo's lines share their columns.
+- **On a phone** each line stacks as a block instead of a table you scroll sideways: the latest Build's state with when it ended and its cost, then the id and title, then why it ended, then the run of marks and the Standing, then the buttons, packed from the left, the one the Cause's move names first and widest.
+
+A Feature whose latest Build opened its draft, or whose draft merged, is settled: it has left the Fleet. You find it on the Board, the Table and Measures, and its history on its Logbook page. When every Feature is settled, the Fleet says nothing is in play.
+
+## Why a Build ended, and what to do
+
+Under a line whose latest Build Failed or was Handed back, a row gives:
+
+- the Cause its Logbook recorded (such as **Machine problem** or **Stranded**) and the reason, to two lines;
+- what to do about it, such as "Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again."
+
+The move always sits under the reason. A Build that ended with no outcome reads as Stranded. A Stopped or Paused line that waits on you gets a reason row too, saying what ended it and that Give the Go builds it again.
+
+A Building line can be **Stuck** or **Costly**, each marked in words beside its state with a shape of its own, and each gets the same row:
+
+- **Stuck**: nothing has been written to its Logbook or its Transcript for your Stuck time. Open its Logbook, and Stop it if it hangs.
+- **Costly**: what its running work has cost against its cap. Stop it, or let it run on to its cap, where Nightjar hands it back to you.
+
+Where more than one Feature in play shares a Cause and each offers Give the Go, the row offers **Give the Go to the 2 Features with this Cause**: after fixing one shared cause (a machine problem, say), one button, pressed twice, gives the Go to them all.
+
+## The health strip and filters
+
+The strip at the top counts the Features that **need you**, are **building now** or are **queued**. Each count is a switch, drawn as a chip, that shows only those Features; press more than one and the lines of each show.
+
+A Feature needs you when it waits on you as Today's Your move counts it (in Waiting on you, which a Stop or a Take over puts it in, or in a pull request that asks more of you than a review), when its latest Build Failed and it is not back in the Queue, or when it is Stuck or Costly. Its line is washed: red for a Failed Build, amber otherwise.
+
+So the Fleet's count and Today's differ only where that says: the Fleet adds Stuck and Costly Builds and a Failed one Today has not placed, and Today adds Features the Fleet does not list (one whose draft opened, or one with no Build on this machine).
+
+- **Order.** The lines that need you come first in each repo, those spending money now first: Costly, Stuck, then Failed, Handed back and the rest that wait on you; then Building, then Queued.
+- **Spend.** After the switches, in plain text, come the Features that failed in the last 24 hours and the spend today. Where the Fleet lists more than one repo, the spend opens each repo's beneath the strip; Escape or a click elsewhere closes it.
+- **Show every Feature's Builds**, beside the count of Features in play, opens every line's Builds, and then hides them.
+- **Filters.** The **Repo** menu (with more than one repo) and **More filters**, which opens menus that narrow the lines by when their latest Build started, Feature (one whose title is not read yet says so), base branch and Sweep. While a filter is on, a line says how many Features show, and **Clear filters** takes every filter off. Filters that leave no line say so, with Clear filters beside the words.
+
+The column heads are drawn once, over the first shelf.
+
+## Keys
+
+**j** and **k** (or the up and down arrows, from a line's open button) move between the lines shown. **o** opens or closes the line you are on. **g**, **t** and **s** move onto its Give the Go, Take over or Stop and ask; the same key again presses it.
+
+## Stop, Give the Go, Take over
+
+- **Stop** (a Building Build) asks the run that holds its Slot to end it. The running Session ends, the Tickets already committed stay on the branch, and the Session's uncommitted work is thrown away (kept on an attempt branch, as on Ctrl-C). The Slot takes the next Feature, the Feature gets needs a person and loses agent-working, so it waits on you, and its Logbook records the Stop. The Build turns Stopped. A Stop that comes after the Build ended changes nothing and says so.
+- **Give the Go** (a Failed, Handed back or Stopped Build whose Feature has no Go and is not building) clears needs info and needs a person and puts the Go on its Feature.
+- **Take over** (a Queued, Building or Failed Build) takes the Go off and puts needs a person on it.
+
+Give the Go and Take over are Signals written in your name when you press the button. They are offered only on the Feature's latest Build, since they act on the Feature, and never on a Feature whose pull request has merged. A Draft opened Build is not on the Fleet, so Take over on one is on its Session's page: it keeps Nightjar from going on with the draft by itself, as a Feature that needs a person is left alone.
+
+The buttons keep their places from line to line, all one width: Take over first, then Give the Go or Stop (no line offers both). The one the line's Cause names in its move (Give the Go after a Machine problem, Take over for Out of reach, Stop on a Costly Build) has a dark border and bold words.
+
+Each of the three asks for a second press before it acts ("Stop it?", "Give the Go?", "Take it over?"), and waits for it: an ask is called off by Escape or by a click or focus elsewhere, never by a clock.
+
+### What the page says about a press
+
+- A row beneath the line says how it went: what is on its way ("Stopping #283, Invoice PDFs…", with the Building mark until the Build ends), then the outcome, with the Tracker's reason when it refused, or what to do next when the page itself could not take the press (ADR 0021).
+- The row goes once the line moves on (a Stop that went through turns it Stopped). A fault stays until then, or until you dismiss it.
+- Focus stays on the button you pressed or, when the line leaves, moves to the next line's open button.
+- A press can take its line off the Fleet: Take over on a Queued line takes the Go off, so the Feature waits on you and has no Build in play. A notice pinned at the foot of the Fleet says where it went ("Taken over #275, Saved filters v2. It left the Fleet and waits on you on Today.") with **Give the Go** to undo it in one press. It stays until you dismiss it or press again, never on a clock. The reason row's Give the Go to every Feature with a Cause says its progress and outcome there too.
+
+### On a Session's page
+
+A Session's page offers the same three buttons in its header, on the Session's Build, on the same terms: only where that Build is the Feature's latest, and each where the Feature's line would offer it. They post the same write, which checks each press again. The page refuses a write whose `Origin` or `Sec-Fetch-Site` header names another site.

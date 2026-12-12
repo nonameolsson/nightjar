@@ -281,6 +281,24 @@ describe('nightjar retro', () => {
 		]);
 	});
 
+	it("keeps a Helper's Moves in a failure's Transcript tail apart, marked as the Helper's", async () => {
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		const line = (parent: string | null, ...content: object[]) =>
+			JSON.stringify({ type: 'assistant', parent_tool_use_id: parent, message: { content } });
+		const agent = { type: 'tool_use', id: 'a1', name: 'Agent', input: { description: 'read log' } };
+		const lines = [
+			line(null, { type: 'text', text: 'Handing the log off.' }, agent),
+			line('a1', { type: 'text', text: 'FAIL x' }),
+			line(null, { type: 'text', text: 'Fixing x.' })
+		];
+		writeFileSync(join(root, '.factory', 'logs', 's-1.jsonl'), `${lines.join('\n')}\n`);
+		const { run, asked } = retro([entry()]);
+		await run();
+		expect(asked[0]?.failures[0]?.tail).toBe(
+			['Handing the log off.', 'Agent: read log', '[Helper] FAIL x', 'Fixing x.'].join('\n')
+		);
+	});
+
 	it('lists the latest 20 failures and counts the rest', async () => {
 		const many = Array.from({ length: 23 }, (_, i) =>
 			entry({ session: `s-${String(i)}`, at: ago((23 - i) * 1000) })

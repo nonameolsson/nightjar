@@ -450,8 +450,21 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		return {
 			assignees: (raw.assignees ?? []).map((a) => a.login),
 			signals: this.signalsOf(raw),
-			...(parent === undefined ? {} : { parent })
+			...(parent === undefined ? {} : { parent }),
+			...(raw.state === 'closed' ? { closed: true as const } : {})
 		};
+	}
+
+	// The issue itself when it has sub-issues, else its sub-issue parent; none for an issue with neither, such as a lone issue.
+	async featureOf(id: ItemId): Promise<Feature | null> {
+		const at = this.at(id);
+		const raw = await this.read(at);
+		if ((raw.sub_issues_summary?.total ?? 0) > 0) return this.toFeature(raw, at.repo);
+		return raw.parent_issue_url
+			? this.feature(
+					this.idOf(repoOfApiUrl(raw.parent_issue_url) ?? at.repo, numberOf(raw.parent_issue_url))
+				)
+			: null;
 	}
 
 	async tickets(featureId: ItemId): Promise<Ticket[]> {

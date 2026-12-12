@@ -2,7 +2,8 @@
 
 export const repoLine = (repo: string): string => `**Repo:** ${repo}`;
 
-const LINE = /^(?:\*\*)?Repo:(?:\*\*)?[ \t]*(.*?)\s*$/im;
+// the rest of the line, trimmed where it is read: no two parts of the pattern take the same space, so a long run of spaces or tabs costs linear time
+const LINE = /^(?:\*\*)?Repo:(?:\*\*)?(.*)$/im;
 
 // a repo as a Code host spells it: one to three parts joined by `/` (`owner/name`, `project/repo`, `organization/project/repo`, or a repo's name alone)
 const NAME = /^[^\s/]+(?:\/[^\s/]+){0,2}$/;
@@ -14,7 +15,10 @@ export function repoOf(body: string): Repo | null {
 	const found = LINE.exec(body);
 	if (found === null) return null;
 	// a name in backticks is read as the name
-	const repo = (found[1] ?? '').replace(/^`(.*)`$/, '$1').trim();
+	const repo = (found[1] ?? '')
+		.trim()
+		.replace(/^`(.*)`$/, '$1')
+		.trim();
 	if (repo === '') return { fault: 'its `**Repo:**` line names no repo' };
 	if (!NAME.test(repo)) {
 		return { fault: `its \`**Repo:**\` line names \`${repo}\`, which is no repo name` };
@@ -29,7 +33,7 @@ export function repoOfItem(id: string): string | null {
 	return QUALIFIED_ITEM.exec(id)?.[1] ?? null;
 }
 
-const REPOS_LINE = /^(?:\*\*)?Repos:(?:\*\*)?[ \t]*(.*?)\s*$/im;
+const REPOS_LINE = /^(?:\*\*)?Repos:(?:\*\*)?(.*)$/im;
 
 export type Repos = { readonly repos: readonly string[] } | { readonly fault: string };
 

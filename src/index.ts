@@ -44,6 +44,7 @@ export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';
 export { botPullsContract } from './contract/bot-pulls.js';
 export { pullStateContract } from './contract/pull-state.js';
+export { mergedPullsContract } from './contract/merged-pulls.js';
 export { reviewThreadsContract } from './contract/review-threads.js';
 export { commitChecksContract } from './contract/commit-checks.js';
 export { releaseStateContract } from './contract/release-state.js';

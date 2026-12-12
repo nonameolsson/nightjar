@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { readArticle, readIndex } from './reader.js';
+import { readArticle, readIndex } from '../../src/handbook/reader.js';
 import { articlePages, blockTexts, local, lonelyHeading, squash } from './site-test.js';
 
 describe('articlePages', () => {

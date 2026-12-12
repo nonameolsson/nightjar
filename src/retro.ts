@@ -44,7 +44,7 @@ import {
 	writeRetroRecord
 } from './retro-record.js';
 import { say, why } from './say.js';
-import { renderSession } from './session-render.js';
+import { markedText, renderSession } from './session-render.js';
 import { ledgerWriter, runSession, sleepFor } from './session-runner.js';
 import { onNoFeature, sessionEndOf, type Entry, type Spend } from './spend.js';
 
@@ -98,7 +98,8 @@ function tailOf(root: string, session: string): string {
 	}
 	const lines = renderSession(text.split('\n'), 'full')
 		.slice(-TAIL_LINES)
-		.map((l) => (l.text.length > LINE_CHARS ? `${l.text.slice(0, LINE_CHARS - 1)}…` : l.text))
+		.map(markedText)
+		.map((text) => (text.length > LINE_CHARS ? `${text.slice(0, LINE_CHARS - 1)}…` : text))
 		.join('\n');
 	return lines.length > TAIL_CHARS ? lines.slice(-TAIL_CHARS) : lines;
 }

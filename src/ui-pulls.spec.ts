@@ -442,6 +442,39 @@ describe('a Pull request row, two lines', () => {
 	});
 });
 
+describe('the "Waits on Feature" line on Pull request and Merged cards', () => {
+	it('is on the Pull request card of a draft whose Feature waits on a Blocking Feature that is on the page, and never on a Merged card', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		host.merge(await drafted(host, '18', true), ago(1));
+		const read17 = await readUpcoming(
+			{
+				tracker: tracker({ '17': 'Seventeen', '21': 'Twenty-one' }, { '18': 'Eighteen' }),
+				person: 'ann'
+			},
+			() => at
+		);
+		const blocking = new Map([
+			['17', ['21']],
+			['18', ['21']]
+		]);
+		const html = page(await look(host), { last: { ...read17, blocking }, fault: null });
+		expect(cardOf(html, 'pull', 'Seventeen')).toMatch(
+			/<p class="meta waits">Waits on Feature <button type="button" class="open" data-feature="21"[^>]*>#21<\/button><\/p>/
+		);
+		// the Merged card, which Nightjar titles as its pull request is
+		expect(cardOf(html, 'merged', 'Feature 18')).toContain('merged');
+		expect(cardOf(html, 'merged', 'Feature 18')).not.toContain('Waits on');
+	});
+
+	it('is on no card of a Feature with no open Ticket that waits', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		const html = page(await look(host), await read(tracker({ '17': 'Seventeen' })));
+		expect(html).not.toContain('Waits on');
+	});
+});
+
 describe('Merged and a pull request closed unmerged, from asking the Code host once', () => {
 	it('stands a pull request merged 3 days ago in Merged, newest first, and drops one merged 8 days ago', async () => {
 		const host = new FakeCodeHost();
@@ -673,6 +706,27 @@ describe('reading the Code host', () => {
 		expect(html).toContain('rate limited');
 		// the next read that goes well clears it
 		expect(page(await look(host, later), lists)).not.toContain('rate limited');
+	});
+
+	it('says a lost connection in a few words, and keeps the whole fault for a hover', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		const lists = await read(tracker({ '17': 'Seventeen' }));
+		await look(host);
+		const lost =
+			'gh could not list draft pull requests: Get "https://api.github.com/repos/o/app/pulls": dial tcp 4.225.11.201:443: connect: network is unreachable';
+		const broken: CodeHostReader = {
+			...reader(host),
+			openPulls: () => Promise.reject(new Error(lost))
+		};
+		const html = page(await look(broken, new Date(at.getTime() + 60_000)), lists);
+		const stale = /<span class="read stale"[^>]*>.*?<\/span>/.exec(html)?.[0] ?? '';
+		expect(stale).toMatch(
+			/: gh could not list draft pull requests: no connection to api\.github\.com<\/span>$/
+		);
+		expect(stale).toContain(
+			'title="gh could not list draft pull requests: Get &#34;https://api.github.com/repos/o/app/pulls&#34;'
+		);
 	});
 
 	it('says so when the first read fails, and that Merged is not read yet', async () => {

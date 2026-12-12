@@ -14,6 +14,71 @@
 	const panels = document.getElementById('panels') ?? document.createElement('div');
 	const stacked = matchMedia('(max-width: 899px)');
 	const links = () => Array.from(panels.querySelectorAll<HTMLAnchorElement>('.tx-list a[data-at]'));
+	// a pane drawn with only its first line's detail (`data-lines`) asks the server for a line's detail when it is selected; what came back is kept until a running Session's page draws its Transcript again, when a line may have changed
+	const fetched = new Map<string, string>();
+	let wanted: string | null = null;
+	// puts one line's detail into the pane, as markup the server wrote, and shows it alone
+	// the line shown before stays while the one chosen is read, so the pane never goes blank
+	const show = (pane: HTMLElement, at: string) => {
+		const all = Array.from(pane.querySelectorAll<HTMLElement>('.tx-detail'));
+		if (!all.some((d) => d.dataset.at === at)) return false;
+		for (const d of all) d.hidden = d.dataset.at !== at;
+		return true;
+	};
+	const fetchDetail = (pane: HTMLElement, at: string, then: () => void) => {
+		const base = pane.dataset.lines;
+		if (base === undefined) return;
+		wanted = at;
+		const put = (markup: string) => {
+			// a later choice wins over an answer that came back late
+			if (wanted !== at) return;
+			const t = document.createElement('template');
+			t.innerHTML = markup;
+			pane.append(t.content);
+			pane.removeAttribute('aria-busy');
+			show(pane, at);
+			then();
+		};
+		const known = fetched.get(at);
+		if (known !== undefined) {
+			put(known);
+			return;
+		}
+		pane.setAttribute('aria-busy', 'true');
+		// what the pane says of a line it could not read, made as elements so the address is never markup
+		const failed = () => {
+			if (wanted !== at) return;
+			const article = document.createElement('article');
+			article.className = 'tx-detail';
+			article.dataset.at = at;
+			const said = document.createElement('p');
+			said.className = 'empty';
+			said.textContent = 'This line could not be read. Reload the page to try again.';
+			article.append(said);
+			pane.append(article);
+			pane.removeAttribute('aria-busy');
+			show(pane, at);
+			then();
+		};
+		// a fetch that cannot start (an address the page cannot reach) fails as one that came back wrong does
+		let asked: Promise<Response>;
+		try {
+			asked = fetch(base + at, { headers: { accept: 'text/html' } });
+		} catch {
+			failed();
+			return;
+		}
+		asked.then((r) => {
+			if (!r.ok) {
+				failed();
+				return;
+			}
+			r.text().then((markup) => {
+				fetched.set(at, markup);
+				put(markup);
+			}, failed);
+		}, failed);
+	};
 	const select = (at: string | null, how: How) => {
 		const all = links();
 		const link = all.find((a) => a.dataset.at === at) || all[0];
@@ -29,8 +94,12 @@
 			else a.removeAttribute('aria-current');
 		}
 		if (pane) {
-			for (const d of pane.querySelectorAll<HTMLElement>('.tx-detail'))
-				d.hidden = d.dataset.at !== link.dataset.at;
+			const at = link.dataset.at ?? '';
+			wanted = at;
+			if (!show(pane, at))
+				fetchDetail(pane, at, () => {
+					pane.scrollTop = 0;
+				});
 			pane.scrollTop = 0;
 		}
 		const address = link.dataset.at;
@@ -51,6 +120,7 @@
 	select(first, { scroll: first !== null, open: first !== null, person: first !== null });
 	// a running Session's page drew its Transcript again: the line it names is selected, as the page and not the person chose it
 	panels.addEventListener('transcript-drawn', (e) => {
+		fetched.clear();
 		if (e instanceof CustomEvent && typeof e.detail === 'string') select(e.detail, {});
 	});
 	panels.addEventListener('click', (e) => {

@@ -1,0 +1,27 @@
+# When the check is red
+
+What Nightjar does when your repo's check fails on tests the Feature did not touch, and how a red base reaches you once.
+
+Most of the time a red check goes to a fix round (see [Limits](limits.md)). Before it does, Nightjar asks whose the failing tests are.
+
+Nightjar asks this before the first fix round of a piece of work. It reads them from the check's output (the `gate`'s failing-test pattern, Vitest's by default), so a check that names no failing test goes straight to the fix rounds.
+
+- **The Flake re-run.** When no failing test is in a file the Feature's branch changed, the check runs once more on the same commit. Green, the tests were flaky: no fix round is spent, the Logbook records a `flaky` decision, and the draft lists them under "The check had a flake". A test whose name gives no file counts as in the change, so it gets no re-run.
+- **The Base run.** When the re-run stays red and every failing test is still outside the change, Nightjar runs the check once on the base commit the branch holds (its merge-base with the remote base branch), in a base worktree of its own beside the Feature worktrees (`~/.nightjar/worktrees/<repo>-<hash>/.base`), outside the sandbox. That worktree is checked out detached at the base commit, reset and cleaned between Base runs, and runs `setup` only when it is new or a file setup installs from changed. The Base run gets no re-run of its own: a test the base fails once is the base's. Each failing test is then judged on its own ([ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)):
+  - A test the base fails too is a **Base failure**. A check whose only failing tests are Base failures passes, with no fix round, and the Feature goes on to its next Ticket.
+  - A test the base passes is the Feature's own, even outside its files. The fix rounds run on it, and their prompt says the base passes it and names the Base failures as already red. Whether a round left "the same failure" is judged on the Feature's own failing tests alone.
+  - A Base run that cannot answer (its `setup` fails, its check cannot run, or it names no failing test) leaves the fix rounds as they would be without it.
+
+One Base run serves the whole run: a later Ticket or Feature on the same base commit reuses its answer, one that answers nothing included, and one that arrives while it runs waits for it. Every later check on that base commit is judged against it. The answers are kept per run in `.factory/base-runs.json` and dropped when the run ends, so a later run, on a machine that may have changed, judges afresh. Each Base run a piece of work is judged by is a `baseRun` decision in its Logbook: the base commit, the base's failing tests or why it had no answer, each test's verdict, and whether the answer was shared.
+
+A Feature that ends its build with Base failures is not handed back. Its draft pull request gets a "Red on the base too" section listing the tests and the base commit, and its publish mark says `complete=no`, so `publish` never takes it out of draft (it still references the Feature, so merging it by hand closes the Feature), and its Status note's headline says it is built and the check is red on the base too. It gets no needs info, and its Review runs as for any Feature whose Tickets all passed.
+
+## The report Feature
+
+A base that is red reaches you once per repo, not once per Feature. Each Base run the store records is watched by `src/base-report.ts`, which keeps one **report Feature** on your Tracker for the repo. It is made through the Tracker's `createFeature`, with no Go, no Signal and no assignee, and its body starts with the hidden marker `<!-- nightjar:base-red -->`. A second hidden line, `<!-- nightjar:source=base-red key=<repo> -->`, is what the Tracker's marker search finds it by, as it finds a [Source](sources.md)'s Features, so a run finds the report again, on this or any later run, and never makes a second one for the repo. It is written outside the sandbox, as a build's other Tracker calls are, and never from the end of a build.
+
+- **A red Base run** on a commit of the base branch opens the report, or rewrites the one already open when the base commit or the tests changed. Its body names the base branch, the base commit and the failing tests, and what the Code host's checks say of that commit. When they pass, it says the cause is this machine (an OS limit, a tool version), not the code. On a Code host that cannot read a commit's checks (the optional `commitChecks`, which GitHub has and Azure Repos does not), or when that read fails, it says only that the base is red here, and claims nothing about them.
+- **A green Base run** on the head of the base branch closes it through the Tracker's optional `closeFeature`, unless it carries the Go: then it is your Feature, and Nightjar only rewrites its body to say the base is green. On a Tracker without `closeFeature`, or one that refuses, it rewrites the body to say the base is green and leaves it open for you to close.
+- **A Base run that could not answer** changes nothing.
+
+Give the report Feature the Go (and assign it to yourself) to have Nightjar fix the base: it is built like any Feature of one Ticket. A Tracker without `createFeature` and `featuresFrom` gets no report, only a line in the run's output; one without `rewriteFeature` keeps the text the report was made with. Do not name a Source `base-red`: its Features would be taken for the report.

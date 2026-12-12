@@ -1,0 +1,102 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+	PACKAGE_ROOT,
+	firstSentence,
+	handbookHref,
+	readHandbook,
+	sectionOf,
+	shippedHandbook
+} from './handbook.js';
+import { plain, readArticle } from './reader.js';
+
+// a repo with an index of two groups, one Article beside the others outside docs/articles
+function repo(): string {
+	const root = mkdtempSync(join(tmpdir(), 'handbook-'));
+	mkdirSync(join(root, 'docs', 'articles', 'reference'), { recursive: true });
+	const write = (path: string, text: string) => writeFileSync(join(root, path), text);
+	write(
+		'docs/articles/README.md',
+		'# Docs\n\nHello.\n\n## Start\n\n- [Install](install.md): first\n\n## Look up\n\n- [CLI](reference/cli.md)\n- [Ticket contract](../ticket-contract.md)\n'
+	);
+	write('docs/articles/install.md', '# Install\n\nGet it.\n');
+	write('docs/articles/reference/cli.md', '# CLI\n\nEvery command.\n');
+	write('docs/ticket-contract.md', '# The Ticket contract\n\nThe rules.\n');
+	return root;
+}
+
+describe('the Handbook', () => {
+	it('reads every Article the index lists, each by its file name, in the groups of the index', () => {
+		const book = readHandbook(repo());
+		expect(book.groups).toEqual([
+			{ name: 'Start', items: [{ slug: 'install', title: 'Install' }] },
+			{
+				name: 'Look up',
+				items: [
+					{ slug: 'cli', title: 'CLI' },
+					{ slug: 'ticket-contract', title: 'Ticket contract' }
+				]
+			}
+		]);
+		expect([...book.articles.keys()]).toEqual(['', 'install', 'cli', 'ticket-contract']);
+		expect(book.slugs.get('docs/articles/reference/cli.md')).toBe('cli');
+		expect(book.slugs.get('docs/ticket-contract.md')).toBe('ticket-contract');
+	});
+
+	it('reads the Articles shipped with Nightjar, from the package', () => {
+		const book = shippedHandbook();
+		expect(book).not.toBeNull();
+		expect(book?.articles.get('ui')?.file).toBe('docs/articles/ui.md');
+		expect(PACKAGE_ROOT.endsWith('/')).toBe(true);
+	});
+
+	it('addresses an Article, and a heading of it', () => {
+		expect(handbookHref('')).toBe('/handbook');
+		expect(handbookHref('ui')).toBe('/handbook/ui');
+		expect(handbookHref('ui', 'the-board')).toBe('/handbook/ui#the-board');
+	});
+});
+
+describe('a section of an Article', () => {
+	const article = readArticle(
+		'docs/articles/a.md',
+		'# The page\n\nIt shows things. More after.\n\n## The Board\n\nIt sets Features on Mats. Each Mat counts.\n\n### Its marks\n\nDiscs.\n\n### A row\n\nTwo lines.\n\n## The Table\n\n- a list first\n'
+	);
+
+	it('is the whole Article for no heading: its lead sentence and its ## headings', () => {
+		const whole = sectionOf(article);
+		expect(whole?.title).toBe('The page');
+		expect(plain(whole?.lead ?? [])).toBe('It shows things.');
+		expect(whole?.headings.map((h) => h.anchor)).toEqual(['the-board', 'the-table']);
+	});
+
+	it('is a ## heading with its lead sentence and its ### headings, up to the next ##', () => {
+		const board = sectionOf(article, 'the-board');
+		expect(board?.title).toBe('The Board');
+		expect(plain(board?.lead ?? [])).toBe('It sets Features on Mats.');
+		expect(board?.headings).toEqual([
+			{ text: 'Its marks', anchor: 'its-marks' },
+			{ text: 'A row', anchor: 'a-row' }
+		]);
+	});
+
+	it('has no lead where it opens on anything but a paragraph, and is nothing for a heading it lacks', () => {
+		expect(sectionOf(article, 'the-table')?.lead).toBeNull();
+		expect(sectionOf(article, 'gone')).toBeNull();
+	});
+
+	it('never ends a sentence inside code or a link', () => {
+		const lead = firstSentence([
+			{ kind: 'text', text: 'Run ' },
+			{ kind: 'code', text: 'nightjar ui. now' },
+			{ kind: 'text', text: ' to start. Then more.' }
+		]);
+		expect(lead).toEqual([
+			{ kind: 'text', text: 'Run ' },
+			{ kind: 'code', text: 'nightjar ui. now' },
+			{ kind: 'text', text: ' to start.' }
+		]);
+	});
+});

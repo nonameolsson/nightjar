@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ago, idMark } from './view-text.js';
+import { ago, idMark, took } from './view-text.js';
 
 describe('idMark', () => {
 	it('puts a # before a number or a key, and none before an id that names its repo', () => {
@@ -19,5 +19,17 @@ describe('ago', () => {
 		expect(ago(60 * 60_000)).toBe('1h ago');
 		expect(ago(23 * 3_600_000 + 59 * 60_000)).toBe('23h ago');
 		expect(ago(49 * 3_600_000)).toBe('2d ago');
+	});
+});
+
+describe('took', () => {
+	it('says how long work ran as a person reads it: under a minute, seconds only under ten minutes, then whole minutes and hours', () => {
+		expect(took(0)).toBe('<1m');
+		expect(took(59_000)).toBe('<1m');
+		expect(took(60_000)).toBe('1m 00s');
+		expect(took(9 * 60_000 + 59_000)).toBe('9m 59s');
+		expect(took(10 * 60_000)).toBe('10m');
+		expect(took(41 * 60_000 + 30_000)).toBe('41m');
+		expect(took(62 * 60_000)).toBe('1h 02m');
 	});
 });

@@ -626,10 +626,10 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 				say(`Source ${name}: ${p.pull.url} left alone, its branch ${p.branch} is no branch name`);
 				continue;
 			}
-			// the bot's body and release notes stay out: they are outside text
+			// the bot's body and release notes stay out: they are outside text; so does a check's whole log, which only the Pull-check pass saves to a file (the Feature body holds the payload cut at 8 KB, and `logTail` already holds the end of the log)
 			const payload = {
 				pull: { id: p.pull.id, url: p.pull.url, title: p.title, branch: p.branch },
-				checks
+				checks: checks.map(({ log: _log, ...rest }) => rest)
 			};
 			const lines = [baseLine(p.branch), botPullMarker(p.pull)];
 			const keyed = { ...source, key: BOT_PULL_KEY };

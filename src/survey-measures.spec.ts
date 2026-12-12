@@ -146,6 +146,35 @@ describe('measureRepo over the whole repo', () => {
 		]);
 	});
 
+	it('keeps every file in `files`, with its lines, its commits in the window and whether a test names it', () => {
+		expect(m.perFile.map((f) => f.file)).toEqual(m.files.map((f) => f.file));
+		expect(m.perFile.map(({ file, lines }) => ({ file, lines }))).toEqual(m.files);
+		const of = (file: string) => m.perFile.find((f) => f.file === file);
+		expect(of('src/builder.ts')).toEqual({
+			file: 'src/builder.ts',
+			lines: 62,
+			commits: 4,
+			tested: true
+		});
+		expect(of('src/parser.ts')).toEqual({
+			file: 'src/parser.ts',
+			lines: 43,
+			commits: 3,
+			tested: false
+		});
+		// named by tests/test_tool.py
+		expect(of('lib/tool.py')).toMatchObject({ commits: 1, tested: true });
+		// a test file is itself tested
+		expect(of('tests/test_tool.py')).toMatchObject({ commits: 0, tested: true });
+	});
+
+	it('gives a file no commit in the window 0 commits, and a sweep adds none', () => {
+		// README.md was only in the first commit, long past
+		expect(m.perFile.find((f) => f.file === 'README.md')?.commits).toBe(0);
+		// gen/f00.txt is in two commits over 30 files: the start, and a sweep
+		expect(m.perFile.find((f) => f.file === 'gen/f00.txt')?.commits).toBe(0);
+	});
+
 	it('lists pairs changed together at least 3 times, with their count and each file’s share', () => {
 		expect(m.together).toEqual([
 			{ files: ['src/builder.ts', 'src/parser.ts'], count: 3, shares: [0.75, 1] }
@@ -204,6 +233,7 @@ describe('measureRepo under a PATH', () => {
 		expect(m.churn).toEqual([{ file: 'lib/tool.py', commits: 1, added: 1, removed: 0 }]);
 		expect(m.together).toEqual([]);
 		expect(m.untested).toEqual([]);
+		expect(m.perFile).toEqual([{ file: 'lib/tool.py', lines: 6, commits: 1, tested: true }]);
 	});
 
 	it('takes a single file as the PATH', async () => {
@@ -258,6 +288,7 @@ describe('measuresText', () => {
 			days: 90,
 			path: null,
 			files: [],
+			perFile: [],
 			largest: [],
 			churn: [],
 			together: [],

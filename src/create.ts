@@ -92,7 +92,11 @@ export function featureWorkflow(
 	if (chosen.kind === 'refused') return { fault: chosen.why.replace(/^its /, "the Feature's ") };
 	if (chosen.kind === 'none') return { named: '' };
 	const own = workflowLine(body) !== undefined;
-	return { named: `, on the ${own ? '' : 'default '}Workflow ${chosen.name}` };
+	const { model, effort } = chosen.workflow;
+	const runs = [model && `on ${model}`, effort && `at ${effort}`].filter(Boolean).join(' ');
+	return {
+		named: `, on the ${own ? '' : 'default '}Workflow ${chosen.name}${runs ? `, ${runs}` : ''}`
+	};
 }
 
 // The dry run's note, from the factory.json of the checkout at `cwd`; with none read, a `**Workflow:**` line is named as written, unchecked.
