@@ -196,7 +196,7 @@ The system the Feature's branch is pushed to and its draft pull request opened o
 _Avoid_: repo host, forge, remote
 
 **Nightjar App**:
-The GitHub App a person makes for Nightjar to act through, so its comments, reviews and drafts are not the person's own. The person stays the owner who gives the Go (docs/adr/0050).
+The GitHub App, owned by a person or their organization, that Nightjar acts through, so its comments, reviews and drafts are not the person's own. The person still gives the Go (docs/adr/0050).
 _Avoid_: bot, bot account, Nightjar account, machine user
 
 **Rate limit**:
