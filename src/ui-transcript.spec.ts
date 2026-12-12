@@ -33,6 +33,13 @@ describe('transcriptView', () => {
 		expect(page).not.toContain('tx-pane');
 	});
 
+	it('says its keys to a screen reader only, as the Article writes them and the page shows no legend', () => {
+		const page = drawn([assistant([{ type: 'text', text: 'Reading the views.' }])]);
+		expect(page).toContain(
+			'<p class="tx-keys sr">Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</p>'
+		);
+	});
+
 	it("tags a Tool call the Session's settings refused, on its line and in the pane", () => {
 		const page = drawn([
 			assistant([tool('a', 'Bash', { command: 'npm test -- src/x.spec.ts' })]),
