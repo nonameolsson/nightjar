@@ -180,6 +180,11 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.wf-row :is\(h2, h3\) \{[^}]*font-size: 14px;/m);
 		expect(STYLE).toMatch(/^\.wf-entry \{ border-top: 1px solid var\(--line\);/m);
 		expect(STYLE).not.toMatch(/^\.wf-entry \{[^}]*border-radius/m);
+		// the heading stands above the rows' names, and the entry keeps its 12px under its heading as a card's content does
+		expect(STYLE).toMatch(/^\.wf-templates > h2 \{[^}]*font-size: 16px;/m);
+		expect(STYLE).toMatch(/^\.wf-entry > h2 \+ \* \{ margin-top: 12px; \}/m);
+		// the pill an "added" and a "template" mark wears
+		expect(STYLE).toMatch(/^\.wf-pill \{/m);
 		expect(STYLE).toMatch(/^\.wf-paste pre \{ color: var\(--ink\);[^}]*tab-size: 2;/m);
 	});
 

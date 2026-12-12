@@ -606,7 +606,7 @@ const outputOf = (flow: Workflow | undefined) =>
 	flow?.output === 'note' ? 'Note under docs/research/' : 'Draft pull request';
 
 // The page's own ids, which no map may take.
-const PAGE_IDS = ['panels', 'scroll', 'live', 'top'];
+const PAGE_IDS = ['panels', 'scroll', 'live', 'top', 'templates'];
 
 // A name made safe for an id: letters, digits, `_`, `.` and `-`, every other run of characters one `-`.
 const safeId = (name: string) => {
@@ -1093,11 +1093,14 @@ const descriptionHtml = (map: WorkflowMap) =>
 const missingHtml = (b: MapBox) =>
 	b.promptMissing === null ? html`` : html` <strong class="wm-fault">${MISSING_TEXT}</strong>`;
 
-// The model and effort the Workflow sets, as `create --dry-run` says a Ticket's: "opus at high", "opus" or "at high"; "the repo's" when it sets neither, as the "No Workflow" map does.
+// The model and effort the Workflow sets, as `create --dry-run` says a Ticket's: "opus at high" or "opus"; "the repo's model, at low" for an effort alone; "the repo's model and effort" when it sets neither, as the "No Workflow" map does.
 function runsOnHtml(map: WorkflowMap): Html {
 	if (map.model === null && map.effort === null)
-		return html`<span class="wf-none">the repo's</span>`;
-	const model = map.model === null ? html`` : html`<code>${escape(map.model)}</code>`;
+		return html`<span class="wf-none">the repo's model and effort</span>`;
+	const model =
+		map.model === null
+			? html`<span class="wf-none">the repo's model,</span> `
+			: html`<code>${escape(map.model)}</code>`;
 	const effort =
 		map.effort === null
 			? html``
@@ -1196,9 +1199,12 @@ async function templateMaps(
 	return new Map(maps.flatMap((m) => (m.workflow === null ? [] : [[m.workflow, m] as const])));
 }
 
-// The Copy JSON button: it puts the template's entry, keyed by its name, on the clipboard, as the page's other copy buttons do (src/browser/shell.ts). Where the browser refuses, it selects the entry's `<code>` beside it, when there is one.
-const copyJson = (t: WorkflowTemplate) =>
-	html`<button type="button" class="copy" data-copy="${escape(t.entry)}" data-copy-what="the JSON" aria-label="Copy the JSON of the ${escape(t.name)} template">Copy JSON</button>`;
+// A template's page at its entry, where the JSON is shown to select.
+const entryHref = (t: WorkflowTemplate) => `${templateHref(t.name)}#entry`;
+
+// The Copy JSON button: it puts the template's entry, keyed by its name, on the clipboard, as the page's other copy buttons do (src/browser/shell.ts). Where the browser refuses, it selects the entry's `<code>` beside it; a button with none beside it (a line of the list) opens the template's page at its entry instead, `data-copy-else`. The accessible name starts with the visible words, so a person who says "click Copy JSON" reaches it.
+const copyJson = (t: WorkflowTemplate, inList = false) =>
+	html`<button type="button" class="copy" data-copy="${escape(t.entry)}" data-copy-what="the JSON"${inList ? html` data-copy-else="${escape(entryHref(t))}"` : html``} aria-label="Copy JSON of the ${escape(t.name)} template">Copy JSON</button>`;
 
 // What a template that serves the app needs besides its entry: `ports`, without which factory.json refuses a Workflow with `serve`, named with the variables its command reads, when the repo has none; and a `serve` command that runs this repo's app. Nothing for a template with no `serve`.
 function serveNeeds(t: WorkflowTemplate, config: Config, cls: 'wf-gets' | 'wm-line'): Html {
@@ -1218,7 +1224,7 @@ function serveNeeds(t: WorkflowTemplate, config: Config, cls: 'wf-gets' | 'wm-li
 const repoMapOf = (maps: readonly WorkflowMap[], name: string) =>
 	maps.find((m) => m.workflow === name);
 
-// One line of the Templates list. A template the repo lacks: its name opening its map, its description, the Copy JSON button, then the facts the ledger gives a Workflow. One the repo has: marked added, its name opening the repo's own map, as the repo's copy may differ from the template now.
+// One line of the Templates list. A template the repo lacks: its name opening its map, its description and the Copy JSON button; the facts of its Steps, model and sandbox are on its page, not repeated on fourteen lines. One the repo has: marked added, its name opening the repo's own map, as the repo's copy may differ from the template now.
 function templateRow(
 	t: WorkflowTemplate,
 	config: Config,
@@ -1229,11 +1235,12 @@ function templateRow(
 		t.workflow.description === undefined
 			? html``
 			: html`<p class="wf-desc">${escape(t.workflow.description)}</p>`;
-	const id = html`template-${escape(map?.anchor ?? t.name)}`;
+	// a `:` no ledger anchor holds (safeId drops it), so a repo's Workflow named "template-qa" never shares a line's id
+	const id = html`template:${escape(map?.anchor ?? t.name)}`;
 	if (added !== undefined)
 		return joinHtml([
 			html`<li id="${id}" class="wf-row">`,
-			html`<div><h3><a href="${escape(workflowHref(added))}">${escape(t.name)}</a> <span class="wm-default">added</span></h3>`,
+			html`<div><h3><a href="${escape(workflowHref(added))}">${escape(t.name)}</a> <span class="wf-pill">added</span></h3>`,
 			about,
 			html`<p class="wf-gets">In this repo's factory.json, so a Feature gets it with <code>**Workflow:** ${escape(t.name)}</code></p></div>`,
 			html`</li>`
@@ -1243,17 +1250,7 @@ function templateRow(
 		html`<div><h3><a href="${escape(templateHref(t.name))}">${escape(t.name)}</a></h3>`,
 		about,
 		serveNeeds(t, config, 'wf-gets'),
-		html`<p class="wf-act">${copyJson(t)}</p></div>`,
-		map === undefined
-			? html``
-			: joinHtml([
-					html`<dl class="wf-sum">`,
-					field(html`Steps`, stepsHtml(map)),
-					field(html`Runs on`, runsOnHtml(map)),
-					field(html`Output`, escape(map.output)),
-					field(html`Adds to the sandbox`, addsHtml(map)),
-					html`</dl>`
-				]),
+		html`<p class="wf-act">${copyJson(t, true)}</p></div>`,
 		html`</li>`
 	]);
 }
@@ -1275,7 +1272,7 @@ async function templatesHtml(
 	return joinHtml([
 		html`<section class="wf-templates" aria-labelledby="templates">`,
 		html`<h2 id="templates">Templates</h2>`,
-		html`<p class="wm-line">Workflows Nightjar ships. To add one, copy its JSON under <code>workflows</code> in <code>factory.json</code>, through the repo's own pull request, and a Feature picks it with a <code>**Workflow:**</code> line. This page changes no file.</p>`,
+		html`<p class="wm-line">Workflows Nightjar ships. To add one, paste its JSON under <code>workflows</code> in <code>factory.json</code> through the repo's own pull request; a Feature then picks it with a <code>**Workflow:**</code> line. This page changes no file.</p>`,
 		html`<ol class="wf-ledger" aria-label="Templates">${joinHtml(rows)}</ol>`,
 		html`</section>`
 	]);
@@ -1302,7 +1299,7 @@ export async function templateMain(
 		title: `${t.name} template`,
 		name: t.name,
 		main: joinHtml([
-			html`<header><h1>${escape(t.name)}</h1> <span class="wm-default">template</span> <span>${where}</span></header>`,
+			html`<header><h1>${escape(t.name)}</h1> <span class="wf-pill">template</span> <span>${where}</span></header>`,
 			descriptionHtml(map),
 			html`<div class="wf-body wf-plan">`,
 			loopHtml(map),
@@ -1317,7 +1314,7 @@ export async function templateMain(
 // A template's entry, as it pastes under `workflows`, readable and selectable with JavaScript off; the Copy JSON button beside it, so a refused copy selects it.
 function entryCard(t: WorkflowTemplate, config: Config): Html {
 	return joinHtml([
-		html`<section class="wf-card wf-entry" aria-labelledby="entry"><h2 id="entry">Its entry for factory.json</h2>`,
+		html`<section class="wf-entry" aria-labelledby="entry"><h2 id="entry">Its entry for factory.json</h2>`,
 		html`<p class="wm-line">Paste it under <code>workflows</code> in <code>factory.json</code>, through the repo's own pull request, then pick it in a Feature with <code>**Workflow:** ${escape(t.name)}</code>.</p>`,
 		serveNeeds(t, config, 'wm-line'),
 		html`<div class="wf-paste">${copyJson(t)}<pre><code>${escape(t.entry)}</code></pre></div>`,

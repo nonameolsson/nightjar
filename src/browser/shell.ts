@@ -64,6 +64,13 @@ document.addEventListener('click', (e) => {
 		const selection = getSelection();
 		selection?.removeAllRanges();
 		if (code) selection?.addRange(range);
+		// no text beside the button to select (a line of a list): where it points to one, go there, so a refused copy is never a dead end
+		const elsewhere = button.dataset.copyElse;
+		if (!code && elsewhere !== undefined) {
+			heard(`Could not copy it: opening the page that shows ${what} to select.`);
+			location.assign(elsewhere);
+			return;
+		}
 		say(code ? 'selected' : 'not copied');
 	};
 	try {

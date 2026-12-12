@@ -181,7 +181,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(fields(part)).toEqual({
 			Steps: '<span class="wf-none">No Steps</span>',
 			'Prompt for each Ticket': '<span class="wf-prompt">Build the page.</span>',
-			'Runs on': '<span class="wf-none">the repo\'s</span>',
+			'Runs on': '<span class="wf-none">the repo\'s model and effort</span>',
 			Output: 'Draft pull request',
 			'Adds to the sandbox': web
 		});
@@ -1287,13 +1287,17 @@ describe('nightjar ui Workflows page', () => {
 			ledger.slice(ledger.indexOf(`<li class="wf-row" id="${id}">`));
 		const ledger = await workflowsMain(root);
 		expect(runsOn(rowOf(ledger, 'design'))).toBe('<code>opus</code> at <code>high</code>');
-		expect(runsOn(rowOf(ledger, 'fast'))).toBe('at <code>low</code>');
-		expect(runsOn(rowOf(ledger, 'plain'))).toBe('<span class="wf-none">the repo\'s</span>');
+		expect(runsOn(rowOf(ledger, 'fast'))).toBe(
+			'<span class="wf-none">the repo\'s model,</span> at <code>low</code>'
+		);
+		expect(runsOn(rowOf(ledger, 'plain'))).toBe(
+			'<span class="wf-none">the repo\'s model and effort</span>'
+		);
 		expect(runsOn((await workflowMain(root, 'design'))?.main ?? '')).toBe(
 			'<code>opus</code> at <code>high</code>'
 		);
 		expect(runsOn((await workflowMain(root, 'plain'))?.main ?? '')).toBe(
-			'<span class="wf-none">the repo\'s</span>'
+			'<span class="wf-none">the repo\'s model and effort</span>'
 		);
 	});
 
@@ -1327,13 +1331,13 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 	};
 	// a template's line in the section, by its name
 	const rowOf = (html: string, name: string) => {
-		const start = html.indexOf(`<li id="template-${name}" class="wf-row">`);
+		const start = html.indexOf(`<li id="template:${name}" class="wf-row">`);
 		if (start === -1) throw new Error(`no line for ${name}`);
-		const next = html.indexOf('<li id="template-', start + 1);
+		const next = html.indexOf('<li id="template:', start + 1);
 		return html.slice(start, next === -1 ? undefined : next);
 	};
 	// the names in the section, in its order
-	const names = (html: string) => all(html, /<li id="template-([^"]+)" class="wf-row">/g);
+	const names = (html: string) => all(html, /<li id="template:([^"]+)" class="wf-row">/g);
 	const escapeText = (text: string) => String(escape(text));
 	// the Workflows page's content and a template page's, as the server draws them, with no port to open
 	const ledger = async () => String(await workflowsMain(root));
@@ -1371,9 +1375,11 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 			expect(row).toContain(`<p class="wf-desc">${escapeText(t.workflow.description ?? '')}</p>`);
 			expect(row).toContain('>Copy JSON</button>');
 		}
-		// the facts the ledger gives a Workflow: security sets its own model, qa leaves it to the repo
-		expect(rowOf(templates, 'security')).toContain('<dt>Runs on</dt><dd><code>opus</code></dd>');
-		expect(rowOf(templates, 'qa')).toContain('cover-criteria');
+		// a line is a name, a sentence and a button: the facts of Steps, model and sandbox are on the template's page
+		expect(rowOf(templates, 'security')).not.toContain('<dl');
+		const qa = await templateOf('qa');
+		expect(qa).toContain('cover-criteria');
+		expect(await templateOf('security')).toContain('<dt>Runs on</dt><dd><code>opus</code></dd>');
 		// the ledger's own lines are the repo's Workflows alone
 		expect(ids(html)).toEqual(['design', 'research']);
 	});
@@ -1422,7 +1428,7 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 		const templates = section(await ledger());
 		const row = rowOf(templates, 'bug');
 		expect(row).toContain(
-			'<h3><a href="/workflows/bug">bug</a> <span class="wm-default">added</span></h3>'
+			'<h3><a href="/workflows/bug">bug</a> <span class="wf-pill">added</span></h3>'
 		);
 		expect(row).not.toContain('Copy JSON');
 		expect(row).not.toContain('/workflows/templates/bug');
@@ -1437,7 +1443,7 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 		write({ ...ALL_ON, review: { fixRounds: 2, model: 'haiku' } });
 		const main = await templateOf('qa');
 		expect(main).toContain(
-			'<h1>qa</h1> <span class="wm-default">template</span> <span>shipped with Nightjar, not in this repo\'s factory.json</span>'
+			'<h1>qa</h1> <span class="wf-pill">template</span> <span>shipped with Nightjar, not in this repo\'s factory.json</span>'
 		);
 		const qa = shipped.find((t) => t.name === 'qa');
 		expect(main).toContain(`<p class="wf-desc">${escapeText(qa?.workflow.description ?? '')}</p>`);
@@ -1477,6 +1483,39 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 		}
 		expect((await get('/workflows/templates/qa/x')).status).toBe(404);
 		expect((await get('/workflows/templates/%E0%A4%A')).status).toBe(404);
+	});
+
+	it('names each Copy JSON button from its visible words, and sends a refused copy on a line of the list to the template’s entry', async () => {
+		write(ALL_ON);
+		const templates = section(await ledger());
+		const row = rowOf(templates, 'qa');
+		expect(row).toContain('aria-label="Copy JSON of the qa template"');
+		expect(row).toContain('data-copy-else="/workflows/templates/qa#entry"');
+		// on the template's page the entry is beside the button, so a refused copy selects it there
+		const page = await templateOf('qa');
+		expect(page).toContain('aria-label="Copy JSON of the qa template"');
+		expect(page).not.toContain('data-copy-else');
+		expect(page).toContain('<section class="wf-entry" aria-labelledby="entry">');
+		expect(page).not.toContain('wf-card wf-entry');
+	});
+
+	it('keeps a repo’s Workflow named templates, or template:qa, off the ids of the Templates section and its lines', async () => {
+		write({
+			...ALL_ON,
+			workflows: { ...ALL_ON.workflows, templates: bugFile, 'template:qa': bugFile }
+		});
+		const html = await ledger();
+		const own = html.slice(0, html.indexOf('<section class="wf-templates"'));
+		expect(all(own, /<li class="wf-row" id="([^"]+)">/g)).toEqual([
+			'design',
+			'research',
+			'templates-2',
+			'template-qa'
+		]);
+		expect(all(html, /id="templates"/g)).toHaveLength(1);
+		expect(new Set(all(html, /<li [^>]*id="([^"]+)"/g)).size).toBe(
+			all(html, /<li [^>]*id="([^"]+)"/g).length
+		);
 	});
 
 	it('writes nothing: factory.json stays as it was, a write is refused, and the section needs no script', async () => {

@@ -8304,7 +8304,7 @@ describe('nightjar ui Workflow template page', () => {
 		expect(status).toBe(200);
 		expect(page).toContain('<title>nightjar: security template</title>');
 		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
-		expect(page).toContain('<h1>security</h1> <span class="wm-default">template</span>');
+		expect(page).toContain('<h1>security</h1> <span class="wf-pill">template</span>');
 	});
 
 	it('answers 404 with the way back to the templates for a name Nightjar ships no template by', async () => {
