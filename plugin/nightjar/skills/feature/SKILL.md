@@ -9,7 +9,7 @@ Turn the idea agreed in this conversation, or one or more existing issues on the
 
 ## 1. Read the repo's setup
 
-Read `factory.json` at the repo's root. Note the Tracker, and on Azure DevOps whether `tracker.ticketType` is set: without it `nightjar create` refuses, so ask the person which work item type a Ticket is (such as `User Story`) and add it to `factory.json` before step 6. Note the names under `workflows`, each one's Steps and prompt, and `defaultWorkflow`, for step 2; note `model` and `effort`, the repo's default, for the Tickets. Read the repo's `CLAUDE.md` or `AGENTS.md` and its glossary, if any, so titles use the repo's own words.
+Read `factory.json` at the repo's root. Note the Tracker, and on Azure DevOps whether `tracker.ticketType` is set: without it `nightjar create` refuses, so ask the person which work item type a Ticket is (such as `User Story`) and add it to `factory.json` before step 6. Note the names under `workflows`, each one's `description`, `model` and `effort`, Steps and prompt, and `defaultWorkflow`, for step 2; note `model` and `effort`, the repo's default, for the Tickets. Read the repo's `CLAUDE.md` or `AGENTS.md` and its glossary, if any, so titles use the repo's own words.
 
 List the Tracker's open Features and Tickets and match each to the idea by title and body. Extend an item that already covers it, and make a new Feature only for what none does.
 
@@ -27,7 +27,7 @@ Done when you know the Tracker and that it can make Tickets, and have named ever
 
 A Workflow adds Steps to the build (a review, a docs pass, a security scan) and is picked by a `**Workflow:**` line in the Feature's body; without one the Feature gets `defaultWorkflow`, if `factory.json` has one. Skip this step when `factory.json` has no `workflows`.
 
-From what each Workflow says it is for (its `description`, where it has one) and what its Steps and prompt do, recommend the one that fits the idea, or none, with one line on why, and name the `defaultWorkflow` the Feature gets without a line. Write the line only for a Workflow other than the default, and only on the person's OK. Never write a name `factory.json` does not have: `nightjar create` refuses it.
+Read each Workflow's `description` first: one line on what it is for and when to pick it. Where a Workflow has none, fall back to what its Steps and prompt do. Recommend the one that fits the idea, or none, with one line on why, and name the model and effort the Feature builds on under it: the Workflow's `model` and `effort` where it sets them, else the repo's (each is picked on its own, so a Workflow with only `effort` keeps the repo's model). Name the `defaultWorkflow` the Feature gets without a line. Write the line only for a Workflow other than the default, and only on the person's OK. Never write a name `factory.json` does not have: `nightjar create` refuses it.
 
 Done when the person has agreed to a Workflow, the default, or none.
 
@@ -39,7 +39,7 @@ Each Ticket is a **vertical slice**: one change that builds, passes the repo's c
 - what to build, enough for an agent with no other context: the files or modules it touches, the behaviour it adds;
 - acceptance criteria an agent can check from the diff and the tests;
 - the Tickets above it that must be built first;
-- `**Model:**` and `**Effort:**` lines only for a Ticket that needs a stronger or a lighter model than the repo's default (`model` and `effort` in `factory.json`), such as a lighter one for a rename and a stronger one for a change to a concurrency rule; name the model and effort you chose for each Ticket, and why, when you show the Tickets;
+- `**Model:**` and `**Effort:**` lines only for a Ticket that needs a stronger or a lighter model or effort than the Feature's Workflow sets (its `model` and `effort`), else than the repo's default (`model` and `effort` in `factory.json`); a Ticket that fits the Workflow's, or the repo's where the Feature has no Workflow, gets no line. A lighter one suits a rename and a stronger one a change to a concurrency rule. Name the model and effort you chose for each Ticket, and why, when you show the Tickets;
 - a `**Takes:**` line only for a hard Ticket where a wrong approach would be costly: `**Takes:** 3` builds it three times on its own model, `**Takes:** opus, sonnet` once on each model named (2 to 4 either way), and the best green Take becomes its commit. Each Take costs a whole build, so leave it out of every other Ticket.
 
 Done when every part of the agreed idea lands in exactly one Ticket, and every Ticket has acceptance criteria.

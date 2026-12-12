@@ -1,4 +1,5 @@
 {
+	"description": "Serves the app and shoots the screens the Feature changed, then adds a design critique and a polish of what it lists. Pick it for a Feature that changes how a page looks.",
 	"serve": "npm run dev -- --port $APP_PORT",
 	"localNetwork": true,
 	"allowedCommands": ["npx playwright screenshot *"],

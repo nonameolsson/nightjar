@@ -1,4 +1,5 @@
 {
+	"description": "Adds a list of the behaviour the Feature changed that no test covers, then tests for each gap. Pick it for a Feature whose Tickets shipped light on tests.",
 	"steps": [
 		{
 			"name": "gaps",

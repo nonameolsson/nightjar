@@ -1,4 +1,5 @@
 {
+	"description": "Adds one Step that writes the Feature into the repo's changelog. Pick it for a Feature a user of the repo would want to read about in a release.",
 	"steps": [
 		{
 			"name": "changelog",

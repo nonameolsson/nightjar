@@ -1,4 +1,5 @@
 {
+	"description": "Adds a search for the docs the Feature's diff makes stale and an update of them. Pick it for a Feature that changes what a user or contributor sees.",
 	"steps": [
 		{
 			"name": "find",

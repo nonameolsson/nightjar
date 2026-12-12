@@ -145,6 +145,19 @@ describe('the nightjar plugin', () => {
 			expect(text).toContain('defaultWorkflow');
 		});
 
+		it("reads each Workflow's description first, and names its model and effort", () => {
+			const step = /## 2\. Pick the Workflow([\s\S]*?)## 3\./.exec(text)?.[1] ?? '';
+			expect(step).toContain("Read each Workflow's `description` first");
+			expect(step).toContain('fall back to what its Steps and prompt do');
+			expect(step).toContain("the Workflow's `model` and `effort`");
+		});
+
+		it("compares a Ticket's model and effort with the Workflow's, then the repo's", () => {
+			const step = /## 3\. Slice the idea into Tickets([\s\S]*?)## 4\./.exec(text)?.[1] ?? '';
+			expect(step).toContain("than the Feature's Workflow sets");
+			expect(step).toContain("else than the repo's default");
+		});
+
 		it('checks with the dry run, then makes it', () => {
 			expect(text).toContain('nightjar create --dry-run .factory/plans/<short-name>.md');
 			expect(text).toContain('nightjar create .factory/plans/<short-name>.md');

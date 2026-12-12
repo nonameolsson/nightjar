@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
 	checkReviewStandards,
 	ConfigError,
@@ -1379,6 +1380,23 @@ describe('workflows', () => {
 			}
 		}
 	);
+
+	it('describes every recipe Nightjar ships in one line, and sets no model or effort on the Workflow', () => {
+		const dir = new URL('../templates/workflows/', import.meta.url);
+		const names = readdirSync(dir).filter((file) => file.endsWith('.json'));
+		expect(names.length).toBeGreaterThan(0);
+		for (const file of names) {
+			const flow = z
+				.object({ description: z.string().optional() })
+				.loose()
+				.parse(JSON.parse(readFileSync(new URL(file, dir), 'utf8')));
+			expect(flow.description, file).toMatch(/\S/);
+			expect(flow.description, file).not.toContain('\n');
+			// a recipe that needs a model sets it on its Step, as code-review does
+			expect(flow, file).not.toHaveProperty('model');
+			expect(flow, file).not.toHaveProperty('effort');
+		}
+	});
 
 	it('reviews on a model of its own in the code-review recipe, for a second opinion on the build, and fixes on the default', () => {
 		const recipe: unknown = JSON.parse(
