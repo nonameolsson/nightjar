@@ -57,7 +57,7 @@ _Avoid_: lane, worker, runner, thread
 ### Workflows
 
 **Workflow**:
-A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
+A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, set the model and effort the Feature builds on in place of the repo's defaults, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
 _Avoid_: Flow, pipeline, process
 
 **Step**:
@@ -111,7 +111,7 @@ A Feature whose latest Build on this machine was taken and never let go (its run
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline and groups Today's Your move by it, in the order of this list, unknown last. A pull request in Your move takes its Cause from the Code host's facts: merge conflict, else Pull checks red, else changes requested; one whose Feature carries needs info or needs a person takes its hand-back's Cause. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service; a build's only once its Retries ran out), Stranded, and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
+Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline and groups Today's Your move by it, in the order of this list, unknown last. A pull request in Your move takes its Cause from the Code host's facts: merge conflict, else Pull checks red, else changes requested; one whose Feature carries needs info or needs a person takes its hand-back's Cause. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service; a build's only once its Retries ran out), Stranded, tripwire (a Tripwire held the Feature), secret found (the Code host refused the push for a secret it found), and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
 _Avoid_: reason (the recorded text), category, kind
 
 ### Limits
@@ -194,6 +194,10 @@ _Avoid_: board, backlog, issue system
 **Code host**:
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
+
+**Nightjar App**:
+The GitHub App, owned by a person or their organization, that Nightjar acts through, so its comments, reviews and drafts are not the person's own. The person still gives the Go (docs/adr/0050).
+_Avoid_: bot, bot account, Nightjar account, machine user
 
 **Rate limit**:
 A Tracker's or Code host's refusal to answer any more requests until a time it names. It pauses the run; it is never a fault in the Feature.
@@ -306,6 +310,10 @@ _Avoid_: review fix, self-fix, second pass
 **Open issue**:
 An issue the last Review of a build raised that no Review round or Feedback round answered, with its axis and whether a Session should fix it or a person must settle it. A Feature handed back because its Review still asks for changes waits on its Open issues; the draft pull request lists them under Still open, and `nightjar ui` shows them as they stood when the build handed the Feature back.
 _Avoid_: finding, leftover, remaining issue, still-open item
+
+**Tripwire**:
+A change that no Ticket or the Feature asked for to a guarded file or pattern, such as the check's own config, a workflow, `factory.json`, a rules file the Review reads, or an added line that skips a test, found by Nightjar's code and never by a Session. It refuses nothing: the draft opens and the Review runs, but the Feature gets needs a person and is not Published while one holds (ADR 0050).
+_Avoid_: guard, unasked change, red flag, safety check
 
 **Publish**:
 Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.

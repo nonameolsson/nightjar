@@ -744,9 +744,9 @@ describe('measuresTab', () => {
 		);
 		expect(html).not.toContain('How these are counted');
 		expect(html).not.toContain('class="keys"');
-		// the ? button's Article says what the keys do, under its own Measures heading
-		const article = readFileSync('docs/articles/ui.md', 'utf8');
-		expect(article).toMatch(/^## Measures$/m);
+		// the ? button's Article says what the keys do, in its own Article
+		const article = readFileSync('docs/articles/measures.md', 'utf8');
+		expect(article).toMatch(/^# Measures$/m);
 		expect(article).toContain('the keys 7, 3 and 9 pick 7, 30 and 90 days');
 	});
 

@@ -160,7 +160,12 @@ interface Work {
 	readonly minutes?: number;
 }
 
-export interface BuildRequest extends Work {
+// The model and effort of the Feature's Workflow (`workflow` of `workflowDefaults`), which stand in for the repo's defaults key by key. Only a Session that would run on the repo's defaults takes them: a build, a fresh Pull-check fix, a Feedback round and a Conflict fix; the Review, the judge and the Preflight never do.
+interface OnWorkflow {
+	readonly workflowDefaults?: ModelEffort;
+}
+
+export interface BuildRequest extends Work, OnWorkflow {
 	readonly kind: 'build';
 	readonly sessionId: string;
 	readonly feature: Feature;
@@ -199,7 +204,8 @@ export type Fixing =
 			};
 	  };
 
-export interface FixRequest extends Work {
+// A fresh Pull-check fix alone takes `workflowDefaults`: every other fix round resumes its Session, or runs on its Step's or the Review's model.
+export interface FixRequest extends Work, OnWorkflow {
 	readonly kind: 'fix';
 	readonly of: Fixing;
 	// the Session of the work it fixes, which the fix resumes; a Pull-check fix with `fresh` starts a new Session under this id
@@ -243,7 +249,7 @@ export interface StepRequest extends Work {
 	readonly left: readonly string[];
 }
 
-export interface FeedbackRequest extends Work {
+export interface FeedbackRequest extends Work, OnWorkflow {
 	readonly kind: 'feedback';
 	readonly sessionId: string;
 	readonly feature: Feature;
@@ -272,7 +278,7 @@ export interface ReviewRoundRequest extends Work {
 }
 
 // A Conflict fix: Nightjar's merge of the base into the branch stopped on `files`, which a new Session resolves, or stopped on none and the repo's check fails on it, which the Session fixes.
-export interface ConflictsRequest extends Work {
+export interface ConflictsRequest extends Work, OnWorkflow {
 	readonly kind: 'conflicts';
 	readonly sessionId: string;
 	readonly feature: Feature;
@@ -571,10 +577,10 @@ const pauseWhy = (
 				);
 
 export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
-	// A CLI flag, then the work's own setting, then the repo's defaults.
-	const pick = (own: ModelEffort = {}): ModelEffort => ({
-		model: setup.model ?? own.model ?? setup.defaults?.model,
-		effort: setup.effort ?? own.effort ?? setup.defaults?.effort
+	// A CLI flag, then the work's own setting, then its Feature's Workflow's, then the repo's defaults; each key on its own.
+	const pick = (own: ModelEffort = {}, workflow: ModelEffort = {}): ModelEffort => ({
+		model: setup.model ?? own.model ?? workflow.model ?? setup.defaults?.model,
+		effort: setup.effort ?? own.effort ?? workflow.effort ?? setup.defaults?.effort
 	});
 
 	// A request with a `cut` resumes that Session, whose transcript it goes on writing, and says only CUT_PROMPT.
@@ -681,10 +687,13 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...(req.tests === true ? { schema: TESTS_SCHEMA } : {}),
 				...noting(req.output),
 				sessionId: req.sessionId,
-				...pick({
-					...ticketSettings(req.ticket.body),
-					...(req.model === undefined ? {} : { model: req.model })
-				})
+				...pick(
+					{
+						...ticketSettings(req.ticket.body),
+						...(req.model === undefined ? {} : { model: req.model })
+					},
+					req.workflowDefaults
+				)
 			}),
 			(output) => {
 				const answer = readBuildAnswer(output);
@@ -762,7 +771,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			request(req, {
 				prompt: prompt(),
 				sessionId: req.resume,
-				...(fresh === undefined ? { resume: req.resume } : pick()),
+				...(fresh === undefined ? { resume: req.resume } : pick({}, req.workflowDefaults)),
 				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...(req.of.kind === 'step' ? stepSession(req.of.step, req.of.extras) : {}),
 				...(req.of.kind === 'feedback' ? { schema: FEEDBACK_SCHEMA } : {}),
@@ -879,7 +888,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				sessionId: req.sessionId,
 				schema: FEEDBACK_SCHEMA,
 				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
-				...pick()
+				...pick({}, req.workflowDefaults)
 			}),
 			(output) => {
 				const answer = readFeedbackAnswer(output);
@@ -907,7 +916,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				sessionId: req.sessionId,
 				schema: CONFLICTS_SCHEMA,
 				minutes: req.minutes,
-				...pick()
+				...pick({}, req.workflowDefaults)
 			}),
 			(output) => {
 				const answer = readConflictsAnswer(output);

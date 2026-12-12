@@ -1,6 +1,6 @@
 // A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered. The Session runs through the Session runner, so a Passing fault gets another Try.
 import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
-import type { CodingAgent, FeedbackOutcome } from './coding-agent.js';
+import type { CodingAgent, FeedbackOutcome, ModelEffort } from './coding-agent.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
@@ -75,6 +75,8 @@ export interface FeedbackRoundContext {
 	readonly resume?: () => Promise<CutState | null>;
 	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
 	readonly keep?: (state: CutState) => Promise<void>;
+	// the model and effort of the Feature's Workflow, which the round's Session runs on in place of the repo's defaults; left out on no Workflow
+	readonly workflowDefaults?: ModelEffort;
 }
 
 const NONE: FeedbackRoundEnd = { kind: 'none' };
@@ -142,6 +144,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 				feature,
 				feedback: todo,
 				diff,
+				...(ctx.workflowDefaults === undefined ? {} : { workflowDefaults: ctx.workflowDefaults }),
 				...(resumed === null ? {} : { cut: resumed.session }),
 				budgetUsd: t.budgetUsd,
 				...(t.minutes === undefined ? {} : { minutes: t.minutes })

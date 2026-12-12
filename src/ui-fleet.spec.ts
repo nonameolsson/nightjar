@@ -394,7 +394,7 @@ describe('the Fleet', () => {
 			'<p class="empty fnone" data-fnone hidden>No Feature matches these filters. <button type="button" class="fclear" data-fclear>Clear filters</button></p>'
 		);
 		// the Article names each state a run of marks draws, and the keys that move between the lines
-		const article = readFileSync(join(process.cwd(), 'docs', 'articles', 'ui.md'), 'utf8');
+		const article = readFileSync(join(process.cwd(), 'docs', 'articles', 'fleet.md'), 'utf8');
 		for (const word of [
 			'Queued',
 			'Building',
@@ -405,7 +405,7 @@ describe('the Fleet', () => {
 			'Paused'
 		])
 			expect(article).toContain(`**${word}**`);
-		expect(article).toContain('**j** and **k** move between the lines shown');
+		expect(article).toContain('**j** and **k** (or the up and down arrows');
 	});
 
 	it('counts Features in the health strip by their latest Build, so three failures of one Feature count once', async () => {

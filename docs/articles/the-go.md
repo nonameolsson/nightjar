@@ -14,7 +14,7 @@ Nightjar builds a Feature that is **assigned to you** and carries the **Go** Sig
    **Effort:** high
    ```
 
-   A Ticket without them uses the defaults from `factory.json`.
+   A Ticket without them uses its Workflow's `model` and `effort`, when its Feature's Workflow sets them, else the defaults from `factory.json`.
 
 5. Assign the Feature to yourself and add the Go label.
 

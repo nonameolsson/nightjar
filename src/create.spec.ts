@@ -238,6 +238,39 @@ describe('runCreateCommand --dry-run', () => {
 			);
 		});
 
+		it('names the model and effort a Workflow sets after its name, each on its own, and nothing for one that sets neither', async () => {
+			const base = { steps: [], prompt: 'Build it.' };
+			checkout({
+				workflows: {
+					bug: base,
+					security: { ...base, model: 'opus', effort: 'high' },
+					docs: { ...base, effort: 'low' },
+					ui: { ...base, model: 'haiku' }
+				}
+			});
+			const first = async (name: string) => {
+				out.length = 0;
+				expect(await dryIn(withLine(name))).toBe(0);
+				return out[0];
+			};
+			const title = 'nightjar: would make the Feature Share one HTML escape';
+			expect(await first('security')).toBe(`${title}, on the Workflow security, on opus at high`);
+			expect(await first('docs')).toBe(`${title}, on the Workflow docs, at low`);
+			expect(await first('ui')).toBe(`${title}, on the Workflow ui, on haiku`);
+			expect(await first('bug')).toBe(`${title}, on the Workflow bug`);
+		});
+
+		it('names the model and effort of the defaultWorkflow too', async () => {
+			checkout({
+				workflows: { docs: { steps: [], prompt: 'Build it.', model: 'sonnet' } },
+				defaultWorkflow: 'docs'
+			});
+			expect(await dryIn(FILE)).toBe(0);
+			expect(out[0]).toBe(
+				'nightjar: would make the Feature Share one HTML escape, on the default Workflow docs, on sonnet'
+			);
+		});
+
 		it('refuses a line naming a Workflow factory.json does not have, listing those it has', async () => {
 			checkout();
 			expect(await dryIn(withLine('design'))).toBe(2);

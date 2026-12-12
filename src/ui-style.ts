@@ -1209,6 +1209,8 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .wf-row h2 a { text-decoration-color: var(--line); }
 .wf-row h2 a:hover { text-decoration-color: currentColor; }
 .wf-gets { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+.wf-desc { font-size: 13px; margin: 4px 0 0; max-width: 75ch; overflow-wrap: anywhere; }
+header + .wf-desc { margin: 0 0 16px; }
 .wf-sum { display: grid; gap: 10px 24px; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); margin: 0; }
 .wf-sum dt { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 2px; }
 .wf-sum dd { margin: 0; overflow-wrap: anywhere; }
