@@ -17,6 +17,7 @@ import {
 import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { startUi, type Ui } from './ui.js';
 import { STYLE } from './ui-style.js';
+import { workflowMain, workflowsMain } from './ui-workflows.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -177,6 +178,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(fields(part)).toEqual({
 			Steps: '<span class="wf-none">No Steps</span>',
 			'Prompt for each Ticket': '<span class="wf-prompt">Build the page.</span>',
+			'Runs on': '<span class="wf-none">the repo\'s</span>',
 			Output: 'Draft pull request',
 			'Adds to the sandbox': web
 		});
@@ -1261,6 +1263,33 @@ describe('nightjar ui Workflows page', () => {
 		expect(of('Review')).toMatchObject({ Model: 'haiku', Effort: 'high' });
 		expect(of('Review rounds')).toMatchObject({ Model: 'haiku', Effort: 'high' });
 		expect(of('Preflight')).toMatchObject({ Model: 'sonnet', Effort: 'high' });
+	});
+
+	it('says what a Workflow runs on, on the ledger and on its own page, and the repo’s for one that sets neither', async () => {
+		const design = CAPS_LEFT_OUT.workflows.design;
+		write({
+			...CAPS_LEFT_OUT,
+			model: 'sonnet',
+			workflows: {
+				design: { ...design, model: 'opus', effort: 'high' },
+				fast: { ...design, effort: 'low' },
+				plain: { ...design }
+			}
+		});
+		// drawn as the server draws them, with no port to open
+		const runsOn = (html: string) => /<dt>Runs on<\/dt><dd>(.*?)<\/dd>/.exec(html)?.[1];
+		const rowOf = (ledger: string, id: string) =>
+			ledger.slice(ledger.indexOf(`<li class="wf-row" id="${id}">`));
+		const ledger = await workflowsMain(root);
+		expect(runsOn(rowOf(ledger, 'design'))).toBe('<code>opus</code> at <code>high</code>');
+		expect(runsOn(rowOf(ledger, 'fast'))).toBe('at <code>low</code>');
+		expect(runsOn(rowOf(ledger, 'plain'))).toBe('<span class="wf-none">the repo\'s</span>');
+		expect(runsOn((await workflowMain(root, 'design'))?.main ?? '')).toBe(
+			'<code>opus</code> at <code>high</code>'
+		);
+		expect(runsOn((await workflowMain(root, 'plain'))?.main ?? '')).toBe(
+			'<span class="wf-none">the repo\'s</span>'
+		);
 	});
 
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {

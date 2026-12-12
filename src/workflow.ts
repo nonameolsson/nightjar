@@ -132,13 +132,25 @@ export interface StepReport {
 	readonly left: readonly string[];
 }
 
-// The pull request's section on a Workflow, or null when it ran no Step.
+// The line of the pull request's Workflow section that names the model and effort the Workflow gave its Sessions, or null when it set neither.
+function gaveLine(gave: ModelEffort): string | null {
+	const parts = [
+		...(gave.model === undefined ? [] : [`model \`${gave.model}\``]),
+		...(gave.effort === undefined ? [] : [`effort \`${gave.effort}\``])
+	];
+	if (parts.length === 0) return null;
+	return `Built on the Workflow's ${parts.join(' and ')}, save where \`--model\` or \`--effort\`, a Ticket's own line, a Take's model or a Step's own named another. The Review ran on its own.`;
+}
+
+// The pull request's section on a Workflow, or null when it ran no Step and set no model or effort.
 export function workflowSection(
 	name: string,
 	reports: readonly StepReport[],
-	ref: (id: ItemId) => string
+	ref: (id: ItemId) => string,
+	gave: ModelEffort = {}
 ): string | null {
-	if (reports.length === 0) return null;
+	const settings = gaveLine(gave);
+	if (reports.length === 0 && settings === null) return null;
 	const lines = reports.map((r) => {
 		const where = `\`${r.step.name}\`${r.ticket === null ? '' : ` (after ${ref(r.ticket)})`}`;
 		if (r.state === 'done') return `- ${where}: done`;
@@ -147,7 +159,11 @@ export function workflowSection(
 		const left = r.left.map((l) => `\n  - ${l}`).join('');
 		return `- ${where}: its condition (${r.step.until ?? ''}) did not hold after ${String(r.rounds ?? 0)} round${r.rounds === 1 ? '' : 's'}. Left:${left || ' (it listed nothing)'}`;
 	});
-	return `## Workflow \`${name}\`\n\n${lines.join('\n')}`;
+	const parts = [
+		...(settings === null ? [] : [settings]),
+		...(lines.length === 0 ? [] : [lines.join('\n')])
+	];
+	return `## Workflow \`${name}\`\n\n${parts.join('\n\n')}`;
 }
 
 // What ends a piece of work before its own end: the run goes on later, or a person stopped it.
@@ -373,9 +389,13 @@ export class WorkflowRun {
 		return reports.sort((a, b) => order(a) - order(b));
 	}
 
-	// The pull request's section on the Workflow, or null when it ran no Step.
+	// The pull request's section on the Workflow, or null when it ran no Step and set no model or effort.
 	section(built: readonly ItemId[], ref: (id: ItemId) => string): string | null {
-		return workflowSection(this.name, this.reports(built), ref);
+		const { model, effort } = this.workflow;
+		return workflowSection(this.name, this.reports(built), ref, {
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		});
 	}
 
 	private async serve(): Promise<Served> {

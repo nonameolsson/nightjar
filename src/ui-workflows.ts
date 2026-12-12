@@ -159,6 +159,9 @@ export interface WorkflowMap {
 	readonly prompt: string | null;
 	// what the Workflow is for, in its own `description`; null when it has none. The agent is never given it.
 	readonly description: string | null;
+	// the model and effort the Workflow itself sets, each null when it leaves it to the repo's
+	readonly model: string | null;
+	readonly effort: string | null;
 }
 
 const POINT_TEXT = {
@@ -633,7 +636,9 @@ export async function workflowMaps(config: Config, read: ReadFile): Promise<Work
 			adds: addsOf(flow),
 			output: outputOf(flow),
 			prompt: flow?.prompt ?? null,
-			description: flow?.description ?? null
+			description: flow?.description ?? null,
+			model: flow?.model ?? null,
+			effort: flow?.effort ?? null
 		};
 	};
 	// the anchors are taken in the page's order, before any map is made
@@ -984,6 +989,7 @@ function ownCard(map: WorkflowMap): Html {
 		html`<dl class="wf-sum">`,
 		field(html`Steps`, stepsHtml, 'wf-wide'),
 		field(html`Prompt for each Ticket`, prompt, 'wf-wide'),
+		field(html`Runs on`, runsOnHtml(map)),
 		field(html`Output`, escape(map.output)),
 		field(html`Adds to the sandbox`, addsHtml(map)),
 		html`</dl></section>`
@@ -1080,6 +1086,18 @@ const descriptionHtml = (map: WorkflowMap) =>
 const missingHtml = (b: MapBox) =>
 	b.promptMissing === null ? html`` : html` <strong class="wm-fault">${MISSING_TEXT}</strong>`;
 
+// The model and effort the Workflow sets, as `create --dry-run` says a Ticket's: "opus at high", "opus" or "at high"; "the repo's" when it sets neither, as the "No Workflow" map does.
+function runsOnHtml(map: WorkflowMap): Html {
+	if (map.model === null && map.effort === null)
+		return html`<span class="wf-none">the repo's</span>`;
+	const model = map.model === null ? html`` : html`<code>${escape(map.model)}</code>`;
+	const effort =
+		map.effort === null
+			? html``
+			: html`${map.model === null ? html`` : html` `}at <code>${escape(map.effort)}</code>`;
+	return html`${model}${effort}`;
+}
+
 // What a Workflow adds to the sandbox, as a field's words.
 const addsHtml = (map: WorkflowMap) =>
 	map.adds.length === 0
@@ -1107,6 +1125,7 @@ function ledgerRow(map: WorkflowMap): Html {
 		html`<p class="wf-gets">${whoGetsIt(map)}</p></div>`,
 		html`<dl class="wf-sum">`,
 		field(html`Steps`, stepsHtml(map)),
+		field(html`Runs on`, runsOnHtml(map)),
 		field(html`Output`, escape(map.output)),
 		field(html`Adds to the sandbox`, addsHtml(map)),
 		html`</dl></li>`

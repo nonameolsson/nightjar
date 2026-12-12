@@ -387,18 +387,19 @@ A Workflow can have its own `model` and `effort`, which a Feature on it builds o
 }
 ```
 
-They hold for every Session of a Feature on the Workflow (picked with `**Workflow:**`, or through `defaultWorkflow`) that would otherwise run on the repo's defaults: each Ticket's build and its fix rounds, each Take, each Step, a Feedback round, a Pull-check fix and a Conflict fix. For each of them, the model is the first of:
+They hold for every Session of a Feature on the Workflow (picked with `**Workflow:**`, or through `defaultWorkflow`) that would otherwise run on the repo's defaults: each Ticket's build, each Take, each Step and its fix rounds, a Feedback round, a Pull-check fix and a Conflict fix. A Ticket's Quick rounds and fix rounds go on in the Session its build ran in, so they stay on the model it was built on. For each of them, the model is the first of:
 
 1. `--model` on the command line.
-2. The Ticket's own `**Model:**` line, for a Ticket's build ([the Ticket contract](../ticket-contract.md)), or a Step's own `model`, for that Step. For a Take, a Workflow's `takes` list of models comes before the Ticket's line, as [above](#build-every-ticket-more-than-once).
-3. The Workflow's `model`.
-4. The top-level `model`.
+2. The Ticket's own `**Model:**` line, for a Ticket's build ([the Ticket contract](../ticket-contract.md)), or a Step's own `model`, for that Step.
+3. For a Take, the model its Takes list names: a Ticket's own `**Takes:**` list of models comes before its `**Model:**` line, and a Workflow's `takes` list comes after it, so a Ticket with a `**Model:**` line builds every Take on that model ([above](#build-every-ticket-more-than-once)).
+4. The Workflow's `model`.
+5. The top-level `model`.
 
-Effort is picked the same way, on its own: a Workflow with only `effort` keeps the repo's model, and one with only `model` keeps the repo's effort.
+Effort is picked the same way, on its own, without the Takes list: a Workflow with only `effort` keeps the repo's model, and one with only `model` keeps the repo's effort.
 
-The Review, the judge of the Takes and the Preflight never take the Workflow's: they run on `review.model` and `review.effort`, or `preflight.model` and `preflight.effort`, else the repo's defaults, so the Review stays a second opinion and does not follow the builder's model. A Feature on no Workflow builds as before.
+The Review, its Review rounds, the judge of the Takes, the Preflight and the Retro never take the Workflow's: they run on `review.model` and `review.effort`, or `preflight.model` and `preflight.effort`, else the repo's defaults, so the branch under review gets no say in how it is reviewed. A Feature on no Workflow builds as before.
 
-To check what a Feature would run on, `nightjar create --dry-run` names the Workflow's model and effort after its name (`on the Workflow security, on opus at high`), and the Workflows page of `nightjar ui` shows them on the boxes that run on the build's defaults ([The Workflows page](ui.md#the-workflows-page)).
+To check what a Feature would run on, `nightjar create --dry-run` names the Workflow's model and effort after its name (`on the Workflow security, on opus at high`), and the Workflows page of `nightjar ui` shows them as **Runs on**, in the ledger and on the Workflow's own page, and on the boxes that run on the build's defaults ([The Workflows page](ui.md#the-workflows-page)). The draft pull request's `## Workflow` section names the model and effort the Workflow set, even when the Workflow has no Steps; it says nothing of them for a Workflow that sets neither.
 
 ## Findings, not code: `output: "note"`
 

@@ -135,6 +135,7 @@ The **Survey** tab (`/#survey`) shows the newest Survey that `nightjar survey` w
 The **Workflows** page (`/workflows`) draws each Workflow of `factory.json` as a map of the build loop, with the Workflow's Steps at their points. It reads `factory.json` on every request and shows no live state. The page lists each Workflow in a line, and a Workflow's own page (`/workflows/<name>`) holds its map and what it adds to the loop. They show:
 
 - The Workflow's `description`, one line under its name on both, when it has one ([A Workflow's description](workflows.md#a-workflows-description)).
+- **Runs on**, on both: the `model` and `effort` the Workflow sets, such as `opus` at `high`, or "the repo's" when it sets neither ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - On each box of the map that starts a Session, its budget, time limit, model and effort, when the box is opened. The boxes that run on the build's defaults (Build each Ticket, the Feedback round, the Conflict fix and the Pull-check fix) show the Workflow's `model` and `effort` where it sets them, else the top-level ones; the Review, the Review rounds and the Preflight show their own, never the Workflow's ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - For a Step, its own `description` when its box is opened.
 
