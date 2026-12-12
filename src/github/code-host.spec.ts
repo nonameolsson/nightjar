@@ -157,6 +157,23 @@ describe('GitHubCodeHost', () => {
 		expect(body.match(/^Closes .*$/gm)).toEqual(['Closes #2', 'Closes #3', 'Closes #1']);
 	});
 
+	it('keeps one references block when the body it is given holds blocks already, and keeps the marks', async () => {
+		const pull = onePull('First body');
+		const host = new GitHubCodeHost('o/r', fakeGh(...pull.routes).gh, noGit);
+		await host.placeReferences(PULL, [{ id: '1044', text: '#1044' }]);
+		const block = '<!-- nightjar:references -->\nCloses #1044';
+		await host.editBody(
+			PULL,
+			`Built.\n\n${block}\n\n<!-- nightjar-published -->\n\n${block}\n\n<!-- nightjar-conflicts: handed to a person -->`
+		);
+		const body = pull.body();
+		expect(body.match(/nightjar:references/g)).toHaveLength(1);
+		expect(body.match(/^Closes .*$/gm)).toEqual(['Closes #1044']);
+		expect(body).toContain('<!-- nightjar-published -->');
+		expect(body).toContain('<!-- nightjar-conflicts: handed to a person -->');
+		expect(body.endsWith('Closes #1044')).toBe(true);
+	});
+
 	it('places a reference from another Tracker as it is, AB#N or PROJ-123, with no Closes', async () => {
 		const pull = onePull('Body');
 		const host = new GitHubCodeHost('o/r', fakeGh(...pull.routes).gh, noGit);

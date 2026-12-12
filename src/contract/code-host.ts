@@ -1,6 +1,7 @@
 // The Code host contract (docs/adr/0001): what every Code host Adapter must do, fake, built in or a repo's own.
 import assert from 'node:assert/strict';
 import type { CodeHost, CommitCheckState, Pull, PullChecks } from '../code-host.js';
+import { REFERENCES_MARK } from '../references-block.js';
 import type { ContractCase } from './case.js';
 
 // A pull request as the host shows it to a person.
@@ -164,6 +165,23 @@ function codeHostCase(
 	};
 }
 
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+// A body holds at most one references block (a host that keeps its references apart from the body holds none), and nothing of Nightjar's hidden marks below it.
+function assertOneBlock(body: string): void {
+	assert.ok(
+		count(body, REFERENCES_MARK) <= 1,
+		`at most one references block in the body:\n${body}`
+	);
+	const at = body.indexOf(REFERENCES_MARK);
+	if (at >= 0) {
+		assert.ok(
+			!body.slice(at + REFERENCES_MARK.length).includes('<!--'),
+			`the block is the end of the body:\n${body}`
+		);
+	}
+}
+
 export const codeHostContract: readonly ContractCase<CodeHostHarness>[] = [
 	codeHostCase(
 		"pushes a worktree's HEAD to a branch, and moves it on with a later push",
@@ -258,6 +276,79 @@ export const codeHostContract: readonly ContractCase<CodeHostHarness>[] = [
 			await codeHost.placeReferences(opened, []);
 			assert.deepEqual(await sorted(), ['#1', '#2', '#3']);
 			assert.ok((await pull(opened)).body.includes('Second body'));
+		}
+	),
+
+	codeHostCase(
+		'keeps one references block when the body is edited with the body read back, and keeps the marks added',
+		async ({ codeHost, commit, base, pull }) => {
+			await codeHost.push((await commit()).folder, 'factory/1-a');
+			const opened = await codeHost.createDraft({
+				title: 'A',
+				head: 'factory/1-a',
+				base,
+				body: 'First body'
+			});
+			await codeHost.placeReferences(opened, [
+				{ id: '1', text: '#1' },
+				{ id: '2', text: '#2' }
+			]);
+			const marks = [
+				'<!-- nightjar-published -->',
+				'<!-- nightjar-conflicts: handed to a person -->',
+				'<!-- nightjar-publish -->'
+			];
+			for (const mark of marks) {
+				const { body } = await pull(opened);
+				await codeHost.editBody(opened, `${body}\n\n${mark}`);
+			}
+			const { body, references } = await pull(opened);
+			assertOneBlock(body);
+			assert.deepEqual([...references].sort(), ['#1', '#2']);
+			for (const mark of marks) {
+				assert.equal(count(body, mark), 1, `${mark} stays once in the body:\n${body}`);
+			}
+			assert.equal(count(body, 'First body'), 1, `the text stays once:\n${body}`);
+		}
+	),
+
+	codeHostCase(
+		'cleans a body that holds several references blocks, with marks between them, down to one',
+		async ({ codeHost, commit, base, pull }) => {
+			await codeHost.push((await commit()).folder, 'factory/1-a');
+			const opened = await codeHost.createDraft({
+				title: 'A',
+				head: 'factory/1-a',
+				base,
+				body: 'First body'
+			});
+			await codeHost.placeReferences(opened, [
+				{ id: '1', text: '#1' },
+				{ id: '2', text: '#2' }
+			]);
+			// the block as the host writes it, else (a host that keeps references apart from the body) as lines
+			const read = (await pull(opened)).body;
+			const at = read.indexOf(REFERENCES_MARK);
+			const block = at < 0 ? `${REFERENCES_MARK}\n#1\n#2` : read.slice(at);
+			const piled = [
+				'Built it.',
+				block,
+				'<!-- nightjar-published -->',
+				block,
+				'<!-- nightjar-conflicts: handed to a person -->',
+				block
+			].join('\n\n');
+			await codeHost.editBody(opened, piled);
+			const { body, references } = await pull(opened);
+			assertOneBlock(body);
+			assert.deepEqual([...references].sort(), ['#1', '#2']);
+			assert.equal(count(body, 'Built it.'), 1, `the text stays once:\n${body}`);
+			assert.equal(count(body, '<!-- nightjar-published -->'), 1, `the mark stays:\n${body}`);
+			assert.equal(
+				count(body, '<!-- nightjar-conflicts: handed to a person -->'),
+				1,
+				`the mark stays:\n${body}`
+			);
 		}
 	),
 

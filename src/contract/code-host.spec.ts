@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CodeHost } from '../code-host.js';
 import { FakeCodeHost } from '../fakes/code-host.js';
 import { fakeCodeHostHarness, fakeCodeHostSubject } from '../fakes/harness.js';
+import { REFERENCES_MARK } from '../references-block.js';
 import { codeHostContract, type CodeHostHarness } from './code-host.js';
 
 function broken(over: (host: CodeHost) => Partial<CodeHost>): CodeHostHarness {
@@ -76,6 +77,28 @@ describe('the Code host contract', () => {
 			return Promise.resolve(fakeCodeHostSubject(fake));
 		};
 		await expect(caseNamed('places each Ticket reference once').run(harness)).rejects.toThrow();
+	});
+
+	it('fails a Code host that appends the references block on each edit of the body', async () => {
+		const harness: CodeHostHarness = () => {
+			const fake = new FakeCodeHost();
+			fake.editBody = (pull, body) => {
+				const piled = `${body}\n\n${REFERENCES_MARK}\n#1\n#2`;
+				fake.pulls = fake.pulls.map((p) => (p.id === pull.id ? { ...p, body: piled } : p));
+				return Promise.resolve();
+			};
+			return Promise.resolve(fakeCodeHostSubject(fake));
+		};
+		await expect(caseNamed('keeps one references block').run(harness)).rejects.toThrow();
+		await expect(caseNamed('cleans a body that holds several').run(harness)).rejects.toThrow();
+	});
+
+	it('fails a Code host that loses a mark of the body when it edits it', async () => {
+		const harness = broken((h) => ({
+			editBody: (pull, body) => h.editBody(pull, body.replaceAll(/<!-- nightjar-\S+.*?-->/g, ''))
+		}));
+		await expect(caseNamed('keeps one references block').run(harness)).rejects.toThrow();
+		await expect(caseNamed('cleans a body that holds several').run(harness)).rejects.toThrow();
 	});
 
 	it('fails a Code host that drops a comment', async () => {

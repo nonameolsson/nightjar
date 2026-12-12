@@ -30,6 +30,7 @@ import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { firstLine, pushFault, type Run } from '../git.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
 import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
@@ -408,24 +409,15 @@ const ConversationBodySchema = z.looseObject({
 const gone = (feedbackId: string, n: string) =>
 	new GitHubFailure(`GitHub has no ${feedbackId} on pull request #${n}.`);
 
-// Everything after it in a body is the references Nightjar placed.
-const REFERENCES_MARK = '<!-- nightjar:references -->';
-
 // A GitHub issue, #N, gets `Closes` so GitHub closes it on merge; any other Tracker's reference, such as AB#N, stays as written.
 const placed = (r: TicketReference) => (/^#\d+$/.test(r.text) ? `Closes ${r.text}` : r.text);
 
+// A line `placed` writes: `Closes #N`, or a Tracker's reference, one word that is no hidden mark.
+const isReference = (line: string) => /^(?:Closes\s+)?[^\s<]\S*$/.test(line);
+
 const toPull = (raw: z.infer<typeof PullSchema>): Pull => ({ id: raw.number, url: raw.html_url });
 
-function split(body: string): { text: string; lines: string[] } {
-	const at = body.indexOf(REFERENCES_MARK);
-	if (at < 0) return { text: body.trimEnd(), lines: [] };
-	const lines = body
-		.slice(at + REFERENCES_MARK.length)
-		.split('\n')
-		.map((l) => l.trim())
-		.filter((l) => l !== '');
-	return { text: body.slice(0, at).trimEnd(), lines };
-}
+const split = (body: string) => splitReferences(body, isReference);
 
 const join = (text: string, lines: readonly string[]) =>
 	lines.length === 0 ? text : `${text}\n\n${REFERENCES_MARK}\n${lines.join('\n')}`;
@@ -686,8 +678,10 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	async editBody(pull: Pull, body: string): Promise<void> {
+		// `body` may hold references blocks already, as a body read back does: the one block is made from both
+		const given = split(body);
 		const { lines } = split(await this.body(pull));
-		await this.setBody(pull, join(body.trimEnd(), lines));
+		await this.setBody(pull, join(given.text, unionLines(lines, given.lines)));
 	}
 
 	async conflicts(pull: Pull): Promise<ConflictState> {

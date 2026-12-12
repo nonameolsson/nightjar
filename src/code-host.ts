@@ -182,7 +182,7 @@ export interface CodeHost {
 	// the open pull request whose head is `branch`, else null
 	openPull(branch: string): Promise<Pull | null>;
 	createDraft(request: DraftRequest): Promise<Pull>;
-	// replaces the body; the references placed before stay
+	// replaces the body; the references placed before stay, in one references block at its end, whatever body it is given: one that holds the block already, as a body read back does, or several, gives the one
 	editBody(pull: Pull, body: string): Promise<void>;
 	// links each Ticket not linked yet; never closes one or sets its state
 	placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void>;
