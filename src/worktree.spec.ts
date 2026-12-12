@@ -74,6 +74,17 @@ describe("reading a branch's diff for the Tripwire check", () => {
 			{ file: 'odd "name".ts', line: 1, text: '// @ts-expect-error' }
 		]);
 	});
+
+	it('takes a path with a space as the name `--raw -z` gives, without the TAB git ends its header with', () => {
+		const diff = [
+			'diff --git a/my docs/a b.ts b/my docs/a b.ts',
+			'--- a/my docs/a b.ts\t',
+			'+++ b/my docs/a b.ts\t',
+			'@@ -0,0 +1 @@',
+			"+it.skip('x')"
+		].join('\n');
+		expect(addedLinesOf(diff)).toEqual([{ file: 'my docs/a b.ts', line: 1, text: "it.skip('x')" }]);
+	});
 });
 
 describe('ticketCommitMessage', () => {

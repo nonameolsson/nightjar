@@ -373,8 +373,8 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line:
 					entry.tripped === 'path'
-						? `Tripwire shown: ${entry.file} changed, ${GUARD_WORDS[entry.guard ?? 'check']}`
-						: `Tripwire shown: ${entry.file}:${String(entry.line ?? 0)} adds ${entry.pattern ?? 'a guarded pattern'}`
+						? `Tripwire shown: ${entry.file} changed, ${entry.guard === undefined ? 'why it is guarded was not recorded' : GUARD_WORDS[entry.guard]}`
+						: `Tripwire shown: ${entry.file}${entry.line === undefined ? ' (line not recorded)' : `:${String(entry.line)}`} adds ${entry.pattern ?? 'a pattern that was not recorded'}`
 			};
 		case 'stopped':
 			return {

@@ -482,7 +482,9 @@ export function addedLinesOf(diff: string): AddedLine[] {
 			inHunk = false;
 		} else if (!inHunk && text.startsWith('+++ ')) {
 			// a deleted file's is /dev/null, which adds no line
-			const path = diffPath(text.slice(4));
+			// git ends the header of a path with a space with a TAB, so a reader that splits on whitespace finds where the name stops; a tab inside a name is quoted, so this one is never the name's
+			const header = text.slice(4);
+			const path = diffPath(header.startsWith('"') ? header : header.replace(/\t$/, ''));
 			file = path.startsWith('b/') ? path.slice(2) : null;
 		} else if (text.startsWith('@@ ')) {
 			const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);

@@ -346,10 +346,10 @@ describe('decisionText', () => {
 				},
 				'Tripwire shown: .github/workflows/ci.yml changed, a CI workflow'
 			],
-			// an entry logged with no guard is read as a check file
+			// an entry logged with no guard says it was not recorded, not a guess
 			[
 				{ kind: 'tripwire', file: 'package.json', content: 'a1b2c3d', tripped: 'path' },
-				'Tripwire shown: package.json changed, a file the check reads'
+				'Tripwire shown: package.json changed, why it is guarded was not recorded'
 			],
 			[
 				{
@@ -364,7 +364,7 @@ describe('decisionText', () => {
 			],
 			[
 				{ kind: 'tripwire', file: 'src/a.ts', content: 'e4f5a6b', tripped: 'pattern' },
-				'Tripwire shown: src/a.ts:0 adds a guarded pattern'
+				'Tripwire shown: src/a.ts (line not recorded) adds a pattern that was not recorded'
 			],
 			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
