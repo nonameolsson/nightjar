@@ -7791,8 +7791,8 @@ describe('the Conflict fix in --watch', () => {
 	const SIDE = 'factory/1-one-escape-attempt-conflicts';
 
 	// Feature 1 built into a draft, then the base moved on: it wrote Ticket 2's file differently, and a file of its own; the Code host says the draft conflicts. Feature 10 waits in the Queue.
-	async function conflictingDraft(world: World) {
-		await buildFeature(deps(world), setup(world), '1');
+	async function conflictingDraft(world: World, over: Partial<Setup> = {}) {
+		await buildFeature(deps(world), setup(world, over), '1');
 		const pull = world.host.pulls[0];
 		if (pull === undefined) throw new Error('no draft was opened');
 		world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
@@ -7871,6 +7871,20 @@ describe('the Conflict fix in --watch', () => {
 		expect(asked?.baseCommits.text).toContain('base.txt');
 		// a new Session, not the head commit's
 		expect(asked?.sessionId).not.toBe('session-2');
+		// a Feature on no Workflow gives the Session no Workflow defaults
+		expect(asked).not.toHaveProperty('workflowDefaults');
+	});
+
+	it("runs the Conflict fix's Session on the Workflow's model and effort, when the Feature is on a Workflow that sets them", async () => {
+		const world = makeWorld();
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		const over = { workflows: { w: { prompt: 'p', steps: [], model: 'opus', effort: 'high' } } };
+		await conflictingDraft(world, over);
+		expect(await queue(watch(world, { setup: over }), false)).toBe(130);
+
+		const [asked] = askedOf(world, 'conflicts');
+		expect(asked?.workflowDefaults).toEqual({ model: 'opus', effort: 'high' });
 	});
 
 	it('pauses when the Rate limit refuses the push: no attempt branch, no give-up mark, no Signal, and the fix runs again after the pause as the first', async () => {
