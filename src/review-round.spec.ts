@@ -5,14 +5,25 @@ import type { CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Declined, ReviewIssue } from './prompt.js';
 import { reviewRound, type ReviewRoundContext } from './review-round.js';
-import type { RoundWork, Tried } from './session-runner.js';
+import { runSession, type RoundWork, type SessionWork, type Tried } from './session-runner.js';
 import type { FixEnd, FixWork } from './workflow.js';
 
 type Logged = Parameters<ReviewRoundContext['note']>[0];
+type Ledgered = Parameters<SessionWork<Tried>['log']>[0];
 
 const green: CheckResult = { ok: true, tail: '' };
 const red: CheckResult = { ok: false, tail: 'FAIL src/a.spec.ts' };
 const usageCut = { limit: 'usage', window: null, fill: null } as const;
+
+// A stand-in fix round that writes what the round handed it (the Session, name and cost, and the counts a resumed round brings) into its summary, which ends up in the commit: a test reads the hand-off from the round's result.
+const echoing = (work: FixWork): Promise<FixEnd> =>
+	Promise.resolve({
+		check: green,
+		spent: work.spent,
+		summaries: [
+			`fix of ${JSON.stringify(work.of)} on ${work.sessionId} named ${work.name}, spent ${String(work.spent)} of ${String(work.cap)}, resumed ${JSON.stringify(work.resumed ?? null)}`
+		]
+	});
 
 // An issue the last Review found, with the fields a test does not vary set.
 const issue = (over: Partial<ReviewIssue> = {}): ReviewIssue => ({
@@ -38,15 +49,13 @@ describe('reviewRound', () => {
 		declined: []
 	});
 
-	// One round's seams, and what they recorded. `changed` is whether the Session left a file for the round's commit.
+	// One round's seams, and what they recorded. `changed` is whether the Session left a file for the round's commit. The round's Sessions run through the real Session runner, over a worktree that is only the commit it stands on.
 	function harness(options: { changed?: boolean } = {}) {
 		const changed = options.changed ?? true;
+		let head = 'c0';
+		let sessions = 0;
 		const requests: ReviewRoundRequest[] = [];
-		const sessions: Pick<
-			RoundWork<Tried>,
-			'name' | 'start' | 'reset' | 'usd' | 'deadline' | 'line'
-		>[] = [];
-		const fixes: FixWork[] = [];
+		const ledger: Ledgered[] = [];
 		const commits: { round: number; summary: string; session: string }[] = [];
 		const discards: { before: string; ticket: string }[] = [];
 		const notes: Logged[] = [];
@@ -54,7 +63,7 @@ describe('reviewRound', () => {
 		const kept: CutState[] = [];
 		const tree: ReviewRoundContext['tree'] = {
 			at: { branch: 'factory/1071-a', folder: '/work', base: 'origin/main' },
-			head: () => Promise.resolve(commits.length === 0 ? 'c0' : 'c1'),
+			head: () => Promise.resolve(head),
 			diff: () => Promise.resolve({ text: 'the diff', truncated: false }),
 			discard: (before, ticket) => {
 				discards.push({ before, ticket });
@@ -63,6 +72,7 @@ describe('reviewRound', () => {
 			commitReview: (round, summary, session) => {
 				if (!changed) return Promise.resolve(false);
 				commits.push({ round, summary, session });
+				head = 'c1';
 				return Promise.resolve(true);
 			}
 		};
@@ -83,20 +93,34 @@ describe('reviewRound', () => {
 			declined: [],
 			dailyPause: () => null,
 			allowance: (cap, spent) => ({ usd: cap - spent, enough: cap - spent >= 1 }),
-			fix: (work) => {
-				fixes.push(work);
-				return Promise.resolve<FixEnd>({ check: green, spent: work.spent, summaries: [] });
-			},
-			session: async <R extends Tried>(work: RoundWork<R>) => {
-				const { name, start, reset, usd, deadline, line } = work;
-				sessions.push({ name, start, reset, usd, deadline, line });
-				const sessionId = work.start.kind === 'resume' ? work.start.sessionId : 's-1';
-				// the runner says a new Session's id on the terminal
-				if (work.start.kind === 'fresh' && work.start.said !== undefined)
-					said.push(work.start.said(sessionId));
-				const answer = await work.request({ sessionId, budgetUsd: work.usd, attempt: 1 });
-				return { answer, sessionId: answer.sessionId, usd: answer.costUsd };
-			},
+			fix: (work) => Promise.resolve<FixEnd>({ check: green, spent: work.spent, summaries: [] }),
+			session: <R extends Tried>(work: RoundWork<R>) =>
+				runSession(
+					{
+						newId: () => {
+							sessions += 1;
+							return `s-${String(sessions)}`;
+						},
+						say: (line) => said.push(line),
+						sleep: () => Promise.resolve(),
+						now: () => new Date('2026-12-11T12:00:00Z'),
+						allowance: (cap, spent) => ({ usd: cap - spent, enough: cap - spent >= 1 }),
+						tree: {
+							revert: (commit) => {
+								head = commit;
+								return Promise.resolve();
+							},
+							restore: () => Promise.resolve()
+						}
+					},
+					{
+						...work,
+						building: () => undefined,
+						log: (entry) => {
+							ledger.push(entry);
+						}
+					}
+				),
 			note: (entry) => notes.push(entry),
 			keep: (state) => {
 				kept.push(state);
@@ -105,8 +129,12 @@ describe('reviewRound', () => {
 		};
 		return {
 			requests,
-			sessions,
-			fixes,
+			ledger,
+			head: () => head,
+			// the Session leaves work on the worktree: it stands on another commit
+			moveHead: (to: string) => {
+				head = to;
+			},
 			commits,
 			discards,
 			notes,
@@ -170,7 +198,7 @@ describe('reviewRound', () => {
 				{ session: 's-1', spent: 1.5, rounds: 0, quickRounds: 0, summaries: [] }
 			]);
 			expect(h.discards).toEqual([]);
-			expect(h.fixes).toEqual([]);
+			expect(h.commits).toEqual([]);
 			expect(h.notes).toEqual([
 				{
 					kind: 'reviewRound',
@@ -297,18 +325,57 @@ describe('reviewRound', () => {
 			expect(without.requests[0]).not.toHaveProperty('tickets');
 		});
 
-		it('runs the round on a Ticket’s money and minutes, from the commit before it', async () => {
+		it('runs the round on a Ticket’s money and minutes, and writes one ledger line for it', async () => {
 			const h = harness();
 			await h.run();
-			expect(h.sessions).toHaveLength(1);
-			expect(h.sessions[0]).toMatchObject({
-				name: '#1071 Review round 1',
-				start: { kind: 'fresh' },
-				reset: { to: 'commit', commit: 'c0' },
-				usd: 5,
-				deadline: new Date('2026-12-11T12:30:00Z').getTime(),
-				line: { step: 'reviewRound', ticket: null }
+			// the Coding agent is given the Ticket's $5 and 30 minutes, from the clock's now
+			expect(h.requests).toMatchObject([{ budgetUsd: 5, minutes: 30 }]);
+			expect(h.ledger).toMatchObject([
+				{
+					step: 'reviewRound',
+					ticket: null,
+					session: 's-1',
+					costUsd: 0.5,
+					outcome: 'fixed',
+					end: 'done'
+				}
+			]);
+		});
+
+		it('puts the worktree back to the commit before the round when a Passing fault gives it another Try', async () => {
+			const h = harness();
+			const startedAt: string[] = [];
+			const end = await h.run({
+				codingAgent: {
+					reviewRound: (req) => {
+						h.requests.push(req);
+						startedAt.push(h.head());
+						// the first Try leaves work on the worktree, then fails on a Passing fault
+						if (startedAt.length === 1) {
+							h.moveHead('c9');
+							return Promise.resolve<ReviewRoundOutcome>({
+								kind: 'failed',
+								sessionId: req.sessionId,
+								costUsd: 0.5,
+								why: 'rate limited',
+								failure: 'passing'
+							});
+						}
+						return Promise.resolve(fixedAll(req));
+					}
+				}
 			});
+			expect(end).toMatchObject({ kind: 'fixed' });
+			expect(startedAt).toEqual(['c0', 'c0']);
+			// the second Try is a new Session, with what the first left of the Ticket's $5
+			expect(h.requests).toMatchObject([
+				{ sessionId: 's-1', budgetUsd: 5 },
+				{ sessionId: 's-2', budgetUsd: 4.5 }
+			]);
+			expect(h.ledger.map((l) => [l.session, l.end])).toEqual([
+				['s-1', 'failed'],
+				['s-2', 'done']
+			]);
 		});
 
 		it('names the issues it declined, each with its reason, in the Logbook entry', async () => {
@@ -383,37 +450,53 @@ describe('reviewRound', () => {
 			expect(h.commits[0]?.summary).toBe('Renamed it.\n\nFixed the check.');
 		});
 
-		it('hands the fix rounds the Session, its cost and the round’s name', async () => {
+		it('has the fix rounds work on the round’s Session, with its name and what it cost so far', async () => {
 			const h = harness();
-			await h.run();
-			expect(h.fixes).toEqual([
-				{
-					ticket: null,
-					name: '#1071 Review round 1',
-					sessionId: 's-1',
-					cap: 5,
-					spent: 0.5,
-					of: { kind: 'reviewRound' }
-				}
-			]);
+			const end = await h.run({ fix: echoing });
+			const summary =
+				'Renamed it.\n\nfix of {"kind":"reviewRound"} on s-1 named #1071 Review round 1, spent 0.5 of 5, resumed null';
+			expect(end).toEqual({ kind: 'fixed', summary, declined: [] });
+			expect(h.commits).toEqual([{ round: 1, summary, session: 's-1' }]);
 		});
 
 		it('resumes the cut Session, with the cost and counts the cut left, and says so', async () => {
 			const h = harness();
-			const end = await h.run({ resumed: cut });
-			expect(end).toMatchObject({ kind: 'fixed', summary: 'Started on it.\n\nRenamed it.' });
-			expect(h.sessions[0]).toMatchObject({
-				start: { kind: 'resume', sessionId: 's-cut' },
-				reset: { to: 'nothing' },
-				usd: 3
+			const end = await h.run({ resumed: cut, fix: echoing });
+			expect(end).toEqual({
+				kind: 'fixed',
+				summary:
+					'Started on it.\n\nRenamed it.\n\nfix of {"kind":"reviewRound"} on s-cut named #1071 Review round 1, spent 2.5 of 5, resumed {"rounds":1,"quickRounds":1}',
+				declined: []
 			});
-			expect(h.requests[0]).toMatchObject({ sessionId: 's-cut', cut: 's-cut', budgetUsd: 3 });
-			expect(h.fixes[0]).toMatchObject({
-				sessionId: 's-cut',
-				spent: 2.5,
-				resumed: { rounds: 1, quickRounds: 1 }
-			});
+			// the Session goes on under its own id, with what is left of the Ticket's $5 after the $2 the cut spent
+			expect(h.requests).toMatchObject([{ sessionId: 's-cut', cut: 's-cut', budgetUsd: 3 }]);
+			expect(h.ledger).toMatchObject([{ session: 's-cut', costUsd: 0.5, end: 'done' }]);
 			expect(h.said[0]).toBe('#1071 Review round 1: 2 issues, resuming session s-cut');
+		});
+
+		it('leaves the work a cut Session left on the worktree when a Passing fault gives it another Try', async () => {
+			const h = harness();
+			const startedAt: string[] = [];
+			await h.run({
+				resumed: cut,
+				codingAgent: {
+					reviewRound: (req) => {
+						startedAt.push(h.head());
+						if (startedAt.length === 1) {
+							h.moveHead('c9');
+							return Promise.resolve<ReviewRoundOutcome>({
+								kind: 'failed',
+								sessionId: req.sessionId,
+								costUsd: 0.5,
+								why: 'rate limited',
+								failure: 'passing'
+							});
+						}
+						return Promise.resolve(fixedAll(req));
+					}
+				}
+			});
+			expect(startedAt).toEqual(['c0', 'c9']);
 		});
 	});
 
@@ -484,7 +567,6 @@ describe('reviewRound', () => {
 			});
 			expect(h.discards).toEqual([{ before: 'c0', ticket: 'review' }]);
 			expect(h.commits).toEqual([]);
-			expect(h.fixes).toEqual([]);
 			expect(h.said.at(-1)).toBe(
 				'#1071 Review round 1 thrown away: the Session ended with no answer'
 			);
@@ -548,8 +630,9 @@ describe('reviewRound', () => {
 
 		it('says it reached its cap when the fix rounds left no money for another', async () => {
 			const h = harness();
+			// the Session spent $0.50 of the Ticket's $5, and the fix rounds $4 more: $0.50 is left, under the $1 another round needs
 			const end = await h.run({
-				fix: () => Promise.resolve<FixEnd>({ check: red, spent: 4.5, summaries: [] })
+				fix: (work) => Promise.resolve<FixEnd>({ check: red, spent: work.spent + 4, summaries: [] })
 			});
 			expect(end).toMatchObject({ kind: 'failed', why: 'it reached its cap of $5.00' });
 		});
@@ -558,17 +641,18 @@ describe('reviewRound', () => {
 	describe('a Workflow whose output is the note', () => {
 		it('asks the Coding agent and the fix rounds to revise only the note', async () => {
 			const h = harness();
-			const end = await h.run({ output: 'note' });
-			expect(end.kind).toBe('fixed');
+			const end = await h.run({ output: 'note', fix: echoing });
+			if (end.kind !== 'fixed') throw new Error(`expected fixed, got ${end.kind}`);
+			expect(end.summary).toBe(
+				'Renamed it.\n\nfix of {"kind":"reviewRound","output":"note"} on s-1 named #1071 Review round 1, spent 0.5 of 5, resumed null'
+			);
 			expect(h.requests[0]).toMatchObject({ kind: 'reviewRound', output: 'note' });
-			expect(h.fixes[0]?.of).toEqual({ kind: 'reviewRound', output: 'note' });
 		});
 
-		it('leaves the output out of the request and the fix rounds otherwise', async () => {
+		it('leaves the output out of the request otherwise', async () => {
 			const h = harness();
 			await h.run();
 			expect(h.requests[0]).not.toHaveProperty('output');
-			expect(h.fixes[0]?.of).toEqual({ kind: 'reviewRound' });
 		});
 	});
 });
