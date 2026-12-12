@@ -173,6 +173,12 @@ export const pushRejectedStep = (n: SignalNames, side: string): NextStep => [
 	`${HAND_BACK} to have Nightjar build on top of your commits, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Or carry on by hand.`
 ];
 
+// A push the Code host refused because it holds a secret (docs/adr/0050): the branch in Nightjar's checkout still holds the commits with it, unpushed, and `side` keeps a copy of the work. The person takes the secret out of the branch's history and gives the Go again.
+export const secretFoundStep = (n: SignalNames, branch: string, side: string): NextStep => [
+	`Remove the secret from the history of ${tag(branch)}, a local branch in the checkout Nightjar runs in, so no commit holds it; ${tag(side)} keeps a copy of the work. A secret that was committed is out of your hands: revoke it where it was issued.`,
+	`${HAND_BACK} ${featureGo(n)} Nightjar pushes the branch again and goes on from it.`
+];
+
 // A Feature whose pull request a person merged (docs/adr/0048): its work is on the base, so nothing is left for anyone.
 export const mergedStep = (): NextStep => [
 	'Nothing left to do: the pull request is merged, and Nightjar leaves this Feature alone.'

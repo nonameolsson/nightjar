@@ -1583,6 +1583,21 @@ describe('the git worktree against its remote', () => {
 			expect(await tree.head()).toBe(mine);
 		});
 
+		it('keeps a copy of its commits on the -attempt-secret branch and leaves the branch as it is, overwriting an earlier copy', async () => {
+			const tree = await open(`factory/r${String((n += 1))}-unpushed`);
+			const side = `${tree.at.branch}-attempt-secret`;
+			const first = await commit(tree, 'b.txt');
+			expect(await tree.setAsideSecret()).toBe(side);
+			expect(await tree.head()).toBe(first);
+			expect(inTree(tree, 'rev-parse', side)).toBe(first);
+
+			const second = await commit(tree, 'c.txt');
+			expect(await tree.setAsideSecret()).toBe(side);
+			expect(await tree.head()).toBe(second);
+			expect(inTree(tree, 'rev-parse', side)).toBe(second);
+			expect(inTree(tree, 'status', '--porcelain')).toBe('');
+		});
+
 		it('overwrites the -attempt-push branch on a second set-aside', async () => {
 			const { branch, tree } = await pushed();
 			await commit(tree, 'b.txt');

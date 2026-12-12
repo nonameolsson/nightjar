@@ -123,6 +123,16 @@ A stop on a red check or on waiting Tickets keeps its own Cause; the draft still
 
 **What lifts one.** Name the file in the Feature or in a Ticket, by its path or its file name, before the build: a Feature meant to change `package.json` or a workflow then builds without a hand-back. After a hand-back, undo the change on the branch, or name the file in the Feature, then give the Go again; or read it and give the Go as it is: a file with the same content as when you were shown its Tripwire does not fire again, as the Logbook records each Tripwire shown on the branch. A file that changed since, or another file, fires as before, and the draft lists only the Tripwires that fired in that build. An edit or delete of an existing test is never a Tripwire: it stays in **Tests no Ticket asked to change**.
 
+## A secret the Code host refuses
+
+Nightjar scans nothing for secrets itself: it leaves that to the Code host's own push protection, which refuses a push that holds one before it lands ([ADR 0050](../adr/0050-a-tripwire-holds-a-feature-for-a-person.md)). When the Code host refuses a push of a Feature's branch for a secret (on GitHub, secret scanning's push protection), the push is the build's, a Feedback round's, a Pull-check fix's or a Conflict fix's, and Nightjar does not take it for a machine problem:
+
+- Nothing is pushed. Nightjar keeps a copy of its work on the branch's `-attempt-secret` side branch, a local branch in the checkout it runs in, and the branch there still holds its commits.
+- The Feature gets `ready-for-human` (needs a person) with the Cause **Secret found**. Its comment and its Status note name each file and line the Code host gave, and never the secret's value, which Nightjar does not read; no Logbook entry or terminal line holds it either.
+- A Pull-check fix or a Conflict fix that was refused ends its round as set aside, and the draft's body is left as it was.
+
+**What to do.** Remove the secret from the history of the branch in the checkout Nightjar runs in, so no commit of it holds the secret, and revoke the secret where it was issued: one that was committed is out of your hands. Then give the Go again: Nightjar pushes the branch and goes on from it. Any other push failure is handled as before.
+
 ## Feedback on the draft
 
 Nightjar answers review comments on its draft, with a Feedback round.

@@ -177,7 +177,7 @@ export type EvidenceLink =
 	{ readonly file: string; readonly url: string } | { readonly file: string; readonly why: string };
 
 export interface CodeHost {
-	// pushes the worktree's HEAD in `folder` to `branch` on the host
+	// pushes the worktree's HEAD in `folder` to `branch` on the host; a push the host refuses because it holds a secret is thrown as a SecretRefused (src/secret-refused.ts), as a Rate limit is a RateLimit; any other failure is an Error
 	push(folder: string, branch: string): Promise<void>;
 	// the open pull request whose head is `branch`, else null
 	openPull(branch: string): Promise<Pull | null>;

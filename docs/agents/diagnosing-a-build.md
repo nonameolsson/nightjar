@@ -17,7 +17,7 @@ Only on the person's machine:
 
 - **The Logbook**, `.factory/logbook/<id>.jsonl`: each Session, each gate report a fix round got, each Review's issues, each Signal.
 - **The Session Transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
-- **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed.
+- **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed. A Feature handed back with the Cause *secret found* has its commits there, unpushed, and a copy on the local `<branch>-attempt-secret`: the Code host's push protection refused the push (the file and line are in the Status note), so the secret has to leave the branch's history before the Go is given again.
 
 When the cause is on the machine, ask for the Case file: `nightjar diagnose <id> --out case-file.md` (or **Copy Case file** on the Feature's page in `nightjar ui`). It holds the Logbook, the last gate report, the refused calls, the end of each failed Session, the faults, the cost, the worktree and the branch against `main`, and the Tracker and pull request. Say so, rather than guessing from a screenshot. `nightjar logbook --session <id> --full` shows one Session whole when the Case file cut it. A Session whose summary says a tool or command was denied had it refused by its settings: the `Refused calls` section names the command `allowedCommands` did not allow.
 

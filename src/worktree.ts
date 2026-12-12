@@ -397,6 +397,8 @@ export interface Worktree {
 	pushOutcome(): Promise<PushOutcome>;
 	// Keeps the branch's commits on its -attempt-push side branch, overwriting one kept before, and takes the remote's head; the side branch's name, or null when no remote head is known to go back to.
 	setAsidePush(): Promise<string | null>;
+	// Keeps a copy of the branch's commits on its -attempt-secret side branch, overwriting one kept before, for a push the Code host refused over a secret; the branch itself stays as it is, for a person to take the secret out of its history. The side branch's name.
+	setAsideSecret(): Promise<string>;
 	// Whether a commit the remote lacks, as of the last fetch, is a Ticket's.
 	holdsUnpushedTicket(): Promise<boolean>;
 	// The trailers of the head commit, by key; the last value of a key given twice.
@@ -540,6 +542,9 @@ export type PushOutcome = 'pushed' | 'diverged' | 'fault';
 
 // The side branch a push the remote rejected keeps Nightjar's commits on.
 export const pushAttemptBranch = (branch: string) => attemptBranch(branch, 'push');
+
+// The side branch a push the Code host refused for a secret keeps a copy of Nightjar's commits on.
+export const secretAttemptBranch = (branch: string) => attemptBranch(branch, 'secret');
 
 // Opens the worktree of a Feature's branch, reusing what a run before left.
 export type OpenWorktree = (
@@ -903,6 +908,12 @@ export class GitWorktree implements Worktree {
 		const side = pushAttemptBranch(this.at.branch);
 		await this.git(['branch', '-f', side, 'HEAD']);
 		await this.resetTo(this.remote);
+		return side;
+	}
+
+	async setAsideSecret(): Promise<string> {
+		const side = secretAttemptBranch(this.at.branch);
+		await this.git(['branch', '-f', side, 'HEAD']);
 		return side;
 	}
 

@@ -7029,6 +7029,33 @@ describe('the Pull-check pass in --watch', () => {
 		});
 	});
 
+	describe('a fix whose push the Code host refused for a secret', () => {
+		const SIDE = 'factory/1-one-escape-attempt-secret';
+		const SPOTS = [{ file: 'ci/deploy.sh', line: 4 }];
+
+		it('keeps the fix on the secret side branch and hands the Feature back with the Cause secret found', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			const said = world.tracker.said('1').length;
+			world.host.refusePushesForSecret = SPOTS;
+			await queue(watch(world), false);
+
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			const comments = world.tracker.said('1').slice(said);
+			expect(comments).toHaveLength(1);
+			expect(comments[0]).toContain('`ci/deploy.sh:4`');
+			expect(comments[0]).toContain(`\`${SIDE}\``);
+			expect(world.tracker.note('1')).toContain('**Cause**: Secret found');
+			expect(world.tracker.note('1')).toContain('`ci/deploy.sh:4`');
+			expect(world.trees.sides.get(SIDE)).toContain('ci.txt');
+			expect(loggedOf(world, 'handed').at(-1)).toMatchObject({
+				to: 'human',
+				cause: 'secretFound'
+			});
+			expect(loggedOf(world, 'pullFix').at(-1)).toMatchObject({ end: 'diverged' });
+		});
+	});
+
 	describe('a fix whose push failed for another reason', () => {
 		const SIDE = 'factory/1-one-escape-attempt-push';
 
@@ -9791,6 +9818,82 @@ describe('a Feedback round on the draft pull request', () => {
 		};
 		expect(await run(true)).toEqual(await run(false));
 		expect((await run(true)).body).not.toContain('## Feedback');
+	});
+});
+
+// the Code host's push protection refused the push (docs/adr/0050): the person is told the file and line, and the work is kept
+describe('a push of the build that the Code host refused for a secret', () => {
+	const BRANCH = 'factory/1-one-escape';
+	const SIDE = `${BRANCH}-attempt-secret`;
+	const SPOTS = [
+		{ file: 'src/client.ts', line: 12 },
+		{ file: '.env', line: null }
+	];
+
+	it('keeps the work on the secret side branch and hands the Feature to a person with the Cause secret found', async () => {
+		const world = makeWorld();
+		world.host.refusePushesForSecret = SPOTS;
+		const lines: string[] = [];
+
+		const got = await buildFeature(
+			{ ...deps(world), say: (l) => lines.push(l) },
+			setup(world),
+			'1'
+		);
+		expect(got).toEqual({ kind: 'diverged', side: SIDE });
+		expect(world.tracker.signalsOf('1')).toEqual(['human']);
+		// the work is on the side branch, and the branch here still holds it for a person to take the secret out of
+		expect(world.trees.sides.get(SIDE)).toEqual(['ticket-2.txt', 'ticket-3.txt']);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		// nothing reached the Code host, so no draft was opened
+		expect(world.host.pulls).toEqual([]);
+		expect(world.host.pushes).toEqual([]);
+
+		const comments = world.tracker.said('1');
+		expect(comments).toHaveLength(1);
+		expect(comments[0]).toContain('push protection found a secret in `src/client.ts:12`, `.env`');
+		expect(comments[0]).toContain(`\`${SIDE}\``);
+		expect(comments[0]).toContain('Remove the secret from the history of `factory/1-one-escape`');
+		expect(comments[0]).toContain('**Next step**');
+		const note = world.tracker.note('1') ?? '';
+		expect(note).toContain('**Cause**: Secret found');
+		expect(note).toContain('`src/client.ts:12`');
+		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+			feature: '1',
+			cause: 'secretFound'
+		});
+		expect(loggedOf(world, 'thrownAway').find((e) => e.branch === SIDE)?.why).toBe(
+			'the Code host refused the push: it found a secret in src/client.ts:12, .env'
+		);
+		expect(loggedOf(world, 'handed').find((e) => e.to === 'human')).toMatchObject({
+			cause: 'secretFound'
+		});
+		expect(lines.join('\n')).toContain(`handed to a person, the Code host refused the push`);
+	});
+
+	it('builds again and opens the draft when the Go is given after the secret is gone', async () => {
+		const world = makeWorld();
+		const d = deps(world);
+		world.host.refusePushesForSecret = SPOTS;
+		await buildFeature(d, setup(world), '1');
+		world.host.refusePushesForSecret = null;
+		await world.tracker.removeSignal('1', 'human');
+		await world.tracker.addSignal('1', 'go');
+
+		const got = await buildFeature(d, setup(world), '1');
+		expect(got).toMatchObject({ kind: 'pull' });
+		expect(world.host.pulls).toHaveLength(1);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+	});
+
+	it('hands any other failed push back as before, with no side branch for a secret', async () => {
+		const world = makeWorld();
+		world.host.failPushes = { why: 'the connection was reset', lands: false };
+		await expect(buildFeature(deps(world), setup(world), '1')).rejects.toThrow(
+			'the connection was reset'
+		);
+		expect(world.trees.sides.has(SIDE)).toBe(false);
+		expect(loggedOf(world, 'handed').filter((e) => e.cause === 'secretFound')).toEqual([]);
 	});
 });
 

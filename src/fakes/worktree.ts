@@ -15,6 +15,7 @@ import {
 	pushAttemptBranch,
 	pullFixCommitMessage,
 	reviewCommitMessage,
+	secretAttemptBranch,
 	stepCommitMessage,
 	ticketAssumptionsOf,
 	ticketCommitMessage,
@@ -465,6 +466,16 @@ class MemoryWorktree implements Worktree {
 			this.folder.commits.slice(got.same).flatMap((c) => [...c.files.keys()])
 		);
 		this.takeRemote(got.theirs, got.same);
+		return Promise.resolve(side);
+	};
+
+	// a copy of the branch's commits, files and all; the branch stays as it is
+	setAsideSecret = () => {
+		const side = secretAttemptBranch(this.at.branch);
+		this.sides.set(
+			side,
+			this.folder.commits.flatMap((c) => [...c.files.keys()])
+		);
 		return Promise.resolve(side);
 	};
 

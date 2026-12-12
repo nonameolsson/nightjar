@@ -101,6 +101,7 @@ import {
 } from './conflicts-section.js';
 import { asClause, endedLine, shortCommit, withEndedLine } from './ended-line.js';
 import { RateLimit } from './rate-limit.js';
+import { SecretRefused, spotText, type SecretSpot } from './secret-refused.js';
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
@@ -162,6 +163,7 @@ import {
 	pullChecksStep,
 	pushRejectedStep,
 	reviewStep,
+	secretFoundStep,
 	stoppedStep,
 	ticketStep,
 	tripwireStep,
@@ -3524,13 +3526,23 @@ class FeatureRun {
 		const of = { feature: id, note: this.note };
 		const pushed = await pushBranch(this.deps, this.tree, of, carries);
 		if (pushed.kind === 'diverged') {
-			branchMovedHappened(this.deps, id, this.tree.at.branch, pushed.side, this.setup.signals);
-			// the Feature is now with a person, with no Go even when the run paused; the Status note stays as it was
-			await this.letGo({
-				signal: 'human',
-				note: null,
-				comment: branchMovedComment(this.setup.signals, this.tree.at.branch, pushed.side)
-			});
+			const { side, secret } = pushed;
+			const branch = this.tree.at.branch;
+			branchMovedHappened(this.deps, id, branch, side, this.setup.signals, secret);
+			// the Feature is now with a person, with no Go even when the run paused; the Status note stays as it was, but for a secret the Code host found, which says so in the note and the comment
+			await this.letGo(
+				secret === undefined
+					? {
+							signal: 'human',
+							note: null,
+							comment: branchMovedComment(this.setup.signals, branch, side)
+						}
+					: this.askEnd(
+							'human',
+							secretFoundAsk(this.setup.signals, branch, side, secret, this.pullUrl ?? undefined),
+							'secretFound'
+						)
+			);
 			// no kept Session goes on in a branch that is now a person's
 			await this.tree.writeCutNote(null);
 			return { kind: 'diverged', side: pushed.side };
@@ -4837,12 +4849,13 @@ type RevisitOutcome<Pushed extends object, GaveUp extends object> =
 	  } & GaveUp)
 	// the pull request has had its `rounds` fixes: no Session, and the Feature is handed to a person
 	| { readonly kind: 'atLimit'; readonly pull: Pull; readonly rounds: number }
-	// a green fix whose push was rejected because a person pushed to the branch: it waits on `side`, and the Feature is handed to a person
+	// a green fix whose push was rejected because a person pushed to the branch: it waits on `side`, and the Feature is handed to a person; with `secret`, the Code host refused it for a secret at those places, and the branch keeps its commits
 	| {
 			readonly kind: 'diverged';
 			readonly pull: Pull;
 			readonly round: number;
 			readonly side: string;
+			readonly secret?: readonly SecretSpot[];
 			readonly usd: number;
 	  }
 	// a green fix whose push failed on a fault: the queue hands the Feature back with needs info
@@ -5013,24 +5026,33 @@ async function fixRedDraft(
 		}
 	}
 	if (got.kind === 'diverged')
-		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
-	await letGo(deps, feature, revisitLetGo(setup, tree, got), note);
+		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals, got.secret);
+	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
 	return got;
 }
 
-// What a revisit pass's fix ends its Feature on when no hand-back did: needs a person and the comment saying so when a person pushed to the branch first, else working off alone. The Status note stays as it was.
-function revisitLetGo(
+// What a revisit pass's fix ends its Feature on when no hand-back did: needs a person and the comment saying so when a person pushed to the branch first, else working off alone; the Status note stays as it was. A push the Code host refused for a secret is the one that writes the Status note too, with its Cause.
+async function revisitLetGo(
+	deps: Pick<Deps, 'tracker'>,
 	setup: Pick<Setup, 'signals'>,
-	tree: Pick<Worktree, 'at'>,
+	feature: Feature,
+	tree: Pick<Worktree, 'at' | 'built'>,
 	got: RoundEnd<RevisitOutcome<object, object>>
-): FeatureEnd {
-	return got.kind === 'diverged'
-		? {
-				signal: 'human',
-				note: null,
-				comment: branchMovedComment(setup.signals, tree.at.branch, got.side)
-			}
-		: { signal: null, note: null };
+): Promise<FeatureEnd> {
+	if (got.kind !== 'diverged') return { signal: null, note: null };
+	if (got.secret !== undefined) {
+		return handedEnd(feature.id, 'human', {
+			ask: secretFoundAsk(setup.signals, tree.at.branch, got.side, got.secret, got.pull.url),
+			cause: 'secretFound',
+			tickets: noteTickets(feature, await deps.tracker.tickets(feature.id), await tree.built()),
+			session: null
+		});
+	}
+	return {
+		signal: 'human',
+		note: null,
+		comment: branchMovedComment(setup.signals, tree.at.branch, got.side)
+	};
 }
 
 // How a revisit pass's fix that ran ended, as its Logbook entry says, with why for one that stopped short of a push.
@@ -5047,7 +5069,10 @@ function revisitEnd(got: RoundEnd<RevisitOutcome<object, object>>) {
 		case 'diverged':
 			return {
 				end: 'diverged' as const,
-				why: `a person pushed to the branch first; the fix is kept on ${got.side}`
+				why:
+					got.secret === undefined
+						? `a person pushed to the branch first; the fix is kept on ${got.side}`
+						: `the Code host refused the push for a secret; the fix is kept on ${got.side}`
 			};
 		case 'faulted':
 			return { end: 'faulted' as const, why: why(got.fault) };
@@ -5521,7 +5546,14 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 				throw fault;
 			}
 			if (pushed.kind === 'diverged') {
-				return { kind: 'diverged' as const, pull, round, side: pushed.side, usd };
+				return {
+					kind: 'diverged' as const,
+					pull,
+					round,
+					side: pushed.side,
+					...(pushed.secret === undefined ? {} : { secret: pushed.secret }),
+					usd
+				};
 			}
 			if (pushed.kind === 'fault') {
 				const { fault } = pushed;
@@ -5740,8 +5772,8 @@ async function resolveConflicting(
 		}
 	}
 	if (got.kind === 'diverged')
-		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
-	await letGo(deps, feature, revisitLetGo(setup, tree, got), note);
+		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals, got.secret);
+	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
 	return got;
 }
 
@@ -5907,10 +5939,10 @@ async function withMarkers(tree: Worktree, files: readonly string[]): Promise<st
 	return marked.sort();
 }
 
-// How a push ended: on the Code host; set aside on `side` because a person pushed first; or failed on a fault.
+// How a push ended: on the Code host; set aside on `side` because a person pushed first, or, with `secret`, because the Code host refused it for a secret at those places (the work is on `side`, and the branch keeps its commits for a person to take the secret out of); or failed on a fault.
 export type PushEnd =
 	| { readonly kind: 'pushed' }
-	| { readonly kind: 'diverged'; readonly side: string }
+	| { readonly kind: 'diverged'; readonly side: string; readonly secret?: readonly SecretSpot[] }
 	| { readonly kind: 'fault'; readonly fault: unknown };
 
 // What a push carries: on a fault a Pull-check fix or a Conflict fix is set aside, and a Feedback round's commit too unless an unpushed Ticket's commit lies under it.
@@ -5931,6 +5963,16 @@ async function pushBranch(
 	} catch (fault) {
 		// the commits stay on the branch, unpushed, and go out when the build runs again after the pause
 		if (fault instanceof RateLimit) throw fault;
+		// the Code host's push protection found a secret: the one failure sorted by what the Code host said, which its adapter reads (docs/adr/0050)
+		if (fault instanceof SecretRefused) {
+			const side = await tree.setAsideSecret();
+			const where = fault.spots.map(spotText).join(', ');
+			const found = `the Code host refused the push: it found a secret${where === '' ? '' : ` in ${where}`}`;
+			note({ kind: 'thrownAway', branch: side, why: found });
+			note({ kind: 'handed', to: 'human', why: found, cause: 'secretFound' });
+			deps.say(`${hash(feature)}: handed to a person, ${found}; the work is kept on ${side}`);
+			return { kind: 'diverged', side, secret: fault.spots };
+		}
 		const outcome = await tree.pushOutcome();
 		if (outcome === 'pushed') {
 			deps.say(
@@ -6520,22 +6562,49 @@ function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
 		: `${cause}:\n\n${review.summary}`;
 }
 
-// A branch that moved on the Code host, in status.json as every hand-back is, so the page shows its Cause and not an older one; the Logbook's note is pushBranch's.
+// A branch that moved on the Code host, or whose push the Code host refused for a secret at `secret`, in status.json as every hand-back is, so the page shows its Cause and not an older one; the Logbook's note is pushBranch's.
 function branchMovedHappened(
 	deps: Pick<Deps, 'status'>,
 	feature: ItemId,
 	branch: string,
 	side: string,
-	signals: SignalNames
+	signals: SignalNames,
+	secret?: readonly SecretSpot[]
 ): void {
 	deps.status.happened({
 		kind: 'needs-info',
 		feature,
 		ticket: null,
-		why: `${branch} moved on the Code host`,
-		next: pushRejectedStep(signals, side),
-		cause: 'conflict'
+		why:
+			secret === undefined
+				? `${branch} moved on the Code host`
+				: `the Code host refused the push of ${branch}: it found a secret${secretIn(secret)}`,
+		next:
+			secret === undefined
+				? pushRejectedStep(signals, side)
+				: secretFoundStep(signals, branch, side),
+		cause: secret === undefined ? 'conflict' : 'secretFound'
 	});
+}
+
+// Where the Code host found a secret, as a phrase after "a secret": " in `src/a.ts:3`, `b.ts`", or nothing when it named no place. Only the file and line, never the value.
+const secretIn = (spots: readonly SecretSpot[]): string =>
+	spots.length === 0 ? '' : ` in ${spots.map((s) => `\`${spotText(s)}\``).join(', ')}`;
+
+// What a Feature is told when a push of its branch is refused because it holds a secret (docs/adr/0050): the file and line the Code host gave, the side branch that keeps the work, and what to do. `pull` is the Feature's draft when it has one.
+export function secretFoundAsk(
+	n: SignalNames,
+	branch: string,
+	side: string,
+	spots: readonly SecretSpot[],
+	pull?: string
+): Ask {
+	return {
+		sentence: `Nightjar could not push \`${branch}\`: the Code host's push protection found a secret${secretIn(spots)}.`,
+		cause: `Nothing was pushed. Nightjar names the file and line the Code host gave and never the secret itself. It kept a copy of its work on the local branch \`${side}\`, and \`${branch}\` still holds its commits, with the secret in them, unpushed.`,
+		...(pull === undefined ? {} : { pull: { url: pull } }),
+		next: secretFoundStep(n, branch, side)
+	};
 }
 
 // What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.

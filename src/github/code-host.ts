@@ -31,12 +31,14 @@ import { firstLine, pushFault, type Run } from '../git.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import { SecretRefused } from '../secret-refused.js';
 import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
 import { newSideLines } from './diff.js';
 import { Kept, type KeptRead } from './kept.js';
+import { secretSpots } from './push-protection.js';
 import { GitHubTrust } from './trust.js';
 
 // git in `cwd`, reading `input` on stdin when it is given
@@ -472,7 +474,12 @@ export class GitHubCodeHost implements CodeHost {
 	async push(folder: string, branch: string): Promise<void> {
 		const got = await this.git(['push', '-q', '-u', 'origin', `HEAD:refs/heads/${branch}`], folder);
 		if (got.missing) throw new GitHubFailure('git is not on the PATH.');
-		if (!got.ok) throw new GitHubFailure(`git could not push ${branch}: ${pushFault(got.err)}`);
+		if (!got.ok) {
+			// push protection's refusal is read from what GitHub said, here and nowhere else; any other failure is git's to sort
+			const spots = secretSpots(got.err);
+			if (spots !== null) throw new SecretRefused('GitHub', spots);
+			throw new GitHubFailure(`git could not push ${branch}: ${pushFault(got.err)}`);
+		}
 	}
 
 	// GitHub has no API to put an image in a pull request's body, so the screenshots go on a branch of their own (docs/adr/0025): one commit with no parent, holding only them, force-pushed to EVIDENCE_PREFIX and the branch's name. It is made with git's plumbing, which writes objects and nothing else, so the Feature's branch, index and working tree are never touched. Each link names the commit, so a later build's push leaves an earlier draft's images where they were.

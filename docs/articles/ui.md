@@ -38,6 +38,7 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 | Machine problem, Passing fault | Give the Go |
 | Stranded | Give the Go |
 | Tripwire | Open pull request, Give the Go |
+| Secret found | Give the Go |
 | Cause unknown | Answer, where `needs-info` or `ready-for-human` asks you |
 
 A Feature that waits for other Features to merge first gives Give the Go, whatever its Cause, and its row says which Features it waits on. A pull request's row always links it. A Cause unknown row shows the first line of the recorded reason. A pull request handed back with no Cause recorded goes in the group of its Code host facts, as one not handed back does. The drawer starts with the Cause's move, one sentence of what to do, then the whole reason and the Next step.
