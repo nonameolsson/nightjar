@@ -4040,6 +4040,10 @@ const sessionView = (
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
 
+// The command that opens a copy of the Session in Claude Code: a path, a resume id and flags, too long for a line of prose, so it stands as its own block under its label, wrapping anywhere, with the copy button beside the label.
+const resumeHtml = (command: string): Html =>
+	html`<div class="resume"><span id="resume-h">Open a copy in Claude Code</span><button type="button" class="copy" data-copy="${escape(command)}" aria-describedby="resume-h">copy</button><code>${escape(command)}</code></div>`;
+
 // `/sessions/<id>`: what the ledger says of the Session, and its Transcript as Passages. A live Session's page opens its own events, which bring the head and the Transcript again as it grows, and follows its end.
 export function sessionPage(
 	session: SessionView,
@@ -4058,7 +4062,7 @@ export function sessionPage(
 ): Html {
 	// the trail starts at the view the link named, which `links` carries; its Logbook link keeps it
 	const trail = sessionTrail(where, featureTitle, links.from);
-	const open = html`${copy === null ? '' : html`<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`}${compareHtml(session.id, tries)}`;
+	const open = html`${copy === null ? '' : resumeHtml(copy)}${compareHtml(session.id, tries)}`;
 	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions);
 	const view = sessionView(session, passages, book);
 	// a page that can write carries the place a press's result shows and the script that posts it

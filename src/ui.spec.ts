@@ -5441,7 +5441,7 @@ describe('nightjar ui Session page', () => {
 		const offered = (page: string) => {
 			const command = escape(copyCommand(worktree(), 'sess-1'));
 			return page.includes(
-				`<p class="more">Open a copy in Claude Code: <code>${command}</code> <button type="button" class="copy" data-copy="${command}">copy</button></p>`
+				`<div class="resume"><span id="resume-h">Open a copy in Claude Code</span><button type="button" class="copy" data-copy="${command}" aria-describedby="resume-h">copy</button><code>${command}</code></div>`
 			);
 		};
 

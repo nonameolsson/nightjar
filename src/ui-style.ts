@@ -128,10 +128,14 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .prose blockquote { border-left: 2px solid var(--line-strong); color: var(--muted); padding-left: 14px; }
 /* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
 .trail { min-width: 0; }
-.trail ol { align-items: center; display: flex; flex-wrap: wrap; gap: 0 6px; margin: 0; }
+.trail ol { align-items: center; display: flex; gap: 0 6px; margin: 0; }
 .trail li { align-items: center; color: var(--muted); display: inline-flex; gap: 6px; min-width: 0; }
+/* the trail keeps to one line: its second part (the Feature and its title, or a Workflow's name) gives way with an ellipsis, the short parts around it never do */
+.trail li { flex: none; }
+.trail li:nth-child(2) { flex: 0 1 auto; }
+.trail li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trail li + li::before { content: "›"; content: "›" / ""; color: var(--muted); }
-.trail a { align-items: center; color: var(--muted); display: inline-flex; max-width: 24rem; min-height: 24px; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.trail a { color: var(--muted); display: block; line-height: 24px; max-width: 24rem; min-height: 24px; min-width: 0; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .trail a:hover { color: var(--ink); text-decoration: underline; }
 .trail [aria-current="page"] { color: var(--ink); font-weight: 500; }
 #scroll { background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 12px 12px; border-top: 0; box-shadow: var(--shadow-panel); grid-area: main; margin: 0 8px 8px 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -963,6 +967,13 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .run dt { color: var(--muted); font-size: 12px; font-weight: 500; }
 .run dd { margin: 0; overflow-wrap: anywhere; }
 .run .more { margin: 8px 0 0; padding: 0; }
+/* the head's links on read as links, the Code host's as plainly as the Logbook's */
+.run .more a.ext { text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
+.run .more a.ext:hover { text-decoration-color: currentColor; }
+/* the command that opens a copy in Claude Code: its label and copy button on one line, the command under them as a block that wraps anywhere, so a long worktree path never runs off the panel */
+.resume { align-items: center; color: var(--muted); display: grid; font-size: 12px; gap: 4px 8px; grid-template-columns: auto auto 1fr; margin: 8px 0 4px; max-width: 64rem; }
+.resume button.copy { margin-left: 0; }
+.resume code { color: var(--ink); display: block; grid-column: 1 / -1; line-height: 1.6; overflow-wrap: anywhere; padding: 6px 10px; white-space: pre-wrap; }
 /* the Session page's head (and each side of a compare): the ledger's facts and where it sits, each a line of name and value pairs, no box; a Hairline under the last one */
 :is(#panels, #session-head, .cmp-head) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
 :is(#panels, #session-head, .cmp-head) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
@@ -1009,7 +1020,8 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log summary small::before, .log summary em::before, .log .out > span small::before { color: var(--muted); content: "·"; content: "·" / ""; margin-inline-end: 6px; }
 .log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
 .run dl > div.refused { grid-column: 1 / -1; }
-.run .refused code { display: inline-block; margin: 0 4px 2px 0; }
+.run .refused dd > code { display: block; margin: 0 0 2px; max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
+.run .refused dt { align-self: start; line-height: 20px; }
 .book .run dl > div.refused { flex-basis: 100%; }
 .book .run dl > div.refused::before { content: none; }
 .book .run dl > div.refused dt { clip: auto; clip-path: none; height: auto; margin-inline-end: 6px; overflow: visible; position: static; white-space: normal; width: auto; }
@@ -1115,7 +1127,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: 13.5px; font-weight: 600; margin: 14px 0 4px; }
 .tx-detail .md pre { color: var(--ink); }
 .tx-detail .md pre code { background: none; padding: 0; }
-.tx-detail pre { max-height: none; }
+.tx-detail pre { max-height: none; overflow-wrap: anywhere; }
 .tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
 .tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
 .tx-jump { font-size: 12px; margin: 4px 0 0; }
@@ -1955,6 +1967,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 @media (pointer: coarse) {
 	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
+	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
