@@ -1234,6 +1234,10 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 	it('suggests the action a Cause’s move names, where the line offers it, and Stop on a Costly Build', () => {
 		expect(suggestedAction(['takeOver', 'giveGo'], 'machine', false)).toBe('giveGo');
 		expect(suggestedAction(['takeOver', 'giveGo'], 'outOfReach', false)).toBe('takeOver');
+		// a Tripwire shown or a secret removed is answered with the Go again
+		expect(suggestedAction(['takeOver', 'giveGo'], 'tripwire', false)).toBe('giveGo');
+		expect(suggestedAction(['takeOver', 'giveGo'], 'secretFound', false)).toBe('giveGo');
+		expect(suggestedAction(['takeOver'], 'secretFound', false)).toBe(null);
 		expect(suggestedAction(['takeOver', 'giveGo'], 'review', false)).toBe(null);
 		expect(suggestedAction(['giveGo'], 'outOfReach', false)).toBe(null);
 		expect(suggestedAction(['takeOver', 'stop'], undefined, true)).toBe('stop');
