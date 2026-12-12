@@ -10,6 +10,7 @@ import { assignContract } from './assign.js';
 import { commitChecksContract } from './commit-checks.js';
 import { codeHostContract, type CodeHostHarness } from './code-host.js';
 import { feedbackContract } from './feedback.js';
+import { mergedPullsContract } from './merged-pulls.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
 import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
@@ -64,7 +65,8 @@ describe('runContract', () => {
 			'Code host bot pull requests',
 			'Code host pull state',
 			'Code host Review threads',
-			'Code host commit checks'
+			'Code host commit checks',
+			'Code host merged pull requests'
 		]);
 		expect(report.suites[0]?.results.map((r) => r.name)).toEqual(
 			trackerContract.map((c) => c.name)
@@ -122,6 +124,9 @@ describe('runContract', () => {
 		expect(report.suites[19]?.results.map((r) => r.name)).toEqual(
 			commitChecksContract.map((c) => c.name)
 		);
+		expect(report.suites[20]?.results.map((r) => r.name)).toEqual(
+			mergedPullsContract.map((c) => c.name)
+		);
 		expect(report.failed).toBe(0);
 	});
 
@@ -137,6 +142,7 @@ describe('runContract', () => {
 				pullState: _f,
 				postReview: _g,
 				commitChecks: _h,
+				mergedNightjarPulls: _i,
 				...only
 			} = asFakeCodeHost(codeHost);
 			return { ...rest, codeHost: only };
@@ -161,7 +167,8 @@ describe('runContract', () => {
 			'Code host bot pull requests',
 			'Code host pull state',
 			'Code host Review threads',
-			'Code host commit checks'
+			'Code host commit checks',
+			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -181,7 +188,8 @@ describe('runContract', () => {
 			'Code host bot pull requests',
 			'Code host pull state',
 			'Code host Review threads',
-			'Code host commit checks'
+			'Code host commit checks',
+			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -201,7 +209,8 @@ describe('runContract', () => {
 			'Code host bot pull requests',
 			'Code host pull state',
 			'Code host Review threads',
-			'Code host commit checks'
+			'Code host commit checks',
+			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -625,7 +634,8 @@ describe('runContract', () => {
 			'Code host publish',
 			'Code host pull state',
 			'Code host Review threads',
-			'Code host commit checks'
+			'Code host commit checks',
+			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -645,7 +655,8 @@ describe('runContract', () => {
 			'Code host publish',
 			'Code host bot pull requests',
 			'Code host Review threads',
-			'Code host commit checks'
+			'Code host commit checks',
+			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -741,7 +752,8 @@ describe('runContract', () => {
 			'Code host bot pull requests',
 			'Code host pull state',
 			'Code host Review threads',
-			'Code host commit checks'
+			'Code host commit checks',
+			'Code host merged pull requests'
 		]);
 	});
 

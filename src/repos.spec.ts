@@ -25,7 +25,8 @@ const HOME: Config = {
 	check: 'make check',
 	allowedCommands: [],
 	signals: DEFAULT_SIGNALS,
-	mark: DEFAULT_MARK
+	mark: DEFAULT_MARK,
+	issueStatus: false
 };
 const other = (change: Partial<Config> = {}): Config => ({
 	...HOME,

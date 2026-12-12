@@ -57,7 +57,7 @@ _Avoid_: lane, worker, runner, thread
 ### Workflows
 
 **Workflow**:
-A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
+A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, set the model and effort the Feature builds on in place of the repo's defaults, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
 _Avoid_: Flow, pipeline, process
 
 **Step**:
@@ -102,12 +102,16 @@ _Avoid_: approved comment
 The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
 
+**Merged**:
+The state of a Feature whose pull request, one carrying Nightjar's `nightjar-feature` marker, a person merged: its work is on the base, and nothing waits on anyone. The next run that sees the merge on the Code host writes it on the Status note and takes needs info, needs a person, working and the Go off, once per merge; a Feature closed without a merge is not Merged (docs/adr/0048). `nightjar ui` shows it as the Merged Standing.
+_Avoid_: done, landed, shipped, completed
+
 **Stranded**:
 A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working, a Building or Paused Status note, or no Signal. A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline and groups Today's Your move by it, in the order of this list, unknown last. A pull request in Your move takes its Cause from the Code host's facts: merge conflict, else Pull checks red, else changes requested; one whose Feature carries needs info or needs a person takes its hand-back's Cause. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service; a build's only once its Retries ran out), Stranded, and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
+Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline and groups Today's Your move by it, in the order of this list, unknown last. A pull request in Your move takes its Cause from the Code host's facts: merge conflict, else Pull checks red, else changes requested; one whose Feature carries needs info or needs a person takes its hand-back's Cause. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service; a build's only once its Retries ran out), Stranded, tripwire (a Tripwire held the Feature), secret found (the Code host refused the push for a secret it found), and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
 _Avoid_: reason (the recorded text), category, kind
 
 ### Limits
@@ -142,8 +146,12 @@ _Avoid_: re-run, backoff, Pause (the whole run waits in one)
 ### The page
 
 **Fleet**:
-The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Builds across every repo their run builds in on their own machine, one line per Feature on its repo's shelf with its Builds beneath, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
+The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Features still in play across every repo their run builds in on their own machine (a Feature whose latest Build opened its draft, or whose draft merged, is settled and has left it), one line per Feature on its repo's shelf with its Builds beneath, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
 _Avoid_: fleet view, control room, dashboard, runs view
+
+**Need you**:
+The Fleet's count of its Features in play that want the person now, which its health strip, its repos in the sidebar and the sidebar's Fleet entry show beside Waiting on you's amber diamond, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. So it differs from Your move's count only in that: it adds Stuck and Costly Builds and a Failed one Your move has not placed, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
+_Avoid_: needs attention, attention, problems, alerts
 
 **Standing**:
 Where a Feature stands in its life, as the page works it out from its Signals, its run and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. A Feature with needs info or needs a person whose pull request the Code host says is open stands in Pull request, not Waiting on you, and waits on the person there (docs/adr/0039).
@@ -186,6 +194,10 @@ _Avoid_: board, backlog, issue system
 **Code host**:
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
+
+**Nightjar App**:
+The GitHub App, owned by a person or their organization, that Nightjar acts through, so its comments, reviews and drafts are not the person's own. The person still gives the Go (docs/adr/0051).
+_Avoid_: bot, bot account, Nightjar account, machine user
 
 **Rate limit**:
 A Tracker's or Code host's refusal to answer any more requests until a time it names. It pauses the run; it is never a fault in the Feature.
@@ -299,6 +311,10 @@ _Avoid_: review fix, self-fix, second pass
 An issue the last Review of a build raised that no Review round or Feedback round answered, with its axis and whether a Session should fix it or a person must settle it. A Feature handed back because its Review still asks for changes waits on its Open issues; the draft pull request lists them under Still open, and `nightjar ui` shows them as they stood when the build handed the Feature back.
 _Avoid_: finding, leftover, remaining issue, still-open item
 
+**Tripwire**:
+A change that no Ticket or the Feature asked for to a guarded file or pattern, such as the check's own config, a workflow, `factory.json`, a rules file the Review reads, or an added line that skips a test, found by Nightjar's code and never by a Session. It refuses nothing: the draft opens and the Review runs, but the Feature gets needs a person and is not Published while one holds (ADR 0050).
+_Avoid_: guard, unasked change, red flag, safety check
+
 **Publish**:
 Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
@@ -376,7 +392,7 @@ One Session, started by a person, that only reads: it reads four sources of the 
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
 
 **Survey**:
-One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and proposes one refactor of code that is hard to change as a Feature file. Nightjar writes the file; a person reads it, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
+One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and ranks up to five refactors of code that is hard to change, each a candidate with a Feature file of its own. Nightjar writes the top one as the plan file and keeps them all in the Survey's file; a person picks one, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
 _Avoid_: architecture review, audit, scan, analysis
 
 **Correction**:
@@ -390,3 +406,11 @@ _Avoid_: plugin, provider, driver, integration
 **Article**:
 A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on the docs site. Its index, `docs/articles/README.md`, lists every Article under a group heading; `docs/ticket-contract.md` and `docs/custom-adapters.md` stay where they are and are read as Articles too.
 _Avoid_: guide page, doc page, post
+
+**Handbook**:
+The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, and the open Article's sections (ADR 0045).
+_Avoid_: help center, docs page, manual
+
+**How this works**:
+The box a page's **?** button opens: what that view or page is for, the first sentence of its section of an Article, a link to each part under that section, and Read more, which opens the section in the Handbook. Read from the Articles, never written apart from them; the page explains none of its marks in place (ADR 0045).
+_Avoid_: help, tooltip, Key, legend

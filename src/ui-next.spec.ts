@@ -172,10 +172,8 @@ describe('every card says who moves next', () => {
 				'<p class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="mw" aria-hidden="true">Nightjar</span><span class="sr">Moves next: Nightjar</span></p>'
 			);
 		}
-		// the Table's one line keeps the mark alone after the Standing's word
-		expect(rowOf(html, '2')).toContain(
-			'<span class="mover you" title="Moves next: You"><i class="mv"></i><span class="sr">Moves next: You</span></span>'
-		);
+		// the Table's row leaves its Standing's usual mover unsaid, as its group's head names the Standing
+		expect(rowOf(html, '2')).not.toContain('class="mover');
 	});
 
 	it("leaves the word beside a Today card's mover room in its corner, and ends a Board row's line with it", () => {
@@ -207,20 +205,18 @@ describe('every card says who moves next', () => {
 		mine(t, '6', 'Settled');
 		const lists = await read(t);
 		const known = await look(host, ['5', '6']);
-		// nothing watches: nobody runs the checks' next step, so the person moves
+		// nothing watches: nobody runs the checks' next step, so the person moves; a Pull request row leaves the person, its Mat's usual mover, unsaid, and the drawer says it
 		const idle = page(lists, known);
-		expect(cardOf(idle, 'pull', 'Checking')).toContain('class="mover you"');
+		expect(cardOf(idle, 'pull', 'Checking')).not.toContain('class="mover');
 		statusFile(true).doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		const html = page(lists, known);
 		expect(cardOf(html, 'pull', 'Checking')).toContain('class="mover nightjar"');
-		expect(cardOf(html, 'pull', 'Settled')).toContain('class="mover you"');
-		// the Table says the same
+		expect(cardOf(html, 'pull', 'Settled')).not.toContain('class="mover');
+		// the Table says the same: Nightjar by its mark and word, the person left unsaid
 		expect(rowOf(html, '5')).toContain(
-			'<td class="col-state">Pull request<span class="mover nightjar" title="Moves next: Nightjar">'
+			'<span class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="mw" aria-hidden="true">Nightjar</span>'
 		);
-		expect(rowOf(html, '6')).toContain(
-			'<td class="col-state">Pull request<span class="mover you" title="Moves next: You">'
-		);
+		expect(rowOf(html, '6')).not.toContain('class="mover');
 	});
 
 	it('says Nightjar for a ready draft only while Publish is on and a run watches', async () => {
@@ -233,15 +229,15 @@ describe('every card says who moves next', () => {
 		const known = await look(host, ['7']);
 		statusFile(true).doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		// Publish is off by default, so every pull request stays a draft for the person
-		expect(cardOf(page(lists, known), 'pull', 'Ready')).toContain('class="mover you"');
+		expect(cardOf(page(lists, known), 'pull', 'Ready')).not.toContain('class="mover');
 		configure(false);
-		expect(cardOf(page(lists, known), 'pull', 'Ready')).toContain('class="mover you"');
+		expect(cardOf(page(lists, known), 'pull', 'Ready')).not.toContain('class="mover');
 		configure(true);
 		expect(cardOf(page(lists, known), 'pull', 'Ready')).toContain('class="mover nightjar"');
 		// a person engaging takes the Publish away
 		host.engage(ready);
 		const engaged = await look(host, ['7']);
-		expect(cardOf(page(lists, engaged), 'pull', 'Ready')).toContain('class="mover you"');
+		expect(cardOf(page(lists, engaged), 'pull', 'Ready')).not.toContain('class="mover');
 	});
 
 	it('says You for a request for changes while no run watches, and Nightjar while one answers it', async () => {
@@ -253,7 +249,7 @@ describe('every card says who moves next', () => {
 		mine(t, '8', 'Asked for changes');
 		const lists = await read(t);
 		const known = await look(host, ['8']);
-		expect(cardOf(page(lists, known), 'pull', 'Asked for changes')).toContain('class="mover you"');
+		expect(cardOf(page(lists, known), 'pull', 'Asked for changes')).not.toContain('class="mover');
 		statusFile(true).doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		expect(cardOf(page(lists, known), 'pull', 'Asked for changes')).toContain(
 			'class="mover nightjar"'

@@ -8,13 +8,17 @@ import {
 	QUESTIONS_MARK,
 	REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	SURVEY_KINDS,
+	SURVEY_SCHEMA,
 	TESTS_SCHEMA,
 	buildPrompt,
+	readSurveyAnswer,
 	conflictsPrompt,
 	feedbackPrompt,
 	freshPullChecksPrompt,
 	fixPrompt,
 	proofPrompt,
+	pullChecksPrompt,
 	judgePrompt,
 	questionList,
 	questionRounds,
@@ -36,6 +40,61 @@ import {
 import { waitingCommentText } from './status-note.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
+
+describe("the Survey's answer", () => {
+	const candidate = {
+		title: 'Split big.ts',
+		kind: 'large file',
+		files: ['src/big.ts'],
+		why: 'It is 4000 lines.',
+		adr: null,
+		featureFile:
+			'# Split big.ts\n\n## Ticket 1: Pin it\n\n### Acceptance criteria\n\n- [ ] pinned\n'
+	};
+
+	it('asks for 1 to 5 candidates, each with title, kind, files, why, ADR or none, and a Feature file', () => {
+		const { candidates } = SURVEY_SCHEMA.properties;
+		expect(SURVEY_SCHEMA.required).toEqual(['outcome', 'summary', 'candidates']);
+		expect(candidates.maxItems).toBe(5);
+		expect(candidates.items.required).toEqual([
+			'title',
+			'kind',
+			'files',
+			'why',
+			'adr',
+			'featureFile'
+		]);
+		expect(candidates.items.properties.kind.enum).toEqual(SURVEY_KINDS);
+		expect(candidates.items.properties.adr.type).toEqual(['string', 'null']);
+	});
+
+	it('reads the candidates in their order, and an answer that proposes nothing', () => {
+		const second = { ...candidate, title: 'Test the parser', adr: 'Keeps ADR 0032' };
+		expect(
+			readSurveyAnswer({ outcome: 'proposed', summary: 's', candidates: [candidate, second] })
+		).toEqual({ outcome: 'proposed', summary: 's', candidates: [candidate, second] });
+		expect(readSurveyAnswer({ outcome: 'nothing', summary: 'Sound.', candidates: [] })).toEqual({
+			outcome: 'nothing',
+			summary: 'Sound.'
+		});
+	});
+
+	it.each([
+		['no candidate', { outcome: 'proposed', summary: 's', candidates: [] }],
+		[
+			'six candidates',
+			{ outcome: 'proposed', summary: 's', candidates: Array.from({ length: 6 }, () => candidate) }
+		],
+		[
+			'a kind it does not know',
+			{ outcome: 'proposed', summary: 's', candidates: [{ ...candidate, kind: 'messy' }] }
+		],
+		['no summary', { outcome: 'nothing' }],
+		['another outcome', { outcome: 'maybe', summary: 's' }]
+	])('reads an answer with %s as out of shape', (_, answer) => {
+		expect(readSurveyAnswer(answer)).toBeNull();
+	});
+});
 
 const feature: Feature = {
 	id: '1',
@@ -861,6 +920,69 @@ describe('fixPrompt', () => {
 		expect(fix).not.toContain('  - src/b.spec.ts > adds');
 		expect(fix).toContain('You may still edit them: the next check verifies the edit');
 		expect(fix).toContain('Say in your summary that you could not run them');
+	});
+});
+
+describe('the check reader offer', () => {
+	const READER = 'nightjar-session:check-reader';
+
+	it('is made by a fix round and a Quick round given the file holding the whole output', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'r', undefined, [], undefined, true, 'a/out.log');
+		const quick = quickPrompt(1, 2, 'make quick', 'make check', 'r', true, 'a/quick.log');
+		expect(fix).toContain(READER);
+		expect(fix).toContain('`a/out.log`');
+		expect(quick).toContain(READER);
+		expect(quick).toContain('`a/quick.log`');
+		expect(fix).toContain('It is a choice');
+	});
+
+	it('is left out without that file', () => {
+		expect(fixPrompt(1, 3, 'make check', 'r')).not.toContain(READER);
+		expect(quickPrompt(1, 2, 'make quick', 'make check', 'r')).not.toContain(READER);
+	});
+
+	describe('of a Pull-check fix', () => {
+		const first = '.factory/check/pull/1.log';
+		const third = '.factory/check/pull/3.log';
+		const fresh = (whole?: readonly string[]) =>
+			freshPullChecksPrompt({
+				feature,
+				base: 'origin/main',
+				diff: { text: '', truncated: false },
+				allowed: [],
+				check: 'make check',
+				report: 'r',
+				...(whole === undefined ? {} : { whole })
+			});
+
+		it('is made for a cut log in the words the fix round uses, resumed or fresh', () => {
+			const fix = fixPrompt(1, 3, 'make check', 'r', undefined, [], undefined, true, first);
+			const words =
+				/This report cut it: instead of reading .*? It is a choice: Nightjar does not require the call\./s;
+			const sentence = words.exec(fix)?.[0] ?? '';
+			expect(sentence).toContain(READER);
+			expect(pullChecksPrompt('make check', 'r', undefined, [first])).toContain(sentence);
+			expect(fresh([first])).toContain(sentence);
+		});
+
+		it('names each of several cut logs', () => {
+			for (const prompt of [
+				pullChecksPrompt('make check', 'r', undefined, [first, third]),
+				fresh([first, third])
+			]) {
+				expect(prompt).toContain(READER);
+				expect(prompt).toContain(`\`${first}\``);
+				expect(prompt).toContain(`\`${third}\``);
+				expect(prompt).toContain('grep that file for what is cut');
+			}
+		});
+
+		it('is left out where the report cut no saved log', () => {
+			expect(pullChecksPrompt('make check', 'r')).not.toContain(READER);
+			expect(pullChecksPrompt('make check', 'r', undefined, [])).not.toContain(READER);
+			expect(fresh()).not.toContain(READER);
+			expect(fresh([])).not.toContain(READER);
+		});
 	});
 });
 

@@ -5,13 +5,6 @@ import { escape, html, joinHtml, type Html } from './html.js';
 // A number for an SVG attribute, to a tenth.
 export const n = (value: number): Html => html`${Math.round(value * 10) / 10}`;
 
-// What a page's marks mean, under Key: open on a person's first visit, then folded unless they opened it last (KEY_SCRIPT), and kept across a live swap.
-export const keyOf = (legend: Html) =>
-	html`<details class="key" data-key="key"><summary>Key</summary>${legend}</details>`;
-
-// Every page's Key opens on a person's first visit, which notes it as seen and shut, so it no longer pushes the cards down on the next one; after that it keeps the fold they last chose, one choice for every page, in local storage. Each read and write is wrapped, so the page works without it. The Keys on a page fold together.
-export const KEY_SCRIPT = browserScript('key');
-
 // A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. A fainter arc runs round the track to say the build is moving. No Tickets, no ring.
 export function progressRing(built: number, total: number): Html {
 	if (total <= 0) return html``;

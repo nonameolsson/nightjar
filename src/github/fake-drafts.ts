@@ -25,7 +25,7 @@ export function setChecks(github: FakeGitHub, pull: Pull, checks: PullChecks): v
 				{ name: 'Set up job', conclusion: 'success' },
 				...(f.step === '' ? [] : [{ name: f.step, conclusion: 'failure' }])
 			],
-			log: f.logTail.split('\n').map(stamp).join('\n')
+			log: (f.log ?? f.logTail).split('\n').map(stamp).join('\n')
 		});
 	}
 }

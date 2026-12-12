@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { fromAny } from '@total-typescript/shoehorn';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from '../signals.js';
+import type { MirroredStanding } from '../tracker.js';
 import { GitHubFailure } from './api.js';
 import { failed, fakeGh, ok, on } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
@@ -156,6 +158,27 @@ describe('GitHubTracker', () => {
 			...Array.from({ length: 49 }, (_, i) => String(130 - i))
 		]);
 		expect(github.calls.filter((c) => c.path === 'repos/o/r/issues')).toHaveLength(2);
+	});
+
+	it('names the Feature that owns an issue: its sub-issue parent, itself when it has sub-issues, none for neither', async () => {
+		const { gh } = fakeGh(
+			on(
+				'GET',
+				'repos/o/r/issues/4',
+				ok(
+					rawIssue(4, {
+						sub_issues_summary: { total: 0 },
+						parent_issue_url: 'https://api.github.com/repos/o/r/issues/1'
+					})
+				)
+			),
+			on('GET', 'repos/o/r/issues/1', ok(rawIssue(1, { sub_issues_summary: { total: 2 } }))),
+			on('GET', 'repos/o/r/issues/7', ok(rawIssue(7, { sub_issues_summary: { total: 0 } })))
+		);
+		const feature = { id: '1', title: 'Issue 1', body: 'the body' };
+		expect(await tracker(gh).featureOf('4')).toEqual(feature);
+		expect(await tracker(gh).featureOf('1')).toEqual(feature);
+		expect(await tracker(gh).featureOf('7')).toBeNull();
 	});
 
 	it('reads a lone issue as its own one Ticket, ready with no ready Signal, with its blockers', async () => {
@@ -573,6 +596,148 @@ describe('GitHubTracker', () => {
 		});
 	});
 
+	describe('mirrorStanding', () => {
+		const setUp = () => {
+			const github = new FakeGitHub('o/r', 'ann');
+			const open = (title: string) =>
+				github.issue({ title, body: null, state: 'open', labels: [], assignees: ['ann'] });
+			return { github, open, tracker: tracker(github.gh) };
+		};
+
+		it('writes Todo for queue, In progress for building and waiting, and In review for pull', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			const seen: (string | undefined)[] = [];
+			for (const standing of ['queue', 'building', 'waiting', 'pull'] as const) {
+				await t.mirrorStanding(String(made), standing);
+				seen.push(github.statusOf(made));
+			}
+			expect(seen).toEqual(['Todo', 'In progress', 'In progress', 'In review']);
+		});
+
+		it("writes the status's name to the issue it names and to no other", async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			const other = open('Another');
+			await t.mirrorStanding(String(made), 'building');
+			const patches = github.calls.filter((c) => c.method === 'PATCH');
+			expect(patches.map((c) => [c.path, c.fields])).toEqual([
+				[`repos/o/r/issues/${String(made)}`, { status: 'In progress' }]
+			]);
+			expect(github.statusOf(other)).toBe('Backlog');
+			expect(github.closedAs(made)).toBeUndefined();
+		});
+
+		it('reads the statuses once per Tracker, not once per write', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			await t.mirrorStanding(String(made), 'queue');
+			await t.mirrorStanding(String(made), 'building');
+			await t.mirrorStanding(String(made), 'pull');
+			const reads = github.calls.filter((c) => c.path === 'repos/o/r/planning-statuses');
+			expect(reads).toHaveLength(1);
+		});
+
+		it('matches the names without regard to case, among a repo’s own statuses', async () => {
+			const { github, open, tracker: t } = setUp();
+			github.setIssueStatuses(['Icebox', 'todo', 'IN PROGRESS', 'In Review', 'Shipped']);
+			const made = open('A Feature');
+			await t.mirrorStanding(String(made), 'pull');
+			expect(github.statusOf(made)).toBe('In Review');
+		});
+
+		it('fails with a message naming the problem when the repo has no issue statuses, and asks again after', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			github.setIssueStatuses(null);
+			await expect(t.mirrorStanding(String(made), 'queue')).rejects.toThrow(
+				/o\/r has no issue statuses \(GitHub answered 404 to planning-statuses\)/
+			);
+			await expect(t.mirrorStanding(String(made), 'queue')).rejects.toThrow(GitHubFailure);
+			// the repo turns them on: the failed read was not kept
+			github.setIssueStatuses(['Todo', 'In progress', 'In review']);
+			await t.mirrorStanding(String(made), 'queue');
+			expect(github.statusOf(made)).toBe('Todo');
+		});
+
+		it('fails naming each of the three the repo lacks, and writes nothing', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			github.setIssueStatuses(['Backlog', 'Todo', 'Done']);
+			await expect(t.mirrorStanding(String(made), 'building')).rejects.toThrow(
+				/lack In progress and In review \(it has Backlog, Todo, Done\)/
+			);
+			expect(github.calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+		});
+
+		it('never closes an issue, whatever it is given', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			for (const standing of ['done', 'Done', 'not_planned', 'duplicate', 'toString', 'merged']) {
+				// a caller may pass what the type forbids
+				await expect(
+					t.mirrorStanding(String(made), fromAny<MirroredStanding, string>(standing))
+				).rejects.toThrow(GitHubFailure);
+			}
+			expect(github.calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+			expect(github.closedAs(made)).toBeUndefined();
+			// every status it does write is one of the three, in the status category that leaves an issue open
+			for (const standing of ['queue', 'building', 'waiting', 'pull'] as const) {
+				await t.mirrorStanding(String(made), standing);
+				expect(['Todo', 'In progress', 'In review']).toContain(github.statusOf(made));
+				expect(github.closedAs(made)).toBeUndefined();
+			}
+		});
+
+		it('leaves a closed issue alone: a status of another category would reopen it', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('A Feature');
+			github.close(made);
+			await t.mirrorStanding(String(made), 'pull');
+			expect(github.calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+			expect(github.closedAs(made)).toBe('completed');
+		});
+
+		it('fails when GitHub answers a status other than the one asked for', async () => {
+			const { gh } = fakeGh(
+				on(
+					'GET',
+					'repos/o/r/planning-statuses',
+					ok([
+						{ id: 1, name: 'Todo' },
+						{ id: 2, name: 'In progress' },
+						{ id: 3, name: 'In review' }
+					])
+				),
+				on('GET', 'repos/o/r/issues/4', ok(rawIssue(4))),
+				on('PATCH', 'repos/o/r/issues/4', ok(rawIssue(4, { status: { id: 9, name: 'Backlog' } })))
+			);
+			await expect(tracker(gh).mirrorStanding('4', 'queue')).rejects.toThrow(
+				/left #4 in Backlog after it was asked to set Todo/
+			);
+		});
+
+		it('names the issue when GitHub refuses the write, and refuses an id that is no number', async () => {
+			const { gh } = fakeGh(
+				on(
+					'GET',
+					'repos/o/r/planning-statuses',
+					ok([
+						{ id: 1, name: 'Todo' },
+						{ id: 2, name: 'In progress' },
+						{ id: 3, name: 'In review' }
+					])
+				),
+				on('GET', 'repos/o/r/issues/9', ok(rawIssue(9))),
+				on('PATCH', 'repos/o/r/issues/9', failed('gh: Forbidden (HTTP 403)'))
+			);
+			await expect(tracker(gh).mirrorStanding('9', 'queue')).rejects.toThrow(
+				/set the status of #9 to Todo/
+			);
+			await expect(tracker(gh).mirrorStanding('PROJ-9', 'queue')).rejects.toThrow(GitHubFailure);
+		});
+	});
+
 	describe('closeFeature', () => {
 		const setUp = () => {
 			const github = new FakeGitHub('o/r', 'ann');
@@ -816,5 +981,18 @@ describe('GitHubTracker referenced', () => {
 		const { tracker: t } = world('See #2.');
 		await expect(t.referenced('77', 5)).rejects.toThrow(GitHubFailure);
 		await expect(t.referenced('PROJ-1', 5)).rejects.toThrow(GitHubFailure);
+	});
+});
+
+describe('GitHubTracker standing', () => {
+	it('says a closed issue is closed, and says nothing of an open one', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const id = String(
+			github.issue({ title: 'One', body: '', state: 'open', labels: [], assignees: [] })
+		);
+		const t = tracker(github.gh);
+		expect((await t.standing(id)).closed).toBeUndefined();
+		github.close(Number(id));
+		expect((await t.standing(id)).closed).toBe(true);
 	});
 });

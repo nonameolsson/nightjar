@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { handedReviewOf, handedReviewShape, openIssueOf } from './handed-review.js';
+import {
+	handedBlockedOf,
+	handedBlockedShape,
+	handedReviewOf,
+	handedReviewShape,
+	openIssueOf
+} from './handed-review.js';
 
 const Record = z.object(handedReviewShape);
 
@@ -75,5 +81,20 @@ describe('the record as a file reads it', () => {
 
 	it('reads an open that is no list as absent', () => {
 		expect(Record.parse({ open: 'none' }).open).toBeUndefined();
+	});
+});
+
+describe('the Blocking Features a hand-back records', () => {
+	const Blocked = z.object(handedBlockedShape);
+
+	it('reads their ids, none in an older file, and a list that is not one as absent', () => {
+		expect(Blocked.parse({ blocking: ['471', '480'] })).toEqual({ blocking: ['471', '480'] });
+		expect(Blocked.parse({})).toEqual({});
+		expect(Blocked.parse({ blocking: '471' }).blocking).toBeUndefined();
+	});
+
+	it('keeps the ids when there are some, and nothing when there are none', () => {
+		expect(handedBlockedOf({ blocking: ['471'] })).toEqual({ blocking: ['471'] });
+		expect(handedBlockedOf({})).toEqual({});
 	});
 });

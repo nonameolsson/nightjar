@@ -17,7 +17,12 @@ import type { Entry } from './spend.js';
 import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { sessionPage, startUi, type Ui, type UiOptions } from './ui.js';
-import { buildActions, type ActionRepo, type FleetAction } from './ui-fleet-actions.js';
+import {
+	buildActions,
+	unansweredWhy,
+	type ActionRepo,
+	type FleetAction
+} from './ui-fleet-actions.js';
 import { NO_LINKS } from './ui-links.js';
 import { SESSION_ACTIONS_SCRIPT } from './ui-session-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
@@ -208,7 +213,7 @@ describe('the Session page’s actions', () => {
 	it('offers on a Session’s Build what the Fleet’s line offers on it: Give the Go on a Failed or Handed back one, Take over on a Failed, Draft opened or Building one, Stop last on a Building one', async () => {
 		world();
 		await open(tracker());
-		expect(offered(await get('/sessions/s-2'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(await get('/sessions/s-2'))).toEqual(['takeOver', 'giveGo']);
 		expect(offered(await get('/sessions/s-3'))).toEqual(['giveGo']);
 		expect(offered(await get('/sessions/s-1'))).toEqual(['takeOver']);
 		expect(offered(await get('/sessions/s-5'))).toEqual(['takeOver', 'stop']);
@@ -222,7 +227,7 @@ describe('the Session page’s actions', () => {
 				?.split('</tr>')[0] ?? '';
 		const onLine = (feature: string) =>
 			[...line(feature).matchAll(/data-faction="(\w+)"/g)].map((m) => m[1]);
-		expect(onLine('2')).toEqual(['giveGo', 'takeOver']);
+		expect(onLine('2')).toEqual(['takeOver', 'giveGo']);
 		expect(onLine('5')).toEqual(['takeOver', 'stop']);
 		// each button names what it acts on, under the Fleet’s words
 		const head = headOf(await get('/sessions/s-5'));
@@ -239,7 +244,7 @@ describe('the Session page’s actions', () => {
 		world();
 		await open(tracker());
 		expect(offered(await get('/sessions/s-7a'))).toEqual([]);
-		expect(offered(await get('/sessions/s-7b'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(await get('/sessions/s-7b'))).toEqual(['takeOver', 'giveGo']);
 	});
 
 	it('offers no Give the Go or Take over on a Session whose Feature has merged', async () => {
@@ -282,9 +287,9 @@ describe('the Session page’s actions', () => {
 			expect(page).not.toContain('data-sresult');
 			expect(page).not.toContain('function sactClick');
 		}
-		// an ended Session's page then posts nothing, so it may connect nowhere
+		// an ended Session's page then posts nothing, and connects only to this server, for each line's detail as it is selected
 		const ended = await fetch(`${base()}/sessions/s-2`);
-		expect(ended.headers.get('content-security-policy')).not.toContain('connect-src');
+		expect(ended.headers.get('content-security-policy')).toContain("connect-src 'self';");
 	});
 
 	it('carries the place a press’s result shows, the script that posts it, and a policy that lets it post to the page alone', async () => {
@@ -433,7 +438,7 @@ describe('the Session page’s header, drawn', () => {
 	it('holds a button for each action offered, Stop last, then the place a press’s result shows and the script that posts it', () => {
 		const page = drawn(['giveGo', 'takeOver']);
 		expect(headOf(page)).toContain(
-			'</header><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
+			'</span><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact go" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
 		);
 		expect(page).toContain('<p class="fresult sresult" data-sresult role="status" hidden></p>');
 		expect(page).toContain('function sactClick');
@@ -500,7 +505,7 @@ describe('the actions on one Build', () => {
 			build('1', 1, 'draftOpened')
 		]);
 		const goes = new Set<string>();
-		expect(buildActions('2', 1, home, [home], goes)).toEqual(['giveGo', 'takeOver']);
+		expect(buildActions('2', 1, home, [home], goes)).toEqual(['takeOver', 'giveGo']);
 		expect(buildActions('3', 1, home, [home], goes)).toEqual(['giveGo']);
 		expect(buildActions('5', 1, home, [home], goes)).toEqual(['takeOver', 'stop']);
 		expect(buildActions('1', 1, home, [home], goes)).toEqual(['takeOver']);
@@ -513,7 +518,7 @@ describe('the actions on one Build', () => {
 		);
 		const goes = new Set<string>();
 		expect(buildActions('7', 1, home, [home], goes)).toEqual([]);
-		expect(buildActions('7', 2, home, [home], goes)).toEqual(['giveGo', 'takeOver']);
+		expect(buildActions('7', 2, home, [home], goes)).toEqual(['takeOver', 'giveGo']);
 		expect(buildActions('7', 3, home, [home], goes)).toEqual([]);
 		expect(buildActions('9', 1, home, [home], goes)).toEqual([]);
 		expect(buildActions('12', 1, home, [home], goes)).toEqual([]);
@@ -603,8 +608,11 @@ describe('the Session page’s script on a press', () => {
 		}
 	});
 
-	it('takes over on the first press', async () => {
+	it('takes over on the second press, as the Fleet does: the first asks', async () => {
 		const s = stage(ok, 'takeOver');
+		await s.once();
+		expect(s.posted).toEqual([]);
+		expect(s.button.textContent).toBe('Take it over?');
 		await s.once();
 		expect(s.posted).toEqual(['POST /fleet/takeOver?feature=3']);
 		expect(s.out.textContent).toBe('Taken over');
@@ -639,7 +647,8 @@ describe('the Session page’s script on a press', () => {
 		expect(refused.out.dataset['ok']).toBe('false');
 		const gone = stage(() => Promise.reject(new Error('offline')), 'takeOver');
 		await gone.once();
-		expect(gone.out.textContent).toBe('Could not take over: the page did not answer');
+		await gone.once();
+		expect(gone.out.textContent).toBe(`Could not take over: ${unansweredWhy(0)}`);
 		expect(gone.button.disabled).toBe(false);
 	});
 });
@@ -668,7 +677,8 @@ describe('the Feature page’s Give the Go', () => {
 		return mine;
 	};
 	const bannerOf = (page: string) =>
-		(page.split('<div class="lb-standing')[1] ?? '').split('<div class="wf-body">')[0] ?? '';
+		(page.split('<div class="lb-standing')[1] ?? '').split('<div class="wf-body lb-body">')[0] ??
+		'';
 
 	it('makes Give the Go the banner’s one button, with the reply first for a person’s issue, last run’s cost, and the script that posts it', async () => {
 		await open(withReview(['needsInfo', 'human']));
@@ -677,7 +687,7 @@ describe('the Feature page’s Give the Go', () => {
 		const banner = bannerOf(page);
 		expect([...banner.matchAll(/<button/g)]).toHaveLength(1);
 		expect(banner).toContain(
-			'<button type="button" class="fact" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
+			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
 		);
 		expect(banner.indexOf('Reply in the Review thread')).toBeLessThan(
 			banner.indexOf('data-saction')

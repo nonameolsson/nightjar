@@ -547,6 +547,31 @@ describe('readFactory', () => {
 		]);
 	});
 
+	it("marks a Helper's lines in the tail and never shows its Tool call as the Session's current one", () => {
+		status().doing(building('s1'));
+		log('s1', [
+			assistant(
+				{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } },
+				{ type: 'tool_use', id: 'a1', name: 'Agent', input: { description: 'read the log' } }
+			),
+			{
+				...assistant(
+					{ type: 'text', text: 'Reading the log' },
+					{ type: 'tool_use', name: 'Read', input: { file_path: 'check.log' } }
+				),
+				parent_tool_use_id: 'a1'
+			}
+		]);
+		const [build] = readFactory(root, { alive: live }).builds ?? [];
+		expect(build?.tail).toEqual([
+			'Bash: npm test',
+			'Agent: read the log',
+			'[Helper] Reading the log',
+			'[Helper] Read: check.log'
+		]);
+		expect(build?.lastCall).toBe('Agent: read the log');
+	});
+
 	it('keeps the last N readable lines, and skips a line that does not parse', () => {
 		status().doing(building('s1'));
 		log('s1', [

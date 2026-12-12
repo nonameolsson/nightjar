@@ -1,6 +1,4 @@
-// The Session page's half of the Fleet's actions (`sessionActionsHtml` in src/ui-session-actions.ts): a press posts the action to the page's own server, Stop and Give the Go after a second press as on the Fleet, and the result says how it went. The buttons are found anew each time, and drawn again when a push brings the head (`head-drawn`), so a press waiting for its second keeps waiting across it.
-// Stop ends a running Session and Give the Go starts paid work, so each asks for a second press
-const SACT_ASK: Readonly<Record<string, string>> = { stop: 'Stop it?', giveGo: 'Give the Go?' };
+// The Session page's half of the Fleet's actions (`sessionActionsHtml` in src/ui-session-actions.ts): a press posts the action to the page's own server after a second press, as on the Fleet (SACT_ASK), and the result says how it went. The buttons are found anew each time, and drawn again when a push brings the head (`head-drawn`), so a press waiting for its second keeps waiting across it.
 // the action pressed once and waiting for its second press, whether a press is in flight, and what the last one said
 let sactArmed: string | null = null;
 let sactBusy = false;
@@ -52,10 +50,10 @@ async function sactAct(button: HTMLElement): Promise<void> {
 			? { ok: true, text: SACT_DONE[action] }
 			: {
 					ok: false,
-					text: failed + ': ' + (said || 'the page answered ' + String(res.status))
+					text: failed + ': ' + (said || unansweredWhy(res.status))
 				};
 	} catch {
-		result = { ok: false, text: failed + ': the page did not answer' };
+		result = { ok: false, text: failed + ': ' + unansweredWhy(0) };
 	}
 	sactResult = result;
 	sactBusy = false;

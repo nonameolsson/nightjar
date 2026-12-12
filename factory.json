@@ -25,7 +25,14 @@
 	"plugins": [".claude"],
 	"conflicts": { "enabled": true },
 	"pullChecks": { "enabled": true },
-	"review": { "enabled": true },
+	"review": { "enabled": true, "model": "opus" },
+	"tests": [
+		{
+			"files": ["src/**/*.spec.ts", "scripts/**/*.spec.ts"],
+			"run": "npx vitest run {files}",
+			"support": ["src/fakes/**"]
+		}
+	],
 	"preflight": { "enabled": true },
 	"publish": true,
 	"ports": { "count": 1, "env": ["PORT"] },

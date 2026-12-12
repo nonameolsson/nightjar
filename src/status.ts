@@ -2,7 +2,12 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { handedReviewOf, handedReviewShape } from './handed-review.js';
+import {
+	handedBlockedOf,
+	handedBlockedShape,
+	handedReviewOf,
+	handedReviewShape
+} from './handed-review.js';
 import { needsAPerson } from './plan.js';
 import { overageStands, readingStands, type LimitReading, type LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
@@ -176,7 +181,8 @@ const EventSchema = z.discriminatedUnion('kind', [
 		ticket: z.string().nullable(),
 		why: z.string(),
 		next,
-		...handedReviewShape
+		...handedReviewShape,
+		...handedBlockedShape
 	}),
 	z.looseObject({
 		kind: z.literal('failed'),
@@ -204,6 +210,7 @@ const HandBackSchema = z.looseObject({
 	why: z.string(),
 	next,
 	...handedReviewShape,
+	...handedBlockedShape,
 	at: z.string()
 });
 const Counts = optional(z.looseObject({ total: z.number(), closed: z.number() }).nullable());
@@ -393,6 +400,7 @@ export class StatusFile implements StatusReport {
 				why: event.why,
 				...(event.next === undefined ? {} : { next: event.next }),
 				...(event.kind === 'needs-info' ? handedReviewOf(event) : {}),
+				...(event.kind === 'needs-info' ? handedBlockedOf(event) : {}),
 				...(event.cause === undefined ? {} : { cause: event.cause }),
 				at
 			};

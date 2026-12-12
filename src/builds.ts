@@ -12,7 +12,7 @@ import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { stepStandings, stepsEndedIn } from './step-standing.js';
 import type { FactoryView } from './status-reader.js';
-import type { HandedReview } from './status-shape.js';
+import type { Cause, HandedReview } from './status-shape.js';
 import { featureStart, type Building } from './status.js';
 import type { ItemId } from './tracker.js';
 import { buildViews, running, titlesOf } from './view-text.js';
@@ -50,6 +50,8 @@ export interface Build {
 	readonly passingFault?: true;
 	// set on a Build handed back for its Review whose hand-back recorded what the Review left: its Open issues, the Review rounds it used, the draft's head commit and what its Review cost; absent in a Logbook from before it did
 	readonly handed?: HandedReview;
+	// why it was handed to a person (GLOSSARY.md: Cause), where the entry that ended it recorded one; `stranded` for a Build whose run ended without an outcome
+	readonly cause?: Cause;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 	// set on a Failed or Handed back Build that an entry ended: the Session it ended in and the kind of work it was (`FoldedBuild.endSession`), whose Transcript says where it went wrong (`readEndedIn`, src/logbook-reader.ts); the Fleet reads that on drawing, not here
@@ -58,6 +60,8 @@ export interface Build {
 	readonly lastActivityAt: string | null;
 	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its Transcript's token usage (src/live-cost.ts); null otherwise
 	readonly sessionUsd: number | null;
+	// only while Building, and only once it costs anything: what the Session in flight has cost so far, estimated from its Transcript, which `costUsd` does not hold until its ledger line is written
+	readonly inFlightUsd?: number;
 	// only while Building: the most the running work may cost, its tries and rounds together, where `BuildsOptions.capOf` gives it; null otherwise
 	readonly capUsd: number | null;
 	// only while Building with a Workflow: its Steps in the order a build runs them, each with how it stands
@@ -87,6 +91,8 @@ interface End {
 	readonly handed?: HandedReview;
 	// the Logbook entry that gave the end; absent for a Stop and for an end no entry gave
 	readonly entry?: LogbookEntry;
+	// the Cause the entry that ended it recorded, where it recorded one
+	readonly cause?: Cause;
 }
 
 type FixKind = 'pullCheckFix' | 'conflictFix';
@@ -273,7 +279,8 @@ function lastingEnd(e: LogbookEntry): End | null {
 				at: e.at,
 				reason: oneLine(e.why),
 				entry: e,
-				...(Object.keys(handed).length === 0 ? {} : { handed })
+				...(Object.keys(handed).length === 0 ? {} : { handed }),
+				...(e.cause === undefined ? {} : { cause: e.cause })
 			};
 		}
 		case 'paused':
@@ -299,7 +306,8 @@ function endOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): End |
 			at: fault.at,
 			reason: oneLine(fault.why),
 			entry: fault,
-			...(fault.passing ? { passing: true as const } : {})
+			...(fault.passing ? { passing: true as const } : {}),
+			...(fault.cause === undefined ? {} : { cause: fault.cause })
 		};
 	const stopAt = Math.max(
 		...entries.filter(stopEntry).map((e) => Date.parse(e.at)),
@@ -376,10 +384,12 @@ function workUsd(root: string, slot: Building, own: readonly Spent[]): number {
 	const ended = own
 		.filter((s) => s.at >= since && (slot.ticket === null || s.ticket === slot.ticket))
 		.reduce((sum, s) => sum + s.costUsd, 0);
-	const running =
-		slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));
-	return ended + running;
+	return ended + inFlightUsd(root, slot);
 }
+
+// What the Session in flight has cost so far, as its Transcript estimates it, which no ledger line holds yet
+const inFlightUsd = (root: string, slot: Building): number =>
+	slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));
 
 const kindOfStep = (step: string): BuildKind => {
 	if (step === 'pullChecks') return 'pullCheckFix';
@@ -432,6 +442,8 @@ export interface FoldedBuild {
 	readonly passingFault?: true;
 	// set on a Build handed back for its Review, whose hand-back recorded what the Review left; absent in a Logbook from before it did
 	readonly handed?: HandedReview;
+	// why it was handed to a person (GLOSSARY.md: Cause), as the entry that ended it recorded it: `stranded` for a Build whose run ended without an outcome; absent where nothing recorded one
+	readonly cause?: Cause;
 	readonly base: string | null;
 	readonly branch: string | null;
 	readonly pullUrl: string | null;
@@ -501,6 +513,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 		let passing = false;
 		let handed: HandedReview | undefined;
 		let endEntry: LogbookEntry | undefined;
+		let cause: Cause | undefined;
 		if (live) {
 			// no duration while it runs: a client counts from `startedAt`, and a view that changed with the clock would never settle
 			state = 'building';
@@ -514,14 +527,17 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 				passing = ended.passing === true;
 				handed = ended.handed;
 				endEntry = ended.entry;
+				cause = ended.cause;
 			} else if (stranded?.kind === 'stranded') {
 				state = 'handedBack';
 				reason = oneLine(stranded.why);
 				endEntry = stranded;
+				cause = 'stranded';
 			} else {
 				state = 'failed';
 				reason = ENDED_WITHOUT_AN_OUTCOME;
 				unended = true;
+				cause = 'stranded';
 			}
 			const lastLine = lines.at(-1)?.at;
 			const endAt =
@@ -543,6 +559,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			reason,
 			...(passing ? { passingFault: true as const } : {}),
 			...(handed === undefined ? {} : { handed }),
+			...(cause === undefined ? {} : { cause }),
 			base: piece.base,
 			branch: piece.branch,
 			pullUrl: piece.pullUrl,
@@ -669,10 +686,14 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				reason: b.reason,
 				...(b.passingFault ? { passingFault: true as const } : {}),
 				...(b.handed === undefined ? {} : { handed: b.handed }),
+				...(b.cause === undefined ? {} : { cause: b.cause }),
 				pullUrl: b.pullUrl,
 				...(b.endSession === undefined ? {} : { endSession: b.endSession }),
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,
+				...(live && inFlightUsd(root, slot.build) > 0
+					? { inFlightUsd: inFlightUsd(root, slot.build) }
+					: {}),
 				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null,
 				...(live && slot.build.workflow !== undefined
 					? {

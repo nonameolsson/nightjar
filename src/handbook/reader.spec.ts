@@ -240,7 +240,7 @@ describe('readArticle', () => {
 		expect(() =>
 			readArticle('docs/articles/run.md', `# T\n\nText\n\n![x](${at}gone.png)\n`)
 		).toThrow(
-			/^docs\/articles\/run\.md:5: a picture gone\.png that scripts\/site\/pictures\.ts does not list/
+			/^docs\/articles\/run\.md:5: a picture gone\.png that src\/handbook\/pictures\.ts does not list/
 		);
 		expect(() => readArticle('a.md', `# T\n\nSee [the Board](${at}bord.png).\n`)).toThrow(
 			/^a\.md:3: a picture bord\.png/

@@ -69,11 +69,15 @@ Intake checks `Sentry-Hook-Signature`, the HMAC SHA-256 of the raw body with the
 
 ## Shipped templates
 
-Name one in a Source's `template`. `sentry` is the one above. `weekly-deps` has one Ticket, to update the dependencies the repo's check command still passes with, and goes with a schedule:
+Name one in a Source's `template`. `sentry` is the one above. `weekly-deps` goes with a schedule, and has one Ticket: move the code off the APIs that the installed versions of its dependencies mark as deprecated, so the next update has less to change:
 
 ```json
 "weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps" }
 ```
+
+It updates no dependency. A Session has no network, so it can't fetch a new version, and a lockfile edited by hand does not install. `setup` installs from the lockfile on the branch, outside the sandbox, once before a run's first Ticket, never between two Tickets ([`setup`](configure.md#setup-install-what-the-build-needs)). Its Ticket works from the versions already installed: the deprecation warnings the check prints, and the deprecated tags, changelogs and docs of the packages under `node_modules` or the vendor directory. It leaves the manifest and the lockfile as they are. A week with nothing to replace hands the Feature back as a Session that changed no file: close it.
+
+The updates themselves come from a dependency bot (Dependabot, Renovate) on its own schedule, which has the network. A [`botPulls` Source](#red-dependency-bot-pull-requests) has Nightjar fix the bot's pull requests that go red. A larger move, such as a major upgrade, is a Feature for the [`migrate` Workflow](workflows.md#migrate-move-the-code-to-a-new-library-version-or-api).
 
 ## Schedules
 
@@ -96,7 +100,7 @@ At each due time intake asks the Code host for the open pull requests of the rep
 
 The Feature carries a `**Base:**` line naming the bot's branch, and a hidden mark naming its pull request. The build cuts the Feature's branch from the bot's branch, not from `main`, so `setup` (as `npm ci`) installs the new versions before the Coding agent fixes the code offline. Nightjar opens its own draft pull request against `main`, holding the bot's commits and the fix, and never pushes to the bot's branch, so the bot's own rebases go on. When the draft opens, Nightjar comments on the bot's pull request with a link to it. A person merges Nightjar's draft and closes the bot's; Nightjar closes nothing. Its draft holds a commit with no `Factory-` trailer, the bot's, so it is never published by Nightjar.
 
-The shipped `bot-pull` template fills the Feature from the bot's title, its branch and its link, and the payload holds those and the failed checks with the end of their logs. The bot's description and release notes stay out: they are outside text. Its one Ticket says to make the check pass on the new versions, never to move a dependency back or pin it, and to say so in the pull request when the bump cannot pass with a small change. A `botPulls` Source needs no secret. Intake refuses to start it on a Code host without `botPulls` (both built-in ones have it; see [Custom Adapter modules](../custom-adapters.md)), and `nightjar doctor` lists its prefixes and its next read.
+The shipped `bot-pull` template fills the Feature from the bot's title, its branch and its link, and the payload holds those and the failed checks with the end of their logs. The bot's description and release notes stay out: they are outside text. Its one Ticket says to make the check pass on the new versions, never to move a dependency back or pin it, and to say so in the pull request when the bump cannot pass with a small change. A bump that needs more, such as a major upgrade, is a Feature for the [`migrate` Workflow](workflows.md#migrate-move-the-code-to-a-new-library-version-or-api), with its `**Base:**` line naming the bot's branch. A `botPulls` Source needs no secret. Intake refuses to start it on a Code host without `botPulls` (both built-in ones have it; see [Custom Adapter modules](../custom-adapters.md)), and `nightjar doctor` lists its prefixes and its next read.
 
 ## Public HTTPS
 

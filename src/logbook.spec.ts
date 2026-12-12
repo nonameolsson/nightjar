@@ -196,6 +196,23 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([started, red]);
 	});
 
+	it("reads a refused status write, the Feature's or a Ticket's, and skips one with no Standing it writes", () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const feature: LogbookEntry = {
+			at: at(7),
+			feature: '1',
+			kind: 'mirrorFailed',
+			standing: 'building',
+			why: 'o/app has no issue status In progress.'
+		};
+		const ticket: LogbookEntry = { ...feature, standing: 'pull', ticket: '2' };
+		logbook.write(feature);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...feature, standing: 'done' })}\n`);
+		logbook.write(ticket);
+		expect(logbook.read('1')).toEqual([feature, ticket]);
+	});
+
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {
 		const root = join(dir, 'app');
 		const places: FaultPlace[] = [
@@ -269,6 +286,27 @@ describe('the Logbook file', () => {
 		logbook.write(standards);
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
 		expect(logbook.read('1')).toEqual([standards, old]);
+	});
+
+	it('reads a hand-back with the Blocking Features it recorded, and one with a spoiled list as recording none', () => {
+		const root = join(dir, 'app');
+		const handed: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'its Tickets wait on another Feature: #10',
+			cause: 'question',
+			blocking: ['10']
+		};
+		const spoiled = { ...handed, at: at(12), blocking: 'ten' };
+		const logbook = fileLogbook(root);
+		logbook.write(handed);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(spoiled)}\n`);
+		const read = logbook.read('1') ?? [];
+		expect(read[0]).toEqual(handed);
+		expect(read[1]).toMatchObject({ kind: 'handed', at: at(12) });
+		expect(read[1]?.kind === 'handed' ? read[1].blocking : 'not handed').toBeUndefined();
 	});
 
 	it('reads a hand-back and a fault with their Cause, and ones written before Causes were, or naming one it does not know, with none', () => {
