@@ -1171,7 +1171,9 @@ describe('workflows', () => {
 			'A security change: pick it for auth work.'
 		);
 		write({ ...VALID, workflows: { w: { description: ' ', steps: [step] } } });
-		expect(refusal()).toContain('description: description is empty');
+		expect(refusal()).toContain('description: description is one line');
+		write({ ...VALID, workflows: { w: { description: 'one\ntwo', steps: [step] } } });
+		expect(refusal()).toContain('description: description is one line');
 		write({ ...VALID, workflows: WORKFLOWS });
 		expect(loadConfig(root).workflows?.['design-review']).not.toHaveProperty('description');
 	});

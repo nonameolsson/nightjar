@@ -298,7 +298,7 @@ const Capture = z
 
 const Workflow = z
 	.strictObject({
-		description: z.string().regex(/\S/, 'description is empty').optional().meta({
+		description: oneLine('description').optional().meta({
 			description:
 				'One line on what the Workflow is for and when to pick it. Nightjar never acts on it and the agent is never given it: it is for the person, /nightjar:feature and the nightjar ui Workflows page'
 		}),
