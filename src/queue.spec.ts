@@ -45,7 +45,8 @@ import {
 	takeInStranded,
 	wakeSource,
 	type PortEnv,
-	type QueueDeps
+	type QueueDeps,
+	type WorkPlace
 } from './queue.js';
 import { publishMark, type PublishMark } from './publish.js';
 import { RateLimit } from './rate-limit.js';
@@ -2717,6 +2718,48 @@ describe('queue with reserved ports', () => {
 		expect(await queue(w.deps, true)).toBe(2);
 		expect(w.built).toEqual([]);
 		expect(w.lines.some((l) => l.startsWith('#2 waits: no block of reserved ports'))).toBe(true);
+	});
+
+	it('claims the block of the repo each piece of work runs in, and none where that repo reserves none', async () => {
+		const w = world();
+		const d = withDrafts(w);
+		d.done('20');
+		await d.open('20');
+		const places: WorkPlace[] = [];
+		const seen = new Map<string, PortEnv | undefined>();
+		const inner = w.deps.build;
+		w.deps = {
+			...w.deps,
+			slots: 3,
+			// the repo Feature 4 builds in reserves no ports; every other repo does
+			claimPorts: (place) => {
+				places.push(place);
+				if (place.kind === 'feature' && place.feature === '4') return Promise.resolve('none');
+				return Promise.resolve({
+					env: { WEB_PORT: '4500' },
+					ports: '4500 to 4500',
+					release: () => undefined
+				});
+			},
+			build: (feature, say, portEnv) => {
+				seen.set(feature.id, portEnv);
+				return inner(feature, say, portEnv);
+			}
+		};
+		await queue(w.deps, true);
+		// a Pull-check fix by its draft, a build by its Feature, whose repo the claim reads
+		expect(places).toMatchObject([
+			{ kind: 'draft', draft: { branch: 'factory/20-done' } },
+			{ kind: 'feature', feature: '2' },
+			{ kind: 'feature', feature: '4' }
+		]);
+		expect(d.fixed).toEqual(['20']);
+		expect(seen.get('2')).toEqual({ WEB_PORT: '4500' });
+		expect([...seen.keys()]).toContain('4');
+		expect(seen.get('4')).toBeUndefined();
+		expect(w.lines).toContain('#2: ports 4500 to 4500');
+		expect(w.lines.some((l) => l.startsWith('#4: ports'))).toBe(false);
+		expect(w.lines.some((l) => l.includes('waits'))).toBe(false);
 	});
 
 	it('claims none when the repo reserves no ports, as before', async () => {
