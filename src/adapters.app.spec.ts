@@ -1,17 +1,22 @@
 // With a Nightjar App set up, every gh call the Adapters make carries the repo's installation token; without one, none does. A run, `nightjar ui` and `nightjar intake` all make their Adapters here.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { KeyObject } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeAdapters, type Adapters } from './adapters.js';
+import { writeMergedNote } from './build.js';
 import type { Config } from './config.js';
 import { passingFault } from './fault.js';
+import { newRequest } from './feedback-round.js';
 import { oneEscape } from './fakes/github.js';
+import { FOOTER } from './footer.js';
 import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import type { FakeGitHub } from './github/fake-github.js';
 import { PassingFault } from './passing-fault.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { readStatusNote, statusNoteText } from './status-note.js';
+import { statusNoteOf } from './tracker.js';
 
 let dir: string;
 let keyFile: string;
@@ -102,7 +107,123 @@ describe('makeAdapters with a Nightjar App', () => {
 	});
 });
 
+const BOT = 'nightjar-ann[bot]';
+
+// Adapters acting through a Nightjar App for ann, whose config.json names her the assignee; GitHub authors each write that carries the token as the App's bot.
+async function appWorld() {
+	const folder = join(dir, '.config', 'nightjar');
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(join(folder, 'config.json'), JSON.stringify({ assignee: 'ann' }));
+	const app = new FakeGitHubApp(1234, publicKey);
+	app.install('o/r', 42);
+	github.asApp(BOT);
+	github.grant('ann', 'write');
+	return makeAdapters(CONFIG, dir, withApp(), { gh: github.gh, request: app.request });
+}
+
+// The App's own draft of Feature #1, opened through the Adapters.
+async function draftOf(adapters: Adapters) {
+	github.pushed('factory/1-one-escape', 'c1');
+	const pull = await adapters.codeHost.createDraft({
+		title: 'One escape',
+		head: 'factory/1-one-escape',
+		base: 'main',
+		body: 'Built.'
+	});
+	const drafted = async () => {
+		const found = await adapters.codeHost.nightjarDrafts?.();
+		const draft = found?.find((d) => d.pull.id === pull.id);
+		if (draft === undefined) throw new Error('the draft is not listed');
+		return draft;
+	};
+	return { pull, drafted };
+}
+
+// A Status note as Nightjar wrote it as ann before the App: Building, with one run under Earlier runs.
+const OWNERS_NOTE = statusNoteText(
+	{
+		state: 'building',
+		sentence: 'Ticket 1 of 1: Share the escape',
+		tickets: [],
+		pull: null,
+		next: null,
+		earlier: [{ at: '2026-10-01T09:00:00.000Z', state: 'waiting', sentence: 'it had a question.' }],
+		logbook: { feature: '1', session: null },
+		at: '2026-10-02T09:00:00.000Z'
+	},
+	'UTC'
+);
+
+describe("Nightjar's words on GitHub under a Nightjar App", () => {
+	it("are the App's bot's", async () => {
+		const adapters = await appWorld();
+		await adapters.tracker.comment('1', `Nightjar took it.${FOOTER}`);
+		expect((await adapters.tracker.comments('1')).map((c) => c.author)).toEqual([BOT]);
+	});
+
+	it("carries the owner's Status note from before the App into a note of the App's own, and never edits the owner's", async () => {
+		const adapters = await appWorld();
+		github.say(1, 'ann', OWNERS_NOTE);
+		const deps = { tracker: adapters.tracker, now: () => new Date('2026-11-05T09:00:00Z') };
+		const merged = { url: 'https://github.com/o/r/pull/3', mergedAt: '2026-11-04T09:00:00Z' };
+		expect(await writeMergedNote(deps, { id: '1' }, { ...merged, tickets: [] })).toBeNull();
+		const [owners, apps, ...more] = await adapters.tracker.comments('1');
+		expect(more).toEqual([]);
+		expect([owners?.author, owners?.body]).toEqual(['ann', OWNERS_NOTE]);
+		expect(apps?.author).toBe(BOT);
+		const read = readStatusNote(apps?.body ?? '', '');
+		expect(read.current?.state).toBe('merged');
+		expect(read.earlier.map((r) => [r.state, r.sentence])).toEqual([
+			['waiting', 'it had a question.'],
+			['building', 'Ticket 1 of 1: Share the escape']
+		]);
+		// the App's note is the Feature's now, so the next write edits it
+		expect(await writeMergedNote(deps, { id: '1' }, { ...merged, tickets: [] })).toBeNull();
+		const after = await adapters.tracker.comments('1');
+		expect(after.map((c) => c.author)).toEqual(['ann', BOT]);
+		expect(after[0]?.body).toBe(OWNERS_NOTE);
+		expect(statusNoteOf(after, BOT, adapters.tracker.owner)?.author).toBe(BOT);
+	});
+
+	it("counts the owner's own comment on the App's draft as engaging it, so Publish and the Pull-check fix leave it alone", async () => {
+		const adapters = await appWorld();
+		const { pull, drafted } = await draftOf(adapters);
+		await adapters.codeHost.comment(pull, `**Nightjar review: approve**${FOOTER}`);
+		expect((await drafted()).personEngaged).toBe(false);
+		github.say(pull.id, 'ann', 'Why this change?');
+		expect((await drafted()).personEngaged).toBe(true);
+	});
+
+	it("starts a Feedback round on the owner's request for changes, and never on the App's own", async () => {
+		const adapters = await appWorld();
+		const { pull } = await draftOf(adapters);
+		const asked = async () => {
+			const [open] = (await adapters.codeHost.openPulls?.('factory/')) ?? [];
+			if (open === undefined) throw new Error('the draft is not listed');
+			return newRequest(open);
+		};
+		github.grant(BOT, 'write');
+		github.review(pull.id, { login: BOT, body: `Fix it.${FOOTER}`, state: 'CHANGES_REQUESTED' });
+		expect(await asked()).toBeNull();
+		github.review(pull.id, { login: 'ann', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
+		expect(await asked()).toMatchObject({ author: 'ann', trusted: true });
+	});
+});
+
 describe('makeAdapters without a Nightjar App', () => {
+	it("keeps the signed-in person's own words theirs: no owner, and their comment engages no draft", async () => {
+		const adapters = await makeAdapters(
+			CONFIG,
+			dir,
+			{ HOME: dir, PATH: process.env.PATH },
+			{ gh: github.gh, request: () => Promise.reject(new Error('no App call without an App')) }
+		);
+		expect(adapters.tracker.owner).toBeUndefined();
+		const { pull, drafted } = await draftOf(adapters);
+		github.say(pull.id, 'ann', `Nightjar's words.${FOOTER}`);
+		expect((await drafted()).personEngaged).toBe(false);
+	});
+
 	it('runs every gh call as the person gh is signed in as, with no token of its own', async () => {
 		const adapters = await makeAdapters(
 			CONFIG,

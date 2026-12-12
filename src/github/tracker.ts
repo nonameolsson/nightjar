@@ -136,10 +136,12 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		// the Nightjar mark's name, factory.json's `mark`
 		private readonly mark: string = DEFAULT_MARK,
 		// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
-		private readonly actingLogin?: () => Promise<string>
+		private readonly actingLogin?: () => Promise<string>,
+		// the person a Nightjar App acts for, config.json's assignee (Tracker.owner); left out without an App
+		readonly owner?: string
 	) {
 		this.api = new GitHubApi(repo, gh);
-		this.trust = new GitHubTrust(this.api, trusted);
+		this.trust = new GitHubTrust(this.api, trusted, actingLogin);
 	}
 
 	private signalsOf(raw: RawIssue): Signal[] {
@@ -608,7 +610,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return url.success ? url.data.html_url : undefined;
 	}
 
-	// Every page of the comments is read, so a note made among more than one page's worth is still found.
+	// Every page of the comments is read, so a note made among more than one page's worth is still found. A note the owner wrote before a Nightjar App acted for them is never edited: the App posts its own, which the caller carried the old note's Earlier runs into (docs/adr/0050).
 	async statusNote(id: ItemId, body: string): Promise<void> {
 		const n = issue(id);
 		const me = await this.signedIn();

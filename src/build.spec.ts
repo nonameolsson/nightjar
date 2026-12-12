@@ -30,7 +30,8 @@ import {
 	pullFixLimits,
 	type Deps,
 	type NoteWrite,
-	type Setup
+	type Setup,
+	writeMergedNote
 } from './build.js';
 import {
 	buildOne,
@@ -88,7 +89,7 @@ import {
 	ticketStep
 } from './next-step.js';
 import { pauseWords } from './limit.js';
-import { STATE_WORDS, untilText } from './status-note.js';
+import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
@@ -12179,6 +12180,33 @@ describe('the Status note', () => {
 		expect(note.split('\n')[1]).toMatch(/^\*\*Pull request\*\*: /);
 		expect(note).toMatch(/\*\*Earlier runs\*\*\n\n- \d{4}-\d\d-\d\d · \*\*Waiting on you\*\*/);
 		expect(note).toContain(` · ${firstHeadline ?? ''}\n\nLogbook:`);
+	});
+
+	it("carries the owner's note from before a Nightjar App into the App's own, its headline under Earlier runs, and leaves the owner's as it was (docs/adr/0050)", async () => {
+		const bot = 'nightjar-ann[bot]';
+		const tracker = new FakeTracker(bot)
+			.actFor('ann')
+			.add({ id: '1', title: 'One escape', assignees: ['ann'], children: ['2'] });
+		const owners = statusNoteText({
+			state: 'waiting',
+			sentence: 'Stopped with 1 Ticket waiting: #2.',
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [{ at: '2026-10-01T09:00:00.000Z', state: 'building', sentence: 'Ticket 1 of 1.' }],
+			logbook: { feature: '1', session: null },
+			at: '2026-10-02T09:00:00.000Z'
+		});
+		tracker.say('1', { author: 'ann', body: owners, trusted: true });
+		const deps = { tracker, now: () => new Date('2026-11-05T09:00:00Z') };
+		const merged = { url: 'https://github.com/o/app/pull/4', mergedAt: '2026-11-04T09:00:00Z' };
+		expect(await writeMergedNote(deps, { id: '1' }, { ...merged, tickets: [] })).toBeNull();
+		const comments = tracker.items.get('1')?.comments ?? [];
+		expect(comments.map((c) => c.author)).toEqual(['ann', bot]);
+		expect(comments[0]?.body).toBe(owners);
+		const read = readStatusNote(tracker.note('1') ?? '', '');
+		expect(read.current?.state).toBe('merged');
+		expect(read.earlier.map((r) => r.state)).toEqual(['building', 'waiting']);
 	});
 
 	it('dates an earlier run by when its note was written', async () => {

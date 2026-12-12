@@ -268,12 +268,24 @@ export class FakeGitHub {
 	private planning: readonly PlanningStatus[] | null = DEFAULT_STATUSES;
 	// every call gh was asked, in order
 	readonly calls: GhCall[] = [];
+	// the Nightjar App's bot a call carrying an installation token writes as; null, such a call writes as the person
+	private bot: string | null = null;
 
 	constructor(
 		readonly repo: string,
 		// the login gh is signed in as
 		readonly person: string
 	) {}
+
+	// From now on a call that carries an installation token comments, reviews, replies and edits as `bot`, a Nightjar App's (docs/adr/0050).
+	asApp(bot: string): void {
+		this.bot = bot;
+	}
+
+	// the login call `call` writes as
+	private author(call: Pick<GhCall, 'token'>): string {
+		return call.token !== undefined && this.bot !== null ? this.bot : this.person;
+	}
 
 	// Opens an issue and gives back its number.
 	issue(issue: NewIssue): number {
@@ -679,7 +691,7 @@ export class FakeGitHub {
 		if (method === 'POST' && rest === '/comments') {
 			return ok(
 				this.renderComment(
-					this.say(issue.number, this.person, String(call.fields.body)),
+					this.say(issue.number, this.author(call), String(call.fields.body)),
 					issue.number
 				)
 			);
@@ -1063,7 +1075,7 @@ export class FakeGitHub {
 		return ok(labels.map((l) => ({ name: l })));
 	}
 
-	// GitHub lets the signed-in person edit their own comment, which keeps when it was made.
+	// GitHub lets the signed-in person, or the App, edit their own comment, which keeps when it was made.
 	private editComment(id: number, call: GhCall): Run {
 		const body = call.fields.body;
 		if (typeof body !== 'string') return INVALID('body is missing');
@@ -1071,7 +1083,7 @@ export class FakeGitHub {
 			const at = listed.findIndex((c) => c.id === id);
 			const found = listed[at];
 			if (found === undefined) continue;
-			if (found.login !== this.person) {
+			if (found.login !== this.author(call)) {
 				return failed('gh: Resource not accessible by integration (HTTP 403)');
 			}
 			const changed = { ...found, body };
@@ -1165,7 +1177,8 @@ export class FakeGitHub {
 	}
 
 	// The routes of a pull request's feedback; undefined for any other call.
-	private feedbackRoute({ method, path, query, fields }: GhCall): Run | undefined {
+	private feedbackRoute(call: GhCall): Run | undefined {
+		const { method, path, query, fields } = call;
 		const repo = `repos/${this.repo}`;
 		if (method === 'GET') {
 			const inPull = new RegExp(`^${repo}/pulls/(\\d+)/(comments|reviews)$`).exec(path);
@@ -1208,7 +1221,7 @@ export class FakeGitHub {
 		if (method === 'POST' && replies !== null) {
 			const answered = this.lineCommentAt(Number(replies[2]));
 			if (answered === undefined || answered.pull !== Number(replies[1])) return NOT_FOUND;
-			const id = this.replyTo(answered.id, this.person, String(fields.body));
+			const id = this.replyTo(answered.id, this.author(call), String(fields.body));
 			const made = this.lineCommentAt(id);
 			return made === undefined ? NOT_FOUND : ok(this.renderLineComment(made));
 		}
@@ -1232,7 +1245,8 @@ export class FakeGitHub {
 	}
 
 	// A pull request's files with their patches, and posting a review on it.
-	private reviewRoute({ method, path, query, input }: GhCall): Run | undefined {
+	private reviewRoute(call: GhCall): Run | undefined {
+		const { method, path, query, input } = call;
 		const repo = `repos/${this.repo}`;
 		const files = new RegExp(`^${repo}/pulls/(\\d+)/files$`).exec(path);
 		if (method === 'GET' && files !== null) {
@@ -1242,12 +1256,14 @@ export class FakeGitHub {
 			return ok(listed.map((f) => ({ filename: f.path, status: 'modified', patch: patchOf(f) })));
 		}
 		const reviews = new RegExp(`^${repo}/pulls/(\\d+)/reviews$`).exec(path);
-		if (method === 'POST' && reviews !== null) return this.submitReview(Number(reviews[1]), input);
+		if (method === 'POST' && reviews !== null) {
+			return this.submitReview(Number(reviews[1]), input, this.author(call));
+		}
 		return undefined;
 	}
 
 	// GitHub takes a review with its line comments whole or not at all. Every pull request here is the signed-in person's own, which they may not approve or request changes on; a review with no event stays pending, seen by its author alone.
-	private submitReview(number: number, input: unknown): Run {
+	private submitReview(number: number, input: unknown, login: string): Run {
 		if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
 		if (!isRecord(input)) return INVALID('the review is no JSON object');
 		const { event, body, commit_id: commit, comments = [] } = input;
@@ -1287,7 +1303,7 @@ export class FakeGitHub {
 		const review: Review = {
 			id: this.nextId(),
 			pull: number,
-			login: this.person,
+			login,
 			body: text,
 			state: event === undefined ? 'PENDING' : 'COMMENTED',
 			submittedAt: this.stamp()
@@ -1298,7 +1314,7 @@ export class FakeGitHub {
 				...l,
 				id: this.nextId(),
 				pull: number,
-				login: this.person,
+				login,
 				createdAt: this.stamp(),
 				review: review.id
 			});

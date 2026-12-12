@@ -114,6 +114,27 @@ describe('readUpcoming', () => {
 		expect(got.queue).toEqual([{ id: '1', title: 'Saved filters' }]);
 	});
 
+	it("reads a waiting Feature's Status note from the owner's login while a Nightjar App has written none of its own (docs/adr/0050)", async () => {
+		const tracker = new FakeTracker('nightjar-ann[bot]', () => at)
+			.actFor('ann')
+			.add({ id: '4', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });
+		const body = statusNoteText({
+			state: 'waiting',
+			sentence: 'It asked a question.',
+			tickets: [],
+			pull: null,
+			next: ['Answer it.'],
+			earlier: [],
+			logbook: { feature: '4', session: null }
+		});
+		tracker.say('4', { author: 'ann', body, trusted: true });
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		expect(got.waiting[0]?.note).toMatchObject({
+			why: 'It asked a question.',
+			next: ['Answer it.']
+		});
+	});
+
 	it('gives each count as unknown when counting fails, and still gives the lists', async () => {
 		const fake = fakeTracker();
 		const tracker: ReadingTracker = {

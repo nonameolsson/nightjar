@@ -6,7 +6,7 @@ import type { Pull } from '../code-host.js';
 import { run, type Env, type Run } from '../git.js';
 import { PassingFault } from '../passing-fault.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
-import { GitHubFailure } from './api.js';
+import { GitHubFailure, type GhRunner } from './api.js';
 import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
@@ -729,6 +729,55 @@ describe('GitHubCodeHost lists its drafts', () => {
 		github.review(pull.id, { login: 'bea', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
 		expect((await one(pull)).personEngaged).toBe(true);
 		expect((await one(other)).personEngaged).toBe(false);
+	});
+
+	describe('under a Nightjar App', () => {
+		const BOT = 'nightjar-ann[bot]';
+		// a draft the App opened, each call carrying its token, so GitHub authors its writes as the bot; ann may push
+		const appWorld = () => {
+			const github = new FakeGitHub('o/r', 'ann');
+			github.asApp(BOT);
+			github.grant('ann', 'write');
+			github.grant(BOT, 'write');
+			const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+			const host = new GitHubCodeHost('o/r', gh, noGit, {
+				actingLogin: () => Promise.resolve(BOT)
+			});
+			const open = async () => {
+				github.pushed('factory/1-a', 'c1');
+				return host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body: 'Built.' });
+			};
+			const draft = async () => (await host.nightjarDrafts())[0];
+			return { github, host, open, draft };
+		};
+
+		it("is engaged by the owner's own comment, as by any login but the App's bot (docs/adr/0004)", async () => {
+			const { github, host, open, draft } = appWorld();
+			const pull = await open();
+			await host.comment(pull, '**Nightjar review: approve**');
+			expect((await draft())?.personEngaged).toBe(false);
+			github.say(pull.id, 'ann', 'Why this change?');
+			expect((await draft())?.personEngaged).toBe(true);
+		});
+
+		it("is engaged by the owner's own review", async () => {
+			const { github, open, draft } = appWorld();
+			const pull = await open();
+			github.review(pull.id, { login: 'ann', body: 'Looks right.', state: 'APPROVED' });
+			expect((await draft())?.personEngaged).toBe(true);
+		});
+
+		it("trusts the owner's request for changes, and never the App's bot's", async () => {
+			const { github, host, open } = appWorld();
+			const pull = await open();
+			github.review(pull.id, { login: BOT, body: 'Fix it.', state: 'CHANGES_REQUESTED' });
+			github.review(pull.id, { login: 'ann', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
+			const [listed] = await host.openPulls('factory/');
+			expect(listed?.changesRequested.map((r) => [r.author, r.trusted])).toEqual([
+				[BOT, false],
+				['ann', true]
+			]);
+		});
 	});
 
 	it('reads the signed-in login once', async () => {

@@ -646,7 +646,7 @@ async function noteStateOf(
 	me: string
 ): Promise<NoteState | null> {
 	if (deps.tracker.statusNote === undefined) return null;
-	const found = statusNoteOf(await deps.tracker.comments(id), me);
+	const found = statusNoteOf(await deps.tracker.comments(id), me, deps.tracker.owner);
 	if (found === undefined) return null;
 	return readStatusNote(found.body, deps.now().toISOString()).current?.state ?? null;
 }

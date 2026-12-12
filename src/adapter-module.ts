@@ -44,9 +44,9 @@ const LONE_METHODS = [
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.
-// `loneIssues` is a flag, not a method.
+// `loneIssues` is a flag and `owner` a login, not methods.
 const TRACKER_METHODS: Record<
-	Exclude<keyof Tracker, (typeof LONE_METHODS)[number] | 'loneIssues'>,
+	Exclude<keyof Tracker, (typeof LONE_METHODS)[number] | 'loneIssues' | 'owner'>,
 	true
 > = {
 	me: true,

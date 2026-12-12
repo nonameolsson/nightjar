@@ -16,8 +16,7 @@ export const GRANDFATHERED = new Set([
 	'src/main.ts',
 	'src/review-round.ts',
 	'src/signals.ts',
-	'src/skills.ts',
-	'src/tracker.ts'
+	'src/skills.ts'
 ]);
 
 // Stand-ins, contract suites (run by each adapter's spec), barrels and fakes are tested through what uses them.

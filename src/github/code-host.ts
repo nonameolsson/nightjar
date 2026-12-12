@@ -461,7 +461,7 @@ export class GitHubCodeHost implements CodeHost {
 		options: GitHubCodeHostOptions = {}
 	) {
 		this.api = new GitHubApi(repo, gh);
-		this.trust = new GitHubTrust(this.api, options.trusted);
+		this.trust = new GitHubTrust(this.api, options.trusted, options.actingLogin);
 		this.trustedChecks = (options.trustedChecks ?? []).map((slug) => slug.toLowerCase());
 		this.kept = new Kept(options.now ?? Date.now);
 		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
@@ -1212,7 +1212,7 @@ export class GitHubCodeHost implements CodeHost {
 		return this.signedIn;
 	}
 
-	// A review or comment by any login but the signed-in one; an inline comment is part of a review.
+	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0050).
 	private async personEngaged(pull: Pull): Promise<boolean> {
 		const me = await this.login();
 		const n = String(pull.id);

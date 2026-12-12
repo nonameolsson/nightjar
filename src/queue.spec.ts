@@ -54,8 +54,10 @@ import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
 import { statusNoteText, untilText } from './status-note.js';
 import { branchFor, GitFailure } from './worktree.js';
 
-function world() {
-	const tracker = new FakeTracker('ann');
+// `app`: Nightjar acts through a Nightjar App's bot for ann (docs/adr/0050)
+function world(o: { readonly app?: true } = {}) {
+	const tracker =
+		o.app === true ? new FakeTracker('nightjar-ann[bot]').actFor('ann') : new FakeTracker('ann');
 	tracker.add({ id: '4', title: 'Later', assignees: ['ann'], signals: ['go'], children: ['5'] });
 	tracker.add({ id: '2', title: 'Older', assignees: ['ann'], signals: ['go'], children: ['3'] });
 	tracker.add({ id: '6', title: 'Not mine', assignees: ['bob'], signals: ['go'], children: ['7'] });
@@ -4141,9 +4143,11 @@ describe('the Stranded Features', () => {
 			readonly assignees?: readonly string[];
 			// the entries the run logged; the run's own by default
 			readonly entries?: readonly Decision[];
+			// a Nightjar App acts for ann, who wrote the note as herself before the App (docs/adr/0050)
+			readonly app?: true;
 		} = {}
 	) {
-		const w = world();
+		const w = world(o.app === true ? { app: true } : {});
 		w.tracker.add({
 			id: '10',
 			title: 'Dropped',
@@ -4153,18 +4157,17 @@ describe('the Stranded Features', () => {
 		});
 		w.tracker.add({ id: '11', title: 'Ticket 11' });
 		if (o.note !== undefined) {
-			await w.tracker.statusNote(
-				'10',
-				statusNoteText({
-					state: o.note,
-					sentence: 'Nightjar is building this Feature again, for a request for changes.',
-					tickets: [],
-					pull: null,
-					next: null,
-					earlier: [],
-					logbook: { feature: '10', session: null }
-				})
-			);
+			const body = statusNoteText({
+				state: o.note,
+				sentence: 'Nightjar is building this Feature again, for a request for changes.',
+				tickets: [],
+				pull: null,
+				next: null,
+				earlier: [],
+				logbook: { feature: '10', session: null }
+			});
+			if (o.app === true) w.tracker.say('10', { author: 'ann', body, trusted: true });
+			else await w.tracker.statusNote('10', body);
 		}
 		const logbook = memoryLogbook();
 		const entries = o.entries ?? [
@@ -4265,6 +4268,18 @@ describe('the Stranded Features', () => {
 		expect(w.atBuild).toEqual([['needsInfo']]);
 		expect(w.tracker.note('10')).toContain(HEADLINE);
 		expect(w.tracker.said('10')[0]?.startsWith(HEADLINE)).toBe(true);
+	});
+
+	it("takes in a Feature with no Signal whose Building note the owner wrote before a Nightjar App, writing the App's own note beside it", async () => {
+		const w = await strandedWorld([], { note: 'building', app: true });
+		await takeInStranded(w.deps);
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		expect(w.stranded()).toHaveLength(1);
+		expect(w.tracker.note('10')).toContain(HEADLINE);
+		const notes = (w.tracker.items.get('10')?.comments ?? []).filter((c) =>
+			c.body.startsWith('<!-- nightjar:status -->')
+		);
+		expect(notes.map((c) => c.author)).toEqual(['ann', 'nightjar-ann[bot]']);
 	});
 
 	it('takes it in under --watch, before the first pick', async () => {

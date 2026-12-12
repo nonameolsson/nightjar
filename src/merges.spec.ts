@@ -28,6 +28,7 @@ import { headline, mergedSentence, readStatusNote, statusNoteText } from './stat
 import type { Tracker } from './tracker.js';
 
 const NOW = new Date('2026-11-02T09:00:00.000Z');
+const BOT = 'nightjar-ann[bot]';
 const MERGED_AT = '2026-11-01T17:31:00.000Z';
 const TICKETS = [
 	{ id: '8', title: 'Parse the config', state: 'built' as const },
@@ -56,8 +57,12 @@ function overriding<T extends object>(target: T, over: object): T {
 	});
 }
 
-function world(o: { readonly signals?: readonly Signal[] } = {}) {
-	const tracker = new FakeTracker('ann', () => NOW);
+// `app`: Nightjar acts through a Nightjar App's bot for ann, who wrote the note before the App (docs/adr/0050)
+function world(o: { readonly signals?: readonly Signal[]; readonly app?: true } = {}) {
+	const tracker =
+		o.app === true
+			? new FakeTracker(BOT, () => NOW).actFor('ann')
+			: new FakeTracker('ann', () => NOW);
 	tracker.add({
 		id: '7',
 		title: 'Keep the draft true',
@@ -203,6 +208,23 @@ describe('lookForMerges', () => {
 		await lookForMerges(w.deps, w.pass, mergesMemory());
 		expect(w.tracker.note('7')).toBe(waitingNote());
 		expect(w.tracker.signalsOf('7')).toEqual(['human', 'working', 'go']);
+	});
+
+	it("reads the owner's note from before a Nightjar App as the Feature's: one a run wrote after the merge is left, and one before it is carried into the App's Merged note", async () => {
+		const after = world({ app: true });
+		after.host.merge(await draftOf(after.host), '2026-11-01T12:00:00.000Z');
+		await lookForMerges(after.deps, after.pass, mergesMemory());
+		expect(after.tracker.items.get('7')?.comments.map((c) => c.author)).toEqual(['ann']);
+
+		const before = world({ app: true });
+		before.host.merge(await draftOf(before.host), MERGED_AT);
+		await lookForMerges(before.deps, before.pass, mergesMemory());
+		const comments = before.tracker.items.get('7')?.comments ?? [];
+		expect(comments.map((c) => c.author)).toEqual(['ann', BOT]);
+		expect(comments[0]?.body).toBe(waitingNote());
+		const read = readStatusNote(before.tracker.note('7') ?? '', NOW.toISOString());
+		expect(read.current?.state).toBe('merged');
+		expect(read.earlier.map((r) => r.state)).toEqual(['paused', 'waiting']);
 	});
 
 	it('holds a Feature in a Slot for a later look, and keeps no time until it is settled', async () => {

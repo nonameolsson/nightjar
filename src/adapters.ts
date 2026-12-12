@@ -18,7 +18,7 @@ import { CONFIG_FILE, ConfigError, type Config } from './config.js';
 import { run, type Env } from './git.js';
 import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
 import { appGh, AppTokens, tokenFor, type AppRequest } from './github/app-token.js';
-import { appSetting, type AppSetting } from './person-config.js';
+import { appSetting, loadPersonConfig, type AppSetting } from './person-config.js';
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
@@ -131,7 +131,8 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(explorations === undefined ? {} : { explorations }),
 		...(addMark === undefined ? {} : { addMark }),
 		...(mirrorStanding === undefined ? {} : { mirrorStanding }),
-		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
+		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues }),
+		...(tracker.owner === undefined ? {} : { owner: tracker.owner })
 	};
 }
 
@@ -145,6 +146,8 @@ interface Machine {
 	readonly ghFor: (repo: string) => GhRunner;
 	// the Nightjar App's bot login, for the GitHub Adapters to read in place of `user`; undefined without an App
 	readonly actingLogin: () => (() => Promise<string>) | undefined;
+	// the person the Nightjar App acts for, config.json's assignee, whose own Status notes from before the App are still the Features' (docs/adr/0050); undefined without an App, or with no assignee, which doctor refuses
+	readonly owner: () => string | undefined;
 	// the Nightjar App's token for GitHub repo `repo`, which the push carries as a header; undefined without an App, when git pushes with its own credentials
 	readonly pushToken: (repo: string) => (() => Promise<string>) | undefined;
 	// how a failed gh call is said with its fix: with an App, not with `gh auth login`
@@ -229,7 +232,8 @@ const TRACKERS: {
 			m.config.signals,
 			m.config.trusted,
 			m.config.mark,
-			acting
+			acting,
+			m.owner()
 		);
 		return {
 			tracker,
@@ -450,6 +454,7 @@ export async function makeAdapters(
 			const app = appTokens();
 			return app === null ? undefined : () => app.login();
 		},
+		owner: () => (appTokens() === null ? undefined : loadPersonConfig(env).assignee),
 		pushToken: (repo) => {
 			const app = appTokens();
 			return app === null ? undefined : tokenFor(app, repo);

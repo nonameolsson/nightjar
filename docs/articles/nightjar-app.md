@@ -7,7 +7,9 @@ With the App set up, every GitHub read and write of a run goes through it: the T
 ## What changes on GitHub
 
 - Comments, labels and drafts read as the App's bot, such as `nightjar-ann[bot]`, not as you. Each comment still ends with Nightjar's footer.
-- Your own comments and reviews on a draft now count as a person engaging, as anyone else's do. Nightjar's are the bot's.
+- Your own comments and reviews on a draft now count as a person engaging, as anyone else's do, so Publish and the Pull-check fix leave that draft to you. Nightjar's are the bot's.
+- You can approve the bot's draft, and your request for changes on it starts a Feedback round, as another trusted reviewer's does.
+- A Feature whose Status note Nightjar wrote as you before the App keeps its history. The App finds that note by its hidden marker and the footer, posts a note of its own that carries over its Earlier runs, and never edits yours. Each later write edits the App's note.
 - You still give the Go: assign the Feature to yourself and add `factory-go` ([The Go](the-go.md)). GitHub cannot assign an issue to an App.
 - A run still builds one person's Features: `assignee` in your `config.json` ([Your own settings](settings.md)). With the App it is needed, as the bot is no person.
 - Trust is unchanged: people with write access, or your `trusted` list. The App is never trusted as a person.

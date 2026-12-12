@@ -388,7 +388,7 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		statusNote: NonNullable<Tracker['statusNote']>
 	): Promise<boolean> => {
 		const at = now().toISOString();
-		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me());
+		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me(), tracker.owner);
 		const read = found === undefined ? null : readStatusNote(found.body, at);
 		const earlier = read?.earlier ?? [];
 		const saying = earlier.map(readAgain);

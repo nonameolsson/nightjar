@@ -153,6 +153,8 @@ To let Nightjar keep one Status note on each Feature ([ADR 0012](adr/0012-one-st
 		statusNote: todo('statusNote'),
 ```
 
+A Tracker that acts as a login other than its person, as GitHub's does through a [Nightjar App](articles/nightjar-app.md), names that person as its `owner` field. Nightjar then reads the owner's own note, marker and footer both, as the Feature's until it has written one as `me`, and carries its Earlier runs into that new note. `statusNote` still edits only `me`'s note. A Tracker whose `me` is its person leaves `owner` out.
+
 To let Nightjar close a Feature it made as done, such as the one that reports a red base ([ADR 0029](adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)), give the Tracker one more optional method. A Tracker without it builds as before, and a Feature Nightjar would have closed stays open: Nightjar rewrites it to say what changed, and a person closes it.
 
 ```js

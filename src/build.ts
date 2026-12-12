@@ -1511,8 +1511,12 @@ async function tryStatusNote(
 	const at = deps.now().toISOString();
 	const beginning = newRuns.get(tracker)?.has(feature.id) === true;
 	try {
-		// the history is the note's own: what it holds now stays, and a new run adds the headline it replaces
-		const found = statusNoteOf(await tracker.comments(feature.id), await tracker.me());
+		// the history is the note's own: what it holds now stays, and a new run adds the headline it replaces; a Nightjar App carries over the owner's note from before it into its own (docs/adr/0050)
+		const found = statusNoteOf(
+			await tracker.comments(feature.id),
+			await tracker.me(),
+			tracker.owner
+		);
 		const read = found === undefined ? null : readStatusNote(found.body, at);
 		const earlier = [...(read?.earlier ?? [])];
 		const current = read?.current ?? null;
