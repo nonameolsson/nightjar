@@ -42,6 +42,9 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
 - [Find code that is hard to change](survey.md): you want Nightjar to propose refactors of your repo, ranked
 - [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
+- [Run unattended](unattended.md): you want `--watch` to run overnight without the login expiring
+- [When the check is red](red-check.md): the check fails on tests the Feature did not touch
+- [Proof](proof.md): you want each Ticket's new tests shown to fail without the change
 
 ## Configure
 
