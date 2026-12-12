@@ -21,7 +21,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships fifteen, in [`templates/workflows/`](../../templates/workflows/): the six below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature. Each carries a one-line `description` of what it adds and when to pick it, which `/nightjar:feature` reads when it recommends a Workflow. Only `security` sets a Workflow-level `model` (`opus`), so a Feature on any other builds on your repo's defaults; a recipe that needs a stronger model for one Step sets it on that Step, as `code-review` does.
+Nightjar ships fifteen, in [`templates/workflows/`](../../templates/workflows/): the six below, and nine more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature: `nightjar ui`'s Workflows page lists those your repo lacks, each with its map and a **Copy JSON** button for its entry ([Templates](ui.md#templates)). Each carries a one-line `description` of what it adds and when to pick it, which `/nightjar:feature` reads when it recommends a Workflow. Only `security` sets a Workflow-level `model` (`opus`), so a Feature on any other builds on your repo's defaults; a recipe that needs a stronger model for one Step sets it on that Step, as `code-review` does.
 
 ### `bug`: prove it, then fix it
 

@@ -1205,9 +1205,18 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .wf-ledger { list-style: none; margin: 16px 0 0; padding: 0; }
 .wf-row { border-top: 1px solid var(--line); display: grid; gap: 8px 32px; padding: 14px 0; scroll-margin-top: 12px; }
 .wf-row:last-child { border-bottom: 1px solid var(--line); }
-.wf-row h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
-.wf-row h2 a { text-decoration-color: var(--line); }
-.wf-row h2 a:hover { text-decoration-color: currentColor; }
+.wf-row :is(h2, h3) { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; margin: 0; overflow-wrap: anywhere; }
+.wf-row :is(h2, h3) a { text-decoration-color: var(--line); }
+.wf-row :is(h2, h3) a:hover { text-decoration-color: currentColor; }
+/* the Workflow templates Nightjar ships, under the ledger: the same rows, under a heading of their own */
+.wf-templates { margin-top: 32px; }
+.wf-templates > h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.wf-act { margin: 8px 0 0; }
+.wf-act button.copy, .wf-paste button.copy { margin-left: 0; }
+.wf-entry { border-top: 1px solid var(--line); margin-top: 0; padding: 14px 0 16px; }
+.wf-entry h2 { font-size: 14px; font-weight: 600; }
+.wf-paste { display: grid; gap: 8px; justify-items: start; }
+.wf-paste pre { color: var(--ink); max-height: 24rem; tab-size: 2; width: 100%; }
 .wf-gets { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .wf-desc { font-size: 13px; margin: 4px 0 0; max-width: 75ch; overflow-wrap: anywhere; }
 header + .wf-desc { margin: 0 0 16px; }

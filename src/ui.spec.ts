@@ -27,7 +27,15 @@ import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
 import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
-import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
+import {
+	logbookPage,
+	logbookSection,
+	renderPanels,
+	sessionPage,
+	startUi,
+	templatePage,
+	type Ui
+} from './ui.js';
 import { NO_LINKS } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
@@ -8269,5 +8277,41 @@ describe('the "Waits on Feature" line on the Board’s cards', () => {
 	it('draws no line where no Blocking Feature was read', () => {
 		expect(board(panels(lists()))).not.toContain('Waits on');
 		expect(board(panels(lists(new Map())))).not.toContain('Waits on');
+	});
+});
+
+describe('nightjar ui Workflow template page', () => {
+	let dir: string;
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), 'nightjar-ui-template-'));
+		// placeholder repo names only: scripts/leak-check.ts rejects a real one
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+	});
+	afterEach(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	it('draws a shipped template in the page’s shell, with Workflows marked in the sidebar and its name in the title', async () => {
+		const { status, page } = await templatePage(dir, 'security');
+		expect(status).toBe(200);
+		expect(page).toContain('<title>nightjar: security template</title>');
+		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
+		expect(page).toContain('<h1>security</h1> <span class="wm-default">template</span>');
+	});
+
+	it('answers 404 with the way back to the templates for a name Nightjar ships no template by', async () => {
+		const { status, page } = await templatePage(dir, 'no-such');
+		expect(status).toBe(404);
+		expect(page).toContain('<title>nightjar: No such template</title>');
+		expect(page).toContain('<a class="open" href="/workflows#templates">See every template</a>');
+		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
 	});
 });

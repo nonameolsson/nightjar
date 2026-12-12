@@ -139,6 +139,16 @@ The **Workflows** page (`/workflows`) draws each Workflow of `factory.json` as a
 - On each box of the map that starts a Session, its budget, time limit, model and effort, when the box is opened. The boxes that run on the build's defaults (Build each Ticket, the Feedback round, the Conflict fix and the Pull-check fix) show the Workflow's `model` and `effort` where it sets them, else the top-level ones; the Review, the Review rounds and the Preflight show their own, never the Workflow's ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - For a Step, its own `description` when its box is opened.
 
+### Templates
+
+Under the list, **Templates** lists the [Workflows Nightjar ships](workflows.md#use-a-shipped-workflow), read from the Nightjar you run, not from the repo, so it matches your version. Each one your `factory.json` lacks comes first, with its name, its description, what it adds (its Steps, **Runs on**, its output and what it adds to the sandbox) and a **Copy JSON** button. The button copies the template's entry keyed by its name, such as `"qa": { … }`, ready to paste as one entry of `workflows` in `factory.json`. A template that serves the app, such as `design-review`, also says the `ports` it needs beside it, as `factory.json` refuses a `serve` without them, and asks you to check that its `serve` command runs your app.
+
+A template's name opens its own page (`/workflows/templates/<name>`), with its map drawn as a Workflow's is, on your `factory.json`'s budgets, models and stages, so it shows what a build on it would do in this repo. Under the map, its entry is shown in full beside its own Copy JSON button. A name Nightjar ships no template by answers 404.
+
+A template whose name your `factory.json` already uses is listed after the others, marked **added**. Its name opens your own Workflow's page, as your copy may differ from the template now.
+
+The page never writes `factory.json`: you paste the entry and change it through the repo's own pull request, then pick it in a Feature with a `**Workflow:**` line. Everything but the Copy JSON button works with JavaScript off: the links are plain links, and a template's page shows its entry to select and copy by hand.
+
 ## A Feature's page: Copy Case file
 
 A Feature's page (`/features/42`) has a **Copy Case file** button over its content, at the right, which puts the Feature's Case file on the clipboard: the button reads "Copying…" while the page reads the Tracker and the Code host, then "Copied". If the browser refuses the copy, the page shows the Case file selected in a read-only box, to copy with Ctrl+C (Cmd+C on a Mac) beside a link to the file, and a read that fails says what the page answered; it can be reached and pressed from the keyboard.

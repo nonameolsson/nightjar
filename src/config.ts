@@ -378,6 +378,12 @@ const Workflow = z
 			'A named list of Steps, and a prompt for each Ticket, that a Feature picks with a **Workflow:** line'
 	});
 
+// One Workflow entry, as factory.json loads it under `workflows`; null when it would not load there. The Workflows page reads the shipped Workflow templates through it.
+export function parseWorkflow(value: unknown): z.infer<typeof Workflow> | null {
+	const parsed = Workflow.safeParse(value);
+	return parsed.success ? parsed.data : null;
+}
+
 // How many Features a Source makes in a day when it names no maxPerDay.
 export const DEFAULT_MAX_PER_DAY = 3;
 
