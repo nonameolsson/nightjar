@@ -80,7 +80,7 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
-To let `nightjar sweep` make a Sweep's Features on your Tracker ([One change for many repos](articles/write-a-feature.md#one-change-for-many-repos-a-sweep-azure-devops-boards)), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
+To let `nightjar sweep` make a Sweep's Features on your Tracker ([One change for many repos](articles/many-repos.md#one-change-for-many-repos-a-sweep-azure-devops-boards)), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
 
 ```js
 		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it

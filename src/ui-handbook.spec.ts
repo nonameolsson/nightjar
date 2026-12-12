@@ -24,6 +24,13 @@ describe('How this works', () => {
 		expect(HOW_VIEWS).toEqual(VIEWS.map(([v]) => v));
 	});
 
+	it('sends the Fleet and Measures to the Articles of their own', () => {
+		expect(HOW_AT.fleet).toMatchObject({ slug: 'fleet', anchor: '' });
+		expect(HOW_AT.measures).toMatchObject({ slug: 'measures', anchor: '' });
+		expect(book.articles.get('fleet')).toBeDefined();
+		expect(book.articles.get('measures')).toBeDefined();
+	});
+
 	it('titles each place as a sentence names it', () => {
 		expect(howTitle('today')).toBe('How Today works');
 		expect(howTitle('board')).toBe('How the Board works');

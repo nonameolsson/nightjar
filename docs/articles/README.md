@@ -28,6 +28,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Write a Feature](write-a-feature.md): you are writing real work for Nightjar
 - [Make Features from Sources](sources.md): you want alerts, webhooks or a schedule to make Features
 - [The Ticket contract](../ticket-contract.md): you want every rule a Feature and its Tickets follow
+- [One Feature, many repos](many-repos.md): you build in several repos, or name which repo a Feature builds in
 - [Onboard a repo](onboard.md): your repo has issues from before Nightjar
 - [Join a repo that uses Nightjar](joining.md): someone else already set it up
 
@@ -36,6 +37,8 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [The Go](the-go.md): you want to know what starts a build, on GitHub or Azure DevOps
 - [Run it](run.md): you want Nightjar to build, and to follow along
 - [`nightjar ui`](ui.md): you want the page, its Fleet and its Measures
+- [The Fleet](fleet.md): you want to Stop, Give the Go again or Take over a Build
+- [Measures](measures.md): you want how well the factory has worked, and what to change first
 - [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
 - [The Logbook](logbook.md): you want to see what a build did, Session by Session
 - [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
@@ -64,4 +67,5 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 ## Help
 
 - [Troubleshooting](troubleshooting.md): something stopped or did not start
+- [Diagnose a stuck Feature](diagnose.md): you want its Case file, or to repair an older ledger
 - [Going further](going-further.md): you want a bug's cause found, Nightjar in a Claude conversation, many repos and more
