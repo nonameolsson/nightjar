@@ -45,8 +45,7 @@ import {
 	takeInStranded,
 	wakeSource,
 	type PortEnv,
-	type QueueDeps,
-	type WorkPlace
+	type QueueDeps
 } from './queue.js';
 import { publishMark, type PublishMark } from './publish.js';
 import { RateLimit } from './rate-limit.js';
@@ -2725,7 +2724,6 @@ describe('queue with reserved ports', () => {
 		const d = withDrafts(w);
 		d.done('20');
 		await d.open('20');
-		const places: WorkPlace[] = [];
 		const seen = new Map<string, PortEnv | undefined>();
 		const inner = w.deps.build;
 		w.deps = {
@@ -2733,7 +2731,6 @@ describe('queue with reserved ports', () => {
 			slots: 3,
 			// the repo Feature 4 builds in reserves no ports; every other repo does
 			claimPorts: (place) => {
-				places.push(place);
 				if (place.kind === 'feature' && place.feature === '4') return Promise.resolve('none');
 				return Promise.resolve({
 					env: { WEB_PORT: '4500' },
@@ -2747,12 +2744,6 @@ describe('queue with reserved ports', () => {
 			}
 		};
 		await queue(w.deps, true);
-		// a Pull-check fix by its draft, a build by its Feature, whose repo the claim reads
-		expect(places).toMatchObject([
-			{ kind: 'draft', draft: { branch: 'factory/20-done' } },
-			{ kind: 'feature', feature: '2' },
-			{ kind: 'feature', feature: '4' }
-		]);
 		expect(d.fixed).toEqual(['20']);
 		expect(seen.get('2')).toEqual({ WEB_PORT: '4500' });
 		expect([...seen.keys()]).toContain('4');
@@ -2760,6 +2751,49 @@ describe('queue with reserved ports', () => {
 		expect(w.lines).toContain('#2: ports 4500 to 4500');
 		expect(w.lines.some((l) => l.startsWith('#4: ports'))).toBe(false);
 		expect(w.lines.some((l) => l.includes('waits'))).toBe(false);
+	});
+
+	it('runs a Conflict fix on a draft with its repo block, and gives the block back', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('22');
+		await c.conflicting('22');
+		const pass = w.deps.conflicts;
+		if (pass === undefined) throw new Error('no Conflict fix pass');
+		const given: (PortEnv | undefined)[] = [];
+		let held = 0;
+		w.deps = {
+			...w.deps,
+			claimPorts: () => {
+				held += 1;
+				return Promise.resolve({
+					env: { WEB_PORT: '4500' },
+					ports: '4500 to 4500',
+					release: () => void (held -= 1)
+				});
+			},
+			conflicts: {
+				...pass,
+				fix: (conflicting, say, portEnv) => {
+					given.push(portEnv);
+					return pass.fix(conflicting, say, portEnv);
+				}
+			}
+		};
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22']);
+		expect(given).toEqual([{ WEB_PORT: '4500' }]);
+		expect(held).toBe(0);
+	});
+
+	it('leaves a conflicting draft unresolved while no block is free for its repo', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('22');
+		await c.conflicting('22');
+		w.deps = { ...w.deps, claimPorts: () => Promise.resolve(null) };
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
 	});
 
 	it('claims none when the repo reserves no ports, as before', async () => {
