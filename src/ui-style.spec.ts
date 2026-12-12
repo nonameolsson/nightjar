@@ -552,6 +552,19 @@ describe('the page stylesheet', () => {
 		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
 	});
 
+	it('draws a merged Feature’s Logbook banner as nobody’s move: no wash, the Hairline its edge, the history in a fold of Muted text', () => {
+		const rules = [...STYLE.matchAll(/^\.lb-standing\.lb-merged \{([^}]*)\}$/gm)].map((m) => m[1]);
+		expect(rules.join(';')).toContain('flex-direction: column');
+		// it comes after the banner's wash, so the plain Paper wins
+		const wash = STYLE.indexOf('.lb-standing { background: color-mix(');
+		const plain = STYLE.indexOf(
+			'.lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }'
+		);
+		expect(wash).toBeGreaterThan(-1);
+		expect(plain).toBeGreaterThan(wash);
+		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
+	});
+
 	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
 		// opacity, not display, so Tab still reaches a hidden action and shows it
 		expect(STYLE).toContain(
