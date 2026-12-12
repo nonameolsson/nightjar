@@ -10,6 +10,19 @@ import { runNightjar, type Host } from './main.js';
 import { readRepos, readRun } from './run.js';
 import { requestStop } from './stop-request.js';
 
+// A spec turns this on to leave no block of ports free, as a machine whose every block another run holds would. Otherwise every port reads as free, so no spec binds a real one.
+const noBlockFree = vi.hoisted(() => ({ on: false }));
+vi.mock('./ports.js', async (importOriginal) => {
+	const real = await importOriginal<typeof import('./ports.js')>();
+	return {
+		...real,
+		leasePorts: (options: Parameters<typeof real.leasePorts>[0]) =>
+			noBlockFree.on
+				? Promise.resolve(null)
+				: real.leasePorts({ free: () => Promise.resolve(true), ...options })
+	};
+});
+
 const ANN = 'ann@contoso.com';
 const HOME_REPO = 'contoso/Fabrikam/fabrikam-app';
 const OTHER = 'contoso/Fabrikam/other-app';
@@ -39,6 +52,7 @@ let env: Record<string, string>;
 beforeEach(() => {
 	out = [];
 	err = [];
+	noBlockFree.on = false;
 	vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void out.push(a.join(' ')));
 	vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void err.push(a.join(' ')));
 });
@@ -460,6 +474,65 @@ describe('the ports of each repo', () => {
 		expect(err).toEqual([]);
 		expect(portsOf('other-app')).toBe('other-app app= api= home=');
 		expect(out.some((l) => l.startsWith('nightjar: ports '))).toBe(false);
+		expect(draftsOn('other-app')).toHaveLength(1);
+	});
+
+	it("gives a Pull-check fix of a draft in another repo that repo's block, though the Home repo reserves none", async () => {
+		// the repo's check says which ports it ran with, in the build and again in the fix round
+		world({
+			'factory.json': json(
+				config('other-app', {
+					check: said('other-app'),
+					ports: OTHER_PORTS,
+					pullChecks: { enabled: true }
+				})
+			)
+		});
+		feature('One escape', '**Repo:** other-app');
+		expect(await run(['--once'])).toBe(0);
+		expect(draftsOn('other-app')).toHaveLength(1);
+		const built = lines(join(home(), 'ports.txt')).length;
+		expect(built).toBeGreaterThan(0);
+
+		// a status on the draft's head fails, so the next run's Pull-check pass takes it
+		const FIRST_PULL = 101;
+		ado.status(FIRST_PULL, { name: 'lint', state: 'failed' });
+		out.length = 0;
+		await run(['--once']);
+		expect(err).toEqual([]);
+		expect(out.some((l) => /the Pull checks of \S+ fail, fix 1$/.test(l))).toBe(true);
+		const fixing = lines(join(home(), 'ports.txt')).slice(built);
+		expect(fixing.length).toBeGreaterThan(0);
+		for (const line of fixing) expect(line).toMatch(/^other-app app=\d+ api=\d+ home=$/);
+	});
+
+	it("waits as a Slot does when the repo's block is not free, and builds nothing", async () => {
+		world({ 'factory.json': json(config('other-app', { ports: OTHER_PORTS })) });
+		feature('One escape', '**Repo:** other-app');
+		noBlockFree.on = true;
+		await run(['--once']);
+		expect(out.some((l) => l.includes('waits: no block of reserved ports'))).toBe(true);
+		expect(sessions()).toEqual([]);
+		expect(draftsOn('other-app')).toHaveLength(0);
+	});
+
+	it("builds one Feature named on the command line under its repo's block, and ends with 2 where that repo's block is not free", async () => {
+		world({
+			'factory.json': json(config('other-app', { setup: said('other-app'), ports: OTHER_PORTS }))
+		});
+		const id = feature('One escape', '**Repo:** other-app');
+		expect(await run([String(id)])).toBe(0);
+		expect(err).toEqual([]);
+		expect(portsOf('other-app')).toMatch(/^other-app app=\d+ api=\d+ home=$/);
+		expect(out.some((l) => /^nightjar: ports \d+ to \d+$/.test(l))).toBe(true);
+		expect(draftsOn('other-app')).toHaveLength(1);
+
+		const next = feature('Two escapes', '**Repo:** other-app');
+		noBlockFree.on = true;
+		expect(await run([String(next)])).toBe(2);
+		expect(err.join('\n')).toContain(
+			`nightjar: no free, unclaimed block of ports to reserve; stop another run or lower ports.count in the factory.json of the repo #${String(next)} builds in.`
+		);
 		expect(draftsOn('other-app')).toHaveLength(1);
 	});
 });
