@@ -626,3 +626,16 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
 	});
 });
+
+describe('the marks of a failure the Session recovered from', () => {
+	it('draws the recovered mark and the Failure class in the muted ink, with no fault hue', () => {
+		const rules = (name: string) =>
+			[...STYLE.matchAll(new RegExp(`\\${name}[^{]*\\{[^}]*\\}`, 'g'))].map((m) => m[0]).join('\n');
+		expect(rules('.tx-mended')).toContain('var(--muted)');
+		expect(rules('.tx-mended')).not.toContain('--fault');
+		expect(rules('.tx-class')).toContain('var(--muted)');
+		expect(STYLE).toContain(
+			'.tx-failures .tx-unrecovered { color: var(--ink); font-weight: 500; }'
+		);
+	});
+});
