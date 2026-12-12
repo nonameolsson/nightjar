@@ -349,6 +349,22 @@ describe('waitingCommentText', () => {
 		expect(waitingCommentText({ ...COMMENT, next: [] })).not.toContain('**Next step**');
 	});
 
+	it('opens with an @mention of the person it names, after its hidden mark', () => {
+		const text = waitingCommentText({ ...COMMENT, mention: 'ann' });
+		expect(text.startsWith('@ann **Waiting on you**: ')).toBe(true);
+		const marked = waitingCommentText({
+			...COMMENT,
+			mention: 'ann',
+			mark: '<!-- nightjar:questions -->'
+		});
+		expect(marked.startsWith('<!-- nightjar:questions -->\n@ann **Waiting on you**: ')).toBe(true);
+		expect(endsWithFooter(text)).toBe(true);
+	});
+
+	it('mentions no one when it names no one', () => {
+		expect(waitingCommentText(COMMENT)).not.toContain('@');
+	});
+
 	it('holds no resume command and no stack trace of its own', () => {
 		const text = waitingCommentText(COMMENT);
 		expect(text).not.toContain('claude --resume');

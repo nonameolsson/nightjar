@@ -369,6 +369,45 @@ describe('GitHubCodeHost.markPull', () => {
 	});
 });
 
+describe('GitHubCodeHost.requestReview', () => {
+	const BOT = 'nightjar-ann[bot]';
+	// a draft the App's bot opened, each call carrying its token
+	const appWorld = () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.asApp(BOT);
+		const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+		const host = new GitHubCodeHost('o/r', gh, noGit);
+		const draft = () =>
+			host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body: 'Built.' });
+		return { github, host, draft };
+	};
+
+	it("asks the owner to review the App's pull request", async () => {
+		const { github, host, draft } = appWorld();
+		const pull = await draft();
+		await host.requestReview(pull, 'ann');
+		expect(github.reviewersOf(pull.id)).toEqual(['ann']);
+	});
+
+	it('is no fault to ask for a review already asked, and it stays one request', async () => {
+		const { github, host, draft } = appWorld();
+		const pull = await draft();
+		await host.requestReview(pull, 'ann');
+		await host.requestReview(pull, 'ann');
+		expect(github.reviewersOf(pull.id)).toEqual(['ann']);
+	});
+
+	it("throws when GitHub refuses a request to the pull request's author, naming the pull request", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const own = await host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body: '' });
+		await expect(host.requestReview(own, 'ann')).rejects.toThrow(
+			/request a review of pull request #\d+ from ann.*Review cannot be requested from pull request author/s
+		);
+		expect(github.reviewersOf(own.id)).toEqual([]);
+	});
+});
+
 describe('GitHubCodeHost.conflicts', () => {
 	it("answers from the pull request's mergeable: false is a conflict, null is unknown", async () => {
 		const github = new FakeGitHub('o/r', 'nightjar-bot');

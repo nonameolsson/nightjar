@@ -3823,9 +3823,10 @@ describe('queue on a Rate limit in a revisit pass, Publish or a read of its own'
 });
 
 // Draft pull requests on a fake Code host whose Pull checks, Review mark and people a spec plays, with the Publish pass over it.
-function withPublish(w: ReturnType<typeof world>) {
+// `owner`: the owner a Nightjar App acts for, as `Tracker.owner` names them
+function withPublish(w: ReturnType<typeof world>, owner?: string) {
 	const host = new FakeCodeHost();
-	const pass = publishPass(true, host);
+	const pass = publishPass(true, host, undefined, owner);
 	if (pass === null) throw new Error('the fake Code host cannot publish');
 	const published: string[] = [];
 	// minutes after the newest pull request opened; the fake has its own clock
@@ -3878,6 +3879,58 @@ function withPublish(w: ReturnType<typeof world>) {
 		}
 	};
 }
+
+describe("queue --watch with Publish under a Nightjar App: the owner's review (docs/adr/0050)", () => {
+	it('asks the owner for a review of the draft it published', async () => {
+		const w = world({ app: true });
+		const p = withPublish(w, 'ann');
+		const pull = await p.open('20');
+		await queue(w.deps, false);
+		expect(p.draftOf(pull)).toBe(false);
+		expect(p.host.reviewRequests).toEqual([{ pull: pull.id, reviewer: 'ann' }]);
+	});
+
+	it('asks nobody without an App', async () => {
+		const w = world();
+		const p = withPublish(w);
+		const pull = await p.open('20');
+		await queue(w.deps, false);
+		expect(p.draftOf(pull)).toBe(false);
+		expect(p.host.reviewRequests).toEqual([]);
+	});
+
+	it('has no review to ask on a Code host that cannot ask, or with no owner', () => {
+		const host = new FakeCodeHost();
+		const { requestReview: _gone, ...older } = host;
+		expect(publishPass(true, older, undefined, 'ann')?.review).toBeUndefined();
+		expect(publishPass(true, host, undefined, 'ann')?.review).toBeDefined();
+		expect(publishPass(true, host)?.review).toBeUndefined();
+	});
+
+	it('says a refusal and writes it to the Feature’s Logbook, and the draft stays published', async () => {
+		const w = world({ app: true });
+		const logbook = memoryLogbook();
+		w.deps = { ...w.deps, logbook };
+		const p = withPublish(w, 'ann');
+		p.host.refuseReviews = 'Review cannot be requested from pull request author';
+		const pull = await p.open('20');
+		await queue(w.deps, false);
+		expect(p.draftOf(pull)).toBe(false);
+		expect(w.lines).toContain(
+			`#20: could not ask ann to review ${pull.url}: Review cannot be requested from pull request author`
+		);
+		expect(logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toMatchObject([
+			{
+				feature: '20',
+				reviewer: 'ann',
+				when: 'published',
+				why: 'Review cannot be requested from pull request author'
+			}
+		]);
+		// no fault: the Features are built after it
+		expect(w.built).toEqual(['2', '4']);
+	});
+});
 
 describe('queue --watch with Publish', () => {
 	it('publishes a draft whose Feature was complete, whose last Review approved and whose Pull checks finished green, before it takes the next Feature', async () => {

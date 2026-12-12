@@ -466,6 +466,21 @@ To show the Nightjar mark on each draft pull request Nightjar opens (the label a
 		markPull: todo('markPull'),
 ```
 
+To have your Code host notify the owner when Nightjar acts as another login (GitHub's does through a [Nightjar App](articles/nightjar-app.md)), give it one more optional method. A Code host without it loads and builds as before, and requests nothing.
+
+```js
+		// asks the person `reviewer`, a login, to review the pull request `pull`, so the Code host
+		// notifies them. Nightjar calls it for its own draft with the Tracker's `owner`, when the draft
+		// opens and again when Publish takes it out of draft, and only when the Tracker names an `owner`:
+		// a Tracker whose `me` is its person leaves `owner` out, and a Code host refuses a request to a
+		// pull request's author. Asking one already asked is no fault. It never approves, merges or
+		// changes the pull request. Throw when the Code host refuses: Nightjar says so, writes the
+		// refusal to the Feature's Logbook, and the build goes on.
+		requestReview: todo('requestReview'),
+```
+
+The same `owner` is @mentioned at the start of the comment Nightjar posts when a Feature waits on a person. The Status note never mentions anyone.
+
 ## Test the module
 
 The contract suite is the list of behaviours every Adapter must keep, built in or yours. To run it, a test module hands Nightjar a harness for each Adapter: a function that makes the Adapter over an empty, throwaway instance of your system.

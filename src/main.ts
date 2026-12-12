@@ -574,15 +574,26 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		})
 	);
 	const publishOf = (work: RepoWork) =>
-		publishPass(work.config.publish, work.codeHost, work.config.conflicts);
+		publishPass(work.config.publish, work.codeHost, work.config.conflicts, adapters.tracker.owner);
 	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>
 		// each repo's drafts are held to its own conflicts setting here, so the pass over all of them adds none
 		readyToPublish(draft, clock(), readinessOf(pass))
 	);
+	const reviewer = adapters.tracker.owner;
 	const publish: PublishPass | null = spans
 		? {
 				drafts: publishAcross.drafts,
-				publish: (draft) => publishAcross.owner(draft).publish(draft)
+				publish: (draft) => publishAcross.owner(draft).publish(draft),
+				// a repo whose Code host cannot ask asks nobody
+				...(reviewer === undefined
+					? {}
+					: {
+							review: {
+								reviewer,
+								request: (draft) =>
+									publishAcross.owner(draft).review?.request(draft) ?? Promise.resolve()
+							}
+						})
 			}
 		: publishOf(repos.home);
 	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go

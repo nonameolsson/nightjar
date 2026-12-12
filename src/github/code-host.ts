@@ -797,6 +797,18 @@ export class GitHubCodeHost implements CodeHost {
 		]);
 	}
 
+	// Asks `reviewer` for a review, which notifies them. GitHub refuses a request to the pull request's author (HTTP 422), so the build asks only when a Nightjar App opened it (docs/adr/0050); one already asked stays asked.
+	async requestReview(pull: Pull, reviewer: string): Promise<void> {
+		const n = String(pull.id);
+		await this.api.call(`request a review of pull request #${n} from ${reviewer}`, [
+			'-X',
+			'POST',
+			`repos/${this.repo}/pulls/${n}/requested_reviewers`,
+			'-f',
+			`reviewers[]=${reviewer}`
+		]);
+	}
+
 	// One review on the head commit, its event COMMENT: the pull request's author and its reviewer are the same account, which GitHub lets neither approve nor request changes. GitHub refuses a whole review when one line comment is off the diff, so the issues are sorted by the diff first.
 	async postReview(pull: Pull, review: Review): Promise<PostedReview> {
 		const n = String(pull.id);

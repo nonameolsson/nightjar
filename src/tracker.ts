@@ -105,7 +105,7 @@ export interface Account {
 export interface Tracker {
 	// true when the Tracker can tell whether an issue has sub-issues, so an issue with none and no parent is a lone issue, a Feature of one Ticket; left out, it lists no such issue and builds nothing for one
 	readonly loneIssues?: boolean;
-	// the person Nightjar acts for when `me` is another login: config.json's `assignee` under a Nightjar App, whose bot `me` gives (docs/adr/0050). A Status note this person wrote, marker and footer both, is the Feature's until Nightjar writes its own (`statusNoteOf`). Left out where `me` is the person.
+	// the person Nightjar acts for when `me` is another login: config.json's `assignee` under a Nightjar App, whose bot `me` gives (docs/adr/0050). A Status note this person wrote, marker and footer both, is the Feature's until Nightjar writes its own (`statusNoteOf`). The comment that says a Feature waits on a person opens with an @mention of this person, and the Code host is asked to request their review of each draft (`CodeHost.requestReview`), as the acts of `me` never notify them. Left out where `me` is the person.
 	readonly owner?: string;
 	// the login Nightjar acts as: the signed-in person, or a Nightjar App's bot
 	me(): Promise<string>;

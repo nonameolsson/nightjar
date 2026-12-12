@@ -1080,7 +1080,7 @@ async function needsInfoStop(
 		tickets: noteTickets(feature, tickets, built),
 		session: null
 	};
-	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
+	await letGo(deps, feature, handedEnd(deps.tracker, id, 'needsInfo', asking), note);
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
 
@@ -1134,7 +1134,7 @@ async function blockedStop(
 		tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
 		session: null
 	};
-	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
+	await letGo(deps, feature, handedEnd(deps.tracker, id, 'needsInfo', asking), note);
 	return { kind: 'nothing', waiting: left };
 }
 
@@ -1152,8 +1152,13 @@ async function postComment(
 }
 
 // The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is, the Feature's.
-const askText = (feature: ItemId, ask: Ask, session: string | null): string =>
-	waitingCommentText({ ...ask, logbook: { feature, session } });
+// With a Nightjar App acting for an owner (`Tracker.owner`, passed as `owner`), it opens with an @mention of them, as GitHub notifies a person of another login's mention and never of their own act (docs/adr/0050).
+const askText = (feature: ItemId, ask: Ask, session: string | null, owner?: string): string =>
+	waitingCommentText({
+		...ask,
+		...(owner === undefined ? {} : { mention: owner }),
+		logbook: { feature, session }
+	});
 
 // The comment that asks, posted on `to`, the Feature or the Ticket it goes on.
 function postAsk(
@@ -1165,7 +1170,7 @@ function postAsk(
 		readonly session: string | null;
 	}
 ): Promise<string | undefined> {
-	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session));
+	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session, tracker.owner));
 }
 
 // What a Feature that needs a person is told, its Cause, and the Tickets and Session its Status note shows.
@@ -1189,13 +1194,14 @@ const waitingNote = ({ ask, cause, tickets, session }: Asking): NoteWrite => ({
 
 // A run handing a Feature to a person: the Status note saying Waiting on you, the Signal, and a new comment that notifies them, then working off.
 export const handedEnd = (
+	tracker: Pick<Tracker, 'owner'>,
 	feature: ItemId,
 	signal: 'needsInfo' | 'human',
 	o: Asking
 ): FeatureEnd => ({
 	signal,
 	note: waitingNote(o),
-	comment: askText(feature, o.ask, o.session)
+	comment: askText(feature, o.ask, o.session, tracker.owner)
 });
 
 // A Feature that needs a person, with no run on it: a new comment that notifies them, and its Status note saying Waiting on you.
@@ -1618,6 +1624,51 @@ async function markDraft(
 	}
 }
 
+// Asks `reviewer`, the owner a Nightjar App acts for, to review Nightjar's own draft, so the Code host notifies them (docs/adr/0050): `request` is the Code host's call. A refusal is said and written to the Logbook (`when` says at which end of the draft's life), and the build goes on; it is no owed write and no fault. A Rate limit is thrown, so the run Pauses.
+export async function askForReview(
+	deps: Pick<Deps, 'say'>,
+	o: {
+		readonly reviewer: string;
+		readonly pull: Pull;
+		// left out for a pull request whose body names no Feature, which has no Logbook
+		readonly feature?: ItemId | undefined;
+		readonly when: 'opened' | 'published';
+		readonly request: () => Promise<void>;
+		readonly note: Note | undefined;
+	}
+): Promise<void> {
+	try {
+		await o.request();
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		const reason = why(fault);
+		const at = o.feature === undefined ? '' : `${hash(o.feature)}: `;
+		deps.say(`${at}could not ask ${o.reviewer} to review ${o.pull.url}: ${reason}`);
+		o.note?.({ kind: 'reviewRequestFailed', reviewer: o.reviewer, when: o.when, why: reason });
+	}
+}
+
+// The owner's review of a draft Nightjar just opened, asked for when a Nightjar App acts for them and the Code host can ask (`Tracker.owner` is left out otherwise, where the acting login is the owner, whom the Code host would refuse as the pull request's author).
+async function askOwnerToReview(
+	deps: Pick<Deps, 'tracker' | 'codeHost' | 'say'>,
+	pull: Pull,
+	feature: ItemId,
+	note: Note
+): Promise<void> {
+	const reviewer = deps.tracker.owner;
+	const { codeHost } = deps;
+	if (reviewer === undefined || codeHost.requestReview === undefined) return;
+	const ask = codeHost.requestReview.bind(codeHost);
+	await askForReview(deps, {
+		reviewer,
+		pull,
+		feature,
+		when: 'opened',
+		request: () => ask(pull, reviewer),
+		note
+	});
+}
+
 type Building = Extract<Doing, { kind: 'building' }>;
 type ShowBuilding = (
 	at: Pick<Building, 'ticket' | 'step' | 'round' | 'rounds' | 'session' | 'tickets'> &
@@ -1966,7 +2017,7 @@ class FeatureRun {
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next, cause });
 		this.note({ kind: 'handed', to: signal, why, cause });
 		await this.letGo(
-			handedEnd(id, signal, {
+			handedEnd(this.deps.tracker, id, signal, {
 				ask: preflightAsk(answer, next),
 				cause,
 				tickets: this.listed(),
@@ -3809,7 +3860,7 @@ class FeatureRun {
 		return {
 			signal,
 			note: this.waitingNote(ask, cause),
-			comment: askText(this.feature.id, ask, this.session)
+			comment: askText(this.feature.id, ask, this.session, this.deps.tracker.owner)
 		};
 	}
 
@@ -4175,6 +4226,7 @@ class FeatureRun {
 		this.note({ kind: 'pullOpened', url: made.url, created: true });
 		this.pullUrl = made.url;
 		await markDraft(this.deps, made, this.feature.id, this.note);
+		await askOwnerToReview(this.deps, made, this.feature.id, this.note);
 		await this.pointBotAt(made);
 		return { pull: made, written: body };
 	}
@@ -5062,7 +5114,7 @@ async function handOver(
 		tickets: noteTickets(feature, tickets, of.built),
 		session: of.session
 	};
-	await letGo(deps, feature, handedEnd(feature.id, 'human', asking), note);
+	await letGo(deps, feature, handedEnd(deps.tracker, feature.id, 'human', asking), note);
 	deps.say(`${hash(feature.id)}: handed to a person, ${why}`);
 }
 

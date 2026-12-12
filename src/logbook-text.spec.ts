@@ -314,6 +314,14 @@ describe('decisionText', () => {
 				'The Code host refused the Nightjar mark on the draft pull request: Forbidden'
 			],
 			[
+				{ kind: 'reviewRequestFailed', reviewer: 'ann', when: 'opened', why: 'Forbidden' },
+				'The Code host refused to ask ann for a review when the pull request was opened: Forbidden'
+			],
+			[
+				{ kind: 'reviewRequestFailed', reviewer: 'ann', when: 'published', why: 'Forbidden' },
+				'The Code host refused to ask ann for a review when the pull request was published: Forbidden'
+			],
+			[
 				{ kind: 'mirrorFailed', standing: 'pull', why: 'Not Found' },
 				'The Tracker refused to write Pull request to its status: Not Found'
 			],

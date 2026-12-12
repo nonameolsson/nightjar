@@ -79,6 +79,7 @@ const CODE_HOST_METHODS: Record<
 		| 'commitChecks'
 		| 'attachEvidence'
 		| 'markPull'
+		| 'requestReview'
 		| 'branchPrefixes'
 	>,
 	true
@@ -135,6 +136,7 @@ const CODE_HOST: Kind = {
 		'commitChecks',
 		'attachEvidence',
 		'markPull',
+		'requestReview',
 		'mergedNightjarPulls'
 	]
 };

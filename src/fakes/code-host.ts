@@ -205,6 +205,20 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve();
 	};
 
+	// the reviews asked for, in order, each as the pull request's id and the login asked
+	readonly reviewRequests: { readonly pull: number; readonly reviewer: string }[] = [];
+	// why the host refuses every review request from now on, as one to a pull request's author is refused; null takes them
+	refuseReviews: string | null = null;
+
+	requestReview = (pull: Pull, reviewer: string): Promise<void> => {
+		if (this.refuseReviews !== null) return Promise.reject(new Error(this.refuseReviews));
+		if (!this.pulls.some((p) => p.id === pull.id)) {
+			return Promise.reject(new Error(`the fake Code host has no pull request ${String(pull.id)}`));
+		}
+		this.reviewRequests.push({ pull: pull.id, reviewer });
+		return Promise.resolve();
+	};
+
 	// how many times each pull request's conflict state was asked
 	readonly conflictReads = new Map<number, number>();
 

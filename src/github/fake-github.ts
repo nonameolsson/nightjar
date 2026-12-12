@@ -251,6 +251,10 @@ export class FakeGitHub {
 	private readonly forked = new Set<number>();
 	// the pull requests a person merged, each with when, ISO
 	private readonly merged = new Map<number, string>();
+	// the login that opened each pull request the fake's own call opened; the signed-in person for any other
+	private readonly pullAuthors = new Map<number, string>();
+	// the logins asked to review each pull request, in order
+	private readonly reviewers = new Map<number, string[]>();
 	// the diff of each pull request; none until a spec sets one
 	private readonly diffs = new Map<number, readonly DiffedFile[]>();
 	// the line threads resolved, by the id of the comment that started each
@@ -451,6 +455,11 @@ export class FakeGitHub {
 		const issue = this.issues.get(number);
 		if (issue === undefined) throw new Error(`the fake GitHub has no issue #${String(number)}`);
 		return [...issue.labels];
+	}
+
+	// The logins asked to review pull request `number`, in the order they were asked.
+	reviewersOf(number: number): string[] {
+		return [...(this.reviewers.get(number) ?? [])];
 	}
 
 	// The bodies of the comments on issue or pull request `number`, oldest first.
@@ -779,6 +788,7 @@ export class FakeGitHub {
 		});
 		const pull = { head, base: field('base'), draft: field('draft') === 'true' };
 		this.change(number, () => ({ pull }));
+		this.pullAuthors.set(number, this.author(call));
 		return ok(this.renderPull(this.get(number)));
 	}
 
@@ -1259,7 +1269,23 @@ export class FakeGitHub {
 		if (method === 'POST' && reviews !== null) {
 			return this.submitReview(Number(reviews[1]), input, this.author(call));
 		}
+		const asked = new RegExp(`^${repo}/pulls/(\\d+)/requested_reviewers$`).exec(path);
+		if (method === 'POST' && asked !== null) return this.requestReviewers(Number(asked[1]), call);
 		return undefined;
+	}
+
+	// GitHub refuses a request to the pull request's author, and takes one already asked without a word.
+	private requestReviewers(number: number, call: GhCall): Run {
+		if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
+		const asked = call.fields['reviewers[]'];
+		const logins = Array.isArray(asked) ? asked : [];
+		const author = this.pullAuthors.get(number) ?? this.person;
+		if (logins.includes(author)) {
+			return INVALID('Review cannot be requested from pull request author.');
+		}
+		const had = this.reviewers.get(number) ?? [];
+		this.reviewers.set(number, [...had, ...logins.filter((l) => !had.includes(l))]);
+		return ok(this.renderPull(this.get(number)));
 	}
 
 	// GitHub takes a review with its line comments whole or not at all. Every pull request here is the signed-in person's own, which they may not approve or request changes on; a review with no event stays pending, seen by its author alone.
