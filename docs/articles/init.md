@@ -69,6 +69,8 @@ To decline, answer no at the prompt; under `--yes` or piped answers, delete the 
 
 It ends with a recap of how to go on: commit `factory.json` and `.gitignore`, write Features and give each the Go, then `nightjar --watch`, `nightjar ui` and `nightjar doctor`.
 
+On GitHub, when no [Nightjar App](nightjar-app.md) is set up, a setup whose checks all pass also offers `nightjar app`, just before the tour or the recap: with an App, Nightjar acts on GitHub as a bot of its own rather than as you, so GitHub notifies you of its drafts and you can approve them.
+
 ## Without a terminal, or as a script
 
 Without a terminal it reads its answers from standard input, line by line, so a script can pipe them in; piped answers and `--yes` leave `.gitignore` alone, and `init` says to add `.factory/` to it. A script or an agent can instead give the answers as flags, and `--yes` takes every default and asks nothing:

@@ -1,6 +1,6 @@
 # The Nightjar App
 
-Without setup, Nightjar makes every GitHub call through your own `gh` login, so its comments, labels and draft pull requests are yours. GitHub does not notify you of your own acts, and you cannot approve a pull request you opened. A **Nightjar App** fixes that: it is a GitHub App that you or your organization own, and Nightjar acts through it instead of your login.
+Without setup, Nightjar makes every GitHub call through your own `gh` login, so its comments, labels and draft pull requests are yours. GitHub does not notify you of your own acts, and you cannot approve a pull request you opened. A **Nightjar App** fixes that: it is a GitHub App that you or your organization own, and Nightjar acts through it instead of your login. `nightjar app` makes one for you ([Set it up on your laptop](#set-it-up-on-your-laptop)).
 
 With the App set up, every GitHub read and write of a run goes through it: the Tracker, the Code host, `nightjar ui` and `nightjar intake`. Nightjar uses a short-lived token for each repo, never your login. Without it, nothing changes. The App is for GitHub only; Azure DevOps is unchanged.
 
@@ -19,40 +19,40 @@ With the App set up, every GitHub read and write of a run goes through it: the T
 
 ## Set it up on your laptop
 
-1. On GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**.
-2. Name it, such as `nightjar-<your login>`. Any homepage URL will do. Under **Webhook**, clear **Active**.
-3. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**. **Metadata** is read-only, and GitHub sets it for you. Leave every other permission at **No access**.
-4. Under **Where can this GitHub App be installed?**, choose **Only on this account**, then **Create GitHub App**.
-5. Note the **App ID** at the top of its page. Under **Private keys**, choose **Generate a private key**: GitHub downloads a `.pem` file.
-6. Move the key to your Nightjar config folder, and make it readable only by you:
-
-   ```sh
-   mv ~/Downloads/nightjar-*.private-key.pem ~/.config/nightjar/app.pem
-   chmod 600 ~/.config/nightjar/app.pem
-   ```
-
-7. On the App's page, choose **Install App**, pick your account, and choose the repos Nightjar builds in.
-8. Add the App and yourself to `~/.config/nightjar/config.json`, with the key's absolute path:
+1. Run `nightjar app`. It serves a page on `http://127.0.0.1:4547` (`--port` picks another port), and says so. `nightjar init` offers it at the end of a setup on GitHub.
+2. Open the page, and choose **Create the App on GitHub**. The page sends GitHub the App's manifest: read and write on issues, pull requests and contents, read on metadata, and no webhook.
+3. GitHub shows the App before it makes it, under a name such as `nightjar-3fa2c1`. Change the name if you like, as each App's name is unique on GitHub, then choose **Create GitHub App**.
+4. GitHub sends you back to the page. Nightjar fetches the App's private key, saves it in your Nightjar config folder as `app-<ID>.pem`, readable only by you, and writes the App to your `~/.config/nightjar/config.json` (it keeps your other settings):
 
    ```json
    {
    	"assignee": "ann",
-   	"app": { "id": 123456, "keyFile": "/Users/ann/.config/nightjar/app.pem" }
+   	"app": { "id": 123456, "keyFile": "/Users/ann/.config/nightjar/app-123456.pem" }
    }
    ```
 
-9. Run `nightjar doctor`. Its App lines are below.
+5. The page and the terminal give you the App's install link. Open it, pick your account, and choose the repos Nightjar builds in.
+6. If `config.json` has no `assignee`, add your GitHub login, as above. `nightjar app` tells you when it is missing.
+7. Run `nightjar doctor`. Its App lines are below.
+
+`nightjar app` refuses when your `config.json` names an App already. To make a new one in its place, run `nightjar app --replace`. The old App stays on GitHub, and its key stays on disk; delete them yourself if you no longer want them.
+
+The page takes GitHub's answer once. If something goes wrong, such as a link that was used already, or GitHub refusing to give the key, the page and the terminal say why, Nightjar writes nothing, and **Start again** makes a new try. If GitHub had already made the App by then, delete it under **Settings → Developer settings → GitHub Apps** first. Ctrl-C stops `nightjar app` without making anything.
 
 The App's ID and key never go in `factory.json` or the repo, so everyone who clones the repo keeps their own setup.
+
+### Without `nightjar app`
+
+You can make the App by hand, too. On GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Under **Webhook**, clear **Active**. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**, and leave every other permission at **No access**. Create it, note its **App ID**, and choose **Generate a private key**. Save the key where only you can read it (`chmod 600`), install the App, and write `app` to `config.json` as above.
 
 ## Set it up on a company server
 
 An organization makes one App for its server, so the whole company reads as one bot:
 
-1. Open the organization's **Settings → Developer settings → GitHub Apps → New GitHub App**, and set it up as in steps 2 to 5 above.
-2. Save the private key on the server, readable only by the user that runs Nightjar (`chmod 600`).
-3. Install the App on the organization's repos that Nightjar builds in.
-4. Give the service's environment the App:
+1. An admin of the organization runs `nightjar app --org acme`, which makes the App under the organization `acme` rather than their own account. To run it on the server itself, forward its port to your laptop first (`ssh -L 4547:127.0.0.1:4547 server`), then open `http://127.0.0.1:4547` in your laptop's browser. The page lives on `127.0.0.1` alone.
+2. The key must end up on the server, readable only by the user that runs Nightjar (`chmod 600`). If you ran `nightjar app` elsewhere, copy the key there, and leave no copy behind.
+3. Install the App on the organization's repos that Nightjar builds in, from the link `nightjar app` gives.
+4. Give the service's environment the App, or keep the `app` that `nightjar app` wrote in that user's `config.json`:
 
    ```sh
    NIGHTJAR_APP_ID=123456

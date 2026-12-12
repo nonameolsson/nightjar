@@ -79,6 +79,7 @@ import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand, UI_USAGE } from './ui-command.js';
+import { APP_USAGE, runAppCommand } from './app-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
@@ -174,6 +175,7 @@ export interface Host {
 // What each command prints for `nightjar COMMAND --help`.
 const COMMAND_USAGE: Readonly<Record<string, string>> = {
 	init: INIT_USAGE,
+	app: APP_USAGE,
 	create: CREATE_USAGE,
 	sweep: SWEEP_USAGE,
 	ui: UI_USAGE,
@@ -237,6 +239,7 @@ export async function runNightjar(
 			});
 		return runInitCommand(argv.slice(1), { ...host, build });
 	}
+	if (argv[0] === 'app') return runAppCommand(argv.slice(1), host);
 	if (argv[0] === 'contract') return runContractCommand(argv.slice(1));
 	if (argv[0] === 'create') return runCreateCommand(argv.slice(1));
 	if (argv[0] === 'sweep') return runSweepCommand(argv.slice(1), host);

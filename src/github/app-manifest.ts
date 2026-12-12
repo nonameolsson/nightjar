@@ -1,0 +1,105 @@
+// GitHub's App manifest flow (docs/adr/0050): the manifest `nightjar app` posts to GitHub's new-App page, and the trade of the code GitHub sends back for the new App's credentials. The trade goes through the `request` seam, as the App's tokens do (src/github/app-token.ts).
+import { z } from 'zod';
+import { why } from '../say.js';
+import type { AppRequest } from './app-token.js';
+
+const API = 'https://api.github.com';
+
+// where the App's homepage points: Nightjar's docs
+const HOMEPAGE = 'https://nonameolsson.github.io/nightjar/';
+
+// What a Nightjar App may do: read and write the issues, pull requests and contents it acts on, and read the metadata every App reads. Nothing more (a later permission arrives as GitHub's own request to approve it).
+export const APP_PERMISSIONS = {
+	issues: 'write',
+	pull_requests: 'write',
+	contents: 'write',
+	metadata: 'read'
+} as const;
+
+// The manifest GitHub reads to make the App. It names no webhook and no events: Nightjar asks GitHub, nothing calls it.
+export interface AppManifest {
+	readonly name: string;
+	readonly url: string;
+	// where GitHub sends the person back with the code, once the App is made
+	readonly redirect_url: string;
+	readonly public: false;
+	readonly default_permissions: typeof APP_PERMISSIONS;
+}
+
+export function appManifest(name: string, callback: string): AppManifest {
+	return {
+		name,
+		url: HOMEPAGE,
+		redirect_url: callback,
+		public: false,
+		default_permissions: APP_PERMISSIONS
+	};
+}
+
+// GitHub's page that makes an App from a manifest: under the person's account, or under the organization `org`. GitHub hands `state` back with the code.
+export function newAppPage(org: string | undefined, state: string): string {
+	const page =
+		org === undefined
+			? 'https://github.com/settings/apps/new'
+			: `https://github.com/organizations/${encodeURIComponent(org)}/settings/apps/new`;
+	return `${page}?state=${encodeURIComponent(state)}`;
+}
+
+// The App GitHub made, as the conversion gives it.
+export interface MadeApp {
+	readonly id: number;
+	readonly slug: string;
+	readonly name: string;
+	// the account or organization that owns it
+	readonly owner: string;
+	// the App's private key, PEM
+	readonly pem: string;
+}
+
+// Where the owner installs the App on their repos.
+export const installLink = (slug: string): string =>
+	`https://github.com/apps/${slug}/installations/new`;
+
+// A conversion GitHub refused, or one that never reached it; its message says why.
+export class ConversionFailure extends Error {}
+
+const ConversionSchema = z.looseObject({
+	id: z.int().positive(),
+	slug: z.string().min(1),
+	name: z.string(),
+	owner: z.looseObject({ login: z.string() }),
+	pem: z.string().min(1)
+});
+const MessageSchema = z.looseObject({ message: z.string() });
+
+// Trades the code GitHub sent back for the App it made (`POST /app-manifests/{code}/conversions`, which takes no sign-in). A code is good once, for an hour.
+export async function convertManifest(request: AppRequest, code: string): Promise<MadeApp> {
+	let reply;
+	try {
+		reply = await request(`${API}/app-manifests/${encodeURIComponent(code)}/conversions`, {
+			method: 'POST',
+			headers: {
+				Accept: 'application/vnd.github+json',
+				'X-GitHub-Api-Version': '2022-11-28',
+				'User-Agent': 'nightjar'
+			}
+		});
+	} catch (fault) {
+		throw new ConversionFailure(`could not reach GitHub to fetch the new App's key: ${why(fault)}`);
+	}
+	let json: unknown = null;
+	try {
+		json = JSON.parse(reply.text);
+	} catch {
+		// said below as GitHub's status alone
+	}
+	const parsed = ConversionSchema.safeParse(json);
+	if (reply.status !== 201 || !parsed.success) {
+		const message = MessageSchema.safeParse(json);
+		throw new ConversionFailure(
+			`GitHub refused to give the new App's key: HTTP ${String(reply.status)}${message.success ? `: ${message.data.message}` : ''}`
+		);
+	}
+	const { id, slug, name, owner, pem } = parsed.data;
+	return { id, slug, name, owner: owner.login, pem };
+}
