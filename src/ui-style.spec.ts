@@ -220,6 +220,21 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('keeps one meaning per mark: green for done alone, a changed file a Muted square, the head’s red lead Failed’s ring', () => {
+		expect(STYLE).toContain('.log > li.say.changed, .tx-passage.changed { --mk: var(--muted); }');
+		expect(STYLE).toMatch(
+			/^\.log > li\.say\.changed::before, \.tx-passage\.changed::before \{ border-radius: 1\.5px;/m
+		);
+		expect(STYLE).not.toMatch(/\.change[d]?\b[^{]*\{[^}]*var\(--built\)/);
+		expect(STYLE).toMatch(/^\.verdict a \{[^}]*color: var\(--fault\);/m);
+		expect(STYLE).toMatch(
+			/^\.verdict a::before \{[^}]*box-shadow: inset 0 0 0 1\.5px var\(--fault\);/m
+		);
+		// a running Session's times do not jump as they tick, and Stuck takes no room until it is
+		expect(STYLE).toContain('header .alive time { font-variant-numeric: tabular-nums; }');
+		expect(STYLE).toContain('header span.stuck:empty { display: none; }');
+	});
+
 	it('underlines a link in a spec, as the page’s other text links are', () => {
 		expect(STYLE).toMatch(/[,{]?\s?\.md a\.ext[^{]*\{ text-decoration: underline; \}/);
 	});
