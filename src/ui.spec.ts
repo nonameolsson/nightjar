@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { request } from 'node:http';
@@ -5027,6 +5028,13 @@ describe('nightjar ui Session page', () => {
 			// the results come after the Transcript
 			const page = (await get('/sessions/sess-1')).text;
 			expect(page.indexOf('class="tx-view"')).toBeLessThan(page.indexOf('class="tx-results"'));
+			// the head leads with the latest red one, after the Flake re-run's green, linking down to it
+			const lead =
+				'<p class="verdict"><a href="#result-2">The check ran red <small>fix round 1 of 3</small></a></p>';
+			expect(page).toContain(lead);
+			expect(page).toContain('<li data-result="check" id="result-2">');
+			expect(page.indexOf(lead)).toBeLessThan(page.indexOf('class="tx-view"'));
+			expect(page.indexOf('</header>')).toBeLessThan(page.indexOf(lead));
 			const second = resultsOf((await get('/sessions/sess-2')).text);
 			expect(second).toContain('Results <small>1</small>');
 			expect(second).toContain('the other Ticket’s report');
@@ -5044,6 +5052,7 @@ describe('nightjar ui Session page', () => {
 			const empty = resultsOf((await get('/sessions/sess-1')).text);
 			expect(empty).toContain(none);
 			expect(empty).toContain('Results <small>0</small>');
+			expect((await get('/sessions/sess-1')).text).not.toContain('class="verdict"');
 		});
 
 		it('hides a secret in a gate report', async () => {
@@ -5584,7 +5593,13 @@ describe('nightjar ui Session page', () => {
 			expect(page).toContain(
 				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events">'
 			);
-			expect(page).toContain('<span class="state" role="status">running</span>');
+			// beside running, how long since its step began and since its Transcript was last written, which the script ticks, and the status it says Stuck in after 10 minutes of nothing
+			const wrote = new Date(
+				statSync(join(root, '.factory', 'logs', 'sess-1.jsonl')).mtimeMs
+			).toISOString();
+			expect(page).toContain(
+				`<span class="state" role="status">running</span><span class="alive">for <time data-since="${at.toISOString()}" datetime="${at.toISOString()}"></time> · last line <time data-since="${wrote}" data-ago datetime="${wrote}" data-stuck="600000"></time></span><span class="stuck" role="status" data-minutes="10"></span>`
+			);
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');
 			// the Transcript, in a box the stream fills again and marked live, with Follow under it
 			expect(page).toMatch(
@@ -5877,7 +5892,8 @@ describe('nightjar ui Session page', () => {
 					return [];
 				}
 			};
-			const head = { innerHTML: 'old' };
+			// a head with no running time to tick
+			const head = { innerHTML: 'old', querySelectorAll: () => [], querySelector: () => null };
 			const bar = { hidden: false };
 			const said = { textContent: '' };
 			let follow: (() => void) | undefined;
@@ -5925,6 +5941,7 @@ describe('nightjar ui Session page', () => {
 				},
 				matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
 				setTimeout: (f: () => void) => timers.push(f),
+				setInterval: () => 0,
 				Idiomorph,
 				EventSource: function EventSource(to: string) {
 					urls.push(to);

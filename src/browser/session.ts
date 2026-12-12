@@ -9,6 +9,34 @@
 	const bar = document.getElementById('follow-bar');
 	const said = document.getElementById('follow-said');
 	if (!panels || !scroller || !head || !view || !bar || !said) return;
+	// how long the running Session has run and when it last wrote, ticked each second; once the newer of the two (the one carrying `data-stuck`) is older than the person's Stuck limit, the status beside them says Stuck, as the Fleet would, and says it once
+	const tick = () => {
+		const now = Date.now();
+		for (const t of head.querySelectorAll<HTMLElement>('time[data-since]')) {
+			const since = t.dataset.since;
+			if (since === undefined) continue;
+			const ms = now - Date.parse(since);
+			t.textContent = t.dataset.ago === undefined ? elapsed(ms) : ago(ms);
+		}
+		const quiet = head.querySelector<HTMLElement>('time[data-stuck]');
+		const stuck = head.querySelector<HTMLElement>('.stuck');
+		if (!quiet || !stuck) return;
+		const limit = Number(quiet.dataset.stuck);
+		const isStuck = now - Date.parse(quiet.dataset.since ?? '') >= limit;
+		if (isStuck === stuck.childElementCount > 0) return;
+		stuck.replaceChildren();
+		if (!isStuck) return;
+		const mark = document.createElement('i');
+		mark.className = 'tmark';
+		mark.dataset.trouble = 'stuck';
+		const why = document.createElement('span');
+		why.className = 'sr';
+		why.textContent = `: nothing written to its Transcript for ${stuck.dataset.minutes ?? ''} minutes or more`;
+		stuck.title = `Nothing written to its Transcript for ${stuck.dataset.minutes ?? ''} minutes or more`;
+		stuck.append(mark, 'Stuck', why);
+	};
+	tick();
+	setInterval(tick, 1000);
 	let shown = head.innerHTML;
 	let drawn = view.innerHTML;
 	let ended = false;
@@ -130,6 +158,7 @@
 			if (got.head !== shown) {
 				swapIn(head, got.head);
 				shown = got.head;
+				tick();
 				// the header's actions are drawn anew: their script shows again a press waiting for its second
 				panels.dispatchEvent(new CustomEvent('head-drawn'));
 			}

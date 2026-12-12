@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckResult } from './session-context.js';
-import { contextHtml, resultsHtml } from './ui-session-context.js';
+import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 
 describe('contextHtml', () => {
 	it('folds the prompt under a key a live push keeps open, and lists the tools', () => {
@@ -74,5 +74,28 @@ describe('resultsHtml', () => {
 			'The Logbook holds no red check, Flake re-run or Quick command result for this Session’s work.'
 		);
 		expect(html).not.toContain('<ol');
+	});
+});
+
+describe('verdictHtml', () => {
+	const at = '2026-12-05T10:00:00.000Z';
+
+	it('leads with the latest red result, linking to its place in the tab', () => {
+		const html = verdictHtml([
+			{ kind: 'check', at, round: 1, rounds: 3, report: 'FAIL' },
+			{ kind: 'quick', at, command: 'npm run quick', round: 2, rounds: 2, report: 'TS' },
+			{ kind: 'flaky', at, tests: ['a'] }
+		]);
+		expect(html).toBe(
+			'<p class="verdict"><a href="#result-2">The Quick command failed <small>Quick round 2 of 2</small></a></p>'
+		);
+		expect(resultsHtml([{ kind: 'check', at, round: 1, rounds: 3, report: 'FAIL' }])).toContain(
+			'<li data-result="check" id="result-1">'
+		);
+	});
+
+	it('says nothing when nothing ran red, a Flake re-run being green', () => {
+		expect(verdictHtml([])).toBe('');
+		expect(verdictHtml([{ kind: 'flaky', at, tests: ['a'] }])).toBe('');
 	});
 });

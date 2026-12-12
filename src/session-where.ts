@@ -2,6 +2,7 @@
 import type { Build } from './builds.js';
 import type { SessionView } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
+import { DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { handedForReview } from './review-choices.js';
 import { onNoFeature, type Entry } from './spend.js';
 import type { Building } from './status-shape.js';
@@ -45,6 +46,14 @@ export interface SessionWhere {
 	readonly running: RunningSession | null;
 	// whether its Build was handed back because its Review still asks for changes, so Give the Go says what it starts (src/review-choices.ts)
 	readonly review: boolean;
+	// while it runs: since when (its step's start, from the Slot), when its Transcript was last written (null before its first line), and how long it may write nothing before the Fleet calls it Stuck; left out, or null, once it has ended
+	readonly alive?: Alive | null;
+}
+
+export interface Alive {
+	readonly startedAt: string;
+	readonly wroteAt: string | null;
+	readonly stuckMs: number;
 }
 
 export interface WhereInput {
@@ -59,6 +68,9 @@ export interface WhereInput {
 	readonly slot: Building | null;
 	readonly repo: string | null;
 	readonly home: boolean;
+	// when the Session's Transcript was last written, and the person's Stuck limit (`stuckMinutes`), for a running Session's head; left out, its last line is not known and the limit is 10 minutes
+	readonly wroteAt?: string | null;
+	readonly stuckMs?: number;
 }
 
 const isKind = (step: string): step is Entry['step'] => step in KIND_TEXT;
@@ -176,6 +188,13 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 		commit,
 		pullUrl: build?.pullUrl ?? null,
 		running,
+		alive: live
+			? {
+					startedAt: slot.startedAt,
+					wroteAt: input.wroteAt ?? null,
+					stuckMs: input.stuckMs ?? DEFAULT_STUCK_MINUTES * 60_000
+				}
+			: null,
 		review: build?.state === 'handedBack' && handedForReview(build.reason, build.handed ?? null)
 	};
 }

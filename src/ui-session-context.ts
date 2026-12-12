@@ -29,12 +29,13 @@ export function contextHtml(context: SessionContext): Html {
 
 const roundText = (round: number, rounds: number) => html`${round} of ${rounds}`;
 
-function resultItem(result: CheckResult): Html {
+function resultItem(result: CheckResult, i: number): Html {
+	const id = html` id="result-${i + 1}"`;
 	if (result.kind === 'check')
-		return html`<li data-result="check"><h3>Check red <small>fix round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">The gate report the fix round was handed.</p><pre class="tx-term">${escape(result.report)}</pre></li>`;
+		return html`<li data-result="check"${id}><h3>Check red <small>fix round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">The gate report the fix round was handed.</p><pre class="tx-term">${escape(result.report)}</pre></li>`;
 	if (result.kind === 'quick')
-		return html`<li data-result="quick"><h3>Quick command failed <small>Quick round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">${code(result.command)}</p><pre class="tx-term">${escape(result.report)}</pre></li>`;
-	return html`<li data-result="flaky"><h3>Flake re-run <small>green</small></h3><p class="meta">The check failed only on tests outside the Feature’s change, and passed on a re-run of the same commit. No fix round was spent. The flaky tests:</p><ul>${result.tests.map((t) => html`<li>${code(t)}</li>`)}</ul></li>`;
+		return html`<li data-result="quick"${id}><h3>Quick command failed <small>Quick round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">${code(result.command)}</p><pre class="tx-term">${escape(result.report)}</pre></li>`;
+	return html`<li data-result="flaky"${id}><h3>Flake re-run <small>green</small></h3><p class="meta">The check failed only on tests outside the Feature’s change, and passed on a re-run of the same commit. No fix round was spent. The flaky tests:</p><ul>${result.tests.map((t) => html`<li>${code(t)}</li>`)}</ul></li>`;
 }
 
 // The tab under the Transcript: the red checks with their gate reports, the Flake re-runs and the Quick command's failures for this Session's work, or a line that says it has none. One tab, always selected, so it needs no script.
@@ -42,6 +43,18 @@ export function resultsHtml(results: readonly CheckResult[]): Html {
 	const body =
 		results.length === 0
 			? html`<p class="empty">The Logbook holds no red check, Flake re-run or Quick command result for this Session’s work.</p>`
-			: html`<ol class="tx-results-list">${joinHtml(results.map(resultItem))}</ol>`;
+			: html`<ol class="tx-results-list">${joinHtml(results.map((r, i) => resultItem(r, i)))}</ol>`;
 	return html`<section class="tx-results" aria-label="What the check said"><div role="tablist" aria-label="Under the Transcript"><button type="button" role="tab" id="results-tab" aria-selected="true" aria-controls="results-panel">Results <small>${results.length}</small></button></div><div role="tabpanel" id="results-panel" aria-labelledby="results-tab" tabindex="0">${body}</div></section>`;
+}
+
+// What the head leads with when the check or the Quick command ran red on the Session's work after it: the latest such result, in the words of its heading, linking down to it in the results tab, so the page says why the work went on before the Transcript says how. Nothing when none ran red; a Flake re-run is green.
+export function verdictHtml(results: readonly CheckResult[]): Html {
+	const at = results.findLastIndex((r) => r.kind !== 'flaky');
+	const last = results[at];
+	if (last === undefined || last.kind === 'flaky') return html``;
+	const said =
+		last.kind === 'check'
+			? html`The check ran red <small>fix round ${roundText(last.round, last.rounds)}</small>`
+			: html`The Quick command failed <small>Quick round ${roundText(last.round, last.rounds)}</small>`;
+	return html`<p class="verdict"><a href="#result-${at + 1}">${said}</a></p>`;
 }
