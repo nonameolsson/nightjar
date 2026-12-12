@@ -134,7 +134,9 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		// factory.json's trusted list; when set it replaces the write-access default
 		trusted?: readonly string[],
 		// the Nightjar mark's name, factory.json's `mark`
-		private readonly mark: string = DEFAULT_MARK
+		private readonly mark: string = DEFAULT_MARK,
+		// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
+		private readonly actingLogin?: () => Promise<string>
 	) {
 		this.api = new GitHubApi(repo, gh);
 		this.trust = new GitHubTrust(this.api, trusted);
@@ -148,6 +150,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	}
 
 	async me(): Promise<string> {
+		if (this.actingLogin !== undefined) return this.actingLogin();
 		const user = await this.api.parse(
 			'read the signed-in user',
 			['user'],
@@ -158,11 +161,16 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 
 	// The signed-in login and GitHub's numeric id for the user, as a string.
 	async account(): Promise<Account> {
-		const user = await this.api.parse(
-			'read the signed-in user',
-			['user'],
-			z.looseObject({ login: z.string(), id: z.int() })
-		);
+		const schema = z.looseObject({ login: z.string(), id: z.int() });
+		const acting = await this.actingLogin?.();
+		const user =
+			acting === undefined
+				? await this.api.parse('read the signed-in user', ['user'], schema)
+				: await this.api.parse(
+						`read the user ${acting}`,
+						[`users/${encodeURIComponent(acting)}`],
+						schema
+					);
 		return { name: user.login, id: String(user.id) };
 	}
 

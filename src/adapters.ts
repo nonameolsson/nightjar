@@ -17,6 +17,8 @@ import type { CodeHost } from './code-host.js';
 import { CONFIG_FILE, ConfigError, type Config } from './config.js';
 import { run, type Env } from './git.js';
 import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
+import { appGh, AppTokens, type AppRequest } from './github/app-token.js';
+import { appSetting, type AppSetting } from './person-config.js';
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
@@ -57,6 +59,15 @@ export interface Adapters {
 	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
 	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
 	readonly sibling?: (repo: string) => SiblingRepo;
+	// the Nightjar App every GitHub call goes through (docs/adr/0050), for doctor to check; left out without one, or where no Adapter is GitHub's
+	readonly app?: AppReach;
+}
+
+// A run's Nightjar App: its setting, its tokens, and the GitHub repos the run reaches through it, each needing the App installed.
+export interface AppReach {
+	readonly setting: AppSetting;
+	readonly tokens: AppTokens;
+	readonly repos: readonly string[];
 }
 
 // Another repo of the Home repo's project on its Code host.
@@ -130,7 +141,12 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 interface Machine {
 	readonly config: Config;
 	readonly context: Omit<AdapterContext, 'options'>;
-	readonly gh: GhRunner;
+	// the gh every call about GitHub repo `repo` runs through: as the Nightjar App, with that repo's token, when one is set up
+	readonly ghFor: (repo: string) => GhRunner;
+	// the Nightjar App's bot login, for the GitHub Adapters to read in place of `user`; undefined without an App
+	readonly actingLogin: () => (() => Promise<string>) | undefined;
+	// how a failed gh call is said with its fix: with an App, not with `gh auth login`
+	readonly ghFix: () => Fix;
 	readonly env: Env;
 	readonly fromOrigin: (field: string) => Promise<string>;
 	// origin's URL, or null when the checkout has no origin
@@ -203,12 +219,15 @@ const TRACKERS: {
 	},
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
+		const gh = m.ghFor(named);
+		const acting = m.actingLogin();
 		const tracker = new GitHubTracker(
 			named,
-			m.gh,
+			gh,
 			m.config.signals,
 			m.config.trusted,
-			m.config.mark
+			m.config.mark,
+			acting
 		);
 		return {
 			tracker,
@@ -216,9 +235,12 @@ const TRACKERS: {
 				await tracker.issueStatuses();
 				return `${named} has the issue statuses Todo, In progress and In review`;
 			},
-			checked: (person) => `gh as ${person} on ${named}`,
-			fix: ghFix,
-			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals, m.config.mark),
+			checked: (person) =>
+				acting === undefined
+					? `gh as ${person} on ${named}`
+					: `the Nightjar App as ${person} on ${named}`,
+			fix: m.ghFix(),
+			prepareSignals: () => createSignalLabels(gh, named, m.config.signals, m.config.mark),
 			cannotCreate: null,
 			cannotSweep:
 				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
@@ -258,25 +280,30 @@ const CODE_HOSTS: {
 	}),
 	github: async (spec, m) => {
 		const repo = spec.repo ?? (await m.fromOrigin('codeHost.repo'));
+		const gh = m.ghFor(repo);
+		const acting = m.actingLogin();
 		return {
 			codeHost: new GitHubCodeHost(
 				repo,
-				m.gh,
+				gh,
 				(args, cwd, input) => run('git', args, cwd, m.env, input === undefined ? {} : { input }),
 				{
 					trusted: m.config.trusted,
 					trustedChecks: spec.trustedChecks,
 					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
-					mark: m.config.mark
+					mark: m.config.mark,
+					...(acting === undefined ? {} : { actingLogin: acting })
 				}
 			),
 			repo,
 			repoName: repo,
-			// the branch is pushed and the pull request opened as the person gh is signed in as
+			// the pull request is opened as the person gh is signed in as, or as the Nightjar App, whose token reads the repo but not `user`
 			reachCodeHost: async () => {
-				await new GitHubApi(repo, m.gh).call('read the signed-in user', ['user']);
+				const api = new GitHubApi(repo, gh);
+				if (acting === undefined) await api.call('read the signed-in user', ['user']);
+				else await api.call(`read ${repo}`, [`repos/${repo}`]);
 			},
-			codeHostFix: ghFix,
+			codeHostFix: m.ghFix(),
 			checkedTail: '',
 			fit: null
 		};
@@ -350,7 +377,28 @@ function codeHostFor<K extends HostKind>(kind: K, spec: HostSpec<K>, m: Machine,
 	return make(spec, m, t);
 }
 
-// What reaches outside this process: `request` answers every Azure DevOps call and `gh` every GitHub call.
+// A gh failure said with its fix under a Nightjar App: how to install gh when it is missing, else as said, as no `gh auth login` would mend it.
+const appFix: Fix = (message) =>
+	message.includes('is not on the PATH') ? ghFix(message) : message;
+
+// One token source per Nightjar App and seam in this process, so `nightjar ui`, which makes its Adapters again, keeps the installations and tokens it has.
+const SHARED_TOKENS = new WeakMap<AppRequest, Map<string, AppTokens>>();
+
+function sharedTokens(setting: AppSetting, request: AppRequest): AppTokens {
+	const key = `${String(setting.id)}\n${setting.keyFile}`;
+	let kept = SHARED_TOKENS.get(request);
+	if (kept === undefined) {
+		kept = new Map();
+		SHARED_TOKENS.set(request, kept);
+	}
+	const known = kept.get(key);
+	if (known !== undefined) return known;
+	const made = new AppTokens(setting, request);
+	kept.set(key, made);
+	return made;
+}
+
+// What reaches outside this process: `request` answers every Azure DevOps call and the Nightjar App's token exchange, and `gh` every other GitHub call.
 export interface Seams {
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
@@ -363,6 +411,18 @@ export async function makeAdapters(
 	seams: Seams = {}
 ): Promise<Adapters> {
 	const request = seams.request ?? fetchRequest;
+	const gh = seams.gh ?? conditionalGh(ghRunner(root, env));
+	// the Nightjar App, read when the first GitHub Adapter needs it, so an Azure DevOps run never reads it; null without one
+	let tokens: AppTokens | null | undefined;
+	const appTokens = (): AppTokens | null => {
+		if (tokens === undefined) {
+			const setting = appSetting(env);
+			tokens = setting === null ? null : sharedTokens(setting, request);
+		}
+		return tokens;
+	};
+	// the GitHub repos the Adapters reach, each through its own installation of the App
+	const githubRepos = new Set<string>();
 	let url: string | null | undefined;
 	const originUrl = async () => {
 		if (url === undefined) {
@@ -376,7 +436,16 @@ export async function makeAdapters(
 	const machine: Machine = {
 		config,
 		env,
-		gh: seams.gh ?? conditionalGh(ghRunner(root, env)),
+		ghFor: (repo) => {
+			githubRepos.add(repo);
+			const app = appTokens();
+			return app === null ? gh : appGh(gh, app, repo);
+		},
+		actingLogin: () => {
+			const app = appTokens();
+			return app === null ? undefined : () => app.login();
+		},
+		ghFix: () => (appTokens() === null ? ghFix : appFix),
 		context: {
 			root,
 			signals: config.signals,
@@ -412,7 +481,14 @@ export async function makeAdapters(
 			: (t.cannotSweep ??
 				(canSweep(writer) ? writer : `${CONFIG_FILE}: tracker: this Tracker reads no Sweeps`));
 	const host = await codeHostFor(config.codeHost.type, config.codeHost, machine, t);
+	// read already when a GitHub Adapter was made, and never read for a run with none
+	const appTokensMade = githubRepos.size === 0 ? null : appTokens();
+	const app =
+		appTokensMade === null
+			? undefined
+			: { setting: appTokensMade.setting, tokens: appTokensMade, repos: [...githubRepos] };
 	return {
+		...(app === undefined ? {} : { app }),
 		tracker: host.fit === null ? t.tracker : referencing(t.tracker, host.fit),
 		codeHost: host.codeHost,
 		repo: host.repo,

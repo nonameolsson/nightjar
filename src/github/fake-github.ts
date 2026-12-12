@@ -601,8 +601,9 @@ export class FakeGitHub {
 		this.glanceRefused = true;
 	}
 
-	readonly gh: GhRunner = (args) => {
-		const call = readCall(args);
+	readonly gh: GhRunner = (args, env) => {
+		const token = env?.GH_TOKEN;
+		const call = token === undefined ? readCall(args) : { ...readCall(args), token };
 		this.calls.push(call);
 		return Promise.resolve(this.answer(call));
 	};
@@ -614,8 +615,13 @@ export class FakeGitHub {
 			return failed('To get started with GitHub CLI, please run:  gh auth login');
 		}
 		if (method === 'GET' && path === 'user') {
+			// an installation token reads no `user` (docs/adr/0050)
+			if (call.token !== undefined) {
+				return failed('gh: Resource not accessible by integration (HTTP 403)');
+			}
 			return ok({ login: this.person, id: this.personId });
 		}
+		if (method === 'GET' && path === repo) return ok({ full_name: this.repo });
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
 		if (method === 'POST' && path === `${repo}/labels`) return this.createLabel(call);
 		const named = new RegExp(`^${repo}/labels/([^/]+)$`).exec(path);

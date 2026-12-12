@@ -57,6 +57,8 @@ export interface GitHubCodeHostOptions {
 	readonly branchPrefixes?: readonly string[];
 	// the Nightjar mark's name, factory.json's `mark`; `nightjar` when left out
 	readonly mark?: string;
+	// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
+	readonly actingLogin?: () => Promise<string>;
 }
 
 // How long a kept answer about something that changes without touching the pull request lasts, when the glance could not be read: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
@@ -453,7 +455,10 @@ export class GitHubCodeHost implements CodeHost {
 		this.kept = new Kept(options.now ?? Date.now);
 		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
 		this.mark = options.mark ?? DEFAULT_MARK;
+		this.actingLogin = options.actingLogin;
 	}
+
+	private readonly actingLogin: (() => Promise<string>) | undefined;
 
 	readonly branchPrefixes: readonly string[];
 
@@ -1150,8 +1155,9 @@ export class GitHubCodeHost implements CodeHost {
 		}
 	}
 
-	// the login gh is signed in as, which is Nightjar's own
+	// the login gh is signed in as, or the Nightjar App's bot, which is Nightjar's own
 	private login(): Promise<string> {
+		if (this.actingLogin !== undefined) return this.actingLogin();
 		if (this.signedIn === undefined) {
 			const user = this.api.parse('read the signed-in account', ['user'], SignedInSchema);
 			this.signedIn = user.then((u) => u.login);

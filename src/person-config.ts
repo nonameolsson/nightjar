@@ -1,7 +1,7 @@
 // ~/.config/nightjar/config.json: one person's own settings, which no repo's factory.json may set.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { ConfigError, where } from './config.js';
 import type { Env } from './git.js';
@@ -22,7 +22,16 @@ export const DEFAULT_STUCK_MINUTES = 10;
 // What share of its cap a running Session may pass before the Fleet shows its Build as Costly
 export const DEFAULT_COSTLY_SHARE = 0.8;
 
+// The Nightjar App's ID and the absolute path of its private key file (docs/adr/0050); never in factory.json.
+const AppSchema = z.strictObject({
+	id: z.int("the App's ID, a whole number").positive("the App's ID, a whole number above 0"),
+	keyFile: z
+		.string("the absolute path of the App's private key file")
+		.refine(isAbsolute, "the absolute path of the App's private key file")
+});
+
 const PersonConfigSchema = z.strictObject({
+	app: AppSchema.optional(),
 	dailyUsd: z.number().positive('a dollar amount above 0').optional(),
 	pollSeconds: z
 		.number()
@@ -54,6 +63,8 @@ const PersonConfigSchema = z.strictObject({
 });
 
 export interface PersonConfig {
+	// the Nightjar App Nightjar acts on GitHub through, as config.json names it; NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE win over it (appSetting)
+	readonly app?: { readonly id: number; readonly keyFile: string };
 	// the estimated spend per local day at which a run pauses
 	readonly dailyUsd: number;
 	// how often --watch looks again when idle, in seconds
@@ -81,6 +92,66 @@ export interface PersonConfig {
 export function personConfigPath(env: Env): string {
 	const base = env.XDG_CONFIG_HOME || join(env.HOME ?? homedir(), '.config');
 	return join(base, 'nightjar', 'config.json');
+}
+
+// The variables a server's environment names the Nightjar App by, which win over config.json's `app`.
+export const APP_ID_VARIABLE = 'NIGHTJAR_APP_ID';
+export const APP_KEY_VARIABLE = 'NIGHTJAR_APP_KEY_FILE';
+
+// The Nightjar App a run acts on GitHub through (docs/adr/0050), and where its setting came from.
+export interface AppSetting {
+	readonly id: number;
+	// the absolute path of the App's private key file
+	readonly keyFile: string;
+	// where the setting was read, as doctor says it: the config.json path, or the two variables
+	readonly from: string;
+}
+
+// The Nightjar App the environment or config.json names, null when neither does. The environment's pair is taken whole and wins over config.json; one of the two variables without the other, or a malformed value, is a ConfigError naming it. Only config.json's `app` is read here, so a fault in another of its keys is loadPersonConfig's to say.
+export function appSetting(env: Env): AppSetting | null {
+	const id = env[APP_ID_VARIABLE] || undefined;
+	const keyFile = env[APP_KEY_VARIABLE] || undefined;
+	if (id !== undefined || keyFile !== undefined) {
+		if (id === undefined) {
+			throw new ConfigError(
+				`${APP_KEY_VARIABLE} is set but ${APP_ID_VARIABLE} is not: set it to the Nightjar App's ID`
+			);
+		}
+		if (keyFile === undefined) {
+			throw new ConfigError(
+				`${APP_ID_VARIABLE} is set but ${APP_KEY_VARIABLE} is not: set it to the absolute path of the App's private key file`
+			);
+		}
+		if (!/^\d+$/.test(id.trim()) || Number(id) <= 0) {
+			throw new ConfigError(`${APP_ID_VARIABLE}: the App's ID, a whole number above 0`);
+		}
+		if (!isAbsolute(keyFile)) {
+			throw new ConfigError(`${APP_KEY_VARIABLE}: the absolute path of the App's private key file`);
+		}
+		return { id: Number(id), keyFile, from: `${APP_ID_VARIABLE} and ${APP_KEY_VARIABLE}` };
+	}
+	const path = personConfigPath(env);
+	let text: string;
+	try {
+		text = readFileSync(path, 'utf8');
+	} catch {
+		return null;
+	}
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch (fault) {
+		throw new ConfigError(`${path} is not JSON: ${why(fault)}`);
+	}
+	const raw = z.looseObject({ app: z.unknown() }).safeParse(value);
+	if (!raw.success || raw.data.app === undefined) return null;
+	const parsed = AppSchema.safeParse(raw.data.app);
+	if (!parsed.success) {
+		throw new ConfigError(
+			parsed.error.issues.map((i) => `${path}: ${where(['app', ...i.path])}${i.message}`).join('\n')
+		);
+	}
+	return { ...parsed.data, from: path };
 }
 
 // How many Slots a run holds: `--parallel` wins over the person's `parallel`.
@@ -115,6 +186,7 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		);
 	}
 	const {
+		app,
 		dailyUsd = DEFAULT_DAILY_USD,
 		pollSeconds = DEFAULT_POLL_SECONDS,
 		parallel = DEFAULT_PARALLEL,
@@ -133,6 +205,7 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		parallel,
 		stuckMinutes,
 		costlyShare,
+		...(app === undefined ? {} : { app }),
 		...(assignee === undefined ? {} : { assignee }),
 		...(profile === undefined ? {} : { profile }),
 		...(usageReserve === undefined ? {} : { usageReserve }),

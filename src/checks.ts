@@ -18,7 +18,8 @@ import { installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
-import { loadPersonConfig, type PersonConfig } from './person-config.js';
+import { keyFileFault } from './github/app-token.js';
+import { loadPersonConfig, personConfigPath, type PersonConfig } from './person-config.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
 import { goFault } from './intake.js';
@@ -100,6 +101,8 @@ export interface Found {
 	readonly signs: 'signs' | 'unsigned';
 	readonly workflowProblems: Readonly<Record<string, string>>;
 	readonly sandbox: SandboxFinding;
+	// the Nightjar App is installed on every GitHub repo the run reaches
+	readonly appInstalled: true;
 }
 
 const CLAUDE_INSTALL = 'https://claude.com/claude-code';
@@ -265,6 +268,117 @@ const adaptersCheck = check({
 		}
 	})
 });
+
+// The Nightjar App (docs/adr/0050): with one set up, each line below refuses the start where it fails, as no GitHub call may fall back to the person's gh login. Without one they say nothing.
+const appSettingCheck = check({
+	name: 'Nightjar App',
+	needs: ['adapters'],
+	unmet: null,
+	run: ({ adapters }) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		return {
+			detail: `App ${String(app.setting.id)}, set by ${app.setting.from}`,
+			summary: null
+		};
+	}
+});
+
+const appKeyCheck = check({
+	name: 'App key',
+	needs: ['adapters'],
+	unmet: null,
+	run: ({ adapters }, o) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		const fault = keyFileFault(app.setting.keyFile, o.os.platform);
+		if (fault !== null) throw new Refusal(fault);
+		const only = o.os.platform === 'win32' ? '' : ', readable only by you';
+		return { detail: `${app.setting.keyFile}${only}`, summary: null };
+	}
+});
+
+// The App's bot is no person, so with an App the person whose Features a run builds is config.json's assignee alone.
+const appLoginCheck = check({
+	name: 'App login',
+	needs: ['adapters', 'person'],
+	unmet: null,
+	run: async ({ adapters, person }, o) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		let login: string;
+		try {
+			login = await app.tokens.login();
+		} catch (fault) {
+			throw new Refusal(why(fault));
+		}
+		if (person.assignee === undefined) {
+			throw new Refusal(
+				`Nightjar acts on GitHub as ${login}, which is no person, so it cannot tell whose Features to build: set "assignee" in ${personConfigPath(o.env)} to your GitHub login.`
+			);
+		}
+		// the Tracker's line names the login in a build's `checked:` line
+		return { detail: `acts as ${login}, building for ${person.assignee}`, summary: null };
+	}
+});
+
+const appInstallationCheck = check({
+	name: 'App installation',
+	needs: ['adapters'],
+	unmet: null,
+	run: async ({ adapters }) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		const said = await Promise.all(
+			app.repos.map(async (repo) => {
+				try {
+					return { ok: `${repo}, installation ${String(await app.tokens.installation(repo))}` };
+				} catch (fault) {
+					return { fault: why(fault) };
+				}
+			})
+		);
+		const faults = said.flatMap((s) => ('fault' in s ? [s.fault] : []));
+		if (faults.length > 0) throw new Refusal(faults.join('\n'));
+		return {
+			found: { appInstalled: true },
+			detail: said.flatMap((s) => ('ok' in s ? [s.ok] : [])).join('\n'),
+			summary: null
+		};
+	}
+});
+
+const appTokenCheck = check({
+	name: 'App token',
+	needs: ['adapters', 'appInstalled'],
+	unmet: null,
+	run: async ({ adapters }) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		const got: string[] = [];
+		for (const repo of app.repos) {
+			try {
+				const token = await app.tokens.fresh(repo);
+				got.push(`one for ${repo}, good until ${clock(new Date(token.expiresAt))}`);
+			} catch (fault) {
+				throw new Refusal(why(fault));
+			}
+		}
+		return { detail: `${got.join('\n')}; renewed before it expires`, summary: null };
+	}
+});
+
+// The local time of day a token expires, as doctor says it: 14:05.
+const clock = (at: Date): string =>
+	`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+
+const APP_CHECKS = [
+	appSettingCheck,
+	appKeyCheck,
+	appLoginCheck,
+	appInstallationCheck,
+	appTokenCheck
+] as const;
 
 export const trackerCheck = check({
 	name: 'Tracker',
@@ -723,6 +837,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	factoryCheck,
 	personCheck,
 	adaptersCheck,
+	...APP_CHECKS,
 	trackerCheck,
 	codeHostCheck,
 	issueStatusCheck,
@@ -739,8 +854,13 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	sourcesCheck
 ];
 
-// what reaches the Tracker and the Code host with the person's logins
-const LOGINS: readonly Check<Found, CheckOptions>[] = [adaptersCheck, trackerCheck, codeHostCheck];
+// what reaches the Tracker and the Code host with the person's logins, or the Nightjar App's
+const LOGINS: readonly Check<Found, CheckOptions>[] = [
+	adaptersCheck,
+	...APP_CHECKS,
+	trackerCheck,
+	codeHostCheck
+];
 
 // those of CHECKS that no build goes without, which init runs before it asks or writes anything
 const PREREQUISITES = new Set<Check<Found, CheckOptions>>([
