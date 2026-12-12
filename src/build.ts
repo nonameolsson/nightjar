@@ -86,13 +86,12 @@ import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
 import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
 import {
-	conflicts,
 	type ConflictFix,
 	hasConflictFixes,
 	withConflictFix,
-	withConflicts,
-	withoutConflicts
+	withoutConflictsNotice
 } from './conflicts-section.js';
+import { asClause, endedLine, shortCommit, withEndedLine } from './ended-line.js';
 import { RateLimit } from './rate-limit.js';
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
@@ -146,6 +145,7 @@ import {
 	featureAfterRunStep,
 	featureStopStep,
 	feedbackStep,
+	mergedStep,
 	nextStepText,
 	noteStep,
 	pausedStep,
@@ -205,14 +205,13 @@ import { dollars, tokensText } from './view-text.js';
 import {
 	buildingSentence,
 	feedbackAnsweredSentence,
-	headline,
+	mergedSentence,
 	NOT_BUILT,
 	quotedOutput,
 	readStatusNote,
 	STATE_WORDS,
 	statusNoteText,
 	waitingCommentText,
-	withHeadline,
 	type NoteState,
 	type NoteTicket,
 	type StatusNote,
@@ -598,6 +597,8 @@ type Step =
 			readonly broken?: true;
 			// the failing tests the check named, once each
 			readonly failing?: readonly string[];
+			// the Ticket's commit, the one the check ran on
+			readonly commit: string;
 	  }
 	| { readonly kind: 'repeated'; readonly why: string; readonly tickets: readonly ItemId[] };
 
@@ -1474,6 +1475,27 @@ export async function writeStatusNote(
 	if (refused !== null)
 		deps.say(`${hash(feature.id)}: could not write its Status note: ${refused}`);
 	await mirrorStanding(deps, feature.id, note.state, logged);
+}
+
+// The Merged Status note of a Feature whose pull request a person merged (docs/adr/0048): it links the pull request, keeps `tickets`, and says nothing is left to do; the headline it replaces moves under Earlier runs, as a new run's does. Null once written, or on a Tracker that keeps no note; else why the Tracker refused it. A Rate limit is thrown.
+export function writeMergedNote(
+	deps: Pick<Deps, 'tracker' | 'now' | 'zone'>,
+	feature: Pick<Feature, 'id'>,
+	merged: {
+		readonly url: string;
+		readonly mergedAt: string;
+		readonly tickets: readonly NoteTicket[];
+	}
+): Promise<string | null> {
+	beginRun(deps.tracker, feature.id);
+	return tryStatusNote(deps, feature, {
+		state: 'merged',
+		sentence: mergedSentence(merged.mergedAt),
+		tickets: merged.tickets,
+		pull: { url: merged.url },
+		next: mergedStep(),
+		session: null
+	});
 }
 
 // The Status note written, or why the Tracker refused it; null too on a Tracker that keeps none. A Rate limit is thrown: the run pauses on it, and writes the note once the limit lifts.
@@ -3180,9 +3202,10 @@ class FeatureRun {
 		halt?: Halt
 	): Promise<Step> {
 		const { check } = fixed;
+		const commit = await this.tree.head();
 		this.note({
 			kind: 'ticketBuilt',
-			commit: await this.tree.head(),
+			commit,
 			ticket: ticket.id,
 			session: sessionId
 		});
@@ -3211,7 +3234,8 @@ class FeatureRun {
 				...(check.broken === true ? { broken: true } : {}),
 				...(check.failing === undefined || check.failing.length === 0
 					? {}
-					: { failing: check.failing })
+					: { failing: check.failing }),
+				commit
 			};
 		}
 		if (halt !== undefined) return halt;
@@ -3416,6 +3440,7 @@ class FeatureRun {
 				? {
 						ticket: [...this.built].at(-1) ?? '',
 						tail: last.tail,
+						commit: last.commit,
 						rounds: last.rounds,
 						...(last.stop === undefined ? {} : { stop: last.stop }),
 						...(last.broken === true ? { broken: true as const } : {}),
@@ -3516,24 +3541,30 @@ class FeatureRun {
 			red === null && last.kind !== 'repeated'
 				? blockingHeadline(blocked, (n) => tracker.reference(n).text)
 				: null;
-		// one sentence, naming Tickets by the Tracker's reference, so the comment, the Status note and the pull request body read identically
-		const stopped =
-			!paused && (left.length > 0 || red !== null || repeated !== '')
-				? `${stoppedSentence({
-						left,
-						red,
-						repeated: last.kind === 'repeated' ? last.why : null,
-						name: (n) => tracker.reference(n).text,
-						lone: this.feature.lone === true
-					})}${waitsOn === null ? '' : ` ${waitsOn}`}`
-				: null;
-		const handedFor =
-			stopped ??
-			(handsReview && open !== null
-				? reviewSentence(open)
-				: noteName !== null
-					? noteSentence(noteName)
-					: null);
+		// one sentence, naming Tickets by the Tracker's reference, so the comment and the Status note read identically; the pull request body says it in the past tense, and leaves out what the Tickets wait on, which is the Feature's state and goes stale
+		const stops = !paused && (left.length > 0 || red !== null || repeated !== '');
+		const stoppedIn = (tense: Tense) =>
+			stoppedSentence(
+				{
+					left,
+					red,
+					repeated: last.kind === 'repeated' ? last.why : null,
+					name: (n) => tracker.reference(n).text,
+					lone: this.feature.lone === true
+				},
+				tense
+			);
+		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
+		const handedIn = (tense: Tense) =>
+			stops
+				? stoppedIn(tense)
+				: handsReview && open !== null
+					? reviewSentence(open, tense)
+					: noteName !== null
+						? noteSentence(noteName, tense)
+						: null;
+		// the branch was pushed, so its head is the draft's
+		const head = await this.tree.head();
 		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
 		const assumptions = await this.tree.assumptions();
 		const unasked = unaskedChanges(await this.tree.branchFiles(), await this.tree.branchEdits(), [
@@ -3543,8 +3574,7 @@ class FeatureRun {
 		const body = pullBody({
 			assumptions,
 			unasked,
-			// the line the Status note opens with at the end of this run
-			headline: this.pullHeadline({ handedFor, paused: paused?.why ?? null, pausedUntil }),
+			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
 			tracker,
 			feature: this.feature,
 			check: this.setup.check,
@@ -3576,8 +3606,7 @@ class FeatureRun {
 		const { pull, written } = await this.openDraft(body);
 		// the Tickets whose commits the draft holds are in review; a refusal goes on to the next
 		for (const t of done) await this.mirrorTicket(t.id, 'pull');
-		const noted = await noteConflicts(this.deps, this.setup, pull, written);
-		const standing = await this.attachToDraft(pull, noted, captured, attached);
+		const standing = await this.attachToDraft(pull, written, captured, attached);
 		// every Ticket built and the check green: the merge closes the Feature with its Tickets, even while Base failures keep it from complete, as a red base is no reason to leave it open; a lone issue is its own Ticket, so it is named once
 		const linked = [...new Set([...(whole ? [id] : []), ...done.map((t) => t.id)])];
 		await codeHost.placeReferences(
@@ -3680,12 +3709,7 @@ class FeatureRun {
 				}
 			};
 		} else if (open !== null && review !== null && review !== 'off') {
-			ask = {
-				signal: 'human',
-				cause: 'review',
-				// the branch was pushed, so its head is the draft's
-				ask: this.handReview(pull, open, review, await this.tree.head())
-			};
+			ask = { signal: 'human', cause: 'review', ask: this.handReview(pull, open, review, head) };
 		} else if (noteName !== null) {
 			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
 		}
@@ -3799,8 +3823,8 @@ class FeatureRun {
 		return new Date(now().getTime() + noResetWaitMs(limit, pauseMs)).toISOString();
 	}
 
-	// What the Status note says of a Feature built into a draft pull request.
-	private builtSentence(): string {
+	// What the Status note says of a Feature built into a draft pull request; `then`, what the pull request body says of the build that ended there.
+	private builtSentence(tense: Tense = 'now'): string {
 		// a run that answered feedback says what it answered, so the note never stays on the round's Building words
 		if (this.answered !== null) {
 			return feedbackAnsweredSentence({
@@ -3809,27 +3833,30 @@ class FeatureRun {
 				left: this.answered.left.length
 			});
 		}
-		const redOnBase = this.baseRed.size === 0 ? '' : ', and the check is red on the base too';
-		if (this.feature.lone === true)
-			return `Nightjar built this issue into a draft pull request${redOnBase}.`;
 		const total = this.tickets.length;
 		const builtHere = this.tickets.filter((t) => this.built.has(t.id)).length;
-		return `Nightjar built ${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'} into a draft pull request${redOnBase}.`;
+		const what =
+			this.feature.lone === true
+				? 'this issue'
+				: `${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'}`;
+		if (tense === 'then') {
+			const onBase = this.baseRed.size === 0 ? '' : ' but for tests that fail on the base too';
+			return `it built ${what}, and the check passed${onBase}.`;
+		}
+		const redOnBase = this.baseRed.size === 0 ? '' : ', and the check is red on the base too';
+		return `Nightjar built ${what} into a draft pull request${redOnBase}.`;
 	}
 
-	// The line the pull request body opens with: the one the Status note opens with when this run ends, from the same wording function. It follows the order `finish` chooses what the run ends in.
-	private pullHeadline(o: {
-		// the sentence of what hands the Feature to a person, the one its comment says; null when nothing does
-		readonly handedFor: string | null;
-		readonly paused: string | null;
-		readonly pausedUntil: string | undefined;
-	}): string {
-		const said = (state: NoteState, sentence: string, until?: string) =>
-			headline(state, this.said(sentence), until, this.deps.zone);
-		if (o.handedFor !== null) return said('waiting', o.handedFor);
-		if (this.feedbackAsk !== null) return said('waiting', this.feedbackAsk.sentence);
-		if (o.paused !== null) return said('paused', pausedSentence(o.paused), o.pausedUntil);
-		return said('pull', this.builtSentence());
+	// Why the build ended, as the pull request body's first line says it after the commit (docs/adr/0049): in the past tense, so it stays true once the branch moves or the pull request merges. It follows the order `finish` chooses what the run ends in, as the Status note's headline does, and never says the Feature's state.
+	private endedClause(
+		// what hands the Feature to a person, in the past tense; null when nothing does
+		handedFor: string | null,
+		paused: string | null
+	): string {
+		if (handedFor !== null) return this.said(handedFor);
+		if (this.feedbackAsk !== null) return this.said(asClause(this.feedbackAsk.sentence));
+		if (paused !== null) return this.said(`it paused because ${clause(paused)}.`);
+		return this.said(this.builtSentence('then'));
 	}
 
 	// A paused run ends on the Go back, so a later run goes on from the branch, and the Status note saying Paused, until the run tries the Feature again when it does so on its own, and why. It notifies no one.
@@ -4836,7 +4863,13 @@ async function fixRedDraft(
 		await handOverPullChecks(
 			deps,
 			setup,
-			{ feature, note, built: await tree.built(), session: headSession ?? null },
+			{
+				feature,
+				note,
+				built: await tree.built(),
+				session: headSession ?? null,
+				head: await tree.head()
+			},
 			draft,
 			why,
 			draft.body
@@ -4881,16 +4914,16 @@ async function fixRedDraft(
 	});
 	// a push that faulted ends the round as any fault does: in the Logbook with its stack, naming the round for the hand-back
 	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
-	// every round that ran says so in the body, the one that gave up too
+	// every round that ran says so in the body, the one that gave up too; a Conflicts notice an earlier version wrote goes, as the Code host's page says whether the draft conflicts
 	const ran = (r: Pick<PullRound, 'outcome' | 'summary' | 'usd'>) =>
-		withPullRound(draft.body, { round, failed: draft.checks.failed, ...r });
+		withoutConflictsNotice(withPullRound(draft.body, { round, failed: draft.checks.failed, ...r }));
 	if (got.kind === 'gaveUp') {
 		const why = `Pull-check fix ${String(round)} gave up: ${got.why}`;
 		const body = ran({ outcome: 'gave up', summary: `It gave up: ${got.why}.`, usd: got.usd });
 		await handOverPullChecks(
 			deps,
 			setup,
-			{ feature, note, built: await tree.built(), session: last },
+			{ feature, note, built: await tree.built(), session: last, head: await tree.head() },
 			draft,
 			why,
 			body
@@ -4898,10 +4931,11 @@ async function fixRedDraft(
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		const body = ran({ outcome: 'pushed', summary: got.summary, usd: got.usd });
-		await deps.codeHost.editBody(pull, body);
+		await deps.codeHost.editBody(
+			pull,
+			ran({ outcome: 'pushed', summary: got.summary, usd: got.usd })
+		);
 		await markDraft(deps, pull, feature.id, note);
-		await noteConflicts(deps, setup, pull, body);
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
@@ -4945,27 +4979,6 @@ function revisitEnd(got: RoundEnd<RevisitOutcome<object, object>>) {
 	}
 }
 
-// Says in the pull request body whether it conflicts with its base, the base branch it opens against: the section is added when it does and dropped when it does not. Nothing else happens, no Signal and no comment.
-// Answers the body the pull request is left with.
-async function noteConflicts(deps: Deps, setup: Setup, pull: Pull, body: string): Promise<string> {
-	const { codeHost } = deps;
-	// the draft opens against the base branch, whatever its Feature is built on
-	const base = setup.baseBranch;
-	let conflicting: boolean;
-	try {
-		conflicting = await conflicts(codeHost, pull, deps.sleep, setup.signal);
-	} catch (fault) {
-		// a Rate limit pauses the build, which reads it again after
-		if (fault instanceof RateLimit) throw fault;
-		// the note is advice for a reviewer, so a read that fails leaves the body as it is and never stops the build
-		deps.say(`could not read whether ${pull.url} conflicts with ${base}: ${why(fault)}`);
-		return body;
-	}
-	const wanted = conflicting ? withConflicts(body, base) : withoutConflicts(body);
-	if (wanted !== body) await codeHost.editBody(pull, wanted);
-	return wanted;
-}
-
 const HANDED_OVER = '<!-- nightjar-pull-checks: handed to a person -->';
 
 // Whether the revisit pass handed this pull request to a person; a normal build rewrites the body, and so takes the mark off.
@@ -4998,6 +5011,8 @@ interface HandingOver {
 	readonly built: ReadonlySet<ItemId>;
 	// the Session the round ran in, when one did
 	readonly session: string | null;
+	// the commit the branch is at as the pass hands it over, which the body's first line names
+	readonly head: string;
 }
 
 // What a person handed a pull request is told: `why` is what the Logbook and the run say, and `cause` its Cause; `detail` says in plain words what the reason means; the comment pointing at the pull request, and at its `section` when one holds the full report.
@@ -5010,7 +5025,7 @@ interface HandOverAsk {
 	readonly next: NextStep;
 }
 
-// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under the headline the Status note is to say; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment saying why and naming the pull request.
+// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment saying why and naming the pull request.
 async function handOver(
 	deps: Deps,
 	of: HandingOver,
@@ -5024,7 +5039,10 @@ async function handOver(
 	deps.status.happened({ kind: 'needs-info', feature: feature.id, ticket: null, why, next, cause });
 	note({ kind: 'handed', to: 'human', why, cause });
 	const tickets = await deps.tracker.tickets(feature.id);
-	await deps.codeHost.editBody(pull, withHeadline(body, headline('waiting', sentence)));
+	await deps.codeHost.editBody(
+		pull,
+		withEndedLine(withoutConflictsNotice(body), endedLine(of.head, asClause(sentence)))
+	);
 	const asking: Asking = {
 		ask: {
 			sentence,
@@ -5489,8 +5507,14 @@ async function resolveConflicting(
 	// the Code host's word was stale: there is nothing to merge
 	if (!(await tree.behindBase())) return leftAlone(deps, pull, `its branch holds ${tree.at.base}`);
 	const base = tree.at.base;
-	const handing = (session: string | null) =>
-		tree.built().then((built) => ({ feature, note, built, session, base }));
+	const handing = async (session: string | null) => ({
+		feature,
+		note,
+		built: await tree.built(),
+		session,
+		base,
+		head: await tree.head()
+	});
 	// counted from the branch, so neither a new run nor taking needs a person off resets it
 	const used = await tree.conflictFixes();
 	const rounds = setup.limits.conflictFixRounds;
@@ -5525,33 +5549,26 @@ async function resolveConflicting(
 	// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
 	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
 	// every Conflict fix that ran says so in the body, the one that gave up too
-	const ran = (
-		f: Pick<ConflictFix, 'outcome' | 'summary' | 'files' | 'usd'>,
-		conflicting: boolean
-	) => withConflictFix(draft.body, setup.baseBranch, { round, ...f }, conflicting);
+	const ran = (f: Pick<ConflictFix, 'outcome' | 'summary' | 'files' | 'usd'>) =>
+		withConflictFix(draft.body, { round, ...f });
 	if (got.kind === 'gaveUp') {
 		const why = `Conflict fix ${String(round)} gave up: ${got.why}`;
 		const tried = { files: got.conflicting, side: got.side };
-		const body = ran(
-			{
-				outcome: 'gave up',
-				summary: `It gave up: ${got.why}${got.why.endsWith('.') ? '' : '.'}`,
-				files: got.conflicting,
-				usd: got.usd
-			},
-			true
-		);
+		const body = ran({
+			outcome: 'gave up',
+			summary: `It gave up: ${got.why}${got.why.endsWith('.') ? '' : '.'}`,
+			files: got.conflicting,
+			usd: got.usd
+		});
 		await handOverConflicts(deps, setup, await handing(last), pull, why, tried, body);
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		const body = ran(
-			{ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd },
-			false
+		await deps.codeHost.editBody(
+			pull,
+			ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd })
 		);
-		await deps.codeHost.editBody(pull, body);
 		await markDraft(deps, pull, feature.id, note);
-		await noteConflicts(deps, setup, pull, body);
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
@@ -5942,7 +5959,9 @@ async function reviewAxis(o: {
 	}
 }
 
-// The sentences a Feature with a draft pull request is handed to a person in, said by both the new comment and the headlines of the Status note and the pull request body. Each names the cause, and where the build stopped when that is known, on one line: the Board reads the Status note's sentence back as its reason.
+// The sentences a Feature with a draft pull request is handed to a person in, said by both the new comment and the Status note's headline. Each names the cause, and where the build stopped when that is known, on one line: the Board reads the Status note's sentence back as its reason.
+// Each is said `now`, as the comment and the note say the Feature's state, or `then`: in the past tense, after "Nightjar's build ended at <commit>:" in the pull request body, which stays true once the branch moves (docs/adr/0049).
+type Tense = 'now' | 'then';
 
 // A reason as the end of a sentence: on one line, since the Status note's headline is one, and with no full stop of its own.
 const clause = (text: string) => text.replaceAll(/\s+/g, ' ').trim().replace(/\.+$/, '');
@@ -5952,51 +5971,63 @@ const plural = (n: number, word: string) => `${String(n)} ${word}${n === 1 ? '' 
 const MOST_NAMED = 3;
 
 // Why the build stopped with a draft pull request: the check, else Tickets that keep failing, else Tickets left waiting. A red check leads, as it is what stopped the build.
-function stoppedSentence(o: {
-	readonly left: readonly Waiting[];
-	readonly red: {
-		readonly ticket: ItemId;
-		readonly broken?: true;
-		readonly rounds: number;
-		readonly stop?: FixStop;
-	} | null;
-	// why Tickets in a row failed alike, when they did
-	readonly repeated: string | null;
-	// how a Ticket is named
-	readonly name: (id: ItemId) => string;
-	// a Lone issue is its own Ticket, so the sentence names none
-	readonly lone?: boolean;
-}): string {
+function stoppedSentence(
+	o: {
+		readonly left: readonly Waiting[];
+		readonly red: {
+			readonly ticket: ItemId;
+			readonly broken?: true;
+			readonly rounds: number;
+			readonly stop?: FixStop;
+		} | null;
+		// why Tickets in a row failed alike, when they did
+		readonly repeated: string | null;
+		// how a Ticket is named
+		readonly name: (id: ItemId) => string;
+		// a Lone issue is its own Ticket, so the sentence names none
+		readonly lone?: boolean;
+	},
+	tense: Tense = 'now'
+): string {
+	const now = tense === 'now';
 	if (o.red !== null) {
 		const after = o.lone === true ? '' : ` after Ticket ${o.name(o.red.ticket)}`;
-		if (o.red.broken === true) return `The check could not run${after}.`;
+		const check = now ? 'The check' : 'the check';
+		if (o.red.broken === true) return `${check} could not run${after}.`;
+		const still = now ? 'still fails' : 'still failed';
 		// a limit that ended the rounds is named, as the person must know which one to change
-		if (o.red.stop !== undefined)
-			return `The check still fails${after}. ${stopSentence(o.red.stop)}`;
-		if (o.red.rounds === 0) return `The check fails${after}, and no fix round ran.`;
-		return `The check still fails${after}, and ${plural(o.red.rounds, 'fix round')} did not mend it.`;
+		if (o.red.stop !== undefined) return `${check} ${still}${after}. ${stopSentence(o.red.stop)}`;
+		if (o.red.rounds === 0)
+			return `${check} ${now ? 'fails' : 'failed'}${after}, and no fix round ran.`;
+		return `${check} ${still}${after}, and ${plural(o.red.rounds, 'fix round')} did not mend it.`;
 	}
-	if (o.repeated !== null) return `Stopped: Tickets keep failing: ${clause(o.repeated)}.`;
+	if (o.repeated !== null)
+		return now
+			? `Stopped: Tickets keep failing: ${clause(o.repeated)}.`
+			: `Tickets kept failing: ${clause(o.repeated)}.`;
 	const named = o.left.map((w) => o.name(w.id)).join(', ');
 	const which = o.left.length <= MOST_NAMED ? `: ${named}` : '';
-	return `Stopped with ${plural(o.left.length, 'Ticket')} waiting${which}.`;
+	return `${now ? 'Stopped' : 'it stopped'} with ${plural(o.left.length, 'Ticket')} waiting${which}.`;
 }
 
 // Why the Review needs a person: its rounds ran out, one was thrown away, or it left issues only a person can settle.
-function reviewSentence(open: ReviewLeftOpen): string {
+function reviewSentence(open: ReviewLeftOpen, tense: Tense = 'now'): string {
+	const its = tense === 'now' ? 'Its' : 'its';
 	switch (open.kind) {
 		case 'failed':
 			return `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`;
 		case 'exhausted':
-			return `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+			return `${its} Review still ${tense === 'now' ? 'asks' : 'asked'} for changes after ${plural(open.rounds, 'Review round')}.`;
 		case 'person':
-			return `Its Review left ${plural(open.issues, 'issue')} for a person to settle.`;
+			return `${its} Review left ${plural(open.issues, 'issue')} for a person to settle.`;
 	}
 }
 
 // Which Workflow wrote the note, and where it is.
-const noteSentence = (workflow: string): string =>
-	`The Workflow \`${workflow}\` wrote a note under \`${NOTES_FOLDER}/\` in this pull request, and it waits for a person to read it.`;
+const noteSentence = (workflow: string, tense: Tense = 'now'): string =>
+	tense === 'now'
+		? `The Workflow \`${workflow}\` wrote a note under \`${NOTES_FOLDER}/\` in this pull request, and it waits for a person to read it.`
+		: `the Workflow \`${workflow}\` wrote a note under \`${NOTES_FOLDER}/\` in this pull request for a person to read.`;
 
 const pausedSentence = (why: string) =>
 	`${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
@@ -6071,8 +6102,8 @@ function pullBody(p: {
 	assumptions: readonly TicketAssumptions[];
 	// the tests and check files the branch changed that no Ticket names
 	unasked: readonly Unasked[];
-	// the state word and sentence the body opens with, which the Status note opens with too
-	headline: string;
+	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
+	ended: string;
 	tracker: Tracker;
 	feature: Feature;
 	check: string;
@@ -6087,7 +6118,8 @@ function pullBody(p: {
 	left: readonly Waiting[];
 	// what the Tickets wait on outside the Feature, which the Waiting section names
 	blocked: readonly BlockedTicket[];
-	red: { ticket: ItemId; tail: string; stop?: FixStop; broken?: true } | null;
+	// `commit` is the one the check ran on, named so the section stays true once the branch moves
+	red: { ticket: ItemId; tail: string; commit: string; stop?: FixStop; broken?: true } | null;
 	// the tests a check showed red that its re-run did not, by the Ticket whose check it was; none for a check that never flaked
 	flaky: readonly { readonly ticket: ItemId | null; readonly tests: readonly string[] }[];
 	// the Reviews and Review rounds of the build in order, or 'off' when the Review is switched off or paused
@@ -6115,7 +6147,7 @@ function pullBody(p: {
 }): string {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
 	const parts = [
-		p.headline,
+		p.ended,
 		`Nightjar built ${p.whole ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
 		`## Built\n\n${p.done.map((t) => `- ${ref(t.id)} ${t.title}`).join('\n')}`
 	];
@@ -6128,9 +6160,11 @@ function pullBody(p: {
 	if (assumed !== null) parts.push(assumed);
 	const flagged = unaskedSection(p.unasked);
 	if (flagged !== null) parts.push(flagged);
+	const at =
+		p.red === null ? '' : `After ${ref(p.red.ticket)}, at \`${shortCommit(p.red.commit)}\``;
 	if (p.red?.broken === true) {
 		parts.push(
-			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
+			`## The check could not run\n\n${at}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);
 	} else if (p.red) {
 		const still =
@@ -6138,7 +6172,7 @@ function pullBody(p: {
 				? 'still fails after the fix rounds:'
 				: `still fails. ${stopSentence(p.red.stop)}`;
 		parts.push(
-			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\``
+			`## The check fails\n\n${at}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);
 	}
 	if (p.flaky.length > 0) {

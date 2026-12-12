@@ -31,7 +31,8 @@ import { MCP_USAGE, runMcpCommand } from './mcp-command.js';
 import { runSweepCommand, SWEEP_USAGE } from './sweep.js';
 import { ConfigError, serveReadyMs } from './config.js';
 import type { Env } from './git.js';
-import type { OpenPull } from './code-host.js';
+import type { MergedNightjarPull, OpenPull } from './code-host.js';
+import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, noteFor } from './logbook.js';
 import { fileLoginPauses, loginPausePath } from './login-pause.js';
@@ -634,6 +635,20 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds
 			}
 		: homeFeedback;
+	// the merged pull requests that end their Features' wait (docs/adr/0048): with many repos, those of each repo whose Code host lists them, newest first; when the run last looked is kept in the Home repo's .factory/
+	const lookedAt = fileLookedAt(root);
+	const merges: MergesPass | null = spans
+		? {
+				merged: async (since) => {
+					const all: MergedNightjarPull[] = [];
+					for (const work of await repos.known()) {
+						all.push(...((await mergesPass(work.codeHost)?.merged(since)) ?? []));
+					}
+					return all.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
+				},
+				lookedAt
+			}
+		: mergesPass(adapters.codeHost, lookedAt);
 	// the page's Give the Go wakes the Queue's poll sleep (docs/adr/0021)
 	const wakes = wakeSource();
 	const queueDeps: QueueDeps = {
@@ -656,6 +671,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		...(pullChecks === null ? {} : { pullChecks }),
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish }),
+		...(merges === null ? {} : { merges }),
 		// --watch only; a Tracker that cannot find Explorations leaves it nothing to take
 		...(args.mode === 'watch' && adapters.tracker.explorations !== undefined
 			? {

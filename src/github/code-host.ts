@@ -15,6 +15,7 @@ import type {
 	EvidenceLink,
 	FailedCheck,
 	Feedback,
+	MergedNightjarPull,
 	MergedPull,
 	NightjarDraft,
 	OpenPull,
@@ -187,6 +188,15 @@ const ListedPullSchema = PullSchema.extend({
 		repo: z.looseObject({ full_name: z.string() }).nullable().optional()
 	})
 });
+
+// a closed pull request as the list of them gives it: merged when it has a merge time
+const ClosedListedSchema = ListedPullSchema.extend({ merged_at: z.string().nullish() });
+
+// How many pull requests the list gives to a page, which `PAGE` asks for.
+const PAGE_SIZE = 100;
+
+// The most pages of closed pull requests one look for merges reads (50 pages of 100, so 5,000 pull requests): a run off for long enough to need more misses the merges past them.
+const MERGED_PAGES = 50;
 
 // The combined status: the latest status of each context.
 const StatusesSchema = z.looseObject({
@@ -574,6 +584,35 @@ export class GitHubCodeHost implements CodeHost {
 				? []
 				: [{ head: p.head.sha, mergeCommit: p.merge_commit_sha }]
 		);
+	}
+
+	// The closed pull requests, most recently changed first, a page at a time until one changed before `since`: a merge changes a pull request, so no merge since then is further down. Those from this repo's own branches under Nightjar's prefixes that merged at or after `since` are kept.
+	async mergedNightjarPulls(since: string): Promise<MergedNightjarPull[]> {
+		const from = Date.parse(since);
+		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
+		const query = new URLSearchParams({ state: 'closed', sort: 'updated', direction: 'desc' });
+		const found: MergedNightjarPull[] = [];
+		for (let page = 1; page <= MERGED_PAGES; page += 1) {
+			const raw = await this.api.parse(
+				"list Nightjar's merged pull requests",
+				[`repos/${this.repo}/pulls?${query.toString()}&${PAGE}&page=${String(page)}`],
+				z.array(ClosedListedSchema)
+			);
+			for (const p of raw) {
+				const merged = p.merged_at == null ? NaN : Date.parse(p.merged_at);
+				if (!(merged >= from) || !own(p.head.repo?.full_name)) continue;
+				if (!this.branchPrefixes.some((prefix) => p.head.ref.startsWith(prefix))) continue;
+				found.push({
+					pull: toPull(p),
+					branch: p.head.ref,
+					body: p.body ?? '',
+					mergedAt: p.merged_at ?? ''
+				});
+			}
+			const last = raw.at(-1)?.updated_at;
+			if (raw.length < PAGE_SIZE || (last != null && Date.parse(last) < from)) break;
+		}
+		return found.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
 	}
 
 	// What the commit's check runs and commit statuses say, whatever pull request it is on, with a red one before a pending one (a failure already known does not wait for the rest), the same red conclusions the Pull checks show, and every page of both lists.

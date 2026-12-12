@@ -161,6 +161,17 @@ export interface MergedPull {
 	readonly mergeCommit: string;
 }
 
+// A pull request of one of Nightjar's branches that a person merged, as the run reads it to end its Feature's wait (docs/adr/0048).
+export interface MergedNightjarPull {
+	readonly pull: Pull;
+	// its head branch, which starts with one of Nightjar's branch prefixes
+	readonly branch: string;
+	// its whole body, whose `nightjar-feature` marker names its Feature
+	readonly body: string;
+	// when it merged, as an ISO time
+	readonly mergedAt: string;
+}
+
 // One screenshot `attachEvidence` was given, by its file: the link a person opens it by on the Code host, or why the Code host could not attach it.
 export type EvidenceLink =
 	{ readonly file: string; readonly url: string } | { readonly file: string; readonly why: string };
@@ -200,6 +211,8 @@ export interface CodeHost {
 	postReview?(pull: Pull, review: Review): Promise<PostedReview>;
 	// optional, so a Code host module written before it still loads: the merged pull requests whose head is `branch`, newest first; a Code host without it leaves a branch whose pull request merged as it is, and the next build goes on from its old commits
 	mergedPulls?(branch: string): Promise<MergedPull[]>;
+	// optional, so a Code host module written before it still loads: the pull requests of this repo's own branches under Nightjar's branch prefixes (`branchPrefixes`) that merged at or after `since`, an ISO time, newest first, each with its whole body; one closed without merging, or from a fork, is left out. Read from the Code host's list of closed pull requests, most recently changed first, stopping at `since`, so a run that looks each poll costs one read of that list, not one per Feature. Read-only. A Code host without it leaves a merged Feature's Status note and Signals as they were (docs/adr/0048).
+	mergedNightjarPulls?(since: string): Promise<MergedNightjarPull[]>;
 	// optional, so a Code host module written before it still loads: what the Code host's own checks say of `commit`, read now (`CommitCheckState`), as the report of a red base asks it to tell a failure only this machine has from one the base has everywhere. Read-only. A caller treats a Code host without it, and a read that rejects, as "can't tell".
 	commitChecks?(commit: string): Promise<CommitCheckState>;
 	// optional, so a Code host module written before it still loads: puts the Nightjar mark on Nightjar's own draft pull request, under the name factory.json's `mark` gave when the Code host was built (GLOSSARY.md). Adding it to a pull request that has it is no fault. Nightjar calls it each time the run opens or updates its draft, never on a bot's pull request or a person's. The mark is no Signal: Nightjar never reads it, never takes it off, and finds its drafts by their branch prefix, so a Code host has no method for either. Left out, the Code host never marks.

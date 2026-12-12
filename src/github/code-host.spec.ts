@@ -284,6 +284,75 @@ function draftsWorld() {
 	return { github, host, open, one };
 }
 
+describe('GitHubCodeHost.mergedNightjarPulls', () => {
+	it("lists the pull requests of Nightjar's own branches merged since a time, newest first, each with its whole body", async () => {
+		const { github, host, open } = draftsWorld();
+		const older = await open('factory/1-a');
+		const newer = await open('factory/2-b');
+		const before = await open('factory/3-c');
+		const closed = await open('factory/4-d');
+		const person = await open('person/5-e');
+		const forked = await open('factory/6-f');
+		const stillOpen = await open('factory/7-g');
+		await host.editBody(newer, 'What was built.\n\n<!-- nightjar-feature: 2 -->');
+		github.merge(older.id, '2026-11-02T10:00:00Z');
+		github.merge(newer.id, '2026-11-02T11:00:00Z');
+		github.merge(before.id, '2026-10-01T10:00:00Z');
+		github.close(closed.id);
+		github.merge(person.id, '2026-11-02T10:00:00Z');
+		github.fork(forked.id);
+		github.merge(forked.id, '2026-11-02T10:00:00Z');
+		github.calls.length = 0;
+		const found = await host.mergedNightjarPulls('2026-11-01T00:00:00Z');
+		expect(found).toEqual([
+			{
+				pull: newer,
+				branch: 'factory/2-b',
+				body: 'What was built.\n\n<!-- nightjar-feature: 2 -->',
+				mergedAt: '2026-11-02T11:00:00Z'
+			},
+			{
+				pull: older,
+				branch: 'factory/1-a',
+				body: 'Body of factory/1-a',
+				mergedAt: '2026-11-02T10:00:00Z'
+			}
+		]);
+		expect(found.map((m) => m.pull.id)).not.toContain(stillOpen.id);
+		// one read of the closed list, most recently changed first
+		expect(github.calls.map((c) => `${c.method} ${c.path}?${c.query.toString()}`)).toEqual([
+			'GET repos/o/r/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1'
+		]);
+	});
+
+	it('reads the next page only while the page before it changed no earlier than the time', async () => {
+		const row = (n: number, updated: string) => ({
+			...PULL_ROW(n),
+			head: { ref: 'factory/1-a', sha: `head${String(n)}`, repo: { full_name: 'o/r' } },
+			body: '',
+			merged_at: updated,
+			updated_at: updated
+		});
+		const full = (updated: string) => Array.from({ length: 100 }, (_, i) => row(i + 1, updated));
+		const recent = '2026-11-02T10:00:00Z';
+		const pages = (last: string) =>
+			fakeGh(
+				on('GET', 'repos/o/r/pulls', (call) =>
+					ok(call.query.get('page') === '1' ? [...full(recent).slice(1), row(100, last)] : [])
+				)
+			);
+		const stops = pages('2026-10-01T00:00:00Z');
+		await new GitHubCodeHost('o/r', stops.gh, noGit).mergedNightjarPulls('2026-11-01T00:00:00Z');
+		expect(stops.calls).toHaveLength(1);
+		const goesOn = pages(recent);
+		const found = await new GitHubCodeHost('o/r', goesOn.gh, noGit).mergedNightjarPulls(
+			'2026-11-01T00:00:00Z'
+		);
+		expect(goesOn.calls.map((c) => c.query.get('page'))).toEqual(['1', '2']);
+		expect(found).toHaveLength(100);
+	});
+});
+
 // each line stamped with its time, as GitHub writes an Actions log
 const STAMPED_AT = '2026-11-04T06:53:39.1234567Z';
 const stamped = (...lines: string[]) => lines.map((l) => `${STAMPED_AT} ${l}`).join('\n');

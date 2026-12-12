@@ -345,6 +345,52 @@ describe('AzureReposCodeHost.nightjarDrafts conflicts', () => {
 	});
 });
 
+describe('AzureReposCodeHost.mergedNightjarPulls', () => {
+	it("lists the completed pull requests of Nightjar's own branches closed since a time, newest first, each with its whole description", async () => {
+		const { ado, host, open } = drafting();
+		const marker = '<!-- nightjar-feature: 2 -->';
+		const older = await open('factory/1-a');
+		const newer = await open('factory/2-b', `${'Nightjar built it. '.repeat(30)}\n\n${marker}`);
+		const before = await open('factory/3-c');
+		const abandoned = await open('factory/4-d');
+		const person = await open('person/5-e');
+		const forked = await open('factory/6-f');
+		await open('factory/7-g');
+		ado.complete(before.id, undefined, '2026-10-01T10:00:00.000Z');
+		ado.complete(older.id, undefined, '2026-11-02T10:00:00.000Z');
+		ado.complete(newer.id, undefined, '2026-11-02T11:00:00.000Z');
+		ado.abandon(abandoned.id);
+		ado.complete(person.id, undefined, '2026-11-02T10:00:00.000Z');
+		ado.fork(forked.id);
+		ado.complete(forked.id, undefined, '2026-11-02T10:00:00.000Z');
+		const found = await host.mergedNightjarPulls('2026-11-01T00:00:00.000Z');
+		expect(found.map((m) => [m.pull, m.branch, m.mergedAt])).toEqual([
+			[newer, 'factory/2-b', '2026-11-02T11:00:00.000Z'],
+			[older, 'factory/1-a', '2026-11-02T10:00:00.000Z']
+		]);
+		// the list cuts a description short, so the marker at its end is read from the pull request itself
+		expect(found[0]?.body).toContain(marker);
+	});
+
+	it('asks Azure Repos for the completed ones closed since the time, a page at a time', async () => {
+		const { ado, host, open } = drafting();
+		for (let n = 1; n <= 102; n += 1) {
+			const pull = await open(`factory/${String(n)}-x`);
+			ado.complete(pull.id, undefined, '2026-11-02T10:00:00.000Z');
+		}
+		const found = await host.mergedNightjarPulls('2026-11-01T00:00:00.000Z');
+		expect(found).toHaveLength(102);
+		const lists = ado.asked
+			.map((c) => new URL(c.url))
+			.filter((u) => u.pathname.endsWith('/pullrequests') && u.searchParams.has('$skip'))
+			.map((u) => u.searchParams);
+		expect(lists.map((q) => q.get('$skip'))).toEqual(['0', '100']);
+		expect(lists[0]?.get('searchCriteria.status')).toBe('completed');
+		expect(lists[0]?.get('searchCriteria.queryTimeRangeType')).toBe('closed');
+		expect(lists[0]?.get('searchCriteria.minTime')).toBe('2026-11-01T00:00:00.000Z');
+	});
+});
+
 describe('AzureReposCodeHost.nightjarDrafts', () => {
 	it("lists the open drafts on Nightjar's branches oldest first, each with its whole description and head", async () => {
 		const { ado, host, open } = drafting();
