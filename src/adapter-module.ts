@@ -39,7 +39,8 @@ const LONE_METHODS = [
 	'referenced',
 	'explorations',
 	'addMark',
-	'mirrorStanding'
+	'mirrorStanding',
+	'featureOf'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.
@@ -75,6 +76,7 @@ const CODE_HOST_METHODS: Record<
 		| 'postReview'
 		| 'questions'
 		| 'mergedPulls'
+		| 'mergedNightjarPulls'
 		| 'commitChecks'
 		| 'attachEvidence'
 		| 'markPull'
@@ -134,7 +136,8 @@ const CODE_HOST: Kind = {
 		'questions',
 		'commitChecks',
 		'attachEvidence',
-		'markPull'
+		'markPull',
+		'mergedNightjarPulls'
 	]
 };
 

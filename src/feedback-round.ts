@@ -9,7 +9,7 @@ import type {
 	PullCommit,
 	ChoiceQuestion
 } from './code-host.js';
-import type { CodingAgent, FeedbackOutcome } from './coding-agent.js';
+import type { CodingAgent, FeedbackOutcome, ModelEffort } from './coding-agent.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
@@ -90,6 +90,8 @@ export interface FeedbackRoundContext {
 	readonly resume?: () => Promise<CutState | null>;
 	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
 	readonly keep?: (state: CutState) => Promise<void>;
+	// the model and effort of the Feature's Workflow, which the round's Session runs on in place of the repo's defaults; left out on no Workflow
+	readonly workflowDefaults?: ModelEffort;
 }
 
 const NONE: FeedbackRoundEnd = { kind: 'none' };
@@ -217,6 +219,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 				feedback: given,
 				...(picks.questions.length === 0 ? {} : { questions: picks.questions }),
 				diff,
+				...(ctx.workflowDefaults === undefined ? {} : { workflowDefaults: ctx.workflowDefaults }),
 				...(resumed === null ? {} : { cut: resumed.session }),
 				budgetUsd: t.budgetUsd,
 				...(t.minutes === undefined ? {} : { minutes: t.minutes })

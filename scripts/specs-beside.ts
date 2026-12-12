@@ -13,7 +13,6 @@ export const GRANDFATHERED = new Set([
 	'src/github/trust.ts',
 	'src/log-tail.ts',
 	'src/main.ts',
-	'src/review-round.ts',
 	'src/signals.ts',
 	'src/skills.ts',
 	'src/tracker.ts'
@@ -25,7 +24,7 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
-		"the change adds types only (the Choice re-export, Feedback's pick, ChoiceQuestion) and the optional questions method on the CodeHost interface; what they carry is specced in src/prompt.spec.ts, src/review-threads.spec.ts and the Review threads contract each Code host's spec runs"
+		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface; `nightjarPulls`, the one behaviour its spec holds, is unchanged by either. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts and the Review threads contract cover what uses them.'
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.

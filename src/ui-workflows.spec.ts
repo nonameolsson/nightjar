@@ -224,7 +224,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(notes(design)).toEqual(['after each Ticket', 'after all Tickets']);
 	});
 
-	it("holds a Workflow's page in order: its heading, the other Workflows, the build loop with its map, table, legend and box details, then what it adds and where a person comes in", async () => {
+	it("holds a Workflow's page in order: its heading, the other Workflows, the build loop with its map, table and box details, then what it adds and where a person comes in", async () => {
 		write(ALL_ON);
 		const html = await page();
 		for (const id of ids(html)) {
@@ -236,7 +236,6 @@ describe('nightjar ui Workflows page', () => {
 				'<button type="button" data-show="table" aria-pressed="false">Table</button>',
 				'<svg class="wm-svg"',
 				'<div class="scroll wf-table wf-stack"><table>',
-				'<ul class="wf-legend" aria-label="Legend">',
 				'<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p><section class="wf-box"',
 				'<div class="wf-side">',
 				'<h2 id="own">What it adds to the loop</h2>',
@@ -258,7 +257,7 @@ describe('nightjar ui Workflows page', () => {
 				'<button type="button" data-show="map" aria-pressed="true">Map</button>'
 			);
 			expect(STYLE).toContain(
-				'.wf-loop[data-view="map"] .wf-table, .wf-loop[data-view="table"] :is(.wf-map, .wf-key) { display: none; }'
+				'.wf-loop[data-view="map"] .wf-table, .wf-loop[data-view="table"] .wf-map { display: none; }'
 			);
 		}
 		// with one Workflow there is no other to go to
@@ -1223,6 +1222,45 @@ describe('nightjar ui Workflows page', () => {
 		write({ ...CAPS_LEFT_OUT, model: 'sonnet' });
 		const one = detailOf(await mapOf('design'), 'Build each Ticket').facts;
 		expect(one).toMatchObject({ Model: 'sonnet', Effort: "the Coding agent's own default" });
+	});
+
+	it('shows a Workflow’s description under its name on the ledger and on its own page, escaped, and nothing for a Workflow without one', async () => {
+		const design = CAPS_LEFT_OUT.workflows.design;
+		write({
+			...CAPS_LEFT_OUT,
+			workflows: {
+				design: { ...design, description: 'Pages & <forms>: pick it for a UI change.' },
+				plain: { ...design }
+			}
+		});
+		const line = '<p class="wf-desc">Pages &#38; &#60;forms&#62;: pick it for a UI change.</p>';
+		const ledger = await page();
+		expect(ledger).toContain(line);
+		expect(ledger.split('class="wf-desc"')).toHaveLength(2);
+		// under the name, before how a Feature gets it
+		const row = ledger.slice(ledger.indexOf('<li class="wf-row" id="design">'));
+		expect(row.indexOf('wf-desc')).toBeGreaterThan(row.indexOf('<h2>'));
+		expect(row.indexOf('wf-desc')).toBeLessThan(row.indexOf('wf-gets'));
+		expect(await mapOf('design')).toContain(line);
+		expect(await mapOf('plain')).not.toContain('wf-desc');
+	});
+
+	it('shows a Workflow’s own model on the boxes a Feature on it builds with, each key on its own, and never on the Review or the Preflight', async () => {
+		const design = CAPS_LEFT_OUT.workflows.design;
+		write({
+			...CAPS_LEFT_OUT,
+			model: 'sonnet',
+			effort: 'high',
+			review: { model: 'haiku' },
+			workflows: { design: { ...design, model: 'opus' } }
+		});
+		const map = await mapOf('design');
+		const of = (name: string) => detailOf(map, name).facts;
+		for (const name of ['Build each Ticket', 'Feedback round', 'Pull-check fix', 'Conflict fix'])
+			expect(of(name), name).toMatchObject({ Model: 'opus', Effort: 'high' });
+		expect(of('Review')).toMatchObject({ Model: 'haiku', Effort: 'high' });
+		expect(of('Review rounds')).toMatchObject({ Model: 'haiku', Effort: 'high' });
+		expect(of('Preflight')).toMatchObject({ Model: 'sonnet', Effort: 'high' });
 	});
 
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {

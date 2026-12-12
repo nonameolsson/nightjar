@@ -176,7 +176,7 @@ describe('the Fleet over several repos', () => {
 		);
 		expect(shelves).toEqual([API, HOME, WEB]);
 		expect(page).toContain(
-			`<h3><span class="clip" title="${API}">${API}</span> <small>1 Feature, 1 Build, $0.00 today</small></h3>`
+			`<h3><span class="clip" title="${API}">${API}</span> <small>1 Feature, $0.00 today</small></h3>`
 		);
 	});
 
@@ -488,7 +488,11 @@ describe('the Fleet over several repos', () => {
 		expect(stat(page, 'building')).toBe('1');
 		expect(stat(page, 'queued')).toBe('0');
 		expect(stat(page, 'failed')).toBe('0');
-		expect(page).toContain('<span>spent today</span> <b>$0.00</b> <small>in 1 repo</small>');
+		// with one repo the spend is that repo's, so there is no fold to open
+		expect(page).toContain(
+			'<div class="stat" data-stat="spent"><span>spent today</span> <b>$0.00</b></div>'
+		);
+		expect(page).not.toContain('<details class="spend"');
 	});
 
 	it('reads the repos again for each drawing, so a repo a run fetched shows at once', async () => {

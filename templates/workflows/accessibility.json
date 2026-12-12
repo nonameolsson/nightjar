@@ -1,4 +1,5 @@
 {
+	"description": "Adds an accessibility audit of the UI code the Feature changed and a fix for what it finds. Pick it for a Feature that changes screens, forms or components.",
 	"steps": [
 		{
 			"name": "a11y-audit",

@@ -355,7 +355,9 @@ describe('the Fleet’s Sweep grid', () => {
 							row('3', 'merged', null, 'in release'),
 							row('4', 'merged', null, 'not yet'),
 							row('5', 'merged', null, 'no release branch'),
-							row('6', 'closed', 'red', null)
+							row('6', 'closed', 'red', null),
+							{ ...row('7', 'draft', 'red', null), conflict: true, changes: true },
+							{ ...row('8', 'draft', null, null), conflict: true }
 						]
 					}
 				])
@@ -390,6 +392,13 @@ describe('the Fleet’s Sweep grid', () => {
 			'<span class="pf chk red"><svg class="fm"'
 		);
 		expect(cell(rowOf(grid, '4'), 'col-release')).toContain('data-release="not-yet"');
+		// in the Pull request column, a conflict and changes requested sit beside the Pull checks, worst first, with the marks every view draws them with
+		expect(words('7', 'col-checks')).toBe('conflict Red changes requested');
+		expect(cell(rowOf(grid, '7'), 'col-checks')).toMatch(
+			/^<span class="pfs"><span class="pf cf">[^]*<\/span> <span class="pf chk red">[^]*<\/span> <span class="pf ask">[^]*<\/span><\/span>$/
+		);
+		// with no Pull checks known, they still show
+		expect(words('8', 'col-checks')).toBe('conflict');
 	});
 
 	it('draws no grid and offers no Sweep filter while the page reads no Sweep', async () => {

@@ -288,6 +288,27 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([standards, old]);
 	});
 
+	it('reads a hand-back with the Blocking Features it recorded, and one with a spoiled list as recording none', () => {
+		const root = join(dir, 'app');
+		const handed: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'its Tickets wait on another Feature: #10',
+			cause: 'question',
+			blocking: ['10']
+		};
+		const spoiled = { ...handed, at: at(12), blocking: 'ten' };
+		const logbook = fileLogbook(root);
+		logbook.write(handed);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(spoiled)}\n`);
+		const read = logbook.read('1') ?? [];
+		expect(read[0]).toEqual(handed);
+		expect(read[1]).toMatchObject({ kind: 'handed', at: at(12) });
+		expect(read[1]?.kind === 'handed' ? read[1].blocking : 'not handed').toBeUndefined();
+	});
+
 	it('reads a hand-back and a fault with their Cause, and ones written before Causes were, or naming one it does not know, with none', () => {
 		const root = join(dir, 'app');
 		const handed: LogbookEntry = {

@@ -6,7 +6,7 @@ Nightjar ignores every issue until a person promotes it. A Feature is built only
 
 ## Steps
 
-1. Run `nightjar init`, then commit `factory.json` and a `.gitignore` that lists `.factory/` ([`nightjar init` in full](first-feature.md#nightjar-init-in-full)).
+1. Run `nightjar init`, then commit `factory.json` and a `.gitignore` that lists `.factory/` ([`nightjar init` in full](init.md)).
 2. Run `nightjar doctor` and fix each `FAIL`.
 3. Pick the few issues worth automating. Leave the rest alone.
 4. Turn each pick into a Feature with Tickets that meet the [Ticket contract](../ticket-contract.md). An old issue rarely does: it has no acceptance criteria and no blocking links. Write it as a Feature file, link the old issue from the spec, and make it with `nightjar create --dry-run FILE`, then `nightjar create FILE` ([Write a Feature](write-a-feature.md)). The `/nightjar:feature` skill can start from the old issue's references: it reads each issue and its comments, writes `Replaces <reference>.` into the spec, and after `nightjar create` offers to comment on the old issue and close it as not planned. Close the old issue once the Feature carries its work.

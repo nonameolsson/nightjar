@@ -160,6 +160,27 @@ describe('GitHubTracker', () => {
 		expect(github.calls.filter((c) => c.path === 'repos/o/r/issues')).toHaveLength(2);
 	});
 
+	it('names the Feature that owns an issue: its sub-issue parent, itself when it has sub-issues, none for neither', async () => {
+		const { gh } = fakeGh(
+			on(
+				'GET',
+				'repos/o/r/issues/4',
+				ok(
+					rawIssue(4, {
+						sub_issues_summary: { total: 0 },
+						parent_issue_url: 'https://api.github.com/repos/o/r/issues/1'
+					})
+				)
+			),
+			on('GET', 'repos/o/r/issues/1', ok(rawIssue(1, { sub_issues_summary: { total: 2 } }))),
+			on('GET', 'repos/o/r/issues/7', ok(rawIssue(7, { sub_issues_summary: { total: 0 } })))
+		);
+		const feature = { id: '1', title: 'Issue 1', body: 'the body' };
+		expect(await tracker(gh).featureOf('4')).toEqual(feature);
+		expect(await tracker(gh).featureOf('1')).toEqual(feature);
+		expect(await tracker(gh).featureOf('7')).toBeNull();
+	});
+
 	it('reads a lone issue as its own one Ticket, ready with no ready Signal, with its blockers', async () => {
 		const { gh, calls } = fakeGh(
 			on(
@@ -960,5 +981,18 @@ describe('GitHubTracker referenced', () => {
 		const { tracker: t } = world('See #2.');
 		await expect(t.referenced('77', 5)).rejects.toThrow(GitHubFailure);
 		await expect(t.referenced('PROJ-1', 5)).rejects.toThrow(GitHubFailure);
+	});
+});
+
+describe('GitHubTracker standing', () => {
+	it('says a closed issue is closed, and says nothing of an open one', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const id = String(
+			github.issue({ title: 'One', body: '', state: 'open', labels: [], assignees: [] })
+		);
+		const t = tracker(github.gh);
+		expect((await t.standing(id)).closed).toBeUndefined();
+		github.close(Number(id));
+		expect((await t.standing(id)).closed).toBe(true);
 	});
 });

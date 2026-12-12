@@ -8,7 +8,7 @@ import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
-import { localDay, onNoFeature, type Entry } from './spend.js';
+import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig, publishOn } from './config.js';
@@ -38,7 +38,16 @@ import {
 import { AXIS_NAMES } from './prompt.js';
 import { firstOpenIssueLine } from './review-choices.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import { escape, html, joinHtml, scriptElement, splitHtml, withCode, type Html } from './html.js';
+import {
+	escape,
+	html,
+	headScriptElement,
+	joinHtml,
+	scriptElement,
+	splitHtml,
+	withCode,
+	type Html
+} from './html.js';
 import {
 	EXTERNAL,
 	featureHref,
@@ -97,7 +106,8 @@ import {
 	type StepStands
 } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
-import { CAUSES, causeWords, type Cause } from './cause.js';
+import { CAUSES, causeWords, type Cause, type CauseAct } from './cause.js';
+import { offlineWords } from './offline.js';
 import type { Retrying } from './passing-retry.js';
 import type {
 	Doing,
@@ -115,6 +125,15 @@ import { buildOfSession, featureStart, readStatus, statusPath } from './status.j
 import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
+import { readNewestSurvey } from './survey-file.js';
+import { NO_MAKER, NO_MAKING, SURVEY_SCRIPT, surveyTab, type SurveyMaking } from './ui-survey.js';
+import {
+	makeCandidate,
+	noPresses,
+	SURVEY_MAKE_PATH,
+	type FeatureMaker,
+	type MakeAnswer
+} from './ui-survey-make.js';
 import {
 	pullFacts,
 	pullsView,
@@ -178,6 +197,7 @@ import { STAGE_TEXT, type BuildCost, type Stage } from './build-cost.js';
 import { STATE_TEXT, stoppedAt, type BuildStage } from './build-stages.js';
 import {
 	draftOf,
+	moverOf,
 	NO_HISTORY,
 	STANDINGS,
 	standingOf,
@@ -196,16 +216,18 @@ import {
 	runCard,
 	stateIcon,
 	standingLine,
+	mergedLine,
+	withMerge,
 	standingOf as partStandingOf,
 	type DraftRead,
 	type EntriesHtml
 } from './ui-logbook-map.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
-import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
+import { MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
+import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
 import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
 import {
@@ -217,6 +239,14 @@ import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
+import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
+import {
+	HOW_VIEWS,
+	handbookPage as handbookContent,
+	howBox,
+	howButton,
+	type HowPlace
+} from './ui-handbook.js';
 import {
 	browserScript,
 	joinScripts,
@@ -229,10 +259,13 @@ export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
 
 // What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
+// The theme switch's script runs here, in the head, so a held theme is set before the body is drawn (src/browser/theme.ts)
+const THEME_SCRIPT = browserScript('theme');
 const APP_HEAD = joinHtml([
 	html`<link rel="manifest" href="${MANIFEST_PATH}">`,
-	html`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">`,
-	html`<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191919">`
+	html`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f5f3">`,
+	html`<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131312">`,
+	headScriptElement(THEME_SCRIPT)
 ]);
 
 export interface Ui {
@@ -273,6 +306,8 @@ export interface UiOptions {
 	readonly limits?: FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
+	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
+	readonly features?: () => Promise<FeatureMaker | string>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
 	// the Sweeps and what their Features' pull requests stand at (docs/adr/0023), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
@@ -315,6 +350,8 @@ type Lists =
 			readonly opens: boolean;
 			// what the Tracker shows of the Features a run took here and left unended, which neither the Queue nor Waiting on you holds; undefined with no Tracker read
 			readonly taken: ReadonlyMap<string, Taken> | undefined;
+			// the Blocking Features each Feature waits on, by its id, as the Tracker read found them; undefined with no Tracker read
+			readonly blocking: ReadonlyMap<string, readonly string[]> | undefined;
 	  }
 	// what the page says in their place
 	| { readonly known: false; readonly empty: Html };
@@ -341,7 +378,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			person: last.person,
 			at: last.at,
 			opens,
-			taken: last.taken
+			taken: last.taken,
+			blocking: last.blocking
 		};
 	}
 	if (on) {
@@ -353,7 +391,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			person: undefined,
 			at: status?.refreshedAt,
 			opens,
-			taken: undefined
+			taken: undefined,
+			blocking: undefined
 		};
 	}
 	if (tracker === undefined) return { known: false, empty: OFF };
@@ -362,9 +401,13 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 		empty:
 			tracker.fault === null
 				? html`<p class="empty">reading the Tracker</p>`
-				: html`<p class="empty">could not read the Tracker: ${escape(tracker.fault.why)}</p>`
+				: html`<p class="empty" title="${escape(tracker.fault.why)}">could not read the Tracker: ${escape(offlineWords(tracker.fault.why))}</p>`
 	};
 }
+
+// A read that failed, as the run header says it: a lost connection in a few words, with the whole fault kept for a hover
+const staleHtml = (lead: Html, why: string): Html =>
+	html` <span class="read stale" title="${escape(why)}">${lead}${escape(offlineWords(why))}</span>`;
 
 // When the page last read the Tracker; after a failed read, the lists it kept are marked with their age.
 function trackerRead(tracker: TrackerLists | undefined): Html {
@@ -373,12 +416,15 @@ function trackerRead(tracker: TrackerLists | undefined): Html {
 	if (last === null) {
 		return fault === null
 			? html` <span class="read">reading the Tracker</span>`
-			: html` <span class="read stale">could not read the Tracker: ${escape(fault.why)}</span>`;
+			: staleHtml(html`could not read the Tracker: `, fault.why);
 	}
 	const read = html`Tracker read <time datetime="${escape(last.at)}">${escape(clock(last.at))}</time>`;
 	return fault === null
 		? html` <span class="read">${read}</span>`
-		: html` <span class="read stale">${read}, <time data-since="${escape(last.at)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: ${escape(fault.why)}</span>`;
+		: staleHtml(
+				html`${read}, <time data-since="${escape(last.at)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: `,
+				fault.why
+			);
 }
 
 // When the page last read the Code host's pull requests; after a failed read, the lists it kept are marked with their age, as the Tracker's are.
@@ -411,12 +457,15 @@ function pullsRead(code: PullsView | undefined): Html {
 	if (cache === null) {
 		return fault === null
 			? html` <span class="read">reading the Code host</span>`
-			: html` <span class="read stale">could not read the Code host: ${escape(fault.why)}</span>`;
+			: staleHtml(html`could not read the Code host: `, fault.why);
 	}
 	const read = html`Code host read <time datetime="${escape(cache.readAt)}">${escape(clock(cache.readAt))}</time>`;
 	return fault === null
 		? html` <span class="read">${read}</span>`
-		: html` <span class="read stale">${read}, <time data-since="${escape(cache.readAt)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: ${escape(fault.why)}</span>`;
+		: staleHtml(
+				html`${read}, <time data-since="${escape(cache.readAt)}"></time> ago; could not read it at <time datetime="${escape(fault.at)}">${escape(clock(fault.at))}</time>: `,
+				fault.why
+			);
 }
 
 function header(
@@ -443,7 +492,7 @@ function header(
 		typeof account?.name === 'string' && account.name !== ''
 			? html` <span class="account">signed in as ${escape(account.name)}</span>`
 			: html``;
-	return html`<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>${heldHtml(held)}`;
+	return html`<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}${HOW_BUTTONS}</header>${heldHtml(held)}`;
 }
 
 // What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
@@ -846,10 +895,18 @@ interface WaitingTicket extends WaitingItem {
 	readonly handBack?: HandBack;
 }
 
+// A Blocking Feature a card names ("Waits on Feature #471"): its id, and how `#471` opens when the Feature is on the page, in its drawer, which also reads the Feature's spec and Tickets from the Tracker when `read`; left out, it links to the Feature on the Tracker.
+interface WaitsOn {
+	readonly id: string;
+	readonly drawer?: { readonly read: boolean };
+}
+
 // A Feature as a view draws it; every view reads this one list.
 interface FeatureCard {
 	readonly id: string;
 	readonly title?: string;
+	// the Blocking Features it waits on, which a Shelf, Queue, Waiting on you or Pull request card names; never on a Building or Merged card
+	readonly waits?: readonly WaitsOn[];
 	// the Tickets that wait on a person, with why
 	readonly waitingTickets: readonly WaitingTicket[];
 	// Tickets built of the Feature's Tickets; null when there is no count to show
@@ -1046,7 +1103,7 @@ const PERSON_FIRST: readonly Standing[] = [
 
 // What a Feature waiting for its next try after a passing fault says, in the Board's Queue, the Table and Today's Running alike: its Cause's label, the fault's first line, and the try that comes with when it starts. As a countdown the browser counts when `marked`, else as the time of day.
 function retryHtml(retry: Retrying, marked: boolean): Html {
-	const first = retry.why;
+	const first = offlineWords(retry.why);
 	const line = first.length > CAUSE_MAX ? `${first.slice(0, CAUSE_MAX - 1).trimEnd()}…` : first;
 	const reason = line === '' ? html`` : html`: ${escape(line)}`;
 	const when = marked
@@ -1098,12 +1155,13 @@ const MOVER_SHOWN = { you: 'you', nightjar: 'Nightjar' } as const satisfies Read
 	Record<Mover, string>
 >;
 
-// Who moves next, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. A card (`p`) shows its word beside the mark; the Table's cell (`span`) keeps the mark alone, after the Standing's word on its one line. Nothing for a card with no next move (Merged).
-function moverHtml(card: FeatureCard, tag: 'p' | 'span' = 'p'): Html {
+// Who moves next, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. A card (`p`) shows its word beside the mark; a `span` keeps the mark alone unless `said`. Nothing for a card with no next move (Merged).
+function moverHtml(card: FeatureCard, tag: 'p' | 'span' = 'p', said = tag === 'p'): Html {
 	const next = card.answer?.next;
 	if (next === undefined) return html``;
-	const shown =
-		tag === 'p' ? html`<span class="mw" aria-hidden="true">${MOVER_SHOWN[next]}</span>` : html``;
+	const shown = said
+		? html`<span class="mw" aria-hidden="true">${MOVER_SHOWN[next]}</span>`
+		: html``;
 	return html`<${tag} class="mover ${next}" title="Moves next: ${MOVER_WORD[next]}"><i class="mv"></i>${shown}<span class="sr">Moves next: ${MOVER_WORD[next]}</span></${tag}>`;
 }
 
@@ -1194,7 +1252,7 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 			return html`<li class="seg ${s.state}" title="${text}"><span class="sr">${text}</span></li>`;
 		})
 	);
-	// a build in flight, on its card, names every stage under its segment, so what the build has done and has still to do reads without the Key or the Logbook; the stage it is in is said in words
+	// a build in flight, on its card, names every stage under its segment, so what the build has done and has still to do reads without How this works or the Logbook; the stage it is in is said in words
 	if (caption && card.stages !== undefined && stages.some((s) => s.state === 'running'))
 		return html`<ol class="stepsbar named" aria-label="Steps bar of ${of}">${joinHtml(
 			stages.map((s) => {
@@ -1206,12 +1264,6 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 		)}</ol>`;
 	return html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
 }
-
-const STEPS_LEGEND = html`<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${joinHtml(
-	(['passed', 'retried', 'failed', 'running', 'stopped', 'notReached', 'notNeeded'] as const).map(
-		(s) => html`<span><i class="seg ${s}"></i>${escape(STATE_TEXT[s])}</span>`
-	)
-)}</p>`;
 
 interface Features {
 	// each is undefined while the lists are not known or not read yet
@@ -1660,21 +1712,62 @@ function features(
 	// the Tracker counts its Shelf, which held those the rule moved off it, and lists at most SHELF_MAX of it
 	const total = shelved?.total ?? 0;
 	const moved = (shelfCards?.length ?? 0) - (shelf?.length ?? 0);
+	return withWaits(
+		{
+			// each with its place among those that stand in the Queue
+			queue: queue?.filter(standsIn('queue')).map((q, i) => placed({ ...q, place: i + 1 })),
+			building: building.map(placed),
+			waiting: [...waiting.filter(standsIn('waiting')).map(placed), ...failed.sort(newest)],
+			waitingRead: found !== undefined,
+			trackerCannotList: found?.trackerCannotList ?? false,
+			pull: pulls.sort(newest),
+			merged,
+			// the Tracker's order, newest update first, which its contract suite holds it to
+			shelf: shelf?.map(placed),
+			shelfTotal: total - moved,
+			shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
+			shelfCannotList: shelved === null,
+			standings: answers
+		},
+		lists.known ? lists.blocking : undefined
+	);
+}
+
+// Marks the cards of the Mats that name a Blocking Feature (Shelf, Queue, Waiting on you, Pull request) with the ones their Feature waits on (`blocking`, by id); a Building or Merged card is left as it is. A Blocking Feature that has a card on the page, with a drawer, opens that drawer.
+function withWaits(
+	all: Features,
+	blocking: ReadonlyMap<string, readonly string[]> | undefined
+): Features {
+	if (blocking === undefined || blocking.size === 0) return all;
+	const cards: readonly FeatureCard[] = [
+		...all.building,
+		...all.waiting,
+		...all.pull,
+		...(typeof all.merged === 'string' ? [] : all.merged),
+		...(all.queue ?? []),
+		...(all.shelf ?? [])
+	];
+	// the title's own rule: a button for a card the page can open
+	const openable = new Map(
+		cards
+			.filter((c) => c.id !== '' && (c.opens === true || c.answer !== undefined))
+			.map((c) => [c.id, { read: c.opens === true }] as const)
+	);
+	const mark = <C extends FeatureCard>(card: C): C => {
+		const ids = blocking.get(card.id) ?? [];
+		if (ids.length === 0) return card;
+		const waits = ids.map((id): WaitsOn => {
+			const drawer = openable.get(id);
+			return drawer === undefined ? { id } : { id, drawer };
+		});
+		return { ...card, waits };
+	};
 	return {
-		// each with its place among those that stand in the Queue
-		queue: queue?.filter(standsIn('queue')).map((q, i) => placed({ ...q, place: i + 1 })),
-		building: building.map(placed),
-		waiting: [...waiting.filter(standsIn('waiting')).map(placed), ...failed.sort(newest)],
-		waitingRead: found !== undefined,
-		trackerCannotList: found?.trackerCannotList ?? false,
-		pull: pulls.sort(newest),
-		merged,
-		// the Tracker's order, newest update first, which its contract suite holds it to
-		shelf: shelf?.map(placed),
-		shelfTotal: total - moved,
-		shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
-		shelfCannotList: shelved === null,
-		standings: answers
+		...all,
+		waiting: all.waiting.map(mark),
+		pull: all.pull.map(mark),
+		queue: all.queue?.map(mark),
+		shelf: all.shelf?.map(mark)
 	};
 }
 
@@ -1690,6 +1783,18 @@ function titleHtml(card: FeatureCard): Html {
 	const text = title === undefined ? UNTITLED : escape(title);
 	const shows = reads ? 'its spec and Tickets' : 'where it is';
 	return html`<button type="button" class="open" data-feature="${escape(id)}"${reads ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: ${shows}">${text}</button>`;
+}
+
+// What a card says of the Blocking Features it waits on, one Muted line among its facts and no mark: "Waits on Feature #471", "Waits on Features #471, #480". `#471` opens that Feature's drawer when it is on the page, else its page on the Tracker; nothing for a card that waits on none.
+function waitsHtml(card: FeatureCard, links: Links): Html {
+	const waits = card.waits ?? [];
+	if (waits.length === 0) return html``;
+	const each = waits.map((w) => {
+		if (w.drawer === undefined) return idHtml(w.id, links);
+		const text = escape(idText(w.id));
+		return html`<button type="button" class="open" data-feature="${escape(w.id)}"${w.drawer.read ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${text}: ${w.drawer.read ? 'its spec and Tickets' : 'where it is'}">${text}</button>`;
+	});
+	return html`<p class="meta waits">Waits on ${waits.length === 1 ? 'Feature' : 'Features'} ${joinHtml(each, html`, `)}</p>`;
 }
 
 const feature = (card: FeatureCard, links: Links) =>
@@ -1730,6 +1835,9 @@ function causeHtml(card: WaitingCard): Html {
 	// a Feature handed back for its Review says its first Open issue, not the reason's words
 	const open = firstOpenIssueLine(card.handBack?.open);
 	if (open !== null) return html`<p class="cause open-issue">${escape(open)}</p>`;
+	// a Feature handed back for its Blocking Features says what they ask of the person; the drawer holds the recorded reason
+	const blocked = blockedSentence(card);
+	if (blocked !== null) return html`<p class="cause">${escape(blocked)}</p>`;
 	const raw = (card.handBack?.why ?? '').trim();
 	if (raw === '') return html``;
 	const head = raw.split('\n')[0]?.trim() ?? '';
@@ -1751,9 +1859,61 @@ function cardCause(card: WaitingCard): Cause {
 const causeLabelHtml = (card: WaitingCard): Html =>
 	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>`;
 
-// The action a waiting Feature's card gives: Answer on the Tracker for a Signal that asks the person, Give the Go for a Stranded Feature, which has no Signal to answer; none for a failed build, or where the Tracker has no page for it
-function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): Html {
-	return card.answer?.stranded === undefined ? actionLink(u, links) : giveTheGo(card, links);
+// Where a row's actions may lead: `pull`, the url of the Feature's pull request, which a row that links it already leaves out; `opens`, false where no drawer opens from a button (the drawer itself, the Table, a Logbook page)
+interface ActsAt {
+	readonly pull?: string;
+	readonly opens: boolean;
+}
+
+// The actions a Feature that waits on the person gives, in the order of its Cause's acts (cause.ts), so the button is where its move is made: Answer for a question, the Feature on the Tracker for Out of reach, its pull request for a move made there, Give the Go for one the machine's next run makes, its drawer where the page must show more first. A Feature handed back for its Blocking Features has no question to answer: Give the Go, once they merge. One whose Cause nothing recorded keeps Answer where a Signal asks the person. An act with nowhere to lead (no pull request, a Tracker the page cannot link, no drawer) is left out.
+function causeActions(
+	card: FeatureCard,
+	cause: Cause,
+	u: Unblock | null,
+	blocked: boolean,
+	links: Links,
+	at: ActsAt
+): Html {
+	const acts: readonly CauseAct[] = blocked
+		? ['go']
+		: cause === 'unknown' && u !== null
+			? ['feature', 'answer']
+			: causeWords(cause).acts;
+	const target = u?.target ?? card.id;
+	const href = target === '' ? null : links.issue(target);
+	const one = (act: CauseAct): Html => {
+		switch (act) {
+			case 'answer':
+				return href === null
+					? html``
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(target))} on ${escape(onTracker(links))}">Answer</a>`;
+			case 'tracker':
+				return href === null
+					? html``
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL}>Open on ${escape(onTracker(links))}</a>`;
+			case 'pull':
+				return at.pull === undefined ? html`` : pullLinkHtml(at.pull, html`Open pull request`);
+			case 'go':
+				return giveTheGo(card, links);
+			case 'feature':
+				return !at.opens || card.id === ''
+					? html``
+					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
+		}
+	};
+	const given = joinHtml(acts.map(one));
+	// a move made where the page has no link (a Review with no draft yet) still opens the drawer, which holds what the page knows
+	return given === '' && !acts.includes('feature') ? one('feature') : given;
+}
+
+// The actions a waiting Feature gives, by its Cause, with its pull request where its failed run left one
+function waitingAction(
+	card: WaitingCard,
+	u: Unblock | null,
+	links: Links,
+	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
+): Html {
+	return causeActions(card, cardCause(card), u, blockedSentence(card) !== null, links, at);
 }
 
 // A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
@@ -1766,6 +1926,7 @@ function waitingCard(card: WaitingCard, links: Links): Html {
 		progressHtml(card.progress),
 		joinHtml([
 			whyHtml(card, u),
+			waitsHtml(card, links),
 			stoppedHtml(card),
 			notesHtml(card),
 			pullHtml(card),
@@ -2012,7 +2173,11 @@ function moveAction(card: Card, links: Links): Html {
 			const u = unblock(waiting, links);
 			// a Stranded Feature has no Signal to answer: its label's sentence leads, as on its card
 			const label = a.stranded === undefined ? html`` : html`<p>${escape(STRANDED)}</p>`;
-			return html`${label}<p>${escape(remedyText(waiting, u))}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links)}`;
+			const at = {
+				opens: false,
+				...(waiting.pull === undefined ? {} : { pull: waiting.pull.url })
+			};
+			return html`${label}<p>${escape(remedyText(waiting, u))}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links, at)}`;
 		}
 		case 'pull': {
 			// a card that is no pull request card has no pull request to link
@@ -2022,7 +2187,7 @@ function moveAction(card: Card, links: Links): Html {
 			const facts = pullDrawerFacts(p);
 			if (p.back !== undefined) {
 				const u = unblock(p.back, links);
-				return html`<p>${escape(remedyText(p.back, u))}</p>${waitingMore(p.back, true)}${waitingTicketsHtml(p.back, links)}${waitingAction(p.back, u, links)}${link}${facts}`;
+				return html`<p>${escape(remedyText(p.back, u))}</p>${waitingMore(p.back, true)}${waitingTicketsHtml(p.back, links)}${waitingAction(p.back, u, links, { opens: false })}${link}${facts}`;
 			}
 			if (a.next === 'nightjar')
 				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}${facts}`;
@@ -2157,7 +2322,7 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 		card,
 		links,
 		count,
-		html`${place}${notesHtml(card)}${pullHtml(card)}${earlierHtml(card)}`,
+		html`${place}${waitsHtml(card, links)}${notesHtml(card)}${pullHtml(card)}${earlierHtml(card)}`,
 		est
 	);
 }
@@ -2224,7 +2389,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 		back === undefined
 			? pullLinkHtml(card.url, html`Open pull request`, true)
 			: joinHtml([
-					waitingAction(back, unblock(back, links), links),
+					waitingAction(back, unblock(back, links), links, { opens: true }),
 					pullLinkHtml(card.url, html`Open pull request`, true)
 				]);
 	return nest(
@@ -2232,7 +2397,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Ht
 		card,
 		links,
 		html``,
-		joinHtml([now, notesHtml(card)]),
+		joinHtml([now, waitsHtml(card, links), notesHtml(card)]),
 		actions,
 		'',
 		back === undefined ? '' : pullBackHtml(back),
@@ -2319,7 +2484,7 @@ function shelfCard(card: ShelfCard, links: Links): Html {
 		card,
 		links,
 		html`<p class="meta count">${shelfLine(card)}</p>`,
-		html`${notesHtml(card)}${earlierHtml(card)}`,
+		html`${waitsHtml(card, links)}${notesHtml(card)}${earlierHtml(card)}`,
 		// the date and Give the Go each a flex item, so they sit apart and the button wraps under the date where the card is narrow
 		joinHtml([updated === '' ? html`` : html`<span>${updated}</span>`, giveTheGo(card, links)])
 	);
@@ -2353,9 +2518,6 @@ const STANDING_SENTENCES = {
 	pull: 'Its pull request is open, draft or published.',
 	merged: 'Its pull request merged in the last 7 days.'
 } as const satisfies Readonly<Record<Standing, string>>;
-
-// The Standings in the Board's Key, each with its sentence: the Mats show only their names
-const STANDINGS_KEY = html`<dl class="legend standings">${joinHtml(STANDINGS.map((s) => html`<div><dt>${escape(STANDING_WORDS[s])}</dt><dd>${STANDING_SENTENCES[s]}</dd></div>`))}</dl>`;
 
 // Merged starts folded; the page's script keeps what the person chose in the browser
 const STARTS_FOLDED: Standing = 'merged';
@@ -2409,18 +2571,37 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
-// What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
+// The sentence of a Feature handed back with needs info because Tickets of it wait on Blocking Features, which names each one its build recorded: "Another Feature has to merge first: see to Feature #471, then give the Go again."; null for any other waiting Feature, which needs info alone does not tell from
+function blockedSentence(card: WaitingCard): string | null {
+	const ids = card.handBack?.blocking ?? [];
+	const first = card.waitingTickets[0];
+	if (ids.length === 0 || card.answer?.stranded !== undefined) return null;
+	if ((first?.why ?? card.why) !== NEEDS_INFO) return null;
+	const names = ids.map(idText);
+	const last = names.at(-1) ?? '';
+	const one = names.length === 1;
+	const list = one ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
+	return `${one ? 'Another Feature has' : 'Other Features have'} to merge first: see to ${one ? 'Feature' : 'Features'} ${list}, then give the Go again.`;
+}
+
+// What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same, above its Next step. Only what the page already knows: a Blocking Feature, its recorded Cause's move, the kind of help a Signal asks for, else the failed build
 function remedyText(card: WaitingCard, u: Unblock | null): string {
 	// the card's label says what the next run does; this says why
 	if (card.answer?.stranded !== undefined)
 		return 'The run that took it ended without saying how the Feature stands.';
+	// needs info for a Blocking Feature is no question to answer
+	const blocked = blockedSentence(card);
+	if (blocked !== null) return blocked;
+	// a recorded Cause says the move in the words its Your move row and its Cause's label use
+	const cause = card.handBack?.cause;
+	if (cause !== undefined && cause !== 'unknown') return causeWords(cause).move;
 	if (u === null) return 'Look into why the last build failed, then give the Go again.';
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
 }
 
-// The action the Board's Waiting card gives a Feature (Answer, or Give the Go for a Stranded one), for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
+// The actions the Board's Waiting card gives a Feature, by its Cause, for its Logbook page's Waiting on you line, where no drawer opens; none where it has none (a Tracker not read)
 export function answerOf(
 	feature: string,
 	view: FactoryView,
@@ -2428,7 +2609,9 @@ export function answerOf(
 	tracker?: TrackerLists
 ): Html {
 	const card = waitingCardOf(feature, view, tracker);
-	return card === undefined ? html`` : waitingAction(card, unblock(card, links), links);
+	if (card === undefined) return html``;
+	const at = { opens: false, ...(card.pull === undefined ? {} : { pull: card.pull.url }) };
+	return waitingAction(card, unblock(card, links), links, at);
 }
 
 // The Board's Waiting on you card of a Feature, when it has one
@@ -2445,11 +2628,6 @@ function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists
 	const card = waitingCardOf(feature, view, tracker);
 	if (card?.answer?.stranded === undefined) return html``;
 	return escape(waitingSaid(card, ': '));
-}
-
-function actionLink(u: Unblock | null, links: Links): Html {
-	if (u?.href == null) return html``;
-	return html`<a class="act ext" href="${escape(u.href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(u.target))} on ${escape(onTracker(links))}">Answer</a>`;
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
@@ -2481,8 +2659,6 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): Html {
 	// what happened is the card's plain sentence already; the box holds the how
 	return html`<div class="help" id="help-${escape(card.id)}" hidden><ol>${joinHtml(steps.map((x) => html`<li>${x}</li>`))}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
-
-const LEGEND = html`<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>waiting</span><span><span class="mover you"><i class="mv"></i></span>you move next</span><span><span class="mover nightjar"><i class="mv"></i></span>Nightjar moves next</span></p>`;
 
 // Waiting on you's head says how many Features handed back to the person stand in Pull request (docs/adr/0042), so its count never reads as nothing waiting while one does
 function handedInPull(all: Features): Html | '' {
@@ -2536,7 +2712,7 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 		merged: group('merged', mergedTally(all), mergedBody(all, links))
 	};
 	return joinHtml([
-		html`<div class="board">${keyOf(joinHtml([LEGEND, STEPS_LEGEND, STANDINGS_KEY]))}<div class="cols"><div class="left">`,
+		html`<div class="board"><div class="cols"><div class="left">`,
 		html`<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>State</span><span>Time and cost</span></div>`,
 		html`<div class="mats">${joinHtml(BOARD_ORDER.map((s) => mats[s]))}</div>`,
 		html`</div></div></div>`
@@ -2558,33 +2734,61 @@ const DONE_SHOWN = 8;
 const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | '' = '') =>
 	html`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
 
-// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request the Code host has not said enough of is unknown.
+// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person and one was recorded; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request neither tells is unknown.
 function pullCause(card: PullCard): Cause {
-	if (card.back !== undefined) return cardCause(card.back);
-	if (card.answer?.waitsOnYou === true) return 'unknown';
+	const back = card.back === undefined ? 'unknown' : cardCause(card.back);
+	if (back !== 'unknown') return back;
 	if (card.open?.conflict === true) return 'conflict';
 	if (card.open?.checks === 'red') return 'pullChecks';
 	if (card.open?.changes === true) return 'changes';
 	return 'unknown';
 }
 
-// One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason and the Next step), its Cause's one-sentence move, and the card's own action
-function yourRow(card: FeatureCard, cause: Cause, action: Html, links: Links): Html {
+// One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, and the card's own action. The Cause's move is not said on the row: thirteen rows would repeat "give the Go again" and "on the pull request" beside the buttons that say it, so its sentence is the label's tooltip and the drawer's lead.
+// `move` is a sentence of the Feature's own, said on the row: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason
+function yourRow(
+	card: FeatureCard,
+	cause: Cause,
+	action: Html,
+	links: Links,
+	move: string | null = null,
+	lone = false
+): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
-	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(causeWords(cause).move)}</p>${act}</article>`;
+	// a row alone in its Cause has no head over it: its move leads with the Cause's label
+	const label = lone ? html`<b class="clabel">${causeName(cause)}</b>` : html``;
+	const said = move === null ? html`` : html`${lone ? ' ' : ''}${escape(move)}`;
+	const tip = move === null ? html` title="${escape(causeWords(cause).move)}"` : html``;
+	const line =
+		label === '' && said === '' ? html`` : html`<p class="move"${tip}>${label}${said}</p>`;
+	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
 }
 
-// A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
-const causeGroup = (cause: Cause, rows: readonly Html[]): Html => {
+// What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of
+function unknownMove(card: WaitingCard | undefined, links: Links): string | null {
+	if (card === undefined) return null;
+	const first = (text: string | undefined) => (text ?? '').trim().split('\n')[0]?.trim() ?? '';
+	const line = first(card.handBack?.why) || first(card.handBack?.next?.[0]);
+	if (line === '') return remedyText(card, unblock(card, links));
+	return line.length > CAUSE_MAX ? `${line.slice(0, CAUSE_MAX - 1).trimEnd()}…` : line;
+}
+
+// A Cause's label as Your move names it: a Cause the Code host told of a pull request wears that fact's mark, as the Table and the Board draw it
+const causeName = (cause: Cause): Html => {
 	const label = escape(causeWords(cause).label);
-	// a Cause the Code host told of a pull request wears that fact's mark and chip, as the Table and the Board draw it
 	const fact = CAUSE_FACT[cause];
-	const name =
-		fact === undefined
-			? label
-			: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
-	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${name} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
+	return fact === undefined
+		? label
+		: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
+};
+
+// A group of Your move: its Cause's label and how many rows it holds, at two rows or more; a lone row takes no head, as a head over one row costs a line and says what the row says (its move leads with the label). A `div`, not a `section`, so the band stays the one section.
+const causeGroup = (cause: Cause, rows: readonly ((lone: boolean) => Html)[]): Html => {
+	const [only] = rows;
+	if (rows.length === 1 && only !== undefined)
+		return html`<div class="cgroup lone" data-cause="${cause}">${only(true)}</div>`;
+	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${causeName(cause)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows.map((row) => row(false)))}</div></div>`;
 };
 
 // The Causes that are a fact of a pull request, by that fact's mark
@@ -2596,18 +2800,34 @@ const CAUSE_FACT: Partial<Readonly<Record<Cause, PullMark>>> = {
 
 // Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause in the order of the Cause list (the person's own first, unknown last). Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
-	const rows = new Map<Cause, Html[]>();
-	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
+	const rows = new Map<Cause, ((lone: boolean) => Html)[]>();
+	const add = (cause: Cause, row: (lone: boolean) => Html) =>
+		rows.set(cause, [...(rows.get(cause) ?? []), row]);
+	// a row's move: a Blocking Feature's sentence, else its Cause's, else for a Cause nothing recorded what the Feature itself says
+	const moveOf = (cause: Cause, back: WaitingCard | undefined) =>
+		(back === undefined ? null : blockedSentence(back)) ??
+		(cause === 'unknown' ? unknownMove(back, links) : null);
 	for (const c of all.waiting) {
 		const cause = cardCause(c);
-		add(cause, yourRow(c, cause, waitingAction(c, unblock(c, links), links), links));
+		// no Open the Feature: the row's title opens the drawer
+		const action = waitingAction(c, unblock(c, links), links, {
+			opens: false,
+			...(c.pull === undefined ? {} : { pull: c.pull.url })
+		});
+		const move = moveOf(cause, c);
+		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
-		const link = pullLinkHtml(c.url, html`Open pull request`);
-		const back =
-			c.back === undefined ? html`` : waitingAction(c.back, unblock(c.back, links), links);
-		add(cause, yourRow(c, cause, joinHtml([link, back]), links));
+		const back = c.back;
+		const u = back === undefined ? null : unblock(back, links);
+		const blocked = back !== undefined && blockedSentence(back) !== null;
+		// its pull request is linked on every row, after the acts of a Cause whose move is made elsewhere
+		const acts = causeActions(c, cause, u, blocked, links, { opens: false, pull: c.url });
+		const linked = !blocked && causeWords(cause).acts.includes('pull');
+		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
+		const move = moveOf(cause, back);
+		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
 	}
 	const groups = joinHtml(
 		CAUSES.flatMap((cause) => {
@@ -2721,7 +2941,12 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
 	return joinHtml([
 		html`<section class="band" data-band="running" aria-labelledby="band-running">`,
-		bandHead(html`running`, html`Running`, on ? all.building.length : null),
+		// no pill at zero: Running's sentence says nothing builds
+		bandHead(
+			html`running`,
+			html`Running`,
+			on && all.building.length > 0 ? all.building.length : null
+		),
 		runSaid(view, all.building.length),
 		cards === '' ? html`` : html`<div class="lines">${cards}</div>`,
 		lists.known ? retryLines(all, links) : html``,
@@ -2780,10 +3005,10 @@ const shelfTally = (all: Features, lists: Lists) =>
 // The Table's state filter, in the order a Feature moves
 const STATES = STANDINGS.map((s) => [s, escape(STANDING_WORDS[s])] as const);
 
+// no State column: each Standing heads its own rows, and a row sorted among other Standings shows its mark before its title
 const COLUMNS = [
 	['id', 'Id'],
 	['title', 'Title'],
-	['state', 'State'],
 	['time', 'Time'],
 	['cost', 'Cost'],
 	['outcome', 'Outcome'],
@@ -2804,6 +3029,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		readonly outcomeText: Html;
 		// the step the person can take on the Tracker, kept beside the outcome so a cut-off outcome never hides it
 		readonly action?: Html;
+		// a link the row offers but does not ask for (its pull request), shown with its Logbook link on hover or focus
+		readonly link?: Html;
 		readonly progress: Progress | null;
 		// a Pull request row's open pull request, worst first
 		readonly health?: PullHealth;
@@ -2889,7 +3116,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			...ranFor(card.done),
 			outcome: said,
 			outcomeText: html`${escape(said)}${earlierHtml(card)}`,
-			action: actionLink(unblock(card, links), links),
+			action: waitingAction(card, unblock(card, links), links, { opens: false }),
 			progress: card.progress
 		});
 	}
@@ -2914,13 +3141,11 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			...ranFor(card.done),
 			outcome: said,
 			outcomeText: html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`,
-			// the pull request is the row's action, kept in view as a waiting row's Answer is
-			action: pullCardLink(card),
+			link: pullCardLink(card),
 			progress: card.progress
 		});
 	}
 	for (const card of typeof all.merged === 'string' ? [] : all.merged) {
-		const said = html`merged ${stampHtml(card.at)}`;
 		rows.push({
 			card,
 			state: 'merged',
@@ -2928,8 +3153,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			timeText: html``,
 			cost: null,
 			outcome: `merged ${card.at}`,
-			outcomeText: html`<small>${said}</small>`,
-			action: pullLinkHtml(card.url, html`pull request`),
+			// the group says merged; the row says when
+			outcomeText: html`<small>${stampHtml(card.at)}</small>`,
+			link: pullLinkHtml(card.url, html`pull request`),
 			progress: null
 		});
 	}
@@ -2953,21 +3179,32 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		(a, b) =>
 			PERSON_FIRST.indexOf(a.state) - PERSON_FIRST.indexOf(b.state) || healthRank(a) - healthRank(b)
 	);
-	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark
+	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark; its name is a button that folds the Standing's rows away and back
 	const groupHead = (state: Standing, lead: boolean) => {
 		const mine = rows.filter((r) => r.state === state);
 		const tally =
 			state === 'pull'
 				? pullTally(mine.flatMap((r) => (r.card.state === 'pull' ? [r.card] : [])))
 				: html``;
-		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
+		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><button type="button" class="gfold" data-gfold="${state}" aria-expanded="true"><i class="chev" aria-hidden="true"></i><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span></button>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
+	};
+	// who moves next, only where it is not who usually moves in the row's Standing (Nightjar fixing a pull request)
+	const moverCell = (r: Row) =>
+		r.card.answer?.next === undefined || r.card.answer.next === moverOf(r.state, false)
+			? html``
+			: moverHtml(r.card, 'span', true);
+	// the links every row has, its pull request and its Logbook, kept out of sight until the row is pointed at or focused
+	const rowLinks = (r: Row) => {
+		const book = logbookLink(r.card.id, links);
+		const pull = r.link ?? '';
+		return book === '' && pull === '' ? html`` : html`<span class="ra">${pull}${book}</span>`;
 	};
 	const body = joinHtml(
 		rows.map((r, i) =>
 			joinHtml([
 				i > 0 && rows[i - 1]?.state === r.state ? html`` : groupHead(r.state, i === 0),
 				html`<tr data-state="${r.state}"${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id, links)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><i class="gm" title="${escape(label(r.state))}"></i><span class="sr">${escape(label(r.state))}: </span><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span></div></td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell">${moverCell(r)}<span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.progress === null || r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div>${rowLinks(r)}</td></tr>`
 			])
 		)
 	);
@@ -2978,7 +3215,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			note = html`${note}<p class="empty">Waiting on you is not available from this Tracker</p>`;
 		if (all.shelfCannotList) note = html`${note}<p class="empty">${SHELF_CANNOT}</p>`;
 	}
-	return html`<div class="table">${keyOf(STEPS_LEGEND)}<div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? html`<p class="empty">no Features</p>` : ''}${shelfMore(all, lists, links)}</div>`;
+	return html`<div class="table"><div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? html`<p class="empty">no Features</p>` : ''}${shelfMore(all, lists, links)}</div>`;
 }
 
 const sessionsText = (n: number) => (n === 1 ? html`1 Session` : html`${n} Sessions`);
@@ -3060,6 +3297,11 @@ function fleetRepos(
 				? []
 				: pullBits(card.open).flatMap((b) => (b.kind === undefined ? [] : [b.kind]));
 		};
+	// whether a Feature's open pull request asks more of the person than a review, as Today's Your move counts it
+	const asksIn =
+		(pulls: readonly PullCard[]) =>
+		(f: string): boolean =>
+			pulls.some((c) => c.id === f && asksOfYou(c));
 	const queueOnly = (
 		name: string,
 		at: string | null,
@@ -3091,7 +3333,8 @@ function fleetRepos(
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf,
-				pullFactsOf: factsIn(all.pull)
+				pullFactsOf: factsIn(all.pull),
+				pullAsksOf: asksIn(all.pull)
 			};
 		}
 		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
@@ -3119,7 +3362,8 @@ function fleetRepos(
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf: (f) => placed.standings.get(f)?.standing ?? null,
-				pullFactsOf: factsIn(placed.pull)
+				pullFactsOf: factsIn(placed.pull),
+				pullAsksOf: asksIn(placed.pull)
 			};
 		} catch {
 			return queueOnly(k.name, k.root, 'unreadable', queue);
@@ -3187,7 +3431,8 @@ function drawPanels(
 	opens: boolean,
 	measures: MeasuresView | undefined,
 	code: PullsView | undefined,
-	fleet: FleetOptions
+	fleet: FleetOptions,
+	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
 ): { panels: Html; counts: SideCounts } {
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	// each view's links to a Logbook or a Session name that view, so the page they open leads back to it
@@ -3238,6 +3483,8 @@ function drawPanels(
 					: {})
 			}),
 			measuresTab(measures),
+			// the newest Survey, read again on each drawing, so one written while the page is open shows at the next
+			surveyTab(readNewestSurvey(root), { ...survey, links }),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
 			drawers(all, links)
 		],
@@ -3401,7 +3648,20 @@ function repoSection(repos: readonly SideRepo[]): { list: Html; pick: Html } {
 	};
 }
 
-// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
+// The theme switch at the sidebar's foot: System (the machine's scheme), Light or Dark, kept in the browser (src/browser/theme.ts); each a pressed button with its words for a screen reader and its title
+const THEMES = [
+	['system', 'System'],
+	['light', 'Light'],
+	['dark', 'Dark']
+] as const;
+const THEME_SWITCH = html`<div class="theme" role="group" aria-label="Theme">${joinHtml(
+	THEMES.map(
+		([key, word]) =>
+			html`<button type="button" data-theme-set="${key}" aria-pressed="${key === 'system' ? 'true' : 'false'}" title="${word} theme"><span class="sr">${word}</span></button>`
+	)
+)}</div>`;
+
+// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere, and the theme switch. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
 function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	const here = place === 'views';
 	const repos = repoSection(counts.repos ?? []);
@@ -3417,10 +3677,15 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.issues, html`Tracker`, `Open the Features and Tickets on ${onTracker(links)}`),
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
-	const foot =
-		out === '' ? html`` : html`<div class="side-foot"><ul aria-label="Elsewhere">${out}</ul></div>`;
+	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${THEME_SWITCH}</div>`;
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
+
+// Each view's ? button, in the run header; the page shows the open view's (src/ui-style.ts)
+const HOW_BUTTONS = joinHtml(HOW_VIEWS.map((v) => howButton(v, true)));
+
+// Each view's How this works, outside the header so an event that draws the header again leaves an open one be
+const howBoxes = () => joinHtml(HOW_VIEWS.map((v) => howBox(shippedHandbook(), v, `/#${v}`)));
 
 const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
 	const [before = html``, main = ''] = splitHtml(panels, MAIN);
@@ -3441,11 +3706,11 @@ ${APP_HEAD}
 ${sidebar(links, 'views', counts)}
 <div id="top">${top}</div>
 <div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
+${howBoxes()}
 ${FEATURE_DIALOG}
 ${scriptElement(SCRIPT)}
 ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
-${scriptElement(KEY_SCRIPT)}
 ${scriptElement(MORPH_SCRIPT)}
 </body>
 </html>
@@ -3469,6 +3734,7 @@ const SCRIPT = joinScripts(
 	}),
 	browserScript('morph'),
 	FLEET_SCRIPT,
+	SURVEY_SCRIPT,
 	browserScript('page')
 );
 
@@ -3503,7 +3769,9 @@ function shell(
 		place = 'none',
 		actions = '',
 		trail = '',
-		counts = NO_SIDE_COUNTS
+		counts = NO_SIDE_COUNTS,
+		help = null,
+		side = null
 	}: {
 		events?: Html | null;
 		scripts?: readonly Script[];
@@ -3514,12 +3782,18 @@ function shell(
 		actions?: Html | '';
 		// the way back to where the person came from (src/ui-trail.ts), at the left of the same strip, which is the page's head
 		trail?: Html | '';
+		// the place whose How this works the ? button at the strip's end opens, and the page's own path for the Handbook's way back
+		help?: { readonly place: HowPlace; readonly from: string } | null;
+		// a sidebar in place of the page's own, as the Handbook's
+		side?: Html | null;
 	} = {}
 ): Html {
+	const box = help === null ? html`` : howBox(shippedHandbook(), help.place, help.from);
+	const ask = box === '' || help === null ? '' : howButton(help.place);
 	const bar =
-		trail === '' && actions === ''
+		trail === '' && actions === '' && ask === ''
 			? html``
-			: html`<div class="pagebar">${trail}${actions === '' ? '' : html`<div class="pagebar-do" role="group" aria-label="Case file">${actions}</div>`}</div>`;
+			: html`<div class="pagebar">${trail}${actions === '' ? '' : html`<div class="pagebar-do" role="group" aria-label="Case file">${actions}</div>`}${ask}</div>`;
 	return html`<!doctype html>
 <html lang="en">
 <head>
@@ -3531,11 +3805,10 @@ ${APP_HEAD}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-${sidebar(links, place, counts)}${bar}
+${side ?? sidebar(links, place, counts)}${bar}
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
-${scriptElement(SHELL_SCRIPT)}
-${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
-</body>
+${box}${scriptElement(SHELL_SCRIPT)}
+${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}</body>
 </html>
 `;
 }
@@ -3547,8 +3820,9 @@ const sessionShell = (
 	links: Links,
 	scripts: readonly Script[] = [],
 	counts: SideCounts = NO_SIDE_COUNTS,
-	trail: Html | '' = ''
-) => shell(title, html`Session`, main, links, { scripts, counts, trail });
+	trail: Html | '' = '',
+	help: { readonly place: HowPlace; readonly from: string } | null = null
+) => shell(title, html`Session`, main, links, { scripts, counts, trail, help });
 
 const headField = (name: Html, value: Html) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
 
@@ -3571,12 +3845,13 @@ function refusedField(
 	return html`<div class="refused"><dt>Refused</dt><dd>${calls}${hint(html`Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>`)}</dd></div>`;
 }
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there; `book` false leaves that link out, on a page whose trail already holds it.
 function sessionRun(
 	run: SessionView['runs'][number],
 	links: Links,
 	where: SessionWhere | null,
-	hide: (text: string) => string
+	hide: (text: string) => string,
+	withBook = true
 ): Html {
 	let about: Html | '' = '';
 	let book: Html | '' = '';
@@ -3584,13 +3859,15 @@ function sessionRun(
 	if (!onNoFeature(run.kind)) {
 		const ticket = run.ticket === null ? html`the whole Feature` : idHtml(run.ticket, links);
 		about = html`${headField(html`Feature`, idHtml(run.feature, links))}${headField(html`Ticket`, ticket)}`;
-		book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
+		if (withBook)
+			book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
 	}
 	return joinHtml([
 		html`<section class="run"><dl>${about}`,
 		headField(html`Kind`, escape(KIND_TEXT[run.kind])),
 		run.axis === undefined ? html`` : headField(html`Axis`, escape(AXIS_NAMES[run.axis])),
-		headField(html`Outcome`, escape(run.outcome)),
+		// how it ended, read as the Measures read it, so the stylesheet leads the words with that end's mark (done, failed, stopped, paused, questions, gave up)
+		html`<div><dt>Outcome</dt><dd data-end="${sessionEndOf(run)}">${escape(run.outcome)}</dd></div>`,
 		headField(html`Cost`, escape(dollars(run.costUsd))),
 		run.durationMs === undefined
 			? html``
@@ -3636,7 +3913,21 @@ function tallyHtml(calls: readonly SessionView['lines'][number][]): Html {
 	return html`${n} tool ${n === 1 ? 'call' : 'calls'} <small>${each}</small>${bad}`;
 }
 
-function callItem(line: SessionView['lines'][number]): Html {
+// A Helper's Moves nested under the `Agent` call that started them: its own list, in its own treatment (`.helper` in the stylesheet).
+function helperHtml(moves: readonly SessionView['lines'][number][]): Html {
+	if (moves.length === 0) return html``;
+	const items = moves.map((m) =>
+		m.kind === 'text'
+			? html`<li class="said"><p dir="auto">${escape(m.text)}</p></li>`
+			: callItem(m, [])
+	);
+	return html`<ol class="helper" aria-label="Helper's moves">${joinHtml(items)}</ol>`;
+}
+
+function callItem(
+	line: SessionView['lines'][number],
+	helped: readonly SessionView['lines'][number][]
+): Html {
 	if (line.kind === 'tool') {
 		const name = toolName(line.text);
 		const rest = line.text.slice(name.length + 2);
@@ -3644,7 +3935,7 @@ function callItem(line: SessionView['lines'][number]): Html {
 		// a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed
 		const refused = line.refused === true ? ' refused' : '';
 		const tag = line.refused === true ? ' <span class="tag">refused</span>' : '';
-		return html`<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? html`` : html` ${escape(rest)}`}${tag}</li>`;
+		return html`<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? html`` : html` ${escape(rest)}`}${tag}${helperHtml(helped)}</li>`;
 	}
 	// a failure that printed nothing has nothing to unfold
 	if (line.text === '')
@@ -3660,7 +3951,13 @@ function callItem(line: SessionView['lines'][number]): Html {
 // The list items of Transcript lines in the shared rendering, one per Passage: what the Coding agent said, then the Tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Tool calls before any words are a Passage with none (`cont`).
 function transcriptItems(lines: SessionView['lines']): Html {
 	const passages: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	// a Helper's Moves wait under the id of the call that started them
+	const helped = new Map<string, SessionView['lines'][number][]>();
 	for (const line of lines) {
+		if (line.helper !== undefined) {
+			helped.set(line.helper, [...(helped.get(line.helper) ?? []), line]);
+			continue;
+		}
 		const last = passages.at(-1);
 		if (line.kind === 'text') passages.push({ text: line.text, calls: [] });
 		else if (last === undefined) passages.push({ text: null, calls: [line] });
@@ -3673,7 +3970,7 @@ function transcriptItems(lines: SessionView['lines']): Html {
 			const work =
 				calls.length === 0
 					? html``
-					: html`<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${joinHtml(calls.map(callItem))}</ol></details>`;
+					: html`<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${joinHtml(calls.map((c) => callItem(c, c.id === undefined ? [] : (helped.get(c.id) ?? []))))}</ol></details>`;
 			return html`<li class="say${text === null ? ' cont' : ''}${passageMark(calls)}">${said}${work}</li>`;
 		})
 	);
@@ -3706,7 +4003,14 @@ function sessionHead(
 		runs = joinHtml(
 			session.runs.map((r, i) =>
 				// the Build is the newest line's: an older line of a resumed Session keeps the page's Logbook link
-				sessionRun(r, links, where === null || i === last ? where : { ...where, build: null }, hide)
+				sessionRun(
+					r,
+					links,
+					where === null || i === last ? where : { ...where, build: null },
+					hide,
+					// a page of one Session whose trail runs through this Feature's Logbook needs no second link to it; a compared side has no trail
+					heading === 'h2' || (where?.feature ?? null) !== r.feature
+				)
 			)
 		);
 	else if (live) {
@@ -3717,7 +4021,8 @@ function sessionHead(
 	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
-	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${act}${runs}${sits}`;
+	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
+	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}${act}</header>${runs}${sits}`;
 }
 
 // How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
@@ -3741,10 +4046,14 @@ const sessionView = (
 	passages: PassagesOptions,
 	book: readonly LogbookEntry[]
 ): Html =>
-	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id)}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
+	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
+
+// The command that opens a copy of the Session in Claude Code: a path, a resume id and flags, too long for a line of prose, so it stands as its own block under its label, wrapping anywhere, with the copy button beside the label.
+const resumeHtml = (command: string): Html =>
+	html`<div class="resume"><span id="resume-h">Open a copy in Claude Code</span><button type="button" class="copy" data-copy="${escape(command)}" aria-describedby="resume-h">copy</button><code>${escape(command)}</code></div>`;
 
 // `/sessions/<id>`: what the ledger says of the Session, and its Transcript as Passages. A live Session's page opens its own events, which bring the head and the Transcript again as it grows, and follows its end.
 export function sessionPage(
@@ -3764,7 +4073,7 @@ export function sessionPage(
 ): Html {
 	// the trail starts at the view the link named, which `links` carries; its Logbook link keeps it
 	const trail = sessionTrail(where, featureTitle, links.from);
-	const open = html`${copy === null ? '' : html`<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`}${compareHtml(session.id, tries)}`;
+	const open = html`${copy === null ? '' : resumeHtml(copy)}${compareHtml(session.id, tries)}`;
 	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions);
 	const view = sessionView(session, passages, book);
 	// a page that can write carries the place a press's result shows and the script that posts it
@@ -3778,7 +4087,8 @@ export function sessionPage(
 			links,
 			[TRANSCRIPT_SCRIPT, ...acts],
 			counts,
-			trail
+			trail,
+			{ place: 'session', from: `/sessions/${encodeURIComponent(session.id)}` }
 		);
 	return shell(
 		title,
@@ -3789,7 +4099,8 @@ export function sessionPage(
 			events: escape(`/sessions/${session.id}/events${queryOf(undefined, links.from)}`),
 			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, MORPH_SCRIPT, ...acts],
 			counts,
-			trail
+			trail,
+			help: { place: 'session', from: `/sessions/${encodeURIComponent(session.id)}` }
 		}
 	);
 }
@@ -4039,7 +4350,8 @@ export function logbookMain(
 	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
 	code?: PullsView
 ): Html {
-	const title = titlesOf(view, tracker?.last ?? null).get(book.feature);
+	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
+	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
 	const sessions = sessionsOfItems(book.items);
 	// a Session's summary shows in its part under the map and in the whole list, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
@@ -4106,30 +4418,45 @@ export function logbookMain(
 					...(read.conflict === true ? { conflict: true as const } : {}),
 					...(read.head === undefined ? {} : { head: read.head })
 				};
-	const standing = standingLine(
-		parts,
-		view.latest?.get(book.feature) ?? null,
-		doing === null
-			? null
-			: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
-		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
-		answerOf(book.feature, view, links, tracker),
-		strandedLine(book.feature, view, tracker),
-		view.latest?.get(book.feature)?.handed ?? null,
-		actions === undefined
-			? {}
-			: {
-					button: actions.includes('giveGo') ? sessionActionsHtml(book.feature, ['giveGo']) : '',
-					result: SESSION_ACTION_RESULT
-				},
-		draftRead
-	);
+	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
+	const settled = pullUrl == null ? undefined : code?.cache?.settled[pullUrl];
+	const merged =
+		doing === null && settled?.state === 'merged' && pullUrl != null
+			? { url: pullUrl, at: settled.at }
+			: null;
+	const standing =
+		merged !== null
+			? mergedLine(
+					merged,
+					view.latest?.get(book.feature) ?? null,
+					view.latest?.get(book.feature)?.handed ?? null
+				)
+			: standingLine(
+					parts,
+					view.latest?.get(book.feature) ?? null,
+					doing === null
+						? null
+						: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
+					doing === null ? html`` : ticketsRing(doing.tickets ?? []),
+					answerOf(book.feature, view, links, tracker),
+					strandedLine(book.feature, view, tracker),
+					view.latest?.get(book.feature)?.handed ?? null,
+					actions === undefined
+						? {}
+						: {
+								button: actions.includes('giveGo')
+									? sessionActionsHtml(book.feature, ['giveGo'])
+									: '',
+								result: SESSION_ACTION_RESULT
+							},
+					draftRead
+				);
 	return joinHtml([
 		head,
 		lost,
 		standing,
 		html`<div class="wf-body lb-body"><div class="wf-main">`,
-		runCard(parts, entries),
+		runCard(withMerge(parts, merged), entries),
 		// the whole Logbook, folded: the open part's entries are under the map already
 		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,
 		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
@@ -4203,8 +4530,8 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS, build
 }
 
 // The Feature's title for a page's <title>, ahead of what the page is, when the page knows it.
-const titleOf = (feature: string, view: FactoryView, listed: Upcoming | null) => {
-	const title = titlesOf(view, listed).get(feature);
+const titleOf = (feature: string, view: FactoryView, listed: Upcoming | null, code?: PullsView) => {
+	const title = featureTitles(view, listed, code).get(feature);
 	return title === undefined ? '' : `${title}, `;
 };
 
@@ -4231,13 +4558,14 @@ export function logbookPage(
 	// the Case file is made of what Nightjar recorded or is building, so a Feature with neither has none to copy
 	const hasCaseFile = book.items.length > 0 || liveBuild(view, book.feature) !== null;
 	return shell(
-		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
+		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
 		logbookMain(book, view, links, summaryOf, tracker, actions, code),
 		links,
 		{
 			events,
 			actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '',
+			help: { place: 'logbook', from: `/features/${encodeURIComponent(book.feature)}` },
 			trail: logbookTrail(
 				book.feature,
 				titlesOf(view, tracker?.last ?? null).get(book.feature),
@@ -4262,6 +4590,17 @@ const caseFileHref = (feature: string, repo?: string) =>
 const caseFileButton = (href: string) =>
 	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
+// `/handbook` and `/handbook/<slug>`: an Article shipped with Nightjar, with the Handbook's own sidebar in place of the page's, its way back leading to `from` (src/ui-handbook.ts)
+export function handbookPage(
+	slug: string,
+	from: string | null,
+	links: Links = NO_LINKS
+): { status: number; page: string } {
+	const got = handbookContent(shippedHandbook(), slug, from ?? '/');
+	const page = shell(got.title, html`Handbook`, got.main, links, { side: got.side });
+	return { status: got.status, page };
+}
+
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
 export async function workflowsPage(
 	root: string,
@@ -4270,7 +4609,8 @@ export async function workflowsPage(
 ): Promise<string> {
 	return shell('nightjar: Workflows', html`Workflows`, await workflowsMain(root), links, {
 		place: 'workflows',
-		counts
+		counts,
+		help: { place: 'workflows', from: WORKFLOWS_PATH }
 	});
 }
 
@@ -4292,6 +4632,7 @@ export async function workflowPage(
 	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, {
 		place: 'workflows',
 		counts,
+		help: { place: 'workflows', from: `${WORKFLOWS_PATH}/${encodeURIComponent(anchor)}` },
 		trail: got.name === undefined ? '' : workflowTrail(got.name)
 	});
 	return { status: 200, page };
@@ -4468,6 +4809,24 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		...(o.alive === undefined ? {} : { alive: o.alive }),
 		...(o.limits === undefined ? {} : { limits: o.limits })
 	});
+	// Make this the Feature on the Survey tab: the presses in flight and the last failure of each candidate, and whether the Tracker makes a Feature, learnt as it is opened (as the page starts, and at each press). Until it is known, or where it cannot be opened, the button is drawn, and a press says what went wrong.
+	const presses = noPresses();
+	let canMake: true | string | null = o.features === undefined ? NO_MAKER : null;
+	const openMaker = async (): Promise<FeatureMaker | string> => {
+		if (o.features === undefined) return NO_MAKER;
+		const maker = await o.features();
+		const can = typeof maker === 'string' ? maker : true;
+		if (can !== canMake) {
+			canMake = can;
+			refresh();
+		}
+		return maker;
+	};
+	if (o.features !== undefined)
+		openMaker().catch(() => {
+			// a Tracker that cannot be opened now leaves the button drawn; a press opens it again
+		});
+	const surveyNow = (): Omit<SurveyMaking, 'links'> => ({ can: canMake ?? true, presses });
 	const drawNow = () => {
 		const view = factoryNow();
 		const code = pullsNow();
@@ -4479,7 +4838,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			o.feature !== undefined,
 			measuresNow(view, code),
 			code,
-			fleetOptions()
+			fleetOptions(),
+			surveyNow()
 		);
 	};
 	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, the one button of the Feature page's banner. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
@@ -4710,7 +5070,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return stillOffered(action, feature, repos, goes);
 	};
 
-	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over, on a Fleet line or in a Session page's header. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
+	// The Fleet's write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over, on a Fleet line or in a Session page's header. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -4778,6 +5138,42 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		}
 	};
 
+	// The Survey tab's one write, `POST /survey/make?survey=<name>&rank=<n>`: the person's own press of Make this the Feature, which makes the candidate's Feature and its Tickets on the Tracker with no Signal and records it in the Survey file (src/ui-survey-make.ts). A request that shows another site is refused before anything is read or written; the cards are drawn again with what the press did.
+	const answerMake = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		req.resume();
+		const say = ({ status, body }: MakeAnswer) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		if (o.features === undefined) {
+			say({ status: 404, body: { ok: false, why: NO_MAKER } });
+			return;
+		}
+		const query = searchOf(req.url);
+		void makeCandidate(
+			{ root: o.root, maker: openMaker, presses, now: clockNow },
+			query.get('survey'),
+			query.get('rank')
+		).then(
+			(answer) => {
+				refresh();
+				say(answer);
+			},
+			(fault: unknown) => {
+				refresh();
+				say({ status: 500, body: { ok: false, why: why(fault) } });
+			}
+		);
+	};
+
 	const server = createServer((req, res) => {
 		const where = server.address();
 		// a server that listens on no port answers nothing
@@ -4791,6 +5187,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			res.writeHead(403).end();
 		} else if (action !== null) {
 			answerAction(req, res, action, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
+			answerMake(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (pathOf(req.url) === MANIFEST_PATH) {
@@ -4833,6 +5231,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				const { panels, counts } = drawNow();
 				res.end(PAGE(panels, linksFor(o.root, origin), counts));
 			}
+		} else if (
+			pathOf(req.url) === HANDBOOK_PATH ||
+			pathOf(req.url).startsWith(`${HANDBOOK_PATH}/`)
+		) {
+			// the rest of the path names an Article by its file's name, `cli`; anything the Handbook lacks is its 404
+			const url = urlOf(req.url);
+			const slug = url.pathname.slice(HANDBOOK_PATH.length + 1).replace(/\/+$/, '');
+			const { status, page } = handbookPage(
+				/^[a-z0-9-]*$/.test(slug) ? slug : '\0',
+				url.searchParams.get('from'),
+				linksFor(o.root, origin)
+			);
+			htmlHead(res, status, false);
+			res.end(req.method === 'HEAD' ? undefined : page);
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {
 			htmlHead(res, 200, false);
 			// the page reads each Step's prompt file, which takes a turn
@@ -4938,7 +5350,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
+			// `<id>`, `<id>/events` or `<id>/lines/<passage-n|call-n>`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
 			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
 			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {
@@ -4946,7 +5358,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end('Not a Session id\n');
 				return;
 			}
-			if (more.length > 0 || (events !== undefined && events !== 'events')) {
+			const line = events === 'lines' && more.length === 1 ? (more[0] ?? '') : null;
+			if (line === null && (more.length > 0 || (events !== undefined && events !== 'events'))) {
 				res.writeHead(404).end();
 				return;
 			}
@@ -4962,6 +5375,28 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			// `?from=<view>`: the view the link was in, where the page's trail starts, and which its link to the Logbook keeps
 			const from = viewOf(searchOf(req.url).get('from'));
+			// one line's pane detail, which the page's script asks for when the line is selected
+			if (line !== null) {
+				const detail =
+					followed === null || !/^(?:passage|call)-\d+$/.test(line)
+						? null
+						: transcriptDetail(
+								sessionPassages(followed.session.transcript, passagesOptions(at)),
+								followed.session.runs,
+								followed.session.id,
+								line
+							);
+				if (detail === null) res.writeHead(404).end();
+				else {
+					res.writeHead(200, {
+						'content-type': 'text/html; charset=utf-8',
+						'cache-control': 'no-store',
+						'content-security-policy': "default-src 'none'"
+					});
+					res.end(req.method === 'HEAD' ? undefined : detail);
+				}
+				return;
+			}
 			if (events !== undefined) {
 				if (followed === null) res.writeHead(404).end();
 				else streamSession(res, id, at, from);
@@ -4997,13 +5432,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				};
 			}
 			let page: string;
-			// a page that offers the Fleet's actions posts them, which its content security policy allows as a live page's events are
-			let posts = false;
 			if (followed === null) page = noSessionPage(id, links, counts);
 			else {
 				const where = whereOf(at, followed);
 				const actions = compared === null ? sessionActions(at, where) : undefined;
-				posts = actions !== undefined;
 				page =
 					compared === null
 						? sessionPage(followed.session, links, {
@@ -5032,7 +5464,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								counts
 							);
 			}
-			htmlHead(res, followed === null ? 404 : 200, (live || posts) && compared === null);
+			// a Session's own page asks for each line's detail as it is selected, so it may fetch from this server, as a live page's events and a press of its actions do
+			htmlHead(res, followed === null ? 404 : 200, followed !== null && compared === null);
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

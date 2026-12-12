@@ -195,13 +195,13 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			`${HOME}=${HOME}`,
 			`${WEB}=${WEB}`
 		]);
-		// a Feature is its id, and its title where a file says it (web's status file does for 31)
+		// a Feature is its id, and its title where a file says it (web's status file does for 31), else says the title is not read yet, as its line does
 		expect(menu('feature')).toEqual([
 			'=Any Feature',
-			'11=#11',
-			'12=#12',
-			'21=#21',
-			'22=#22',
+			'11=#11 (title not read yet)',
+			'12=#12 (title not read yet)',
+			'21=#21 (title not read yet)',
+			'22=#22 (title not read yet)',
 			'31=#31 Feature 31',
 			'32=#32 Waits for a Slot'
 		]);
@@ -534,9 +534,9 @@ describe('the Fleet’s filters', () => {
 		const s = sandbox(await served(), {});
 		s.load();
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
-		// 11 and 21 failed, 12 was handed back; 22 was stopped, 31 builds and 32 is queued
-		expect(s.features()).toEqual(['11', '12', '21']);
-		expect(s.shown.textContent).toBe('Showing 3 of 6 Features');
+		// 11 and 21 failed, 12 was handed back, 22 was stopped (a Stop puts needs a person on); 31 builds and 32 is queued
+		expect(s.features()).toEqual(['11', '12', '21', '22']);
+		expect(s.shown.textContent).toBe('Showing 4 of 6 Features');
 		expect(s.pressed()).toEqual(['need']);
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
 		expect(s.features()).toEqual(ALL);
@@ -593,7 +593,7 @@ describe('the Fleet’s filters', () => {
 		const s = sandbox(await served(), {});
 		s.load();
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
-		expect(s.features()).toEqual(['11', '12', '21']);
+		expect(s.features()).toEqual(['11', '12', '21', '22']);
 		s.choose(menu(s, 'repo'), HOME);
 		expect(s.features()).toEqual(['11', '12']);
 		range(s, 'hour');
@@ -619,7 +619,7 @@ describe('the Fleet’s filters', () => {
 		range(s, 'any');
 		s.choose(menu(s, 'base'), '');
 		s.press(must(s.needs[0], 'need you switch'), 'fneed');
-		expect(s.features()).toEqual(['11', '12', '21', '31']);
+		expect(s.features()).toEqual(['11', '12', '21', '22', '31']);
 	});
 
 	it('keeps the filters over a live swap and a reload', async () => {

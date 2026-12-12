@@ -31,6 +31,8 @@ export interface FailedCheck {
 	readonly step: string;
 	// the end of the failed job's log, cut to its last lines
 	readonly logTail: string;
+	// the whole of the failed job's log, unstamped as `logTail` is, when the Code host read it; left out when it read none (an expired log, a token that may not read it, a status with only a description). The Pull-check pass saves it to a file for the Session to grep, before `logTail`'s lines are cut. A Code host module that gives only `logTail` works as before, and its Pull-check fix is offered no file.
+	readonly log?: string;
 }
 
 // The Pull checks on a pull request's head commit.
@@ -186,6 +188,17 @@ export interface MergedPull {
 	readonly mergeCommit: string;
 }
 
+// A pull request of one of Nightjar's branches that a person merged, as the run reads it to end its Feature's wait (docs/adr/0048).
+export interface MergedNightjarPull {
+	readonly pull: Pull;
+	// its head branch, which starts with one of Nightjar's branch prefixes
+	readonly branch: string;
+	// its whole body, whose `nightjar-feature` marker names its Feature
+	readonly body: string;
+	// when it merged, as an ISO time
+	readonly mergedAt: string;
+}
+
 // One screenshot `attachEvidence` was given, by its file: the link a person opens it by on the Code host, or why the Code host could not attach it.
 export type EvidenceLink =
 	{ readonly file: string; readonly url: string } | { readonly file: string; readonly why: string };
@@ -196,7 +209,7 @@ export interface CodeHost {
 	// the open pull request whose head is `branch`, else null
 	openPull(branch: string): Promise<Pull | null>;
 	createDraft(request: DraftRequest): Promise<Pull>;
-	// replaces the body; the references placed before stay
+	// replaces the body; the references placed before stay, in one references block at its end, whatever body it is given: one that holds the block already, as a body read back does, or several, gives the one
 	editBody(pull: Pull, body: string): Promise<void>;
 	// links each Ticket not linked yet; never closes one or sets its state
 	placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void>;
@@ -227,6 +240,8 @@ export interface CodeHost {
 	questions?(pull: Pull, scope?: QuestionScope): Promise<ChoiceQuestion[]>;
 	// optional, so a Code host module written before it still loads: the merged pull requests whose head is `branch`, newest first; a Code host without it leaves a branch whose pull request merged as it is, and the next build goes on from its old commits
 	mergedPulls?(branch: string): Promise<MergedPull[]>;
+	// optional, so a Code host module written before it still loads: the pull requests of this repo's own branches under Nightjar's branch prefixes (`branchPrefixes`) that merged at or after `since`, an ISO time, newest first, each with its whole body; one closed without merging, or from a fork, is left out. Read from the Code host's list of closed pull requests, most recently changed first, stopping at `since`, so a run that looks each poll costs one read of that list, not one per Feature. Read-only. A Code host without it leaves a merged Feature's Status note and Signals as they were (docs/adr/0048).
+	mergedNightjarPulls?(since: string): Promise<MergedNightjarPull[]>;
 	// optional, so a Code host module written before it still loads: what the Code host's own checks say of `commit`, read now (`CommitCheckState`), as the report of a red base asks it to tell a failure only this machine has from one the base has everywhere. Read-only. A caller treats a Code host without it, and a read that rejects, as "can't tell".
 	commitChecks?(commit: string): Promise<CommitCheckState>;
 	// optional, so a Code host module written before it still loads: puts the Nightjar mark on Nightjar's own draft pull request, under the name factory.json's `mark` gave when the Code host was built (GLOSSARY.md). Adding it to a pull request that has it is no fault. Nightjar calls it each time the run opens or updates its draft, never on a bot's pull request or a person's. The mark is no Signal: Nightjar never reads it, never takes it off, and finds its drafts by their branch prefix, so a Code host has no method for either. Left out, the Code host never marks.

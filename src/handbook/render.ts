@@ -1,0 +1,86 @@
+// An Article's blocks as HTML, for the docs site (scripts/site/build.ts) and the Handbook in `nightjar ui` (src/ui-handbook.ts) alike. Where each link goes and how a `nightjar ui` picture shows are the page's to say: the site serves its own copy of a picture, the Handbook links to the site's.
+import { escape, html, joinHtml, type Html } from '../html.js';
+import { plain, type Block, type Inline } from './reader.js';
+
+// Turns a link's target into the address the page links to, or fails with the line it is on.
+export type Resolve = (href: string, line: number) => string;
+
+export type PictureBlock = Extract<Block, { kind: 'picture' }>;
+
+export interface Render {
+	readonly resolve: Resolve;
+	// a `nightjar ui` picture, as this page shows it
+	readonly picture: (b: PictureBlock) => Html;
+	// what a link adds after its address, such as opening another site in a tab of its own; nothing unless given
+	readonly linkAttrs?: (href: string) => Html;
+}
+
+export function inlineHtml(items: readonly Inline[], r: Render): Html {
+	return joinHtml(
+		items.map((i) => {
+			switch (i.kind) {
+				case 'text':
+					return escape(i.text);
+				case 'code':
+					return html`<code>${escape(i.text)}</code>`;
+				case 'strong':
+					return html`<strong>${inlineHtml(i.children, r)}</strong>`;
+				case 'emphasis':
+					return html`<em>${inlineHtml(i.children, r)}</em>`;
+				case 'link': {
+					const href = r.resolve(i.href, i.line);
+					const more = r.linkAttrs?.(href) ?? '';
+					return html`<a href="${escape(href)}"${more === '' ? '' : html` ${more}`}>${inlineHtml(i.children, r)}</a>`;
+				}
+			}
+		})
+	);
+}
+
+const ALIGN = { left: 'left', center: 'center', right: 'right' } as const;
+const cellStyle = (align: 'left' | 'center' | 'right' | null) =>
+	align === null ? '' : html` style="text-align: ${ALIGN[align]}"`;
+
+function blockHtml(b: Block, r: Render): Html {
+	switch (b.kind) {
+		case 'heading':
+			return html`<h${b.level} id="${escape(b.anchor)}">${inlineHtml(b.text, r)}<a class="anchor" href="#${escape(b.anchor)}" aria-label="Link to ${escape(plain(b.text))}">#</a></h${b.level}>`;
+		case 'paragraph':
+			return html`<p>${inlineHtml(b.text, r)}</p>`;
+		case 'code':
+			return html`<pre><code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${escape(b.code)}</code></pre>`;
+		case 'quote':
+			return html`<blockquote>${blocksHtml(b.blocks, r)}</blockquote>`;
+		case 'image':
+			return html`<p><img src="${escape(r.resolve(b.src, b.line))}" alt="${escape(b.alt)}"></p>`;
+		case 'picture':
+			return r.picture(b);
+		case 'table': {
+			const row = (cells: readonly (readonly Inline[])[], tag: 'th' | 'td') =>
+				html`<tr>${cells.map((c, k) => html`<${tag}${cellStyle(b.align[k] ?? null)}>${inlineHtml(c, r)}</${tag}>`)}</tr>`;
+			return html`<table><thead>${row(b.head, 'th')}</thead><tbody>${b.rows.map((rw) => row(rw, 'td'))}</tbody></table>`;
+		}
+		case 'list': {
+			const items = b.items.map((item) => {
+				const [only] = item.blocks;
+				// an item that is one paragraph shows its text alone, as GitHub shows a tight list
+				const body =
+					item.blocks.length === 1 && only?.kind === 'paragraph'
+						? inlineHtml(only.text, r)
+						: blocksHtml(item.blocks, r);
+				if (item.task === null) return html`<li>${body}</li>`;
+				const box = item.task === 'done' ? ' checked' : '';
+				return html`<li class="task"><input type="checkbox" disabled${box}> ${body}</li>`;
+			});
+			return b.ordered
+				? html`<ol${b.start === 1 ? '' : html` start="${b.start}"`}>${items}</ol>`
+				: html`<ul>${items}</ul>`;
+		}
+	}
+}
+
+export const blocksHtml = (list: readonly Block[], r: Render): Html =>
+	joinHtml(
+		list.map((b) => blockHtml(b, r)),
+		html`\n`
+	);

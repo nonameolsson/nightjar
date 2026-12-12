@@ -1,4 +1,5 @@
 {
+	"description": "Adds an audit of the dependencies the Feature changes (licences, ranges, bundled packages) and a trim of those the code does not need. Pick it for a Feature that adds, upgrades or removes a dependency.",
 	"steps": [
 		{
 			"name": "audit",
