@@ -9,7 +9,10 @@ import {
 	segmentsOf,
 	startsWord,
 	termOf,
+	termText,
+	oneOff,
 	wholeWord,
+	wordsOf,
 	type SearchEntry
 } from './search.js';
 
@@ -118,15 +121,49 @@ describe('searchFor', () => {
 		{ ...entry('title', 'Troubleshooting'), when: 'a build stopped or failed' },
 		entry('heading', 'Why a Build ended', 'Fleet'),
 		{ ...entry('heading', 'Steps', 'Your first Feature'), terms: ['FILE', '`featureType`'] },
-		entry('heading', 'The feature file', 'Ticket contract')
+		entry('heading', 'The feature file', 'Ticket contract'),
+		{ ...entry('heading', 'A run stopped', 'Troubleshooting'), help: true }
 	];
 
 	it('drops the words a question carries, and says what it searched for', () => {
 		const got = searchFor(DOCS, 'why did my build stop', 30);
 		expect(got.searched).toBe('build stop');
-		expect(got.hits.map((h) => h.entry.text)).toEqual(['Troubleshooting', 'Why a Build ended']);
-		// the one that holds every word first; where they are few, those that hold some follow
-		expect(got.whole).toBe(1);
+		// none holds both in its own words: those whose own words hold one come first, a Help Article's first after a question, and the title that holds both only through its situation after them
+		expect(got.hits.map((h) => h.entry.text)).toEqual([
+			'A run stopped',
+			'Why a Build ended',
+			'Troubleshooting'
+		]);
+		expect(got.whole).toBe(0);
+		// typed without a question's words, the Help Article is not lifted
+		expect(searchFor(DOCS, 'build stop', 30).hits.map((h) => h.entry.text)).toEqual([
+			'Why a Build ended',
+			'A run stopped',
+			'Troubleshooting'
+		]);
+	});
+
+	it('drops quotes and a closing stop from the words typed', () => {
+		expect(wordsOf('"factory.json"')).toEqual(['factory.json']);
+		expect(wordsOf('(Feature), file.')).toEqual(['feature', 'file']);
+		expect(searchFor(DOCS, '“feature file”', 30).whole).toBe(1);
+	});
+
+	it('offers the word one letter away where nothing holds what was typed', () => {
+		expect(searchFor(DOCS, 'troubleshoting', 30)).toEqual({
+			hits: [],
+			whole: 0,
+			total: 0,
+			suggest: 'troubleshooting'
+		});
+		expect(searchFor(DOCS, 'zebrra', 30).suggest).toBeUndefined();
+		expect(searchFor(DOCS, 'buidl', 30).suggest).toBe('build');
+		expect(oneOff('bublewrap', 'bubblewrap')).toBe(true);
+		expect(oneOff('buidl', 'build')).toBe(true);
+		expect(oneOff('buid', 'build')).toBe(true);
+		expect(oneOff('bxild', 'build')).toBe(true);
+		expect(oneOff('blid', 'build')).toBe(false);
+		expect(oneOff('build', 'build')).toBe(false);
 	});
 
 	it('shows the entries that hold some of the words where none holds all, and names the word none holds', () => {
@@ -163,6 +200,18 @@ describe('searchFor', () => {
 		const both = { ...entry('heading', 'Limits'), terms: ['`sandbox`', 'Sandbox'] };
 		expect(termOf(both, 'sandbox')).toBe('Sandbox');
 		expect(termOf({ ...entry('heading', 'Steps'), terms: ['FILE'] }, 'feature file')).toBe('FILE');
+		// a code span's placeholder is no word of it, and a word the result shows under it is no reason to name a term
+		expect(termText('`nightjar doctor FEATURE`')).toBe('`nightjar doctor  `');
+		expect(termText('`NIGHTJAR_UI_NOW`')).toBe('`nightjar_ui_now`');
+		expect(
+			termOf({ ...entry('heading', 'Every command'), terms: ['`doctor FEATURE`'] }, 'feature')
+		).toBeUndefined();
+		expect(
+			termOf(
+				{ ...entry('heading', 'Its marks', 'nightjar ui'), terms: ['Nightjar'] },
+				'nightjar ui'
+			)
+		).toBeUndefined();
 		const defines = [
 			{ ...entry('heading', 'An example', 'UI'), terms: ['`bubblewrap`'] },
 			{ ...entry('heading', 'Nightjar will not start', 'Help'), terms: ['bubblewrap'] }

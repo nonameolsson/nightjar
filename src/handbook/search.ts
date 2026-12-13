@@ -15,6 +15,8 @@ export interface SearchEntry {
 	readonly terms?: readonly string[];
 	// where the text holds code, as [from, to) ranges of it (`nightjar ui`), so a result shows it as the Contents do; absent where it holds none
 	readonly code?: readonly (readonly [number, number])[];
+	// its Article is one of the index's Help group, which a question lifts ("why did my build stop" finds Troubleshooting first)
+	readonly help?: boolean;
 }
 
 // One result as a dialog shows it.
@@ -38,6 +40,8 @@ export interface SearchResult {
 	readonly searched?: string;
 	// the words searched for that no entry holds, where some hold the others
 	readonly missing?: readonly string[];
+	// what was typed with each word nothing holds put right, where one letter put it right ("bublewrap" for bubblewrap) and the words so put find something
+	readonly suggest?: string;
 }
 
 // One run of a result's text as a dialog draws it: in code or not, marked or not.
@@ -53,6 +57,22 @@ export function fold(text: string): string {
 		.normalize('NFD')
 		.replace(/\p{M}+/gu, '')
 		.toLowerCase();
+}
+
+// The words of what was typed as they are compared: folded, quotes and brackets dropped, and a stop or comma that ends one (`"factory.json"` is factory.json).
+export function wordsOf(typed: string): string[] {
+	return fold(typed)
+		.replace(/["“”‘’'`()[\]{}<>]+/g, ' ')
+		.split(/\s+/)
+		.map((w) => w.replace(/[.,;:!?]+$/, ''))
+		.filter(Boolean);
+}
+
+// A key term as it is compared: a code span's placeholders dropped (FEATURE in `nightjar doctor FEATURE` stands for a number, not the word), folded.
+export function termText(term: string): string {
+	return fold(
+		term.startsWith('`') && /[a-z]/.test(term) ? term.replace(/\b[A-Z][A-Z0-9_]+\b/g, ' ') : term
+	);
 }
 
 // Where `word` starts a word of `text`: at its start, or after a character that is not a letter or a digit; -1 where it starts none.
@@ -73,13 +93,14 @@ export function wholeWord(text: string, word: string): boolean {
 	return false;
 }
 
-// The entries `typed` matches, best first. Every word of it must start a word of the entry's text, its Article's title, a title's situation or its section's key terms, in any order, case and accents ignored; a heading must hold one of them in its own words or terms, as its Article's title stands for the rest of it. An entry whose own words hold the words typed as one phrase ranks first, then one whose own words hold each of them, then one matched only through its Article, situation or terms; within each, one where each word typed is a whole word above one where it only starts one ("go" finds The Go before Going further), then one found by a bold term, which a section defines, above one found by a code span it only mentions, then a title above a heading, then an earlier match above a later one, then the Articles' own order. Nothing typed matches nothing.
+// The entries `typed` matches, best first. Every word of it must start a word of the entry's text, its Article's title, a title's situation or its section's key terms, in any order, case and accents ignored; a heading must hold one of them in its own words or terms, as its Article's title stands for the rest of it. An entry whose own words hold the words typed as one phrase ranks first, then one whose own words hold each of them, then one matched only through its Article, situation or terms, the more of the words its own words hold the higher; within each, one where each word typed is a whole word above one where it only starts one ("go" finds The Go before Going further), then one found by a bold term, which a section defines, above one found by a code span it only mentions, then a title above a heading, then an earlier match above a later one, then the Articles' own order. Nothing typed matches nothing.
 export function rank(entries: readonly SearchEntry[], typed: string): SearchEntry[] {
-	const words = fold(typed).split(/\s+/).filter(Boolean);
+	const words = wordsOf(typed);
 	if (words.length === 0) return [];
 	const found: {
 		entry: SearchEntry;
 		own: number;
+		mine: number;
 		whole: number;
 		defined: number;
 		at: number;
@@ -87,7 +108,7 @@ export function rank(entries: readonly SearchEntry[], typed: string): SearchEntr
 	}[] = [];
 	entries.forEach((entry, order) => {
 		const text = fold(entry.text);
-		const terms = (entry.terms ?? []).map((t) => fold(t));
+		const terms = (entry.terms ?? []).map((t) => termText(t));
 		const held = `${text} ${terms.join(' ')}`;
 		const context = `${held} ${fold(entry.article)} ${fold(entry.when ?? '')}`;
 		if (!words.every((w) => startsWord(context, w) >= 0)) return;
@@ -98,25 +119,23 @@ export function rank(entries: readonly SearchEntry[], typed: string): SearchEntr
 				return at >= 0 ? at : text.length;
 			})
 		);
-		const own =
-			startsWord(text, words.join(' ')) >= 0
-				? 0
-				: words.every((w) => startsWord(text, w) >= 0)
-					? 1
-					: 2;
+		const mine = words.filter((w) => startsWord(text, w) >= 0).length;
+		const own = startsWord(text, words.join(' ')) >= 0 ? 0 : mine === words.length ? 1 : 2;
 		const whole = words.every((w) => wholeWord(context, w)) ? 0 : 1;
-		const defined = terms.some(
-			(t) =>
-				!t.startsWith('`') && words.some((w) => startsWord(text, w) < 0 && startsWord(t, w) >= 0)
+		const defined = (entry.terms ?? []).some(
+			(t, i) =>
+				!t.startsWith('`') &&
+				words.some((w) => startsWord(text, w) < 0 && startsWord(terms[i] ?? '', w) >= 0)
 		)
 			? 0
 			: 1;
-		found.push({ entry, own, whole, defined, at: first, order });
+		found.push({ entry, own, mine, whole, defined, at: first, order });
 	});
 	return found
 		.sort(
 			(a, b) =>
 				a.own - b.own ||
+				b.mine - a.mine ||
 				a.whole - b.whole ||
 				a.defined - b.defined ||
 				(a.entry.kind === 'title' ? 0 : 1) - (b.entry.kind === 'title' ? 0 : 1) ||
@@ -130,7 +149,7 @@ export function rank(entries: readonly SearchEntry[], typed: string): SearchEntr
 export function marksOf(text: string, typed: string): [number, number][] {
 	const folded = fold(text);
 	if (folded.length !== text.length) return [];
-	const words = fold(typed).split(/\s+/).filter(Boolean);
+	const words = wordsOf(typed);
 	const ranges: [number, number][] = [];
 	for (const w of words) {
 		let at = startsWord(folded, w);
@@ -150,23 +169,51 @@ export function marksOf(text: string, typed: string): [number, number][] {
 	return merged;
 }
 
-// The key term an entry was found by: of its terms that a word typed starts, of the words its own text does not hold, the first bold one, else the first.
+// The key term an entry was found by: of its terms that a word typed starts, of the words its result does not show (its own text, and a heading's Article, which the result names under it), the first bold one, else the first.
 export function termOf(entry: SearchEntry, typed: string): string | undefined {
-	const text = fold(entry.text);
-	const missing = fold(typed)
-		.split(/\s+/)
-		.filter((w) => w !== '' && startsWord(text, w) < 0);
-	const terms = (entry.terms ?? []).filter((t) => missing.some((w) => startsWord(fold(t), w) >= 0));
+	const shown = `${fold(entry.text)} ${entry.kind === 'heading' ? fold(entry.article) : ''}`;
+	const missing = wordsOf(typed).filter((w) => startsWord(shown, w) < 0);
+	const terms = (entry.terms ?? []).filter((t) =>
+		missing.some((w) => startsWord(termText(t), w) >= 0)
+	);
 	return terms.find((t) => !t.startsWith('`')) ?? terms[0];
 }
 
-// What a dialog shows for `typed`, at most `limit` hits. The words a question carries ("why", "did", "my") are dropped where something else is typed. The entries that hold every word come first; where they are fewer than six, the entries that hold some of the words follow, most words first, then in the order each word ranks them.
+// Whether two words are one letter apart: one added, dropped, changed, or two side by side swapped.
+export function oneOff(a: string, b: string): boolean {
+	if (a === b || Math.abs(a.length - b.length) > 1) return false;
+	let i = 0;
+	while (i < a.length && i < b.length && a.charAt(i) === b.charAt(i)) i++;
+	if (a.length === b.length)
+		return (
+			a.slice(i + 1) === b.slice(i + 1) ||
+			(a.charAt(i) === b.charAt(i + 1) &&
+				a.charAt(i + 1) === b.charAt(i) &&
+				a.slice(i + 2) === b.slice(i + 2))
+		);
+	return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+// How many of `words` start words of an entry's own text.
+export function ownHolds(entry: SearchEntry, words: readonly string[]): number {
+	const text = fold(entry.text);
+	return words.filter((w) => startsWord(text, w) >= 0).length;
+}
+
+// After a question, the Help group's entries first, the rest in their order; else the entries as they are.
+export function helpFirst(question: boolean, list: readonly SearchEntry[]): SearchEntry[] {
+	return question
+		? list.filter((e) => e.help === true).concat(list.filter((e) => e.help !== true))
+		: [...list];
+}
+
+// What a dialog shows for `typed`, at most `limit` hits. The words a question carries ("why", "did", "my") are dropped where something else is typed. First come the entries that hold every word and some in their own words, then those that hold every word only through their Article, situation or terms; where all of those are fewer than six, the entries whose own words hold some of the words come between the two, most first, and those that hold some only that way follow; within each, after a question, an Article of the Help group first. A word of five letters or more that nothing holds is put right where one letter would find it.
 export function searchFor(
 	entries: readonly SearchEntry[],
 	typed: string,
 	limit: number
 ): SearchResult {
-	const words = fold(typed).split(/\s+/).filter(Boolean);
+	const words = wordsOf(typed);
 	const small = [
 		'a',
 		'an',
@@ -199,12 +246,16 @@ export function searchFor(
 	];
 	const kept = words.filter((w) => !small.includes(w));
 	const asked = kept.length > 0 && kept.length < words.length ? kept : words;
+	const question = asked !== words;
 	const shown = asked.join(' ');
 	const strict = rank(entries, shown);
-	let found = strict;
+	// with more than one word, an entry that holds them all only through its Article or terms says less than one whose own words hold some
+	const strong = asked.length > 1 ? strict.filter((e) => ownHolds(e, asked) > 0) : strict;
+	const weak = strict.filter((e) => !strong.includes(e));
+	let found = helpFirst(question, strong).concat(helpFirst(question, weak));
 	let missing: string[] = [];
+	const lists = asked.map((w) => rank(entries, w));
 	if (strict.length < 6 && asked.length > 1) {
-		const lists = asked.map((w) => rank(entries, w));
 		missing = asked.filter((_, i) => (lists[i] ?? []).length === 0);
 		const best = new Map<SearchEntry, { count: number; at: number }>();
 		lists.forEach((list) =>
@@ -215,19 +266,56 @@ export function searchFor(
 		);
 		const some = [...best.entries()]
 			.filter(([entry]) => !strict.includes(entry))
-			.sort((a, b) => b[1].count - a[1].count || a[1].at - b[1].at)
-			.map(([entry]) => entry);
-		found = [...strict, ...some];
+			.map(([entry, b]) => ({ entry, mine: ownHolds(entry, asked), ...b }))
+			.sort((a, b) => b.mine - a.mine || b.count - a.count || a.at - b.at)
+			.map((s) => s.entry);
+		found = helpFirst(question, strong).concat(
+			helpFirst(
+				question,
+				some.filter((e) => ownHolds(e, asked) > 0)
+			),
+			helpFirst(question, weak),
+			helpFirst(
+				question,
+				some.filter((e) => ownHolds(e, asked) === 0)
+			)
+		);
+	}
+	// each word nothing holds, put right where one letter finds a word the Articles hold
+	let suggest: string | undefined;
+	const lost = asked.filter((_, i) => (lists[i] ?? []).length === 0);
+	if (lost.some((w) => w.length >= 5)) {
+		const seen = new Map<string, number>();
+		for (const e of entries)
+			for (const w of fold(`${e.text} ${(e.terms ?? []).map((t) => termText(t)).join(' ')}`).split(
+				/[^\p{L}\p{N}]+/u
+			))
+				if (w.length >= 4) seen.set(w, (seen.get(w) ?? 0) + 1);
+		const put = asked.map((w) => {
+			if (!lost.includes(w) || w.length < 5) return w;
+			let near = w;
+			let most = 0;
+			seen.forEach((n, v) => {
+				if (n > most && oneOff(w, v)) {
+					near = v;
+					most = n;
+				}
+			});
+			return near;
+		});
+		const right = put.join(' ');
+		if (right !== shown && searchFor(entries, right, 1).total > 0) suggest = right;
 	}
 	return {
 		hits: found.slice(0, limit).map((entry) => {
 			const term = termOf(entry, shown);
 			return { entry, marks: marksOf(entry.text, shown), ...(term === undefined ? {} : { term }) };
 		}),
-		whole: Math.min(strict.length, limit),
+		whole: Math.min(strong.length, limit),
 		total: found.length,
-		...(asked === words ? {} : { searched: shown }),
-		...(missing.length > 0 && missing.length < asked.length ? { missing } : {})
+		...(question ? { searched: shown } : {}),
+		...(missing.length > 0 && missing.length < asked.length ? { missing } : {}),
+		...(suggest === undefined ? {} : { suggest })
 	};
 }
 
@@ -262,11 +350,16 @@ export function segmentsOf(
 /** Every function the Handbook's page ships, by name, for `serverValues`. */
 export const SEARCH_FUNCTIONS = {
 	fold,
+	wordsOf,
+	termText,
 	startsWord,
 	wholeWord,
 	rank,
 	marksOf,
 	termOf,
+	oneOff,
+	ownHolds,
+	helpFirst,
 	searchFor,
 	segmentsOf
 };

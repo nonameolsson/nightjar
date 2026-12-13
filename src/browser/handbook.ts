@@ -148,7 +148,8 @@
 		marked?.removeAttribute('aria-current');
 		link?.setAttribute('aria-current', 'location');
 		marked = link;
-		if (inBar !== null) inBar.textContent = link === null ? '' : ` › ${link.textContent ?? ''}`;
+		// the stylesheet draws the › before it, which a screen reader does not read
+		if (inBar !== null) inBar.textContent = link === null ? '' : (link.textContent ?? '');
 		if (link !== null && rest.some((li) => li.contains(link))) showAll();
 		if (!narrow.matches && link !== null) bringTo(link, 'nearest');
 	};
@@ -170,6 +171,14 @@
 			if (h.getBoundingClientRect().top > top) break;
 			at = h;
 		}
+		// before any heading has reached that line, the first section once its heading is in the top half of the window
+		const [first] = heads;
+		if (
+			at === undefined &&
+			first !== undefined &&
+			first.getBoundingClientRect().top < innerHeight / 2
+		)
+			at = first;
 		if (atEnd()) {
 			const bottom = Math.min(main?.getBoundingClientRect().bottom ?? innerHeight, innerHeight);
 			for (const h of heads) if (h.getBoundingClientRect().top < bottom - 24) at = h;
@@ -199,6 +208,25 @@
 		fromHash();
 	}
 
+	// the skip link past the other Articles lands on the open one's first section
+	toc?.querySelector('.hb-skip')?.addEventListener('click', (e) => {
+		const to = nest?.querySelector<HTMLAnchorElement>('a');
+		if (to === null || to === undefined) return;
+		e.preventDefault();
+		to.focus();
+		bringTo(to, 'nearest');
+	});
+
+	// the Contents, scrolled down from their top, fade there, so a cut-off group reads as more above
+	const scrolled = () => {
+		const box = list();
+		toc?.classList.toggle('hb-up', box !== null && box.scrollTop > 1);
+	};
+	toc?.addEventListener('scroll', scrolled, { capture: true, passive: true });
+	toc?.addEventListener('toggle', scrolled);
+	narrow.addEventListener('change', scrolled);
+	scrolled();
+
 	// Search: the docs site's dialog, over the same matcher and the same Articles.
 	const opener = document.querySelector<HTMLButtonElement>('.hb-search-open');
 	const dialog = document.querySelector<HTMLDialogElement>('dialog.hb-search');
@@ -214,7 +242,7 @@
 		const go = (entry: HandbookEntry | undefined) => {
 			if (entry !== undefined) location.href = entry.url;
 		};
-		// on a touch screen no result is chosen until an arrow key chooses one, as nobody has moved to it
+		// on a touch screen no result is chosen until an arrow key chooses one, as nobody has moved to it; the first is what Go opens
 		const coarse = matchMedia('(pointer: coarse)');
 		let keyed = false;
 		const markActive = () => {
@@ -223,23 +251,13 @@
 			for (const li of results.querySelectorAll<HTMLLIElement>('li[data-at]')) {
 				const on = choosing && Number(li.dataset.at) === active;
 				li.setAttribute('aria-selected', String(on));
+				// on a touch screen, where nothing is chosen, the result the keyboard's Go opens carries a faint mark of it
+				li.toggleAttribute('data-enter', !choosing && li.dataset.at === '0' && field.value !== '');
 				if (on) {
 					field.setAttribute('aria-activedescendant', li.id);
 					li.scrollIntoView({ block: 'nearest' });
 				}
 			}
-		};
-		const note = (text: string, link: { href: string; words: string } | null) => {
-			const li = document.createElement('li');
-			li.className = 'note';
-			li.append(text);
-			if (link !== null) {
-				const a = document.createElement('a');
-				a.href = link.href;
-				a.textContent = link.words;
-				li.append(' ', a);
-			}
-			results.append(li);
 		};
 		// a run of text drawn as the matcher cuts it: its code as code, the words typed marked
 		const drawn = (
@@ -271,79 +289,168 @@
 			return span;
 		};
 		const count = document.querySelector('.hb-count');
+		const esc = document.querySelector('.hb-esc');
+		const lead = dialog.querySelector<HTMLElement>('.hb-lead');
 		const LIMIT = 30;
+		// where nothing is typed: the Help Articles, Diagnose first for someone sent from a Feature or a Session, then the open Article's sections
+		const article = document.querySelector('.prose h1')?.textContent ?? '';
+		const fromWork = /\/(?:features|sessions)\//.test(
+			document.querySelector<HTMLAnchorElement>('.hb-back')?.pathname ?? ''
+		);
+		const helps = HANDBOOK_SEARCH.filter(
+			(e) => e.kind === 'title' && e.help === true && e.text !== article
+		);
+		const starts: { label: string; entries: HandbookEntry[] }[] = [
+			{ label: 'Help', entries: fromWork ? [...helps].reverse() : helps },
+			{
+				label: 'On this page',
+				entries: HANDBOOK_SEARCH.filter(
+					(e) =>
+						e.kind === 'heading' &&
+						e.article === article &&
+						sectionLinks.has(decodeURIComponent(e.url.slice(e.url.indexOf('#') + 1)))
+				).slice(0, 6)
+			}
+		].filter((g) => g.entries.length > 0);
+		// a group of results under a label of its own: the label shown where `shown` is true, else only read
+		let groups = 0;
+		const group = (label: string, shown: boolean) => {
+			const li = document.createElement('li');
+			li.setAttribute('role', 'group');
+			li.className = 'hb-tier';
+			if (shown) {
+				const p = document.createElement('p');
+				p.className = 'note';
+				p.id = `hb-tier-${String(++groups)}`;
+				p.textContent = label;
+				li.setAttribute('aria-labelledby', p.id);
+				li.append(p);
+			} else li.setAttribute('aria-label', label);
+			const ul = document.createElement('ul');
+			ul.setAttribute('role', 'none');
+			li.append(ul);
+			results.append(li);
+			return ul;
+		};
+		// one result: a link, so a modified click opens it in a tab of its own, as any link does; the keys stay on the field
+		const option = (into: HTMLElement, i: number, hit: HandbookHit, searched: string) => {
+			const { entry } = hit;
+			const li = document.createElement('li');
+			li.id = `hb-result-${String(i)}`;
+			li.setAttribute('role', 'option');
+			li.dataset.at = String(i);
+			li.dataset.kind = entry.kind;
+			const a = document.createElement('a');
+			a.href = entry.url;
+			a.tabIndex = -1;
+			a.setAttribute('role', 'presentation');
+			a.append(drawn(entry.text, hit.marks, entry.code ?? []));
+			const where =
+				entry.kind === 'heading'
+					? entry.article
+					: entry.when === undefined
+						? ''
+						: `When ${entry.when}`;
+			if (where !== '' || hit.term !== undefined) {
+				const small = document.createElement('small');
+				if (where !== '') small.append(drawn(where, marksOf(where, searched), []));
+				if (hit.term !== undefined) {
+					const code = hit.term.startsWith('`');
+					const term = document.createElement(code ? 'code' : 'b');
+					term.textContent = hit.term.replace(/^`|`$/g, '');
+					small.append(where === '' ? 'Mentions ' : ' · mentions ', term);
+				}
+				a.append(small);
+			}
+			li.append(a);
+			into.append(li);
+		};
+		// the words put right, a button that searches for them
+		const offer = (suggest: string) => {
+			const b = document.createElement('button');
+			b.type = 'button';
+			b.className = 'hb-suggest';
+			b.textContent = suggest;
+			b.addEventListener('click', () => {
+				field.value = suggest;
+				render();
+				field.focus();
+			});
+			return b;
+		};
 		const render = () => {
 			const typed = field.value.trim();
 			results.textContent = '';
+			groups = 0;
 			field.removeAttribute('aria-activedescendant');
 			active = 0;
+			if (esc !== null) esc.textContent = field.value === '' ? 'close' : 'clear';
+			const leads: (string | Node)[] = [];
+			if (typed === '') {
+				shown = [];
+				for (const g of starts) {
+					const ul = group(g.label, true);
+					for (const entry of g.entries) {
+						option(ul, shown.length, { entry, marks: [] }, '');
+						shown.push(entry);
+					}
+				}
+				if (said !== null) said.textContent = '';
+				if (count !== null) count.textContent = '';
+				if (lead !== null) lead.hidden = true;
+				field.setAttribute('aria-expanded', String(shown.length > 0));
+				markActive();
+				return;
+			}
 			const got = searchFor(HANDBOOK_SEARCH, typed, LIMIT);
 			const searched = got.searched ?? typed;
 			shown = got.hits.map((h) => h.entry);
 			const many = (n: number) => `${String(n)} result${n === 1 ? '' : 's'}`;
-			const total =
-				got.total > got.hits.length
-					? `First ${String(got.hits.length)} of ${String(got.total)} results`
-					: many(got.total);
+			const cut = got.total > got.hits.length;
 			if (said !== null)
 				said.textContent =
-					typed === ''
-						? ''
-						: got.total === 0
-							? 'No results'
-							: `${total}${got.searched === undefined ? '' : ` for ${got.searched}`}${got.whole === got.hits.length ? '' : got.whole === 0 ? ', each with some of your words' : `, ${String(got.whole)} with every word`}`;
-			if (count !== null) count.textContent = typed === '' ? '' : many(got.total);
+					got.total === 0
+						? `No results${got.suggest === undefined ? '' : `. Did you mean ${got.suggest}?`}`
+						: `${cut ? `First ${String(got.hits.length)} of ${String(got.total)} results` : many(got.total)}${got.searched === undefined ? '' : ` for ${got.searched}`}${got.whole === got.hits.length ? '' : got.whole === 0 ? ', closest first' : `, ${String(got.whole)} with every word`}`;
+			if (count !== null)
+				count.textContent = cut
+					? `${String(got.hits.length)} of ${String(got.total)}`
+					: many(got.total);
 			field.setAttribute('aria-expanded', String(got.hits.length > 0));
 			if (got.total === 0) {
-				if (typed !== '')
-					note(`Nothing matches “${typed}”.`, {
-						href: document.querySelector<HTMLAnchorElement>('.hb-home')?.href ?? '/handbook',
-						words: 'See every Article'
-					});
-				return;
-			}
-			if (got.searched !== undefined) note(`Searching for “${got.searched}”.`, null);
-			got.hits.forEach((hit, i) => {
-				if (i === got.whole)
-					note(
-						i > 0
-							? 'Also matching some of your words:'
-							: got.missing === undefined
-								? 'Nothing holds every word. These hold some of them:'
-								: `Nothing mentions “${got.missing.join(' ')}”. These hold the rest:`,
-						null
-					);
-				const { entry } = hit;
-				const li = document.createElement('li');
-				li.id = `hb-result-${String(i)}`;
-				li.setAttribute('role', 'option');
-				li.dataset.at = String(i);
-				li.dataset.kind = entry.kind;
-				// a link, so a modified click opens it in a tab of its own, as any link does; the keys stay on the field
+				leads.push(`Nothing matches “${typed}”.`);
+				if (got.suggest !== undefined) leads.push(' Did you mean ', offer(got.suggest), '?');
 				const a = document.createElement('a');
-				a.href = entry.url;
-				a.tabIndex = -1;
-				a.append(drawn(entry.text, hit.marks, entry.code ?? []));
-				const where = entry.kind === 'heading' ? entry.article : (entry.when ?? '');
-				if (where !== '' || hit.term !== undefined) {
-					const small = document.createElement('small');
-					if (where !== '') small.append(drawn(where, marksOf(where, searched), []));
-					if (hit.term !== undefined) {
-						const code = hit.term.startsWith('`');
-						const term = document.createElement(code ? 'code' : 'b');
-						term.textContent = hit.term.replace(/^`|`$/g, '');
-						small.append(where === '' ? 'Mentions ' : ' · mentions ', term);
-					}
-					a.append(small);
-				}
-				li.append(a);
-				results.append(li);
+				a.href = document.querySelector<HTMLAnchorElement>('.hb-home')?.href ?? '/handbook';
+				a.textContent = 'See every Article';
+				leads.push(' ', a);
+			} else {
+				if (got.searched !== undefined) leads.push(`Searching for “${got.searched}”.`);
+				if (got.suggest !== undefined)
+					leads.push(leads.length > 0 ? ' ' : '', 'Did you mean ', offer(got.suggest), '?');
+			}
+			if (lead !== null) {
+				lead.textContent = '';
+				lead.append(...leads);
+				lead.hidden = leads.length === 0;
+			}
+			if (got.total === 0) return;
+			// the hits that hold every word, then, under a label of their own, the closest to the rest
+			const split = got.whole < got.hits.length;
+			let into: HTMLElement = results;
+			got.hits.forEach((hit, i) => {
+				if (split && i === 0 && got.whole > 0) into = group('Every word', false);
+				if (split && i === got.whole)
+					into = group(
+						i > 0
+							? 'Also related to your words:'
+							: got.missing === undefined
+								? 'No title or heading holds every word. Closest first:'
+								: `Nothing mentions “${got.missing.join(' ')}”. These hold the rest:`,
+						true
+					);
+				option(into, i, hit, searched);
 			});
-			if (got.total > got.hits.length)
-				note(
-					`Showing ${String(got.hits.length)} of ${String(got.total)}. Add a word to narrow them.`,
-					null
-				);
 			markActive();
 		};
 		field.addEventListener('input', render);

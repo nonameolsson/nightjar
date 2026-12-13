@@ -10,6 +10,9 @@ const DIALOG = `
 	var dialog = null;
 	var field = null;
 	var list = null;
+	var lead = null;
+	var tail = null;
+	var groups = 0;
 	var shown = [];
 	var active = 0;
 	var returnTo = null;
@@ -28,17 +31,24 @@ const DIALOG = `
 		dialog.setAttribute('aria-label', 'Search the docs');
 		field = document.createElement('input');
 		field.type = 'search';
-		field.placeholder = 'Search titles, headings and key terms';
-		field.setAttribute('aria-label', 'Search titles, headings and key terms');
+		field.placeholder = 'Search for a command, key, Signal or question';
+		field.setAttribute('aria-label', 'Search the docs');
 		field.setAttribute('role', 'combobox');
-		field.setAttribute('aria-expanded', 'true');
+		field.setAttribute('aria-expanded', 'false');
 		field.setAttribute('aria-controls', 'search-results');
 		field.autocomplete = 'off';
 		list = document.createElement('ul');
 		list.id = 'search-results';
 		list.setAttribute('role', 'listbox');
 		list.setAttribute('aria-label', 'Results');
-		dialog.append(field, list);
+		// what the dialog says of a search sits outside the list, which holds only results and their groups
+		lead = document.createElement('p');
+		lead.className = 'note';
+		lead.hidden = true;
+		tail = document.createElement('p');
+		tail.className = 'note';
+		tail.hidden = true;
+		dialog.append(field, lead, list, tail);
 		document.body.append(dialog);
 		field.addEventListener('input', render);
 		field.addEventListener('keydown', function (e) {
@@ -51,9 +61,9 @@ const DIALOG = `
 				e.preventDefault();
 				if (shown[active]) go(shown[active]);
 			} else if (e.key === 'Escape') {
-				// a search field with text takes the first Escape to clear itself, which leaves the dialog open
+				// a search field with text takes the first Escape to clear itself; the dialog closes on the next
 				e.preventDefault();
-				dialog.close();
+				if (field.value !== '') { field.value = ''; render(); } else dialog.close();
 			}
 		});
 		list.addEventListener('click', function (e) {
@@ -85,46 +95,94 @@ const DIALOG = `
 	function render() {
 		var typed = field.value;
 		list.textContent = '';
+		groups = 0;
 		field.removeAttribute('aria-activedescendant');
 		active = 0;
+		lead.textContent = '';
+		tail.textContent = '';
+		tail.hidden = true;
 		if (failed) {
 			shown = [];
-			addNote('Search is not available.');
+			say(['Search is not available.']);
 			return;
 		}
 		var got = entries === null ? { hits: [], whole: 0, total: 0 } : searchFor(entries, typed, 30);
 		var searched = got.searched || typed;
 		shown = got.hits.map(function (hit) { return hit.entry; });
+		field.setAttribute('aria-expanded', shown.length > 0 ? 'true' : 'false');
+		var says = [];
 		if (got.total === 0) {
-			if (typed.trim() !== '') addNote('Nothing matches \\u201c' + typed.trim() + '\\u201d');
-			return;
-		}
-		if (got.searched) addNote('Searching for \\u201c' + got.searched + '\\u201d.');
+			if (typed.trim() !== '') says.push('Nothing matches \u201c' + typed.trim() + '\u201d.');
+		} else if (got.searched) says.push('Searching for \u201c' + got.searched + '\u201d.');
+		if (got.suggest) says.push(says.length > 0 ? ' Did you mean ' : 'Did you mean ', offer(got.suggest), '?');
+		say(says);
+		if (got.total === 0) return;
+		var split = got.whole < got.hits.length;
+		var into = list;
 		got.hits.forEach(function (hit, i) {
-			if (i === got.whole)
-				addNote(i > 0 ? 'Also matching some of your words:' : got.missing ? 'Nothing mentions \\u201c' + got.missing.join(' ') + '\\u201d. These hold the rest:' : 'Nothing holds every word. These hold some of them:');
+			if (split && i === 0 && got.whole > 0) into = group('Every word', false);
+			if (split && i === got.whole)
+				into = group(i > 0 ? 'Also related to your words:' : got.missing ? 'Nothing mentions \u201c' + got.missing.join(' ') + '\u201d. These hold the rest:' : 'No title or heading holds every word. Closest first:', true);
 			var entry = hit.entry;
 			var li = document.createElement('li');
 			li.id = 'search-result-' + i;
 			li.setAttribute('role', 'option');
 			li.setAttribute('data-at', String(i));
 			li.append(drawn(entry.text, hit.marks, entry.code || []));
-			var said = entry.kind === 'heading' ? entry.article : entry.when;
+			var said = entry.kind === 'heading' ? entry.article : entry.when ? 'When ' + entry.when : '';
 			if (said || hit.term) {
 				var where = document.createElement('small');
 				if (said) where.append(drawn(said, marksOf(said, searched), []));
 				if (hit.term) {
-					var code = hit.term.charAt(0) === '\\u0060';
+					var code = hit.term.charAt(0) === '\u0060';
 					var term = document.createElement(code ? 'code' : 'b');
 					term.textContent = code ? hit.term.slice(1, -1) : hit.term;
-					where.append(said ? ' \\u00b7 mentions ' : 'Mentions ', term);
+					where.append(said ? ' \u00b7 mentions ' : 'Mentions ', term);
 				}
 				li.append(where);
 			}
-			list.append(li);
+			into.append(li);
 		});
-		if (got.total > got.hits.length) addNote('Showing ' + got.hits.length + ' of ' + got.total + '. Add a word to narrow them.');
+		if (got.total > got.hits.length) {
+			tail.textContent = 'Showing ' + got.hits.length + ' of ' + got.total + '. Add a word to narrow them.';
+			tail.hidden = false;
+		}
 		mark();
+	}
+
+	// a group of results under a label: shown, or read alone
+	function group(label, visible) {
+		var li = document.createElement('li');
+		li.setAttribute('role', 'group');
+		if (visible) {
+			var p = document.createElement('p');
+			p.className = 'note';
+			p.id = 'search-tier-' + (++groups);
+			p.textContent = label;
+			li.setAttribute('aria-labelledby', p.id);
+			li.append(p);
+		} else li.setAttribute('aria-label', label);
+		var ul = document.createElement('ul');
+		ul.setAttribute('role', 'none');
+		li.append(ul);
+		list.append(li);
+		return ul;
+	}
+
+	// the words put right, a button that searches for them
+	function offer(words) {
+		var b = document.createElement('button');
+		b.type = 'button';
+		b.className = 'search-suggest';
+		b.textContent = words;
+		b.addEventListener('click', function () { field.value = words; render(); field.focus(); });
+		return b;
+	}
+
+	function say(parts) {
+		lead.textContent = '';
+		parts.forEach(function (part) { lead.append(part); });
+		lead.hidden = parts.length === 0;
 	}
 
 	// a run of text as the matcher cuts it: its code as code, the words typed marked
@@ -139,13 +197,6 @@ const DIALOG = `
 			inCode.append(node);
 		});
 		return span;
-	}
-
-	function addNote(text) {
-		var li = document.createElement('li');
-		li.className = 'note';
-		li.textContent = text;
-		list.append(li);
 	}
 
 	function open() {

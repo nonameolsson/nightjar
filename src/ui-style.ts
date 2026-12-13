@@ -126,6 +126,17 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-home::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4.25C6.75 3.25 4.75 3 2.5 3.25v9c2.25-.25 4.25 0 5.5 1 1.25-1 3.25-1.25 5.5-1v-9C11.25 3 9.25 3.25 8 4.25Zm0 0v9'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
 /* the open Article's situation, under its name, stepped in to its words */
 .hb-when { color: var(--muted); display: block; font-size: 12px; line-height: 1.4; padding: 0 8px 4px 8px; }
+/* another Article's situation, said under its name while the keyboard is on it (the pointer has its title) */
+.hb-when.hb-later { display: none; }
+.hb-groups a:focus-visible + .hb-when.hb-later { display: block; }
+/* the keyboard's way past the other Articles to the open one's sections, seen once it has focus */
+.hb-groups .hb-skip:focus { border-radius: 6px; display: block; margin: 8px 0 0; position: static; }
+/* the Contents scrolled down from their top fade there, as they fade into the foot */
+.hb-sheet { --hb-bg: var(--canvas); }
+.hb-groups::before { background: linear-gradient(to bottom, var(--hb-bg), transparent); content: ""; display: block; height: 16px; margin-bottom: -16px; opacity: 0; pointer-events: none; position: sticky; top: 0; transition: opacity 120ms ease-out; z-index: 1; }
+.hb-toc.hb-up .hb-groups::before { opacity: 1; }
+/* the section being read, after the open Article in the Contents button: the › drawn here, as a screen reader need not read it */
+.hb-toc-in:not(:empty)::before { content: " › "; content: " › " / ""; }
 .hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 18px 8px 4px; }
 .hb-groups ul { list-style: none; margin: 0; padding: 0; }
 .hb-side a[aria-current="page"]::after { background: var(--accent); border-radius: 50%; content: ""; flex: none; height: 6px; margin-left: auto; width: 6px; }
@@ -170,8 +181,27 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-search li small code { font-size: 12px; }
 /* a bold term is a word the section defines, in Ink; a code span stays code */
 .hb-search li small b { color: var(--ink); font-weight: 500; }
-.hb-search li.note { color: var(--muted); padding: 12px 10px; }
-.hb-search li.note a { color: var(--accent); }
+/* what the dialog says of a search, above its results: the words it searched for, nothing found, the words put right */
+.hb-lead { color: var(--muted); flex: none; font-size: 13px; margin: 0; padding: 12px 16px 2px; }
+.hb-lead[hidden] { display: none; }
+.hb-lead a { color: var(--accent); }
+.hb-suggest { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.hb-suggest:focus-visible { border-radius: 2px; outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the results in groups, each under a Muted label of its own: every word, then the closest to the rest; where nothing is typed, Help and the open Article's sections */
+.hb-search ul ul { flex: none; overflow: visible; padding: 0; }
+.hb-search .note { color: var(--muted); font-size: 12px; font-weight: 500; margin: 0; padding: 10px 10px 4px; }
+/* on a touch screen, where nothing is chosen, the result the keyboard's Go opens: a faint fill and a drawn return mark */
+.hb-search li[data-enter] { background: var(--side-hover); }
+.hb-search li[data-enter] > a { grid-template-columns: 16px minmax(0, 1fr) 16px; }
+.hb-search li[data-enter] > a::after { background: var(--muted); content: ""; grid-column: 3; grid-row: 1; height: 16px; margin-top: 2px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.5 3.5v4.25a1.75 1.75 0 0 1-1.75 1.75H3.5M6.5 6.5l-3 3 3 3'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+/* the missing Article's page: what Search finds for the name asked for, and a button for Search with it */
+.prose .hb-found { list-style: none; padding-left: 0; }
+.prose .hb-found li { margin: 0 0 6px; }
+.prose .hb-found small { color: var(--muted); font-size: 12.5px; }
+.prose .hb-find { background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; font-weight: 500; min-height: 32px; padding: 0 12px; }
+.prose .hb-find[hidden] { display: none; }
+.prose .hb-find:hover { background: var(--side-hover); }
+.prose .hb-find:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .hb-search-foot { align-items: center; border-top: 1px solid var(--line); color: var(--muted); display: flex; flex: none; font-size: 12px; gap: 12px; margin: 0; padding: 8px 16px; }
 .hb-count { margin-left: auto; }
 .hb-search-keys kbd { margin-right: 2px; }
@@ -185,6 +215,16 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.hb-home::before { content: none; }
 	.hb-back-to { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 	.hb-toc-word { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	/* the Contents rise from the foot of the window, in a thumb's reach, over the page's veil; a grab edge says it is a sheet */
+	.hb-side .hb-toc .hb-sheet { border-radius: 16px 16px 0 0; bottom: 0; left: 0; max-height: 85dvh; padding-bottom: env(safe-area-inset-bottom); position: fixed; right: 0; top: auto; width: auto; }
+	.hb-side .hb-toc .hb-sheet::before { background: linear-gradient(var(--line-strong), var(--line-strong)) center / 36px 4px no-repeat, var(--surface-2); content: ""; display: block; height: 20px; margin: 0 -10px; position: sticky; top: 0; z-index: 2; }
+	.hb-side .hb-groups::before { top: 20px; }
+	.hb-toc[open] > summary::after { background: var(--scrim); content: ""; inset: 0; position: fixed; z-index: 19; }
+}
+/* on the narrowest phones the way back keeps its arrow alone, its words for a screen reader, so the Handbook keeps its word */
+@media (max-width: 380px) {
+	.hb-back > span { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.side a.hb-back { justify-content: center; min-width: 44px; }
 }
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
 .prose :is(h1, h2, h3) code { background: none; border: 0; font-size: inherit; padding: 0; }
@@ -193,7 +233,9 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .prose h3 { font-size: 16px; font-weight: 600; margin: 28px 0 8px; scroll-margin-top: 16px; }
 .prose :is(h2, h3) .anchor { color: var(--muted); margin-left: 8px; opacity: 0; text-decoration: none; }
 .prose :is(h2, h3):hover .anchor, .prose .anchor:focus-visible { opacity: 1; }
-.prose :is(h2, h3):target { color: var(--accent); }
+.prose :is(h2, h3):target { animation: hb-target 1.6s ease-out; background-clip: content-box; }
+/* a heading a link opened shows itself with a wash of the accent that fades, not the accent's text, which reads as a link */
+@keyframes hb-target { from { background-color: color-mix(in srgb, var(--accent) 16%, transparent); } to { background-color: transparent; } }
 .prose p, .prose ul, .prose ol, .prose pre, .prose table, .prose blockquote { margin: 0 0 14px; }
 .prose ul, .prose ol { padding-left: 22px; }
 .prose ul { list-style: disc; }
@@ -259,7 +301,11 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.hb-toc-word { flex: none; }
 	.hb-toc > summary::-webkit-details-marker { display: none; }
 	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h7.5M6 8h7.5M6 12h7.5'/%3E%3Ccircle cx='3' cy='4' r='.75' fill='black'/%3E%3Ccircle cx='3' cy='8' r='.75' fill='black'/%3E%3Ccircle cx='3' cy='12' r='.75' fill='black'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
-	.hb-toc-at { color: var(--muted); font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	/* the open Article's name gives way before the section being read, each ending on an ellipsis where it runs short */
+	.hb-toc-at { color: var(--muted); display: flex; font-weight: 400; min-width: 0; }
+	.hb-toc-name { flex: 0 1000 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis; }
+	.hb-toc-in { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+	.hb-toc-in:empty { display: none; }
 	.hb-toc > summary:hover { background: var(--side-hover); }
 	.hb-toc[open] > summary { background: var(--side-on); }
 	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -269,6 +315,14 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	/* the bar lays its lists out as a row; the sheet's stay a column */
 	.side .hb-sheet ul { display: block; }
 	.side .hb-sheet a { flex: none; }
+	.hb-sheet { --hb-bg: var(--surface-2); }
+}
+/* between a phone and a wide window the Contents button gives its word's room to the Article and the section it names; its drawn list says what it is, and a screen reader still hears Contents */
+@media (761px <= width < 1100px) {
+	.hb-toc > summary:has(.hb-toc-at) .hb-toc-word { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.hb-toc-sep { display: none; }
+	.hb-toc > summary { max-width: 26rem; }
+	.hb-toc-name { min-width: 7em; }
 }
 #panels { min-width: 0; padding: 24px var(--gut) 64px; }
 h1, h2 { font-size: 1em; margin: 0; }
@@ -2304,5 +2358,5 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.lb-body .lb-table td:empty { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .chev { transition: none; } .ra { transition: none; } .table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; } .dk i { animation: none; } .entry.arrived { animation: fade-in 240ms ease-out; } .yrow.arrived { animation: fade-in 240ms ease-out; } .tally.pulse { animation: none; } #feature, #feature[open] { transform: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days):is(*, [open])::details-content { transition: opacity 160ms ease-out, content-visibility 160ms allow-discrete; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } .ra { transition: none; } .table tbody tr[data-motion="in"] { animation: none; } .table tbody tr[data-motion="out"] { animation: none; } .dk i { animation: none; } .entry.arrived { animation: fade-in 240ms ease-out; } .yrow.arrived { animation: fade-in 240ms ease-out; } .tally.pulse { animation: none; } #feature, #feature[open] { transform: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.next, .raw, .lb-all details, .lost, .lost .rest, .days):is(*, [open])::details-content { transition: opacity 160ms ease-out, content-visibility 160ms allow-discrete; } button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } .prose :is(h2, h3):target { animation: none; } .hb-groups::before { transition: none; } }
 `;

@@ -7,6 +7,7 @@ interface HandbookEntry {
 	readonly when?: string;
 	readonly terms?: readonly string[];
 	readonly code?: readonly (readonly [number, number])[];
+	readonly help?: boolean;
 }
 interface HandbookHit {
 	readonly entry: HandbookEntry;
@@ -24,6 +25,7 @@ declare function searchFor(
 	readonly total: number;
 	readonly searched?: string;
 	readonly missing?: readonly string[];
+	readonly suggest?: string;
 };
 declare function marksOf(text: string, typed: string): [number, number][];
 declare function segmentsOf(

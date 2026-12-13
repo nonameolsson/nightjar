@@ -198,6 +198,9 @@ function codeRanges(text: readonly Inline[], from = 0): [number, number][] {
 	return ranges;
 }
 
+// the index's group whose Articles a question lifts in the docs' search (src/handbook/search.ts)
+export const HELP_GROUP = 'Help';
+
 // the most of the entries a term may be written under and still find a section: one written under more (`factory.json`) finds them all, so it is dropped, and each finds it by its own words
 export const COMMON_TERMS = 0.1;
 
@@ -219,11 +222,12 @@ export function withoutCommonTerms(
 	});
 }
 
-/** An Article's lines of the docs' search (src/handbook/search.ts): its title, with its situation, then each of its `##` and `###` headings, each at the address `url` gives its anchor ('' for the Article itself), and each with the key terms (bold words and code spans) of the text under it up to the next heading. The docs site and the Handbook both index the Articles so. */
+/** An Article's lines of the docs' search (src/handbook/search.ts), each marked `help` where the Article is one of the Help group: its title, with its situation, then each of its `##` and `###` headings, each at the address `url` gives its anchor ('' for the Article itself), and each with the key terms (bold words and code spans) of the text under it up to the next heading. The docs site and the Handbook both index the Articles so. */
 export function articleEntries(
 	article: Article,
 	url: (anchor: string) => string,
-	when = ''
+	when = '',
+	help = false
 ): SearchEntry[] {
 	const title = plain(article.title);
 	const starts = article.blocks.flatMap((b, at) => (b.kind === 'heading' ? [at] : []));
@@ -233,6 +237,7 @@ export function articleEntries(
 		const code = codeRanges(text);
 		return code.length === 0 ? {} : { code };
 	};
+	const helps = help ? { help: true } : {};
 	return [
 		{
 			kind: 'title',
@@ -241,7 +246,8 @@ export function articleEntries(
 			url: url(''),
 			...(when === '' ? {} : { when }),
 			...withTerms(termsOf(under(0, starts[0]), title)),
-			...withCode(article.title)
+			...withCode(article.title),
+			...helps
 		},
 		...starts.flatMap((at, n): SearchEntry[] => {
 			const b = article.blocks[at];
@@ -254,7 +260,8 @@ export function articleEntries(
 					article: title,
 					url: url(b.anchor),
 					...withTerms(termsOf(under(at + 1, starts[n + 1]), text)),
-					...withCode(b.text)
+					...withCode(b.text),
+					...helps
 				}
 			];
 		})
@@ -269,7 +276,12 @@ export function handbookEntries(handbook: Handbook): SearchEntry[] {
 				const article = handbook.articles.get(i.slug);
 				return article === undefined
 					? []
-					: articleEntries(article, (anchor) => handbookHref(i.slug, anchor), i.when);
+					: articleEntries(
+							article,
+							(anchor) => handbookHref(i.slug, anchor),
+							i.when,
+							g.name === HELP_GROUP
+						);
 			})
 		)
 	);

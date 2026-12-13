@@ -140,6 +140,17 @@ describe('articleEntries code', () => {
 			['The --port flag', [[4, 10]]]
 		]);
 	});
+	it('marks every line of an Article of the Help group, which a question lifts', () => {
+		const article = readArticle(
+			'docs/articles/troubleshooting.md',
+			'# Troubleshooting\n\n## Stuck\n'
+		);
+		expect(articleEntries(article, (a) => `#${a}`, '', true).map((e) => e.help)).toEqual([
+			true,
+			true
+		]);
+		expect(articleEntries(article, (a) => `#${a}`).some((e) => 'help' in e)).toBe(false);
+	});
 });
 
 describe('withoutCommonTerms', () => {
