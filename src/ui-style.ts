@@ -102,10 +102,16 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-home { font-weight: 600; }
 .hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 16px 8px 4px; }
 .hb-groups ul { list-style: none; padding: 0; }
+/* beside a column sidebar the groups are in it, whatever their popover says; the Contents button that opens them shows only where the sidebar is a top bar */
+.hb-groups { background: none; border: 0; color: inherit; display: block; height: auto; inset: auto; margin: 0; overflow: visible; padding: 0; position: static; width: auto; }
+.hb-contents, .side .hb-index { display: none; }
 .hb-sections { padding: 2px 0 4px 12px; }
 .hb-sections a { color: var(--muted); font-size: 12.5px; }
 .side .hb-sections a:hover { color: var(--ink); }
+/* code and tables may take the column's 46rem; the words keep to a 60ch measure, about 80 characters of this sans */
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
+.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }
+.prose :is(p, li) { text-wrap: pretty; }
 .prose h1 { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 16px; }
 .prose h2 { border-top: 1px solid var(--line); font-size: 20px; font-weight: 600; line-height: 1.3; margin: 40px 0 12px; padding-top: 24px; scroll-margin-top: 16px; }
 .prose h3 { font-size: 16px; font-weight: 600; margin: 28px 0 8px; scroll-margin-top: 16px; }
@@ -120,10 +126,16 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .prose li.task { list-style: none; margin-left: -22px; }
 .prose a { color: var(--accent); text-underline-offset: 3px; }
 .prose code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: 12.5px; padding: 1px 4px; }
-.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 12px 14px; }
-.prose pre code { background: none; border: 0; padding: 0; }
+/* an Article's code shows whole, in Ink, one line a line: none of the page's capped, Muted log box */
+.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: 12.5px/1.55 var(--mono); max-height: none; overflow-x: auto; padding: 12px 14px; white-space: pre; }
+.prose pre code { background: none; border: 0; font-size: inherit; padding: 0; }
+/* code in a heading takes the heading's size, so a title such as nightjar ui reads as the title */
+.prose :is(h1, h2, h3) code { font-size: inherit; padding: 0 5px; }
 .prose table { border-collapse: collapse; display: block; font-size: 13px; overflow-x: auto; }
-.prose :is(th, td) { border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+/* an Article's table wraps its words, in Ink: none of the view tables' one-line cells or Muted first column */
+.prose :is(th, td) { border-bottom: 1px solid var(--line); overflow-wrap: break-word; padding: 6px 12px 6px 0; text-align: left; vertical-align: top; white-space: normal; }
+.prose :is(th, td):last-child { padding-right: 0; }
+.prose td:first-child { color: inherit; }
 .prose th { color: var(--muted); font-weight: 500; }
 .prose blockquote { border-left: 2px solid var(--line-strong); color: var(--muted); padding-left: 14px; }
 /* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
@@ -167,11 +179,31 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
 }
+/* the Handbook where its sidebar is a top bar: the way back, the Handbook and a Contents button, which opens every Article by group, and the open one's sections, as a popover under it */
+@media (max-width: 1099px) {
+	.hb-back { margin-bottom: 0; }
+	.side a.hb-back, .side a.hb-home { flex: none; }
+	.hb-contents { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-size: 13px; font-weight: 500; gap: 6px; height: 30px; margin-left: auto; padding: 0 10px; }
+	.hb-contents::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; margin-top: -3px; transform: rotate(45deg); width: 5px; }
+	.hb-contents:hover { border-color: var(--muted); }
+	.hb-groups:not(:popover-open) { display: none; }
+	.hb-groups:popover-open { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); inset: 52px 8px auto auto; max-height: calc(100dvh - 64px); overflow: auto; overscroll-behavior: contain; padding: 4px 10px 12px; position: fixed; width: min(320px, calc(100vw - 16px)); }
+	.hb-groups::backdrop { background: transparent; }
+	.side .hb-groups ul { align-items: stretch; flex-direction: column; }
+	.side .hb-groups a { white-space: normal; }
+}
+@media (max-width: 1099px) and (pointer: coarse) {
+	.hb-contents { height: 44px; }
+}
 #panels { min-width: 0; padding: 24px var(--gut) 64px; }
 h1, h2 { font-size: 1em; margin: 0; }
 header { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; padding: 10px 0 2px; }
 h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 header span { color: var(--muted); font-size: 12px; }
+/* a page's id sits in its heading, so a list of headings says which Session it is, in the muted small ink the id had beside it */
+header :is(h1, h2) > :is(span, a) { color: var(--muted); font-size: 12px; font-weight: 400; margin-inline-start: 6px; }
+header h2 > a { text-decoration: none; }
+header h2 > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
 /* the Session page's one move (Give the Go, Take over, Stop) ends its heading's line rather than taking a line of its own between the heading and its facts */
 header > .sactions { margin: 0 0 0 auto; }
@@ -980,14 +1012,14 @@ header span.stuck:empty { display: none; }
 .resume button.copy { margin-left: 0; }
 .resume code { color: var(--ink); display: block; grid-column: 1 / -1; line-height: 1.6; overflow-wrap: anywhere; padding: 6px 10px; white-space: pre-wrap; }
 /* the Session page's head (and each side of a compare): the ledger's facts and where it sits, each a line of name and value pairs, no box; a Hairline under the last one */
-:is(#panels, #session-head, .cmp-head) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
-:is(#panels, #session-head, .cmp-head) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
-:is(#panels, #session-head, .cmp-head) > .run dl > div { align-items: baseline; display: flex; gap: 6px; min-width: 0; }
-:is(#panels, #session-head, .cmp-head) > .run dt { flex: none; }
-:is(#panels, #session-head, .cmp-head) > .run dl > div.refused { flex-basis: 100%; }
-:is(#panels, #session-head, .cmp-head) > .run .more { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
-:is(#panels, #session-head, .cmp-head) > .run .more a.open { gap: 4px; }
-:is(#panels, #session-head, .cmp-head) > .run + .empty { margin: 0; padding: 2px 0 4px; }
+:is(#panels, #session-head, .cmp-side) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
+:is(#panels, #session-head, .cmp-side) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+:is(#panels, #session-head, .cmp-side) > .run dl > div { align-items: baseline; display: flex; gap: 6px; min-width: 0; }
+:is(#panels, #session-head, .cmp-side) > .run dt { flex: none; }
+:is(#panels, #session-head, .cmp-side) > .run dl > div.refused { flex-basis: 100%; }
+:is(#panels, #session-head, .cmp-side) > .run .more { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
+:is(#panels, #session-head, .cmp-side) > .run .more a.open { gap: 4px; }
+:is(#panels, #session-head, .cmp-side) > .run + .empty { margin: 0; padding: 2px 0 4px; }
 .book .run dl { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 2px 0; margin: 2px 0 0; }
 .book .run dl > div + div::before { content: "·"; padding: 0 6px; }
 .book .run dl > div:first-child + div::before { content: none; }
@@ -1039,6 +1071,10 @@ header span.stuck:empty { display: none; }
 .verdict a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .verdict a::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fault); content: ""; flex: none; height: 10px; width: 10px; }
 .verdict small { color: var(--muted); font-size: 12px; font-weight: 400; }
+/* in a forced palette the end marks and the lead's ring keep their shapes in the system's text colour, rather than leaving a blank before the words */
+@media (forced-colors: active) {
+	.run dd[data-end]::before, .verdict a::before { --ask: CanvasText; --built: CanvasText; --fault: CanvasText; --muted: CanvasText; forced-color-adjust: none; }
+}
 /* Refused is the timeline's refused tag, the amber wash of a move the person makes (allowing a command), so the head and the timeline name it alike */
 .run .refused dt { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font-size: 11.5px; padding: 0 8px; }
 .run .refused dd > code { display: block; margin: 0 0 2px; max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
@@ -1133,8 +1169,9 @@ header span.stuck:empty { display: none; }
 .tx-compare li { padding: 2px 0; }
 .cmp { display: grid; gap: 16px; }
 .cmp-side { min-width: 0; }
-.cmp-scroll { border: 1px solid var(--line); border-radius: 8px; max-height: 70dvh; overflow: auto; padding: 4px 8px; }
-.cmp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* each side's timeline is flat rows on the page, scrolling with it: no box, and no scroller of its own to catch a thumb on a phone */
+.cmp-tl { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
+.cmp-both { margin: 4px 0 12px; }
 .tx-detail h2 { font-size: 14px; font-weight: 600; }
 .tx-detail h2 small { font-weight: 400; }
 .tx-detail h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
@@ -1999,7 +2036,6 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	/* the pane starts at the Transcript's rule, its heading on the Transcript heading's line, rather than 20px above both */
 	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; margin-top: 20px; max-height: calc(100dvh - 72px); overflow: auto; padding-block: 10px 8px; padding-inline: 16px 0; position: sticky; top: 0; }
 	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.cmp-scroll { max-height: calc(100dvh - 120px); }
 	.mwin { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 	.mwin > .lead:has(+ .first) { grid-column: 1; }
 	.mwin > .lead + .first { align-self: stretch; grid-column: 2; margin-top: 16px; }
@@ -2042,9 +2078,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side { align-self: start; }
 }
 @media (max-width: 760px) {
-	.hb-groups { display: none; }
-	.hb-back { margin-bottom: 0; }
-	.side a.hb-back, .side a.hb-home { flex: none; }
+	/* on a phone the Handbook's bar holds the mark without its word, the way back and Contents; the Handbook's own link moves into the popover */
+	.hb-side { gap: 12px; }
+	.hb-side .mark { font-size: 0; gap: 0; }
+	.side a.hb-home { display: none; }
+	.side .hb-groups a.hb-index { display: flex; font-weight: 600; margin-top: 8px; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: 20px; }
 	.prose h1 { font-size: 20px; }

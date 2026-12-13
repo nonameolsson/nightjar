@@ -665,6 +665,19 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
 	});
 
+	it("keeps the Handbook's groups in the sidebar beside a column, behind Contents where the sidebar is a top bar, and an Article's code and tables whole", () => {
+		expect(STYLE).toMatch(/^\.hb-groups \{[^}]*display: block;[^}]*position: static;/m);
+		const bar = STYLE.split('@media (max-width: 1099px) {\n\t.hb-back')[1]?.split('\n}')[0] ?? '';
+		expect(bar).toContain('.hb-groups:not(:popover-open) { display: none; }');
+		expect(bar).toMatch(/\.hb-groups:popover-open \{[^}]*position: fixed;/);
+		expect(bar).toMatch(/\.hb-contents \{[^}]*display: inline-flex;/);
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain('.side a.hb-home { display: none; }');
+		expect(STYLE).toMatch(/^\.prose pre \{[^}]*max-height: none;[^}]*white-space: pre;/m);
+		expect(STYLE).toMatch(/^\.prose :is\(th, td\) \{[^}]*white-space: normal;/m);
+		expect(STYLE).toContain('.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }');
+	});
+
 	it('sets a Workflow map’s words at 12px or more, and gives the map the system’s colours in a forced palette', () => {
 		expect(STYLE).toContain('.wm-loop { fill: var(--muted); font: 12px var(--sans); }');
 		expect(STYLE).toContain('.wm-state { fill: var(--ink); font: 500 12px var(--sans); }');
@@ -680,6 +693,26 @@ describe('the page stylesheet', () => {
 	it('keeps a phone’s stacked Workflow table cell one value, a fact’s mark beside its link', () => {
 		expect(STYLE).toMatch(
 			/@media \(max-width: 760px\) \{[^@]*\.wf-stack \.wf-cell \{ min-width: 0; \}/
+		);
+	});
+
+	it('keeps the Session head’s end marks and the red Result’s ring in a forced palette, in the system’s text colour', () => {
+		const forced =
+			/@media \(forced-colors: active\) \{\n\t\.run dd\[data-end\]::before[^]*?\n\}/.exec(
+				STYLE
+			)?.[0] ?? '';
+		expect(forced).toContain('.verdict a::before');
+		expect(forced).toContain('--fault: CanvasText;');
+		expect(forced).toContain('--built: CanvasText;');
+		expect(forced).toContain('forced-color-adjust: none;');
+	});
+
+	it('draws Compare’s timelines as flat rows that scroll with the page, and a heading’s id in the muted ink', () => {
+		expect(STYLE).toMatch(/^\.cmp-tl \{[^}]*border-top: 1px solid var\(--line\);/m);
+		expect(STYLE).not.toMatch(/\.cmp-tl \{[^}]*(overflow|max-height|border-radius)/);
+		expect(STYLE).not.toContain('.cmp-scroll');
+		expect(STYLE).toContain(
+			'header :is(h1, h2) > :is(span, a) { color: var(--muted); font-size: 12px; font-weight: 400;'
 		);
 	});
 });

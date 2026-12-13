@@ -4,6 +4,7 @@ import type { SessionView } from './logbook-reader.js';
 import { MORPH_SCRIPT } from './browser-script.js';
 import type { SessionWhere } from './session-where.js';
 import { sessionPage, sessionUpdate } from './ui.js';
+import { viewPatch } from './view-patch.js';
 
 // An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
 function element(found: unknown): HTMLElement {
@@ -76,6 +77,8 @@ function follow(drawn: readonly string[], hash = '', where: SessionWhere | null 
 	const view = document.getElementById('session-view');
 	if (view === null) throw new Error('the page has no #session-view');
 	let all = [...drawn];
+	// the view the stream sent last, so each event brings only the pieces that changed, as the server's stream sends it; a stream's first event brings it whole
+	let sent = '';
 	const send = (added: readonly string[], state: 'going' | 'ended' = 'going') => {
 		all = [...all, ...added];
 		const update = sessionUpdate({
@@ -84,7 +87,9 @@ function follow(drawn: readonly string[], hash = '', where: SessionWhere | null 
 			cursor: { start: null, given: all.length },
 			state
 		});
-		sources.at(-1)?.onmessage?.({ data: JSON.stringify(update) });
+		const event = { head: update.head, view: viewPatch(sent, update.view), done: update.done };
+		sent = update.view;
+		sources.at(-1)?.onmessage?.({ data: JSON.stringify(event) });
 	};
 	// the line the page shows selected
 	const selected = () =>
@@ -125,7 +130,8 @@ describe('a followed Session page', () => {
 		alive: {
 			startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
 			wroteAt: new Date(Date.now() - quietMs).toISOString(),
-			stuckMs: 10 * 60_000
+			stuckMs: 10 * 60_000,
+			readAt: new Date().toISOString()
 		}
 	});
 
@@ -141,6 +147,47 @@ describe('a followed Session page', () => {
 		);
 		expect(stuck?.querySelector('.tmark')?.getAttribute('data-trouble')).toBe('stuck');
 		expect(quiet.head?.querySelector('.alive time[data-ago]')?.textContent).toBe('11m ago');
+	});
+
+	it('writes how long it has run and when it last wrote into the page, so they read with no script', () => {
+		const page = sessionPage(session([text('Reading')]), undefined, {
+			live: true,
+			where: alive(11 * 60_000)
+		});
+		expect(page).toMatch(/<span class="alive">for <time [^>]*>5m 0\ds<\/time>/);
+		expect(page).toMatch(/data-ago [^>]*>11m ago<\/time>/);
+		expect(page).toContain(
+			'Stuck<span class="sr">: nothing written to its Transcript for 10 minutes or more</span>'
+		);
+	});
+
+	it('is sent only the pieces of the view that changed, and draws the whole', () => {
+		const many = Array.from({ length: 30 }, (_, i) => [
+			read(`r${String(i)}`, `f${String(i)}.ts`),
+			answer(`r${String(i)}`, 'x'),
+			text(`Step ${String(i)}`)
+		]).flat();
+		const { view, send, sources } = follow([text('Reading'), ...many]);
+		const events: string[] = [];
+		const source = sources.at(-1);
+		const heard = source?.onmessage;
+		if (source !== undefined && heard !== undefined)
+			source.onmessage = (e) => {
+				events.push(e.data);
+				heard(e);
+			};
+		send([]);
+		send([answer('a', 'x'), text('Running'), read('b', 'b.ts')]);
+		const [first, second] = events.map((e) => {
+			const got: unknown = JSON.parse(e);
+			return typeof got === 'object' && got !== null && 'view' in got
+				? JSON.stringify(got.view)
+				: '';
+		});
+		// the second names the pieces it shares with the first by their numbers
+		expect(second).toMatch(/[[,]\d+[,\]]/);
+		expect(second?.length ?? 0).toBeLessThan((first?.length ?? 0) / 2);
+		expect(view.querySelectorAll('.tx-passage')).toHaveLength(32);
 	});
 
 	it('morphs the head an event brings, so what it kept stays the same element', () => {
