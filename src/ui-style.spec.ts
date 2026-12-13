@@ -664,4 +664,22 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/\.(legend|fleetkey|wf-legend)\b/);
 		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
 	});
+
+	it('sets a Workflow map’s words at 12px or more, and gives the map the system’s colours in a forced palette', () => {
+		expect(STYLE).toContain('.wm-loop { fill: var(--muted); font: 12px var(--sans); }');
+		expect(STYLE).toContain('.wm-state { fill: var(--ink); font: 500 12px var(--sans); }');
+		expect(STYLE).not.toMatch(/\.wm-[\w-]+ \{[^}]*font: (?:\d+ )?1[01](?:\.\d+)?px/);
+		const forced =
+			/@media \(forced-colors: active\) \{\n\t\.wm-svg[^]*?\n\}/.exec(STYLE)?.[0] ?? '';
+		expect(forced).toContain('fill: Canvas; stroke: CanvasText;');
+		expect(forced).toContain('> a.wm-on > .wm-box { stroke: Highlight; }');
+		expect(forced).toMatch(/\.wm-name[^{]*\{ fill: CanvasText; \}/);
+		expect(forced).toMatch(/\.wm-note[^{]*\{ fill: GrayText; \}/);
+	});
+
+	it('keeps a phone’s stacked Workflow table cell one value, a fact’s mark beside its link', () => {
+		expect(STYLE).toMatch(
+			/@media \(max-width: 760px\) \{[^@]*\.wf-stack \.wf-cell \{ min-width: 0; \}/
+		);
+	});
 });
