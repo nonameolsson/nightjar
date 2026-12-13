@@ -172,6 +172,10 @@ h1, h2 { font-size: 1em; margin: 0; }
 header { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; padding: 10px 0 2px; }
 h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 header span { color: var(--muted); font-size: 12px; }
+/* a page's id sits in its heading, so a list of headings says which Session it is, in the muted small ink the id had beside it */
+header :is(h1, h2) > :is(span, a) { color: var(--muted); font-size: 12px; font-weight: 400; margin-inline-start: 6px; }
+header h2 > a { text-decoration: none; }
+header h2 > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
 /* the Session page's one move (Give the Go, Take over, Stop) ends its heading's line rather than taking a line of its own between the heading and its facts */
 header > .sactions { margin: 0 0 0 auto; }
@@ -980,14 +984,14 @@ header span.stuck:empty { display: none; }
 .resume button.copy { margin-left: 0; }
 .resume code { color: var(--ink); display: block; grid-column: 1 / -1; line-height: 1.6; overflow-wrap: anywhere; padding: 6px 10px; white-space: pre-wrap; }
 /* the Session page's head (and each side of a compare): the ledger's facts and where it sits, each a line of name and value pairs, no box; a Hairline under the last one */
-:is(#panels, #session-head, .cmp-head) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
-:is(#panels, #session-head, .cmp-head) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
-:is(#panels, #session-head, .cmp-head) > .run dl > div { align-items: baseline; display: flex; gap: 6px; min-width: 0; }
-:is(#panels, #session-head, .cmp-head) > .run dt { flex: none; }
-:is(#panels, #session-head, .cmp-head) > .run dl > div.refused { flex-basis: 100%; }
-:is(#panels, #session-head, .cmp-head) > .run .more { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
-:is(#panels, #session-head, .cmp-head) > .run .more a.open { gap: 4px; }
-:is(#panels, #session-head, .cmp-head) > .run + .empty { margin: 0; padding: 2px 0 4px; }
+:is(#panels, #session-head, .cmp-side) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
+:is(#panels, #session-head, .cmp-side) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+:is(#panels, #session-head, .cmp-side) > .run dl > div { align-items: baseline; display: flex; gap: 6px; min-width: 0; }
+:is(#panels, #session-head, .cmp-side) > .run dt { flex: none; }
+:is(#panels, #session-head, .cmp-side) > .run dl > div.refused { flex-basis: 100%; }
+:is(#panels, #session-head, .cmp-side) > .run .more { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
+:is(#panels, #session-head, .cmp-side) > .run .more a.open { gap: 4px; }
+:is(#panels, #session-head, .cmp-side) > .run + .empty { margin: 0; padding: 2px 0 4px; }
 .book .run dl { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 2px 0; margin: 2px 0 0; }
 .book .run dl > div + div::before { content: "·"; padding: 0 6px; }
 .book .run dl > div:first-child + div::before { content: none; }
@@ -1039,6 +1043,10 @@ header span.stuck:empty { display: none; }
 .verdict a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .verdict a::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fault); content: ""; flex: none; height: 10px; width: 10px; }
 .verdict small { color: var(--muted); font-size: 12px; font-weight: 400; }
+/* in a forced palette the end marks and the lead's ring keep their shapes in the system's text colour, rather than leaving a blank before the words */
+@media (forced-colors: active) {
+	.run dd[data-end]::before, .verdict a::before { --ask: CanvasText; --built: CanvasText; --fault: CanvasText; --muted: CanvasText; forced-color-adjust: none; }
+}
 /* Refused is the timeline's refused tag, the amber wash of a move the person makes (allowing a command), so the head and the timeline name it alike */
 .run .refused dt { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font-size: 11.5px; padding: 0 8px; }
 .run .refused dd > code { display: block; margin: 0 0 2px; max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
@@ -1133,8 +1141,9 @@ header span.stuck:empty { display: none; }
 .tx-compare li { padding: 2px 0; }
 .cmp { display: grid; gap: 16px; }
 .cmp-side { min-width: 0; }
-.cmp-scroll { border: 1px solid var(--line); border-radius: 8px; max-height: 70dvh; overflow: auto; padding: 4px 8px; }
-.cmp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* each side's timeline is flat rows on the page, scrolling with it: no box, and no scroller of its own to catch a thumb on a phone */
+.cmp-tl { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
+.cmp-both { margin: 4px 0 12px; }
 .tx-detail h2 { font-size: 14px; font-weight: 600; }
 .tx-detail h2 small { font-weight: 400; }
 .tx-detail h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
@@ -1983,7 +1992,6 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	/* the pane starts at the Transcript's rule, its heading on the Transcript heading's line, rather than 20px above both */
 	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; margin-top: 20px; max-height: calc(100dvh - 72px); overflow: auto; padding-block: 10px 8px; padding-inline: 16px 0; position: sticky; top: 0; }
 	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.cmp-scroll { max-height: calc(100dvh - 120px); }
 	.mwin { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 	.mwin > .lead:has(+ .first) { grid-column: 1; }
 	.mwin > .lead + .first { align-self: stretch; grid-column: 2; margin-top: 16px; }

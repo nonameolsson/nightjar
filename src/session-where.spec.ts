@@ -264,15 +264,19 @@ describe('where a Session sits', () => {
 	});
 
 	it('says while it runs since when, when it last wrote and the person’s Stuck limit, and nothing once it ends', () => {
-		expect(where({ entries: [], slot: slot() }).alive).toEqual({
+		expect(where({ entries: [], slot: slot(), readAt: t(13) }).alive).toEqual({
 			startedAt: t(10),
 			wroteAt: null,
-			stuckMs: 600_000
+			stuckMs: 600_000,
+			readAt: t(13)
 		});
-		expect(where({ entries: [], slot: slot(), wroteAt: t(12), stuckMs: 300_000 }).alive).toEqual({
+		expect(
+			where({ entries: [], slot: slot(), wroteAt: t(12), stuckMs: 300_000, readAt: t(13) }).alive
+		).toEqual({
 			startedAt: t(10),
 			wroteAt: t(12),
-			stuckMs: 300_000
+			stuckMs: 300_000,
+			readAt: t(13)
 		});
 		expect(where({ wroteAt: t(12) }).alive).toBeNull();
 	});

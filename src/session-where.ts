@@ -54,6 +54,8 @@ export interface Alive {
 	readonly startedAt: string;
 	readonly wroteAt: string | null;
 	readonly stuckMs: number;
+	// when the page read it, which the head's figures are written as of, so they read before the page's script ticks them
+	readonly readAt: string;
 }
 
 export interface WhereInput {
@@ -71,6 +73,8 @@ export interface WhereInput {
 	// when the Session's Transcript was last written, and the person's Stuck limit (`stuckMinutes`), for a running Session's head; left out, its last line is not known and the limit is 10 minutes
 	readonly wroteAt?: string | null;
 	readonly stuckMs?: number;
+	// when the page reads it; left out, now
+	readonly readAt?: string;
 }
 
 const isKind = (step: string): step is Entry['step'] => step in KIND_TEXT;
@@ -192,7 +196,8 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 			? {
 					startedAt: slot.startedAt,
 					wroteAt: input.wroteAt ?? null,
-					stuckMs: input.stuckMs ?? DEFAULT_STUCK_MINUTES * 60_000
+					stuckMs: input.stuckMs ?? DEFAULT_STUCK_MINUTES * 60_000,
+					readAt: input.readAt ?? new Date().toISOString()
 				}
 			: null,
 		review: build?.state === 'handedBack' && handedForReview(build.reason, build.handed ?? null)
