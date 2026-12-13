@@ -169,7 +169,7 @@ The Feature's Logbook, and each Session's page, are in [The Logbook](logbook.md)
 
 The **?** button at the top of every view and page opens **How this works**: a short box with what the page is for, read from its part of this guide, a link to each section under that part, and **Read more**. Escape, the button again, or a click outside it closes it.
 
-Read more, and each link, opens the Handbook (`/handbook`), these Articles served by `nightjar ui` itself from the copy installed with Nightjar, so they match the version you run and need no network. Its sidebar starts with the way back to the page you came from, then lists every Article in the groups of [the docs' index](README.md), with the open Article's sections under it. A link to another Article stays in the Handbook; a link to any other file opens it on GitHub, and a picture of the page opens the docs site's copy.
+Read more, and each link, opens the Handbook (`/handbook`), these Articles served by `nightjar ui` itself from the copy installed with Nightjar, so they match the version you run and need no network. Its sidebar starts with the way back to the page you came from, then lists every Article in the groups of [the docs' index](README.md), with the open Article's sections under it. In a narrower window, where the sidebar is a bar across the top, that list sits behind a **Contents** button at the bar's end instead, opening on the Article you are reading. A link to another Article stays in the Handbook; a link to any other file opens it on GitHub, and a picture of the page opens the docs site's copy.
 
 ## The page in a window of its own
 

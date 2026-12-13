@@ -102,10 +102,16 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-home { font-weight: 600; }
 .hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 16px 8px 4px; }
 .hb-groups ul { list-style: none; padding: 0; }
+/* beside a column sidebar the groups are in it, whatever their popover says; the Contents button that opens them shows only where the sidebar is a top bar */
+.hb-groups { background: none; border: 0; color: inherit; display: block; height: auto; inset: auto; margin: 0; overflow: visible; padding: 0; position: static; width: auto; }
+.hb-contents, .side .hb-index { display: none; }
 .hb-sections { padding: 2px 0 4px 12px; }
 .hb-sections a { color: var(--muted); font-size: 12.5px; }
 .side .hb-sections a:hover { color: var(--ink); }
+/* code and tables may take the column's 46rem; the words keep to a 60ch measure, about 80 characters of this sans */
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
+.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }
+.prose :is(p, li) { text-wrap: pretty; }
 .prose h1 { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 16px; }
 .prose h2 { border-top: 1px solid var(--line); font-size: 20px; font-weight: 600; line-height: 1.3; margin: 40px 0 12px; padding-top: 24px; scroll-margin-top: 16px; }
 .prose h3 { font-size: 16px; font-weight: 600; margin: 28px 0 8px; scroll-margin-top: 16px; }
@@ -120,10 +126,16 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .prose li.task { list-style: none; margin-left: -22px; }
 .prose a { color: var(--accent); text-underline-offset: 3px; }
 .prose code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: 12.5px; padding: 1px 4px; }
-.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 12px 14px; }
-.prose pre code { background: none; border: 0; padding: 0; }
+/* an Article's code shows whole, in Ink, one line a line: none of the page's capped, Muted log box */
+.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: 12.5px/1.55 var(--mono); max-height: none; overflow-x: auto; padding: 12px 14px; white-space: pre; }
+.prose pre code { background: none; border: 0; font-size: inherit; padding: 0; }
+/* code in a heading takes the heading's size, so a title such as nightjar ui reads as the title */
+.prose :is(h1, h2, h3) code { font-size: inherit; padding: 0 5px; }
 .prose table { border-collapse: collapse; display: block; font-size: 13px; overflow-x: auto; }
-.prose :is(th, td) { border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+/* an Article's table wraps its words, in Ink: none of the view tables' one-line cells or Muted first column */
+.prose :is(th, td) { border-bottom: 1px solid var(--line); overflow-wrap: break-word; padding: 6px 12px 6px 0; text-align: left; vertical-align: top; white-space: normal; }
+.prose :is(th, td):last-child { padding-right: 0; }
+.prose td:first-child { color: inherit; }
 .prose th { color: var(--muted); font-weight: 500; }
 .prose blockquote { border-left: 2px solid var(--line-strong); color: var(--muted); padding-left: 14px; }
 /* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
@@ -166,6 +178,22 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
+}
+/* the Handbook where its sidebar is a top bar: the way back, the Handbook and a Contents button, which opens every Article by group, and the open one's sections, as a popover under it */
+@media (max-width: 1099px) {
+	.hb-back { margin-bottom: 0; }
+	.side a.hb-back, .side a.hb-home { flex: none; }
+	.hb-contents { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-size: 13px; font-weight: 500; gap: 6px; height: 30px; margin-left: auto; padding: 0 10px; }
+	.hb-contents::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; margin-top: -3px; transform: rotate(45deg); width: 5px; }
+	.hb-contents:hover { border-color: var(--muted); }
+	.hb-groups:not(:popover-open) { display: none; }
+	.hb-groups:popover-open { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); inset: 52px 8px auto auto; max-height: calc(100dvh - 64px); overflow: auto; overscroll-behavior: contain; padding: 4px 10px 12px; position: fixed; width: min(320px, calc(100vw - 16px)); }
+	.hb-groups::backdrop { background: transparent; }
+	.side .hb-groups ul { align-items: stretch; flex-direction: column; }
+	.side .hb-groups a { white-space: normal; }
+}
+@media (max-width: 1099px) and (pointer: coarse) {
+	.hb-contents { height: 44px; }
 }
 #panels { min-width: 0; padding: 24px var(--gut) 64px; }
 h1, h2 { font-size: 1em; margin: 0; }
@@ -2050,9 +2078,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side { align-self: start; }
 }
 @media (max-width: 760px) {
-	.hb-groups { display: none; }
-	.hb-back { margin-bottom: 0; }
-	.side a.hb-back, .side a.hb-home { flex: none; }
+	/* on a phone the Handbook's bar holds the mark without its word, the way back and Contents; the Handbook's own link moves into the popover */
+	.hb-side { gap: 12px; }
+	.hb-side .mark { font-size: 0; gap: 0; }
+	.side a.hb-home { display: none; }
+	.side .hb-groups a.hb-index { display: flex; font-weight: 600; margin-top: 8px; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: 20px; }
 	.prose h1 { font-size: 20px; }

@@ -116,6 +116,16 @@ describe('a page of the Handbook', () => {
 		);
 	});
 
+	it('puts its groups in a popover the Contents button opens, which on a phone also holds the Handbook link', () => {
+		const { side } = handbookPage(book, 'ui', '/#board');
+		expect(side).toContain(
+			'<button type="button" class="hb-contents" popovertarget="hb-groups">Contents</button><div class="hb-groups" id="hb-groups" popover><a class="hb-index" href="/handbook?from=%2F%23board">Handbook</a><p class="hb-group">Get started</p>'
+		);
+		expect(handbookPage(book, '', '/').side).toContain(
+			'<a class="hb-index" href="/handbook?from=%2F" aria-current="page">Handbook</a>'
+		);
+	});
+
 	it('names an Article it lacks, and a Handbook it could not read, and links every Article', () => {
 		const gone = handbookPage(book, 'gone', '/');
 		expect(gone.status).toBe(404);
