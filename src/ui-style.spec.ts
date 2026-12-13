@@ -718,7 +718,20 @@ describe('the page stylesheet', () => {
 	it('gives every view’s sidebar entry a drawn icon, so none falls back to a filled square', () => {
 		// each drawing is a token, drawn once, which the entry and every other place that names the view take
 		for (const [view] of VIEWS) {
-			expect(STYLE).toContain(`--ico-${view}: url("data:image/svg+xml,`);
+			const drawing = new RegExp(`--ico-${view}: url\\("data:image/svg\\+xml,([^"]*)"\\)`).exec(
+				STYLE
+			);
+			expect(drawing, `no --ico-${view} drawing`).not.toBeNull();
+			// a line drawing on the sidebar's one 1.5 stroke
+			const svg = decodeURIComponent(drawing?.[1] ?? '');
+			for (const attr of [
+				"viewBox='0 0 16 16'",
+				"fill='none'",
+				"stroke-width='1.5'",
+				"stroke-linecap='round'",
+				"stroke-linejoin='round'"
+			])
+				expect(svg).toContain(attr);
 			expect(STYLE).toContain(
 				`.side a[data-view="${view}"], [data-place="${view}"]) { --ico: var(--ico-${view});`
 			);
