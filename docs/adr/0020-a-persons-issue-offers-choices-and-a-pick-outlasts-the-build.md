@@ -4,7 +4,7 @@ A Review's person's issue asked a person to decide something in free text ("Deci
 
 - **Picking a Choice on every person's issue of the last Review starts a Feedback round with no Go**, under `--watch` and `--once`, as a trusted request for changes already does. The round's `Factory-Feedback-Asked` trailer names the last pick, so it counts toward the same 5 automatic rounds. One round answers the whole batch; a pick on some issues only starts nothing.
 - **A Feedback round whose every piece is a pick may change no file.** It lands as a commit with no change that carries the `Factory-Feedback` trailer, and its Session says per pick why nothing changed. A round with any other Feedback in it keeps the rule that a round changing no file is thrown away. So "answered once a `Factory-Feedback` trailer names it" stays the one rule for answered Feedback.
-- **A pick outlasts the build.** Every later Review is given each settled person's issue with the Choice picked and the person's note, read from the pull request's answered threads, and is told not to raise it again. A Review round's declined issues, by contrast, last one build.
+- **A pick outlasts the build.** Every later Review is given each settled person's issue with the Choice picked and the person's note, read from the answered threads of every Review on the pull request (each build posts a new Review, which no longer holds what was settled), and is told not to raise it again. A Review round's declined issues, by contrast, last one build.
 
 ## Considered Options
 

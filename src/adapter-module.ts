@@ -74,6 +74,7 @@ const CODE_HOST_METHODS: Record<
 		| 'pullState'
 		| 'releaseState'
 		| 'postReview'
+		| 'questions'
 		| 'mergedPulls'
 		| 'mergedNightjarPulls'
 		| 'commitChecks'
@@ -133,6 +134,7 @@ const CODE_HOST: Kind = {
 		'pullState',
 		'releaseState',
 		'postReview',
+		'questions',
 		'commitChecks',
 		'pushProtection',
 		'attachEvidence',

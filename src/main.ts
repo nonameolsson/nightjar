@@ -683,6 +683,8 @@ async function runBuild(
 	);
 	// with many repos, the open pull requests of each one whose Code host answers feedback, each with its own repo's limit on Feedback rounds
 	const roundsOf = new WeakMap<OpenPull, number>();
+	// each pull request's own repo's Code host reads the Choices on it
+	const questionsOf = new WeakMap<OpenPull, NonNullable<FeedbackPass['questions']>>();
 	const feedback: FeedbackPass | null = spans
 		? {
 				pulls: async () => {
@@ -692,13 +694,15 @@ async function runBuild(
 						if (pass === null) continue;
 						for (const open of await pass.pulls()) {
 							roundsOf.set(open, work.setup.limits.feedbackRounds);
+							if (pass.questions !== undefined) questionsOf.set(open, pass.questions);
 							all.push(open);
 						}
 					}
 					return all;
 				},
 				answer,
-				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds
+				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds,
+				questions: async (open) => (await questionsOf.get(open)?.(open)) ?? []
 			}
 		: homeFeedback;
 	// the merged pull requests that end their Features' wait (docs/adr/0048): with many repos, those of each repo whose Code host lists them, newest first; when the run last looked is kept in the Home repo's .factory/
