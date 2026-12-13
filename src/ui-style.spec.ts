@@ -625,4 +625,17 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/\.(legend|fleetkey|wf-legend)\b/);
 		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
 	});
+
+	it("keeps the Handbook's groups in the sidebar beside a column, behind Contents where the sidebar is a top bar, and an Article's code and tables whole", () => {
+		expect(STYLE).toMatch(/^\.hb-groups \{[^}]*display: block;[^}]*position: static;/m);
+		const bar = STYLE.split('@media (max-width: 1099px) {\n\t.hb-back')[1]?.split('\n}')[0] ?? '';
+		expect(bar).toContain('.hb-groups:not(:popover-open) { display: none; }');
+		expect(bar).toMatch(/\.hb-groups:popover-open \{[^}]*position: fixed;/);
+		expect(bar).toMatch(/\.hb-contents \{[^}]*display: inline-flex;/);
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain('.side a.hb-home { display: none; }');
+		expect(STYLE).toMatch(/^\.prose pre \{[^}]*max-height: none;[^}]*white-space: pre;/m);
+		expect(STYLE).toMatch(/^\.prose :is\(th, td\) \{[^}]*white-space: normal;/m);
+		expect(STYLE).toContain('.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }');
+	});
 });
