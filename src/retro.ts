@@ -43,7 +43,7 @@ import {
 	RETRO_MARKER_LINE,
 	writeRetroRecord
 } from './retro-record.js';
-import { callsOfTranscript, failureCountsOf } from './retro-failure-counts.js';
+import { callsOfTranscript, failureCountsOf, sessionsIn } from './retro-failure-counts.js';
 import { say, why } from './say.js';
 import { markedText, renderSession } from './session-render.js';
 import { ledgerWriter, runSession, sleepFor } from './session-runner.js';
@@ -355,13 +355,14 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 			.slice(0, MAX_CORRECTIONS)
 			.map((c, i) => ({ ref: `C${String(i + 1)}`, ...c }))
 	};
-	// the listed Sessions' failed Tool calls by class, counted from their Transcripts here
+	// every Session of the window's failed Tool calls by class, counted from their Transcripts here: a Session that ended well and an older failed one count too, as only the list is capped
 	const check = checkCommands(d.root);
+	const refs = new Map(listed.failures.map((f) => [f.session, f.ref]));
 	const failureCounts = failureCountsOf(
-		listed.failures.map((f) => ({
-			ref: f.ref,
-			session: f.session,
-			calls: callsOfTranscript(d.root, f.session, check)
+		sessionsIn(d.spend.entries(), window).map((session) => ({
+			ref: refs.get(session) ?? null,
+			session,
+			calls: callsOfTranscript(d.root, session, check)
 		}))
 	);
 	d.say(

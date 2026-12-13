@@ -1,4 +1,4 @@
-// The Retro's count of failed Tool calls by Failure class (src/failures.ts) over the Transcripts of the failed Sessions it lists: Nightjar's own, without a model, so the Retro starts from "the sandbox refused 14 of 20 failed Sessions" and not from the ends of Transcripts.
+// The Retro's count of failed Tool calls by Failure class (src/failures.ts) over the Transcripts of every Session the ledger names in its window, ended well or not: Nightjar's own, without a model, so the Retro starts from "the sandbox refused 14 of 20 failed Sessions" and not from the ends of Transcripts. The caps on what the prompt lists do not touch it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
@@ -6,13 +6,15 @@ import type { FailureClass } from './failures.js';
 import { checkCommands, isSessionId } from './logbook-reader.js';
 import { sessionPassages, type ToolCall } from './passages.js';
 import type { RetroClassCount, RetroFailureCounts } from './prompt.js';
+import type { Entry } from './spend.js';
 
 // How many Sessions the prompt names for each class.
 const TOP_SESSIONS = 3;
 
-// A listed Session and its Tool calls; null when it has no Transcript on this machine.
+// A Session of the window and its Tool calls; null when it has no Transcript on this machine.
 export interface CountedSession {
-	readonly ref: string;
+	// its F ref when the prompt lists it as failed; null for any other Session
+	readonly ref: string | null;
 	readonly session: string;
 	readonly calls: readonly ToolCall[] | null;
 }
@@ -27,6 +29,19 @@ export const CLASSES: readonly FailureClass[] = [
 	'command failed',
 	'other'
 ];
+
+// Each Session the ledger names in `window` once, the oldest first, whatever its step and however it ended.
+export function sessionsIn(
+	entries: readonly Entry[],
+	window: { readonly from: number; readonly to: number }
+): string[] {
+	const seen = new Set<string>();
+	for (const e of entries) {
+		const at = Date.parse(e.at);
+		if (at > window.from && at <= window.to && e.session !== '') seen.add(e.session);
+	}
+	return [...seen];
+}
 
 // The Tool calls of a Session's Transcript in `root`'s .factory/logs/; null when it has none here.
 export function callsOfTranscript(

@@ -1588,15 +1588,16 @@ describe('the Retro', () => {
 			...base,
 			failures: [one, { ...one, ref: 'F2', session: 's-2' }, { ...one, ref: 'F3', session: 's-3' }],
 			failureCounts: {
-				read: 2,
+				read: 3,
 				left: 1,
 				classes: [
 					{
 						class: 'sandbox',
-						recovered: 5,
+						recovered: 10,
 						unrecovered: 1,
-						sessions: 2,
+						sessions: 3,
 						top: [
+							{ ref: null, session: 's-ok', recovered: 5, unrecovered: 0 },
 							{ ref: 'F2', session: 's-2', recovered: 4, unrecovered: 0 },
 							{ ref: 'F1', session: 's-1', recovered: 1, unrecovered: 1 }
 						]
@@ -1612,12 +1613,19 @@ describe('the Retro', () => {
 			}
 		});
 		const prompt = sent[0]?.prompt ?? '';
-		expect(prompt).toContain('# The failed Tool calls by class, in the Sessions listed above');
-		expect(prompt).toContain('in the Transcripts of 2 of the 3 listed Sessions, by class');
 		expect(prompt).toContain(
-			'- refused by the sandbox: 6 failed Tool calls in 2 Sessions, 5 recovered and 1 not recovered. Most in: F2 (`s-2`: 4, 4 recovered), F1 (`s-1`: 2, 1 recovered)\n- edit missed: 1 failed Tool call in 1 Session, 0 recovered and 1 not recovered. Most in: F1 (`s-1`: 1, 0 recovered)'
+			'# The failed Tool calls by class, in every Session of the last 30 days'
 		);
-		expect(prompt).toContain('1 listed Session has no Transcript on this machine and is left out');
+		expect(prompt).toContain(
+			'in the Transcripts of 3 of the 4 Sessions the ledger names in the window, those that ended well as well as those that failed, by class'
+		);
+		expect(prompt).toContain(
+			'A Session listed above goes by its F ref; any other by its Session id.'
+		);
+		expect(prompt).toContain(
+			'- refused by the sandbox: 11 failed Tool calls in 3 Sessions, 10 recovered and 1 not recovered. Most in: `s-ok` (5, 5 recovered), F2 (`s-2`: 4, 4 recovered), F1 (`s-1`: 2, 1 recovered)\n- edit missed: 1 failed Tool call in 1 Session, 0 recovered and 1 not recovered. Most in: F1 (`s-1`: 1, 0 recovered)'
+		);
+		expect(prompt).toContain('1 Session has no Transcript on this machine and is left out');
 		expect(prompt).toContain('a Session that keeps meeting the sandbox');
 	});
 

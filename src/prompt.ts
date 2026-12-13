@@ -1720,16 +1720,16 @@ export interface RetroFailure {
 	readonly tail: string;
 }
 
-// How many failed Tool calls of one class one listed Session holds.
+// How many failed Tool calls of one class one Session of the window holds.
 export interface RetroClassSession {
-	// its ref in the prompt, the F of the Session listed
-	readonly ref: string;
+	// its ref in the prompt, the F of the Session listed; null for a Session not listed
+	readonly ref: string | null;
 	readonly session: string;
 	readonly recovered: number;
 	readonly unrecovered: number;
 }
 
-// The failed Tool calls of one Failure class across the Sessions the Retro lists, Recovered and not apart (src/failures.ts), and the three Sessions holding the most.
+// The failed Tool calls of one Failure class across every Session of the Retro's window, Recovered and not apart (src/failures.ts), and the three Sessions holding the most.
 export interface RetroClassCount {
 	readonly class: FailureClass;
 	readonly recovered: number;
@@ -1740,11 +1740,11 @@ export interface RetroClassCount {
 	readonly top: readonly RetroClassSession[];
 }
 
-// Nightjar's count of failed Tool calls by class over the Transcripts of the listed failed Sessions, never the Session's.
+// Nightjar's count of failed Tool calls by class over the Transcripts of every Session the ledger names in the window, ended well or not, never the Session's.
 export interface RetroFailureCounts {
-	// how many listed Sessions have a Transcript on this machine and were counted
+	// how many of the window's Sessions have a Transcript on this machine and were counted
 	readonly read: number;
-	// how many listed Sessions have none here and are left out
+	// how many have none here and are left out
 	readonly left: number;
 	// the classes with at least one failed Tool call, in the fixed order of src/failures.ts
 	readonly classes: readonly RetroClassCount[];
@@ -1903,25 +1903,28 @@ const times = (n: number, what: string) => `${String(n)} ${what}${n === 1 ? '' :
 const classLine = (k: RetroClassCount) => {
 	const total = k.recovered + k.unrecovered;
 	const top = k.top
-		.map(
-			(t) =>
-				`${t.ref} (${code(t.session)}: ${String(t.recovered + t.unrecovered)}, ${String(t.recovered)} recovered)`
-		)
+		.map((t) => {
+			const held = `${String(t.recovered + t.unrecovered)}, ${String(t.recovered)} recovered`;
+			return t.ref === null
+				? `${code(t.session)} (${held})`
+				: `${t.ref} (${code(t.session)}: ${held})`;
+		})
 		.join(', ');
 	return `- ${FAILURE_WORDS[k.class]}: ${times(total, 'failed Tool call')} in ${times(k.sessions, 'Session')}, ${String(k.recovered)} recovered and ${String(k.unrecovered)} not recovered. Most in: ${top}`;
 };
 
-// What the listed failed Sessions' Transcripts say of how their Tool calls failed, counted by Nightjar.
-function failureClassesText(counts: RetroFailureCounts, listed: number): string {
-	const heading = '# The failed Tool calls by class, in the Sessions listed above';
-	if (listed === 0) return `${heading}\n\nNone: no failed Session is listed.`;
+// What the Transcripts of every Session in the window say of how their Tool calls failed, counted by Nightjar.
+function failureClassesText(counts: RetroFailureCounts, days: number): string {
+	const heading = `# The failed Tool calls by class, in every Session of the last ${String(days)} days`;
+	const all = counts.read + counts.left;
+	if (all === 0) return `${heading}\n\nNone: the ledger names no Session in the window.`;
 	const left =
 		counts.left === 0
 			? ''
-			: ` ${times(counts.left, 'listed Session')} ${counts.left === 1 ? 'has' : 'have'} no Transcript on this machine and ${counts.left === 1 ? 'is' : 'are'} left out of these counts.`;
+			: ` ${times(counts.left, 'Session')} ${counts.left === 1 ? 'has' : 'have'} no Transcript on this machine and ${counts.left === 1 ? 'is' : 'are'} left out of these counts.`;
 	if (counts.read === 0)
-		return `${heading}\n\nNone counted: ${listed === 1 ? 'the listed Session has' : `none of the ${String(listed)} listed Sessions has`} a Transcript on this machine.`;
-	const intro = `Nightjar counted each Tool call that failed in the Transcripts of ${String(counts.read)} of the ${times(listed, 'listed Session')}, by class, with no model reading them: the sandbox refused it, the Coding agent's permissions refused it (${code('allowedCommands')}, a pipe, \`;\` or \`&&\`), an edit missed, a path was not found, the repo's check was red, any other command failed, or something else. A failed Tool call is recovered when the Session went on to a later one that succeeded, the same kind on the same target, or for the first two classes, a next one of the same kind that succeeded; a failure in a Session's last Passage never is. A recovered failure still spent the Session's budget: a Session that keeps meeting the sandbox and works round it wastes time even when it ends well, so a count of recovered failures is evidence for a line in ${code('CLAUDE.md')} or a change to ${code('allowedCommands')}.${left}`;
+		return `${heading}\n\nNone counted: ${all === 1 ? 'the one Session has' : `none of the ${String(all)} Sessions has`} a Transcript on this machine.`;
+	const intro = `Nightjar counted each Tool call that failed in the Transcripts of ${String(counts.read)} of the ${times(all, 'Session')} the ledger names in the window, those that ended well as well as those that failed, by class, with no model reading them: the sandbox refused it, the Coding agent's permissions refused it (${code('allowedCommands')}, a pipe, \`;\` or \`&&\`), an edit missed, a path was not found, the repo's check was red, any other command failed, or something else. A Session listed above goes by its F ref; any other by its Session id. A failed Tool call is recovered when the Session went on to a later one that succeeded, the same kind on the same target, or for the first two classes, a next one of the same kind that succeeded; a failure in a Session's last Passage never is. A recovered failure still spent the Session's budget: a Session that keeps meeting the sandbox and works round it wastes time even when it ends well, so a count of recovered failures is evidence for a line in ${code('CLAUDE.md')} or a change to ${code('allowedCommands')}.${left}`;
 	if (counts.classes.length === 0) return `${heading}\n\n${intro}\n\nNo Tool call failed in them.`;
 	return `${heading}\n\n${intro}\n\n${counts.classes.map(classLine).join('\n')}`;
 }
@@ -2491,7 +2494,7 @@ ${featureFileRules(
 
 ${c.last === null ? '' : `${lastRetroText(c.last)}\n\n`}${source('The failed and handed-back Sessions, oldest first', c.failures.map(failureText), more, '\n\n')}
 
-${failureClassesText(c.failureCounts, c.failures.length)}
+${failureClassesText(c.failureCounts, c.days)}
 
 ${source("The Review's issues, newest first", c.issues.map(retroIssueLine), issuesMore, '\n')}
 

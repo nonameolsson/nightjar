@@ -340,7 +340,7 @@ describe('nightjar retro', () => {
 			entry({ session: `s-${String(i + 1)}`, at: ago((5 - i) * 1000) })
 		);
 
-		it('counts them per class over the listed Sessions, recovered and not apart, with the three Sessions that hold the most, and counts the Sessions with no Transcript', async () => {
+		it('counts them per class over every Session of the window, recovered and not apart, with the three Sessions that hold the most, and counts the Sessions with no Transcript', async () => {
 			write('s-1', [words('Go.'), ...refusedThenWorked(), words('Done.')]);
 			write('s-2', [
 				words('Go.'),
@@ -354,21 +354,33 @@ describe('nightjar retro', () => {
 			// no words after its Tool calls: they are in its last Passage, which recovers nothing
 			write('s-4', [words('Go.'), ...refusedThenWorked(), ...refusedThenWorked()]);
 			// s-5 has no Transcript on this machine
-			const { run, asked } = retro(five);
+			// s-ok ended well, so it is not listed, yet its recovered failures count, by its Session id
+			write('s-ok', [
+				words('Go.'),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				words('Done.')
+			]);
+			const ok = entry({ session: 's-ok', at: ago(500), outcome: 'done' });
+			const { failure: _, ...well } = ok;
+			const { run, asked } = retro([...five, well]);
 			await run();
+			expect(asked[0]?.failures.map((f) => f.session)).not.toContain('s-ok');
 			expect(asked[0]?.failureCounts).toEqual({
-				read: 4,
+				read: 5,
 				left: 1,
 				classes: [
 					{
 						class: 'sandbox',
-						recovered: 6,
+						recovered: 10,
 						unrecovered: 2,
-						sessions: 4,
+						sessions: 5,
 						top: [
+							{ ref: null, session: 's-ok', recovered: 4, unrecovered: 0 },
 							{ ref: 'F2', session: 's-2', recovered: 3, unrecovered: 0 },
-							{ ref: 'F3', session: 's-3', recovered: 2, unrecovered: 0 },
-							{ ref: 'F4', session: 's-4', recovered: 0, unrecovered: 2 }
+							{ ref: 'F3', session: 's-3', recovered: 2, unrecovered: 0 }
 						]
 					},
 					{
@@ -382,21 +394,33 @@ describe('nightjar retro', () => {
 			});
 		});
 
-		it('leaves the caps and the window as they were: the counts cover the 20 Sessions listed, not older ones', async () => {
+		it('leaves the caps and the window as they were, and counts the failed Sessions older than the 20 listed, but none from before the window', async () => {
 			const many = Array.from({ length: 22 }, (_, i) =>
 				entry({ session: `s-${String(i)}`, at: ago((22 - i) * 1000) })
 			);
-			// s-0 and s-1 are older than the 20 listed
-			for (const s of ['s-0', 's-1', 's-2'])
+			// s-0 and s-1 are older than the 20 listed; s-old is older than the window
+			for (const s of ['s-0', 's-1', 's-2', 's-old'])
 				write(s, [words('Go.'), ...refusedThenWorked(), words('Done.')]);
-			const { run, asked } = retro(many);
+			const old = entry({ session: 's-old', at: ago(31 * DAY_MS) });
+			const { run, asked } = retro([old, ...many]);
 			await run();
 			expect(asked[0]?.failures).toHaveLength(20);
 			expect(asked[0]?.more).toBe(2);
 			expect(asked[0]?.failureCounts).toMatchObject({
-				read: 1,
+				read: 3,
 				left: 19,
-				classes: [{ class: 'sandbox', recovered: 1, sessions: 1 }]
+				classes: [
+					{
+						class: 'sandbox',
+						recovered: 3,
+						sessions: 3,
+						top: [
+							{ ref: null, session: 's-0' },
+							{ ref: null, session: 's-1' },
+							{ ref: 'F1', session: 's-2' }
+						]
+					}
+				]
 			});
 		});
 

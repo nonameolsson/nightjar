@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { FAILURE_WORDS, type Failure } from './failures.js';
 import type { ToolCall } from './passages.js';
-import { CLASSES, failureCountsOf, type CountedSession } from './retro-failure-counts.js';
+import type { Entry } from './spend.js';
+import {
+	CLASSES,
+	failureCountsOf,
+	sessionsIn,
+	type CountedSession
+} from './retro-failure-counts.js';
 
 // a Tool call that failed with the class and recovery given, or one that did not fail
 let n = 0;
@@ -21,9 +27,9 @@ const call = (failure?: Failure): ToolCall => {
 		...(failure === undefined ? {} : { failure })
 	};
 };
-const session = (ref: string, calls: readonly ToolCall[] | null): CountedSession => ({
+const session = (ref: string | null, calls: readonly ToolCall[] | null): CountedSession => ({
 	ref,
-	session: `s-${ref}`,
+	session: `s-${ref ?? 'ok'}`,
 	calls
 });
 
@@ -82,4 +88,41 @@ describe('failureCountsOf', () => {
 		expect(got.classes[0]).toMatchObject({ recovered: 12, sessions: 5 });
 		expect(got.classes[0]?.top.map((t) => t.ref)).toEqual(['F5', 'F2', 'F3']);
 	});
+});
+
+describe('sessionsIn', () => {
+	const line = (session: string, at: number): Entry => ({
+		at: new Date(at).toISOString(),
+		repo: 'o/app',
+		feature: '1',
+		ticket: null,
+		branch: '',
+		step: 'build',
+		session,
+		costUsd: 0,
+		outcome: 'done'
+	});
+
+	it('names each Session of the window once, the oldest first, however it ended, and none outside it', () => {
+		const window = { from: 1000, to: 5000 };
+		expect(
+			sessionsIn(
+				[
+					line('s-before', 1000),
+					line('s-a', 2000),
+					line('s-b', 3000),
+					line('s-a', 4000),
+					line('s-after', 6000)
+				],
+				window
+			)
+		).toEqual(['s-a', 's-b']);
+	});
+});
+
+it('names a Session the prompt does not list by its id alone', () => {
+	const got = failureCountsOf([session(null, [call({ class: 'sandbox', recovered: 9 })])]);
+	expect(got.classes[0]?.top).toEqual([
+		{ ref: null, session: 's-ok', recovered: 1, unrecovered: 0 }
+	]);
 });
