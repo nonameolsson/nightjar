@@ -29,8 +29,26 @@ describe('the Causes', () => {
 		expect(CAUSES.at(-1)).toBe('unknown');
 	});
 
+	it('ends the list with Stranded, tripwire, secretFound and unknown, each with the words and acts of its move', () => {
+		expect(CAUSES.slice(-4)).toEqual(['stranded', 'tripwire', 'secretFound', 'unknown']);
+		expect(causeWords('tripwire')).toEqual({
+			label: 'Tripwire',
+			move: 'Read the Tripwires on the pull request: undo a change you do not want, or name its file in the Feature, then give the Go again.',
+			acts: ['pull', 'go']
+		});
+		expect(causeWords('secretFound')).toEqual({
+			label: 'Secret found',
+			move: "Remove the secret from the branch's history, then give the Go again.",
+			acts: ['go', 'feature']
+		});
+		expect(causeText('tripwire')).toBe('**Cause**: Tripwire');
+		expect(causeText('secretFound')).toBe('**Cause**: Secret found');
+	});
+
 	it('reads a recorded Cause as it is, and none or one it does not know as unknown', () => {
 		expect(causeOf('conflict')).toBe('conflict');
+		expect(causeOf('tripwire')).toBe('tripwire');
+		expect(causeOf('secretFound')).toBe('secretFound');
 		expect(causeOf(undefined)).toBe('unknown');
 		expect(causeOf('somethingNewer')).toBe('unknown');
 		expect(causeOf(3)).toBe('unknown');

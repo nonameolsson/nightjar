@@ -10,6 +10,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
+import { publishMark } from './publish.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
@@ -175,6 +176,32 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const html = page(await look(host, at, []), lists);
 		expect(mat(html, 'pull')).toContain('<h2>Pull request</h2><i class="tally">1</i>');
 		expect(mat(html, 'pull')).toContain(pull.url);
+	});
+
+	it('says a draft’s Publish is yet to come only when its mark says complete, approved and no Tripwire; one a Tripwire holds, or an old two-field mark, reads as it did', async () => {
+		const host = new FakeCodeHost();
+		const marked = async (feature: string, mark: string) => {
+			const pull = await host.createDraft({
+				title: `Feature ${feature}`,
+				head: `factory/${feature}-x`,
+				base: 'main',
+				body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}\n${mark}`
+			});
+			host.setChecks(pull, { pending: false, failed: [] });
+			return pull;
+		};
+		const clear = await marked(
+			'1',
+			publishMark({ complete: true, approved: true, tripwire: false })
+		);
+		const held = await marked('2', publishMark({ complete: true, approved: true, tripwire: true }));
+		const old = await marked('3', '<!-- nightjar-publish: complete=yes approved=yes -->');
+		await look(host);
+		const open = readPulls(pullsPath(root))?.open ?? [];
+		const publishOf = (url: string) => open.find((p) => p.url === url)?.publish;
+		expect(publishOf(clear.url)).toBe(true);
+		expect(publishOf(held.url)).toBeUndefined();
+		expect(publishOf(old.url)).toBe(true);
 	});
 
 	it('marks a published pull request published, and shows its Pull checks and a conflict', async () => {

@@ -21,6 +21,8 @@ document.addEventListener('click', (e) => {
 	if (text === undefined) return;
 	button.dataset.label ??= button.textContent;
 	const label = button.dataset.label;
+	// what the button copies, as its news names it: a command unless it says otherwise (the Workflows page's Copy JSON says "the JSON")
+	const what = button.dataset.copyWhat ?? 'the command';
 	// the word on the button is for the eye; a screen reader hears the same news from one polite status the page keeps for it
 	const heard = (news: string) => {
 		const status = document.getElementById('copy-said');
@@ -41,9 +43,9 @@ document.addEventListener('click', (e) => {
 	const say = (word: string) => {
 		heard(
 			word === 'copied'
-				? 'Copied the command.'
+				? `Copied ${what}.`
 				: word === 'selected'
-					? 'Could not copy it: the command is selected, press Command or Control C.'
+					? `Could not copy it: ${what} is selected, press Command or Control C.`
 					: 'Could not copy it.'
 		);
 		button.textContent = word;
@@ -62,6 +64,13 @@ document.addEventListener('click', (e) => {
 		const selection = getSelection();
 		selection?.removeAllRanges();
 		if (code) selection?.addRange(range);
+		// no text beside the button to select (a line of a list): where it points to one, go there, so a refused copy is never a dead end
+		const elsewhere = button.dataset.copyElse;
+		if (!code && elsewhere !== undefined) {
+			heard(`Could not copy it: opening the page that shows ${what} to select.`);
+			location.assign(elsewhere);
+			return;
+		}
 		say(code ? 'selected' : 'not copied');
 	};
 	try {
@@ -200,4 +209,18 @@ document.addEventListener('click', (e) => {
 			);
 		}
 	);
+});
+
+// the Handbook's Contents popover closes once a link in it is followed, so a section of the open Article is not left under it
+document.addEventListener('click', (e) => {
+	const link = e.target instanceof Element ? e.target.closest('a') : null;
+	const groups = link?.closest('.hb-groups');
+	if (groups instanceof HTMLElement && groups.matches(':popover-open')) groups.hidePopover();
+});
+// and opens on the open Article, so a long list does not start a screen above it
+document.getElementById('hb-groups')?.addEventListener('toggle', (e) => {
+	if (!(e instanceof ToggleEvent) || e.newState !== 'open') return;
+	const at = document.querySelector('#hb-groups [aria-current="page"]');
+	if (at instanceof HTMLElement && e.currentTarget instanceof HTMLElement)
+		e.currentTarget.scrollTop = at.offsetTop - e.currentTarget.clientHeight / 3;
 });

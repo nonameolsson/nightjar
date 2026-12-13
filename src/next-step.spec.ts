@@ -150,6 +150,11 @@ describe('next steps', () => {
 			['a thrown-away Feedback round', next.feedbackStep(names), 'Read why above'],
 			['the Feedback limit', next.feedbackLimitStep(names), 'Answer the requests for changes'],
 			['a rejected push', next.pushRejectedStep(names, 'side'), 'Look at `side`'],
+			[
+				'a push refused for a secret',
+				next.secretFoundStep(names, 'factory/4-x', 'factory/4-x-attempt-secret'),
+				'Remove the secret from the history of `factory/4-x`'
+			],
 			['stopped by a person', next.stoppedStep(names), 'Settle whatever made you stop'],
 			[
 				'a lasting fault',

@@ -2,7 +2,15 @@
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
 // `NIGHTJAR_UI_NOW=2026-11-02T09:30:00Z` holds the page's clock, and the made-up history it measures back from, at that instant.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -22,7 +30,12 @@ import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
-import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
+import {
+	preflightOutOfReachStep,
+	preflightQuestionsStep,
+	secretFoundStep,
+	tripwireStep
+} from '../src/next-step.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import type { Cause } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
@@ -107,7 +120,10 @@ if (kept) {
 	empty(join(root, '.factory'), 'logs');
 }
 // placeholder repo names only: scripts/leak-check.ts rejects a real one
-// two Workflows for the Workflows page (/workflows): one with Steps at both points, the default, and one that writes a note
+// three Workflows for the Workflows page (/workflows): one with Steps at both points, the default, one that writes a note, and the shipped bug template copied as is, so the page's Templates section marks it added and lists the rest to copy
+const bug: unknown = JSON.parse(
+	readFileSync(new URL('../templates/workflows/bug.json', import.meta.url), 'utf8')
+);
 writeFileSync(
 	join(root, 'factory.json'),
 	JSON.stringify({
@@ -134,7 +150,8 @@ writeFileSync(
 					}
 				]
 			},
-			research: { output: 'note', prompt: 'Write what you find as a note.' }
+			research: { output: 'note', prompt: 'Write what you find as a note.' },
+			bug
 		},
 		defaultWorkflow: 'design'
 	})
@@ -1029,6 +1046,28 @@ if (scenario === 'causes') {
 		'note',
 		'The Feature is a note: Nightjar wrote its findings, not code.',
 		['Read the note on the pull request.']
+	);
+	await handBack(
+		'518',
+		'Faster search',
+		'human',
+		'tripwire',
+		'1 Tripwire holds it for a person: its branch changes a guarded file or adds a guarded line that neither the Feature nor its Tickets name.',
+		[...tripwireStep(DEFAULT_SIGNAL_NAMES)]
+	);
+	await handBack(
+		'519',
+		'Export API',
+		'human',
+		'secretFound',
+		"Nightjar could not push `factory/519-export-api`: the Code host's push protection found a secret in `src/export/client.ts:12`.",
+		[
+			...secretFoundStep(
+				DEFAULT_SIGNAL_NAMES,
+				'factory/519-export-api',
+				'factory/519-export-api-attempt-secret'
+			)
+		]
 	);
 	// Stranded: a run took the Feature (working on, a pid no process holds) and ended without an outcome
 	tracker.add({ id: '517', title: 'Bulk archive', assignees: ['ann'], signals: ['working'] });

@@ -327,6 +327,46 @@ describe('decisionText', () => {
 				`Stranded: the run that took this Feature at ${untilText('2026-12-03T14:14:00.000Z')} ended without an outcome: stopped by a person during the Feedback round. Handed back with \`needs-info\`; nothing was pushed`
 			],
 			[
+				{
+					kind: 'tripwire',
+					file: 'package.json',
+					content: 'a1b2c3d',
+					tripped: 'path',
+					guard: 'check'
+				},
+				'Tripwire shown: package.json changed, a file the check reads'
+			],
+			[
+				{
+					kind: 'tripwire',
+					file: '.github/workflows/ci.yml',
+					content: null,
+					tripped: 'path',
+					guard: 'workflow'
+				},
+				'Tripwire shown: .github/workflows/ci.yml changed, a CI workflow'
+			],
+			// an entry logged with no guard says it was not recorded, not a guess
+			[
+				{ kind: 'tripwire', file: 'package.json', content: 'a1b2c3d', tripped: 'path' },
+				'Tripwire shown: package.json changed, why it is guarded was not recorded'
+			],
+			[
+				{
+					kind: 'tripwire',
+					file: 'src/a.spec.ts',
+					content: 'e4f5a6b',
+					tripped: 'pattern',
+					line: 12,
+					pattern: '.skip('
+				},
+				'Tripwire shown: src/a.spec.ts:12 adds .skip('
+			],
+			[
+				{ kind: 'tripwire', file: 'src/a.ts', content: 'e4f5a6b', tripped: 'pattern' },
+				'Tripwire shown: src/a.ts (line not recorded) adds a pattern that was not recorded'
+			],
+			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
 				'Draft pull request updated: https://example.test/pull/1'
 			],

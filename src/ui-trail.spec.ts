@@ -11,11 +11,13 @@ import type { SessionWhere } from './session-where.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import {
+	comparePage,
 	logbookPage,
 	noSessionPage,
 	renderPanels,
 	sessionPage,
 	startUi,
+	templatePage,
 	type Ui,
 	workflowPage,
 	workflowsPage
@@ -304,6 +306,56 @@ describe('the trail of a Session', () => {
 	});
 });
 
+describe('the trail of two tries compared', () => {
+	const where: SessionWhere = {
+		feature: '264',
+		repo: null,
+		home: true,
+		base: null,
+		branch: null,
+		build: 2,
+		building: false,
+		attempt: null,
+		model: null,
+		effort: null,
+		commit: null,
+		pullUrl: null,
+		running: null,
+		review: false
+	};
+	const tried = (id: string) => ({
+		session: { id, runs: [], lines: [], transcript: [] },
+		live: false
+	});
+
+	it('goes back through the first try’s page, keeping the view, and ends at Compare', () => {
+		const page = comparePage(
+			[{ ...tried('s-1'), where }, tried('s-2')],
+			withFrom(NO_LINKS, 'fleet'),
+			undefined,
+			undefined,
+			'SSO'
+		);
+		expect(trailOf(page)).toEqual({
+			label: 'Breadcrumb',
+			words: ['Fleet', '#264 SSO', 'Logbook', 'Session', 'Compare'],
+			hrefs: [
+				'/#fleet',
+				'/features/264?from=fleet',
+				'/features/264?from=fleet#build-2',
+				'/sessions/s-1?from=fleet',
+				undefined
+			],
+			current: ['Compare']
+		});
+	});
+
+	it('has only the view, the first try and itself where neither names a Feature', () => {
+		const page = comparePage([tried('s-1'), tried('s-2')], NO_LINKS);
+		expect(trailOf(page).words).toEqual(['Board', 'Session', 'Compare']);
+	});
+});
+
 describe('the trail of a Workflow', () => {
 	it('starts at Workflows and ends at the Workflow, as the page itself', async () => {
 		const { status, page } = await workflowPage(root, 'design', linksFor(root, null));
@@ -318,6 +370,20 @@ describe('the trail of a Workflow', () => {
 
 	it('is not on the Workflows page, nor on the page of a Workflow there is none of', async () => {
 		const missing = await workflowPage(root, 'no-such', linksFor(root, null));
+		expect(missing.status).toBe(404);
+		expect(missing.page).not.toContain('class="trail"');
+	});
+
+	it('goes through Templates on the page of a shipped Workflow template, and is not on the page of a name no template has', async () => {
+		const { status, page } = await templatePage(root, 'qa', linksFor(root, null));
+		expect(status).toBe(200);
+		expect(trailOf(page)).toEqual({
+			label: 'Breadcrumb',
+			words: ['Workflows', 'Templates', 'qa'],
+			hrefs: ['/workflows', '/workflows#templates', undefined],
+			current: ['qa']
+		});
+		const missing = await templatePage(root, 'no-such', linksFor(root, null));
 		expect(missing.status).toBe(404);
 		expect(missing.page).not.toContain('class="trail"');
 	});

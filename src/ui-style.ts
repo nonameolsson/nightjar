@@ -102,10 +102,16 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-home { font-weight: 600; }
 .hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 16px 8px 4px; }
 .hb-groups ul { list-style: none; padding: 0; }
+/* beside a column sidebar the groups are in it, whatever their popover says; the Contents button that opens them shows only where the sidebar is a top bar */
+.hb-groups { background: none; border: 0; color: inherit; display: block; height: auto; inset: auto; margin: 0; overflow: visible; padding: 0; position: static; width: auto; }
+.hb-contents, .side .hb-index { display: none; }
 .hb-sections { padding: 2px 0 4px 12px; }
 .hb-sections a { color: var(--muted); font-size: 12.5px; }
 .side .hb-sections a:hover { color: var(--ink); }
+/* code and tables may take the column's 46rem; the words keep to a 60ch measure, about 80 characters of this sans */
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
+.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }
+.prose :is(p, li) { text-wrap: pretty; }
 .prose h1 { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 16px; }
 .prose h2 { border-top: 1px solid var(--line); font-size: 20px; font-weight: 600; line-height: 1.3; margin: 40px 0 12px; padding-top: 24px; scroll-margin-top: 16px; }
 .prose h3 { font-size: 16px; font-weight: 600; margin: 28px 0 8px; scroll-margin-top: 16px; }
@@ -120,10 +126,16 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .prose li.task { list-style: none; margin-left: -22px; }
 .prose a { color: var(--accent); text-underline-offset: 3px; }
 .prose code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: 12.5px; padding: 1px 4px; }
-.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 12px 14px; }
-.prose pre code { background: none; border: 0; padding: 0; }
+/* an Article's code shows whole, in Ink, one line a line: none of the page's capped, Muted log box */
+.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: 12.5px/1.55 var(--mono); max-height: none; overflow-x: auto; padding: 12px 14px; white-space: pre; }
+.prose pre code { background: none; border: 0; font-size: inherit; padding: 0; }
+/* code in a heading takes the heading's size, so a title such as nightjar ui reads as the title */
+.prose :is(h1, h2, h3) code { font-size: inherit; padding: 0 5px; }
 .prose table { border-collapse: collapse; display: block; font-size: 13px; overflow-x: auto; }
-.prose :is(th, td) { border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+/* an Article's table wraps its words, in Ink: none of the view tables' one-line cells or Muted first column */
+.prose :is(th, td) { border-bottom: 1px solid var(--line); overflow-wrap: break-word; padding: 6px 12px 6px 0; text-align: left; vertical-align: top; white-space: normal; }
+.prose :is(th, td):last-child { padding-right: 0; }
+.prose td:first-child { color: inherit; }
 .prose th { color: var(--muted); font-weight: 500; }
 .prose blockquote { border-left: 2px solid var(--line-strong); color: var(--muted); padding-left: 14px; }
 /* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
@@ -167,11 +179,31 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
 }
+/* the Handbook where its sidebar is a top bar: the way back, the Handbook and a Contents button, which opens every Article by group, and the open one's sections, as a popover under it */
+@media (max-width: 1099px) {
+	.hb-back { margin-bottom: 0; }
+	.side a.hb-back, .side a.hb-home { flex: none; }
+	.hb-contents { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-size: 13px; font-weight: 500; gap: 6px; height: 30px; margin-left: auto; padding: 0 10px; }
+	.hb-contents::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; margin-top: -3px; transform: rotate(45deg); width: 5px; }
+	.hb-contents:hover { border-color: var(--muted); }
+	.hb-groups:not(:popover-open) { display: none; }
+	.hb-groups:popover-open { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); inset: 52px 8px auto auto; max-height: calc(100dvh - 64px); overflow: auto; overscroll-behavior: contain; padding: 4px 10px 12px; position: fixed; width: min(320px, calc(100vw - 16px)); }
+	.hb-groups::backdrop { background: transparent; }
+	.side .hb-groups ul { align-items: stretch; flex-direction: column; }
+	.side .hb-groups a { white-space: normal; }
+}
+@media (max-width: 1099px) and (pointer: coarse) {
+	.hb-contents { height: 44px; }
+}
 #panels { min-width: 0; padding: 24px var(--gut) 64px; }
 h1, h2 { font-size: 1em; margin: 0; }
 header { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; padding: 10px 0 2px; }
 h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 header span { color: var(--muted); font-size: 12px; }
+/* a page's id sits in its heading, so a list of headings says which Session it is, in the muted small ink the id had beside it */
+header :is(h1, h2) > :is(span, a) { color: var(--muted); font-size: 12px; font-weight: 400; margin-inline-start: 6px; }
+header h2 > a { text-decoration: none; }
+header h2 > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
 /* the Session page's one move (Give the Go, Take over, Stop) ends its heading's line rather than taking a line of its own between the heading and its facts */
 header > .sactions { margin: 0 0 0 auto; }
@@ -330,11 +362,11 @@ tr:is([data-group="pull"], [data-state="pull"]) .gm { border-radius: 0; clip-pat
 .gfold { align-items: center; background: none; border: 0; border-radius: 4px; color: inherit; cursor: pointer; display: inline-flex; font: inherit; gap: 8px; margin-left: -6px; min-height: 24px; padding: 0 6px; }
 .gfold:hover { background: color-mix(in oklab, var(--h) 12%, transparent); }
 .gfold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chev { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; display: inline-block; flex: none; height: 6px; margin: -3px 1px 0; transform: rotate(45deg); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), margin 180ms cubic-bezier(0.22, 1, 0.36, 1); width: 6px; }
+.chev { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; display: inline-block; flex: none; height: 6px; margin: -3px 1px 0; transform: rotate(45deg); transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), margin 180ms cubic-bezier(0.16, 1, 0.3, 1); width: 6px; }
 tr.group[data-folded="true"] .chev { margin: 0 2px 0 0; transform: rotate(-45deg); }
 @keyframes row-in { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes row-out { to { opacity: 0; transform: translateY(-6px); } }
-.table tbody tr[data-motion="in"] { animation: row-in 220ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 16ms) both; }
+.table tbody tr[data-motion="in"] { animation: row-in 220ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 16ms) both; }
 .table tbody tr[data-motion="out"] { animation: row-out 140ms cubic-bezier(0.5, 0, 0.75, 0) both; }
 .gt { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-weight: 400; gap: 2px 8px; margin-left: 8px; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
@@ -463,7 +495,7 @@ td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
 .table td.col-outcome .mover { color: var(--muted); flex: none; font-size: 12px; font-weight: 400; }
 /* the links every row has, its pull request and its Logbook, laid over the row's end on hover or focus, so at rest a row is only its facts */
 .table td.progress { position: relative; }
-.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1); }
+.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); transition: opacity 120ms cubic-bezier(0.16, 1, 0.3, 1); }
 .table tbody tr:is(:hover, :focus-within) .ra { opacity: 1; }
 .table tbody tr:focus-within { background: var(--surface-2); }
 .ra a.act { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: auto; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
@@ -963,6 +995,10 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .seg.notNeeded { background: linear-gradient(var(--pending), var(--pending)) center / 100% 2px no-repeat; }
 .part { border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; margin: 20px 0 4px; padding-top: 10px; }
 header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; margin-left: 6px; }
+/* beside running: how long it has run and when it last wrote, in figures that do not jump as they tick; Stuck, once it is, in the Fleet's hourglass and Ink */
+header .alive time { font-variant-numeric: tabular-nums; }
+header span.stuck { align-items: center; color: var(--ink); display: inline-flex; font-weight: 500; }
+header span.stuck:empty { display: none; }
 .run { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; padding: 10px 14px; }
 .run dl { display: grid; gap: 6px 20px; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: 0; }
 .run dt { color: var(--muted); font-size: 12px; font-weight: 500; }
@@ -976,14 +1012,14 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .resume button.copy { margin-left: 0; }
 .resume code { color: var(--ink); display: block; grid-column: 1 / -1; line-height: 1.6; overflow-wrap: anywhere; padding: 6px 10px; white-space: pre-wrap; }
 /* the Session page's head (and each side of a compare): the ledger's facts and where it sits, each a line of name and value pairs, no box; a Hairline under the last one */
-:is(#panels, #session-head, .cmp-head) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
-:is(#panels, #session-head, .cmp-head) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
-:is(#panels, #session-head, .cmp-head) > .run dl > div { align-items: baseline; display: flex; gap: 6px; min-width: 0; }
-:is(#panels, #session-head, .cmp-head) > .run dt { flex: none; }
-:is(#panels, #session-head, .cmp-head) > .run dl > div.refused { flex-basis: 100%; }
-:is(#panels, #session-head, .cmp-head) > .run .more { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
-:is(#panels, #session-head, .cmp-head) > .run .more a.open { gap: 4px; }
-:is(#panels, #session-head, .cmp-head) > .run + .empty { margin: 0; padding: 2px 0 4px; }
+:is(#panels, #session-head, .cmp-side) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 4px 0; }
+:is(#panels, #session-head, .cmp-side) > .run dl { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+:is(#panels, #session-head, .cmp-side) > .run dl > div { align-items: baseline; display: flex; gap: 6px; min-width: 0; }
+:is(#panels, #session-head, .cmp-side) > .run dt { flex: none; }
+:is(#panels, #session-head, .cmp-side) > .run dl > div.refused { flex-basis: 100%; }
+:is(#panels, #session-head, .cmp-side) > .run .more { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
+:is(#panels, #session-head, .cmp-side) > .run .more a.open { gap: 4px; }
+:is(#panels, #session-head, .cmp-side) > .run + .empty { margin: 0; padding: 2px 0 4px; }
 .book .run dl { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 2px 0; margin: 2px 0 0; }
 .book .run dl > div + div::before { content: "·"; padding: 0 6px; }
 .book .run dl > div:first-child + div::before { content: none; }
@@ -994,12 +1030,13 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log > li { padding: 10px 0; }
 .log > li + li { border-top: 1px solid var(--line); }
 .log > li.say, .tx-passage { --mk: var(--gray); --mk-bg: var(--bg); padding-inline-start: 22px; position: relative; }
-.log > li.say.changed, .tx-passage.changed { --mk: var(--built); }
+.log > li.say.changed, .tx-passage.changed { --mk: var(--muted); }
 .log.live > li.say:last-child, .live .tx-part:last-child .tx-passage:last-child { --mk: var(--blue); }
 .log > li.say.failed, .tx-passage.failed { --mk: var(--fault); }
 .log > li.say::before, .tx-passage::before { background: var(--mk); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; inset-inline-start: 7px; position: absolute; top: var(--mk-top, 20px); translate: -50% -50%; width: 6px; }
 [dir="rtl"] .log > li.say::before, [dir="rtl"] .tx-passage::before { translate: 50% -50%; }
-.log > li.say.changed::before, .tx-passage.changed::before { height: 10px; width: 10px; }
+/* a Passage that changed a file is a Muted square, a shape of its own: green is for done alone */
+.log > li.say.changed::before, .tx-passage.changed::before { border-radius: 1.5px; height: 7px; width: 7px; }
 .log.live > li.say:last-child:not(.failed)::before, .live .tx-part:last-child .tx-passage:last-child:not(.failed)::before { background: conic-gradient(var(--mk) 0 50%, transparent 0); border: 1.5px solid var(--mk); box-shadow: inset 0 0 0 1.5px var(--mk-bg); height: 11px; width: 11px; }
 .log > li.say.failed::before, .tx-passage.failed::before { background: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat, linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat; border: 1.5px solid var(--mk); height: 11px; width: 11px; }
 /* in a forced palette the marks keep their shapes in the system's text colour; the fold's words still say which failed or changed a file */
@@ -1027,6 +1064,17 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .run dd[data-end="failed"]::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
 .run dd:is([data-end="questions"], [data-end="gaveUp"])::before { background: var(--ask); border-radius: 1px; height: 8px; margin-inline: 1px 7px; transform: rotate(45deg); width: 8px; }
 .run dd:is([data-end="stopped"], [data-end="paused"])::before { box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* the head's lead when the check or the Quick command ran red on the Session's work: Failed's ring with a cross and the words in Fault Red, linking down to the result */
+.verdict { margin: 0; padding: 2px 0; }
+.verdict a { align-items: center; color: var(--fault); display: inline-flex; font-weight: 500; gap: 6px; min-height: 24px; text-decoration: none; }
+.verdict a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.verdict a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.verdict a::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fault); content: ""; flex: none; height: 10px; width: 10px; }
+.verdict small { color: var(--muted); font-size: 12px; font-weight: 400; }
+/* in a forced palette the end marks and the lead's ring keep their shapes in the system's text colour, rather than leaving a blank before the words */
+@media (forced-colors: active) {
+	.run dd[data-end]::before, .verdict a::before { --ask: CanvasText; --built: CanvasText; --fault: CanvasText; --muted: CanvasText; forced-color-adjust: none; }
+}
 /* Refused is the timeline's refused tag, the amber wash of a move the person makes (allowing a command), so the head and the timeline name it alike */
 .run .refused dt { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font-size: 11.5px; padding: 0 8px; }
 .run .refused dd > code { display: block; margin: 0 0 2px; max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
@@ -1038,7 +1086,6 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log .calls > ol { margin: 2px 0 4px; padding-inline-start: 13px; }
 .log .call { color: var(--muted); font: 12px/1.6 var(--mono); padding: 2px 0; }
 .log .call b { color: var(--ink); font-weight: 600; }
-.log .call.change b { color: var(--built); }
 .log .call .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 11.5px var(--sans); margin-inline-start: 6px; padding: 0 8px; }
 .log .call > .helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: 4px 0 2px; padding: 4px 8px; }
 .log .helper .said p { color: var(--ink); font: 12px/1.5 var(--sans); margin: 2px 0; }
@@ -1129,8 +1176,9 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-compare li { padding: 2px 0; }
 .cmp { display: grid; gap: 16px; }
 .cmp-side { min-width: 0; }
-.cmp-scroll { border: 1px solid var(--line); border-radius: 8px; max-height: 70dvh; overflow: auto; padding: 4px 8px; }
-.cmp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* each side's timeline is flat rows on the page, scrolling with it: no box, and no scroller of its own to catch a thumb on a phone */
+.cmp-tl { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
+.cmp-both { margin: 4px 0 12px; }
 .tx-detail h2 { font-size: 14px; font-weight: 600; }
 .tx-detail h2 small { font-weight: 400; }
 .tx-detail h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
@@ -1212,9 +1260,19 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .wf-ledger { list-style: none; margin: 16px 0 0; padding: 0; }
 .wf-row { border-top: 1px solid var(--line); display: grid; gap: 8px 32px; padding: 14px 0; scroll-margin-top: 12px; }
 .wf-row:last-child { border-bottom: 1px solid var(--line); }
-.wf-row h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
-.wf-row h2 a { text-decoration-color: var(--line); }
-.wf-row h2 a:hover { text-decoration-color: currentColor; }
+.wf-row :is(h2, h3) { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; margin: 0; overflow-wrap: anywhere; }
+.wf-row :is(h2, h3) a { text-decoration-color: var(--line); }
+.wf-row :is(h2, h3) a:hover { text-decoration-color: currentColor; }
+/* the Workflow templates Nightjar ships, under the ledger: the same rows, under a heading of their own */
+.wf-templates { margin-top: 32px; }
+.wf-templates > h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.wf-act { margin: 8px 0 0; }
+.wf-act button.copy, .wf-paste button.copy { margin-left: 0; }
+.wf-entry { border-top: 1px solid var(--line); margin-top: 0; padding: 14px 0 16px; }
+.wf-entry h2 { font-size: 14px; font-weight: 600; }
+.wf-entry > h2 + * { margin-top: 12px; }
+.wf-paste { display: grid; gap: 8px; justify-items: start; }
+.wf-paste pre { color: var(--ink); max-height: 24rem; tab-size: 2; width: 100%; }
 .wf-gets { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .wf-desc { font-size: 13px; margin: 4px 0 0; max-width: 75ch; overflow-wrap: anywhere; }
 header + .wf-desc { margin: 0 0 16px; }
@@ -1232,7 +1290,7 @@ header + .wf-desc { margin: 0 0 16px; }
 .wf-nav a { align-items: center; border-radius: 6px; color: var(--muted); display: inline-flex; font-size: 12.5px; height: 28px; overflow-wrap: anywhere; padding: 0 10px; text-decoration: none; }
 .wf-nav a:hover { background: var(--surface-2); color: var(--ink); }
 .wf-nav a[aria-current="page"] { background: var(--surface-3); color: var(--ink); font-weight: 500; }
-header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font-weight: 500; }
+header :is(.wm-default, .wf-pill) { color: var(--ink); display: inline; font-size: 11.5px; font-weight: 500; }
 .wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
 .wf-body { display: grid; gap: 16px; margin-top: 16px; }
 .wf-main { display: grid; gap: 16px; min-width: 0; }
@@ -1288,13 +1346,10 @@ header + .meta { margin: 2px 0 0; }
 .wf-way { align-items: flex-start; display: flex; gap: 8px; }
 .wf-way .wf-mark { margin-top: 3px; }
 .wm-way { fill: var(--ink); font-weight: 500; }
-.wm-way-note { color: var(--muted); display: block; font-size: 12px; }
-.wf-ways-in .wm-way-note { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.wm-way-note { color: var(--muted); font-size: 12px; }
 .wf-causes { font-size: 12.5px; list-style: disc; margin: 2px 0 0; padding-left: 16px; }
 .wm-way-cause { color: var(--ink); }
 .wm-way-cause-off { color: var(--muted); }
-.wf-pause { align-items: flex-start; border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 12px; gap: 8px; margin: 14px 0 0; padding-top: 12px; }
-.wm-pause-mark { border-inline: 2px solid var(--muted); flex: none; height: 9px; margin: 3px 3px 0; width: 7px; }
 /* A Workflow's page has no boxes: the build loop runs across the page, its drawing out to the gutters so more of it shows, and what the Workflow adds and where a person comes in sit under it, each under a Hairline. The Logbook page keeps its cards */
 header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .wf-plan { gap: 0; margin-top: 8px; }
@@ -1325,11 +1380,11 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .wm-svg .wm-off .wm-on .wm-box { stroke-dasharray: 4 3; }
 .wm-name { fill: var(--ink); font: 13px var(--sans); }
 .wm-note, .wm-who { fill: var(--muted); font: 12px var(--sans); }
-.wm-state { fill: var(--ink); font: 500 11.5px var(--sans); }
+.wm-state { fill: var(--ink); font: 500 12px var(--sans); }
 /* on a box that is off, its state is said in Muted, so the name still leads */
 .wm-off .wm-state { fill: var(--muted); font-weight: 400; }
 .wm-miss { fill: var(--fault); font: 500 12px var(--sans); }
-.wm-loop { fill: var(--muted); font: 11.5px var(--sans); }
+.wm-loop { fill: var(--muted); font: 12px var(--sans); }
 .wm-go text { font: 500 13px var(--sans); }
 .wm-return { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; }
 .wm-return-off { stroke-dasharray: 1 4; }
@@ -1909,6 +1964,15 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .wm-svg g.wm-off > a > .wm-box { fill: var(--bg); stroke: var(--pending); }
 .wm-svg g[class] > a:hover > .wm-box { stroke: var(--h, var(--muted)); }
 .wm-svg .wm-on > .wm-box, .wm-svg g[class] > a.wm-on > .wm-box { stroke: var(--ink); }
+/* in a forced palette the map takes the system's colours, as its HTML does: boxes on Canvas, words and lines in CanvasText, what is quiet or off in GrayText, the open box in Highlight; the shapes and words still tell who and what */
+@media (forced-colors: active) {
+	.wm-svg g[class] > a > .wm-box, .wm-svg g.wm-own > a > .wm-box, .wm-svg g.wm-off > a > .wm-box { fill: Canvas; stroke: CanvasText; }
+	.wm-svg g[class] > a.wm-on > .wm-box { stroke: Highlight; }
+	.wm-name, .wm-state, .wm-miss, .wm-go text, .wm-head, .wm-return-head, .wm-person { fill: CanvasText; }
+	.wm-note, .wm-who, .wm-loop, .wm-stage, .wm-off .wm-name, .wm-off .wm-state { fill: GrayText; }
+	.wm-flow, .wm-bracket, .wm-return, .wm-head-off, .wm-agent, .wm-nightjar, .wm-person { stroke: CanvasText; }
+	.wm-fact-conflict, .wm-fact-red { color: CanvasText; }
+}
 .lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: 8px 12px; width: fit-content; }
 /* Merged is nobody's move, so it takes no wash: its mark carries the state */
 .lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }
@@ -1984,7 +2048,6 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	/* the pane starts at the Transcript's rule, its heading on the Transcript heading's line, rather than 20px above both */
 	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; margin-top: 20px; max-height: calc(100dvh - 72px); overflow: auto; padding-block: 10px 8px; padding-inline: 16px 0; position: sticky; top: 0; }
 	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.cmp-scroll { max-height: calc(100dvh - 120px); }
 	.mwin { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 	.mwin > .lead:has(+ .first) { grid-column: 1; }
 	.mwin > .lead + .first { align-self: stretch; grid-column: 2; margin-top: 16px; }
@@ -2027,9 +2090,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side { align-self: start; }
 }
 @media (max-width: 760px) {
-	.hb-groups { display: none; }
-	.hb-back { margin-bottom: 0; }
-	.side a.hb-back, .side a.hb-home { flex: none; }
+	/* on a phone the Handbook's bar holds the mark without its word, the way back and Contents; the Handbook's own link moves into the popover */
+	.hb-side { gap: 12px; }
+	.hb-side .mark { font-size: 0; gap: 0; }
+	.side a.hb-home { display: none; }
+	.side .hb-groups a.hb-index { display: flex; font-weight: 600; margin-top: 8px; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: 20px; }
 	.prose h1 { font-size: 20px; }
@@ -2142,6 +2207,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-stack td { border: 0; display: grid; gap: 8px; grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
 	.wf-stack td::before { color: var(--muted); content: attr(data-label); font-size: 12px; }
 	.wf-stack td:empty { display: none; }
+	.wf-stack .wf-cell { min-width: 0; }
 	/* a Lost row on a phone: the name and the dollars, what no change prevents, then the share with the change at the line's end, then the bar */
 	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
 	.lost .notyours, .lostbar { grid-column: 2 / -1; grid-row: auto; text-align: left; }

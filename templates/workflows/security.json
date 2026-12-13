@@ -1,5 +1,6 @@
 {
 	"description": "Adds a read of the Feature's diff as an attacker would, then a fix of what it finds. Pick it for a Feature that touches authentication, user input, secrets or trust boundaries.",
+	"model": "opus",
 	"steps": [
 		{
 			"name": "scan",

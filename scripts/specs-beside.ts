@@ -26,7 +26,9 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
 		'#1067 added only the optional `FailedCheck.log` type; `nightjarPulls`, the one behaviour its spec holds, is unchanged, and the adapters’ specs and the Pull-check specs in build.spec.ts cover what reads and uses `log`.',
 	'src/prompt.ts':
-		'#878 added the Retro prompt’s failed Tool calls by class; the Retro prompt’s specs sit in coding-agent.spec.ts (the prompt as the Coding agent is handed it) and retro.spec.ts (the counts it is given), with the other Retro prompt specs.'
+		'#878 added the Retro prompt’s failed Tool calls by class; the Retro prompt’s specs sit in coding-agent.spec.ts (the prompt as the Coding agent is handed it) and retro.spec.ts (the counts it is given), with the other Retro prompt specs.',
+	'src/proof.ts':
+		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.
