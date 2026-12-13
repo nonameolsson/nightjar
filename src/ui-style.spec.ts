@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CAUSE_FAMILIES, CAUSES } from './cause.js';
+import { VIEWS } from './ui-views.js';
 import { STYLE } from './ui-style.js';
 
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
@@ -647,6 +648,11 @@ describe('the page stylesheet', () => {
 		expect(wash).toBeGreaterThan(-1);
 		expect(plain).toBeGreaterThan(wash);
 		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
+	});
+
+	it('gives every view’s sidebar entry a drawn icon, so none falls back to a filled square', () => {
+		for (const [view] of VIEWS)
+			expect(STYLE).toContain(`.side a[data-view="${view}"] { --ico: url("data:image/svg+xml,`);
 	});
 
 	it('gives each Cause family a hue of the state set and an icon, and each Cause an icon of its own', () => {
