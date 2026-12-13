@@ -46,6 +46,7 @@ import {
 	joinHtml,
 	scriptElement,
 	splitHtml,
+	styleElement,
 	withCode,
 	type Html
 } from './html.js';
@@ -154,7 +155,7 @@ import {
 } from './ui-pulls.js';
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
-import { STYLE } from './ui-style.js';
+import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
@@ -3719,7 +3720,7 @@ const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>nightjar</title>
-<style>${STYLE}</style>
+${styleElement(PAGE_STYLESHEET)}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to content</a>
@@ -3826,7 +3827,7 @@ function shell(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>${escape(title)}</title>
-<style>${STYLE}</style>
+${styleElement(PAGE_STYLESHEET)}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>

@@ -1,0 +1,31 @@
+@media (pointer: coarse) {
+	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	.side a, .chips button { padding-inline: var(--space-3_5); }
+	.trail a { line-height: 44px; }
+	.side-pick { min-height: 44px; }
+	button.fold { height: 44px; min-width: 44px; width: 44px; }
+	.define > summary::after { inset-block: -14px; }
+	/* the Fleet's strip switches are 44px chips; a line's open button, its marks, its id and the notice's buttons are 44px tall to a finger (a line grows to hold them) */
+	button.stat { padding-inline: var(--space-3_5); }
+	button.fopen, .fleet .buildrun .bhit { height: 44px; min-width: 44px; }
+	.fleet .buildrun .bhit { min-width: 32px; width: 32px; }
+	.fleet td.col-id a.ext, .fleet button.fbatch, .fleet .fnotice button, .fleet .fnotice button.fdismiss, .fleet tr.fres button.fdismiss { min-height: 44px; }
+	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
+	.lost .items a.open { position: relative; }
+	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
+	.tab { min-height: 44px; }
+	dialog.case-file-copy a { align-items: center; display: inline-flex; min-height: 44px; }
+	dialog.case-file-copy div { gap: var(--space-4); }
+}
+/* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
+@media (pointer: coarse), (max-width: 760px) {
+	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
+	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
+	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
+}
+@media (max-height: 480px), (max-width: 400px) {
+	body { height: auto; overflow: visible; }
+	#scroll { overflow: visible; }
+	/* the navigation scrolls away with the content, as tall as its entries and no taller */
+	.side { align-self: start; }
+}

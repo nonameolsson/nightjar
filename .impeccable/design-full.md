@@ -207,7 +207,7 @@ A quiet workspace in the register of Linear, Notion and Claude: Linear's frame, 
 
 Colour is wayfinding, not territory. The five state hues and the Indigo accent are the only hues, and they sit on marks, counts and a faint 5% field, so the one region that keeps a full field of its hue is Waiting on you, the person's move. One button is filled, Give the Go; every other action is an outlined button on Paper. Depth is a 1px soft shadow on the panel, a card and a pressed switch; only the drawer is lifted. The page rejects the removed night-shift HUD look (no banner image, glow, corner brackets, grid texture, uppercase tracked labels or coloured left edge), and since December 2026 it also rejects "The Colourful Ledger" it replaced, where each Standing washed the whole region it held.
 
-The same stylesheet (`src/ui-style.ts`) draws every page: Today, the Board, the Table, the Overview, the Fleet, Measures and the Survey, the Feature drawer, the Session page, the Logbook page, the Workflows pages and the Handbook. A person who moves from the Board to a Logbook stays in one tool.
+The same stylesheet (the CSS files in `src/styles/`, joined in `src/ui-style.ts`) draws every page: Today, the Board, the Table, the Overview, the Fleet, Measures and the Survey, the Feature drawer, the Session page, the Logbook page, the Workflows pages and the Handbook. A person who moves from the Board to a Logbook stays in one tool.
 
 **Key Characteristics:**
 

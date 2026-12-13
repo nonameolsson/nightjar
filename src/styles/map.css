@@ -1,0 +1,24 @@
+.wm-by-agent { --h: var(--blue); }
+.wm-by-nightjar { --h: var(--purple); }
+.wm-by-person { --h: var(--ask); }
+.lb-is-done { --h: var(--built); }
+.lb-is-live { --h: var(--blue); }
+.lb-is-handed { --h: var(--ask); }
+.lb-is-failed { --h: var(--fault); }
+.wm-svg g[class] > a > .wm-box { fill: color-mix(in oklab, var(--h, var(--bg)) var(--wash), var(--bg)); stroke: color-mix(in oklab, var(--h, var(--line)) var(--edge), var(--line)); }
+.wm-svg g.wm-own > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); }
+.wm-svg g.wm-off > a > .wm-box { fill: var(--bg); stroke: var(--pending); }
+.wm-svg g[class] > a:hover > .wm-box { stroke: var(--h, var(--muted)); }
+.wm-svg .wm-on > .wm-box, .wm-svg g[class] > a.wm-on > .wm-box { stroke: var(--ink); }
+/* in a forced palette the map takes the system's colours, as its HTML does: boxes on Canvas, words and lines in CanvasText, what is quiet or off in GrayText, the open box in Highlight; the shapes and words still tell who and what */
+@media (forced-colors: active) {
+	.wm-svg g[class] > a > .wm-box, .wm-svg g.wm-own > a > .wm-box, .wm-svg g.wm-off > a > .wm-box { fill: Canvas; stroke: CanvasText; }
+	.wm-svg g[class] > a.wm-on > .wm-box { stroke: Highlight; }
+	.wm-name, .wm-state, .wm-miss, .wm-go text, .wm-head, .wm-return-head, .wm-person { fill: CanvasText; }
+	.wm-note, .wm-who, .wm-loop, .wm-stage, .wm-off .wm-name, .wm-off .wm-state { fill: GrayText; }
+	.wm-flow, .wm-bracket, .wm-return, .wm-head-off, .wm-agent, .wm-nightjar, .wm-person { stroke: CanvasText; }
+	.wm-fact-conflict, .wm-fact-red { color: CanvasText; }
+}
+.lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: var(--space-2) var(--space-3); width: fit-content; }
+/* Merged is nobody's move, so it takes no wash: its mark carries the state */
+.lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }

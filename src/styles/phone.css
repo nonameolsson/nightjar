@@ -1,0 +1,165 @@
+@media (max-width: 760px) {
+	/* on a phone the Handbook's bar holds the mark without its word, the way back and Contents; the Handbook's own link moves into the popover */
+	.hb-side { gap: var(--space-3); }
+	.hb-side .mark { font-size: 0; gap: 0; }
+	.side a.hb-home { display: none; }
+	.side .hb-groups a.hb-index { display: flex; font-weight: 600; margin-top: var(--space-2); }
+	.how { inset: 52px 8px auto 8px; width: auto; }
+	.prose { padding-top: var(--space-5); }
+	.prose h1 { font-size: var(--text-2xl); }
+	#top header > .state + .read { margin-left: 0; }
+	.fleet tr.fline td.col-title small:not(.why, .fmove) { display: none; }
+	/* a Workflows row on a phone: each fact a line, its name in Muted before it */
+	.wf-row .wf-sum { gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }
+	.wf-row .wf-sum > div { display: grid; gap: var(--space-2); grid-template-columns: 7.5rem minmax(0, 1fr); }
+	.wf-row .wf-sum dt { margin: 1px 0 0; }
+	body { --gut: 12px; }
+	.yrow { grid-template-areas: "who who" "move act"; grid-template-columns: minmax(0, 1fr) auto; padding: var(--space-2_5) 0; }
+	.yrow .who { white-space: normal; }
+	.yrow .move { white-space: normal; }
+	.yrow .act .act:not([aria-label^="Give the Go"]) { padding: 0 var(--space-3) 0 0; }
+	.yrow .act { flex-wrap: wrap; justify-content: flex-end; }
+	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
+	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
+	.band:is([data-band="done"], [data-band="running"]) .clock { flex-wrap: wrap; margin-top: var(--space-1); }
+	.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { grid-template-areas: "who" "now" "clock" "under" "eggs"; grid-template-columns: minmax(0, 1fr); padding: var(--space-2) var(--space-2_5) var(--space-2) var(--space-3); }
+	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under), .mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
+	.mat .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-top: var(--space-0_5); text-align: left; }
+	.mat[data-state="shelf"] .entry { grid-template-areas: "who who" "clock now" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; }
+	.mat .clock a.act { margin-left: 0; }
+	#cards, #measures-line .stats { gap: var(--space-0_5) var(--space-3_5); }
+	/* the compact bar: the mark, then the views, the pages and the links elsewhere in one row that scrolls sideways, never wrapping */
+	.side { gap: var(--space-3); }
+	.side a { padding-inline: var(--space-2); }
+	.side-pages { margin-left: 0; }
+	#panels { padding: var(--space-3) var(--space-3) var(--space-10); }
+	.scroll table { min-width: 36rem; }
+	/* the Table stacks each row as a block: the id before the title, then its Outcome with time and cost at the end, then its Progress and its links, each a line across the phone; the column heads stay as a row of sort buttons */
+	.table .scroll table { min-width: 0; }
+	.table :is(table, thead, tbody) { display: block; }
+	.table thead tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 var(--space-3_5); padding: var(--space-0_5) var(--space-2); }
+	.table thead tr::before { color: var(--muted); content: "Sort" / ""; font-size: var(--text-xs); }
+	.table thead th { border: 0; padding: 0; }
+	.table tbody tr.group:not([hidden]) { display: block; height: auto; }
+	.table tbody tr.group th { display: block; }
+	.table tbody tr[data-state]:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-2); grid-template-areas: "id title title title" "out out time cost" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: var(--space-1_5) var(--space-2); }
+	.table tbody td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
+	.table tbody td:empty { display: none; }
+	.table tbody td:nth-child(1) { grid-area: id; }
+	.table tbody td.col-title { grid-area: title; width: auto; }
+	.table tbody td.col-time { grid-area: time; }
+	.table tbody td.cost { grid-area: cost; }
+	.table tbody td.col-outcome { font-size: var(--text-sm); grid-area: out; width: auto; }
+	.table tbody td.progress { grid-area: prog; }
+	.table td.progress .cell:empty { display: none; }
+	.table td.progress { display: flex; flex-direction: column; gap: var(--space-1); }
+	.table td.progress:not(:has(.cell:not(:empty))):not(:has(.ra)) { display: none; }
+	/* the Fleet stacks each line as a block, not a table that scrolls sideways: the latest Build's state with when it ended and its cost, then the id and title, then the run of marks and the Standing, then the actions; the column heads go, as each line says what it holds */
+	.fleet .scroll table { min-width: 0; }
+	.fleet .scroll > table, .fleet .scroll > table > tbody, .fleet tr.fbuilds > td, .fleet table.builds, .fleet table.builds > tbody { display: block; }
+	.fleet .scroll > table > thead, .fleet table.builds > thead { display: none; }
+	.fleet .scroll > table > tbody > tr:not([hidden]) > td, .fleet table.builds > tbody > tr > td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
+	.fleet :is(.scroll > table > tbody > tr, table.builds > tbody > tr) > td:empty { display: none; }
+	.fleet .scroll > table > tbody > tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-2); height: auto; padding: var(--space-1_5) var(--space-2); }
+	/* the id and the title share one line on a baseline; what is under the title (why it ended, its Steps) takes a line of its own from the line's left edge */
+	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+	.fleet tr.fline > td:nth-child(1) { grid-area: state; }
+	.fleet tr.fline > td:nth-child(2) { align-self: baseline; grid-area: id; }
+	.fleet tr.fline > td.col-title, .fleet tr.fline > td.col-title > .cell { display: contents; }
+	.fleet tr.fline > td.col-title > .cell > .clip { align-self: baseline; grid-area: title; }
+	.fleet tr.fline > td.col-title > .cell > :not(.clip, .whys) { grid-area: steps; max-width: none; }
+	.fleet tr.fline > td.col-title > .cell > .whys { display: block; grid-area: sub; padding-top: var(--space-0_5); }
+	.fleet .scroll > table > tbody > tr.fwhy { display: none; }
+	.fleet tr.fline > td.col-run { grid-area: run; }
+	.fleet tr.fline > td:nth-child(5) { grid-area: stand; justify-self: end; }
+	.fleet tr.fline > td.col-time { grid-area: time; }
+	.fleet tr.fline > td.cost { grid-area: cost; }
+	.fleet tr.fline > td.col-act { background: none; box-shadow: none; grid-area: act; position: static; }
+	/* a stacked line's actions pack from its left edge in the slots' order, no gap kept for a button that is not there; the one its Cause's move names takes the row's spare width */
+	.fleet tr.fline > td.col-act .cell { display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-2); }
+	.fleet tr.fline > td.col-act button.fact { flex: 0 0 auto; min-width: 6rem; width: auto; }
+	.fleet tr.fline > td.col-act button.fact[data-suggested] { flex: 1 1 auto; }
+	/* what a press said follows its line as a block of its own, on the line's wash, the line's rule beneath it */
+	.fleet .scroll > table > tbody > tr.fres:not([hidden]) { display: block; padding: 0 var(--space-2) var(--space-2); }
+	.fleet .scroll > table > tbody > tr.fline:has(+ tr.fres:not([hidden]), + tr.fwhy + tr.fres:not([hidden])) { border-bottom: 0; }
+	.fleet .buildrun { margin-left: calc(-1 * var(--space-1)); }
+	.fleet .scroll > table > tbody > tr.fbuilds:not([hidden]) { display: block; padding: 0; }
+	.fleet tr.fbuilds > td { padding: 0 0 var(--space-1_5) var(--space-4); }
+	.fleet table.builds > tbody > tr:not([hidden]) { align-items: center; border-top: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-2); grid-template-areas: "kind kind started started" "state base time cost" "out out out out" "links links links links"; grid-template-columns: minmax(0, 1fr) auto auto auto; height: auto; padding: var(--space-1_5) var(--space-2) var(--space-1_5) 0; }
+	.fleet table.builds > tbody > tr > td:nth-child(1) { grid-area: kind; }
+	.fleet table.builds > tbody > tr > td:nth-child(2) { grid-area: state; }
+	.fleet table.builds > tbody > tr > td:nth-child(3) { grid-area: base; }
+	.fleet table.builds > tbody > tr > td:nth-child(4) { grid-area: started; justify-self: end; }
+	.fleet table.builds > tbody > tr > td:nth-child(5) { grid-area: time; }
+	.fleet table.builds > tbody > tr > td:nth-child(6) { grid-area: cost; }
+	.fleet table.builds > tbody > tr > td.col-outcome { grid-area: out; }
+	.fleet table.builds > tbody > tr > td.col-links { grid-area: links; }
+	.fleet table.builds > tbody > tr > td.col-links .cell, .sweepgrid tr > td.col-links .cell { justify-content: flex-start; }
+	.sweepgrid tbody tr:not([hidden]) { grid-template-areas: "title title title title" "repo repo repo repo" "state draft checks release" "links links links links"; grid-template-columns: auto auto auto minmax(0, 1fr); }
+	.sweepgrid tbody td.col-repo { grid-area: repo; }
+	.sweepgrid tbody td.col-title { grid-area: title; }
+	.sweepgrid tbody td.col-bstate { grid-area: state; }
+	.sweepgrid tbody td.col-draft { grid-area: draft; }
+	.sweepgrid tbody td.col-checks { grid-area: checks; }
+	.sweepgrid tbody td.col-release { grid-area: release; }
+	.sweepgrid tbody td.col-links { grid-area: links; }
+	/* the Overview's Pull request and Merged rows: where the facts and the pull request do not fit beside the title they start the next line together, from the left, not hanging at the right */
+	.overview :is(#pull, #merged) li > .end { flex-wrap: wrap; margin-left: 0; row-gap: var(--space-1); white-space: normal; }
+	.overview :is(#pull, #merged) li > button.open { flex: 1 1 auto; }
+	.split dl div { grid-template-columns: 1fr; }
+	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
+	.wf-stack table { min-width: 0; }
+	.wf-stack :is(table, tbody, td) { display: block; }
+	.wf-stack tr:not([hidden]) { display: block; }
+	.wf-stack thead { display: none; }
+	.wf-stack tr { border-top: 1px solid var(--line); height: auto; padding: var(--space-2) 0; }
+	.wf-stack td { border: 0; display: grid; gap: var(--space-2); grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
+	.wf-stack td::before { color: var(--muted); content: attr(data-label); font-size: var(--text-xs); }
+	.wf-stack td:empty { display: none; }
+	.wf-stack .wf-cell { min-width: 0; }
+	/* a Lost row on a phone: the name and the dollars, what no change prevents, then the share with the change at the line's end, then the bar */
+	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
+	.lost .notyours, .lostbar { grid-column: 2 / -1; grid-row: auto; text-align: left; }
+	.lost .share { grid-column: 2; text-align: left; }
+	.lost summary .delta { grid-column: 3; justify-self: end; }
+	/* a Retro's table stacks: each measure's name across the phone, then Before, After and the change in three columns under the heads, so nothing scrolls sideways */
+	.retros :is(table, thead, tbody) { display: block; }
+	.retros tr:not([hidden]) { column-gap: var(--space-3); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--space-1) 0; }
+	.retros thead tr { border-bottom: 1px solid var(--line); }
+	.retros thead td:empty { display: none; }
+	.retros :is(th, td), .retros :is(th, td):first-child, .retros thead :is(th, td) { border: 0; padding: 0; }
+	.retros tbody th { grid-column: 1 / -1; min-width: 0; }
+	.retros :is(th, td) { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+	/* a change that wraps keeps its triangle on its first line */
+	.retros .delta { display: block; }
+	.retros .delta .arrow { display: inline-block; margin-right: 5px; vertical-align: 0.05em; }
+	.lost .body { padding-left: 0; }
+	/* the desktop's cap ends an item's dollars under the row's amount column, which a phone does not have; here they end at the row's edge */
+	.lost .body > .items, .lost .rest { max-width: none; }
+	.headline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.figure, .figure + .figure { padding-inline: 0 var(--space-3); }
+	.figure:nth-child(even) { padding-inline: var(--space-3) 0; }
+	/* an odd last figure takes the whole row, so no empty cell shows the Hairline's fill */
+	.figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
+	/* the name keeps room for its words; a long small, such as a kind of rework's share in Builds that did not land, wraps within its column rather than squeezing the name, and the dollars, wrapped over two or three lines, stay on the name's line */
+	.ranked li { align-items: baseline; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); padding-block: var(--space-0_5); }
+	/* the bar goes under its name, as wide as the name's column, so a small share draws more than a tick; the dollars stand beside both */
+	.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }
+	.ranked .val { grid-row: 1 / span 2; white-space: normal; }
+	.ranked .val small { display: block; }
+	/* a bar under 5% of the spend would be a stray tick this narrow, so it goes; its dollars are said beside it */
+	.lostbar[data-small], .meter i[data-small] { display: none; }
+	/* where the dates would crowd, every other one goes */
+	.ticks span[data-minor] { display: none; }
+	/* the parts' table on a phone: a part a block, its name and state on a line, its Sessions, cost, time and rounds in Muted under it, so nothing scrolls sideways */
+	.lb-body .lb-table { overflow: visible; }
+	.lb-body .lb-table thead { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.lb-body .lb-table :is(table, tbody) { display: block; min-width: 0; }
+	.lb-body .lb-table tbody tr:not([hidden]) { border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 var(--space-3); height: auto; padding: var(--space-1_5) var(--space-2); }
+	.lb-body .lb-table td { border: 0; padding: 0; white-space: normal; }
+	.lb-body .lb-table tbody tr::after { content: ""; flex-basis: 100%; order: 1; }
+	.lb-body .lb-table td:nth-child(n + 3) { color: var(--muted); font-size: var(--text-sm); order: 2; }
+	.lb-body .lb-table td:nth-child(3)::before { content: "Sessions "; }
+	.lb-body .lb-table td:nth-child(4)::before { content: "Cost "; }
+	.lb-body .lb-table td:empty { display: none; }
+}

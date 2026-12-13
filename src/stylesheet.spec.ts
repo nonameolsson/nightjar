@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { withTokens } from './stylesheet.js';
+import { styleElement } from './html.js';
+import { PAGE_STYLESHEET, withTokens } from './stylesheet.js';
 import { STYLE } from './ui-style.js';
 
 const root = (scheme: string) =>
@@ -19,5 +20,12 @@ describe('withTokens', () => {
 		// @ts-expect-error -- a string that could hold anything is not a literal
 		const refused = () => withTokens(text);
 		expect(refused).toBeTypeOf('function');
+	});
+});
+
+describe('PAGE_STYLESHEET', () => {
+	it("is nightjar ui's stylesheet, the files of src/styles/ joined, inlined whole in one style element", () => {
+		expect(PAGE_STYLESHEET.css).toBe(STYLE);
+		expect(styleElement(PAGE_STYLESHEET)).toBe(`<style>${STYLE}</style>`);
 	});
 });

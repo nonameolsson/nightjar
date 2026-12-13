@@ -1,4 +1,4 @@
-// Fails a branch that changes the stylesheet, src/ui-style.ts, and leaves DESIGN.md as it was. `src/ui-style.spec.ts` holds that the colours match; this holds that the rest of DESIGN.md moves with the stylesheet (CODING_STANDARDS.md).
+// Fails a branch that changes the stylesheet, src/ui-style.ts or a CSS file in src/styles/, and leaves DESIGN.md as it was. `src/ui-style.spec.ts` holds that the colours match; this holds that the rest of DESIGN.md moves with the stylesheet (CODING_STANDARDS.md).
 import { execFileSync } from 'node:child_process';
 
 export interface Verdict {
@@ -7,6 +7,7 @@ export interface Verdict {
 }
 
 const STYLE = 'src/ui-style.ts';
+const SHEETS = 'src/styles/';
 const DESIGN = 'DESIGN.md';
 
 const git = (cwd: string, args: readonly string[]) =>
@@ -36,13 +37,14 @@ export function designMoves(cwd: string, against = 'origin/main'): Verdict {
 			...git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0')
 		].filter(Boolean)
 	);
-	if (!touched.has(STYLE) || touched.has(DESIGN)) {
-		return pass(`${STYLE} and ${DESIGN} move together.`);
+	const sheets = [...touched].filter((file) => file === STYLE || file.startsWith(SHEETS));
+	if (sheets.length === 0 || touched.has(DESIGN)) {
+		return pass(`the stylesheet (${STYLE}, ${SHEETS}) and ${DESIGN} move together.`);
 	}
 	return {
 		ok: false,
 		message: [
-			`design check: this branch changes ${STYLE} since ${base.slice(0, 7)} (its merge base with ${against}) and not ${DESIGN}.`,
+			`design check: this branch changes ${sheets.join(', ')} since ${base.slice(0, 7)} (its merge base with ${against}) and not ${DESIGN}.`,
 			'',
 			`Update ${DESIGN} for what the stylesheet change alters (its colours, type, spacing, components or rules).`,
 			`If the change alters nothing ${DESIGN} describes, say so by making a small edit there that records it, or by changing the page it describes.`

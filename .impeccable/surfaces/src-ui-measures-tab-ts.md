@@ -7,7 +7,7 @@ related_targets: ["src/ui-measures.ts"]
 
 # Surface brief: Measures
 
-Scope: the Measures view of `nightjar ui` (`/#measures`; src/ui-measures-tab.ts, with the figures computed in src/ui-measures.ts; styles in the `STYLE` const of src/ui-style.ts). Mode: Operate. Visitor: a developer asking what the overnight runs cost and what was lost or reworked. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
+Scope: the Measures view of `nightjar ui` (`/#measures`; src/ui-measures-tab.ts, with the figures computed in src/ui-measures.ts; styles in src/styles/measures.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a developer asking what the overnight runs cost and what was lost or reworked. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
 
 Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md).
 

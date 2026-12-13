@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { STYLE } from './ui-style.js';
+import { SHEETS, STYLE } from './ui-style.js';
 
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
 function rowDisplayFaults(css: string): string[] {
@@ -775,5 +775,21 @@ describe('the page stylesheet', () => {
 		};
 		expect(listed('spacing')).toEqual(space);
 		expect(listed('type-scale')).toEqual(scale('text'));
+	});
+
+	it('is the CSS files in src/styles/, each named once in SHEETS, in the cascade’s order, each a whole number of rules', () => {
+		const files = readdirSync(new URL('./styles/', import.meta.url))
+			.filter((name) => name.endsWith('.css'))
+			.map((name) => name.slice(0, -'.css'.length));
+		expect([...SHEETS].sort()).toEqual(files.sort());
+		expect(new Set(SHEETS).size).toBe(SHEETS.length);
+		for (const name of SHEETS) {
+			const css = readFileSync(new URL(`./styles/${name}.css`, import.meta.url), 'utf8');
+			expect(css.endsWith('\n'), name).toBe(true);
+			expect(css.match(/\{/g)?.length ?? 0, name).toBe(css.match(/\}/g)?.length ?? 0);
+		}
+		expect(
+			STYLE.startsWith(`\n${readFileSync(new URL('./styles/tokens.css', import.meta.url), 'utf8')}`)
+		).toBe(true);
 	});
 });
