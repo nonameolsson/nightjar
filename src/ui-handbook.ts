@@ -115,7 +115,7 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 export interface HandbookPage {
 	readonly status: 200 | 404;
 	readonly title: string;
-	// the sidebar in place of the page's own: the way back, then every Article by group, the open one's sections under it
+	// the sidebar in place of the page's own: the way back, then every Article by group, the open one's sections under it; where the sidebar is a top bar (below 1100px) the groups are a popover its Contents button opens, which on a phone also holds the Handbook's own link, as the bar has no room for it
 	readonly side: Html;
 	readonly main: Html;
 }
@@ -147,7 +147,7 @@ export function handbookPage(handbook: Handbook | null, slug: string, from: stri
 							)}</ul>`
 					)
 				);
-	const side = html`<nav class="side hb-side" aria-label="Handbook"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a><div class="hb-groups">${groups}</div></div></nav>`;
+	const side = html`<nav class="side hb-side" aria-label="Handbook"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a><button type="button" class="hb-contents" popovertarget="hb-groups">Contents</button><div class="hb-groups" id="hb-groups" popover><a class="hb-index" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a>${groups}</div></div></nav>`;
 	if (handbook === null || article === undefined)
 		return {
 			status: 404,

@@ -49,7 +49,9 @@ describe('buildSite', () => {
 			'search.json',
 			'search.js'
 		]);
-		expect(pageAt(pages, 'run/index.html')).toContain('<h2 id="the-page">The page');
+		expect(pageAt(pages, 'run/index.html')).toContain(
+			'<h2 id="the-page" aria-label="The page">The page'
+		);
 		expect(pageAt(pages, 'run/index.html')).toContain('<a href="../">');
 		expect(pageAt(pages, 'index.html')).toContain('<a href="install/">Install</a>');
 	});
@@ -216,10 +218,10 @@ describe('the layout', () => {
 
 	it('gives each ## and ### its GitHub anchor and a link button that names it', () => {
 		expect(page).toContain(
-			'<h2 id="the-page">The page<a class="anchor" href="#the-page" aria-label="Link to The page">#</a></h2>'
+			'<h2 id="the-page" aria-label="The page">The page<a class="anchor" href="#the-page" aria-label="Link to The page">#</a></h2>'
 		);
 		expect(page).toContain(
-			'<h3 id="a-part">A part<a class="anchor" href="#a-part" aria-label="Link to A part">#</a></h3>'
+			'<h3 id="a-part" aria-label="A part">A part<a class="anchor" href="#a-part" aria-label="Link to A part">#</a></h3>'
 		);
 	});
 
