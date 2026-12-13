@@ -67,7 +67,7 @@
 			"light.side-hover": {
 				"role": "neutral",
 				"displayName": "Sidebar Hover",
-				"canonical": "#ecebe7",
+				"canonical": "#ecebf0",
 				"tonalRamp": [
 					"#161615",
 					"#343330",
@@ -82,7 +82,7 @@
 			"light.side-on": {
 				"role": "neutral",
 				"displayName": "Sidebar Current",
-				"canonical": "#e6e5e0",
+				"canonical": "#e3e2ee",
 				"tonalRamp": [
 					"#161614",
 					"#34332f",
@@ -442,7 +442,7 @@
 			"dark.side-hover": {
 				"role": "neutral",
 				"displayName": "Sidebar Hover",
-				"canonical": "#1e1e1d",
+				"canonical": "#1c1b22",
 				"tonalRamp": [
 					"#161616",
 					"#333332",
@@ -457,7 +457,7 @@
 			"dark.side-on": {
 				"role": "neutral",
 				"displayName": "Sidebar Current",
-				"canonical": "#262625",
+				"canonical": "#242431",
 				"tonalRamp": [
 					"#161616",
 					"#333332",
@@ -968,7 +968,7 @@
 			"refersTo": "nav-entry",
 			"description": "30px entry in the sidebar, in Ink; hover steps to Sidebar Hover, the current view sits on Sidebar Current.",
 			"html": "<nav class=\"ds-views\"><a class=\"ds-tab\" href=\"#\">Today</a><a class=\"ds-tab\" href=\"#\" data-on=\"true\" aria-current=\"page\">Board</a><a class=\"ds-tab\" href=\"#\">Table</a><a class=\"ds-tab\" href=\"#\">Fleet</a></nav>",
-			"css": ".ds-views{display:flex;gap:2px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-tab{align-items:center;border-radius:6px;color:var(--ink);display:inline-flex;height:30px;padding:0 10px;text-decoration:none;transition:background-color 120ms ease-out,color 120ms ease-out}.ds-tab:hover{background:var(--side-hover)}.ds-tab[data-on=true]{background:var(--side-on);color:var(--ink);font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+			"css": ".ds-views{display:flex;gap:2px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-tab{align-items:center;border-radius:6px;color:var(--ink);display:inline-flex;height:30px;padding:0 10px;text-decoration:none;transition:background-color 120ms ease-out,color 120ms ease-out}.ds-tab:hover{background:var(--side-hover)}.ds-tab[data-on=true]{background:var(--side-on);color:var(--side-ink);font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},
 		{
 			"name": "Filter Chip",

@@ -177,9 +177,9 @@ describe('the sidebar of nightjar ui', () => {
 		)[0];
 		expect(flow).toContain('body { height: auto; overflow: visible; }');
 		expect(flow).toContain('.side { align-self: start; }');
-		// the current entry on the sidebar's own grey, its icon in Ink
+		// the current entry on the accent's soft wash, its words in the accent drawn toward Ink
 		expect(STYLE).toContain(
-			'.side a[aria-current="page"] { background: var(--side-on); color: var(--ink); font-weight: 500; }'
+			'.side a[aria-current="page"] { background: var(--side-on); color: var(--side-ink); font-weight: 500; }'
 		);
 	});
 });

@@ -7,8 +7,10 @@ colors:
     bg: "#ffffff"
     surface-2: "#f7f6f4"
     surface-3: "#eeede9"
-    side-hover: "#ecebe7"
-    side-on: "#e6e5e0"
+    side-hover: "#ecebf0"
+    side-on: "#e3e2ee"
+    side-ink: "#46438d"
+    side-icon: "#5f5c93"
     ink: "#262522"
     muted: "#66655f"
     line: "#ebe9e5"
@@ -34,8 +36,10 @@ colors:
     bg: "#1b1b1a"
     surface-2: "#222221"
     surface-3: "#2b2b29"
-    side-hover: "#1e1e1d"
-    side-on: "#262625"
+    side-hover: "#1c1b22"
+    side-on: "#242431"
+    side-ink: "#b6b4ea"
+    side-icon: "#9a98b2"
     ink: "#e6e5e1"
     muted: "#9e9d97"
     line: "#2b2b29"
@@ -117,10 +121,10 @@ components:
     backgroundColor: "{colors.light.side-hover}"
   nav-entry-active:
     backgroundColor: "{colors.light.side-on}"
-    textColor: "{colors.light.ink}"
+    textColor: "{colors.light.side-ink}"
   nav-icon:
     size: "16px"
-    textColor: "{colors.light.muted}"
+    textColor: "{colors.light.side-icon}"
   theme-switch:
     backgroundColor: "{colors.light.surface-3}"
     rounded: "{rounded.lg}"
@@ -230,7 +234,8 @@ Each Mat, band and Table group sets its hue once, through `--h`, and its field, 
 - **Paper** (`bg`): the content panel, cards, rows, Today's lists, the drawer and every outlined button.
 - **Surface 2, Paper Wash** (`surface-2`): the Mats' columns, a Table group head's ground, a hovered row, meters, the drawer's move box, code blocks.
 - **Surface 3, Paper Shade** (`surface-3`): the theme switch's track, the run header's state chip, a pressed chip, the `default` pill, inline code.
-- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and the current one.
+- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and the current one, each a wash of the accent over the Canvas (6% and 12% light, 7% and 14% dark).
+- **Sidebar Ink and Sidebar Icon** (`side-ink`, `side-icon`): the current entry's words, the accent drawn toward Ink; and an entry's icon at rest, Muted drawn toward the accent.
 - **Ink** (`ink`): text, the Merged disc and the person's next-mover disc. **Muted** (`muted`): secondary text, labels, meta, the sidebar's icons.
 - **Hairline** (`line`): every rule and border. **Hairline Strong** (`line-strong`): an outlined button's edge, a card's hover edge and the **?** button's ring. **Pending** (`pending`): the dashed ring of a waiting Ticket, the not-reached and not-needed Steps-bar segments, the dashed edge of a map box the repo turns off.
 - **On Fill** (`on-fill`): the check and bang drawn inside a filled mark.
