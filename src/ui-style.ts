@@ -122,24 +122,6 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .side .hb-sections a { border-radius: 0 6px 6px 0; color: var(--muted); font-size: 12.5px; min-height: 24px; padding: 3px 8px 3px 11px; }
 .side .hb-sections a:hover, .side .hb-sections a[aria-current] { color: var(--ink); }
 .side .hb-sections a[aria-current] { font-weight: 500; }
-/* below 1100px the sidebar is the top bar: the head's links join its row, and the Contents are a button at its end that opens them as a sheet under it */
-@media (max-width: 1099px) {
-	.hb-side { overflow: visible; position: relative; }
-	.hb-head { display: contents; }
-	.hb-head .side-in { flex: 0 1 auto; }
-	.hb-toc { flex: none; margin: 0 0 0 auto; overflow: visible; padding: 0; }
-	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; padding: 0 10px 0 8px; user-select: none; }
-	.hb-toc > summary::-webkit-details-marker { display: none; }
-	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h7'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
-	.hb-toc > summary:hover { background: var(--side-hover); }
-	.hb-toc[open] > summary { background: var(--side-on); }
-	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-	.hb-sheet { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 16px; position: absolute; right: var(--gut); top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
-	.hb-find { background: var(--bg); padding-top: 10px; }
-	/* the bar lays its lists out as a row; the sheet's stay a column */
-	.side .hb-sheet ul { display: block; }
-	.side .hb-sheet a { flex: none; }
-}
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {
 	.hb-side .mark { font-size: 0; gap: 0; }
@@ -205,6 +187,22 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
+	/* the Handbook's sidebar in the top bar: the head's links join its row, and the Contents are a button at its end that opens them as a sheet under it */
+	.hb-side { overflow: visible; position: relative; }
+	.hb-head { display: contents; }
+	.hb-head .side-in { flex: 0 1 auto; }
+	.hb-toc { flex: none; margin: 0 0 0 auto; overflow: visible; padding: 0; }
+	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; padding: 0 10px 0 8px; user-select: none; }
+	.hb-toc > summary::-webkit-details-marker { display: none; }
+	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h7'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+	.hb-toc > summary:hover { background: var(--side-hover); }
+	.hb-toc[open] > summary { background: var(--side-on); }
+	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.hb-sheet { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 16px; position: absolute; right: var(--gut); top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
+	.hb-find { background: var(--bg); padding-top: 10px; }
+	/* the bar lays its lists out as a row; the sheet's stay a column */
+	.side .hb-sheet ul { display: block; }
+	.side .hb-sheet a { flex: none; }
 }
 #panels { min-width: 0; padding: 24px var(--gut) 64px; }
 h1, h2 { font-size: 1em; margin: 0; }
@@ -2033,7 +2031,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .side .hb-sections a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
