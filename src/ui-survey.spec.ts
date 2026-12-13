@@ -102,7 +102,9 @@ describe('the Survey tab', () => {
 	it('shows the head, the summary, the scatter, a card per candidate in rank order and the measures’ tables', () => {
 		const tab = tabOf();
 		expect(tab).toMatch(/^<div class="survey">/);
-		expect(tab).toContain('<h2>Survey <small>of the whole repo</small></h2>');
+		expect(tab).toContain(
+			'<h2><span class="sr">Survey </span><small>of the whole repo</small></h2>'
+		);
 		expect(tab).toContain('commits of the last <b>90 days</b>');
 		expect(tab).toContain('cost <b>$2.41</b>');
 		expect(tab).toContain('<b>6 files</b> measured');
@@ -212,7 +214,9 @@ describe('the Survey tab', () => {
 
 	it('names the path surveyed, and says so when the Session proposed nothing', () => {
 		const tab = tabOf({ ...SURVEY, path: 'src/billing', candidates: [] });
-		expect(tab).toContain('<h2>Survey <small>of <code>src/billing</code></small></h2>');
+		expect(tab).toContain(
+			'<h2><span class="sr">Survey </span><small>of <code>src/billing</code></small></h2>'
+		);
 		expect(tab).toContain('<b>0 candidates</b>');
 		expect(tab).toContain('The Session proposed no refactor; its summary above says why.');
 		expect(tab).not.toContain('<g class="pick"><a');
@@ -328,7 +332,7 @@ describe('the Survey tab as the page draws it', () => {
 
 	it('is a view of the page after Measures, drawn from the newest Survey at each drawing', () => {
 		expect(panels()).toContain(
-			'<div class="survey"><div class="shead"><h2>Survey</h2></div><p class="empty">No Survey yet.'
+			'<div class="survey"><div class="shead"><h2 class="sr">Survey</h2></div><p class="empty">No Survey yet.'
 		);
 		writeSurveyFile(root, NAME, SURVEY);
 		expect(panels()).toContain('<h4>Pull tax out of &#60;b&#62;invoice&#60;/b&#62;</h4>');
