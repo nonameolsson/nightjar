@@ -2,7 +2,15 @@
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
 // `NIGHTJAR_UI_NOW=2026-11-02T09:30:00Z` holds the page's clock, and the made-up history it measures back from, at that instant.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -112,7 +120,10 @@ if (kept) {
 	empty(join(root, '.factory'), 'logs');
 }
 // placeholder repo names only: scripts/leak-check.ts rejects a real one
-// two Workflows for the Workflows page (/workflows): one with Steps at both points, the default, and one that writes a note
+// three Workflows for the Workflows page (/workflows): one with Steps at both points, the default, one that writes a note, and the shipped bug template copied as is, so the page's Templates section marks it added and lists the rest to copy
+const bug: unknown = JSON.parse(
+	readFileSync(new URL('../templates/workflows/bug.json', import.meta.url), 'utf8')
+);
 writeFileSync(
 	join(root, 'factory.json'),
 	JSON.stringify({
@@ -139,7 +150,8 @@ writeFileSync(
 					}
 				]
 			},
-			research: { output: 'note', prompt: 'Write what you find as a note.' }
+			research: { output: 'note', prompt: 'Write what you find as a note.' },
+			bug
 		},
 		defaultWorkflow: 'design'
 	})

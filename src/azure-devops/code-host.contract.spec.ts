@@ -32,14 +32,16 @@ const REPO = 'Fiber App';
 // The references a person sees: the lines Nightjar placed in the body, and the linked work items.
 function referencesShown(body: string, linked: readonly number[]): string[] {
 	const at = body.indexOf(REFERENCES_MARK);
+	// only the bullets placeReferences writes count; a mark of Nightjar's below the block is no reference
 	const lines =
 		at < 0
 			? []
 			: body
 					.slice(at + REFERENCES_MARK.length)
 					.split('\n')
-					.map((l) => l.trim().replace(/^- /, ''))
-					.filter((l) => l !== '');
+					.map((l) => l.trim())
+					.filter((l) => l.startsWith('- '))
+					.map((l) => l.slice(2));
 	return [...lines, ...linked.map((id) => `#${String(id)}`)];
 }
 

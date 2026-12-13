@@ -1,14 +1,15 @@
 // `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { logsPath } from './coding-agent.js';
 import type { Remote } from './case-file-remote.js';
 import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
-import { localDay, onNoFeature, type Entry } from './spend.js';
+import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig, publishOn } from './config.js';
@@ -60,7 +61,7 @@ import {
 	sessionHref,
 	type Links
 } from './ui-links.js';
-import { logbookTrail, sessionTrail, workflowTrail } from './ui-trail.js';
+import { logbookTrail, sessionTrail, templateTrail, workflowTrail } from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
 import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
 import { capsOf } from './session-cap.js';
@@ -225,18 +226,31 @@ import {
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { MAP_SCRIPT, progressRing } from './ui-map.js';
-import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
+import {
+	NO_TEMPLATE_MAIN,
+	NO_WORKFLOW_MAIN,
+	TEMPLATES_PATH,
+	templateMain,
+	WORKFLOWS_PATH,
+	workflowMain,
+	workflowsMain
+} from './ui-workflows.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
-import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
+import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
+import {
+	sessionWhere,
+	type Alive,
+	type RunningSession,
+	type SessionWhere
+} from './session-where.js';
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
 import {
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
 	sessionActionsHtml
 } from './ui-session-actions.js';
-import { sessionContext, sessionResults } from './session-context.js';
-import { contextHtml, resultsHtml } from './ui-session-context.js';
+import { sessionContext, sessionResults, type CheckResult } from './session-context.js';
+import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
@@ -3751,7 +3765,11 @@ const LOGBOOK_SCRIPT = joinScripts(
 );
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
-const SESSION_SCRIPT = joinScripts(browserScript('morph'), browserScript('session'));
+const SESSION_SCRIPT = joinScripts(
+	serverValues({ two, elapsed, ago }),
+	browserScript('morph'),
+	browserScript('session')
+);
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
@@ -3813,6 +3831,15 @@ ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}</body>
 `;
 }
 
+// When a Session's Transcript was last written, as the Fleet reads a Build's last activity (src/builds.ts); null before its first line.
+function transcriptWrote(root: string, id: string): string | null {
+	try {
+		return new Date(statSync(join(logsPath(root), `${id}.jsonl`)).mtimeMs).toISOString();
+	} catch {
+		return null;
+	}
+}
+
 // A page of one Session, or of two compared, running only the scripts it names.
 const sessionShell = (
 	title: string,
@@ -3845,12 +3872,13 @@ function refusedField(
 	return html`<div class="refused"><dt>Refused</dt><dd>${calls}${hint(html`Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>`)}</dd></div>`;
 }
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there; `book` false leaves that link out, on a page whose trail already holds it.
 function sessionRun(
 	run: SessionView['runs'][number],
 	links: Links,
 	where: SessionWhere | null,
-	hide: (text: string) => string
+	hide: (text: string) => string,
+	withBook = true
 ): Html {
 	let about: Html | '' = '';
 	let book: Html | '' = '';
@@ -3858,13 +3886,15 @@ function sessionRun(
 	if (!onNoFeature(run.kind)) {
 		const ticket = run.ticket === null ? html`the whole Feature` : idHtml(run.ticket, links);
 		about = html`${headField(html`Feature`, idHtml(run.feature, links))}${headField(html`Ticket`, ticket)}`;
-		book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
+		if (withBook)
+			book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
 	}
 	return joinHtml([
 		html`<section class="run"><dl>${about}`,
 		headField(html`Kind`, escape(KIND_TEXT[run.kind])),
 		run.axis === undefined ? html`` : headField(html`Axis`, escape(AXIS_NAMES[run.axis])),
-		headField(html`Outcome`, escape(run.outcome)),
+		// how it ended, read as the Measures read it, so the stylesheet leads the words with that end's mark (done, failed, stopped, paused, questions, gave up)
+		html`<div><dt>Outcome</dt><dd data-end="${sessionEndOf(run)}">${escape(run.outcome)}</dd></div>`,
 		headField(html`Cost`, escape(dollars(run.costUsd))),
 		run.durationMs === undefined
 			? html``
@@ -3880,10 +3910,10 @@ function toolName(text: string): string {
 	return at === -1 ? text : text.slice(0, at);
 }
 
-// The tools whose call changes a file in the worktree: a Passage with one is marked as Done's green disc.
+// The tools whose call changes a file in the worktree: a Passage with one is marked with a Muted square.
 const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 
-// How a Passage is marked in the Transcript's gutter, in the Logbook's marks: a red ring with a cross where a Tool call failed, a green disc where it changed a file, else a grey dot. The Passage the Coding agent is on while the Session runs gets Building's half ring from the stylesheet.
+// How a Passage is marked in the Transcript's gutter, in the Logbook's marks: a red ring with a cross where a Tool call failed, a Muted square where it changed a file, else a grey dot. The Passage the Coding agent is on while the Session runs gets Building's half ring from the stylesheet.
 function passageMark(calls: readonly SessionView['lines'][number][]): '' | ' failed' | ' changed' {
 	if (calls.some((c) => c.failed === true)) return ' failed';
 	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
@@ -3980,6 +4010,16 @@ function transcriptHtml(lines: SessionView['lines']): Html {
 
 const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
+// How long a running Session has run and when it last wrote a line, so a page left open tells a Session at work from one that hangs: the Session page's script ticks both, and once the newer of the two passes the person's Stuck limit says Stuck in the status beside them, as the Fleet would.
+function aliveHtml(alive: Alive): Html {
+	const limit = html` data-stuck="${alive.stuckMs}"`;
+	const wrote =
+		alive.wroteAt === null
+			? ''
+			: html` · last line <time data-since="${escape(alive.wroteAt)}" data-ago datetime="${escape(alive.wroteAt)}"${limit}></time>`;
+	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}"${alive.wroteAt === null ? limit : ''}></time>${wrote}</span><span class="stuck" role="status" data-minutes="${Math.round(alive.stuckMs / 60_000)}"></span>`;
+}
+
 // What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
 function sessionHead(
 	session: SessionView,
@@ -3991,7 +4031,9 @@ function sessionHead(
 	// the heading's level: a page of one Session has it as its h1, one that holds two gives each an h2
 	heading: 'h1' | 'h2' = 'h1',
 	// the Fleet's actions on the Session's Build (`buildActions`); none on a compared side
-	actions: readonly FleetAction[] = []
+	actions: readonly FleetAction[] = [],
+	// what the check said of its work (`sessionResults`), whose latest red the head leads with; none on a compared side
+	results: readonly CheckResult[] = []
 ): Html {
 	let runs: Html;
 	const last = session.runs.length - 1;
@@ -4000,18 +4042,29 @@ function sessionHead(
 		runs = joinHtml(
 			session.runs.map((r, i) =>
 				// the Build is the newest line's: an older line of a resumed Session keeps the page's Logbook link
-				sessionRun(r, links, where === null || i === last ? where : { ...where, build: null }, hide)
+				sessionRun(
+					r,
+					links,
+					where === null || i === last ? where : { ...where, build: null },
+					hide,
+					// a page of one Session whose trail runs through this Feature's Logbook needs no second link to it; a compared side has no trail
+					heading === 'h2' || (where?.feature ?? null) !== r.feature
+				)
 			)
 		);
 	else if (live) {
 		const running = where?.running ?? null;
 		runs = html`${running === null ? '' : runningRun(running, links)}<p class="empty">Its outcome and cost are recorded once it ends.</p>`;
 	} else runs = html`<p class="empty">No outcome or cost was recorded for this Session.</p>`;
-	const state = live ? html` <span class="state" role="status">running</span>` : '';
+	const alive = live ? (where?.alive ?? null) : null;
+	const state = live
+		? html` <span class="state" role="status">running</span>${alive === null ? '' : aliveHtml(alive)}`
+		: '';
 	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
-	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${act}${runs}${sits}`;
+	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
+	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}${act}</header>${verdictHtml(results)}${runs}${sits}`;
 }
 
 // How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
@@ -4033,12 +4086,16 @@ export interface SessionPageOptions {
 const sessionView = (
 	session: SessionView,
 	passages: PassagesOptions,
-	book: readonly LogbookEntry[]
+	results: readonly CheckResult[]
 ): Html =>
-	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id)}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
+	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(results)}`;
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
+
+// The command that opens a copy of the Session in Claude Code: a path, a resume id and flags, too long for a line of prose, so it stands as its own block under its label, wrapping anywhere, with the copy button beside the label.
+const resumeHtml = (command: string): Html =>
+	html`<div class="resume"><span id="resume-h">Open a copy in Claude Code</span><button type="button" class="copy" data-copy="${escape(command)}" aria-describedby="resume-h">copy</button><code>${escape(command)}</code></div>`;
 
 // `/sessions/<id>`: what the ledger says of the Session, and its Transcript as Passages. A live Session's page opens its own events, which bring the head and the Transcript again as it grows, and follows its end.
 export function sessionPage(
@@ -4058,9 +4115,10 @@ export function sessionPage(
 ): Html {
 	// the trail starts at the view the link named, which `links` carries; its Logbook link keeps it
 	const trail = sessionTrail(where, featureTitle, links.from);
-	const open = html`${copy === null ? '' : html`<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`}${compareHtml(session.id, tries)}`;
-	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions);
-	const view = sessionView(session, passages, book);
+	const open = html`${copy === null ? '' : resumeHtml(copy)}${compareHtml(session.id, tries)}`;
+	const results = sessionResults(book, session.id, passages.env);
+	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions, results);
+	const view = sessionView(session, passages, results);
 	// a page that can write carries the place a press's result shows and the script that posts it
 	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
 	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
@@ -4155,9 +4213,10 @@ export function sessionUpdate(
 		};
 	}
 	const live = followed.state === 'going';
+	const results = sessionResults(book, followed.session.id, passages.env);
 	return {
-		head: sessionHead(followed.session, links, live, where, passages.env, 'h1', actions),
-		view: sessionView(followed.session, passages, book),
+		head: sessionHead(followed.session, links, live, where, passages.env, 'h1', actions, results),
+		view: sessionView(followed.session, passages, results),
 		done: !live
 	};
 }
@@ -4623,6 +4682,30 @@ export async function workflowPage(
 	return { status: 200, page };
 }
 
+// `/workflows/templates/<name>`: a Workflow template Nightjar ships, its map drawn on the checkout's factory.json and its entry to copy, read again on every request; 404 when Nightjar ships no template by the name
+export async function templatePage(
+	root: string,
+	name: string,
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS
+): Promise<{ status: number; page: string }> {
+	const got = await templateMain(root, name);
+	if (got === null) {
+		const page = shell('nightjar: No such template', html`Workflow`, NO_TEMPLATE_MAIN, links, {
+			place: 'workflows',
+			counts
+		});
+		return { status: 404, page };
+	}
+	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, {
+		place: 'workflows',
+		counts,
+		help: { place: 'workflows', from: `${TEMPLATES_PATH}/${encodeURIComponent(name)}` },
+		trail: got.name === undefined ? '' : templateTrail(got.name)
+	});
+	return { status: 200, page };
+}
+
 // A Feature id from a path: decoded, one to 128 characters, none of them a control character; null otherwise
 function featureId(raw: string): string | null {
 	let id: string;
@@ -4973,7 +5056,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			book: (feature) => fileLogbook(at).read(feature) ?? [],
 			slot,
 			repo: o.repos?.().find((r) => r.root === at)?.name ?? lastRepo(ledgerPath(at)),
-			home: at === o.root
+			home: at === o.root,
+			wroteAt: slot === null ? null : transcriptWrote(at, followed.session.id),
+			...(o.limits === undefined ? {} : { stuckMs: o.limits.stuckMs })
 		});
 		// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
 		const read =
@@ -5237,6 +5322,25 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				(page) => res.end(req.method === 'HEAD' ? undefined : page),
 				() => res.destroy()
 			);
+		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
+			// one segment after the templates' path, decoded, which names a shipped template
+			let name: string | null;
+			try {
+				name = decodeURIComponent(pathOf(req.url).slice(TEMPLATES_PATH.length + 1));
+			} catch {
+				name = null;
+			}
+			if (name === null || name === '' || name.includes('/')) {
+				res.writeHead(404).end();
+				return;
+			}
+			void templatePage(o.root, name, linksFor(o.root, origin), sideNow()).then(
+				({ status, page }) => {
+					htmlHead(res, status, false);
+					res.end(req.method === 'HEAD' ? undefined : page);
+				},
+				() => res.destroy()
+			);
 		} else if (pathOf(req.url).startsWith(html`${WORKFLOWS_PATH}/`)) {
 			// one segment, decoded, which names a map by its anchor
 			let anchor: string | null;
@@ -5335,7 +5439,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
+			// `<id>`, `<id>/events` or `<id>/lines/<passage-n|call-n>`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
 			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
 			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {
@@ -5343,7 +5447,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end('Not a Session id\n');
 				return;
 			}
-			if (more.length > 0 || (events !== undefined && events !== 'events')) {
+			const line = events === 'lines' && more.length === 1 ? (more[0] ?? '') : null;
+			if (line === null && (more.length > 0 || (events !== undefined && events !== 'events'))) {
 				res.writeHead(404).end();
 				return;
 			}
@@ -5359,6 +5464,28 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			// `?from=<view>`: the view the link was in, where the page's trail starts, and which its link to the Logbook keeps
 			const from = viewOf(searchOf(req.url).get('from'));
+			// one line's pane detail, which the page's script asks for when the line is selected
+			if (line !== null) {
+				const detail =
+					followed === null || !/^(?:passage|call)-\d+$/.test(line)
+						? null
+						: transcriptDetail(
+								sessionPassages(followed.session.transcript, passagesOptions(at)),
+								followed.session.runs,
+								followed.session.id,
+								line
+							);
+				if (detail === null) res.writeHead(404).end();
+				else {
+					res.writeHead(200, {
+						'content-type': 'text/html; charset=utf-8',
+						'cache-control': 'no-store',
+						'content-security-policy': "default-src 'none'"
+					});
+					res.end(req.method === 'HEAD' ? undefined : detail);
+				}
+				return;
+			}
 			if (events !== undefined) {
 				if (followed === null) res.writeHead(404).end();
 				else streamSession(res, id, at, from);
@@ -5394,13 +5521,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				};
 			}
 			let page: string;
-			// a page that offers the Fleet's actions posts them, which its content security policy allows as a live page's events are
-			let posts = false;
 			if (followed === null) page = noSessionPage(id, links, counts);
 			else {
 				const where = whereOf(at, followed);
 				const actions = compared === null ? sessionActions(at, where) : undefined;
-				posts = actions !== undefined;
 				page =
 					compared === null
 						? sessionPage(followed.session, links, {
@@ -5429,7 +5553,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								counts
 							);
 			}
-			htmlHead(res, followed === null ? 404 : 200, (live || posts) && compared === null);
+			// a Session's own page asks for each line's detail as it is selected, so it may fetch from this server, as a live page's events and a press of its actions do
+			htmlHead(res, followed === null ? 404 : 200, followed !== null && compared === null);
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

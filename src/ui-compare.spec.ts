@@ -103,10 +103,10 @@ describe('comparing Sessions on their page', () => {
 		expect(mine).toContain('aria-label="Session try-1"');
 		expect(other).toContain('aria-label="Session try-2"');
 		expect(mine).toContain('<header><h2>Session</h2> <span>try-1</span></header>');
-		expect(mine).toContain('<dt>Outcome</dt><dd>round 1</dd>');
+		expect(mine).toContain('<dt>Outcome</dt><dd data-end="done">round 1</dd>');
 		expect(mine).toContain('<dt>Cost</dt><dd>$0.50</dd>');
 		expect(other).toContain('<header><h2>Session</h2> <span>try-2</span></header>');
-		expect(other).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+		expect(other).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 		expect(other).toContain('<dt>Cost</dt><dd>$1.25</dd>');
 		expect(mine).toContain('First try reads the ledger');
 		expect(mine).not.toContain('Second try');

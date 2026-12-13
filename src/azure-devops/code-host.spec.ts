@@ -150,6 +150,17 @@ describe('AzureReposCodeHost', () => {
 		);
 	});
 
+	it('reads the name Azure Repos spells a repo with, whatever case it was asked by, and none for a repo the project lacks', async () => {
+		const ado = world();
+		ado.repository('Other-App');
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const named = (repo: string) =>
+			new AzureReposCodeHost(api, { project: 'Fabrikam', repo, referencesAs: 'text' }, noGit);
+		expect(await named('other-app').spelledName()).toBe('Other-App');
+		expect(await named('OTHER-APP').spelledName()).toBe('Other-App');
+		expect(await named('missing-app').spelledName()).toBeNull();
+	});
+
 	it('cuts a body to what Azure Repos keeps, and never cuts the references', async () => {
 		const ado = world();
 		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
@@ -177,6 +188,33 @@ describe('AzureReposCodeHost', () => {
 		expect(body.endsWith(`${REFERENCES_MARK}\n- [issue 7](https://github.com/o/r/issues/7)`)).toBe(
 			true
 		);
+	});
+
+	it('keeps one references block when the body it is given holds blocks already, and keeps the marks', async () => {
+		const ado = world();
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const host = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'text' },
+			noGit
+		);
+		const pull = await host.createDraft({
+			title: 'A',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'First'
+		});
+		await host.placeReferences(pull, [{ id: '7', text: '#7' }]);
+		const block = `${REFERENCES_MARK}\n- #7`;
+		await host.editBody(
+			pull,
+			`Built.\n\n${block}\n\n<!-- nightjar-published -->\n\n${block}\n\n<!-- nightjar-conflicts: handed to a person -->`
+		);
+		const body = ado.pullRequestAt(pull.id).description;
+		expect(body.split(REFERENCES_MARK)).toHaveLength(2);
+		expect(body).toContain('<!-- nightjar-published -->');
+		expect(body).toContain('<!-- nightjar-conflicts: handed to a person -->');
+		expect(body.endsWith(block)).toBe(true);
 	});
 
 	it('links work items without naming them in the body, and gives the pull request page', async () => {

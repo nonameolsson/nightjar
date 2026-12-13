@@ -100,6 +100,9 @@ addEventListener('hashchange', () => {
 	const id = decodeURIComponent(location.hash.slice(1));
 	if (mapSelect(id)) mapChosen = id;
 });
+// a Workflow's page opens on its table on a phone, where the map would show only a box and a half; the switch still brings the map
+const narrowLoop = mapLoop();
+if (narrowLoop?.closest('.wf-plan') && matchMedia('(max-width: 760px)').matches) mapShow('table');
 const mapHash = decodeURIComponent(location.hash.slice(1));
 if (mapSelect(mapHash)) mapChosen = mapHash;
 else mapRestore();

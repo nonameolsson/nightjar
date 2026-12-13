@@ -30,6 +30,7 @@ import { pushFault, type Env, type Run } from '../git.js';
 import { DEFAULT_MARK } from '../signals.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
 import { why } from '../say.js';
 import {
 	isReviewText,
@@ -70,8 +71,7 @@ const API = 'api-version=7.1';
 // Azure Repos keeps no more of a pull request's description than this.
 export const DESCRIPTION_LIMIT = 4000;
 
-// Everything after it in a body is the references Nightjar placed.
-export const REFERENCES_MARK = '<!-- nightjar:references -->';
+export { REFERENCES_MARK };
 
 const CUT = '\n\n(Cut short: Azure Repos keeps 4000 characters of a description.)';
 
@@ -106,6 +106,9 @@ const RefsSchema = z.looseObject({
 const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
+
+// a repo, by the name Azure Repos spells it with
+const RepositorySchema = z.looseObject({ name: z.string() });
 
 // the labels on a pull request
 const LabelsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
@@ -492,16 +495,10 @@ function firstRed(records: readonly TimelineRecord[]): TimelineRecord | undefine
 	return ran.find((r) => r.result === 'failed') ?? ran.find((r) => RED.has(r.result ?? ''));
 }
 
-function split(body: string): { text: string; lines: string[] } {
-	const at = body.indexOf(REFERENCES_MARK);
-	if (at < 0) return { text: body.trimEnd(), lines: [] };
-	const lines = body
-		.slice(at + REFERENCES_MARK.length)
-		.split('\n')
-		.map((l) => l.trim())
-		.filter((l) => l !== '');
-	return { text: body.slice(0, at).trimEnd(), lines };
-}
+// A line `placeReferences` writes: a bullet.
+const isReference = (line: string) => /^- \S/.test(line);
+
+const split = (body: string) => splitReferences(body, isReference);
 
 // The body with its references, cut to what Azure Repos keeps; the references are never cut.
 function join(text: string, lines: readonly string[]): string {
@@ -570,6 +567,24 @@ export class AzureReposCodeHost implements CodeHost {
 			method: 'GET',
 			url: this.api.at(`${this.project}/_apis/git/repositories/${this.repo}?${API}`)
 		});
+	}
+
+	// The repo's name as Azure Repos spells it, which may differ in case from the name it was asked by; null when the project has no repo by that name.
+	async spelledName(): Promise<string | null> {
+		try {
+			const got = await this.api.parse(
+				`read the repo ${this.settings.repo}`,
+				{
+					method: 'GET',
+					url: this.api.at(`${this.project}/_apis/git/repositories/${this.repo}?${API}`)
+				},
+				RepositorySchema
+			);
+			return got.name;
+		} catch (fault) {
+			if (fault instanceof AzureDevOpsFailure && fault.status === 404) return null;
+			throw fault;
+		}
 	}
 
 	// The sign-in rides in git's environment as a header for Azure DevOps alone, never in a URL or a config file.
@@ -673,8 +688,10 @@ export class AzureReposCodeHost implements CodeHost {
 	}
 
 	async editBody(pull: Pull, body: string): Promise<void> {
+		// `body` may hold references blocks already, as a body read back does: the one block is made from both
+		const given = split(body);
 		const { lines } = split((await this.read(pull)).description ?? '');
-		await this.setBody(pull, join(body.trimEnd(), lines));
+		await this.setBody(pull, join(given.text, unionLines(lines, given.lines)));
 	}
 
 	async conflicts(pull: Pull): Promise<ConflictState> {

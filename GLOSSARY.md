@@ -60,6 +60,10 @@ _Avoid_: lane, worker, runner, thread
 A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, set the model and effort the Feature builds on in place of the repo's defaults, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
 _Avoid_: Flow, pipeline, process
 
+**Workflow template**:
+A Workflow Nightjar ships in `templates/workflows/`, which a repo copies into `factory.json` under `workflows`. A copy, never a reference, so a Nightjar upgrade never changes a repo's Sessions unseen; the Workflows page of `nightjar ui` lists them with a Copy JSON button.
+_Avoid_: role, bot, preset, persona
+
 **Step**:
 One instruction in a Workflow, given to the Coding agent at a fixed point in a build: after each Ticket, or after all Tickets.
 _Avoid_: Stage, phase, hook, task
@@ -196,7 +200,7 @@ The system the Feature's branch is pushed to and its draft pull request opened o
 _Avoid_: repo host, forge, remote
 
 **Nightjar App**:
-The GitHub App, owned by a person or their organization, that Nightjar acts through, so its comments, reviews and drafts are not the person's own. The person still gives the Go (docs/adr/0050).
+The GitHub App, owned by a person or their organization, that Nightjar acts through, so its comments, reviews and drafts are not the person's own. The person still gives the Go (docs/adr/0051).
 _Avoid_: bot, bot account, Nightjar account, machine user
 
 **Rate limit**:

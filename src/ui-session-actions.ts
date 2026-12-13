@@ -25,7 +25,7 @@ export function sessionActionsHtml(
 			a === 'giveGo' && reviewHanded
 				? (reviewChoices().find((c) => c.id === 'giveGo')?.line ?? words.hint)
 				: words.hint;
-		return html`<button type="button" class="fact${a === 'stop' ? ' stop' : ''}" data-saction="${a}" data-starget="${escape(feature)}" aria-label="${escape(words.button)} ${id}" title="${escape(hint)}">${escape(words.button)}</button>`;
+		return html`<button type="button" class="fact${a === 'stop' ? ' stop' : a === 'giveGo' ? ' go' : ''}" data-saction="${a}" data-starget="${escape(feature)}" aria-label="${escape(words.button)} ${id}" title="${escape(hint)}">${escape(words.button)}</button>`;
 	});
 	return html`<div class="sactions" role="group" aria-label="Actions on the Build of ${id}">${joinHtml(buttons, html` `)}</div>`;
 }

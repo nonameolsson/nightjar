@@ -1,6 +1,6 @@
 // One run building in two repos (docs/adr/0022), through runNightjar over a fake Azure DevOps and the machine of stand-ins. Each repo is a bare git repo the machine's git reaches at its Azure Repos address.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -9,6 +9,19 @@ import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar, type Host } from './main.js';
 import { readRepos, readRun } from './run.js';
 import { requestStop } from './stop-request.js';
+
+// A spec turns this on to leave no block of ports free, as a machine whose every block another run holds would. Otherwise every port reads as free, so no spec binds a real one.
+const noBlockFree = vi.hoisted(() => ({ on: false }));
+vi.mock('./ports.js', async (importOriginal) => {
+	const real = await importOriginal<typeof import('./ports.js')>();
+	return {
+		...real,
+		leasePorts: (options: Parameters<typeof real.leasePorts>[0]) =>
+			noBlockFree.on
+				? Promise.resolve(null)
+				: real.leasePorts({ free: () => Promise.resolve(true), ...options })
+	};
+});
 
 const ANN = 'ann@contoso.com';
 const HOME_REPO = 'contoso/Fabrikam/fabrikam-app';
@@ -39,6 +52,7 @@ let env: Record<string, string>;
 beforeEach(() => {
 	out = [];
 	err = [];
+	noBlockFree.on = false;
 	vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void out.push(a.join(' ')));
 	vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void err.push(a.join(' ')));
 });
@@ -348,6 +362,44 @@ describe('a run started in its Home repo', () => {
 		expect(out.join('\n')).toMatch(/usage limit was reached/);
 	});
 
+	it('builds two Features whose Repo lines differ only in case in one clone under one record and one ledger name, as Azure Repos spells the repo', async () => {
+		world();
+		const first = feature('One escape', '**Repo:** Other-App');
+		feature('Two escapes', '**Repo:** fabrikam/OTHER-APP');
+		expect(await run(['--once'])).toBe(0);
+		expect(await run(['--once'])).toBe(0);
+		expect(err).toEqual([]);
+		expect(out).toContain(`nightjar: #${String(first)} builds in ${OTHER}`);
+		expect(draftsOn('other-app')).toHaveLength(2);
+		// one clone, named as Azure Repos names the repo, whatever case the lines used
+		expect(readdirSync(join(home(), '.nightjar', 'repos', 'contoso', 'Fabrikam'))).toEqual([
+			'other-app'
+		]);
+		expect(readRepos(home())).toEqual([
+			{ name: HOME_REPO, root: m.root },
+			{ name: OTHER, root: clone(OTHER) }
+		]);
+		const named = lines(join(clone(OTHER), '.factory', 'runs.jsonl')).map(
+			(l) => z.looseObject({ repo: z.string() }).parse(JSON.parse(l)).repo
+		);
+		expect(named.length).toBeGreaterThan(0);
+		expect(new Set(named)).toEqual(new Set([OTHER]));
+	});
+
+	it('hands back a Feature whose Repo line names a repo Azure Repos does not have, with the reason, and fetches nothing', async () => {
+		world();
+		const id = feature('One escape', '**Repo:** missing-app');
+		expect(await run(['--once'])).toBe(0);
+		expect(ado.tagsOf(id)).toContain('needs-info');
+		expect(ado.tagsOf(id)).not.toContain('factory-go');
+		expect(commented()).toContain(
+			'Nightjar built nothing: its `**Repo:**` line names `contoso/Fabrikam/missing-app`, and Azure Repos has no repo `missing-app` in `contoso/Fabrikam`'
+		);
+		expect(sessions()).toEqual([]);
+		expect(existsSync(join(home(), '.nightjar', 'repos', 'contoso', 'Fabrikam'))).toBe(false);
+		expect(readRepos(home()).map((r) => r.name)).toEqual([HOME_REPO]);
+	});
+
 	it('builds a Feature of each repo in two Slots at once, each Feature once', async () => {
 		world(undefined, { parallel: 2 });
 		feature('One escape', '**Repo:** other-app');
@@ -368,6 +420,120 @@ describe('a run started in its Home repo', () => {
 		).toHaveLength(1);
 		expect(pushed('fabrikam-app', 'factory/1-one-escape')).toBe(false);
 		expect(pushed('other-app', 'factory/3-two-escapes')).toBe(false);
+	});
+});
+
+// Each repo's own `ports` (docs/adr/0022): a Build claims the block its repo's factory.json reserves, with that repo's count and names, or none.
+describe('the ports of each repo', () => {
+	// the setup says which repo ran it and the port variables it was handed
+	const said = (repo: string) =>
+		`echo "${repo} app=$APP_PORT api=$API_PORT home=$HOME_PORT" >> "$HOME/ports.txt"`;
+	const portsOf = (repo: string) =>
+		lines(join(home(), 'ports.txt')).find((l) => l.startsWith(`${repo} `)) ?? '';
+	const OTHER_PORTS = { count: 2, env: ['APP_PORT', 'API_PORT'] };
+
+	it("gives a Build in another repo that repo's block, though the Home repo reserves none", async () => {
+		world({
+			'factory.json': json(config('other-app', { setup: said('other-app'), ports: OTHER_PORTS }))
+		});
+		const id = feature('One escape', '**Repo:** other-app');
+		expect(await run(['--once'])).toBe(0);
+		expect(err).toEqual([]);
+		const got = /^other-app app=(\d+) api=(\d+) home=$/.exec(portsOf('other-app'));
+		expect(got).not.toBeNull();
+		expect(Number(got?.[2])).toBe(Number(got?.[1]) + 1);
+		expect(out).toContain(`nightjar: ports ${got?.[1] ?? ''} to ${got?.[2] ?? ''}`);
+		expect(draftsOn('other-app')).toHaveLength(1);
+		expect(ado.tagsOf(id)).not.toContain('needs-info');
+	});
+
+	it("gives each repo's Build its own repo's count and names, and none where that repo reserves none", async () => {
+		world(
+			{
+				'factory.json': json(config('other-app', { setup: said('other-app'), ports: OTHER_PORTS }))
+			},
+			{ parallel: 2 },
+			{ setup: said('fabrikam-app'), ports: { count: 1, env: ['HOME_PORT'] } }
+		);
+		feature('One escape', '**Repo:** other-app');
+		feature('Two escapes', `**Repo:** ${HOME_REPO}`);
+		expect(await run(['--once'])).toBe(0);
+		expect(err).toEqual([]);
+		expect(portsOf('other-app')).toMatch(/^other-app app=\d+ api=\d+ home=$/);
+		expect(portsOf('fabrikam-app')).toMatch(/^fabrikam-app app= api= home=\d+$/);
+	});
+
+	it("gives a Build in a repo that reserves no ports none, though the Home repo's factory.json reserves some", async () => {
+		world(
+			{ 'factory.json': json(config('other-app', { setup: said('other-app') })) },
+			{},
+			{ ports: { count: 1, env: ['HOME_PORT'] } }
+		);
+		feature('One escape', '**Repo:** other-app');
+		expect(await run(['--once'])).toBe(0);
+		expect(err).toEqual([]);
+		expect(portsOf('other-app')).toBe('other-app app= api= home=');
+		expect(out.some((l) => l.startsWith('nightjar: ports '))).toBe(false);
+		expect(draftsOn('other-app')).toHaveLength(1);
+	});
+
+	it("gives a Pull-check fix of a draft in another repo that repo's block, though the Home repo reserves none", async () => {
+		// the repo's check says which ports it ran with, in the build and again in the fix round
+		world({
+			'factory.json': json(
+				config('other-app', {
+					check: said('other-app'),
+					ports: OTHER_PORTS,
+					pullChecks: { enabled: true }
+				})
+			)
+		});
+		feature('One escape', '**Repo:** other-app');
+		expect(await run(['--once'])).toBe(0);
+		expect(draftsOn('other-app')).toHaveLength(1);
+		const built = lines(join(home(), 'ports.txt')).length;
+		expect(built).toBeGreaterThan(0);
+
+		// a status on the draft's head fails, so the next run's Pull-check pass takes it
+		const FIRST_PULL = 101;
+		ado.status(FIRST_PULL, { name: 'lint', state: 'failed' });
+		out.length = 0;
+		await run(['--once']);
+		expect(err).toEqual([]);
+		expect(out.some((l) => /the Pull checks of \S+ fail, fix 1$/.test(l))).toBe(true);
+		const fixing = lines(join(home(), 'ports.txt')).slice(built);
+		expect(fixing.length).toBeGreaterThan(0);
+		for (const line of fixing) expect(line).toMatch(/^other-app app=\d+ api=\d+ home=$/);
+	});
+
+	it("waits as a Slot does when the repo's block is not free, and builds nothing", async () => {
+		world({ 'factory.json': json(config('other-app', { ports: OTHER_PORTS })) });
+		feature('One escape', '**Repo:** other-app');
+		noBlockFree.on = true;
+		await run(['--once']);
+		expect(out.some((l) => l.includes('waits: no block of reserved ports'))).toBe(true);
+		expect(sessions()).toEqual([]);
+		expect(draftsOn('other-app')).toHaveLength(0);
+	});
+
+	it("builds one Feature named on the command line under its repo's block, and ends with 2 where that repo's block is not free", async () => {
+		world({
+			'factory.json': json(config('other-app', { setup: said('other-app'), ports: OTHER_PORTS }))
+		});
+		const id = feature('One escape', '**Repo:** other-app');
+		expect(await run([String(id)])).toBe(0);
+		expect(err).toEqual([]);
+		expect(portsOf('other-app')).toMatch(/^other-app app=\d+ api=\d+ home=$/);
+		expect(out.some((l) => /^nightjar: ports \d+ to \d+$/.test(l))).toBe(true);
+		expect(draftsOn('other-app')).toHaveLength(1);
+
+		const next = feature('Two escapes', '**Repo:** other-app');
+		noBlockFree.on = true;
+		expect(await run([String(next)])).toBe(2);
+		expect(err.join('\n')).toContain(
+			`nightjar: no free, unclaimed block of ports to reserve; stop another run or lower ports.count in the factory.json of the repo #${String(next)} builds in.`
+		);
+		expect(draftsOn('other-app')).toHaveLength(1);
 	});
 });
 

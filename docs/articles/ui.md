@@ -137,8 +137,25 @@ The **Survey** tab (`/#survey`) shows the newest Survey that `nightjar survey` w
 The **Workflows** page (`/workflows`) draws each Workflow of `factory.json` as a map of the build loop, with the Workflow's Steps at their points. It reads `factory.json` on every request and shows no live state. The page lists each Workflow in a line, and a Workflow's own page (`/workflows/<name>`) holds its map and what it adds to the loop. They show:
 
 - The Workflow's `description`, one line under its name on both, when it has one ([A Workflow's description](workflows.md#a-workflows-description)).
+- **Runs on**, on both: the `model` and `effort` the Workflow sets, such as `opus` at `high`, or "the repo's model and effort" when it sets neither, and "the repo's model, at `low`" when it sets an effort alone ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - On each box of the map that starts a Session, its budget, time limit, model and effort, when the box is opened. The boxes that run on the build's defaults (Build each Ticket, the Feedback round, the Conflict fix and the Pull-check fix) show the Workflow's `model` and `effort` where it sets them, else the top-level ones; the Review, the Review rounds and the Preflight show their own, never the Workflow's ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - For a Step, its own `description` when its box is opened.
+- The **default** mark on the `defaultWorkflow`, which a Feature with no `**Workflow:**` line gets as well as one that names it.
+- The line under the map gives the check's fix rounds once: every box whose Session runs the check (each Ticket, each Step, the Feedback round, the Review rounds, the Conflict fix and the Pull-check fix) gets up to that many when the check goes red, within that box's own budget. A box's detail lists only the rounds it has on top of that.
+- The table gives a stage once, at its first box, and **Who** only for a box the Coding agent does not do (the draft pull request and Publish are Nightjar's own). On a phone the page opens on the table; **Map** brings the drawing back.
+- **Where a person comes in**: the Go, or a standing Go from a Source with `"go": true`, starts a build before its first stage; a trusted request for changes on the draft pull request comes in at the Feedback round. **Where it hands the Feature back** lists what leads to needs info and to needs a person.
+
+The page leaves out what holds for every Workflow alike. No Workflow can loosen the sandbox's deny rules ([What no setting changes](limits.md#what-no-setting-changes)). A build that runs out of the day's budget or minutes pauses: that is no hand-back, and the run goes on by itself when it can.
+
+### Templates
+
+Under the list, **Templates** lists the [Workflows Nightjar ships](workflows.md#use-a-shipped-workflow), read from the Nightjar you run, not from the repo, so it matches your version. Each one your `factory.json` lacks comes first, as a line of its name, its one-line description and a **Copy JSON** button; what it adds (its Steps, **Runs on**, its output and what it adds to the sandbox) is on its own page, so each line stays short to scan. The button copies the template's entry keyed by its name, such as `"qa": { … }`, ready to paste as one entry of `workflows` in `factory.json`. A template that serves the app, such as `design-review`, also says the `ports` it needs beside it, as `factory.json` refuses a `serve` without them, and asks you to check that its `serve` command runs your app.
+
+A template's name opens its own page (`/workflows/templates/<name>`), with what it adds and its map drawn as a Workflow's is, on your `factory.json`'s budgets, models and stages, so it shows what a build on it would do in this repo. Under the map, its entry is shown in full beside its own Copy JSON button. A name Nightjar ships no template by answers 404.
+
+A template whose name your `factory.json` already uses is listed after the others, marked **added**. Its name opens your own Workflow's page, as your copy may differ from the template now.
+
+The page never writes `factory.json`: you paste the entry and change it through the repo's own pull request, then pick it in a Feature with a `**Workflow:**` line. Everything but the Copy JSON button works with JavaScript off: the links are plain links, and a template's page shows its entry to select and copy by hand. Where the browser refuses the copy (a page opened over an address that is not this machine's), the button on a template's page selects the entry beside it, and the one in the list opens that page at the entry.
 
 ## A Feature's page: Copy Case file
 

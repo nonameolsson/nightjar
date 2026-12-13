@@ -25,6 +25,7 @@ import type {
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { publishedByNightjar } from '../publish.js';
+import { splitReferences } from '../references-block.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
 import { SecretRefused, type SecretSpot } from '../secret-refused.js';
 import type { TicketReference } from '../tracker.js';
@@ -183,7 +184,9 @@ export class FakeCodeHost implements CodeHost {
 	};
 
 	editBody = (pull: Pull, body: string): Promise<void> => {
-		this.change(pull.id, () => ({ body }));
+		// the fake keeps references apart from the body, so a references block in `body` is cut out
+		const { text } = splitReferences(body, (line) => line !== '' && !line.startsWith('<'));
+		this.change(pull.id, () => ({ body: text }));
 		return Promise.resolve();
 	};
 

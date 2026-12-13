@@ -2,6 +2,7 @@ import { HTMLElement, Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionView } from './logbook-reader.js';
 import { MORPH_SCRIPT } from './browser-script.js';
+import type { SessionWhere } from './session-where.js';
 import { sessionPage, sessionUpdate } from './ui.js';
 
 // An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
@@ -41,7 +42,7 @@ afterEach(async () => {
 });
 
 // The page drawn with `drawn` at `hash`, its scripts run; `send` gives it the event that brings `added` as the server would, and `view` is the Transcript as the page has it.
-function follow(drawn: readonly string[], hash = '') {
+function follow(drawn: readonly string[], hash = '', where: SessionWhere | null = null) {
 	const window = new Window({
 		url: `http://127.0.0.1/sessions/sess-1${hash}`,
 		settings: { enableJavaScriptEvaluation: true }
@@ -63,9 +64,15 @@ function follow(drawn: readonly string[], hash = '') {
 	}
 	// happy-dom runs each of the page's scripts in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window here
 	const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
-	Object.assign(window, { EventSource, Idiomorph: morph });
+	// the lines whose detail the pane asks the server for; an answer never comes, so the pane keeps the line it showed
+	const asked: string[] = [];
+	const fetch = (url: unknown) => {
+		asked.push(String(url));
+		return new Promise(() => undefined);
+	};
+	Object.assign(window, { EventSource, Idiomorph: morph, fetch });
 	const document = window.document;
-	document.write(sessionPage(session(drawn), undefined, { live: true }));
+	document.write(sessionPage(session(drawn), undefined, { live: true, where }));
 	const view = document.getElementById('session-view');
 	if (view === null) throw new Error('the page has no #session-view');
 	let all = [...drawn];
@@ -93,11 +100,49 @@ function follow(drawn: readonly string[], hash = '') {
 		sources,
 		selected,
 		shown,
+		asked,
 		head: document.getElementById('session-head')
 	};
 }
 
 describe('a followed Session page', () => {
+	// a Session of no Feature, running, as `sessionWhere` reads one: begun 5 minutes ago, its Transcript last written `quiet` ago
+	const alive = (quietMs: number): SessionWhere => ({
+		feature: null,
+		repo: null,
+		home: true,
+		base: null,
+		branch: null,
+		build: null,
+		building: false,
+		attempt: null,
+		model: null,
+		effort: null,
+		commit: null,
+		pullUrl: null,
+		running: null,
+		review: false,
+		alive: {
+			startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+			wroteAt: new Date(Date.now() - quietMs).toISOString(),
+			stuckMs: 10 * 60_000
+		}
+	});
+
+	it('says how long a running Session has run and when it last wrote, and Stuck once it has written nothing for the limit', () => {
+		const at = follow([text('Reading')], '', alive(20_000));
+		const times = [...(at.head?.querySelectorAll('.alive time') ?? [])].map((t) => t.textContent);
+		expect(times).toEqual([expect.stringMatching(/^5m 0\ds$/), 'just now']);
+		expect(at.head?.querySelector('.stuck')?.textContent).toBe('');
+		const quiet = follow([text('Reading')], '', alive(11 * 60_000));
+		const stuck = quiet.head?.querySelector('.stuck');
+		expect(stuck?.textContent).toBe(
+			'Stuck: nothing written to its Transcript for 10 minutes or more'
+		);
+		expect(stuck?.querySelector('.tmark')?.getAttribute('data-trouble')).toBe('stuck');
+		expect(quiet.head?.querySelector('.alive time[data-ago]')?.textContent).toBe('11m ago');
+	});
+
 	it('morphs the head an event brings, so what it kept stays the same element', () => {
 		const { send, head } = follow([text('Reading the ticket')]);
 		const title = head?.querySelector('h1');
@@ -110,21 +155,26 @@ describe('a followed Session page', () => {
 	});
 
 	it('opens its events, and follows the end of the Transcript from the first', () => {
-		const { sources, selected, shown, document } = follow([text('Reading'), read('a', 'a.ts')]);
+		const { sources, selected, shown, asked, document } = follow([
+			text('Reading'),
+			read('a', 'a.ts')
+		]);
 		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events']);
 		expect(selected()).toBe('call-1');
-		expect(shown()).toEqual(['call-1']);
+		// the pane was drawn with the first line's words; the newest line's detail is asked for, and the words stay until it comes
+		expect(asked.at(-1)).toBe('/sessions/sess-1/lines/call-1');
+		expect(shown()).toEqual(['passage-1']);
 		expect(document.getElementById('follow-said')?.textContent).toBe(
 			'Following the end of the Transcript.'
 		);
 	});
 
 	it('draws the whole view an event brings, and selects the newest line while following', () => {
-		const { view, send, selected, shown } = follow([text('Reading'), read('a', 'a.ts')]);
+		const { view, send, selected, asked } = follow([text('Reading'), read('a', 'a.ts')]);
 		send([answer('a', 'x'), text('Running'), read('b', 'b.ts')]);
 		expect(view.querySelectorAll('.tx-passage')).toHaveLength(2);
 		expect(selected()).toBe('call-2');
-		expect(shown()).toEqual(['call-2']);
+		expect(asked.at(-1)).toBe('/sessions/sess-1/lines/call-2');
 	});
 
 	it('keeps an open fold open and the line the person chose, and pauses following', () => {
