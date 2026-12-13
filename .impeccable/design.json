@@ -818,7 +818,7 @@
 			{
 				"name": "ease-arrive",
 				"value": "cubic-bezier(0.16, 1, 0.3, 1)",
-				"purpose": "The one curve for every arrival: a card landing, a count pulse, the ring sweep, the drawer, a map detail, a fold, a chevron."
+				"purpose": "The one curve for every arrival: a card landing, a count pulse, the ring sweep, the drawer, a map detail, a fold, a chevron's turn, a Table group's rows coming back, and a Table row's links fading in over its end."
 			},
 			{
 				"name": "ease-leave",
@@ -829,11 +829,6 @@
 				"name": "ease-row-out",
 				"value": "cubic-bezier(0.5, 0, 0.75, 0)",
 				"purpose": "A Table row a group fold hides fading up 6px in 140ms (The Quiet Table Row Rule)."
-			},
-			{
-				"name": "ease-chevron",
-				"value": "cubic-bezier(0.22, 1, 0.36, 1)",
-				"purpose": "A group head's 6px chevron turning 90° in 180ms, and a Table row's links fading in over its end in 120ms."
 			},
 			{
 				"name": "hover",
