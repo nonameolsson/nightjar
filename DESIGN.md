@@ -104,7 +104,6 @@ components:
   panel:
     backgroundColor: "{colors.light.bg}"
     rounded: "{rounded.panel}"
-    margin: "8px 8px 8px 0"
   sidebar:
     backgroundColor: "{colors.light.canvas}"
     width: "232px"

@@ -538,6 +538,17 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('eases on the Quiet Motion curves alone: one for a layout, one for an arrival, and the quicker ones for leaving', () => {
+		const allowed = [
+			'cubic-bezier(0.2, 0, 0, 1)', // a layout: a Mat folding, a card gliding between Mats
+			'cubic-bezier(0.16, 1, 0.3, 1)', // every arrival: a card landing, the drawer, a fold, a chevron, a row's links
+			'cubic-bezier(0.4, 0, 1, 1)', // the drawer leaving
+			'cubic-bezier(0.5, 0, 0.75, 0)' // a Table row a folded group hides
+		];
+		const used = [...new Set(STYLE.match(/cubic-bezier\([^)]*\)/g) ?? [])];
+		expect(used.filter((curve) => !allowed.includes(curve))).toEqual([]);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {

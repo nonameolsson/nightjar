@@ -330,11 +330,11 @@ tr:is([data-group="pull"], [data-state="pull"]) .gm { border-radius: 0; clip-pat
 .gfold { align-items: center; background: none; border: 0; border-radius: 4px; color: inherit; cursor: pointer; display: inline-flex; font: inherit; gap: 8px; margin-left: -6px; min-height: 24px; padding: 0 6px; }
 .gfold:hover { background: color-mix(in oklab, var(--h) 12%, transparent); }
 .gfold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chev { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; display: inline-block; flex: none; height: 6px; margin: -3px 1px 0; transform: rotate(45deg); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), margin 180ms cubic-bezier(0.22, 1, 0.36, 1); width: 6px; }
+.chev { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; display: inline-block; flex: none; height: 6px; margin: -3px 1px 0; transform: rotate(45deg); transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), margin 180ms cubic-bezier(0.16, 1, 0.3, 1); width: 6px; }
 tr.group[data-folded="true"] .chev { margin: 0 2px 0 0; transform: rotate(-45deg); }
 @keyframes row-in { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes row-out { to { opacity: 0; transform: translateY(-6px); } }
-.table tbody tr[data-motion="in"] { animation: row-in 220ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 16ms) both; }
+.table tbody tr[data-motion="in"] { animation: row-in 220ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 16ms) both; }
 .table tbody tr[data-motion="out"] { animation: row-out 140ms cubic-bezier(0.5, 0, 0.75, 0) both; }
 .gt { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-weight: 400; gap: 2px 8px; margin-left: 8px; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
@@ -463,7 +463,7 @@ td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
 .table td.col-outcome .mover { color: var(--muted); flex: none; font-size: 12px; font-weight: 400; }
 /* the links every row has, its pull request and its Logbook, laid over the row's end on hover or focus, so at rest a row is only its facts */
 .table td.progress { position: relative; }
-.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1); }
+.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); transition: opacity 120ms cubic-bezier(0.16, 1, 0.3, 1); }
 .table tbody tr:is(:hover, :focus-within) .ra { opacity: 1; }
 .table tbody tr:focus-within { background: var(--surface-2); }
 .ra a.act { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: auto; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
