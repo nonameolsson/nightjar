@@ -76,6 +76,8 @@ nightjar doctor
 | `--model <model>`      | The model of every session, the review's included, over a Ticket's own line and `factory.json`.                               |
 | `--effort <level>`     | The effort of every session, the review's included, over a Ticket's own line and `factory.json`.       |
 
+One run builds at a time per person on a machine, so the day's `dailyUsd` holds across them: `--once`, `--watch` and `build <id>` take a lock, `~/.nightjar/run.lock`, once the machine's checks pass, and give it back when they end. A second one is refused with exit 2 and a line naming the live run's Home repo and its pid; for `build <id>` the line says to give that Feature the Go, and the live run builds it. A lock left by a run that died, or taken before the machine last started, is taken over. If the line names a run that is not going, remove `~/.nightjar/run.lock` and start again. `doctor`, `ui`, `sweep`, `retro` and `preflight` build nothing and run beside a live run.
+
 Pick exactly one of `doctor`, `retro`, `survey`, `--once`, `--watch` or `build` with a Feature id. `--use-api-key`, `--profile`, `--model` and `--effort` combine with any of them; `--poll` only with `--watch`, and `--create` only with `retro` or `survey`.
 
 The other commands:
