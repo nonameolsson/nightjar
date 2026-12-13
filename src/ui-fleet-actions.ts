@@ -130,6 +130,8 @@ export const CAUSE_ACTION: Readonly<Record<Cause, FleetAction | null>> = {
 	machine: 'giveGo',
 	passing: 'giveGo',
 	stranded: 'giveGo',
+	tripwire: 'giveGo',
+	secretFound: 'giveGo',
 	unknown: null
 };
 

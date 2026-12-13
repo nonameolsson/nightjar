@@ -1,8 +1,9 @@
 // `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { logsPath } from './coding-agent.js';
 import type { Remote } from './case-file-remote.js';
 import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
@@ -45,6 +46,7 @@ import {
 	joinHtml,
 	scriptElement,
 	splitHtml,
+	styleElement,
 	withCode,
 	type Html
 } from './html.js';
@@ -60,7 +62,13 @@ import {
 	sessionHref,
 	type Links
 } from './ui-links.js';
-import { logbookTrail, sessionTrail, templateTrail, workflowTrail } from './ui-trail.js';
+import {
+	compareTrail,
+	logbookTrail,
+	sessionTrail,
+	templateTrail,
+	workflowTrail
+} from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
 import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
 import { capsOf } from './session-cap.js';
@@ -106,7 +114,13 @@ import {
 	type StepStands
 } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
-import { CAUSES, causeWords, type Cause, type CauseAct } from './cause.js';
+import {
+	CAUSE_FAMILIES,
+	causeWords,
+	type Cause,
+	type CauseAct,
+	type CauseFamily
+} from './cause.js';
 import { offlineWords } from './offline.js';
 import type { Retrying } from './passing-retry.js';
 import type {
@@ -147,7 +161,7 @@ import {
 } from './ui-pulls.js';
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
-import { STYLE } from './ui-style.js';
+import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
@@ -236,16 +250,22 @@ import {
 } from './ui-workflows.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
-import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
-import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
+import {
+	sessionWhere,
+	type Alive,
+	type RunningSession,
+	type SessionWhere
+} from './session-where.js';
+import { linksHtml, sessionLogbookLink, whereFields, whereHtml } from './ui-session-head.js';
 import {
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
 	sessionActionsHtml
 } from './ui-session-actions.js';
-import { sessionContext, sessionResults } from './session-context.js';
-import { contextHtml, resultsHtml } from './ui-session-context.js';
+import { sessionContext, sessionResults, type CheckResult } from './session-context.js';
+import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
+import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import * as docsSearch from './handbook/search.js';
@@ -501,7 +521,7 @@ function header(
 		typeof account?.name === 'string' && account.name !== ''
 			? html` <span class="account">signed in as ${escape(account.name)}</span>`
 			: html``;
-	return html`<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}${HOW_BUTTONS}</header>${heldHtml(held)}`;
+	return html`<header>${VIEW_HEADS}<h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}${HOW_BUTTONS}</header>${heldHtml(held)}`;
 }
 
 // What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
@@ -796,7 +816,7 @@ function overviewPull(all: Features, links: Links): Html {
 // `plain`: an underlined link in its line, not a box, where the row's main action is another or nothing on the row asks to be pressed
 const pullLinkHtml = (url: string, text: Html = html`draft pull request`, plain = false) =>
 	safeUrl(url)
-		? html`<a class="act ext${plain ? ' plain' : ''}" href="${escape(url)}" ${EXTERNAL}>${text}</a>`
+		? html`<a class="act ext${plain ? ' plain' : ''}" href="${escape(url)}" ${EXTERNAL} data-place="pull">${text}</a>`
 		: escape(url);
 
 // What a Pull request card says it is asked: a person who asked for changes waits for the Go
@@ -1895,11 +1915,11 @@ function causeActions(
 			case 'answer':
 				return href === null
 					? html``
-					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(target))} on ${escape(onTracker(links))}">Answer</a>`;
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(target))} on ${escape(onTracker(links))}" data-place="tracker">Answer</a>`;
 			case 'tracker':
 				return href === null
 					? html``
-					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL}>Open on ${escape(onTracker(links))}</a>`;
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="tracker">Open on ${escape(onTracker(links))}</a>`;
 			case 'pull':
 				return at.pull === undefined ? html`` : pullLinkHtml(at.pull, html`Open pull request`);
 			case 'go':
@@ -2739,9 +2759,9 @@ const asksOfYou = (c: PullCard) =>
 // The most Today's Done shows at once; the page script hides the rest and links the Table
 const DONE_SHOWN = 8;
 
-// A Today band's head: its mark (by `data-band`), its name, and a count pill where it has one
+// A Today band's head: its icon on a tile of its hue (by `data-band`), its name, and a count pill where it has one
 const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | '' = '') =>
-	html`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
+	html`<div class="tab"><i class="bico" aria-hidden="true"></i><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
 
 // Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person and one was recorded; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request neither tells is unknown.
 function pullCause(card: PullCard): Cause {
@@ -2753,25 +2773,25 @@ function pullCause(card: PullCard): Cause {
 	return 'unknown';
 }
 
-// One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, and the card's own action. The Cause's move is not said on the row: thirteen rows would repeat "give the Go again" and "on the pull request" beside the buttons that say it, so its sentence is the label's tooltip and the drawer's lead.
-// `move` is a sentence of the Feature's own, said on the row: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason
+// One Feature in Your move: its Cause's icon in its family's hue, its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, and the card's own action. The Cause's move is not said on the row: thirteen rows would repeat "give the Go again" and "on the pull request" beside the buttons that say it, so its sentence is the label's tooltip and the drawer's lead.
+// `move` is a sentence of the Feature's own, said on the row in place of its label: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason. A Cause unknown row says no label, as its family's head is that label.
 function yourRow(
 	card: FeatureCard,
 	cause: Cause,
 	action: Html,
 	links: Links,
-	move: string | null = null,
-	lone = false
+	move: string | null = null
 ): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
-	// a row alone in its Cause has no head over it: its move leads with the Cause's label
-	const label = lone ? html`<b class="clabel">${causeName(cause)}</b>` : html``;
-	const said = move === null ? html`` : html`${lone ? ' ' : ''}${escape(move)}`;
-	const tip = move === null ? html` title="${escape(causeWords(cause).move)}"` : html``;
+	// a sentence of the Feature's own stands in place of its Cause's label, which a Blocking Feature's would contradict
 	const line =
-		label === '' && said === '' ? html`` : html`<p class="move"${tip}>${label}${said}</p>`;
-	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
+		move !== null
+			? html`<p class="move">${escape(move)}</p>`
+			: cause === 'unknown'
+				? html``
+				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b></p>`;
+	return html`<article class="yrow"${id} data-cause="${cause}"><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
 }
 
 // What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of
@@ -2783,35 +2803,14 @@ function unknownMove(card: WaitingCard | undefined, links: Links): string | null
 	return line.length > CAUSE_MAX ? `${line.slice(0, CAUSE_MAX - 1).trimEnd()}…` : line;
 }
 
-// A Cause's label as Your move names it: a Cause the Code host told of a pull request wears that fact's mark, as the Table and the Board draw it
-const causeName = (cause: Cause): Html => {
-	const label = escape(causeWords(cause).label);
-	const fact = CAUSE_FACT[cause];
-	return fact === undefined
-		? label
-		: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
-};
+// A family of Your move: its icon on a tile of its hue, its name and how many rows it holds, then its rows, each with its own Cause's icon and label. A `div`, not a `section`, so the band stays the one section.
+const causeFamily = (family: CauseFamily, name: string, rows: readonly Html[]): Html =>
+	html`<div class="cfam" data-family="${family}" role="group" aria-labelledby="family-${family}"><h3 id="family-${family}"><i class="fico" aria-hidden="true"></i>${escape(name)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
 
-// A group of Your move: its Cause's label and how many rows it holds, at two rows or more; a lone row takes no head, as a head over one row costs a line and says what the row says (its move leads with the label). A `div`, not a `section`, so the band stays the one section.
-const causeGroup = (cause: Cause, rows: readonly ((lone: boolean) => Html)[]): Html => {
-	const [only] = rows;
-	if (rows.length === 1 && only !== undefined)
-		return html`<div class="cgroup lone" data-cause="${cause}">${only(true)}</div>`;
-	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${causeName(cause)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows.map((row) => row(false)))}</div></div>`;
-};
-
-// The Causes that are a fact of a pull request, by that fact's mark
-const CAUSE_FACT: Partial<Readonly<Record<Cause, PullMark>>> = {
-	pullChecks: 'red',
-	conflict: 'conflict',
-	changes: 'changes'
-};
-
-// Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause in the order of the Cause list (the person's own first, unknown last). Only this band carries Waiting on you's amber.
+// Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause family (CAUSE_FAMILIES), each family's rows in the order of its Causes. Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
-	const rows = new Map<Cause, ((lone: boolean) => Html)[]>();
-	const add = (cause: Cause, row: (lone: boolean) => Html) =>
-		rows.set(cause, [...(rows.get(cause) ?? []), row]);
+	const rows = new Map<Cause, Html[]>();
+	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
 	// a row's move: a Blocking Feature's sentence, else its Cause's, else for a Cause nothing recorded what the Feature itself says
 	const moveOf = (cause: Cause, back: WaitingCard | undefined) =>
 		(back === undefined ? null : blockedSentence(back)) ??
@@ -2824,7 +2823,7 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			...(c.pull === undefined ? {} : { pull: c.pull.url })
 		});
 		const move = moveOf(cause, c);
-		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
+		add(cause, yourRow(c, cause, action, links, move));
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
@@ -2836,12 +2835,12 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const linked = !blocked && causeWords(cause).acts.includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
 		const move = moveOf(cause, back);
-		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
+		add(cause, yourRow(c, cause, action, links, move));
 	}
 	const groups = joinHtml(
-		CAUSES.flatMap((cause) => {
-			const held = rows.get(cause);
-			return held === undefined ? [] : [causeGroup(cause, held)];
+		CAUSE_FAMILIES.flatMap(({ family, name, causes }) => {
+			const held = causes.flatMap((cause) => rows.get(cause) ?? []);
+			return held.length === 0 ? [] : [causeFamily(family, name, held)];
 		})
 	);
 	let note: Html | '' = '';
@@ -3690,6 +3689,14 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
 
+// Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts). The sidebar already says which view is current, so a screen reader hears it there
+const VIEW_HEADS = joinHtml(
+	VIEWS.map(
+		([v, word]) =>
+			html`<span class="view-head" data-place="${v}" aria-hidden="true"><i></i>${word}</span>`
+	)
+);
+
 // Each view's ? button, in the run header; the page shows the open view's (src/ui-style.ts)
 const HOW_BUTTONS = joinHtml(HOW_VIEWS.map((v) => howButton(v, true)));
 
@@ -3707,7 +3714,7 @@ const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>nightjar</title>
-<style>${STYLE}</style>
+${styleElement(PAGE_STYLESHEET)}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to content</a>
@@ -3760,7 +3767,11 @@ const LOGBOOK_SCRIPT = joinScripts(
 );
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
-const SESSION_SCRIPT = joinScripts(browserScript('morph'), browserScript('session'));
+const SESSION_SCRIPT = joinScripts(
+	serverValues({ two, elapsed, ago, viewPatched }),
+	browserScript('morph'),
+	browserScript('session')
+);
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
@@ -3815,7 +3826,7 @@ function shell(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>${escape(title)}</title>
-<style>${STYLE}</style>
+${styleElement(PAGE_STYLESHEET)}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
@@ -3825,6 +3836,15 @@ ${box}${after}${scriptElement(SHELL_SCRIPT)}
 ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}</body>
 </html>
 `;
+}
+
+// When a Session's Transcript was last written, as the Fleet reads a Build's last activity (src/builds.ts); null before its first line.
+function transcriptWrote(root: string, id: string): string | null {
+	try {
+		return new Date(statSync(join(logsPath(root), `${id}.jsonl`)).mtimeMs).toISOString();
+	} catch {
+		return null;
+	}
 }
 
 // A page of one Session, or of two compared, running only the scripts it names.
@@ -3876,18 +3896,27 @@ function sessionRun(
 		if (withBook)
 			book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where, links.from)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
 	}
+	return html`<section class="run"><dl>${about}${headField(html`Kind`, escape(KIND_TEXT[run.kind]))}${run.axis === undefined ? '' : headField(html`Axis`, escape(AXIS_NAMES[run.axis]))}${endFields(run, hide)}</dl>${book}</section>`;
+}
+
+// What a Review's ledger line records as its outcome is its verdict, one word; the head says it as a sentence, so "changes" beside done's green disc reads as the Review done and asking for changes, not as the Feature approved.
+const VERDICT_WORDS: Readonly<Record<string, string>> = {
+	approve: 'done: approved',
+	changes: 'done: asked for changes'
+};
+
+const outcomeText = (run: SessionView['runs'][number]): string =>
+	run.kind === 'review' ? (VERDICT_WORDS[run.outcome] ?? run.outcome) : run.outcome;
+
+// How one ledger line ended: its outcome, led by that end's mark (read as the Measures read it: done, failed, stopped, paused, questions, gave up), what it cost, how long it ran and the tool calls it had refused.
+function endFields(run: SessionView['runs'][number], hide: (text: string) => string): Html {
 	return joinHtml([
-		html`<section class="run"><dl>${about}`,
-		headField(html`Kind`, escape(KIND_TEXT[run.kind])),
-		run.axis === undefined ? html`` : headField(html`Axis`, escape(AXIS_NAMES[run.axis])),
-		// how it ended, read as the Measures read it, so the stylesheet leads the words with that end's mark (done, failed, stopped, paused, questions, gave up)
-		html`<div><dt>Outcome</dt><dd data-end="${sessionEndOf(run)}">${escape(run.outcome)}</dd></div>`,
+		html`<div><dt>Outcome</dt><dd data-end="${sessionEndOf(run)}">${escape(outcomeText(run))}</dd></div>`,
 		headField(html`Cost`, escape(dollars(run.costUsd))),
 		run.durationMs === undefined
 			? html``
 			: headField(html`Duration`, escape(elapsed(run.durationMs))),
-		refusedField(run.refused, hide),
-		html`</dl>${book}</section>`
+		refusedField(run.refused, hide)
 	]);
 }
 
@@ -3897,10 +3926,10 @@ function toolName(text: string): string {
 	return at === -1 ? text : text.slice(0, at);
 }
 
-// The tools whose call changes a file in the worktree: a Passage with one is marked as Done's green disc.
+// The tools whose call changes a file in the worktree: a Passage with one is marked with a Muted square.
 const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 
-// How a Passage is marked in the Transcript's gutter, in the Logbook's marks: a red ring with a cross where a Tool call failed, a green disc where it changed a file, else a grey dot. The Passage the Coding agent is on while the Session runs gets Building's half ring from the stylesheet.
+// How a Passage is marked in the Transcript's gutter, in the Logbook's marks: a red ring with a cross where a Tool call failed, a Muted square where it changed a file, else a grey dot. The Passage the Coding agent is on while the Session runs gets Building's half ring from the stylesheet.
 function passageMark(calls: readonly SessionView['lines'][number][]): '' | ' failed' | ' changed' {
 	if (calls.some((c) => c.failed === true)) return ' failed';
 	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
@@ -3997,6 +4026,24 @@ function transcriptHtml(lines: SessionView['lines']): Html {
 
 const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
+// How long a running Session has run and when it last wrote a line, so a page left open tells a Session at work from one that hangs: the Session page's script ticks both, and once the newer of the two passes the person's Stuck limit says Stuck in the status beside them, as the Fleet would.
+function aliveHtml(alive: Alive): Html {
+	const limit = html` data-stuck="${alive.stuckMs}"`;
+	const now = Date.parse(alive.readAt);
+	// each figure is written as of the page's read, so it reads before the script ticks it and with no script at all
+	const since = (at: string, said: (ms: number) => string) => escape(said(now - Date.parse(at)));
+	const wrote =
+		alive.wroteAt === null
+			? ''
+			: html` · last line <time data-since="${escape(alive.wroteAt)}" data-ago datetime="${escape(alive.wroteAt)}"${limit}>${since(alive.wroteAt, ago)}</time>`;
+	const quiet = now - Date.parse(alive.wroteAt ?? alive.startedAt) >= alive.stuckMs;
+	const minutes = Math.round(alive.stuckMs / 60_000);
+	const stuck = quiet
+		? html`<i class="tmark" data-trouble="stuck"></i>Stuck<span class="sr">: nothing written to its Transcript for ${minutes} minutes or more</span>`
+		: '';
+	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}"${alive.wroteAt === null ? limit : ''}>${since(alive.startedAt, elapsed)}</time>${wrote}</span><span class="stuck" role="status" data-minutes="${minutes}"${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
+}
+
 // What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
 function sessionHead(
 	session: SessionView,
@@ -4005,10 +4052,10 @@ function sessionHead(
 	where: SessionWhere | null,
 	// the environment whose secrets the refused calls hide, as the Passages hide them
 	env: PassagesOptions['env'],
-	// the heading's level: a page of one Session has it as its h1, one that holds two gives each an h2
-	heading: 'h1' | 'h2' = 'h1',
-	// the Fleet's actions on the Session's Build (`buildActions`); none on a compared side
-	actions: readonly FleetAction[] = []
+	// the Fleet's actions on the Session's Build (`buildActions`)
+	actions: readonly FleetAction[] = [],
+	// what the check said of its work (`sessionResults`), whose latest red the head leads with
+	results: readonly CheckResult[] = []
 ): Html {
 	let runs: Html;
 	const last = session.runs.length - 1;
@@ -4022,8 +4069,8 @@ function sessionHead(
 					links,
 					where === null || i === last ? where : { ...where, build: null },
 					hide,
-					// a page of one Session whose trail runs through this Feature's Logbook needs no second link to it; a compared side has no trail
-					heading === 'h2' || (where?.feature ?? null) !== r.feature
+					// a page whose trail runs through this Feature's Logbook needs no second link to it
+					(where?.feature ?? null) !== r.feature
 				)
 			)
 		);
@@ -4031,12 +4078,16 @@ function sessionHead(
 		const running = where?.running ?? null;
 		runs = html`${running === null ? '' : runningRun(running, links)}<p class="empty">Its outcome and cost are recorded once it ends.</p>`;
 	} else runs = html`<p class="empty">No outcome or cost was recorded for this Session.</p>`;
-	const state = live ? html` <span class="state" role="status">running</span>` : '';
+	const alive = live ? (where?.alive ?? null) : null;
+	const state = live
+		? html` <span class="state" role="status">running</span>${alive === null ? '' : aliveHtml(alive)}`
+		: '';
 	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
 	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
-	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}${act}</header>${runs}${sits}`;
+	// the id is in the heading, so a list of the page's headings says which Session it is
+	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${runs}${sits}`;
 }
 
 // How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
@@ -4058,9 +4109,9 @@ export interface SessionPageOptions {
 const sessionView = (
 	session: SessionView,
 	passages: PassagesOptions,
-	book: readonly LogbookEntry[]
+	results: readonly CheckResult[]
 ): Html =>
-	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
+	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(results)}`;
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
@@ -4088,8 +4139,9 @@ export function sessionPage(
 	// the trail starts at the view the link named, which `links` carries; its Logbook link keeps it
 	const trail = sessionTrail(where, featureTitle, links.from);
 	const open = html`${copy === null ? '' : resumeHtml(copy)}${compareHtml(session.id, tries)}`;
-	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions);
-	const view = sessionView(session, passages, book);
+	const results = sessionResults(book, session.id, passages.env);
+	const head = sessionHead(session, links, live, where, passages.env, actions, results);
+	const view = sessionView(session, passages, results);
 	// a page that can write carries the place a press's result shows and the script that posts it
 	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
 	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
@@ -4126,27 +4178,89 @@ export interface CompareSide {
 	readonly where?: SessionWhere | null;
 }
 
-// `/sessions/<id>?with=<other>`: two tries of one Ticket side by side, each with its own header and its Transcript's timeline, scrolling on its own, with no alignment between them. It follows nothing: a running Session is shown as it stood when the page was drawn.
+// The facts two tries of one piece of work may share, each its name and markup: the Feature, Ticket, kind and axis of the Session's first ledger line (the work it is a try of), then where it sits. A Retro or a Survey has no Feature, and is never compared.
+function triedFacts(
+	session: SessionView,
+	links: Links,
+	where: SessionWhere | null
+): (readonly [string, Html])[] {
+	const first = session.runs[0];
+	const facts: (readonly [string, Html])[] = [];
+	if (first !== undefined) {
+		if (!onNoFeature(first.kind)) {
+			const ticket = first.ticket === null ? html`the whole Feature` : idHtml(first.ticket, links);
+			facts.push(['Feature', headField(html`Feature`, idHtml(first.feature, links))]);
+			facts.push(['Ticket', headField(html`Ticket`, ticket)]);
+		}
+		facts.push(['Kind', headField(html`Kind`, escape(KIND_TEXT[first.kind]))]);
+		if (first.axis !== undefined)
+			facts.push(['Axis', headField(html`Axis`, escape(AXIS_NAMES[first.axis]))]);
+	}
+	return where === null ? facts : [...facts, ...whereFields(where)];
+}
+
+// `/sessions/<id>?with=<other>`: two tries of one Ticket side by side. What the two share (their Feature, Ticket and kind by definition, and where they sit when it is the same) is said once under the page's heading; each side says only what is its own, how each of its ledger lines ended and what it cost, then its Transcript's timeline, with no alignment between them. The trail goes back through the first try's page. It follows nothing: a running Session is shown as it stood when the page was drawn.
 export function comparePage(
 	sides: readonly [CompareSide, CompareSide],
 	links: Links = NO_LINKS,
 	passages: PassagesOptions = { env: {}, check: [] },
-	counts: SideCounts = NO_SIDE_COUNTS
+	counts: SideCounts = NO_SIDE_COUNTS,
+	// the Feature's title, for the trail through its Logbook; left out, the trail names the Feature by its id
+	title?: string
 ): Html {
 	const [first, second] = sides;
-	const href = (id: string) => escape(`/sessions/${encodeURIComponent(id)}`);
-	const side = ({ session, live, where = null }: CompareSide) =>
-		html`<section class="cmp-side" aria-label="Session ${escape(session.id)}"><div class="cmp-head">${sessionHead(session, links, live, where, passages.env, 'h2')}</div><p class="more"><a class="open" href="${href(session.id)}">Open this Session on its own</a></p><div class="cmp-scroll" role="region" aria-label="Transcript of Session ${escape(session.id)}" tabindex="0">${compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id)}</div></section>`;
+	const hide = secretHider(passages.env);
+	const facts = sides.map((side) => triedFacts(side.session, links, side.where ?? null));
+	const theirs = new Map(facts[1]);
+	const shared = (facts[0] ?? []).filter(([name, h]) => theirs.get(name) === h).map(([n]) => n);
+	const isShared = (name: string) => shared.includes(name);
+	// one Feature has one draft pull request, so it is linked once for both
+	const pull = first.where?.pullUrl ?? null;
+	const samePull = pull !== null && pull === (second.where?.pullUrl ?? null);
+	const side = ({ session, live, where = null }: CompareSide, i: number) => {
+		const id = escape(session.id);
+		const own = joinHtml((facts[i] ?? []).filter(([name]) => !isShared(name)).map(([, h]) => h));
+		const ends = joinHtml(
+			session.runs.map(
+				(r, at) =>
+					html`<dl>${at === 0 ? '' : headField(html`Kind`, escape(KIND_TEXT[r.kind]))}${endFields(r, hide)}</dl>`
+			)
+		);
+		const runs =
+			session.runs.length === 0
+				? html`<p class="empty">Its outcome and cost are recorded once it ends.</p>`
+				: ends;
+		const more = where === null ? '' : linksHtml(where, links, !samePull);
+		const alive = live ? (where?.alive ?? null) : null;
+		const state = live
+			? html` <span class="state">running</span>${alive === null ? '' : aliveHtml(alive)}`
+			: '';
+		return html`<section class="cmp-side" aria-labelledby="${id}-h"><header><h2 id="${id}-h">Session <a href="${sessionHref(session.id, links.from)}">${id}</a></h2>${state}</header><section class="run">${own === '' ? '' : html`<dl>${own}</dl>`}${runs}${more}</section><div class="cmp-tl">${compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id)}</div></section>`;
+	};
+	const both = joinHtml((facts[0] ?? []).filter(([name]) => isShared(name)).map(([, h]) => h));
+	const pullLink =
+		samePull && first.where !== undefined && first.where !== null
+			? linksHtml({ ...first.where, commit: null, building: false }, links)
+			: '';
+	const common =
+		both === '' && pullLink === ''
+			? ''
+			: html`<section class="run cmp-both" aria-label="What both tries share">${both === '' ? '' : html`<dl>${both}</dl>`}${pullLink}</section>`;
 	const running =
 		first.live || second.live
 			? html`<p class="empty">A running Session is shown as it stood when the page was drawn: reload to see more.</p>`
 			: '';
 	return sessionShell(
 		`nightjar: Session ${first.session.id} and ${second.session.id}`,
-		html`<header><h1>Compare Sessions</h1> <span>${escape(first.session.id)} and ${escape(second.session.id)}</span></header><p class="more"><a class="open" href="${href(first.session.id)}">Back to Session ${escape(first.session.id)}</a></p>${running}<div class="cmp">${side(first)}${side(second)}</div>`,
+		html`<header><h1>Compare two tries</h1></header>${common}${running}<div class="cmp">${side(first, 0)}${side(second, 1)}</div>`,
 		links,
 		[],
-		counts
+		counts,
+		compareTrail(first.where ?? null, title, links.from, first.session.id),
+		{
+			place: 'compare',
+			from: `/sessions/${encodeURIComponent(first.session.id)}?with=${encodeURIComponent(second.session.id)}`
+		}
 	);
 }
 
@@ -4184,9 +4298,10 @@ export function sessionUpdate(
 		};
 	}
 	const live = followed.state === 'going';
+	const results = sessionResults(book, followed.session.id, passages.env);
 	return {
-		head: sessionHead(followed.session, links, live, where, passages.env, 'h1', actions),
-		view: sessionView(followed.session, passages, book),
+		head: sessionHead(followed.session, links, live, where, passages.env, actions, results),
+		view: sessionView(followed.session, passages, results),
 		done: !live
 	};
 }
@@ -5037,7 +5152,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			book: (feature) => fileLogbook(at).read(feature) ?? [],
 			slot,
 			repo: o.repos?.().find((r) => r.root === at)?.name ?? lastRepo(ledgerPath(at)),
-			home: at === o.root
+			home: at === o.root,
+			wroteAt: slot === null ? null : transcriptWrote(at, followed.session.id),
+			readAt: (o.now?.() ?? new Date()).toISOString(),
+			...(o.limits === undefined ? {} : { stuckMs: o.limits.stuckMs })
 		});
 		// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
 		const read =
@@ -5067,6 +5185,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		let cursor: FollowCursor | null = null;
 		let previous = '';
 		let done = false;
+		// the view this stream last sent, so the next sends only the pieces of it that changed (src/view-patch.ts)
+		let sent = '';
+		let head = '';
 		const passages = passagesOptions(at);
 		const render = () => {
 			if (done) return previous;
@@ -5082,7 +5203,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			);
 			if (followed !== null) cursor = followed.cursor;
 			done = update.done;
-			previous = JSON.stringify(update);
+			// nothing new: the same event as before, which is not sent again
+			if (previous !== '' && update.view === sent && update.head === head && !done) return previous;
+			const view = viewPatch(sent, update.view);
+			sent = update.view;
+			head = update.head;
+			previous = JSON.stringify({ head: update.head, view, done: update.done });
 			return previous;
 		};
 		listen(res, `/sessions/${id}#${String(followers++)}`, render, { over: () => done, json: true });
@@ -5504,6 +5630,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			else {
 				const where = whereOf(at, followed);
 				const actions = compared === null ? sessionActions(at, where) : undefined;
+				// the Feature's title for the trail, from the Tracker's last read where the ledger has none
+				const featureTitle =
+					where.feature === null
+						? undefined
+						: titlesOf(
+								at === o.root ? factoryNow() : factoryAt(at),
+								tracker?.lists().last ?? null
+							).get(where.feature);
 				page =
 					compared === null
 						? sessionPage(followed.session, links, {
@@ -5514,22 +5648,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								book: bookOf(at, where),
 								tries: triesOf(readEntries(ledgerPath(at)), followed.session),
 								counts,
-								// the Feature's title for the trail, from the Tracker's last read where the ledger has none
-								...(where.feature === null
-									? {}
-									: {
-											title: titlesOf(
-												at === o.root ? factoryNow() : factoryAt(at),
-												tracker?.lists().last ?? null
-											).get(where.feature)
-										}),
+								...(featureTitle === undefined ? {} : { title: featureTitle }),
 								...(actions === undefined ? {} : { actions })
 							})
 						: comparePage(
 								[{ session: followed.session, live, where }, compared],
 								links,
 								passagesOptions(at),
-								counts
+								counts,
+								featureTitle
 							);
 			}
 			// a Session's own page asks for each line's detail as it is selected, so it may fetch from this server, as a live page's events and a press of its actions do

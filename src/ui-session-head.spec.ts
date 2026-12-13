@@ -1,7 +1,12 @@
 // What the Session page's header says of where the Session sits: the fields and links that come from a place, each left out where the place has none.
 import { describe, expect, it } from 'vitest';
 import type { SessionWhere } from './session-where.js';
-import { sessionLogbookLink as logbookLink, whereHtml } from './ui-session-head.js';
+import {
+	linksHtml,
+	sessionLogbookLink as logbookLink,
+	whereFields,
+	whereHtml
+} from './ui-session-head.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 
 const nothing: SessionWhere = {
@@ -133,5 +138,26 @@ describe('where a Session sits, as the header says it', () => {
 		const unsafe: Links = { ...links, commit: () => 'javascript:alert(2)', compare: () => null };
 		expect(whereHtml(place, unsafe)).not.toContain('<a ');
 		expect(whereHtml(place, unsafe)).not.toContain('javascript:');
+	});
+});
+
+describe('where a Session sits, field by field', () => {
+	it('names each field it has, in the header’s order, for a page that says the ones two tries share once', () => {
+		const fields = whereFields({ ...nothing, repo: 'o/app', branch: 'factory/261', attempt: 2 });
+		expect(fields.map(([name]) => name)).toEqual(['Repo', 'Branch', 'Try']);
+		expect(fields[2]?.[1]).toBe('<div><dt>Try</dt><dd>2nd try</dd></div>');
+		expect(whereFields(nothing)).toEqual([]);
+	});
+
+	it('leaves the draft pull request out of the links when asked, as two tries link it once', () => {
+		const where = {
+			...nothing,
+			commit: '0123456789abcdef',
+			pullUrl: 'https://example.test/pull/9'
+		};
+		expect(linksHtml(where, links)).toContain('Open the draft pull request');
+		const without = linksHtml(where, links, false);
+		expect(without).not.toContain('Open the draft pull request');
+		expect(without).toContain('Open the commit');
 	});
 });

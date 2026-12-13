@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { request } from 'node:http';
@@ -55,6 +56,7 @@ import {
 import { Idiomorph, runInStandIn } from './fakes/browser.js';
 import { defined } from './fakes/defined.js';
 import { z } from 'zod';
+import { viewPatched } from './view-patch.js';
 import { statusFile } from './fakes/status.js';
 
 // An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
@@ -559,7 +561,8 @@ describe('nightjar ui page', () => {
 		const page = (await get('/')).text;
 		expect(page).toContain('<span class="state">watching</span>');
 		expect(page).toContain('Pull-check fix, round 1 of 2');
-		expect(page).not.toContain('pullChecks');
+		// the Step's key is no word the page says (a Your move row's icon rule names the Cause of that key in the stylesheet)
+		expect(page.replace(/<style>[^]*?<\/style>/, '')).not.toContain('pullChecks');
 		expect(page).toContain('$1.50');
 	});
 
@@ -1886,8 +1889,13 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		// other needs info leaves its Cause's move off its row, under its Cause's head
-		expect(rowOf('Imports').split('</article>')[0]).not.toContain('Answer the questions');
+		// other needs info leaves its Cause's move off its row, saying its Cause's label
+		expect(
+			rowOf('Imports')
+				.split('</article>')[0]
+				?.replace(/ title="[^"]*"/g, '')
+		).not.toContain('Answer the questions');
+		expect(rowOf('Imports')).toContain('<b class="clabel">Question to answer</b>');
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
@@ -3388,10 +3396,25 @@ describe('nightjar ui audit fixes', () => {
 
 	it('keeps every font size on the 11.5px to 16px ramp and its two display sizes, 20px and 32px', async () => {
 		const { style } = await css();
-		const sizes = [...style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)px/g)].map((m) => m[1]);
-		expect(sizes.length).toBeGreaterThan(0);
-		const ramp = ['11.5', '12', '12.5', '13', '13.5', '14', '16', '20', '32'];
-		expect(sizes.filter((s) => !ramp.includes(s ?? ''))).toEqual([]);
+		// the ramp is the --text steps on :root, and every font size names one of them
+		const ramp = Object.fromEntries(
+			[...style.matchAll(/--text-([\w-]+): (\d*\.?\d+)px;/g)].map(([, k = '', v = '']) => [k, v])
+		);
+		expect(Object.values(ramp)).toEqual([
+			'11.5',
+			'12',
+			'12.5',
+			'13',
+			'13.5',
+			'14',
+			'16',
+			'20',
+			'32'
+		]);
+		expect(style).not.toMatch(/font(?:-size)?:[^;}]*?\d*\.?\d+px/);
+		const used = [...style.matchAll(/font(?:-size)?:[^;}]*?var\(--text-([\w-]+)\)/g)];
+		expect(used.length).toBeGreaterThan(0);
+		expect(used.map(([, k]) => k).filter((k) => !(k !== undefined && k in ramp))).toEqual([]);
 	});
 
 	it("lays the Board out as cards, each state's in a grid that fills the Board's width, with no head row", async () => {
@@ -4503,7 +4526,7 @@ describe('nightjar ui Session page', () => {
 		expect(wide).toContain(
 			'.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }'
 		);
-		expect(style).toContain('.tx-view { display: grid; gap: 16px; }');
+		expect(style).toContain('.tx-view { display: grid; gap: var(--space-4); }');
 	});
 
 	it('puts Follow under the Transcript of a running Session, kept in view as the page scrolls, and none under an ended one', () => {
@@ -4740,7 +4763,7 @@ describe('nightjar ui Session page', () => {
 		const page = rendered('sess-1');
 		expect(page).toContain('<dt>Kind</dt><dd>Review</dd>');
 		expect(page).toContain('<dt>Axis</dt><dd>Standards</dd>');
-		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">changes</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd data-end="done">done: asked for changes</dd>');
 		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
 		logged({ session: 'sess-2', ticket: null, step: 'review', outcome: 'approve' });
 		expect(rendered('sess-2')).not.toContain('<dt>Axis</dt>');
@@ -5038,6 +5061,13 @@ describe('nightjar ui Session page', () => {
 			// the results come after the Transcript
 			const page = (await get('/sessions/sess-1')).text;
 			expect(page.indexOf('class="tx-view"')).toBeLessThan(page.indexOf('class="tx-results"'));
+			// the head leads with the latest red one, after the Flake re-run's green, linking down to it
+			const lead =
+				'<p class="verdict"><a href="#result-2">Check red <small>fix round 1 of 3</small></a></p>';
+			expect(page).toContain(lead);
+			expect(page).toContain('<li data-result="check" id="result-2">');
+			expect(page.indexOf(lead)).toBeLessThan(page.indexOf('class="tx-view"'));
+			expect(page.indexOf('</header>')).toBeLessThan(page.indexOf(lead));
 			const second = resultsOf((await get('/sessions/sess-2')).text);
 			expect(second).toContain('Results <small>1</small>');
 			expect(second).toContain('the other Ticket’s report');
@@ -5055,6 +5085,7 @@ describe('nightjar ui Session page', () => {
 			const empty = resultsOf((await get('/sessions/sess-1')).text);
 			expect(empty).toContain(none);
 			expect(empty).toContain('Results <small>0</small>');
+			expect((await get('/sessions/sess-1')).text).not.toContain('class="verdict"');
 		});
 
 		it('hides a secret in a gate report', async () => {
@@ -5574,15 +5605,24 @@ describe('nightjar ui Session page', () => {
 			appendFileSync(join(logs(), 'sess-1.jsonl'), `\n${JSON.stringify(line)}`);
 		const eventsUrl = (query = '') =>
 			`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1/events${query}`;
-		// the next event of a stream: what it brings, or null when the stream has ended
+		// the view each stream last brought, which its next event is a patch of (src/view-patch.ts)
+		const viewed = new WeakMap<ReadableStreamDefaultReader<Uint8Array>, string>();
+		// the next event of a stream: what it brings, its view made whole as the page makes it, or null when the stream has ended
 		const next = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
 			const { value, done } = await reader.read();
 			if (done) return null;
 			const text = new TextDecoder().decode(value);
 			expect(text).toMatch(/^data: /);
-			return z
-				.object({ head: z.string(), view: z.string(), done: z.boolean() })
+			const got = z
+				.object({
+					head: z.string(),
+					view: z.array(z.union([z.number(), z.string()])),
+					done: z.boolean()
+				})
 				.parse(JSON.parse(text.slice('data: '.length)));
+			const view = viewPatched(viewed.get(reader) ?? '', got.view);
+			viewed.set(reader, view);
+			return { ...got, view };
 		};
 
 		it('opens its own events while the ledger has no line for the Session and the run is going', async () => {
@@ -5595,7 +5635,16 @@ describe('nightjar ui Session page', () => {
 			expect(page).toContain(
 				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events">'
 			);
-			expect(page).toContain('<span class="state" role="status">running</span>');
+			// beside running, how long since its step began and since its Transcript was last written, which the script ticks, and the status it says Stuck in after 10 minutes of nothing
+			const wrote = new Date(
+				statSync(join(root, '.factory', 'logs', 'sess-1.jsonl')).mtimeMs
+			).toISOString();
+			// written as of the page's read, so they read with no script; its Transcript was written just now, so it is not Stuck
+			expect(page).toMatch(
+				new RegExp(
+					`<span class="state" role="status">running</span><span class="alive">for <time data-since="${at.toISOString()}" datetime="${at.toISOString()}">[^<]+</time> · last line <time data-since="${wrote}" data-ago datetime="${wrote}" data-stuck="600000">just now</time></span><span class="stuck" role="status" data-minutes="10"></span>`
+				)
+			);
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');
 			// the Transcript, in a box the stream fills again and marked live, with Follow under it
 			expect(page).toMatch(
@@ -5663,7 +5712,7 @@ describe('nightjar ui Session page', () => {
 			await reader.cancel();
 		});
 
-		it('sends the whole Transcript view as it grows, and ends when the ledger has its line', async () => {
+		it('sends what changed of the Transcript view as it grows, and ends when the ledger has its line', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
 			await open();
@@ -5679,7 +5728,7 @@ describe('nightjar ui Session page', () => {
 			grow(assistant({ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'npm test' } }));
 			grow(result('3 passed\n1 failed'));
 			const more = await next(reader);
-			// the whole view again: the words it had, and the new Tool call in their Passage
+			// the view made whole, as the page makes it: the words it had, and the new Tool call in their Passage
 			expect(more?.view).toContain('<li id="passage-1"');
 			// a test run factory.json does not name is a command
 			expect(more?.view).toContain('<li id="call-1" class="tx-call" data-kind="command">');
@@ -5888,7 +5937,8 @@ describe('nightjar ui Session page', () => {
 					return [];
 				}
 			};
-			const head = { innerHTML: 'old' };
+			// a head with no running time to tick
+			const head = { innerHTML: 'old', querySelectorAll: () => [], querySelector: () => null };
 			const bar = { hidden: false };
 			const said = { textContent: '' };
 			let follow: (() => void) | undefined;
@@ -5936,6 +5986,7 @@ describe('nightjar ui Session page', () => {
 				},
 				matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
 				setTimeout: (f: () => void) => timers.push(f),
+				setInterval: () => 0,
 				Idiomorph,
 				EventSource: function EventSource(to: string) {
 					urls.push(to);
@@ -5955,8 +6006,16 @@ describe('nightjar ui Session page', () => {
 			// the page's Idiomorph would take the place of the stand-in, which morphs into the plain object `head` is here
 			for (const script of scripts)
 				if (script !== MORPH_SCRIPT.source) runInContext(script, browser);
-			const send = (over: object) =>
-				message?.({ data: JSON.stringify({ head: 'H', view: html, done: false, ...over }) });
+			// an event as the stream sends it: the view as a patch, here one piece holding it whole
+			const send = (over: { view?: string; done?: boolean }) =>
+				message?.({
+					data: JSON.stringify({
+						head: 'H',
+						done: false,
+						...over,
+						view: [over.view ?? html]
+					})
+				});
 			const scroll = (to: number) => {
 				scroller.scrollTop = to;
 				for (const f of listeners.get('box-scroll') ?? []) f({});
@@ -6125,7 +6184,7 @@ describe('nightjar ui Session page', () => {
 			expect((await get('/sessions/loose')).text).not.toContain('Compare with');
 		});
 
-		it('shows both Sessions side by side, each with its own header and its own Transcript to scroll', async () => {
+		it('shows both Sessions side by side, what they share said once, each with its own header and Transcript', async () => {
 			tries();
 			await open();
 			const got = await get('/sessions/try-2?with=try-3');
@@ -6133,28 +6192,34 @@ describe('nightjar ui Session page', () => {
 			const sides = got.text.split('<section class="cmp-side"').slice(1);
 			expect(sides).toHaveLength(2);
 			const [mine = '', other = ''] = sides;
-			expect(mine).toContain('aria-label="Session try-2"');
-			expect(other).toContain('aria-label="Session try-3"');
-			// the header of each: its id, its Ticket, its outcome and its cost
-			expect(mine).toContain('<header><h2>Session</h2> <span>try-2</span></header>');
+			// the trail goes back through the first try's page, and the page has How this works
+			expect(got.text).toContain(
+				'<li><a href="/sessions/try-2">Session</a></li><li><span aria-current="page">Compare</span></li>'
+			);
+			expect(got.text).toContain('id="how-compare"');
+			// what both share, once: the Feature, Ticket and kind
+			const both =
+				(got.text.split('<section class="run cmp-both"')[1] ?? '').split('</section>')[0] ?? '';
+			expect(both).toContain('<dt>Kind</dt><dd>fix round</dd>');
+			expect(both).toContain('<dt>Ticket</dt>');
+			expect(mine).not.toContain('<dt>Kind</dt>');
+			expect(other).not.toContain('<dt>Ticket</dt>');
+			// the header of each: its id in its heading, a link to its own page, its outcome and its cost
+			expect(mine).toContain('<h2 id="try-2-h">Session <a href="/sessions/try-2">try-2</a></h2>');
 			expect(mine).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 			expect(mine).toContain('<dt>Cost</dt><dd>$1.25</dd>');
-			expect(other).toContain('<header><h2>Session</h2> <span>try-3</span></header>');
+			expect(other).toContain('<h2 id="try-3-h">Session <a href="/sessions/try-3">try-3</a></h2>');
 			expect(other).toContain('<dt>Outcome</dt><dd data-end="done">round 3</dd>');
 			expect(other).toContain('<dt>Cost</dt><dd>$2.00</dd>');
-			// each its own Transcript, in a region that scrolls by itself and takes the keyboard
+			// each its own Transcript, as flat rows that scroll with the page
 			expect(mine).toContain('Second try edits the ledger');
 			expect(mine).not.toContain('Third try');
 			expect(other).toContain('Third try is the newest');
 			expect(other).not.toContain('Second try');
-			expect(mine).toContain(
-				'class="cmp-scroll" role="region" aria-label="Transcript of Session try-2" tabindex="0"'
-			);
-			expect(other).toContain(
-				'class="cmp-scroll" role="region" aria-label="Transcript of Session try-3" tabindex="0"'
-			);
+			expect(mine).toContain('<div class="cmp-tl">');
+			expect(got.text).not.toContain('cmp-scroll');
 			const style = got.text.split('<style>')[1]?.split('</style>')[0] ?? '';
-			expect(style).toMatch(/\.cmp-scroll \{[^}]*overflow: auto;/);
+			expect(style).not.toMatch(/\.cmp-tl \{[^}]*overflow/);
 			expect(style.split('@media (min-width: 900px) {')[1]).toContain(
 				'.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }'
 			);
@@ -7059,7 +7124,7 @@ describe('nightjar ui Logbook page', () => {
 			trackerCannotList: false
 		});
 		await open();
-		const answer = 'aria-label="Answer #261 on GitHub">Answer</a>';
+		const answer = 'aria-label="Answer #261 on GitHub" data-place="tracker">Answer</a>';
 		const line = (page: string) => page.split('<p class="lb-standing')[1]?.split('</p>')[0] ?? '';
 		expect((await get('/')).text).toContain(answer);
 		const asks = line((await get('/features/261')).text);

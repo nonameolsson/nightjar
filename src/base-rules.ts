@@ -24,6 +24,16 @@ export interface ReviewFiles {
 	readonly rules?: string;
 }
 
+// The files the Review reads its rules from, in the order it reads them: the standards file, CLAUDE.md, AGENTS.md and the rules file, when factory.json names one.
+export function reviewRuleFiles(files: ReviewFiles = {}): string[] {
+	return [
+		files.standards ?? DEFAULT_STANDARDS,
+		'CLAUDE.md',
+		'AGENTS.md',
+		...(files.rules === undefined ? [] : [files.rules])
+	];
+}
+
 // The standards file, CLAUDE.md, AGENTS.md and the rules file as they are on `base`, each under its file name; null when none is there. A file the base lacks is left out, except a `review.standards` that is set: that names a file the repo must have, so its absence is a ConfigError.
 export async function loadReviewRules(
 	read: BaseReader,

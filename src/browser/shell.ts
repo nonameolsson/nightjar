@@ -210,3 +210,17 @@ document.addEventListener('click', (e) => {
 		}
 	);
 });
+
+// the Handbook's Contents popover closes once a link in it is followed, so a section of the open Article is not left under it
+document.addEventListener('click', (e) => {
+	const link = e.target instanceof Element ? e.target.closest('a') : null;
+	const groups = link?.closest('.hb-groups');
+	if (groups instanceof HTMLElement && groups.matches(':popover-open')) groups.hidePopover();
+});
+// and opens on the open Article, so a long list does not start a screen above it
+document.getElementById('hb-groups')?.addEventListener('toggle', (e) => {
+	if (!(e instanceof ToggleEvent) || e.newState !== 'open') return;
+	const at = document.querySelector('#hb-groups [aria-current="page"]');
+	if (at instanceof HTMLElement && e.currentTarget instanceof HTMLElement)
+		e.currentTarget.scrollTop = at.offsetTop - e.currentTarget.clientHeight / 3;
+});

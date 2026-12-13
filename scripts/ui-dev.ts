@@ -30,7 +30,12 @@ import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
-import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
+import {
+	preflightOutOfReachStep,
+	preflightQuestionsStep,
+	secretFoundStep,
+	tripwireStep
+} from '../src/next-step.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import type { Cause } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
@@ -1041,6 +1046,28 @@ if (scenario === 'causes') {
 		'note',
 		'The Feature is a note: Nightjar wrote its findings, not code.',
 		['Read the note on the pull request.']
+	);
+	await handBack(
+		'518',
+		'Faster search',
+		'human',
+		'tripwire',
+		'1 Tripwire holds it for a person: its branch changes a guarded file or adds a guarded line that neither the Feature nor its Tickets name.',
+		[...tripwireStep(DEFAULT_SIGNAL_NAMES)]
+	);
+	await handBack(
+		'519',
+		'Export API',
+		'human',
+		'secretFound',
+		"Nightjar could not push `factory/519-export-api`: the Code host's push protection found a secret in `src/export/client.ts:12`.",
+		[
+			...secretFoundStep(
+				DEFAULT_SIGNAL_NAMES,
+				'factory/519-export-api',
+				'factory/519-export-api-attempt-secret'
+			)
+		]
 	);
 	// Stranded: a run took the Feature (working on, a pid no process holds) and ended without an outcome
 	tracker.add({ id: '517', title: 'Bulk archive', assignees: ['ann'], signals: ['working'] });

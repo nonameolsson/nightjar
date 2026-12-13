@@ -63,15 +63,17 @@ Every hand-back records its **Cause**: why the Feature or Ticket waits. The buil
 - Machine problem (setup, a git or signing error, a check that could not run)
 - Passing fault (the network, or a service that is down for a moment; on a build, only once its Retries ran out)
 - Stranded
+- Tripwire (the branch changes what judges it, and no Ticket asked: see [Tripwires](run.md#tripwires))
+- Secret found (the Code host refused a push because it holds a secret: see [A secret the Code host refuses](run.md#a-secret-the-code-host-refuses))
 - Cause unknown (also what a hand-back from before Causes reads as)
 
 Where you see it:
 
 - The Status note names it under its headline (`**Cause**: Merge conflict`), with a hidden line that keeps its key.
 - `status.json` keeps it on the `needs-info` and `failed` events, and the Logbook on its `handed` and `fault` entries.
-- `nightjar ui` heads each Waiting on you card with its label, and groups Today's Your move by it, in the order above with unknown last. A group of two rows or more is headed by the label and a count; a lone row says the label. Each row is one Feature: its title opens the drawer with the Cause's move, the whole reason and the Next step, beside the buttons for where that move is made ([nightjar ui](ui.md#your-move)).
+- `nightjar ui` heads each Waiting on you card with its label, and groups Today's Your move into families of Cause (Answer or decide, Fix the code, Fix the machine, Held for safety, and Cause unknown last), each under a heading with its icon, colour and count; each row says its own Cause's label beside that Cause's icon. Each row is one Feature: its title opens the drawer with the Cause's move, the whole reason and the Next step, beside the buttons for where that move is made ([nightjar ui](ui.md#your-move)).
 - A pull request that asks more of you than a review, or one handed back with no Cause recorded, sits in the group of its Code host facts: Merge conflict, else Pull checks red, else Changes requested.
-- A Feature handed back while its pull request is open (`needs-info` or `ready-for-human`, and the Code host says it is open) stands in the Board's Pull request, not Waiting on you ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). Its row leads with its Cause and gives its own action before Open pull request; Waiting on you's Mat counts it as handed back in Pull request ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)); and Your move keeps it in its Cause's group.
+- A Feature handed back while its pull request is open (`needs-info` or `ready-for-human`, and the Code host says it is open) stands in the Board's Pull request, not Waiting on you ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). Its row leads with its Cause and gives its own action before Open pull request; Waiting on you's Mat counts it as handed back in Pull request ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)); and Your move keeps it in its Cause's family.
 
 A client says a Cause in the same words with `causeWords(cause)` from `@nonameolsson/nightjar/run`: its `label`, its `move`, and its `acts`, where the move is made (`answer`, `tracker`, `pull`, `go`, `feature`), the main one first. The module also exports `CAUSES`, `causeOf` and the `CauseAct` type.
 

@@ -7,6 +7,7 @@ import {
 	HOW_VIEWS,
 	backOf,
 	handbookPage,
+	articleName,
 	howBox,
 	howButton,
 	howTitle,
@@ -57,10 +58,17 @@ describe('How this works', () => {
 		expect(box).toContain(
 			'<a class="how-more" href="/handbook/ui?from=%2F%23today#today" aria-label="Read more in the nightjar ui Article">Read more</a>'
 		);
+		// a view's title takes its icon and hue, as the sidebar's entry does
+		expect(box).toContain('<p class="how-title" data-place="today">How Today works</p>');
+	});
+
+	it('says "the" once before an Article whose title starts with it', () => {
+		expect(articleName('The Logbook')).toBe('the Logbook Article');
+		expect(articleName('nightjar ui')).toBe('the nightjar ui Article');
 	});
 
 	it('is nothing where the Handbook could not be read', () => {
-		const places: HowPlace[] = [...HOW_VIEWS, 'workflows', 'logbook', 'session'];
+		const places: HowPlace[] = [...HOW_VIEWS, 'workflows', 'logbook', 'session', 'compare'];
 		expect(places.sort()).toEqual(Object.keys(HOW_AT).sort());
 		for (const place of places) expect(howBox(null, place, '/')).toBe('');
 	});

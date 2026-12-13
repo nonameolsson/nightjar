@@ -1,4 +1,5 @@
 // A small GitHub in memory behind a stand-in for `gh api`, answering as GitHub's REST API does.
+import type { PushProtection } from '../code-host.js';
 import type { Run } from '../git.js';
 import type { GhRunner } from './api.js';
 import { failed, ok, readCall, type GhCall } from './fake-gh.js';
@@ -264,6 +265,8 @@ export class FakeGitHub {
 	private signedOut = false;
 	private labelsRefused = false;
 	private glanceRefused = false;
+	// what the repo's settings show of push protection; `unknown` leaves the security settings out, as GitHub does for a token that may not administer the repo
+	private protection: PushProtection = 'unknown';
 	// the repo's issue statuses; null for a repo that has none, which answers `planning-statuses` with a 404
 	private planning: readonly PlanningStatus[] | null = DEFAULT_STATUSES;
 	// every call gh was asked, in order
@@ -596,6 +599,11 @@ export class FakeGitHub {
 		this.labelsRefused = true;
 	}
 
+	// The repo's settings show secret scanning's push protection as on (`yes`), off (`no`), or not at all (`unknown`).
+	setPushProtection(state: PushProtection): void {
+		this.protection = state;
+	}
+
 	// GitHub refuses the GraphQL glance at the open pull requests, as a token without GraphQL would.
 	refuseGlance(): void {
 		this.glanceRefused = true;
@@ -615,6 +623,15 @@ export class FakeGitHub {
 		}
 		if (method === 'GET' && path === 'user') {
 			return ok({ login: this.person, id: this.personId });
+		}
+		if (method === 'GET' && path === repo) {
+			const status = this.protection === 'yes' ? 'enabled' : 'disabled';
+			return ok({
+				full_name: this.repo,
+				...(this.protection === 'unknown'
+					? {}
+					: { security_and_analysis: { secret_scanning_push_protection: { status } } })
+			});
 		}
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
 		if (method === 'POST' && path === `${repo}/labels`) return this.createLabel(call);

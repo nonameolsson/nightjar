@@ -14,7 +14,7 @@ const article = (body: string) => readArticle('docs/articles/a.md', `# A\n\n${bo
 describe('an Article as HTML', () => {
 	it('draws each heading with its anchor and a link to it', () => {
 		expect(blocksHtml(article('## Start it').blocks, render())).toBe(
-			'<h2 id="start-it">Start it<a class="anchor" href="#start-it" aria-label="Link to Start it">#</a></h2>'
+			'<h2 id="start-it" aria-label="Start it">Start it<a class="anchor" href="#start-it" aria-label="Link to Start it">#</a></h2>'
 		);
 	});
 

@@ -35,7 +35,7 @@ export const HOW_VIEWS = [
 	'measures',
 	'survey'
 ] as const;
-export type HowPlace = (typeof HOW_VIEWS)[number] | 'workflows' | 'logbook' | 'session';
+export type HowPlace = (typeof HOW_VIEWS)[number] | 'workflows' | 'logbook' | 'session' | 'compare';
 
 interface HowAt {
 	// the Article and its heading that says what the place is for; '' for the whole Article
@@ -55,7 +55,8 @@ export const HOW_AT: Readonly<Record<HowPlace, HowAt>> = {
 	survey: { slug: 'survey', anchor: 'the-survey-tab', said: 'the Survey tab' },
 	workflows: { slug: 'workflows', anchor: '', said: 'the Workflows page' },
 	logbook: { slug: 'logbook', anchor: '', said: 'the Logbook' },
-	session: { slug: 'logbook', anchor: 'a-sessions-page', said: "a Session's page" }
+	session: { slug: 'logbook', anchor: 'a-sessions-page', said: "a Session's page" },
+	compare: { slug: 'logbook', anchor: 'compare-two-tries', said: 'comparing two tries' }
 };
 
 /** "How <the place> works", the box's title. */
@@ -117,6 +118,14 @@ export const howButton = (place: HowPlace, view = false): Html =>
 	html`<button type="button" class="how-open" popovertarget="how-${place}"${view ? html` data-how="${place}"` : ''} aria-label="${escape(howTitle(place))}" title="How this works">?</button>`;
 
 /** How this works for a place: its title, what it is for, a link to each part of its section, and Read more at the section. Nothing where the Handbook could not be read or lacks the section. */
+// An Article as a sentence names it: "the Logbook Article", "the Fleet Article"; a title that starts with "The" keeps it, lower-cased, rather than gaining a second.
+export const articleName = (title: string): string =>
+	/^the /i.test(title) ? `the ${title.slice(4)} Article` : `the ${title} Article`;
+
+// A place with an icon and a hue of its own: a view, or the Workflows page
+const placed = (place: HowPlace): boolean =>
+	place !== 'logbook' && place !== 'session' && place !== 'compare';
+
 export function howBox(handbook: Handbook | null, place: HowPlace, from: string): Html {
 	const at = HOW_AT[place];
 	const article = handbook?.articles.get(at.slug);
@@ -129,7 +138,7 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 		(h) => html`<li><a href="${escape(href(h.anchor))}">${escape(h.text)}</a></li>`
 	);
 	const title = howTitle(place);
-	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title">${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in the ${escape(plain(article.title))} Article">Read more</a></div>`;
+	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
 }
 
 export interface HandbookPage {
