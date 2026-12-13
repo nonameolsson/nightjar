@@ -29,7 +29,7 @@ const session = (ref: string, calls: readonly ToolCall[] | null): CountedSession
 
 describe('failureCountsOf', () => {
 	it('lists the classes in the order failures.ts names them', () => {
-		expect([...CLASSES].sort()).toEqual(Object.keys(FAILURE_WORDS).sort());
+		expect(CLASSES).toEqual(Object.keys(FAILURE_WORDS));
 	});
 
 	it('counts nothing for no Sessions, and leaves out classes no Tool call failed with', () => {
