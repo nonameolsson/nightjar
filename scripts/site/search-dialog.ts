@@ -1,4 +1,4 @@
-// The browser half of the docs site's search, written as the plain script the page runs, since scripts/ is checked without the DOM. `searchScript` joins it to the compiled matcher (scripts/site/search.ts) as site-dist/search.js, the site's only script. It shows each Search button, which the page ships hidden, so with JavaScript off there is none; opens one dialog from a button or from ⌘K (Ctrl+K off a Mac); and loads search.json on the first open. It is a template literal, so it uses no `${`, and writes each backslash twice.
+// The browser half of the docs site's search, written as the plain script the page runs, since scripts/ is checked without the DOM. `searchScript` joins it to the compiled matcher (src/handbook/search.ts, which `nightjar ui`'s Handbook shares) as site-dist/search.js, the site's only script. It shows each Search button, which the page ships hidden, so with JavaScript off there is none; opens one dialog from a button or from ⌘K (Ctrl+K off a Mac); and loads search.json on the first open. It is a template literal, so it uses no `${`, and writes each backslash twice.
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 
@@ -104,9 +104,10 @@ const DIALOG = `
 			var text = document.createElement('span');
 			text.textContent = entry.text;
 			li.append(text);
-			if (entry.kind === 'heading') {
+			var said = entry.kind === 'heading' ? entry.article : entry.when;
+			if (said) {
 				var where = document.createElement('small');
-				where.textContent = entry.article;
+				where.textContent = said;
 				li.append(where);
 			}
 			list.append(li);
@@ -150,7 +151,7 @@ const DIALOG = `
 
 // The matcher's source, compiled to a script with its `export`s dropped: it has no import, so it runs as it is.
 function matcher(): string {
-	const source = readFileSync(new URL('./search.ts', import.meta.url), 'utf8');
+	const source = readFileSync(new URL('../../src/handbook/search.ts', import.meta.url), 'utf8');
 	const { outputText } = ts.transpileModule(source, {
 		compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 	});

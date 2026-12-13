@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { html } from './html.js';
 import { readHandbook, sectionOf } from './handbook/handbook.js';
 import { VIEWS } from './ui-views.js';
 import {
@@ -101,26 +102,50 @@ describe('a page of the Handbook', () => {
 		expect(side).toContain('<a class="hb-back" href="/#board">Back to Board</a>');
 		expect(side).toContain('<a class="hb-home" href="/handbook?from=%2F%23board">Handbook</a>');
 		expect(side).toContain(
-			'<h2 class="hb-group" id="hb-g-get-started">Get started</h2><ul aria-labelledby="hb-g-get-started">'
+			'<p class="hb-group" id="hb-g-get-started">Get started</p><ul aria-labelledby="hb-g-get-started">'
 		);
 		expect(side).toContain(
 			'<a href="/handbook/ui?from=%2F%23board" title="you want the page, its Fleet and its Measures" aria-current="page"><span><code>nightjar ui</code></span></a><ul class="hb-sections" aria-label="On this page">'
 		);
-		expect(side).toContain('<li><a href="#the-board">The Board</a></li>');
+		expect(side).toContain('<li><a href="#the-board"><span>The Board</span></a></li>');
 		expect(handbookPage(book, 'run', '/features/42').side).toContain(
 			'<a class="hb-back" href="/features/42">Back to the Logbook</a>'
 		);
 	});
 
-	it('holds its Contents in a details a narrow window opens from a button, with a filter the script shows', () => {
-		const { side } = handbookPage(book, 'install', '/');
+	it('holds its Contents in a details a narrow window opens from a button naming the open Article, Search beside it, and the theme switch at their foot', () => {
+		const { side, search } = handbookPage(book, 'install', '/', html`<div class="theme"></div>`);
 		expect(side).toContain(
-			'<details class="hb-toc" open><summary>Contents</summary><div class="hb-sheet"><div class="hb-find" hidden><input type="search"'
+			'<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span><span class="hb-toc-at"> · Install</span></summary>'
 		);
-		expect(side).toContain('aria-keyshortcuts="/"');
+		expect(side).toContain('<div class="side-foot hb-foot"><div class="theme"></div></div>');
+		expect(side).toContain(
+			'<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the Handbook" hidden>'
+		);
+		expect(side).toContain('<dialog class="hb-search" aria-label="Search the Handbook">');
 		// the head stays apart from the Contents, so it holds still while they scroll
 		expect(side.indexOf('class="hb-head"')).toBeLessThan(side.indexOf('class="hb-toc"'));
 		expect(handbookPage(null, 'install', '/').side).not.toContain('hb-toc');
+		// Search looks through every Article and its headings, each address keeping the way back
+		expect(search).toContainEqual({
+			kind: 'title',
+			text: 'Install',
+			article: 'Install',
+			url: '/handbook/install?from=%2F',
+			when: 'you are setting up your machine'
+		});
+		expect(search.filter((e) => e.kind === 'title')).toHaveLength(
+			book.groups.reduce((n, g) => n + g.items.length, 0)
+		);
+		expect(
+			search.some((e) => e.kind === 'heading' && e.url.startsWith('/handbook/ui?from=%2F#'))
+		).toBe(true);
+	});
+
+	it('keeps the code spans of a section and an Article in the sidebar, and nothing else of their marks', () => {
+		const { side } = handbookPage(book, 'troubleshooting', '/');
+		expect(side).toContain('<span><code>factory.json</code> keys</span>');
+		expect(side).toContain('<span>First: run <code>doctor</code></span>');
 	});
 
 	it('names the way back for the page it leads to, Today where no view is named', () => {

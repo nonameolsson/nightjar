@@ -66,7 +66,8 @@ export function serverValues(values: Readonly<Record<string, unknown>>): Script 
 		Object.entries(values)
 			.map(
 				([name, value]) =>
-					`const ${name} = ${typeof value === 'function' ? String(value) : JSON.stringify(value)};\n`
+					// a value's text can never end the script it sits in: each < is written as its escape
+					`const ${name} = ${typeof value === 'function' ? String(value) : JSON.stringify(value).replace(/</g, '\\u003c')};\n`
 			)
 			.join('')
 	);

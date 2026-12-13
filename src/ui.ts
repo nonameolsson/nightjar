@@ -248,6 +248,7 @@ import { contextHtml, resultsHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
+import * as docsSearch from './handbook/search.js';
 import {
 	HOW_VIEWS,
 	handbookPage as handbookContent,
@@ -4606,10 +4607,19 @@ export function handbookPage(
 	from: string | null,
 	links: Links = NO_LINKS
 ): { status: number; page: string } {
-	const got = handbookContent(shippedHandbook(), slug, from ?? '/');
-	const page = shell(got.title, html`Handbook`, got.main, links, {
+	const got = handbookContent(shippedHandbook(), slug, from ?? '/', THEME_SWITCH);
+	// the content is named for what it holds, the Article, so it is not a second landmark called Handbook beside the sidebar
+	const page = shell(got.title, html`Article`, got.main, links, {
 		side: got.side,
-		scripts: [HANDBOOK_SCRIPT]
+		scripts: [
+			serverValues({
+				HANDBOOK_SEARCH: got.search,
+				fold: docsSearch.fold,
+				startsWord: docsSearch.startsWord,
+				rank: docsSearch.rank
+			}),
+			HANDBOOK_SCRIPT
+		]
 	});
 	return { status: got.status, page };
 }

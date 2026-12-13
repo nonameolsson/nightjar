@@ -4,12 +4,13 @@ import { escape, html, joinHtml, type Html } from './html.js';
 import {
 	HANDBOOK_PATH,
 	handbookHref,
+	handbookEntries,
 	sectionOf,
-	type Handbook,
-	type Listed
+	type Handbook
 } from './handbook/handbook.js';
+import type { SearchEntry } from './handbook/search.js';
 import { PICTURES_URL, pictureFiles } from './handbook/pictures.js';
-import { plain, type Article } from './handbook/reader.js';
+import { plain, type Article, type Inline } from './handbook/reader.js';
 import { blocksHtml, inlineHtml, type Render } from './handbook/render.js';
 import { EXTERNAL } from './ui-links.js';
 
@@ -123,20 +124,40 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 export interface HandbookPage {
 	readonly status: 200 | 404;
 	readonly title: string;
-	// the sidebar in place of the page's own: the way back and the Handbook, then the Contents (every Article by group, the open one's sections under it), which a narrow window opens from a button
+	// the sidebar in place of the page's own: the way back, the Handbook and Search, then the Contents (every Article by group, the open one's sections under it), which a narrow window opens from a button, and the theme switch
 	readonly side: Html;
 	readonly main: Html;
+	// what Search looks through (src/handbook/search.ts): every Article and its headings, each address keeping the way back
+	readonly search: readonly SearchEntry[];
 }
 
-// a group's heading id in the sidebar, from its name
+// a group's label id in the sidebar, from its name
 const groupId = (name: string): string =>
 	`hb-g-${name
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-|-$/g, '')}`;
 
-/** The Handbook's page of an Article ('' for its index), its way back leading to `from`. */
-export function handbookPage(handbook: Handbook | null, slug: string, from: string): HandbookPage {
+// A title or a heading as the sidebar shows it: its code spans kept (`nightjar ui` is a command, not a name), every other mark and link its words alone, as it sits inside a link of its own.
+function codeOnly(text: readonly Inline[]): Html {
+	return joinHtml(
+		text.map((i) =>
+			i.kind === 'text'
+				? escape(i.text)
+				: i.kind === 'code'
+					? html`<code>${escape(i.text)}</code>`
+					: codeOnly(i.children)
+		)
+	);
+}
+
+/** The Handbook's page of an Article ('' for its index), its way back leading to `from`; `foot` is what stands at the sidebar's foot, the page's theme switch. */
+export function handbookPage(
+	handbook: Handbook | null,
+	slug: string,
+	from: string,
+	foot: Html = html``
+): HandbookPage {
 	const back = backOf(from);
 	const article = handbook?.articles.get(slug);
 	const current = (s: string) => (s === slug ? html` aria-current="page"` : '');
@@ -144,42 +165,60 @@ export function handbookPage(handbook: Handbook | null, slug: string, from: stri
 		joinHtml(
 			a.blocks.flatMap((b) =>
 				b.kind === 'heading' && b.level === 2
-					? [html`<li><a href="#${escape(b.anchor)}">${escape(plain(b.text))}</a></li>`]
+					? [html`<li><a href="#${escape(b.anchor)}"><span>${codeOnly(b.text)}</span></a></li>`]
 					: []
 			)
 		);
-	// a title keeps its code spans, as the index writes them: `nightjar ui` is a command, not a name
-	const name = (i: Listed) =>
-		handbook === null
-			? escape(i.title)
-			: inlineHtml(i.name, handbookRender(handbook, handbook.index, back));
 	const groups =
 		handbook === null
 			? html``
 			: joinHtml(
 					handbook.groups.map((g) => {
 						const id = groupId(g.name);
-						return html`<h2 class="hb-group" id="${escape(id)}">${escape(g.name)}</h2><ul aria-labelledby="${escape(id)}">${joinHtml(
+						return html`<p class="hb-group" id="${escape(id)}">${escape(g.name)}</p><ul aria-labelledby="${escape(id)}">${joinHtml(
 							g.items.map((i) => {
 								const open = i.slug === slug ? handbook.articles.get(i.slug) : undefined;
 								const nest = open === undefined ? '' : sections(open);
-								return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${i.when === '' ? '' : html` title="${escape(i.when)}"`}${current(i.slug)}><span>${name(i)}</span></a>${nest === '' ? '' : html`<ul class="hb-sections" aria-label="On this page">${nest}</ul>`}</li>`;
+								return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${i.when === '' ? '' : html` title="${escape(i.when)}"`}${current(i.slug)}><span>${codeOnly(i.name)}</span></a>${nest === '' ? '' : html`<ul class="hb-sections" aria-label="On this page">${nest}</ul>`}</li>`;
 							})
 						)}</ul>`;
 					})
 				);
-	// The Contents: open where the window is wide, a button that opens it as a sheet where it is not (src/browser/handbook.ts); the filter shows once the script runs, as it does nothing without it
+	const named = article === undefined || slug === '' ? '' : plain(article.title);
+	// The Contents: shut in the markup, shown where the window is wide by the stylesheet (and the script), a button that opens them as a sheet where it is not (src/browser/handbook.ts); the button names the open Article
 	const contents =
 		handbook === null
 			? html``
-			: html`<details class="hb-toc" open><summary>Contents</summary><div class="hb-sheet"><div class="hb-find" hidden><input type="search" placeholder="Filter Articles" aria-label="Filter the Articles" aria-keyshortcuts="/" autocomplete="off" spellcheck="false"><p class="hb-none" role="status"></p></div><div class="hb-groups">${groups}</div></div></details>`;
-	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div></div>${contents}</nav>`;
+			: html`<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span>${named === '' ? '' : html`<span class="hb-toc-at"> · ${escape(named)}</span>`}</summary><div class="hb-sheet"><div class="hb-groups">${groups}</div>${foot === '' ? '' : html`<div class="side-foot hb-foot">${foot}</div>`}</div></details>`;
+	// Search, the docs site's own (src/handbook/search.ts): a button the script shows, as it does nothing without it, and the dialog it opens
+	const search =
+		handbook === null
+			? html``
+			: html`<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the Handbook" hidden><span class="hb-search-word">Search</span><kbd>/</kbd></button>`;
+	const dialog =
+		handbook === null
+			? html``
+			: html`<dialog class="hb-search" aria-label="Search the Handbook"><input type="search" placeholder="Search titles and headings" aria-label="Search titles and headings" role="combobox" aria-expanded="true" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><ul id="hb-results" role="listbox" aria-label="Results"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</p></dialog>`;
+	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}${dialog}</nav>`;
+	const found =
+		handbook === null
+			? []
+			: handbookEntries(handbook).map((e) => {
+					const hash = e.url.indexOf('#');
+					return {
+						...e,
+						url:
+							withFrom(hash < 0 ? e.url : e.url.slice(0, hash), back) +
+							(hash < 0 ? '' : e.url.slice(hash))
+					};
+				});
 	if (handbook === null || article === undefined)
 		return {
 			status: 404,
 			title: 'nightjar: Not in the Handbook',
 			side,
-			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p></article>`
+			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p></article>`,
+			search: found
 		};
 	const r = handbookRender(handbook, article, back);
 	const [anchor = ''] = article.anchors;
@@ -187,6 +226,7 @@ export function handbookPage(handbook: Handbook | null, slug: string, from: stri
 		status: 200,
 		title: `nightjar: ${plain(article.title)}`,
 		side,
-		main: html`<article class="prose"><h1 id="${escape(anchor)}">${inlineHtml(article.title, r)}</h1>${blocksHtml(article.blocks, r)}</article>`
+		main: html`<article class="prose"><h1 id="${escape(anchor)}">${inlineHtml(article.title, r)}</h1>${blocksHtml(article.blocks, r)}</article>`,
+		search: found
 	};
 }

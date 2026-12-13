@@ -31,7 +31,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Onboard a repo](onboard.md): your repo has issues from before Nightjar
 - [Join a repo that uses Nightjar](joining.md): someone else already set it up
 
-## Run
+## Build
 
 - [The Go](the-go.md): you want to know what starts a build, on GitHub or Azure DevOps
 - [Run it](run.md): you want Nightjar to build, and to follow along
@@ -40,7 +40,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [When the check is red](red-check.md): the check fails on tests the Feature did not touch
 - [Proof](proof.md): you want each Ticket's new tests shown to fail without the change
 
-## The page
+## Watch the builds
 
 - [`nightjar ui`](ui.md): you want the page, its Fleet and its Measures
 - [The Fleet](fleet.md): you want to Stop, Give the Go again or Take over a Build
@@ -48,15 +48,16 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [The Logbook](logbook.md): you want to see what a build did, Session by Session
 - [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
 
-## Improve the repo
+## Go further
 
 - [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
 - [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
 - [Find code that is hard to change](survey.md): you want Nightjar to propose refactors of your repo, ranked
+- [Going further](going-further.md): you want a bug's cause found, Nightjar in a Claude conversation, many repos and more
 
 ## Configure
 
-- [`factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
+- [Change `factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
 - [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
 - [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro, new tests, a security scan or a changelog entry
 - [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
@@ -74,4 +75,3 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 - [Troubleshooting](troubleshooting.md): something stopped or did not start
 - [Diagnose a stuck Feature](diagnose.md): you want its Case file, or to repair an older ledger
-- [Going further](going-further.md): you want a bug's cause found, Nightjar in a Claude conversation, many repos and more

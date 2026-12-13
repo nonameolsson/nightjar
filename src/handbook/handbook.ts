@@ -11,6 +11,7 @@ import {
 	type Block,
 	type Inline
 } from './reader.js';
+import type { SearchEntry } from './search.js';
 
 export const ARTICLES = 'docs/articles';
 export const INDEX = `${ARTICLES}/README.md`;
@@ -132,4 +133,33 @@ export function sectionOf(article: Article, anchor = ''): Section | null {
 			b.kind === 'heading' && b.level === level + 1 ? [headingOf(b)] : []
 		)
 	};
+}
+
+/** An Article's lines of the docs' search (src/handbook/search.ts): its title, with its situation, then each of its `##` and `###` headings, each at the address `url` gives its anchor ('' for the Article itself). The docs site and the Handbook both index the Articles so. */
+export function articleEntries(
+	article: Article,
+	url: (anchor: string) => string,
+	when = ''
+): SearchEntry[] {
+	const title = plain(article.title);
+	return [
+		{ kind: 'title', text: title, article: title, url: url(''), ...(when === '' ? {} : { when }) },
+		...article.blocks.flatMap((b): SearchEntry[] =>
+			b.kind === 'heading'
+				? [{ kind: 'heading', text: plain(b.text), article: title, url: url(b.anchor) }]
+				: []
+		)
+	];
+}
+
+/** The Handbook's search: every Article the index lists, in its order, each at its Handbook address. */
+export function handbookEntries(handbook: Handbook): SearchEntry[] {
+	return handbook.groups.flatMap((g) =>
+		g.items.flatMap((i) => {
+			const article = handbook.articles.get(i.slug);
+			return article === undefined
+				? []
+				: articleEntries(article, (anchor) => handbookHref(i.slug, anchor), i.when);
+		})
+	);
 }

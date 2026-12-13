@@ -1,5 +1,6 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { fold, rank, type SearchEntry } from './search.js';
+import { fold, rank, startsWord, type SearchEntry } from './search.js';
 
 const entry = (kind: SearchEntry['kind'], text: string, article = text): SearchEntry => ({
 	kind,
@@ -36,9 +37,34 @@ describe('rank', () => {
 		expect(texts('install runner')).toEqual(['Installing the runner']);
 	});
 
+	it('matches a word only where a word starts, never inside one', () => {
+		expect(texts('stall')).toEqual([]);
+		expect(texts('inst')).toEqual(['Install', 'Installing the runner']);
+	});
+
+	it('finds a title by its situation, below one its own words match', () => {
+		const withWhen: SearchEntry[] = [
+			{ ...entry('title', 'Limits'), when: 'you want what a day may spend' },
+			entry('title', 'Spend')
+		];
+		expect(rank(withWhen, 'spend').map((e) => e.text)).toEqual(['Spend', 'Limits']);
+		expect(startsWord('a-day', 'day')).toBe(2);
+	});
+
 	it('matches nothing for empty text or a word no entry holds', () => {
 		expect(texts('')).toEqual([]);
 		expect(texts('   ')).toEqual([]);
 		expect(texts('zebra')).toEqual([]);
+	});
+
+	it("ships as its functions' own source, which names nothing but each other", () => {
+		const shipped = [fold, startsWord, rank]
+			.map((f) => `const ${f.name} = ${String(f)};`)
+			.join('\n');
+		const found: unknown = runInNewContext(
+			`${shipped}\nJSON.stringify(rank(entries, 'install').map((e) => e.text));`,
+			{ entries: ENTRIES }
+		);
+		expect(found).toBe(JSON.stringify(['Install', 'Installing the runner']));
 	});
 });

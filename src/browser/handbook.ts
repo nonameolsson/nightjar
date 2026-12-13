@@ -1,4 +1,4 @@
-// The Handbook's sidebar (src/ui-handbook.ts): its Contents open where the window is wide and a button that opens them as a sheet where it is not, the open Article brought into the Contents' view, the section being read marked as the Article scrolls, and a filter over the Articles that / or Cmd/Ctrl+K reaches. A block of its own, so nothing here meets the shell script's names in the page's one scope.
+// The Handbook's sidebar (src/ui-handbook.ts): its Contents shown where the window is wide and a button that opens them as a sheet where it is not, the open Article's group brought into the Contents' view, the section being read marked as the Article scrolls, a long list of sections cut to its first eight, and Search, the docs site's own (src/handbook/search.ts, its values written ahead of this script), which / and Cmd/Ctrl+K open. A block of its own, so nothing here meets the shell script's names in the page's one scope.
 {
 	const toc = document.querySelector<HTMLDetailsElement>('details.hb-toc');
 	const narrow = matchMedia('(max-width: 1099px)');
@@ -8,21 +8,33 @@
 	const list = (): HTMLElement | null =>
 		toc === null ? null : narrow.matches ? toc.querySelector<HTMLElement>('.hb-sheet') : toc;
 
-	// a link of the Contents brought to a third of the way down its list, the list alone scrolling
-	const bring = (link: Element | null, nearest = false) => {
+	// a place in the Contents brought into their view, the list alone scrolling: to its top (a group's label) or a third of the way down (a link)
+	const bringTo = (el: Element | null, where: 'top' | 'third' | 'nearest') => {
 		const box = list();
-		if (box === null || !(link instanceof HTMLElement)) return;
-		const at = link.getBoundingClientRect().top - box.getBoundingClientRect().top;
-		if (nearest && at >= 48 && at + link.offsetHeight <= box.clientHeight - 16) return;
-		box.scrollTop += at - box.clientHeight / 3;
+		if (box === null || !(el instanceof HTMLElement)) return;
+		const at = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+		if (where === 'nearest' && at >= 8 && at + el.offsetHeight <= box.clientHeight - 16) return;
+		box.scrollTop += where === 'top' ? at - 8 : at - box.clientHeight / 3;
 	};
-	const currentLink = () => toc?.querySelector('a[aria-current="page"]') ?? null;
+	const currentLink = () => toc?.querySelector('.hb-groups a[aria-current="page"]') ?? null;
+	// the open Article with its group's label above it, where both fit; else the Article a third of the way down
+	const bringCurrent = () => {
+		const link = currentLink();
+		const box = list();
+		if (!(link instanceof HTMLElement) || box === null) return;
+		const label = link.closest('ul')?.previousElementSibling ?? null;
+		if (label instanceof HTMLElement && label.classList.contains('hb-group')) {
+			const span = link.getBoundingClientRect().bottom - label.getBoundingClientRect().top;
+			if (span < box.clientHeight * 0.75) return bringTo(label, 'top');
+		}
+		bringTo(link, 'third');
+	};
 
 	// wide: always open, its button out of sight; narrow: shut until asked
 	const place = () => {
 		if (toc === null) return;
 		toc.open = !narrow.matches;
-		if (!narrow.matches) bring(currentLink());
+		if (!narrow.matches) bringCurrent();
 	};
 	place();
 	narrow.addEventListener('change', place);
@@ -32,7 +44,10 @@
 			if (!toc.open) toc.open = true;
 			return;
 		}
-		if (toc.open) bring(document.querySelector('.hb-sections a[aria-current]') ?? currentLink());
+		if (!toc.open) return;
+		const reading = toc.querySelector('.hb-sections a[aria-current]');
+		if (reading === null) bringCurrent();
+		else bringTo(reading, 'third');
 	});
 	const shut = (focus: boolean) => {
 		if (toc === null || !narrow.matches || !toc.open) return;
@@ -40,7 +55,7 @@
 		if (focus) toc.querySelector('summary')?.focus();
 	};
 	document.addEventListener('keydown', (e) => {
-		if (e.key === 'Escape' && toc?.open && narrow.matches) {
+		if (e.key === 'Escape' && toc?.open && narrow.matches && !e.defaultPrevented) {
 			e.preventDefault();
 			shut(true);
 		}
@@ -50,16 +65,82 @@
 		const target = e.target;
 		if (!(target instanceof Node)) return;
 		if (!toc.contains(target)) shut(false);
-		// a section of this Article scrolls the page under the sheet: the sheet steps aside for it
-		else if (target instanceof Element && target.closest('.hb-sections a')) shut(false);
+	});
+	// focus that leaves the open sheet for the page closes it, so it never covers what has focus
+	toc?.addEventListener('focusout', (e) => {
+		const to = e.relatedTarget;
+		if (to instanceof Node && !toc.contains(to)) shut(false);
 	});
 
-	// the section being read: the last heading of the Article whose top has passed a little below the top of the page
+	// A section followed from the Contents: the sheet steps aside, and focus goes to the section's heading, so the next Tab starts there.
+	toc?.addEventListener('click', (e) => {
+		const link = e.target instanceof Element ? e.target.closest('.hb-sections a[href^="#"]') : null;
+		if (!(link instanceof HTMLAnchorElement)) return;
+		const head = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+		if (head === null) return;
+		if (!head.hasAttribute('tabindex')) head.tabIndex = -1;
+		shut(false);
+		// after the browser has scrolled to it, so focusing moves nothing
+		requestAnimationFrame(() => {
+			head.focus({ preventScroll: true });
+			pin(link);
+		});
+	});
+
+	// The open Article's sections: past eight, the rest wait behind a button, unless the one being read is among them.
+	const nest = toc?.querySelector<HTMLUListElement>('.hb-sections') ?? null;
+	const KEPT = 8;
+	const rest =
+		nest === null ? [] : [...nest.querySelectorAll<HTMLLIElement>(':scope > li')].slice(KEPT);
+	let more: HTMLButtonElement | null = null;
+	const showAll = () => {
+		for (const li of rest) li.hidden = false;
+		more?.closest('li')?.remove();
+		more = null;
+	};
+	if (nest !== null && rest.length > 1) {
+		for (const li of rest) li.hidden = true;
+		const li = document.createElement('li');
+		li.className = 'hb-more';
+		more = document.createElement('button');
+		more.type = 'button';
+		more.textContent = `All ${String(nest.children.length)} sections`;
+		more.addEventListener('click', () => {
+			const next = rest[0]?.querySelector('a');
+			showAll();
+			next?.focus();
+		});
+		li.append(more);
+		nest.append(li);
+	}
+
+	// The section being read: the last heading whose top has passed a little below the top of the page; at the end of the page, the last one on screen, as a short last section never reaches that line.
 	const heads = [...document.querySelectorAll<HTMLElement>('.prose h2[id]')];
 	const sectionLinks = new Map<string, HTMLAnchorElement>();
 	for (const a of document.querySelectorAll<HTMLAnchorElement>('.hb-sections a[href^="#"]'))
 		sectionLinks.set(decodeURIComponent(a.hash.slice(1)), a);
 	let marked: HTMLAnchorElement | null = null;
+	// a link followed, or an address's heading, holds the mark until the page scrolls away from it
+	let pinned = false;
+	const setMark = (link: HTMLAnchorElement | null) => {
+		if (link === marked) return;
+		marked?.removeAttribute('aria-current');
+		link?.setAttribute('aria-current', 'location');
+		marked = link;
+		if (link !== null && rest.some((li) => li.contains(link))) showAll();
+		if (!narrow.matches && link !== null) bringTo(link, 'nearest');
+	};
+	const pin = (link: HTMLAnchorElement | null) => {
+		setMark(link);
+		pinned = link !== null;
+	};
+	const atEnd = () => {
+		const scroller =
+			main !== null && main.scrollHeight > main.clientHeight + 1 ? main : document.scrollingElement;
+		return (
+			scroller === null || scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
+		);
+	};
 	const mark = () => {
 		const top = Math.max(main?.getBoundingClientRect().top ?? 0, 0) + 96;
 		let at: HTMLElement | undefined;
@@ -67,12 +148,11 @@
 			if (h.getBoundingClientRect().top > top) break;
 			at = h;
 		}
-		const link = at === undefined ? null : (sectionLinks.get(at.id) ?? null);
-		if (link === marked) return;
-		marked?.removeAttribute('aria-current');
-		link?.setAttribute('aria-current', 'location');
-		marked = link;
-		if (!narrow.matches && link !== null) bring(link, true);
+		if (atEnd()) {
+			const bottom = Math.min(main?.getBoundingClientRect().bottom ?? innerHeight, innerHeight);
+			for (const h of heads) if (h.getBoundingClientRect().top < bottom - 24) at = h;
+		}
+		setMark(at === undefined ? null : (sectionLinks.get(at.id) ?? null));
 	};
 	if (heads.length > 0 && sectionLinks.size > 0) {
 		let queued = false;
@@ -81,65 +161,156 @@
 			queued = true;
 			requestAnimationFrame(() => {
 				queued = false;
-				mark();
+				// a pinned mark holds for the scroll its own jump made; the next scroll the person makes reads the page again
+				if (pinned) pinned = false;
+				else mark();
 			});
 		};
 		main?.addEventListener('scroll', later, { passive: true });
 		addEventListener('scroll', later, { passive: true });
-		addEventListener('hashchange', later);
-		mark();
+		const fromHash = () => {
+			const link = sectionLinks.get(decodeURIComponent(location.hash.slice(1)));
+			if (link === undefined) mark();
+			else pin(link);
+		};
+		addEventListener('hashchange', fromHash);
+		fromHash();
 	}
 
-	// the filter: an Article stays where its title, its situation or one of its open sections holds every word typed
-	const find = toc?.querySelector<HTMLElement>('.hb-find') ?? null;
-	const field = find?.querySelector('input') ?? null;
-	const none = find?.querySelector('.hb-none') ?? null;
-	if (find !== null && field !== null && toc !== null) {
-		find.hidden = false;
-		const items = [...toc.querySelectorAll<HTMLLIElement>('.hb-groups > ul > li')].map((li) => {
-			const a = li.querySelector('a');
-			return { li, words: `${li.textContent ?? ''} ${a?.title ?? ''}`.toLowerCase() };
-		});
-		const groupHeads = [...toc.querySelectorAll<HTMLElement>('.hb-group')];
-		field.addEventListener('input', () => {
-			const asked = field.value.toLowerCase().split(/\s+/).filter(Boolean);
-			let shown = 0;
-			for (const { li, words } of items) {
-				const keep = asked.every((w) => words.includes(w));
-				li.hidden = !keep;
-				if (keep) shown += 1;
+	// Search: the docs site's dialog, over the same matcher and the same Articles.
+	const opener = document.querySelector<HTMLButtonElement>('.hb-search-open');
+	const dialog = document.querySelector<HTMLDialogElement>('dialog.hb-search');
+	const field = dialog?.querySelector('input') ?? null;
+	const results = dialog?.querySelector<HTMLUListElement>('#hb-results') ?? null;
+	const said = dialog?.querySelector('.hb-said') ?? null;
+	if (opener !== null && dialog !== null && field !== null && results !== null) {
+		opener.hidden = false;
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		let shown: HandbookEntry[] = [];
+		let active = 0;
+		let returnTo: Element | null = null;
+		const go = (entry: HandbookEntry | undefined) => {
+			if (entry !== undefined) location.href = entry.url;
+		};
+		const markActive = () => {
+			[...results.children].forEach((li, i) => {
+				if (!li.id) return;
+				li.setAttribute('aria-selected', String(i === active));
+				if (i === active) {
+					field.setAttribute('aria-activedescendant', li.id);
+					li.scrollIntoView({ block: 'nearest' });
+				}
+			});
+		};
+		const note = (text: string, link: { href: string; words: string } | null) => {
+			const li = document.createElement('li');
+			li.className = 'note';
+			li.append(text);
+			if (link !== null) {
+				const a = document.createElement('a');
+				a.href = link.href;
+				a.textContent = link.words;
+				li.append(' ', a);
 			}
-			for (const h of groupHeads) {
-				const ul = h.nextElementSibling;
-				const empty =
-					ul instanceof HTMLElement && ul.querySelector(':scope > li:not([hidden])') === null;
-				h.hidden = empty;
-				if (ul instanceof HTMLElement) ul.hidden = empty;
+			results.append(li);
+		};
+		const render = () => {
+			const typed = field.value.trim();
+			results.textContent = '';
+			field.removeAttribute('aria-activedescendant');
+			active = 0;
+			shown = rank(HANDBOOK_SEARCH, typed).slice(0, 30);
+			if (said !== null)
+				said.textContent =
+					typed === ''
+						? ''
+						: shown.length === 0
+							? 'No results'
+							: `${String(shown.length)} result${shown.length === 1 ? '' : 's'}`;
+			if (shown.length === 0) {
+				if (typed !== '')
+					note(`Nothing matches “${typed}”.`, {
+						href: document.querySelector<HTMLAnchorElement>('.hb-home')?.href ?? '/handbook',
+						words: 'See every Article'
+					});
+				return;
 			}
-			if (none !== null) none.textContent = shown === 0 ? 'No Article matches.' : '';
-		});
+			shown.forEach((entry, i) => {
+				const li = document.createElement('li');
+				li.id = `hb-result-${String(i)}`;
+				li.setAttribute('role', 'option');
+				li.dataset.at = String(i);
+				const text = document.createElement('span');
+				text.textContent = entry.text;
+				li.append(text);
+				const where = entry.kind === 'heading' ? entry.article : entry.when;
+				if (where !== undefined && where !== '') {
+					const small = document.createElement('small');
+					small.textContent = where;
+					li.append(small);
+				}
+				results.append(li);
+			});
+			markActive();
+		};
+		field.addEventListener('input', render);
 		field.addEventListener('keydown', (e) => {
-			if (e.key === 'Escape' && field.value !== '') {
-				e.stopPropagation();
-				field.value = '';
-				field.dispatchEvent(new Event('input'));
+			if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+				e.preventDefault();
+				if (shown.length === 0) return;
+				active = (active + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
+				markActive();
 			} else if (e.key === 'Enter') {
-				const first = toc.querySelector<HTMLAnchorElement>(
-					'.hb-groups > ul > li:not([hidden]) > a'
-				);
-				if (first !== null) first.click();
+				e.preventDefault();
+				go(shown[active]);
+			} else if (e.key === 'Escape') {
+				// a search field with text takes the first Escape to clear itself; the dialog closes on the next
+				e.preventDefault();
+				e.stopPropagation();
+				if (field.value !== '') {
+					field.value = '';
+					render();
+				} else dialog.close();
 			}
 		});
+		results.addEventListener('click', (e) => {
+			const li = e.target instanceof Element ? e.target.closest('li[data-at]') : null;
+			if (li instanceof HTMLElement) go(shown[Number(li.dataset.at)]);
+		});
+		results.addEventListener('mousemove', (e) => {
+			const li = e.target instanceof Element ? e.target.closest('li[data-at]') : null;
+			if (li instanceof HTMLElement && Number(li.dataset.at) !== active) {
+				active = Number(li.dataset.at);
+				markActive();
+			}
+		});
+		dialog.addEventListener('close', () => {
+			if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
+			returnTo = null;
+		});
+		dialog.addEventListener('click', (e) => {
+			if (e.target === dialog) dialog.close();
+		});
+		const open = () => {
+			if (dialog.open) return;
+			returnTo = document.activeElement;
+			shut(false);
+			field.value = '';
+			render();
+			dialog.showModal();
+			field.focus();
+		};
+		opener.addEventListener('click', open);
 		document.addEventListener('keydown', (e) => {
 			const typing =
 				e.target instanceof HTMLElement &&
 				(e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
-			const k = e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey);
-			if (!k && (e.key !== '/' || typing || e.metaKey || e.ctrlKey || e.altKey)) return;
+			const k =
+				(mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k';
+			const slash = e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey;
+			if (!k && !slash) return;
 			e.preventDefault();
-			if (narrow.matches) toc.open = true;
-			field.focus();
-			field.select();
+			open();
 		});
 	}
 }

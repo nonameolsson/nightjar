@@ -11,7 +11,7 @@ export const STYLE = `
 /* a theme the switch holds (src/browser/theme.ts) outranks the machine's scheme: the same two token sets, which a spec holds equal to the blocks above */
 :root[data-theme="light"] { color-scheme: light; --canvas: #f6f5f3; --bg: #ffffff; --surface-2: #f7f6f4; --surface-3: #eeede9; --side-hover: #ecebe7; --side-on: #e6e5e0; --ink: #262522; --muted: #66655f; --line: #ebe9e5; --line-strong: #dcdad4; --accent: #5753c6; --on-accent: #ffffff; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --code-keyword: #1f1e1b; --code-string: #54534e; --code-number: #54534e; --code-comment: #5e5d58; --tint: 8%; --wash: 6%; --wash-strong: 10%; --edge: 32%; --scrim: rgba(24, 23, 20, 0.18); --shadow-pop: 0 0 0 1px rgba(24, 23, 20, 0.05), 0 4px 8px rgba(24, 23, 20, 0.06), 0 16px 40px rgba(24, 23, 20, 0.14); --shadow-card: 0 1px 2px rgba(24, 23, 20, 0.05); --shadow-panel: 0 1px 3px rgba(24, 23, 20, 0.04); }
 :root[data-theme="dark"] { color-scheme: dark; --canvas: #131312; --bg: #1b1b1a; --surface-2: #222221; --surface-3: #2b2b29; --side-hover: #1e1e1d; --side-on: #262625; --ink: #e6e5e1; --muted: #9e9d97; --line: #2b2b29; --line-strong: #3a3a37; --accent: #8f8bf2; --on-accent: #131312; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #1b1b1a; --code-keyword: #f0efeb; --code-string: #c2c1bc; --code-number: #c2c1bc; --code-comment: #b0afaa; --tint: 12%; --wash: 9%; --wash-strong: 14%; --edge: 40%; --scrim: rgba(0, 0, 0, 0.45); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5); --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3); --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.3); }
-:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); }
+:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); --line-control: color-mix(in oklab, var(--ink) 52%, var(--canvas)); }
 * { box-sizing: border-box; }
 body { background-color: var(--canvas); color: var(--ink); font: 13px/1.45 var(--sans); font-feature-settings: 'tnum' 1; -webkit-font-smoothing: antialiased; margin: 0; display: grid; grid-template-areas: "side top" "side main"; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; --gut: 28px; }
 ::selection { background: var(--accent-bg); }
@@ -95,18 +95,25 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .how-links a:hover { background: var(--surface-2); }
 .how-links a:focus-visible, .how-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .how-more { color: var(--accent); font-size: 13px; font-weight: 500; text-underline-offset: 3px; }
-/* the Handbook's sidebar: its head (the mark, the way back, the Handbook) stays put and its Contents scroll under it, the filter at their top; three steps of the Contents: a group's heading as the app sidebar's (.side-h), its Articles in Ink, and the open Article's sections stepped in on a Hairline guide, the one being read on the accent; the open Article carries an accent dot as well as its fill */
+/* the Handbook's sidebar: its head (the mark, the way back, the Handbook, Search) stays put and its Contents scroll under it, the theme switch held at their foot; three steps of the Contents: a group's label as the app sidebar's (.side-h), its Articles in Ink, and the open Article's sections stepped in on a Hairline guide, the one being read on the accent; the current page carries an accent dot as well as its fill */
 .hb-side { overflow: hidden; padding-bottom: 0; }
 .hb-head { display: flex; flex: none; flex-direction: column; gap: 10px; }
 .hb-head .side-in { flex: none; }
-.hb-toc { flex: 1 1 auto; margin: 0 -10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 24px; }
+.hb-toc { display: block; flex: 1 1 auto; margin: 0 -10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px; }
 .hb-toc > summary { display: none; }
-.hb-find { background: var(--canvas); padding: 4px 0 2px; position: sticky; top: 0; z-index: 1; }
-.hb-find input { appearance: none; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font: inherit; height: 28px; padding: 0 8px; width: 100%; }
-.hb-find input::placeholder { color: var(--muted); }
-.hb-find input:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent-bg); outline-offset: 0; }
-.hb-none { color: var(--muted); font-size: 12px; margin: 10px 8px 0; }
-.hb-none:empty { display: none; }
+/* shut in the markup, so a narrow window without the script is not covered by them; a wide one shows them all the same */
+@media (min-width: 1100px) {
+	.hb-toc::details-content { content-visibility: visible; }
+}
+.hb-sheet { display: flex; flex: 1 0 auto; flex-direction: column; }
+.hb-groups { flex: 1 0 auto; padding-bottom: 16px; }
+.hb-foot { background: var(--canvas); bottom: 0; margin: 0 -10px; padding: 10px; position: sticky; }
+.hb-search-open { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; color: var(--muted); cursor: pointer; display: flex; font: inherit; gap: 8px; height: 30px; padding: 0 6px 0 8px; text-align: left; }
+.hb-search-open[hidden] { display: none; }
+.hb-search-open:hover { color: var(--ink); }
+.hb-search-open::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='7' cy='7' r='4.25'/%3E%3Cpath d='m10.25 10.25 3.25 3.25'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+.hb-search-open kbd, .hb-search kbd { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 4px; color: var(--muted); font: 11px/16px var(--mono); padding: 0 5px; }
+.hb-search-open kbd { margin-left: auto; }
 .hb-side a { height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; }
 .side a.hb-back { color: var(--muted); font-size: 13px; }
 .side a.hb-back:hover { color: var(--ink); }
@@ -114,7 +121,7 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-home { font-weight: 500; }
 .hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 18px 8px 4px; }
 .hb-groups ul { list-style: none; margin: 0; padding: 0; }
-.hb-groups a[aria-current="page"]::after { background: var(--accent); border-radius: 50%; content: ""; flex: none; height: 6px; margin-left: auto; width: 6px; }
+.hb-side a[aria-current="page"]::after { background: var(--accent); border-radius: 50%; content: ""; flex: none; height: 6px; margin-left: auto; width: 6px; }
 .hb-side code { background: none; border: 0; font-family: var(--mono); font-size: 12px; padding: 0; }
 .hb-groups .hb-sections { margin: 4px 0 8px 15px; }
 .hb-sections li { border-left: 1px solid var(--line-strong); }
@@ -122,9 +129,35 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .side .hb-sections a { border-radius: 0 6px 6px 0; color: var(--muted); font-size: 12.5px; min-height: 24px; padding: 3px 8px 3px 11px; }
 .side .hb-sections a:hover, .side .hb-sections a[aria-current] { color: var(--ink); }
 .side .hb-sections a[aria-current] { font-weight: 500; }
+.hb-sections li.hb-more { border-left-style: dashed; }
+.hb-more button { background: none; border: 0; border-radius: 0 6px 6px 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px; min-height: 24px; padding: 3px 8px 3px 11px; text-align: left; width: 100%; }
+.hb-more button:hover { background: var(--side-hover); color: var(--ink); }
+/* Search: the docs site's dialog, on Paper over a faint veil, its results a list the arrow keys move through */
+.hb-search { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); color: var(--ink); margin: 12vh auto auto; max-height: min(32rem, 76dvh); padding: 0; width: min(36rem, calc(100vw - 24px)); }
+.hb-search[open] { display: flex; flex-direction: column; }
+.hb-search::backdrop { background: color-mix(in oklab, var(--ink) 18%, transparent); }
+.hb-search input { appearance: none; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; color: var(--ink); flex: none; font: inherit; font-size: 15px; height: 48px; outline: none; padding: 0 16px; width: 100%; }
+.hb-search input:focus-visible { border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.hb-search input::placeholder { color: var(--muted); }
+.hb-search ul { flex: 1 1 auto; list-style: none; margin: 0; min-height: 0; overflow-y: auto; padding: 6px; }
+.hb-search ul:empty { display: none; }
+.hb-search li[role="option"] { border-radius: 6px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; }
+.hb-search li[aria-selected="true"] { background: var(--side-on); }
+.hb-search li small { color: var(--muted); font-size: 12px; }
+.hb-search li.note { color: var(--muted); padding: 12px 10px; }
+.hb-search li.note a { color: var(--accent); }
+.hb-search-keys { border-top: 1px solid var(--line); color: var(--muted); flex: none; font-size: 12px; margin: 0; padding: 8px 16px; }
+.hb-search-keys kbd { margin-right: 2px; }
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {
 	.hb-side .mark { font-size: 0; gap: 0; }
+	/* the Contents keep their drawn lines and name themselves to a screen reader alone, so the way back and the Handbook keep their words */
+	.hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }
+	.hb-toc-word { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+}
+/* a touch screen has no keys to name */
+@media (pointer: coarse) {
+	.hb-search-open kbd, .hb-search-keys { display: none; }
 }
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
 .prose h1 { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 16px; }
@@ -187,19 +220,21 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
 	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
-	/* the Handbook's sidebar in the top bar: the head's links join its row, and the Contents are a button at its end that opens them as a sheet under it */
+	/* the Handbook's sidebar in the top bar: the head's links join its row, then Search and the Contents, a button naming the open Article that opens them as a sheet under it */
 	.hb-side { overflow: visible; position: relative; }
 	.hb-head { display: contents; }
 	.hb-head .side-in { flex: 0 1 auto; }
-	.hb-toc { flex: none; margin: 0 0 0 auto; overflow: visible; padding: 0; }
-	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; padding: 0 10px 0 8px; user-select: none; }
+	.hb-search-open { flex: none; margin-left: auto; }
+	.hb-toc { display: block; flex: 0 1 auto; margin: 0; min-width: 0; overflow: visible; padding: 0; }
+	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; max-width: 22rem; padding: 0 10px 0 8px; user-select: none; white-space: nowrap; }
 	.hb-toc > summary::-webkit-details-marker { display: none; }
 	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h7'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+	.hb-toc-at { color: var(--muted); font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.hb-toc > summary:hover { background: var(--side-hover); }
 	.hb-toc[open] > summary { background: var(--side-on); }
 	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-	.hb-sheet { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 16px; position: absolute; right: var(--gut); top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
-	.hb-find { background: var(--bg); padding-top: 10px; }
+	.hb-sheet { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); display: block; max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 10px; position: absolute; right: var(--gut); top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
+	.hb-foot { background: var(--surface-2); }
 	/* the bar lays its lists out as a row; the sheet's stay a column */
 	.side .hb-sheet ul { display: block; }
 	.side .hb-sheet a { flex: none; }
@@ -2031,7 +2066,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .side .hb-sections a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
@@ -2060,11 +2095,15 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	#scroll { overflow: visible; }
 	/* the navigation scrolls away with the content, as tall as its entries and no taller */
 	.side { align-self: start; }
+	/* but the Handbook's bar stays, as it holds the Contents and Search */
+	.hb-side { position: sticky; top: 0; z-index: 10; }
 }
 @media (max-width: 760px) {
 	.side a.hb-back, .side a.hb-home { flex: none; }
-	/* a finger's reach for the bar's three: the way back, the Handbook and the Contents */
-	.side a.hb-back, .side a.hb-home, .hb-toc > summary { min-height: 44px; }
+	/* a finger's reach for the bar's four: the way back, the Handbook, Search and the Contents; Search keeps its glass alone, the Contents their word alone */
+	.side a.hb-back, .side a.hb-home, .hb-toc > summary, .hb-search-open { min-height: 44px; }
+	.hb-search-open { justify-content: center; min-width: 44px; padding: 0; }
+	.hb-search-word, .hb-search-open kbd, .hb-toc-at { display: none; }
 	.hb-sheet { left: 8px; right: 8px; width: auto; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: 20px; }
