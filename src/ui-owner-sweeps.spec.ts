@@ -41,10 +41,18 @@ afterEach(async () => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
+// the instant the grid is drawn at, and the earlier one the Features' drafts were logged at
+const AT = new Date(Date.UTC(2026, 9, 30, 9, 0));
+const LOGGED = new Date(Date.UTC(2026, 9, 30, 6, 0));
+
 // The Sweep on a fake GitHub, with each repo's folder recorded as the person's run has it.
 async function sweeping() {
 	const github = new FakeGitHub('o/app', 'ann');
-	const made = await ownerSweep(github, (repo) => join(dir, repo.split('/').at(-1) ?? repo));
+	const made = await ownerSweep(
+		github,
+		(repo) => join(dir, repo.split('/').at(-1) ?? repo),
+		LOGGED
+	);
 	for (const repo of made.repos) recordRepo(home, repo);
 	return github;
 }
@@ -109,16 +117,15 @@ async function drawn(github: FakeGitHub, reach: 'repo' | 'owner'): Promise<strin
 		root: checkout,
 		repos: () => recordedRepos(home)
 	})();
-	const at = new Date(Date.UTC(2026, 9, 30, 9, 0));
 	return renderPanels(
 		checkout,
-		readFactory(checkout, { now: () => at, alive: () => true }),
+		readFactory(checkout, { now: () => AT, alive: () => true }),
 		undefined,
 		undefined,
 		false,
 		undefined,
 		undefined,
-		{ repos: [], now: at, sweeps: { reads, fault: null } }
+		{ repos: [], now: AT, sweeps: { reads, fault: null } }
 	).toString();
 }
 

@@ -2041,11 +2041,15 @@ if (scenario === 'sweep') {
 // `github-sweep`: the Fleet's Sweep grid on GitHub with `tracker.reach` "owner" (docs/adr/0026): one Sweep of the owner `acme` over six repos, read through the run's own GitHub adapters over a fake GitHub with a repo for each, in the states a row can show (no draft, red Pull checks, merged and in release by its merge commit or by a `-x` line, merged and not yet, merged with no release branch).
 if (scenario === 'github-sweep') {
 	const github = new FakeGitHub('acme/app', 'ann');
-	const made = await ownerSweep(github, () => {
-		const dir = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-repo-'));
-		siblings.push(dir);
-		return dir;
-	});
+	const made = await ownerSweep(
+		github,
+		() => {
+			const dir = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-repo-'));
+			siblings.push(dir);
+			return dir;
+		},
+		new Date(now.getTime() - 3 * 60 * 60_000)
+	);
 	repos.push(...made.repos);
 	writeFileSync(
 		join(root, 'factory.json'),

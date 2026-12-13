@@ -268,6 +268,8 @@ export class FakeGitHub {
 	// whether the owner is an organization, as against a user
 	private organization = false;
 	private archived = false;
+	// whether the repo is private (`makePrivate`)
+	private hidden = false;
 	// the commit each branch points at, as pushed
 	private readonly heads = new Map<string, string>();
 	// the commits each branch holds that its base lacks, oldest first, as pushed
@@ -656,6 +658,11 @@ export class FakeGitHub {
 		this.archived = true;
 	}
 
+	// The repo is private, so `users/<owner>/repos`, which lists only public repos, leaves it out; the organization's listing and the signed-in person's own hold it.
+	makePrivate(): void {
+		this.hidden = true;
+	}
+
 	// The repo's issue statuses become `names`, in order; Done, Not planned and Duplicate close the issue they are set on. With none (null) the repo has no issue statuses, and `planning-statuses` answers 404.
 	setIssueStatuses(names: readonly string[] | null): void {
 		this.planning =
@@ -945,7 +952,7 @@ export class FakeGitHub {
 		return undefined;
 	}
 
-	// What GitHub says of the owner of this repo and of the repos it lists: `users/o` for the account, and the repos of it (this one and its siblings) under `orgs/o/repos` for an organization, `user/repos` for the signed-in person's own, and `users/o/repos` for another user's.
+	// What GitHub says of the owner of this repo and of the repos it lists: `users/o` for the account, and the repos of it (this one and its siblings) under `orgs/o/repos` for an organization and `user/repos` for the signed-in person's own, private ones too, and under `users/o/repos`, for a user or an organization, the public ones alone.
 	private accountRoute(call: GhCall): Run | undefined {
 		if (call.method !== 'GET') return undefined;
 		const owner = this.repo.split('/')[0] ?? '';
@@ -954,17 +961,17 @@ export class FakeGitHub {
 		if (path === `users/${mine}`) {
 			return ok({ login: owner, type: this.organization ? 'Organization' : 'User' });
 		}
+		const publicOnly = path === `users/${mine}/repos`;
 		const lists =
 			path === `orgs/${mine}/repos`
 				? this.organization
 				: path === 'user/repos'
 					? mine === this.person.toLowerCase()
-					: path === `users/${mine}/repos` && !this.organization;
+					: publicOnly;
 		if (!lists) return path.endsWith('/repos') ? NOT_FOUND : undefined;
-		const all = [this, ...this.siblings.values()].map((fake) => ({
-			full_name: fake.repo,
-			archived: fake.archived
-		}));
+		const all = [this, ...this.siblings.values()]
+			.filter((fake) => !(publicOnly && fake.hidden))
+			.map((fake) => ({ full_name: fake.repo, archived: fake.archived }));
 		return ok(page(all, call.query));
 	}
 

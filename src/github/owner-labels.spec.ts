@@ -23,17 +23,24 @@ describe('reposOfOwner', () => {
 		expect(await reposOfOwner(github.gh, 'o', 'ann')).toEqual(['o/r', 'o/new']);
 	});
 
-	it('lists an organization through orgs/', async () => {
+	// a listing of the owner's public repos alone would leave out the private one
+	it("lists an organization's private repos too", async () => {
 		const github = new FakeGitHub('o/r', 'ann');
 		github.ownedByOrganization();
-		expect(await reposOfOwner(github.gh, 'o', 'ann')).toEqual(['o/r']);
-		expect(github.calls.some((c) => c.path === 'orgs/o/repos')).toBe(true);
+		github.other('o/secret').makePrivate();
+		expect(await reposOfOwner(github.gh, 'o', 'ann')).toEqual(['o/r', 'o/secret']);
 	});
 
-	it("lists the signed-in person's own repos through user/repos", async () => {
+	it("lists the signed-in person's own private repos too", async () => {
 		const github = new FakeGitHub('ann/r', 'ann');
-		expect(await reposOfOwner(github.gh, 'ann', 'ann')).toEqual(['ann/r']);
-		expect(github.calls.some((c) => c.path === 'user/repos')).toBe(true);
+		github.other('ann/secret').makePrivate();
+		expect(await reposOfOwner(github.gh, 'ann', 'ann')).toEqual(['ann/r', 'ann/secret']);
+	});
+
+	it("lists another user's public repos alone, as GitHub shows no more", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.other('o/secret').makePrivate();
+		expect(await reposOfOwner(github.gh, 'o', 'ann')).toEqual(['o/r']);
 	});
 });
 

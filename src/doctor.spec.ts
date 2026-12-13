@@ -194,12 +194,16 @@ describe('nightjar doctor', () => {
 			);
 		});
 
-		it('lists the repos of an owner that is an organization through the organization', async () => {
+		it("checks an organization's private repos too", async () => {
 			committed(github);
 			github.ownedByOrganization();
+			// only the organization's own listing holds a private repo
+			const secret = github.other('o/secret');
+			secret.makePrivate();
+			committed(secret);
 			expect(await start()).toBe(0);
-			expect(github.calls.some((c) => c.path === 'orgs/o/repos')).toBe(true);
 			expect(labelsLine()).toContain('o/r: ');
+			expect(labelsLine()).toContain('o/secret: ');
 		});
 
 		it('warns, and fails nothing, when the repos cannot be listed', async () => {

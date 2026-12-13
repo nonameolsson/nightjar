@@ -13,6 +13,16 @@ import {
 	type RepoReach
 } from './repo-line.js';
 
+// a long run of spaces and tabs, as a pasted line may end in
+const RUN = ' \t'.repeat(50_000);
+
+// what `read` gives, and how many milliseconds it took
+function timed<T>(read: () => T): { value: T; ms: number } {
+	const start = performance.now();
+	const value = read();
+	return { value, ms: performance.now() - start };
+}
+
 describe('the **Repo:** line', () => {
 	it('reads back the repo it writes', () => {
 		expect(repoOf(`A Feature.\n\n${repoLine('contoso/Fabrikam/app')}\n`)).toEqual({
@@ -29,6 +39,24 @@ describe('the **Repo:** line', () => {
 	it('is null when the body has no such line, and never reads the Sweep’s **Repos:** line', () => {
 		expect(repoOf('A Feature for no repo.\n\nA report on the repo: none.')).toBeNull();
 		expect(repoOf('**Repos:** o/a, o/b')).toBeNull();
+	});
+
+	// a pattern in which two parts can take the same spaces tries every split of the run, quadratic in its length: the pattern before took 24 seconds over this run
+	it('reads a line with a long run of spaces or tabs in linear time', () => {
+		const lines: [string, unknown][] = [
+			[
+				`**Repo:** o/app${RUN}x`,
+				{ fault: `its \`**Repo:**\` line names \`o/app${RUN}x\`, which is no repo name` }
+			],
+			[`**Repo:** o/app${RUN}\n\nMore.`, { repo: 'o/app' }],
+			[`**Repo:**${RUN}o/app`, { repo: 'o/app' }],
+			[`**Repo:**${RUN}`, { fault: 'its `**Repo:**` line names no repo' }]
+		];
+		for (const [line, read] of lines) {
+			const took = timed(() => repoOf(line));
+			expect(took.value, JSON.stringify(line.slice(0, 20))).toEqual(read);
+			expect(took.ms).toBeLessThan(500);
+		}
 	});
 
 	it('is a fault when the line names no repo or something that is no repo name', () => {
@@ -61,6 +89,15 @@ describe('the **Repos:** line of a Sweep', () => {
 		expect(reposOf('**Repos:** a, a/b/c/d')).toEqual({
 			fault: 'its `**Repos:**` line names `a/b/c/d`, which is no repo name'
 		});
+	});
+
+	it('reads a line with a long run of spaces or tabs in linear time', () => {
+		const lines = [`**Repos:** a${RUN}b`, `**Repos:** a, b${RUN}\n\nMore.`, `**Repos:**${RUN}a, b`];
+		for (const line of lines) {
+			const took = timed(() => reposOf(line));
+			expect(took.value, JSON.stringify(line.slice(0, 20))).toEqual({ repos: ['a', 'b'] });
+			expect(took.ms).toBeLessThan(500);
+		}
 	});
 
 	it('is left out of the spec a Feature carries', () => {

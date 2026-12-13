@@ -40,10 +40,11 @@ export interface OwnerSweep {
 //   lib   merged, its change in release by a `git cherry-pick -x` line
 //   svc   merged, not yet in release: release/1.0 was cut before it, and nothing was picked
 //   shop  merged, and the repo has no release/ branch
-// `rootOf` names the folder of a repo, where its Logbook of the pull request its Feature opened is written.
+// `rootOf` names the folder of a repo, where its Logbook of the pull request its Feature opened is written, stamped `at`.
 export async function ownerSweep(
 	github: FakeGitHub,
-	rootOf: (repo: string) => string
+	rootOf: (repo: string) => string,
+	at: Date
 ): Promise<OwnerSweep> {
 	const owner = github.repo.split('/')[0] ?? '';
 	const full = (name: string) => `${owner}/${name}`;
@@ -83,7 +84,7 @@ export async function ownerSweep(
 		const root = rootOf(full(name));
 		mkdirSync(join(root, '.factory'), { recursive: true });
 		fileLogbook(root).write({
-			at: new Date().toISOString(),
+			at: at.toISOString(),
 			feature: `${full(name)}#1`,
 			kind: 'pullOpened',
 			url,
