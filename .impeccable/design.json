@@ -1,67 +1,112 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-10T09:32:34Z",
+	"generatedAt": "2026-12-13T08:16:53Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
+			"light.canvas": {
+				"role": "neutral",
+				"displayName": "Canvas",
+				"canonical": "#f6f5f3",
+				"tonalRamp": [
+					"#161615",
+					"#333331",
+					"#535251",
+					"#757472",
+					"#999896",
+					"#b8b7b5",
+					"#d8d7d5",
+					"#f2f2f1"
+				]
+			},
 			"light.bg": {
 				"role": "neutral",
 				"displayName": "Paper",
 				"canonical": "#ffffff",
 				"tonalRamp": [
-					"#262626",
-					"#434343",
-					"#616161",
-					"#7e7e7e",
-					"#9b9b9b",
-					"#b8b8b8",
-					"#d5d5d5",
+					"#161616",
+					"#333333",
+					"#525252",
+					"#747474",
+					"#989898",
+					"#b7b7b7",
+					"#d7d7d7",
 					"#f2f2f2"
 				]
 			},
 			"light.surface-2": {
 				"role": "neutral",
-				"displayName": "Paper Wash",
-				"canonical": "#f7f7f5",
+				"displayName": "Surface 2",
+				"canonical": "#f7f6f4",
 				"tonalRamp": [
-					"#292923",
-					"#49493e",
-					"#696958",
-					"#898972",
-					"#a4a491",
-					"#bfbfb1",
-					"#dadad1",
-					"#f4f4f1"
+					"#161615",
+					"#333331",
+					"#535251",
+					"#757472",
+					"#999896",
+					"#b8b7b5",
+					"#d8d7d5",
+					"#f2f2f1"
 				]
 			},
 			"light.surface-3": {
 				"role": "neutral",
-				"displayName": "Paper Shade",
-				"canonical": "#efeeec",
+				"displayName": "Surface 3",
+				"canonical": "#eeede9",
 				"tonalRamp": [
-					"#282724",
-					"#48453f",
-					"#67635a",
-					"#868175",
-					"#a29d93",
-					"#bebab2",
-					"#d9d6d2",
-					"#f3f3f1"
+					"#161615",
+					"#343330",
+					"#53524f",
+					"#757471",
+					"#999895",
+					"#b8b7b3",
+					"#d8d7d3",
+					"#f2f2f0"
+				]
+			},
+			"light.side-hover": {
+				"role": "neutral",
+				"displayName": "Sidebar Hover",
+				"canonical": "#ecebe7",
+				"tonalRamp": [
+					"#161615",
+					"#343330",
+					"#53524f",
+					"#757471",
+					"#999895",
+					"#b8b7b3",
+					"#d8d7d3",
+					"#f2f2f0"
+				]
+			},
+			"light.side-on": {
+				"role": "neutral",
+				"displayName": "Sidebar Current",
+				"canonical": "#e6e5e0",
+				"tonalRamp": [
+					"#161614",
+					"#34332f",
+					"#53534e",
+					"#757470",
+					"#999894",
+					"#b8b7b3",
+					"#d8d7d3",
+					"#f2f2ef"
 				]
 			},
 			"light.ink": {
 				"role": "neutral",
 				"displayName": "Ink",
-				"canonical": "#37352f",
+				"canonical": "#262522",
 				"tonalRamp": [
-					"#292824",
-					"#48463f",
-					"#67645a",
-					"#858176",
-					"#a19e95",
-					"#bcbab4",
-					"#d7d6d3",
-					"#f3f3f2"
+					"#161615",
+					"#343330",
+					"#54524f",
+					"#767471",
+					"#999894",
+					"#b9b7b3",
+					"#d9d7d3",
+					"#f2f2f0"
 				]
 			},
 			"light.muted": {
@@ -69,89 +114,74 @@
 				"displayName": "Muted",
 				"canonical": "#66655f",
 				"tonalRamp": [
-					"#272725",
-					"#454541",
-					"#64635d",
-					"#82817a",
-					"#9e9d98",
-					"#bab9b6",
-					"#d6d6d4",
-					"#f3f2f2"
+					"#161614",
+					"#34332e",
+					"#54534d",
+					"#76756e",
+					"#999892",
+					"#b9b8b1",
+					"#d9d8d1",
+					"#f2f2ee"
 				]
 			},
 			"light.line": {
 				"role": "neutral",
 				"displayName": "Hairline",
-				"canonical": "#e9e9e7",
+				"canonical": "#ebe9e5",
 				"tonalRamp": [
-					"#272725",
-					"#454541",
-					"#64645d",
-					"#828279",
-					"#9f9f97",
-					"#bbbbb5",
-					"#d7d7d3",
-					"#f3f3f2"
+					"#171615",
+					"#343330",
+					"#54524f",
+					"#767471",
+					"#9a9894",
+					"#b9b7b3",
+					"#d9d7d3",
+					"#f3f2f0"
+				]
+			},
+			"light.line-strong": {
+				"role": "neutral",
+				"displayName": "Hairline Strong",
+				"canonical": "#dcdad4",
+				"tonalRamp": [
+					"#171614",
+					"#34332e",
+					"#54524d",
+					"#76746f",
+					"#9a9893",
+					"#b9b7b1",
+					"#d9d7d1",
+					"#f3f2ef"
 				]
 			},
 			"light.accent": {
 				"role": "primary",
-				"displayName": "Focus Blue",
-				"canonical": "#1d76cf",
+				"displayName": "Indigo Accent",
+				"canonical": "#5753c6",
 				"tonalRamp": [
-					"#11263b",
-					"#19436e",
-					"#1d61a4",
-					"#217eda",
-					"#569bdf",
-					"#8ab8e6",
-					"#bbd5ef",
-					"#ebf2fa"
+					"#110c3c",
+					"#2b1287",
+					"#453dae",
+					"#6462d7",
+					"#8588ff",
+					"#a3a8ff",
+					"#c2c9ff",
+					"#e5ecff"
 				]
 			},
-			"light.ask": {
-				"role": "secondary",
-				"displayName": "Needs-Person Amber",
-				"canonical": "#956a0a",
+			"light.on-accent": {
+				"role": "neutral",
+				"displayName": "On Accent",
+				"canonical": "#ffffff",
 				"tonalRamp": [
-					"#41300c",
-					"#7b580c",
-					"#af7e12",
-					"#dba120",
-					"#e1b654",
-					"#e8ca88",
-					"#f1e0ba",
-					"#faf5ea"
-				]
-			},
-			"light.blue": {
-				"role": "tertiary",
-				"displayName": "Building Blue",
-				"canonical": "#337ea9",
-				"tonalRamp": [
-					"#172a35",
-					"#254c62",
-					"#2f6e92",
-					"#3e8fbe",
-					"#6ba8ca",
-					"#98c1d8",
-					"#c3dae7",
-					"#edf4f8"
-				]
-			},
-			"light.blue-ink": {
-				"role": "tertiary",
-				"displayName": "Building Blue Ink",
-				"canonical": "#306e92",
-				"tonalRamp": [
-					"#000d1a",
-					"#03283c",
-					"#194761",
-					"#2f6889",
-					"#5289ac",
-					"#7dacca",
-					"#a9cfe9",
-					"#d5f3ff"
+					"#161616",
+					"#333333",
+					"#525252",
+					"#747474",
+					"#989898",
+					"#b7b7b7",
+					"#d7d7d7",
+					"#f2f2f2"
 				]
 			},
 			"light.built": {
@@ -159,44 +189,14 @@
 				"displayName": "Built Green",
 				"canonical": "#1d7f52",
 				"tonalRamp": [
-					"#133928",
-					"#1b6b47",
-					"#299965",
-					"#3bc183",
-					"#68cd9f",
-					"#96dabb",
-					"#c1e9d7",
-					"#ecf8f3"
-				]
-			},
-			"light.purple": {
-				"role": "tertiary",
-				"displayName": "Queue Violet",
-				"canonical": "#9065b0",
-				"tonalRamp": [
-					"#281e2f",
-					"#463255",
-					"#65457c",
-					"#8357a5",
-					"#9f7cba",
-					"#bba3cd",
-					"#d7cae1",
-					"#f3eff6"
-				]
-			},
-			"light.gray": {
-				"role": "tertiary",
-				"displayName": "Shelf Grey",
-				"canonical": "#787774",
-				"tonalRamp": [
-					"#272626",
-					"#444442",
-					"#62615f",
-					"#807f7c",
-					"#9c9c99",
-					"#b9b8b7",
-					"#d6d5d5",
-					"#f2f2f2"
+					"#001d0c",
+					"#00421a",
+					"#006439",
+					"#2a885a",
+					"#53ad7d",
+					"#74cd9c",
+					"#94eebb",
+					"#d3fee4"
 				]
 			},
 			"light.fault": {
@@ -204,29 +204,554 @@
 				"displayName": "Fault Red",
 				"canonical": "#be353a",
 				"tonalRamp": [
-					"#361718",
-					"#622427",
-					"#922f33",
-					"#c4373c",
-					"#d06569",
-					"#dc9497",
-					"#e9c1c2",
-					"#f8eced"
+					"#340002",
+					"#730000",
+					"#9c081e",
+					"#c63d40",
+					"#f06463",
+					"#ff8581",
+					"#ffa5a0",
+					"#ffdcd6"
+				]
+			},
+			"light.ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber",
+				"canonical": "#956a0a",
+				"tonalRamp": [
+					"#231200",
+					"#502800",
+					"#724900",
+					"#976c0e",
+					"#bd903e",
+					"#ddaf5f",
+					"#ffcf7f",
+					"#ffeec8"
 				]
 			},
 			"light.pending": {
 				"role": "neutral",
-				"displayName": "Pending",
+				"displayName": "Pending Grey",
 				"canonical": "#a3a29e",
 				"tonalRamp": [
-					"#272726",
-					"#454442",
-					"#63625e",
-					"#81807b",
-					"#9d9c98",
-					"#bab9b6",
-					"#d6d6d4",
-					"#f3f2f2"
+					"#161615",
+					"#343330",
+					"#53524f",
+					"#757471",
+					"#999894",
+					"#b8b7b3",
+					"#d8d7d3",
+					"#f2f2f0"
+				]
+			},
+			"light.blue": {
+				"role": "tertiary",
+				"displayName": "Building Blue",
+				"canonical": "#337ea9",
+				"tonalRamp": [
+					"#001929",
+					"#00385e",
+					"#005982",
+					"#317ca7",
+					"#58a1ce",
+					"#77c1ef",
+					"#97e2ff",
+					"#d4f8ff"
+				]
+			},
+			"light.blue-ink": {
+				"role": "tertiary",
+				"displayName": "Building Blue Ink",
+				"canonical": "#306e92",
+				"tonalRamp": [
+					"#011827",
+					"#003858",
+					"#17597c",
+					"#3e7ca0",
+					"#63a0c7",
+					"#82c0e8",
+					"#a1e1ff",
+					"#d8f7ff"
+				]
+			},
+			"light.purple": {
+				"role": "tertiary",
+				"displayName": "Purple",
+				"canonical": "#9065b0",
+				"tonalRamp": [
+					"#1e0c2a",
+					"#451a60",
+					"#663c84",
+					"#8a5fa9",
+					"#ae83d0",
+					"#cea2f1",
+					"#efc1ff",
+					"#fee7ff"
+				]
+			},
+			"light.gray": {
+				"role": "neutral",
+				"displayName": "Gray",
+				"canonical": "#787774",
+				"tonalRamp": [
+					"#161615",
+					"#343330",
+					"#535250",
+					"#757471",
+					"#999895",
+					"#b8b7b4",
+					"#d8d7d4",
+					"#f2f2f0"
+				]
+			},
+			"light.on-fill": {
+				"role": "neutral",
+				"displayName": "On Fill",
+				"canonical": "#ffffff",
+				"tonalRamp": [
+					"#161616",
+					"#333333",
+					"#525252",
+					"#747474",
+					"#989898",
+					"#b7b7b7",
+					"#d7d7d7",
+					"#f2f2f2"
+				]
+			},
+			"light.code-keyword": {
+				"role": "neutral",
+				"displayName": "Code Keyword",
+				"canonical": "#1f1e1b",
+				"tonalRamp": [
+					"#161615",
+					"#343330",
+					"#54524f",
+					"#767471",
+					"#999894",
+					"#b9b7b3",
+					"#d9d7d3",
+					"#f2f2f0"
+				]
+			},
+			"light.code-string": {
+				"role": "neutral",
+				"displayName": "Code String",
+				"canonical": "#54534e",
+				"tonalRamp": [
+					"#161614",
+					"#34332e",
+					"#54534e",
+					"#76756f",
+					"#999893",
+					"#b9b7b2",
+					"#d9d8d2",
+					"#f2f2ef"
+				]
+			},
+			"light.code-number": {
+				"role": "neutral",
+				"displayName": "Code Number",
+				"canonical": "#54534e",
+				"tonalRamp": [
+					"#161614",
+					"#34332e",
+					"#54534e",
+					"#76756f",
+					"#999893",
+					"#b9b7b2",
+					"#d9d8d2",
+					"#f2f2ef"
+				]
+			},
+			"light.code-comment": {
+				"role": "neutral",
+				"displayName": "Code Comment",
+				"canonical": "#5e5d58",
+				"tonalRamp": [
+					"#161614",
+					"#34332e",
+					"#54534e",
+					"#76756f",
+					"#999893",
+					"#b9b7b2",
+					"#d9d8d2",
+					"#f2f2ef"
+				]
+			},
+			"dark.canvas": {
+				"role": "neutral",
+				"displayName": "Canvas",
+				"canonical": "#131312",
+				"tonalRamp": [
+					"#161615",
+					"#333332",
+					"#525251",
+					"#747473",
+					"#989897",
+					"#b7b7b6",
+					"#d7d7d6",
+					"#f2f2f1"
+				]
+			},
+			"dark.bg": {
+				"role": "neutral",
+				"displayName": "Paper",
+				"canonical": "#1b1b1a",
+				"tonalRamp": [
+					"#161616",
+					"#333332",
+					"#525251",
+					"#747473",
+					"#989897",
+					"#b7b7b6",
+					"#d7d7d6",
+					"#f2f2f1"
+				]
+			},
+			"dark.surface-2": {
+				"role": "neutral",
+				"displayName": "Surface 2",
+				"canonical": "#222221",
+				"tonalRamp": [
+					"#161616",
+					"#333332",
+					"#525251",
+					"#747473",
+					"#989897",
+					"#b7b7b6",
+					"#d7d7d6",
+					"#f2f2f1"
+				]
+			},
+			"dark.surface-3": {
+				"role": "neutral",
+				"displayName": "Surface 3",
+				"canonical": "#2b2b29",
+				"tonalRamp": [
+					"#161615",
+					"#333331",
+					"#535350",
+					"#757572",
+					"#989896",
+					"#b7b7b5",
+					"#d8d8d5",
+					"#f2f2f0"
+				]
+			},
+			"dark.side-hover": {
+				"role": "neutral",
+				"displayName": "Sidebar Hover",
+				"canonical": "#1e1e1d",
+				"tonalRamp": [
+					"#161616",
+					"#333332",
+					"#525251",
+					"#747473",
+					"#989897",
+					"#b7b7b6",
+					"#d7d7d6",
+					"#f2f2f1"
+				]
+			},
+			"dark.side-on": {
+				"role": "neutral",
+				"displayName": "Sidebar Current",
+				"canonical": "#262625",
+				"tonalRamp": [
+					"#161616",
+					"#333332",
+					"#525251",
+					"#747473",
+					"#989897",
+					"#b7b7b6",
+					"#d7d7d6",
+					"#f2f2f1"
+				]
+			},
+			"dark.ink": {
+				"role": "neutral",
+				"displayName": "Ink",
+				"canonical": "#e6e5e1",
+				"tonalRamp": [
+					"#161615",
+					"#343330",
+					"#53524f",
+					"#757471",
+					"#999894",
+					"#b8b7b3",
+					"#d8d7d3",
+					"#f2f2f0"
+				]
+			},
+			"dark.muted": {
+				"role": "neutral",
+				"displayName": "Muted",
+				"canonical": "#9e9d97",
+				"tonalRamp": [
+					"#161614",
+					"#34332e",
+					"#54534d",
+					"#76756f",
+					"#999892",
+					"#b9b7b1",
+					"#d9d8d1",
+					"#f2f2ef"
+				]
+			},
+			"dark.line": {
+				"role": "neutral",
+				"displayName": "Hairline",
+				"canonical": "#2b2b29",
+				"tonalRamp": [
+					"#161615",
+					"#333331",
+					"#535350",
+					"#757572",
+					"#989896",
+					"#b7b7b5",
+					"#d8d8d5",
+					"#f2f2f0"
+				]
+			},
+			"dark.line-strong": {
+				"role": "neutral",
+				"displayName": "Hairline Strong",
+				"canonical": "#3a3a37",
+				"tonalRamp": [
+					"#161615",
+					"#333330",
+					"#53534f",
+					"#757571",
+					"#989895",
+					"#b8b8b4",
+					"#d8d8d4",
+					"#f2f2f0"
+				]
+			},
+			"dark.accent": {
+				"role": "primary",
+				"displayName": "Indigo Accent",
+				"canonical": "#8f8bf2",
+				"tonalRamp": [
+					"#130e36",
+					"#2f1b7a",
+					"#4b41a0",
+					"#6b65c8",
+					"#8e89f0",
+					"#aca9ff",
+					"#cbcaff",
+					"#eaecff"
+				]
+			},
+			"dark.on-accent": {
+				"role": "neutral",
+				"displayName": "On Accent",
+				"canonical": "#131312",
+				"tonalRamp": [
+					"#161615",
+					"#333332",
+					"#525251",
+					"#747473",
+					"#989897",
+					"#b7b7b6",
+					"#d7d7d6",
+					"#f2f2f1"
+				]
+			},
+			"dark.built": {
+				"role": "tertiary",
+				"displayName": "Built Green",
+				"canonical": "#4cc38a",
+				"tonalRamp": [
+					"#001e0a",
+					"#004516",
+					"#006835",
+					"#008c57",
+					"#36b179",
+					"#5cd298",
+					"#7ff3b7",
+					"#cbffe2"
+				]
+			},
+			"dark.fault": {
+				"role": "tertiary",
+				"displayName": "Fault Red",
+				"canonical": "#ff6369",
+				"tonalRamp": [
+					"#360002",
+					"#780000",
+					"#a2001e",
+					"#cc3140",
+					"#f75c63",
+					"#ff7d81",
+					"#ff9ea0",
+					"#ffd9d6"
+				]
+			},
+			"dark.ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber",
+				"canonical": "#e2b93d",
+				"tonalRamp": [
+					"#231300",
+					"#4f2900",
+					"#714b00",
+					"#956e00",
+					"#bb9300",
+					"#dbb234",
+					"#fcd35b",
+					"#fff1bb"
+				]
+			},
+			"dark.pending": {
+				"role": "neutral",
+				"displayName": "Pending Grey",
+				"canonical": "#5f5e5b",
+				"tonalRamp": [
+					"#161615",
+					"#343330",
+					"#53524f",
+					"#757471",
+					"#999895",
+					"#b8b7b4",
+					"#d8d7d4",
+					"#f2f2f0"
+				]
+			},
+			"dark.blue": {
+				"role": "tertiary",
+				"displayName": "Building Blue",
+				"canonical": "#5e9fd1",
+				"tonalRamp": [
+					"#00182b",
+					"#003661",
+					"#0f5785",
+					"#397aaa",
+					"#5e9fd1",
+					"#7dbff3",
+					"#9de0ff",
+					"#d6f7ff"
+				]
+			},
+			"dark.blue-ink": {
+				"role": "tertiary",
+				"displayName": "Building Blue Ink",
+				"canonical": "#71abd7",
+				"tonalRamp": [
+					"#021828",
+					"#00365b",
+					"#1c577f",
+					"#417aa4",
+					"#659fca",
+					"#84bfec",
+					"#a4dfff",
+					"#d9f6ff"
+				]
+			},
+			"dark.purple": {
+				"role": "tertiary",
+				"displayName": "Purple",
+				"canonical": "#9d68d3",
+				"tonalRamp": [
+					"#1f0733",
+					"#470373",
+					"#683198",
+					"#8b56bf",
+					"#b07be8",
+					"#d09aff",
+					"#f0baff",
+					"#fee5ff"
+				]
+			},
+			"dark.gray": {
+				"role": "neutral",
+				"displayName": "Gray",
+				"canonical": "#9b9b9b",
+				"tonalRamp": [
+					"#161616",
+					"#333333",
+					"#525252",
+					"#747474",
+					"#989898",
+					"#b7b7b7",
+					"#d7d7d7",
+					"#f2f2f2"
+				]
+			},
+			"dark.on-fill": {
+				"role": "neutral",
+				"displayName": "On Fill",
+				"canonical": "#1b1b1a",
+				"tonalRamp": [
+					"#161616",
+					"#333332",
+					"#525251",
+					"#747473",
+					"#989897",
+					"#b7b7b6",
+					"#d7d7d6",
+					"#f2f2f1"
+				]
+			},
+			"dark.code-keyword": {
+				"role": "neutral",
+				"displayName": "Code Keyword",
+				"canonical": "#f0efeb",
+				"tonalRamp": [
+					"#161615",
+					"#343330",
+					"#53524f",
+					"#757471",
+					"#999895",
+					"#b8b7b3",
+					"#d8d7d3",
+					"#f2f2f0"
+				]
+			},
+			"dark.code-string": {
+				"role": "neutral",
+				"displayName": "Code String",
+				"canonical": "#c2c1bc",
+				"tonalRamp": [
+					"#161614",
+					"#34332f",
+					"#53534e",
+					"#757470",
+					"#999894",
+					"#b8b7b2",
+					"#d8d7d2",
+					"#f2f2ef"
+				]
+			},
+			"dark.code-number": {
+				"role": "neutral",
+				"displayName": "Code Number",
+				"canonical": "#c2c1bc",
+				"tonalRamp": [
+					"#161614",
+					"#34332f",
+					"#53534e",
+					"#757470",
+					"#999894",
+					"#b8b7b2",
+					"#d8d7d2",
+					"#f2f2ef"
+				]
+			},
+			"dark.code-comment": {
+				"role": "neutral",
+				"displayName": "Code Comment",
+				"canonical": "#b0afaa",
+				"tonalRamp": [
+					"#161614",
+					"#34332f",
+					"#53534e",
+					"#757470",
+					"#999893",
+					"#b8b7b2",
+					"#d9d7d2",
+					"#f2f2ef"
 				]
 			}
 		},
@@ -254,9 +779,19 @@
 		},
 		"shadows": [
 			{
+				"name": "shadow-card",
+				"value": "0 1px 2px rgba(24, 23, 20, 0.05)",
+				"purpose": "A card, a pressed theme button, an outlined action. Dark scheme: 0 1px 2px rgba(0, 0, 0, 0.3)."
+			},
+			{
+				"name": "shadow-panel",
+				"value": "0 1px 3px rgba(24, 23, 20, 0.04)",
+				"purpose": "The content panel. Dark scheme: 0 1px 3px rgba(0, 0, 0, 0.3)."
+			},
+			{
 				"name": "shadow-pop",
-				"value": "0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2)",
-				"purpose": "--shadow-pop: only the modal Feature drawer is lifted. Dark scheme: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45)."
+				"value": "0 0 0 1px rgba(24, 23, 20, 0.05), 0 4px 8px rgba(24, 23, 20, 0.06), 0 16px 40px rgba(24, 23, 20, 0.14)",
+				"purpose": "Only the drawer and the How this works box are lifted. Dark scheme: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5)."
 			},
 			{
 				"name": "mark-gap",
@@ -275,6 +810,11 @@
 			}
 		],
 		"motion": [
+			{
+				"name": "ease-layout",
+				"value": "cubic-bezier(0.2, 0, 0, 1)",
+				"purpose": "Layout moves: a Mat folding or unfolding, cards gliding between Mats. Leaving is quicker than arriving (The Quiet Motion Rule)."
+			},
 			{
 				"name": "ease-arrive",
 				"value": "cubic-bezier(0.16, 1, 0.3, 1)",
@@ -416,17 +956,17 @@
 			"name": "Nav Entry",
 			"kind": "nav",
 			"refersTo": "nav-entry",
-			"description": "28px text link in the sidebar, in Ink; hover steps to Paper Wash, and the current view sits on Focus Blue's 20% wash in Ink at 500.",
+			"description": "30px entry in the sidebar, in Ink; hover steps to Sidebar Hover, the current view sits on Sidebar Current.",
 			"html": "<nav class=\"ds-views\"><a class=\"ds-tab\" href=\"#\">Today</a><a class=\"ds-tab\" href=\"#\" data-on=\"true\" aria-current=\"page\">Board</a><a class=\"ds-tab\" href=\"#\">Table</a><a class=\"ds-tab\" href=\"#\">Fleet</a></nav>",
-			"css": ".ds-views{display:flex;gap:2px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-tab{align-items:center;border-radius:6px;color:var(--ink);display:inline-flex;height:28px;padding:0 10px;text-decoration:none;transition:background-color 120ms ease-out,color 120ms ease-out}.ds-tab:hover{background:var(--surface-2)}.ds-tab[data-on=true]{background:color-mix(in oklab,var(--accent) 20%,transparent);color:var(--ink);font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+			"css": ".ds-views{display:flex;gap:2px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-tab{align-items:center;border-radius:6px;color:var(--ink);display:inline-flex;height:30px;padding:0 10px;text-decoration:none;transition:background-color 120ms ease-out,color 120ms ease-out}.ds-tab:hover{background:var(--side-hover)}.ds-tab[data-on=true]{background:var(--side-on);color:var(--ink);font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},
 		{
 			"name": "Filter Chip",
 			"kind": "chip",
 			"refersTo": "chip",
-			"description": "Pill filter. A plain chip pressed sits on Paper Shade; a Standing's chip is edged in its hue and, pressed, takes its strong wash and full hue.",
+			"description": "A 6px-radius chip on Paper in a Hairline; pressed it sits on Surface 3 in Ink. A Standing's chip keeps the Hairline at rest, takes its hue's wash on hover and, pressed, its strong wash and full-hue edge.",
 			"html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-st\" style=\"--h:var(--ask)\" data-on=\"true\">Waiting on you</button><button class=\"ds-chip ds-st\" style=\"--h:var(--blue)\">Building</button><button class=\"ds-chip\">Failed</button><button class=\"ds-chip\" data-on=\"true\">Completed</button></div>",
-			"css": ".ds-chips{display:flex;flex-wrap:wrap;gap:6px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-chip{background:none;border:1px solid var(--line);border-radius:9999px;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;min-height:24px;padding:2px 12px;transition:background-color 120ms ease-out,border-color 120ms ease-out}.ds-chip:hover{background:var(--surface-2)}.ds-chip[data-on=true]{background:var(--surface-3);border-color:var(--surface-3);color:var(--ink);font-weight:500}.ds-st{border-color:color-mix(in oklab,var(--h) var(--edge),var(--line));color:var(--ink)}.ds-st:hover{background:color-mix(in oklab,var(--h) var(--wash),var(--bg))}.ds-st[data-on=true]{background:color-mix(in oklab,var(--h) var(--wash-strong),var(--bg));border-color:var(--h)}.ds-chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+			"css": ".ds-chips{display:flex;flex-wrap:wrap;gap:6px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-chip{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;min-height:24px;padding:2px 12px;transition:background-color 120ms ease-out,border-color 120ms ease-out}.ds-chip:hover{background:var(--surface-2)}.ds-chip[data-on=true]{background:var(--surface-3);border-color:var(--surface-3);color:var(--ink);font-weight:500}.ds-st{color:var(--ink)}.ds-st:hover{background:color-mix(in oklab,var(--h) var(--wash),var(--bg))}.ds-st[data-on=true]{background:color-mix(in oklab,var(--h) var(--wash-strong),var(--bg));border-color:var(--h)}.ds-chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},
 		{
 			"name": "Action Link",
@@ -440,17 +980,17 @@
 			"name": "Mat",
 			"kind": "custom",
 			"refersTo": "fold-button",
-			"description": "A Mat washed in its Standing's hue and edged in it: its mark, name, count pill and fold button over one ledger on Paper, a Feature to a Hairline-split row with no coloured edge of its own; folded, only the head stays.",
+			"description": "A column on Surface 2 with 5% of its Standing's hue and no edge: its mark, name, count pill and fold button over its cards, each on Paper with a Hairline and a 1px soft shadow; folded, only the head stays.",
 			"html": "<section class=\"ds-mat\" style=\"--h:var(--purple)\"><div class=\"ds-head\"><i class=\"ds-dot ds-q\"></i><h2>Queue</h2><i class=\"ds-n\">2</i><button class=\"ds-fold\" aria-expanded=\"true\" aria-label=\"Queue Features\"></button></div><div class=\"ds-lines\"><article class=\"ds-row\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-say\">1st in line</p></article><article class=\"ds-row\"><p class=\"ds-who\"><b>#43</b>Export the audit log</p><p class=\"ds-say\">2nd in line</p></article></div></section><section class=\"ds-mat\" style=\"--h:var(--ink)\"><div class=\"ds-head\"><i class=\"ds-dot\"></i><h2>Merged</h2><i class=\"ds-n\">5</i><button class=\"ds-fold\" aria-expanded=\"false\" aria-label=\"Merged Features\"></button></div></section>",
-			"css": ".ds-mat{background:color-mix(in oklab,var(--h) var(--wash),var(--bg));border:1px solid color-mix(in oklab,var(--h) var(--edge),var(--line));border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:12px;padding:8px 10px 10px;width:300px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:var(--h);border-radius:50%;flex:none;height:10px;width:10px}.ds-q{border-radius:2px}.ds-n{background:color-mix(in oklab,var(--h) 80%,var(--ink));border-radius:9999px;color:var(--on-fill);font-size:12px;font-style:normal;font-weight:600;min-width:20px;padding:1px 7px;text-align:center}.ds-fold{align-items:center;background:var(--bg);border:1px solid color-mix(in oklab,var(--h) var(--edge),var(--line));border-radius:6px;color:var(--muted);cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px;transition:border-color 120ms ease-out,color 120ms ease-out}.ds-fold:hover{border-color:var(--h);color:var(--ink)}.ds-fold:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}.ds-lines{background:var(--bg);border:1px solid color-mix(in oklab,var(--h) var(--edge),var(--line));border-radius:6px;margin-top:4px;overflow:hidden}.ds-row{border-top:1px solid var(--line);padding:8px 12px;transition:background-color 120ms ease-out}.ds-row:first-child{border-top:0}.ds-row:hover{background:var(--surface-2)}.ds-row p{margin:0}.ds-who{font-size:13.5px;font-weight:600}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-say{color:var(--muted);font-size:12px;margin-top:3px!important}"
+			"css": ".ds-mat{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border:1px solid transparent;border-radius:10px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:12px;padding:6px 6px 8px;width:300px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:var(--h);border-radius:50%;flex:none;height:10px;width:10px}.ds-q{border-radius:2px}.ds-n{background:color-mix(in oklab,var(--h) 80%,var(--ink));border-radius:9999px;color:var(--on-fill);font-size:12px;font-style:normal;font-weight:600;min-width:20px;padding:1px 7px;text-align:center}.ds-fold{align-items:center;background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px;transition:border-color 120ms ease-out,color 120ms ease-out}.ds-fold:hover{background:var(--surface-3);color:var(--ink)}.ds-fold:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}.ds-lines{display:grid;gap:6px;margin-top:4px}.ds-row{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 2px rgba(24,23,20,.05);padding:10px 12px;transition:border-color 120ms ease-out}.ds-row:hover{border-color:var(--line-strong)}.ds-row p{margin:0}.ds-who{font-size:13.5px;font-weight:600}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-say{color:var(--muted);font-size:12px;margin-top:3px!important}"
 		},
 		{
 			"name": "Building Row",
 			"kind": "card",
 			"refersTo": "card",
-			"description": "A building Feature's row in its Mat's ledger: id inline before the title, the progress ring leading its step, the Ticket it is on by title, the next mover at the end of its second line, then its Tickets and Steps bar under it.",
+			"description": "A building Feature's row as a card in the Building Mat: id inline before the title, the progress ring leading its step, the Ticket it is on by title, the next mover at the end of its second line, then its Tickets and Steps bar under it.",
 			"html": "<div class=\"ds-lines\" style=\"--h:var(--blue)\"><article class=\"ds-card\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-mvr\"><i></i><span>Nightjar</span></p><p class=\"ds-step\"><svg class=\"ds-ring\" viewBox=\"0 0 14 14\" width=\"14\" height=\"14\" role=\"img\" aria-label=\"2 of 3 Tickets built\"><circle class=\"ds-track\" cx=\"7\" cy=\"7\" r=\"5\"/><circle class=\"ds-done\" cx=\"7\" cy=\"7\" r=\"5\" pathLength=\"100\" stroke-dasharray=\"66.7 100\" transform=\"rotate(-90 7 7)\"/></svg>Ticket #45 (3 of 3), build, round 1 of 3</p><p class=\"ds-tt\">Store the passkey on the account</p><div class=\"ds-eggs\"><i class=\"ds-e\"></i><i class=\"ds-e\"></i><i class=\"ds-e ds-eb\"></i><span class=\"ds-cap\">Tickets, running</span></div></article><article class=\"ds-card\"><p class=\"ds-who\"><b>#51</b><span class=\"ds-untitled\">title not read yet</span></p></article></div>",
-			"css": ".ds-lines{background:var(--bg);border:1px solid color-mix(in oklab,var(--h) var(--edge),var(--line));border-radius:6px;overflow:hidden;width:320px}.ds-card{color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:8px 12px;position:relative;transition:background-color 120ms ease-out}.ds-card:hover{background:var(--surface-2)}.ds-card+.ds-card{border-top:1px solid var(--line)}.ds-card p{margin:0}.ds-who{font-size:13.5px;font-weight:600;padding-right:70px}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-untitled{color:var(--muted);font-weight:400}.ds-mvr{align-items:center;display:inline-flex;font-size:12px;gap:5px;position:absolute;right:14px;top:13px}.ds-mvr i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-mvr span{color:var(--muted)}.ds-step{align-items:center;color:var(--muted);display:flex;font-size:12px;gap:6px;margin-top:8px!important}.ds-ring{flex:none}.ds-track{fill:none;stroke:color-mix(in oklab,var(--blue) var(--edge),var(--bg));stroke-width:2}.ds-done{fill:none;stroke:var(--blue);stroke-linecap:round;stroke-width:2}.ds-tt{color:var(--ink);font-size:12.5px;margin-top:2px!important;padding-left:20px}.ds-eggs{align-items:center;border-top:1px solid var(--line);display:flex;gap:4px;margin-top:8px;padding-top:8px}.ds-e{background:var(--built);border-radius:50%;box-sizing:border-box;height:14px;width:14px}.ds-eb{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);box-shadow:inset 0 0 0 1.5px var(--bg)}.ds-cap{color:var(--muted);font-size:12px;margin-left:6px}"
+			"css": ".ds-lines{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border-radius:10px;display:grid;gap:6px;padding:6px 6px 8px;width:320px}.ds-card{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 2px rgba(24,23,20,.05);color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 12px;position:relative;transition:border-color 120ms ease-out}.ds-card:hover{border-color:var(--line-strong)}.ds-card p{margin:0}.ds-who{font-size:13.5px;font-weight:600;padding-right:70px}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-untitled{color:var(--muted);font-weight:400}.ds-mvr{align-items:center;display:inline-flex;font-size:12px;gap:5px;position:absolute;right:14px;top:13px}.ds-mvr i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-mvr span{color:var(--muted)}.ds-step{align-items:center;color:var(--muted);display:flex;font-size:12px;gap:6px;margin-top:8px!important}.ds-ring{flex:none}.ds-track{fill:none;stroke:color-mix(in oklab,var(--blue) var(--edge),var(--bg));stroke-width:2}.ds-done{fill:none;stroke:var(--blue);stroke-linecap:round;stroke-width:2}.ds-tt{color:var(--ink);font-size:12.5px;margin-top:2px!important;padding-left:20px}.ds-eggs{align-items:center;border-top:1px solid var(--line);display:flex;gap:4px;margin-top:8px;padding-top:8px}.ds-e{background:var(--built);border-radius:50%;box-sizing:border-box;height:14px;width:14px}.ds-eb{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);box-shadow:inset 0 0 0 1.5px var(--bg)}.ds-cap{color:var(--muted);font-size:12px;margin-left:6px}"
 		},
 		{
 			"name": "Mat Marks",
@@ -488,7 +1028,7 @@
 			"name": "Drawer Move Box and Track",
 			"kind": "custom",
 			"refersTo": "move-box",
-			"description": "In the drawer: whose move it is on Paper Wash, then where the Feature is among the six Standings.",
+			"description": "In the drawer: whose move it is on Sidebar Hover, then where the Feature is among the six Standings.",
 			"html": "<div class=\"ds-move\"><p class=\"ds-who2\"><i></i>Nightjar's move</p><p>Builds it when a Slot is free.</p></div><ol class=\"ds-track\"><li class=\"ds-p\"><i></i>Shelf</li><li class=\"ds-here\" aria-current=\"step\"><i></i>Queue</li><li class=\"ds-a\"><i></i>Building</li><li class=\"ds-a\"><i></i>Waiting on you</li><li class=\"ds-a\"><i></i>Pull request</li><li class=\"ds-a\"><i></i>Merged</li></ol>",
 			"css": ".ds-move{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 14px;width:420px}.ds-move p{margin:4px 0}.ds-who2{align-items:center;display:flex;font-size:13.5px;font-weight:600;gap:6px;margin:0 0 2px!important}.ds-who2 i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-track{display:flex;flex-wrap:wrap;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:6px 16px;list-style:none;margin:10px 0 0;padding:0;width:420px}.ds-track li{align-items:center;color:var(--muted);display:inline-flex;gap:6px}.ds-track i{box-sizing:border-box;display:inline-block;height:12px;width:12px}.ds-p i{background:var(--built);border-radius:50%}.ds-here{color:var(--ink)!important;font-weight:600}.ds-here i{background:var(--accent);border-radius:2px;transform:rotate(45deg) scale(.85)}.ds-a i{border:1.5px dashed var(--muted);border-radius:50%}"
 		},
@@ -504,21 +1044,21 @@
 			"name": "Fleet Line",
 			"kind": "custom",
 			"refersTo": "status-mark",
-			"description": "A Feature in play on the Fleet: its latest Build's mark and words, id with a faint underline as the Tracker link, title, its Builds as a run of marks, its Standing where it says more than the state, when, cost. Only a line that needs the person is washed: a Failed one in Fault Red, the rest in Needs-Person Amber, and a Failed or Handed back line keeps its 32px with a reason row under it on the same wash: the Cause in semibold, the reason in Ink to two lines, the Cause's move in Muted on a line of its own beneath it. Over it, the strip's switches are Hairline chips and More filters a chip with a chevron.",
+			"description": "A Feature in play on the Fleet: its latest Build's mark and words, id with a faint underline as the Tracker link, title, its Builds as a run of marks, its Standing where it says more than the state, when, cost. Only a line that needs the person is washed: a Failed one in Fault Red, the rest in Waiting on you Amber, and a Failed or Handed back line keeps its 32px with a reason row under it on the same wash: the Cause in semibold, the reason in Ink to two lines, the Cause's move in Muted on a line of its own beneath it. Over it, the strip's switches are Hairline chips and More filters a chip with a chevron.",
 			"html": "<div class=\"ds-fleet\"><details class=\"ds-more\"><summary>More filters</summary></details><table><tbody><tr data-l=\"failed\"><td><i class=\"ds-b ds-bf\"></i>Failed</td><td class=\"ds-id\">#271</td><td><a href=\"#\">Bulk edit</a></td><td><i class=\"ds-sd\" style=\"--h:var(--built)\"></i>Pull request</td><td class=\"ds-num\">$7.40</td></tr><tr data-l=\"failed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Stranded:</b> the run that took it ended without an outcome</small><small class=\"ds-move\">See what the last run left, then give the Go again.</small></td></tr><tr data-l=\"handed\"><td><i class=\"ds-b ds-bh\"></i>Handed back</td><td class=\"ds-id\">#264</td><td><a href=\"#\">SSO</a></td><td><i class=\"ds-sd\" style=\"--h:var(--ask)\"></i>Waiting on you</td><td class=\"ds-num\">$3.40</td></tr><tr data-l=\"handed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Review not satisfied:</b> Its Review still asks for changes.</small><small class=\"ds-move\">Settle what the Review left open on the pull request, or merge it as it stands.</small></td></tr><tr><td><i class=\"ds-b ds-bq\"></i>Queued</td><td class=\"ds-id\">#275</td><td><a href=\"#\">Saved filters v2</a></td><td><i class=\"ds-sd\" style=\"--h:var(--purple)\"></i>Queue</td><td class=\"ds-num\"></td></tr></tbody></table></div>",
 			"css": ".ds-fleet{color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;width:680px}.ds-more>summary{align-items:center;border:1px solid var(--line);border-radius:9999px;color:var(--muted);cursor:pointer;display:inline-flex;font-size:12.5px;gap:6px;list-style:none;margin-bottom:8px;min-height:24px;padding:1px 10px}.ds-more>summary::-webkit-details-marker{display:none}.ds-more>summary:hover{background:var(--surface-2)}.ds-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-more>summary::after{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:5px;margin-top:-3px;transform:rotate(45deg);width:5px}.ds-fleet table{border-collapse:collapse;width:100%}.ds-fleet td{border-bottom:1px solid var(--line);height:32px;padding:0 8px;white-space:nowrap}.ds-fleet tr:hover{background:var(--surface-2)}.ds-fleet tr[data-l]{--pw:var(--ask);background:color-mix(in oklab,var(--pw) var(--wash),var(--bg))}.ds-fleet tr[data-l=failed]{--pw:var(--fault)}.ds-fleet tr[data-l=failed] td:first-child{color:var(--fault)}.ds-fleet tr[data-l]:hover{background:color-mix(in oklab,var(--pw) var(--wash-strong),var(--bg))}.ds-fleet a{color:var(--ink)}.ds-fleet small{color:var(--muted);font-size:12px;margin-left:6px}.ds-id{text-decoration:underline 1px color-mix(in oklab,var(--ink) 30%,var(--bg));text-underline-offset:3px}.ds-fleet tr:has(+.ds-why) td{border-bottom:0}.ds-fleet tr.ds-why td{height:auto;padding:0 8px 7px;white-space:normal}.ds-fleet tr.ds-why small{color:var(--ink);margin-left:0}.ds-fleet tr.ds-why small{display:block}.ds-fleet tr.ds-why small.ds-move{color:var(--muted)}.ds-fleet tr.ds-why b{font-weight:600}.ds-num{text-align:right}.ds-b{display:inline-block;height:9px;margin-right:6px;vertical-align:-1px;width:9px}.ds-bf{border:1.5px solid var(--fault);border-radius:50%;background:linear-gradient(45deg,transparent 42%,var(--fault) 42% 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,var(--fault) 42% 58%,transparent 58%)}.ds-bh{background:var(--ask);border-radius:1px;height:8px;transform:rotate(45deg);width:8px}.ds-bq{background:var(--purple);border-radius:2px}.ds-sd{background:var(--h);border-radius:50%;display:inline-block;height:6px;margin-right:6px;vertical-align:1px;width:6px}"
 		}
 	],
 	"narrative": {
-		"northStar": "The Colourful Ledger",
-		"overview": "The page is one design, drawn on warm paper greys and light or dark by the machine's own scheme: there is no theme to pick and no switch in the sidebar. It reads like a ledger: one row per Feature, a hairline for every rule, the platform sans at 13px with tabular figures so clocks and tallies hold still on a live update. A person glancing at it learns where each Feature stands, and whose move it is, from the colour of the region it sits in, its marks and a Standing's words, then reads the text to confirm.\n\nEach Standing owns its hue across a region: a Mat is washed in it, its ledger is edged in it, its count is a pill filled with it. A Workflow map's box is washed in the hue of who runs it, and a Logbook part's box in the hue of how it stands. The five state hues and Focus Blue are still the only hues; they are used broadly, not sparingly. Blue for focus and selection stays. The page is dense and glanceable, colourful by Standing and far from a dashboard's chrome: it rejects the removed night-shift HUD look, so no banner image, no glow, no corner brackets, no uppercase tracked labels and no coloured left edge.\n\nThe same stylesheet draws every page: Today, the Board, the Table, the Overview and the Fleet, the Feature drawer, the Session page, the Logbook page and the Workflows pages. A person who moves from the Board to a Logbook stays in one tool.",
+		"northStar": "The Quiet Workspace",
+		"overview": "A quiet workspace in the register of Linear, Notion and Claude. One content panel inset on a warm neutral canvas, a sidebar of drawn icons, cards on quiet column fields, and state told by a mark's shape and hue and its words. Light, dark, or the machine's scheme, by a switch.",
 		"keyCharacteristics": [
-			"White ground in the light scheme and near-black (#191919) in the dark one, with warm grey surfaces, one hairline colour for every rule",
-			"Six Mats, one per Standing, side by side on a wide Board and stacked with what needs the person first on a narrow one",
-			"Each Standing owns its hue across its region (a washed Mat, an edged ledger, a filled count); a mark of its own shape and its words go with it",
-			"The platform sans at 13px with tabular figures; monospace only for code, commands and Transcripts",
-			"A 6px radius on controls and ledgers, 8px on Mats, bands and boxes, pills for chips and the state tag",
-			"Flat: depth is a hairline border, with one shadow only under the modal drawer"
+			"One content panel inset on a warm Canvas, a sidebar beside it",
+			"State told by a mark's shape, hue and words, never colour alone",
+			"Quiet fields: Mats on Surface 2, cards and rows on Paper",
+			"One filled button (Give the Go) in the Indigo accent",
+			"1px soft shadows at most; only the drawer is lifted",
+			"Light, dark or the machine's scheme, by a switch"
 		],
 		"rules": [
 			{
@@ -527,9 +1067,34 @@
 				"section": "colors"
 			},
 			{
-				"name": "The Standing Owns Its Region Rule",
-				"body": "A Standing's hue washes the whole region it holds: a Mat's field, its ledger's edge, its count, a Table row, a map box.",
+				"name": "The Panel Rule",
+				"body": "Every page is one content panel on the Canvas: 8px from the window's top, right and bottom edges, a 12px radius, a Hairline and a 1px soft shadow; its head (the run header, or a page's trail bar) and its scroll are the panel's two parts. The sidebar sits on the Canvas beside it with no rule of its own. Below 1100px the panel fills the window with no inset, radius or shadow. The run header reads as identity at its left (the repo and its state chip) and freshness at its right (when the Tracker and the Code host were read), its numbers on the line under them; on a phone the freshness wraps under the identity. Today is one reading column of at most 60rem, its sections 40px apart with a 16px head 8px above its list."
+			},
+			{
+				"name": "The Marks Carry State Rule",
+				"body": "A Standing is told by its 14px mark, its hue and its words, not by a washed region: Mats are columns on Surface 2, cards and rows sit on Paper, a Table row is Paper with its group's head on Surface 2. Colour is wayfinding, never a wash that owns a region: a Mat's field takes 5% of its hue over Surface 2, a Table group head the `--wash` of its hue, and every count (`.tally`, `.gn`) is a 6px-radius pill on its hue's 14% wash with the figure in the hue drawn 62% toward Ink, at least 6:1 in both schemes. Only Waiting on you keeps a full field of its hue (its Mat and the Overview's Waiting on you section; Your move keeps the amber on its band's mark and count), as it is the person's move; the Fleet's Failed and Handed back lines and the Measures lead keep their faint wash as the state they report.",
 				"section": "colors"
+			},
+			{
+				"name": "The Theme Switch Rule",
+				"body": "The sidebar's foot holds one segmented switch, System, Light and Dark, each an icon button with its word for a screen reader; System follows the machine's scheme, the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (src/browser/theme.ts) before the body is drawn. A held theme's tokens are the scheme's, word for word (`:root[data-theme]`), which a spec holds."
+			},
+			{
+				"name": "The One Filled Button Rule",
+				"body": "Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the current sidebar entry's icon, and nothing decorative.",
+				"section": "colors"
+			},
+			{
+				"name": "The Drawn Icon Rule",
+				"body": "The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks in Muted (the accent on the current entry), so the markup stays the entry's words; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon."
+			},
+			{
+				"name": "The Flat Rows Rule",
+				"body": "Today's lists (Your move, Running, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. A Cause with two rows or more is a head in Ink semibold over a Hairline, its count in Muted, its fact's mark beside it with no chip or wash; a Cause with one row takes no head, and that row says the Cause's label in Ink semibold. Each Feature is one row of its id, title and Cause, split from the next row by a Hairline; a row says no sentence of what to do, as thirteen rows of \"then give the Go again\" beside a Give the Go button are clutter: the Cause's move is the label's tooltip and the drawer's lead, and only a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, one line cut with an ellipsis. Its actions are quiet text buttons at the right that show only while the row is hovered or holds focus (opacity, so Tab still reaches them), and always on a touch screen (`hover: none`); on a phone the title takes the first line and the Cause and its actions the second, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: its title opens the drawer."
+			},
+			{
+				"name": "The Help Not Legends Rule",
+				"body": "The page explains none of its marks in place: no Key, legend, About link or \"how these are counted\" line. Each view's and page's head ends with one 28px round **?** button (`.how-open`, a Hairline Strong ring, Muted ? in semibold), which opens How this works (`.how`), a 360px box on Paper with the drawer's shadow under the head's right end: the title in semibold, the section's first sentence in Muted, its parts as quiet links over a Hairline, and Read more in the accent. The Handbook (`/handbook`) is a page of prose (`.prose`, 46rem of 14px text, `##` headings over a Hairline) with its own sidebar on the Canvas: the way back first, then the Articles by group."
 			},
 			{
 				"name": "The Both Schemes Rule",
@@ -542,63 +1107,82 @@
 				"section": "typography"
 			},
 			{
+				"name": "The Quiet Table Row Rule",
+				"body": "A Table row says nothing its group's head says: no State column, no Standing's usual mover (only Nightjar on a pull request it is fixing, in Muted with its word), no \"merged\" before a Merged row's time, no \"count unknown\". Its Standing's mark (`.gm`) leads its title only while a column's sort hides the heads. Waiting on you's Answer or Give the Go is the one control at rest; the pull request and Logbook links (`.ra`) lie over the row's end on a Surface 2 fade, at opacity 0 until the row is hovered or holds focus, and stay in view with `hover: none`. A group head's name is a button (`.gfold`) with a 6px chevron that turns 90° in 180ms; it folds the group's rows, which fade up 6px in 140ms as they go and fade down in 220ms as they come back, 16ms apart, all on an ease-out curve and still under reduced motion."
+			},
+			{
+				"name": "The Hidden Row Rule",
+				"body": "A stylesheet rule that sets `display` on a table row carries `:not([hidden])` on its `tr`, so a row a filter hid stays hidden at every width. A spec in src/ui-style.spec.ts holds this."
+			},
+			{
 				"name": "The Code In Greys Rule",
 				"body": "Code on the Session page is told apart by ink strength, weight and italic, never by a hue: a keyword is the strongest ink in semibold, a string and a number a second ink step (a number in medium weight), a comment the muted ink in italic. One highlighter serves every language and picks none from a file extension; the tokens are `code-keyword`, `code-string`, `code-number` and `code-comment`, each meeting AA in both schemes. Only code is highlighted (a command line, a file's contents), never a program's output or the timeline.",
 				"section": "typography"
 			},
 			{
 				"name": "The Transcript Marks Rule",
-				"body": "Four marks of the Session page's Transcript, each drawn with what the rest of this file already names and adding no hue. `.tx-err` is the fault tint on an output line that looks like an error, in a Tool call that failed only; it sits beside the fault mark and the words \"looks like an error\", so the hue never travels alone. `.tx-jump` is the \"Jump to the end of the output\" link above an output of more than 24 lines, a link the keyboard reaches, with the Focus Blue ring. `.tx-dir` is the folder of a path target, in the muted ink after the file name, so a cut takes the folder and keeps the name. Markdown in the detail pane (the Coding agent's words, a Helper's prompt and answer) keeps its headings the size of body text, in semibold ink, so a heading never looks like a section label of the page.",
-				"section": "components"
+				"body": "Five marks of the Session page's Transcript, each drawn with what the rest of this file already names and adding no hue. `.tx-err` is the fault tint on an output line that looks like an error, in a Tool call that failed only; it sits beside the fault mark and the words \"looks like an error\", so the hue never travels alone. `.tx-jump` is the \"Jump to the end of the output\" link above an output of more than 24 lines, a link the keyboard reaches, with the accent's focus ring. `.tx-dir` is the folder of a path target, in the muted ink after the file name, so a cut takes the folder and keeps the name. Markdown in the detail pane (the Coding agent's words, a Helper's prompt and answer) keeps its headings the size of body text, in semibold ink, so a heading never looks like a section label of the page. A Helper's Moves (`.tx-helper` in the pane, `.helper` in the Logbook's summary) nest under the `Agent` call that started them on a quiet tint of the muted ink over the page (`--tint`, a Flat Page region with no border, no shadow and no side stripe), so what a Helper read is told from what the Session did by that region and its heading, and no hue is added."
 			},
 			{
 				"name": "The Open Issues Stay In The Banner Rule",
-				"body": "A Feature handed back for its Review lists its Open issues inside the one Standing box of the Feature page's banner (`.lb-open`), under the headline and above the \"Review rounds used: N of M\" line (`.lb-rounds`), in the Review's order: the axis in semibold, the text, the file and line in monospace, and in the muted ink, small, who clears it (\"a Session should fix it\" or \"a person must settle it\"). The words carry the difference and no hue is added, so a person's issue is told from a Session's by its words alone. Under the rounds line come, when they hold, the conflict line and the stale line (\"The branch changed after this Review; these may be fixed.\"), both in the same muted small ink (`.lb-note`) and read live from the Code host. A hand-back recorded without Open issues keeps its headline, and a Build handed back for anything but its Review keeps its one line.",
-				"section": "components"
+				"body": "A Feature handed back for its Review lists its Open issues inside the one Standing box of the Feature page's banner (`.lb-open`), under the headline and above the \"Review rounds used: N of M\" line (`.lb-rounds`), in the Review's order: the axis in semibold, the text, the file and line in monospace, and in the muted ink, small, who clears it (\"a Session should fix it\" or \"a person must settle it\"). The words carry the difference and no hue is added, so a person's issue is told from a Session's by its words alone. Under the rounds line come, when they hold, the conflict line and the stale line (\"The branch changed after this Review; these may be fixed.\"), both in the same muted small ink (`.lb-note`) and read live from the Code host. A hand-back recorded without Open issues keeps its headline, and a Build handed back for anything but its Review keeps its one line."
 			},
 			{
 				"name": "The One Button Rule",
-				"body": "The banner ends with the person's choices (`.lb-choices`): each a name in semibold and, in the muted ink, small, the one line that says what it starts (`reviewChoices`, src/review-choices.ts, the one place their words are). Give the Go is the only button, in its own item, where the Fleet offers it, as the page writes only Signals; the other choices are plain words with a link to the draft pull request. When every Open issue is a Session's, Give the Go leads; when one is a person's, the reply in the Review thread does. The last run's cost sits under them in the same muted small ink, a fact said as such, never a forecast.",
-				"section": "components"
+				"body": "The banner ends with the person's choices (`.lb-choices`): each a name in semibold and, in the muted ink, small, the one line that says what it starts (`reviewChoices`, src/review-choices.ts, the one place their words are). Give the Go is the only button, in its own item, where the Fleet offers it, as the page writes only Signals; the other choices are plain words with a link to the draft pull request. When every Open issue is a Session's, Give the Go leads; when one is a person's, the reply in the Review thread does. The last run's cost sits under them in the same muted small ink, a fact said as such, never a forecast."
 			},
 			{
-				"name": "The Flat Page Rule",
-				"body": "A card, a Mat, a row, a box and a fold sit on the page with a Hairline and no shadow.",
+				"name": "The Merged Leads Rule",
+				"body": "Once the Code host says a Feature's pull request merged and nothing builds it, the Feature page's banner (`.lb-merged`) leads with Merged, its time and the pull request link, behind the done mark on Paper with a Hairline edge and no wash, as Merged is nobody's move. How the last build ended is one line of muted small ink under it (`.lb-note`), and a hand-back's Open issues sit in a fold (`.lb-was`) whose summary is in the same muted ink; the banner holds no choices, no button and no cost. The Logbook's map ends with a Merged part, so the drawing ends where the Feature did."
+			},
+			{
+				"name": "The Soft Depth Rule",
+				"body": "The content panel, a card and a pressed theme button take one 1px-offset soft shadow (`--shadow-card`, `--shadow-panel`) with their Hairline; a Mat, a list, a row, a box and a fold take none; only the drawer, a panel of its own inset 8px from the window's edges, is lifted (`--shadow-pop`).",
 				"section": "elevation"
 			},
 			{
-				"name": "The Fleet Roster Rule",
-				"body": "The Fleet lists only the Features in play, so its controls stay one strip and one row. The health strip's switches, need you, building now and queued, are chips at rest (`button.stat`: a Hairline pill, as More filters is, Surface 3 when pressed, 44px tall to a finger), and pressed together they add up; need you (GLOSSARY.md) leads with the strip's largest figure, 16px semibold Ink beside Waiting on you's amber diamond, the count the sidebar's Fleet entry carries too, and its lines are the washed ones, listed first, those spending money now (Costly, Stuck) before Failed, Handed back and the rest that wait on the person. The two facts after them, failed in the last 24 hours (its figure in Fault beside Failed's mark) and spent today, are plain text after a wider gap, so nothing that is not a switch looks like one; with more than one repo, spent today opens each repo's spend beneath the strip on Paper inside a Hairline, so opening it moves nothing, and with one it is plain text. Beside the count of Features in play, on a baseline, Show every Feature's Builds, the Repo menu where there is more than one repo, More filters, a chip (`.fleetfilters > summary`) with a chevron that turns when it opens, 44px tall to a finger, whose menus open beneath it so nothing before it moves, then the Showing line and Clear filters while a filter is on. The notice (`.fnotice`, Paper inside a Hairline, sticky at the foot of the view so it shows wherever the press was and moves no line) says where a line a press took off the Fleet went, with Give the Go to undo it and Dismiss, until dismissed or the next press. No line on the page explains the marks or the keys (j, k, o, and g, t, s for the actions): How this works, the view's **?**, does (ADR 0045). The Actions cell gives each button a 6rem slot of its own on every line, all one width, Take over in the first and Give the Go or Stop in the second, so a press lands where the same button stood on the line above; the one the line's Cause names in its move (`data-suggested`) has an Ink border and semibold words, no fill, so an armed ask still outshouts it. A press's words take a row of their own beneath the line on its wash (`tr.fres`), so a long fault never grows the line. On a phone the buttons pack from the left and the suggested one leads, as wide as the row allows. The column heads are drawn once, over the first shelf; a later shelf keeps them at no height for a screen reader and for the widths that line the shelves up, and every opened Feature's Builds share fixed column widths too. A Feature's id is a link with a faint underline at rest and, as it opens the Tracker in a new tab, the opens-elsewhere arrow; only a link that opens elsewhere carries it.",
-				"section": "components"
+				"name": "The Quiet Motion Rule",
+				"body": "Motion explains where a thing went and nothing else, fast and on one deceleration (`cubic-bezier(0.2, 0, 0, 1)` for a layout, `cubic-bezier(0.16, 1, 0.3, 1)` for an arrival), and leaving is quicker than arriving. A Mat folded or unfolded by hand is drawn in its new place at once and then moves there in 260ms (FLIP on the Mats alone, `foldInPlace` in src/browser/page.ts): each Mat slides from where it stood, carrying its cards, and one that grew is uncovered from its old size by a clip, so a card is never stretched, cut short in a box of another size or drawn twice; the pressed Mat fades in what it now shows, its cards or its rail. No view transition: a snapshot froze the page and drew reflowed words twice. A card a live event moves slides from where it stood (FLIP, `glide` in src/browser/glance.ts), between 260 and 480ms by distance, lifted on `--shadow-pop` while it crosses Mats; a Feature that went into a folded Mat pulses that Mat's count. The drawer slides 32px in from the right in 260ms and back out in 160ms, emptied only once it is gone; a fold (Full reason, more steps) opens its height in 240ms with its words fading in. Under reduced motion nothing moves: a fold and the drawer fade, a landed card fades in, and a Mat folds at once."
 			},
 			{
-				"section": "components",
+				"name": "The Two Line Pull Request Rule",
+				"body": "A Pull request row, on the Board and in Today's Done, is its id and title, then one line in Muted of its draft or published mark (`.prk`), the one worst fact the Code host gave with its own mark, hue and words (`.pf`, as the Table marks it) and how long ago it opened (`2h ago`, the exact time in its tooltip), set apart by 12px and no separator, with Open pull request under them as a plain underlined link (`a.act.plain`). Who moves next shows only when it is Nightjar. Its runs, time and cost, Tickets, Steps bar and cost split are in the drawer (`.pullfacts`). A Feature handed back with its pull request open (`.entry.pull.handed`, ADR 0042) leads with Waiting on you's 8px amber diamond (`.ask-mark`) beside its Cause in Ink semibold, one short line of why in Muted under it, then its action as the row's one box before the plain link; Waiting on you's Mat names how many such Features stand in Pull request on a line of its own (`p.also`, the same diamond). On a wide Board an empty Mat grows at half the rate of one that holds Features."
+			},
+			{
+				"name": "The Waits On Line Rule",
+				"body": "A Shelf, Queue, Waiting on you or Pull request card whose Feature waits on a Blocking Feature carries one Muted line among its facts (`p.meta.waits`): \"Waits on Feature #471\", or \"Waits on Features #471, #480\", with no glyph and no hue, so nothing competes with the Standing's hue or Waiting on you's amber. Each id is a link with a faint underline at rest (the title's own): a button that opens that Feature's drawer when it is on the page, else a link to its page on the Tracker. A Building or Merged card has no such line, and the state of the Blocking Feature shows in the drawer, not on the card."
+			},
+			{
+				"name": "The Fleet Roster Rule",
+				"body": "The Fleet lists only the Features in play, so its controls stay one strip and one row. The health strip's switches, need you, building now and queued, are chips at rest (`button.stat`: a Hairline pill, as More filters is, Surface 3 when pressed, 44px tall to a finger), and pressed together they add up; need you (GLOSSARY.md) leads with the strip's largest figure, 16px semibold Ink beside Waiting on you's amber diamond, the count the sidebar's Fleet entry carries too, and its lines are the washed ones, listed first, those spending money now (Costly, Stuck) before Failed, Handed back and the rest that wait on the person. The two facts after them, failed in the last 24 hours (its figure in Fault beside Failed's mark) and spent today, are plain text after a wider gap, so nothing that is not a switch looks like one; with more than one repo, spent today opens each repo's spend beneath the strip on Paper inside a Hairline, so opening it moves nothing, and with one it is plain text. Beside the count of Features in play, on a baseline, Show every Feature's Builds, the Repo menu where there is more than one repo, More filters, a chip (`.fleetfilters > summary`) with a chevron that turns when it opens, 44px tall to a finger, whose menus open beneath it so nothing before it moves, then the Showing line and Clear filters while a filter is on. The notice (`.fnotice`, Paper inside a Hairline, sticky at the foot of the view so it shows wherever the press was and moves no line) says where a line a press took off the Fleet went, with Give the Go to undo it and Dismiss, until dismissed or the next press. No line on the page explains the marks or the keys (j, k, o, and g, t, s for the actions): How this works, the view's **?**, does (ADR 0045). The Actions cell gives each button a 6rem slot of its own on every line, all one width, Take over in the first and Give the Go or Stop in the second, so a press lands where the same button stood on the line above; the one the line's Cause names in its move (`data-suggested`) has an Ink border and semibold words, no fill, so an armed ask still outshouts it. A press's words take a row of their own beneath the line on its wash (`tr.fres`), so a long fault never grows the line. On a phone the buttons pack from the left and the suggested one leads, as wide as the row allows. The column heads are drawn once, over the first shelf; a later shelf keeps them at no height for a screen reader and for the widths that line the shelves up, and every opened Feature's Builds share fixed column widths too. A Feature's id is a link with a faint underline at rest and, as it opens the Tracker in a new tab, the opens-elsewhere arrow; only a link that opens elsewhere carries it."
+			},
+			{
 				"name": "The Reason Row Rule",
 				"body": "A line whose latest Build Failed or was Handed back, or is Stuck or Costly, keeps its 32px and gets a row beneath it on the same wash (`tr.fwhy`), from the title's column to the end: the Cause's label (or Stuck, or Costly) in semibold and what was seen in Ink, clamped to two lines, then the move in Muted, beside it where it fits and under it where it does not; a Build both Stuck and Costly has a line for each. Stuck's mark is an hourglass, a shape no Build state has. The opened Builds give each reason whole, wrapped. Where the line stacks (760px and below) the row goes and the line's title cell shows the same words between the title and the buttons."
 			}
 		],
 		"dos": [
 			"Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).",
-			"Do let each Standing own its hue across its region: the Mat's wash, its ledger's edge, its count pill, its map boxes.",
+			"Do let a Standing's mark and words say it; keep a hue's field for Waiting on you, the person's move.",
 			"Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.",
 			"Do give a new Standing or mover a mark that differs in shape from every other.",
-			"Do draw one sidebar on every page (a 176px column from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero.",
+			"Do draw each fact of an open pull request with its own 14px mark (`.pf` and `factMark`: a conflict a Fault Red square with a bang, Pull checks red a ring with a cross, changes requested an amber diamond with a bang, running a half-filled blue ring, green a disc with a tick), put the three that stand in the way on their hue's wash in Ink, and list them worst first; the Table, the Board's Pull request Mat and the Overview's Pull request section list the pull requests to fix first and count each fact at their head (`pullTally`); the Fleet shows a Pull request line's facts after its Standing and draws a Sweep grid's Pull request column with the same marks, its Pull checks with a conflict and changes requested as chips beside them, worst first; Today's Your move gives a Cause that is a pull request's fact (Pull checks red, Merge conflict, Changes requested) that fact's mark, with no wash, on its group's name or its lone row's label; a Logbook page puts its pull request's facts on a wrapping line under This build's link, and leads the banner's conflict line with the conflict chip; a Session's page puts them after its draft pull request's link; on Measures, Lost or reworked's Pull-check fixes and Conflict fixes wear the red-checks and conflict marks in Fault Red, a mark alone, as they count past rework, not a fact standing now; on a Workflow's map, the Conflict fix and Pull-check fix boxes lead their name with the conflict and red-checks marks (Muted on a box that is off), and their detail says \"Answers\" beside the fact's chip; the Feedback round wears no changes-requested diamond, as a person's amber diamond stays the one amber mark on the map.",
+			"Do draw one sidebar on every page (a 232px column on the Canvas from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero, and the Board's Mats side by side from 1080px of Board width.",
 			"Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.",
 			"Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.",
-			"Do keep every text and state mark at WCAG AA contrast in the light scheme and the dark one.",
-			"Do set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px, and 20 and 32px for the Measures figures) and keep tabular figures.",
-			"Do make every control at least 24px tall, 44px under `pointer: coarse`, and show Focus Blue's 2px ring on keyboard focus. An issue or pull request link in a card's head or a table cell reaches 24px tall on touch and below 760px through padding cancelled by a negative margin (upward only on a card's id, which sits over its title), so the line does not move; a link inside a sentence keeps its own height.",
-			"Do honour `prefers-reduced-motion`: the Measures' bars drawn on a period's pick, and its folds' ease, the live blip, a card's landing, a count's pulse, the ring's sweep, the drawer's slide, the ring's running arc (hidden), a running Step's shuttle, the ring round a Logbook's part in flight, a map detail's entrance, a fold's height and a chevron's turn all stop; colour changes stay. The reduced-motion rules are the stylesheet's last line, so they outrank every rule that moves."
+			"Do draw the Survey tab's scatter (`.survey .plot`) with no hue: each file a 3px dot in the bars' 55% Ink, solid where a test names it and hollow (Paper inside a 1.5px edge) where none does, the medians dashed in Muted, the axes in the bars' Ink, labels 12px Muted; each candidate's files a 9px Ink disc with its rank in Paper semibold, ringed in Paper so two that touch stay apart, and the accent's focus ring on a hovered or focused one. A sentence for a screen reader names what it shows, and no key sits under it (the Survey Article says what each mark is); the scatter scrolls sideways inside its box below 600px rather than shrink its text.",
+			"Do draw a Survey candidate's card (`.survey .scard`) on Paper inside a Hairline with the 8px radius and no shadow, led by its rank in the same Ink disc the scatter numbers it with (`.srank`), its title at 16px semibold and its kind as a Muted Hairline chip; under them why in 14px at 1.5, the ADR line in Muted 13px, its files in Hairline-ruled rows with tabular figures, and its Tickets in a fold with the daily table's chevron. Last, **Make this the Feature** (`.smake`) as the Fleet's quiet action button (`button.fact`), with what a failed press said beside it in Fault (`.fresult`); once made, the button gives way to a 13px line linking the Feature on the Tracker, and where the page cannot make one, a Muted line says why.",
+			"Do draw a Survey file the tab cannot read (`.survey .sfault`) as one line of Ink text, no louder than the page's body text, led by the amber Waiting on you diamond (`--ask`, 8px, turned 45°) and ending with the command that writes a new one: a fault the person acts on, so it takes Waiting on you's mark and neither Fault's red nor a banner.",
+			"(+4 more)"
 		],
 		"donts": [
 			"Don't add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)",
-			"Don't fill a card with a hue (it stays on Paper inside its washed Mat), set body text in a light hue, or draw a coloured left edge, on a card or on a ledger row (a Board, Running or Done row says its Standing by its mark and words, inside its Mat's or band's edge).",
+			"Don't fill a card with a hue (it stays on Paper), set body text in a light hue, or draw a coloured left edge, on a card or on a list row (a Board, Running or Done row says its Standing by its mark and words).",
 			"Don't use uppercase or tracked labels.",
-			"Don't shadow a card, a Mat or a box; only the modal drawer is lifted.",
+			"Don't give a Mat, a row or a box a shadow, or a card a wide one: depth is a 1px soft shadow at most, and only the drawer is lifted.",
 			"Don't rely on colour alone for state.",
-			"Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else. The sidebar has no collapse button and stores nothing; only the window's width changes it.",
-			"Don't add a hue outside the set of the five states plus Focus Blue.",
-			"Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else."
+			"Don't add a stored preference beyond a Mat's fold and the theme: the theme switch is the one control the sidebar holds. The sidebar has no collapse button; only the window's width changes its shape.",
+			"Don't add a hue outside the set of the five states plus the Indigo accent (focus, selection, the caret)."
 		]
 	}
 }
