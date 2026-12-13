@@ -164,7 +164,7 @@ describe('measuresTab', () => {
 		}
 		// the hourly read of merges, named apart from the run header's read of the open pull requests
 		expect(html).toContain(
-			`<h2>Measures <small>merges read ${clock(NOW)}, once an hour</small></h2>`
+			`<h2><span class="sr">Measures</span> <small>merges read ${clock(NOW)}, once an hour</small></h2>`
 		);
 		expect(html).not.toContain('Code host read');
 		// heard as a choice of period, not of a window on the screen

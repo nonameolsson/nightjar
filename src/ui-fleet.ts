@@ -242,8 +242,10 @@ export function logbookHref(repo: FleetRepo | undefined, feature: string): Html 
 		: featureHref(feature, repo.name, 'fleet');
 }
 
-const outLink = (href: string, text: Html, title: string) =>
-	html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
+const outLink = (href: string, text: Html, title: string, place?: 'pull') =>
+	place === undefined
+		? html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`
+		: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}" data-place="${place}">${text}</a>`;
 
 // The class of each action's button, which places it in its slot
 const SLOT_CLASS = { takeOver: 'take', giveGo: 'go', stop: 'stop' } as const satisfies Readonly<
@@ -380,7 +382,7 @@ function buildRow(
 			html`<a class="act" href="${book}#${buildAnchor(b.nth)}" title="Open the Logbook at the ${escape(ordinal(b.nth))} Build">Logbook</a>`
 		);
 	if (row.pull && b.pullUrl !== null && safeUrl(b.pullUrl))
-		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request'));
+		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request', 'pull'));
 	// the branch is pushed to the Build's own repo, so its compare view is that repo's
 	const compare =
 		b.state === 'building' && b.branch !== null ? repo.compare(b.branch, b.base) : null;
@@ -889,7 +891,7 @@ function gridRow(
 	const named = row.repo ?? 'no Repo line';
 	const out: Html[] = [];
 	if (b?.pullUrl != null && safeUrl(b.pullUrl))
-		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request'));
+		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request', 'pull'));
 	const draft =
 		row.draft === null
 			? NONE

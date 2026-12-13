@@ -158,6 +158,10 @@ describe('the trail of a Logbook', () => {
 		const trail = trailOf(logbookPage(readLogbook(root, '264'), alive()));
 		expect(trail.words).toEqual(['Board', '#264', 'Logbook']);
 		expect(trail.hrefs).toEqual(['/#board', '/features/264', undefined]);
+		// its start takes the Board's icon and hue, as the sidebar's entry does; the parts after it name no place
+		const page = logbookPage(readLogbook(root, '264'), alive());
+		expect(page).toContain('<li><a href="/#board" data-place="board">Board</a></li>');
+		expect(page.match(/<nav class="trail".*?<\/nav>/s)?.[0].match(/data-place/g)).toHaveLength(1);
 	});
 
 	it('keeps the repo of a Logbook another repo holds on the link to it', () => {

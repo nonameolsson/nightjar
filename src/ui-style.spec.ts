@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { STYLE } from './ui-style.js';
+import { CAUSE_FAMILIES, CAUSES } from './cause.js';
 import { VIEWS } from './ui-views.js';
+import { STYLE } from './ui-style.js';
 
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
 function rowDisplayFaults(css: string): string[] {
@@ -112,6 +113,30 @@ function lastCompound(selector: string): string {
 
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
+	it('gives every place an icon and a hue of its own, drawn once, which any element that names the place takes', () => {
+		const places = [
+			'today',
+			'board',
+			'table',
+			'overview',
+			'fleet',
+			'measures',
+			'survey',
+			'workflows',
+			'tracker',
+			'pull'
+		];
+		for (const place of places) {
+			expect(STYLE).toMatch(new RegExp(`--ico-${place}: url\\("data:image/svg\\+xml,`));
+			expect(STYLE).toMatch(
+				new RegExp(
+					`\\[data-place="${place}"\\]\\) \\{ --ico: var\\(--ico-${place}\\); --nav: var\\(--(nav-\\w+|accent)\\); \\}`
+				)
+			);
+		}
+		expect(STYLE).toContain(':is(a, .how-title)[data-place]::before { background: var(--nav);');
+	});
+
 	it('lets no rule set display on a table row without :not([hidden]), which would bring back a filtered row', () => {
 		expect(rowDisplayFaults('.table tbody tr { display: grid; }')).toEqual(['.table tbody tr']);
 		expect(rowDisplayFaults('.table tbody tr:not([hidden]) { display: grid; }')).toEqual([]);
@@ -188,23 +213,6 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.wf-pill \{/m);
 		expect(STYLE).toMatch(/^\.wf-paste pre \{ color: var\(--ink\);[^}]*tab-size: 2;/m);
 	});
-
-	it.each(VIEWS.map(([view]) => view))(
-		'draws the sidebar’s %s entry as a 16px line icon on the 1.5 stroke, so its mask is never empty and its box never solid',
-		(view) => {
-			const rule = new RegExp(
-				`^\\.side a\\[data-view="${view}"\\] \\{ --ico: url\\("data:image/svg\\+xml,([^"]*)"\\); \\}$`,
-				'm'
-			).exec(STYLE);
-			expect(rule, `no --ico rule for .side a[data-view="${view}"]`).not.toBeNull();
-			const svg = decodeURIComponent(rule?.[1] ?? '');
-			expect(svg).toContain("viewBox='0 0 16 16'");
-			expect(svg).toContain("fill='none'");
-			expect(svg).toContain("stroke-width='1.5'");
-			expect(svg).toContain("stroke-linecap='round'");
-			expect(svg).toContain("stroke-linejoin='round'");
-		}
-	);
 
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
@@ -634,15 +642,17 @@ describe('the page stylesheet', () => {
 	});
 
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
-		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
+		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 12px; padding: 0; }');
 		expect(STYLE).toMatch(
-			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
+			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "ico who move act";/m
 		);
 		expect(STYLE).toMatch(
-			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--ink\);[^}]*font-weight: 600;/m
+			/^\.cfam h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--ink\);[^}]*font-weight: 600;/m
 		);
-		// a Cause with one row has no head; its row's move leads with the label, and the move itself is Ink
-		expect(STYLE).toMatch(/^\.yrow \.clabel \{[^}]*font-weight: 600;/m);
+		// a row's Cause label is in its family's hue drawn toward Ink, as a count pill's figure is, and the move itself is Ink
+		expect(STYLE).toMatch(
+			/^\.yrow \.clabel \{[^}]*color: color-mix\(in oklab, var\(--h\) 62%, var\(--ink\)\);/m
+		);
 		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*color: var\(--ink\);/m);
 		const lists =
 			/^\.band:is\(\[data-band="done"\], \[data-band="running"\]\) \.lines \{([^}]*)\}/m.exec(
@@ -664,13 +674,50 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
 	});
 
+	it('gives every view’s sidebar entry a drawn icon, so none falls back to a filled square', () => {
+		// each drawing is a token, drawn once, which the entry and every other place that names the view take
+		for (const [view] of VIEWS) {
+			const drawing = new RegExp(`--ico-${view}: url\\("data:image/svg\\+xml,([^"]*)"\\)`).exec(
+				STYLE
+			);
+			expect(drawing, `no --ico-${view} drawing`).not.toBeNull();
+			// a line drawing on the sidebar's one 1.5 stroke
+			const svg = decodeURIComponent(drawing?.[1] ?? '');
+			for (const attr of [
+				"viewBox='0 0 16 16'",
+				"fill='none'",
+				"stroke-width='1.5'",
+				"stroke-linecap='round'",
+				"stroke-linejoin='round'"
+			])
+				expect(svg).toContain(attr);
+			expect(STYLE).toContain(
+				`.side a[data-view="${view}"], [data-place="${view}"]) { --ico: var(--ico-${view});`
+			);
+		}
+	});
+
+	it('gives each Cause family a hue of the state set and an icon, and each Cause an icon of its own', () => {
+		const hues = { decide: 'ask', code: 'fault', machine: 'blue', held: 'purple', unknown: 'gray' };
+		for (const { family } of CAUSE_FAMILIES) {
+			expect(STYLE).toContain(`.cfam[data-family="${family}"] { --h: var(--${hues[family]}); }`);
+			expect(STYLE).toContain(
+				`.cfam[data-family="${family}"] .fico { --ico: url("data:image/svg+xml,`
+			);
+		}
+		for (const cause of CAUSES)
+			expect(STYLE).toContain(
+				`.yrow[data-cause="${cause}"] .cico { --ico: url("data:image/svg+xml,`
+			);
+	});
+
 	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
 		// opacity, not display, so Tab still reaches a hidden action and shows it
 		expect(STYLE).toContain(
 			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
 		);
-		// on a phone the title takes a line, then the Cause beside its actions
-		expect(STYLE).toContain('.yrow { grid-template-areas: "who who" "move act";');
+		// on a phone the icon and title take a line, then the Cause, then its actions under it
+		expect(STYLE).toContain('.yrow { grid-template-areas: "ico who" ". move" ". act";');
 	});
 
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {

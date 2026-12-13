@@ -57,6 +57,8 @@ describe('How this works', () => {
 		expect(box).toContain(
 			'<a class="how-more" href="/handbook/ui?from=%2F%23today#today" aria-label="Read more in the nightjar ui Article">Read more</a>'
 		);
+		// a view's title takes its icon and hue, as the sidebar's entry does
+		expect(box).toContain('<p class="how-title" data-place="today">How Today works</p>');
 	});
 
 	it('says "the" once before an Article whose title starts with it', () => {

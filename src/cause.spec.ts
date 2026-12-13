@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { CAUSES, causeOf, causeWords } from './cause.js';
+import { CAUSE_FAMILIES, CAUSES, causeOf, causeWords } from './cause.js';
 import * as run from './run.js';
 import { causeText } from './status-note.js';
 
 describe('the Causes', () => {
+	it('puts every Cause in exactly one family, each family named once', () => {
+		const listed = CAUSE_FAMILIES.flatMap((f) => f.causes);
+		expect([...listed].sort()).toEqual([...CAUSES].sort());
+		expect(new Set(CAUSE_FAMILIES.map((f) => f.name)).size).toBe(CAUSE_FAMILIES.length);
+	});
+
 	it('gives every Cause a label and a move of its own, the move one sentence', () => {
 		const labels = CAUSES.map((c) => causeWords(c).label);
 		expect(new Set(labels).size).toBe(CAUSES.length);
