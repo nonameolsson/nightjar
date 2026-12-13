@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CAUSE_FAMILIES, CAUSES } from './cause.js';
 import { STYLE } from './ui-style.js';
 
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
@@ -616,15 +617,17 @@ describe('the page stylesheet', () => {
 	});
 
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
-		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
+		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 12px; padding: 0; }');
 		expect(STYLE).toMatch(
-			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
+			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "ico who move act";/m
 		);
 		expect(STYLE).toMatch(
-			/^\.cgroup h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--ink\);[^}]*font-weight: 600;/m
+			/^\.cfam h3 \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*color: var\(--ink\);[^}]*font-weight: 600;/m
 		);
-		// a Cause with one row has no head; its row's move leads with the label, and the move itself is Ink
-		expect(STYLE).toMatch(/^\.yrow \.clabel \{[^}]*font-weight: 600;/m);
+		// a row's Cause label is in its family's hue drawn toward Ink, as a count pill's figure is, and the move itself is Ink
+		expect(STYLE).toMatch(
+			/^\.yrow \.clabel \{[^}]*color: color-mix\(in oklab, var\(--h\) 62%, var\(--ink\)\);/m
+		);
 		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*color: var\(--ink\);/m);
 		const lists =
 			/^\.band:is\(\[data-band="done"\], \[data-band="running"\]\) \.lines \{([^}]*)\}/m.exec(
@@ -646,13 +649,27 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
 	});
 
+	it('gives each Cause family a hue of the state set and an icon, and each Cause an icon of its own', () => {
+		const hues = { decide: 'ask', code: 'fault', machine: 'blue', held: 'purple', unknown: 'gray' };
+		for (const { family } of CAUSE_FAMILIES) {
+			expect(STYLE).toContain(`.cfam[data-family="${family}"] { --h: var(--${hues[family]}); }`);
+			expect(STYLE).toContain(
+				`.cfam[data-family="${family}"] .fico { --ico: url("data:image/svg+xml,`
+			);
+		}
+		for (const cause of CAUSES)
+			expect(STYLE).toContain(
+				`.yrow[data-cause="${cause}"] .cico { --ico: url("data:image/svg+xml,`
+			);
+	});
+
 	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
 		// opacity, not display, so Tab still reaches a hidden action and shows it
 		expect(STYLE).toContain(
 			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
 		);
-		// on a phone the title takes a line, then the Cause beside its actions
-		expect(STYLE).toContain('.yrow { grid-template-areas: "who who" "move act";');
+		// on a phone the icon and title take a line, then the Cause, then its actions under it
+		expect(STYLE).toContain('.yrow { grid-template-areas: "ico who" ". move" ". act";');
 	});
 
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
