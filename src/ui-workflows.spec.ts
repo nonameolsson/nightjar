@@ -1453,7 +1453,7 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 		const got = await get('/workflows/templates/qa');
 		expect(got.status).toBe(200);
 		expect(got.text).toContain(
-			'<li><a href="/workflows">Workflows</a></li><li><a href="/workflows#templates">Templates</a></li><li><span aria-current="page">qa</span></li>'
+			'<li><a href="/workflows" data-place="workflows">Workflows</a></li><li><a href="/workflows#templates">Templates</a></li><li><span aria-current="page">qa</span></li>'
 		);
 		for (const path of ['/workflows/templates/nope', '/workflows/templates/qa.json']) {
 			const missing = await get(path);

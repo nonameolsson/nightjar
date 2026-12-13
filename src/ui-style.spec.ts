@@ -113,6 +113,30 @@ function lastCompound(selector: string): string {
 
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
+	it('gives every place an icon and a hue of its own, drawn once, which any element that names the place takes', () => {
+		const places = [
+			'today',
+			'board',
+			'table',
+			'overview',
+			'fleet',
+			'measures',
+			'survey',
+			'workflows',
+			'tracker',
+			'pull'
+		];
+		for (const place of places) {
+			expect(STYLE).toMatch(new RegExp(`--ico-${place}: url\\("data:image/svg\\+xml,`));
+			expect(STYLE).toMatch(
+				new RegExp(
+					`\\[data-place="${place}"\\]\\) \\{ --ico: var\\(--ico-${place}\\); --nav: var\\(--(nav-\\w+|accent)\\); \\}`
+				)
+			);
+		}
+		expect(STYLE).toContain(':is(a, .how-title)[data-place]::before { background: var(--nav);');
+	});
+
 	it('lets no rule set display on a table row without :not([hidden]), which would bring back a filtered row', () => {
 		expect(rowDisplayFaults('.table tbody tr { display: grid; }')).toEqual(['.table tbody tr']);
 		expect(rowDisplayFaults('.table tbody tr:not([hidden]) { display: grid; }')).toEqual([]);
@@ -651,8 +675,13 @@ describe('the page stylesheet', () => {
 	});
 
 	it('gives every view’s sidebar entry a drawn icon, so none falls back to a filled square', () => {
-		for (const [view] of VIEWS)
-			expect(STYLE).toContain(`.side a[data-view="${view}"] { --ico: url("data:image/svg+xml,`);
+		// each drawing is a token, drawn once, which the entry and every other place that names the view take
+		for (const [view] of VIEWS) {
+			expect(STYLE).toContain(`--ico-${view}: url("data:image/svg+xml,`);
+			expect(STYLE).toContain(
+				`.side a[data-view="${view}"], [data-place="${view}"]) { --ico: var(--ico-${view});`
+			);
+		}
 	});
 
 	it('gives each Cause family a hue of the state set and an icon, and each Cause an icon of its own', () => {

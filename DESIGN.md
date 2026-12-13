@@ -9,6 +9,13 @@ colors:
     surface-3: "#eeede9"
     side-hover: "#ecebe7"
     side-on: "#e6e5e0"
+    nav-orange: "#c2571a"
+    nav-blue: "#2f74b5"
+    nav-teal: "#13807a"
+    nav-purple: "#8a4fc0"
+    nav-green: "#2f8a3e"
+    nav-rose: "#c23d6e"
+    nav-brown: "#8b5e3c"
     ink: "#262522"
     muted: "#66655f"
     line: "#ebe9e5"
@@ -36,6 +43,13 @@ colors:
     surface-3: "#2b2b29"
     side-hover: "#1e1e1d"
     side-on: "#262625"
+    nav-orange: "#f0884a"
+    nav-blue: "#6aa6e8"
+    nav-teal: "#4cc2b6"
+    nav-purple: "#b48af0"
+    nav-green: "#6cc87c"
+    nav-rose: "#f07aa4"
+    nav-brown: "#c9a27f"
     ink: "#e6e5e1"
     muted: "#9e9d97"
     line: "#2b2b29"
@@ -120,7 +134,7 @@ components:
     textColor: "{colors.light.ink}"
   nav-icon:
     size: "16px"
-    textColor: "{colors.light.muted}"
+    textColor: "{colors.light.nav-orange}"
   theme-switch:
     backgroundColor: "{colors.light.surface-3}"
     rounded: "{rounded.lg}"
@@ -195,8 +209,8 @@ Rules:
 - The Panel Rule. Every page is one content panel on the Canvas: 8px from the window's top, right and bottom edges, a 12px radius, a Hairline and a 1px soft shadow; its head (the run header, or a page's trail bar) and its scroll are the panel's two parts. The sidebar sits on the Canvas beside it with no rule of its own. Below 1100px the panel fills the window with no inset, radius or shadow. The run header reads as identity at its left (the repo and its state chip) and freshness at its right (when the Tracker and the Code host were read), its numbers on the line under them; on a phone the freshness wraps under the identity. Today is one reading column of at most 60rem, its sections 40px apart with a 16px head 8px above its list.
 - The Marks Carry State Rule. A Standing is told by its 14px mark, its hue and its words, not by a washed region: Mats are columns on Surface 2, cards and rows sit on Paper, a Table row is Paper with its group's head on Surface 2. Colour is wayfinding, never a wash that owns a region: a Mat's field takes 5% of its hue over Surface 2, a Table group head the `--wash` of its hue, and every count (`.tally`, `.gn`) is a 6px-radius pill on its hue's 14% wash with the figure in the hue drawn 62% toward Ink, at least 6:1 in both schemes. Only Waiting on you keeps a full field of its hue (its Mat and the Overview's Waiting on you section; Your move keeps the amber on its band's mark and count), as it is the person's move; the Fleet's Failed and Handed back lines and the Measures lead keep their faint wash as the state they report.
 - The Theme Switch Rule. The sidebar's foot holds one segmented switch, System, Light and Dark, each an icon button with its word for a screen reader; System follows the machine's scheme, the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (src/browser/theme.ts) before the body is drawn. A held theme's tokens are the scheme's, word for word (`:root[data-theme]`), which a spec holds.
-- The One Filled Button Rule. Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the current sidebar entry's icon, and nothing decorative.
-- The Drawn Icon Rule. The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks in Muted (the accent on the current entry), so the markup stays the entry's words; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon.
+- The One Filled Button Rule. Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the Workflows entry's icon, and nothing decorative.
+- The Drawn Icon Rule. The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks, so the markup stays the entry's words. Each place has a hue of its own, so the eye finds it by colour as well as by name: Today Orange, Board Blue, Table Teal, Overview Purple, Fleet Green, Measures Rose, Survey Brown, Workflows the accent, the Tracker Teal and Pull requests Rose (the `nav-*` tokens, each at least 3:1 on the Canvas and on its own wash in both schemes); the current entry takes a wash of its own hue (`--nav-wash`, 14% light and 18% dark, over the Canvas) under Ink words. The Repos and the theme switch's icons stay Muted, as the Repos are many and the switch is a control. The pattern holds wherever a place is named, from the same `--ico-*` drawings and `nav-*` hues (`[data-place]`): the open view's head in the run header (`.view-head`: its 16px icon on a 24px tile of its hue's wash, its name in 14px semibold, a Line Strong slash, then the repo), the start of a page's trail, the title of its How this works, and a link that opens it, as "Open pull request" (Pull requests' Rose) and Answer or Open on the Tracker (the Tracker's Teal), each a 14px icon before its words. The hues are line drawings, never the filled marks that say a state, so a count's amber diamond still says Waiting on you alone; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon.
 - The Flat Rows Rule. Today's lists (Your move, Running, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. Each band's head leads with its icon on a 28px tile of its hue's 14% wash (Your move Waiting on you's diamond in amber, Done a tick in Built green, Running the Building mark's half ring in blue). Your move groups its rows into Cause families (`CAUSE_FAMILIES`, src/cause.ts), each a head over a Hairline: a 14px line icon on a 22px tile of the family's wash, the name in Ink semibold and the count pill in the family's hue. A family takes one hue of the state set: Answer or decide amber (`--ask`), Fix the code Fault red, Fix the machine blue, Held for safety purple, Cause unknown grey. Each Feature is one row of its Cause's own 16px line icon in the family's hue, its id, title and the Cause's label in the hue drawn 62% toward Ink (weight 500), split from the next row by a Hairline; a row says no sentence of what to do, as thirteen rows of "then give the Go again" beside a Give the Go button are clutter: the Cause's move is the label's tooltip and the drawer's lead, and only a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, in place of the label, one line cut with an ellipsis. Its actions are quiet text buttons at the right that show only while the row is hovered or holds focus (opacity, so Tab still reaches them), and always on a touch screen (`hover: none`); on a phone the icon and title take the first line, the Cause the second and its actions the third, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: its title opens the drawer.
 - The Help Not Legends Rule. The page explains none of its marks in place: no Key, legend, About link or "how these are counted" line. Each view's and page's head ends with one 28px round **?** button (`.how-open`, a Hairline Strong ring, Muted ? in semibold), which opens How this works (`.how`), a 360px box on Paper with the drawer's shadow under the head's right end: the title in semibold, the section's first sentence in Muted, its parts as quiet links over a Hairline, and Read more in the accent. The Handbook (`/handbook`) is a page of prose (`.prose`: a 46rem column of 14px text whose paragraphs and lists keep to a 60ch measure while code and tables take the full column, `##` headings over a Hairline, code shown whole in Ink, table cells that wrap) with its own sidebar on the Canvas: the way back first, then the Articles by group. Below 1100px, where the sidebar is a top bar, the groups are a popover under a **Contents** button at the bar's end (on a phone it also holds the Handbook link, and the mark drops its word). `.prose` resets what the views' `pre`, `th` and `td` rules would give it.
 - The Both Schemes Rule. Every text and state mark meets WCAG AA contrast in the light scheme and in the dark one.

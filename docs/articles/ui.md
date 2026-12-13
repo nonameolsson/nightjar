@@ -16,7 +16,7 @@ The page is one panel on a warm neutral canvas, with the views down a sidebar at
 
 Building, spend and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from the Tracker `factory.json` names, read as a run reads it, for the person a run builds for, when the page opens and once a minute, so all three show while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures** and the **Survey**, then the pages of their own, such as **Workflows**. The page explains none of its marks in place: the **?** button at the top of every view and page opens **How this works**, which says what that page is for, links to each part of this guide that covers it, and opens the whole of it with **Read more** (see [The Handbook](#the-handbook)).
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures** and the **Survey**, then the pages of their own, such as **Workflows**. Each place has an icon and a colour of its own, and keeps them wherever the page names it: in the sidebar, at the head of the open view, at the start of a page's way back, in its **How this works**, and on a link that opens it (a pull request's in rose, the Tracker's in teal). The colours only help you find a place; a Feature's state is told by its filled marks and their words. The page explains none of its marks in place: the **?** button at the top of every view and page opens **How this works**, which says what that page is for, links to each part of this guide that covers it, and opens the whole of it with **Read more** (see [The Handbook](#the-handbook)).
 
 A Feature's title on Waiting on you, the Queue or the Shelf opens its detail panel (Escape or Close shuts it), read from the Tracker as it opens: the spec, then its Tickets in Build order, each open or closed with its Signals, what blocks it, and its acceptance criteria folded until opened. A Ticket that waits on a Ticket of another Feature says which Feature in a Muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520`, with the pull request linked and where the Blocking Feature stands in words (the states are listed in [A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)); the Ticket contract tally's fault names the same, as `nightjar doctor` does. With a Tracker module that cannot find a Ticket's Feature, the line says only that the blocker is of another Feature. A Lone issue's body is both its spec and its one Ticket. Tracker text shows as Markdown with its HTML stripped, so a body cannot run anything on the page; a failed read says why in the panel, with a link to the Feature on the Tracker. The page reads the Tracker and never assigns, comments or moves a Tracker state (ADR 0009, ADR 0002).
 
@@ -63,7 +63,7 @@ A Feature that waits for other Features to merge first gives Give the Go, whatev
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when the Tracker and the Code host were last read, and today's spend, Features built and Features that wait on you; spend past the Daily limit is marked with its amber cross.
+The header over every view names the open view, with its icon, before the repo, and says whether Nightjar is watching, when the Tracker and the Code host were last read, and today's spend, Features built and Features that wait on you; spend past the Daily limit is marked with its amber cross.
 
 ## The Board
 

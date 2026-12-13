@@ -66,7 +66,7 @@ function headHtml(name: string, s: SurveyFile): Html {
 		html`<li><b>${plural(s.candidates.length, 'candidate')}</b></li>`,
 		html`<li>from ${code(surveyFile(name))}</li>`
 	]);
-	return html`<div class="shead"><h2>Survey <small>of ${where}</small></h2><ul class="sfacts" aria-label="What was surveyed">${facts}</ul></div><p class="ssummary">${escape(s.summary)}</p><p class="meta slede">Every figure here is Nightjar's, measured from git; every word is the Session's. The Session ranked the candidates; you pick which one is built.</p>`;
+	return html`<div class="shead"><h2><span class="sr">Survey </span><small>of ${where}</small></h2><ul class="sfacts" aria-label="What was surveyed">${facts}</ul></div><p class="ssummary">${escape(s.summary)}</p><p class="meta slede">Every figure here is Nightjar's, measured from git; every word is the Session's. The Session ranked the candidates; you pick which one is built.</p>`;
 }
 
 // Each file's candidates, by rank from 1, in the Session's order; a file in two candidates has both.
@@ -386,10 +386,10 @@ export function surveyTab(read: SurveyRead, making: SurveyMaking = NO_MAKING): H
 	const run = code('nightjar survey');
 	switch (read.kind) {
 		case 'none':
-			return html`<div class="survey"><div class="shead"><h2>Survey</h2></div><p class="empty">No Survey yet. Run ${run} to measure the repo from git and have one read-only Session rank refactors of code that is hard to change; the newest shows here once it is written.</p></div>`;
+			return html`<div class="survey"><div class="shead"><h2 class="sr">Survey</h2></div><p class="empty">No Survey yet. Run ${run} to measure the repo from git and have one read-only Session rank refactors of code that is hard to change; the newest shows here once it is written.</p></div>`;
 		case 'unreadable': {
 			const said = /[.!?]$/.test(read.why) ? read.why : `${read.why}.`;
-			return html`<div class="survey"><div class="shead"><h2>Survey</h2></div><p class="sfault"><span>The newest Survey cannot be read: ${escape(said)} Run ${run} again to write a new one.</span></p></div>`;
+			return html`<div class="survey"><div class="shead"><h2 class="sr">Survey</h2></div><p class="sfault"><span>The newest Survey cannot be read: ${escape(said)} Run ${run} again to write a new one.</span></p></div>`;
 		}
 		case 'survey': {
 			const s = read.survey;

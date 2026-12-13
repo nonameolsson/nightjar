@@ -90,6 +90,10 @@ describe('the Feature detail panel', () => {
 		expect(spec(html)).toContain('<ul><li>one</li><li>two</li></ul>');
 		expect(html).toContain('Saved &#60;views&#62;');
 		expect(html).toContain('Open #1 on GitHub');
+		// the link takes the Tracker's icon and hue, as the sidebar's entry does
+		expect(html).toMatch(
+			/<a class="act ext" href="[^"]*" [^>]*data-place="tracker">Open #1 on GitHub<\/a>/
+		);
 	});
 
 	it("folds each Ticket's acceptance criteria until the person opens them", async () => {
