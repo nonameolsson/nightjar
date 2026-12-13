@@ -27,7 +27,6 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 - [Write a Feature](write-a-feature.md): you are writing real work for Nightjar
 - [Make Features from Sources](sources.md): you want alerts, webhooks or a schedule to make Features
-- [The Ticket contract](../ticket-contract.md): you want every rule a Feature and its Tickets follow
 - [One Feature, many repos](many-repos.md): you build in several repos, or name which repo a Feature builds in
 - [Onboard a repo](onboard.md): your repo has issues from before Nightjar
 - [Join a repo that uses Nightjar](joining.md): someone else already set it up
@@ -36,18 +35,24 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 - [The Go](the-go.md): you want to know what starts a build, on GitHub or Azure DevOps
 - [Run it](run.md): you want Nightjar to build, and to follow along
-- [`nightjar ui`](ui.md): you want the page, its Fleet and its Measures
-- [The Fleet](fleet.md): you want to Stop, Give the Go again or Take over a Build
-- [Measures](measures.md): you want how well the factory has worked, and what to change first
-- [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
-- [The Logbook](logbook.md): you want to see what a build did, Session by Session
-- [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
-- [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
-- [Find code that is hard to change](survey.md): you want Nightjar to propose refactors of your repo, ranked
 - [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
 - [Run unattended](unattended.md): you want `--watch` to run overnight without the login expiring
 - [When the check is red](red-check.md): the check fails on tests the Feature did not touch
 - [Proof](proof.md): you want each Ticket's new tests shown to fail without the change
+
+## The page
+
+- [`nightjar ui`](ui.md): you want the page, its Fleet and its Measures
+- [The Fleet](fleet.md): you want to Stop, Give the Go again or Take over a Build
+- [Measures](measures.md): you want how well the factory has worked, and what to change first
+- [The Logbook](logbook.md): you want to see what a build did, Session by Session
+- [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
+
+## Improve the repo
+
+- [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
+- [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
+- [Find code that is hard to change](survey.md): you want Nightjar to propose refactors of your repo, ranked
 
 ## Configure
 
@@ -60,6 +65,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 ## Reference
 
+- [The Ticket contract](../ticket-contract.md): you want every rule a Feature and its Tickets follow
 - [CLI commands](reference/cli.md): you want every command and its flags
 - [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default
 - [Signals](reference/signals.md): you want each Signal and its default name

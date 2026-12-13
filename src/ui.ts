@@ -3763,6 +3763,8 @@ const SESSION_SCRIPT = joinScripts(browserScript('morph'), browserScript('sessio
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
+// the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
+const HANDBOOK_SCRIPT = browserScript('handbook');
 
 // A page of its own, in the Board's stylesheet: the sidebar every page has, and what the page shows. `events` is where a live page gets its content again, `scripts` what it runs to take it (each in a tag of its own), and `place` which entry of the sidebar it is.
 function shell(
@@ -4605,7 +4607,10 @@ export function handbookPage(
 	links: Links = NO_LINKS
 ): { status: number; page: string } {
 	const got = handbookContent(shippedHandbook(), slug, from ?? '/');
-	const page = shell(got.title, html`Handbook`, got.main, links, { side: got.side });
+	const page = shell(got.title, html`Handbook`, got.main, links, {
+		side: got.side,
+		scripts: [HANDBOOK_SCRIPT]
+	});
 	return { status: got.status, page };
 }
 

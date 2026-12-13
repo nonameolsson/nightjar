@@ -30,16 +30,22 @@ function repo(): string {
 describe('the Handbook', () => {
 	it('reads every Article the index lists, each by its file name, in the groups of the index', () => {
 		const book = readHandbook(repo());
-		expect(book.groups).toEqual([
-			{ name: 'Start', items: [{ slug: 'install', title: 'Install' }] },
+		expect(
+			book.groups.map((g) => ({
+				name: g.name,
+				items: g.items.map(({ slug, title, when }) => ({ slug, title, when }))
+			}))
+		).toEqual([
+			{ name: 'Start', items: [{ slug: 'install', title: 'Install', when: 'first' }] },
 			{
 				name: 'Look up',
 				items: [
-					{ slug: 'cli', title: 'CLI' },
-					{ slug: 'ticket-contract', title: 'Ticket contract' }
+					{ slug: 'cli', title: 'CLI', when: '' },
+					{ slug: 'ticket-contract', title: 'Ticket contract', when: '' }
 				]
 			}
 		]);
+		expect(book.groups[0]?.items[0]?.name).toEqual([{ kind: 'text', text: 'Install' }]);
 		expect([...book.articles.keys()]).toEqual(['', 'install', 'cli', 'ticket-contract']);
 		expect(book.slugs.get('docs/articles/reference/cli.md')).toBe('cli');
 		expect(book.slugs.get('docs/ticket-contract.md')).toBe('ticket-contract');

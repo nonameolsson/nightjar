@@ -295,8 +295,10 @@ describe('readIndex', () => {
 		expect(index.groups[0]?.articles[0]).toEqual({
 			href: 'install.md',
 			line: 7,
-			title: [text('Install')]
+			title: [text('Install')],
+			when: [text('set up')]
 		});
+		expect(index.groups[0]?.articles[1]?.when).toEqual([]);
 	});
 
 	it('fails a group that holds anything but one list of links', () => {

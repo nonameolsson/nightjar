@@ -95,16 +95,55 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .how-links a:hover { background: var(--surface-2); }
 .how-links a:focus-visible, .how-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .how-more { color: var(--accent); font-size: 13px; font-weight: 500; text-underline-offset: 3px; }
+/* the Handbook's sidebar: its head (the mark, the way back, the Handbook) stays put and its Contents scroll under it, the filter at their top; three steps of the Contents: a group's heading as the app sidebar's (.side-h), its Articles in Ink, and the open Article's sections stepped in on a Hairline guide, the one being read on the accent; the open Article carries an accent dot as well as its fill */
+.hb-side { overflow: hidden; padding-bottom: 0; }
+.hb-head { display: flex; flex: none; flex-direction: column; gap: 10px; }
+.hb-head .side-in { flex: none; }
+.hb-toc { flex: 1 1 auto; margin: 0 -10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 24px; }
+.hb-toc > summary { display: none; }
+.hb-find { background: var(--canvas); padding: 4px 0 2px; position: sticky; top: 0; z-index: 1; }
+.hb-find input { appearance: none; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font: inherit; height: 28px; padding: 0 8px; width: 100%; }
+.hb-find input::placeholder { color: var(--muted); }
+.hb-find input:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent-bg); outline-offset: 0; }
+.hb-none { color: var(--muted); font-size: 12px; margin: 10px 8px 0; }
+.hb-none:empty { display: none; }
 .hb-side a { height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; }
-.hb-back { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+.side a.hb-back { color: var(--muted); font-size: 13px; }
 .side a.hb-back:hover { color: var(--ink); }
-.hb-back::before { content: "←"; }
-.hb-home { font-weight: 600; }
-.hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 16px 8px 4px; }
-.hb-groups ul { list-style: none; padding: 0; }
-.hb-sections { padding: 2px 0 4px 12px; }
-.hb-sections a { color: var(--muted); font-size: 12.5px; }
-.side .hb-sections a:hover { color: var(--ink); }
+.hb-back::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 8H3M7 4 3 8l4 4'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+.hb-home { font-weight: 500; }
+.hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 18px 8px 4px; }
+.hb-groups ul { list-style: none; margin: 0; padding: 0; }
+.hb-groups a[aria-current="page"]::after { background: var(--accent); border-radius: 50%; content: ""; flex: none; height: 6px; margin-left: auto; width: 6px; }
+.hb-side code { background: none; border: 0; font-family: var(--mono); font-size: 12px; padding: 0; }
+.hb-groups .hb-sections { margin: 4px 0 8px 15px; }
+.hb-sections li { border-left: 1px solid var(--line-strong); }
+.hb-sections li:has(> a[aria-current]) { border-left-color: var(--accent); }
+.side .hb-sections a { border-radius: 0 6px 6px 0; color: var(--muted); font-size: 12.5px; min-height: 24px; padding: 3px 8px 3px 11px; }
+.side .hb-sections a:hover, .side .hb-sections a[aria-current] { color: var(--ink); }
+.side .hb-sections a[aria-current] { font-weight: 500; }
+/* below 1100px the sidebar is the top bar: the head's links join its row, and the Contents are a button at its end that opens them as a sheet under it */
+@media (max-width: 1099px) {
+	.hb-side { overflow: visible; position: relative; }
+	.hb-head { display: contents; }
+	.hb-head .side-in { flex: 0 1 auto; }
+	.hb-toc { flex: none; margin: 0 0 0 auto; overflow: visible; padding: 0; }
+	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; padding: 0 10px 0 8px; user-select: none; }
+	.hb-toc > summary::-webkit-details-marker { display: none; }
+	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h7'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+	.hb-toc > summary:hover { background: var(--side-hover); }
+	.hb-toc[open] > summary { background: var(--side-on); }
+	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.hb-sheet { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 16px; position: absolute; right: var(--gut); top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
+	.hb-find { background: var(--bg); padding-top: 10px; }
+	/* the bar lays its lists out as a row; the sheet's stay a column */
+	.side .hb-sheet ul { display: block; }
+	.side .hb-sheet a { flex: none; }
+}
+/* on a phone the mark keeps its bird and gives its word's room to the bar's links */
+@media (max-width: 480px) {
+	.hb-side .mark { font-size: 0; gap: 0; }
+}
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
 .prose h1 { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 16px; }
 .prose h2 { border-top: 1px solid var(--line); font-size: 20px; font-weight: 600; line-height: 1.3; margin: 40px 0 12px; padding-top: 24px; scroll-margin-top: 16px; }
@@ -2025,9 +2064,10 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side { align-self: start; }
 }
 @media (max-width: 760px) {
-	.hb-groups { display: none; }
-	.hb-back { margin-bottom: 0; }
 	.side a.hb-back, .side a.hb-home { flex: none; }
+	/* a finger's reach for the bar's three: the way back, the Handbook and the Contents */
+	.side a.hb-back, .side a.hb-home, .hb-toc > summary { min-height: 44px; }
+	.hb-sheet { left: 8px; right: 8px; width: auto; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: 20px; }
 	.prose h1 { font-size: 20px; }

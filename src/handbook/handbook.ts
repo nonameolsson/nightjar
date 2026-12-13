@@ -22,6 +22,10 @@ export const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export interface Listed {
 	readonly slug: string;
 	readonly title: string;
+	// the title as the index writes it, its code spans kept
+	readonly name: readonly Inline[];
+	// the reader's situation the index gives it ("you are setting up your machine"), '' where it gives none
+	readonly when: string;
 }
 
 export interface Handbook {
@@ -48,7 +52,7 @@ export function readHandbook(root: string = PACKAGE_ROOT): Handbook {
 			const slug = posix.basename(path, '.md');
 			if (!articles.has(slug)) articles.set(slug, readArticle(path, read(path)));
 			slugs.set(path, slug);
-			return { slug, title: plain(a.title) };
+			return { slug, title: plain(a.title), name: a.title, when: plain(a.when) };
 		})
 	}));
 	return { index: index.article, groups, articles, slugs };

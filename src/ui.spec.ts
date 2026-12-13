@@ -2058,7 +2058,7 @@ describe('nightjar ui board', () => {
 			'<h1 id="the-nightjar-guide">The Nightjar guide</h1>'
 		);
 		expect((await get('/handbook/ui?from=https://evil.example')).text).toContain(
-			'<a class="hb-back" href="/">Back to the page</a>'
+			'<a class="hb-back" href="/">Back to Today</a>'
 		);
 		expect((await get('/handbook/gone')).status).toBe(404);
 		expect((await get('/handbook/..%2Fpackage')).status).toBe(404);

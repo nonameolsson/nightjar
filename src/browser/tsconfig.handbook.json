@@ -1,0 +1,7 @@
+{
+	// A page of the Handbook: the shell's script and the Handbook sidebar's.
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": ["shell.ts", "handbook.ts"]
+}

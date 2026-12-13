@@ -1,7 +1,13 @@
 // The Handbook in `nightjar ui` (GLOSSARY.md): the Articles shipped with Nightjar, shown at /handbook with a sidebar of their own, and How this works, the box a page's ? button opens, read from them (src/handbook/handbook.ts). The page explains none of its marks in place; this is where it says what they mean.
 import { posix } from 'node:path';
 import { escape, html, joinHtml, type Html } from './html.js';
-import { HANDBOOK_PATH, handbookHref, sectionOf, type Handbook } from './handbook/handbook.js';
+import {
+	HANDBOOK_PATH,
+	handbookHref,
+	sectionOf,
+	type Handbook,
+	type Listed
+} from './handbook/handbook.js';
 import { PICTURES_URL, pictureFiles } from './handbook/pictures.js';
 import { plain, type Article } from './handbook/reader.js';
 import { blocksHtml, inlineHtml, type Render } from './handbook/render.js';
@@ -61,6 +67,8 @@ function backWords(from: string): string {
 	if (from.startsWith('/workflows')) return 'Back to Workflows';
 	if (from.startsWith('/features/')) return 'Back to the Logbook';
 	if (from.startsWith('/sessions/')) return 'Back to the Session';
+	// the page opens on Today where no view is named
+	if (/^\/(?:\?[^#]*)?$/.test(from)) return 'Back to Today';
 	return 'Back to the page';
 }
 
@@ -115,10 +123,17 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 export interface HandbookPage {
 	readonly status: 200 | 404;
 	readonly title: string;
-	// the sidebar in place of the page's own: the way back, then every Article by group, the open one's sections under it
+	// the sidebar in place of the page's own: the way back and the Handbook, then the Contents (every Article by group, the open one's sections under it), which a narrow window opens from a button
 	readonly side: Html;
 	readonly main: Html;
 }
+
+// a group's heading id in the sidebar, from its name
+const groupId = (name: string): string =>
+	`hb-g-${name
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-|-$/g, '')}`;
 
 /** The Handbook's page of an Article ('' for its index), its way back leading to `from`. */
 export function handbookPage(handbook: Handbook | null, slug: string, from: string): HandbookPage {
@@ -133,21 +148,32 @@ export function handbookPage(handbook: Handbook | null, slug: string, from: stri
 					: []
 			)
 		);
+	// a title keeps its code spans, as the index writes them: `nightjar ui` is a command, not a name
+	const name = (i: Listed) =>
+		handbook === null
+			? escape(i.title)
+			: inlineHtml(i.name, handbookRender(handbook, handbook.index, back));
 	const groups =
 		handbook === null
 			? html``
 			: joinHtml(
-					handbook.groups.map(
-						(g) =>
-							html`<p class="hb-group">${escape(g.name)}</p><ul>${joinHtml(
-								g.items.map((i) => {
-									const open = i.slug === slug ? handbook.articles.get(i.slug) : undefined;
-									return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${current(i.slug)}>${escape(i.title)}</a>${open === undefined ? '' : html`<ul class="hb-sections">${sections(open)}</ul>`}</li>`;
-								})
-							)}</ul>`
-					)
+					handbook.groups.map((g) => {
+						const id = groupId(g.name);
+						return html`<h2 class="hb-group" id="${escape(id)}">${escape(g.name)}</h2><ul aria-labelledby="${escape(id)}">${joinHtml(
+							g.items.map((i) => {
+								const open = i.slug === slug ? handbook.articles.get(i.slug) : undefined;
+								const nest = open === undefined ? '' : sections(open);
+								return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${i.when === '' ? '' : html` title="${escape(i.when)}"`}${current(i.slug)}><span>${name(i)}</span></a>${nest === '' ? '' : html`<ul class="hb-sections" aria-label="On this page">${nest}</ul>`}</li>`;
+							})
+						)}</ul>`;
+					})
 				);
-	const side = html`<nav class="side hb-side" aria-label="Handbook"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a><div class="hb-groups">${groups}</div></div></nav>`;
+	// The Contents: open where the window is wide, a button that opens it as a sheet where it is not (src/browser/handbook.ts); the filter shows once the script runs, as it does nothing without it
+	const contents =
+		handbook === null
+			? html``
+			: html`<details class="hb-toc" open><summary>Contents</summary><div class="hb-sheet"><div class="hb-find" hidden><input type="search" placeholder="Filter Articles" aria-label="Filter the Articles" aria-keyshortcuts="/" autocomplete="off" spellcheck="false"><p class="hb-none" role="status"></p></div><div class="hb-groups">${groups}</div></div></details>`;
+	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div></div>${contents}</nav>`;
 	if (handbook === null || article === undefined)
 		return {
 			status: 404,

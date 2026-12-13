@@ -100,13 +100,34 @@ describe('a page of the Handbook', () => {
 		const { side } = handbookPage(book, 'ui', '/#board');
 		expect(side).toContain('<a class="hb-back" href="/#board">Back to Board</a>');
 		expect(side).toContain('<a class="hb-home" href="/handbook?from=%2F%23board">Handbook</a>');
-		expect(side).toContain('<p class="hb-group">Get started</p>');
 		expect(side).toContain(
-			'<a href="/handbook/ui?from=%2F%23board" aria-current="page">nightjar ui</a>'
+			'<h2 class="hb-group" id="hb-g-get-started">Get started</h2><ul aria-labelledby="hb-g-get-started">'
+		);
+		expect(side).toContain(
+			'<a href="/handbook/ui?from=%2F%23board" title="you want the page, its Fleet and its Measures" aria-current="page"><span><code>nightjar ui</code></span></a><ul class="hb-sections" aria-label="On this page">'
 		);
 		expect(side).toContain('<li><a href="#the-board">The Board</a></li>');
 		expect(handbookPage(book, 'run', '/features/42').side).toContain(
 			'<a class="hb-back" href="/features/42">Back to the Logbook</a>'
+		);
+	});
+
+	it('holds its Contents in a details a narrow window opens from a button, with a filter the script shows', () => {
+		const { side } = handbookPage(book, 'install', '/');
+		expect(side).toContain(
+			'<details class="hb-toc" open><summary>Contents</summary><div class="hb-sheet"><div class="hb-find" hidden><input type="search"'
+		);
+		expect(side).toContain('aria-keyshortcuts="/"');
+		// the head stays apart from the Contents, so it holds still while they scroll
+		expect(side.indexOf('class="hb-head"')).toBeLessThan(side.indexOf('class="hb-toc"'));
+		expect(handbookPage(null, 'install', '/').side).not.toContain('hb-toc');
+	});
+
+	it('names the way back for the page it leads to, Today where no view is named', () => {
+		expect(handbookPage(book, 'install', '/').side).toContain('>Back to Today</a>');
+		expect(handbookPage(book, 'install', '/?repo=o%2Fapp').side).toContain('>Back to Today</a>');
+		expect(handbookPage(book, 'install', '/sessions/dev').side).toContain(
+			'>Back to the Session</a>'
 		);
 	});
 
