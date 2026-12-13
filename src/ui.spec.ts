@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { request } from 'node:http';
@@ -27,7 +28,15 @@ import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
 import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
-import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
+import {
+	logbookPage,
+	logbookSection,
+	renderPanels,
+	sessionPage,
+	startUi,
+	templatePage,
+	type Ui
+} from './ui.js';
 import { NO_LINKS } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
@@ -5027,6 +5036,13 @@ describe('nightjar ui Session page', () => {
 			// the results come after the Transcript
 			const page = (await get('/sessions/sess-1')).text;
 			expect(page.indexOf('class="tx-view"')).toBeLessThan(page.indexOf('class="tx-results"'));
+			// the head leads with the latest red one, after the Flake re-run's green, linking down to it
+			const lead =
+				'<p class="verdict"><a href="#result-2">The check ran red <small>fix round 1 of 3</small></a></p>';
+			expect(page).toContain(lead);
+			expect(page).toContain('<li data-result="check" id="result-2">');
+			expect(page.indexOf(lead)).toBeLessThan(page.indexOf('class="tx-view"'));
+			expect(page.indexOf('</header>')).toBeLessThan(page.indexOf(lead));
 			const second = resultsOf((await get('/sessions/sess-2')).text);
 			expect(second).toContain('Results <small>1</small>');
 			expect(second).toContain('the other Ticket’s report');
@@ -5044,6 +5060,7 @@ describe('nightjar ui Session page', () => {
 			const empty = resultsOf((await get('/sessions/sess-1')).text);
 			expect(empty).toContain(none);
 			expect(empty).toContain('Results <small>0</small>');
+			expect((await get('/sessions/sess-1')).text).not.toContain('class="verdict"');
 		});
 
 		it('hides a secret in a gate report', async () => {
@@ -5584,7 +5601,13 @@ describe('nightjar ui Session page', () => {
 			expect(page).toContain(
 				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events">'
 			);
-			expect(page).toContain('<span class="state" role="status">running</span>');
+			// beside running, how long since its step began and since its Transcript was last written, which the script ticks, and the status it says Stuck in after 10 minutes of nothing
+			const wrote = new Date(
+				statSync(join(root, '.factory', 'logs', 'sess-1.jsonl')).mtimeMs
+			).toISOString();
+			expect(page).toContain(
+				`<span class="state" role="status">running</span><span class="alive">for <time data-since="${at.toISOString()}" datetime="${at.toISOString()}"></time> · last line <time data-since="${wrote}" data-ago datetime="${wrote}" data-stuck="600000"></time></span><span class="stuck" role="status" data-minutes="10"></span>`
+			);
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');
 			// the Transcript, in a box the stream fills again and marked live, with Follow under it
 			expect(page).toMatch(
@@ -5877,7 +5900,8 @@ describe('nightjar ui Session page', () => {
 					return [];
 				}
 			};
-			const head = { innerHTML: 'old' };
+			// a head with no running time to tick
+			const head = { innerHTML: 'old', querySelectorAll: () => [], querySelector: () => null };
 			const bar = { hidden: false };
 			const said = { textContent: '' };
 			let follow: (() => void) | undefined;
@@ -5925,6 +5949,7 @@ describe('nightjar ui Session page', () => {
 				},
 				matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
 				setTimeout: (f: () => void) => timers.push(f),
+				setInterval: () => 0,
 				Idiomorph,
 				EventSource: function EventSource(to: string) {
 					urls.push(to);
@@ -8269,5 +8294,41 @@ describe('the "Waits on Feature" line on the Board’s cards', () => {
 	it('draws no line where no Blocking Feature was read', () => {
 		expect(board(panels(lists()))).not.toContain('Waits on');
 		expect(board(panels(lists(new Map())))).not.toContain('Waits on');
+	});
+});
+
+describe('nightjar ui Workflow template page', () => {
+	let dir: string;
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), 'nightjar-ui-template-'));
+		// placeholder repo names only: scripts/leak-check.ts rejects a real one
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+	});
+	afterEach(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	it('draws a shipped template in the page’s shell, with Workflows marked in the sidebar and its name in the title', async () => {
+		const { status, page } = await templatePage(dir, 'security');
+		expect(status).toBe(200);
+		expect(page).toContain('<title>nightjar: security template</title>');
+		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
+		expect(page).toContain('<h1>security</h1> <span class="wf-pill">template</span>');
+	});
+
+	it('answers 404 with the way back to the templates for a name Nightjar ships no template by', async () => {
+		const { status, page } = await templatePage(dir, 'no-such');
+		expect(status).toBe(404);
+		expect(page).toContain('<title>nightjar: No such template</title>');
+		expect(page).toContain('<a class="open" href="/workflows#templates">See every template</a>');
+		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
 	});
 });

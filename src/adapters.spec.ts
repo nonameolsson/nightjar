@@ -590,6 +590,18 @@ describe('makeAdapters and another repo of the project', () => {
 		codeHost: { ...repos, trustedChecks: ['lint-bot'] }
 	});
 
+	it('spells another repo as Azure Repos does, whatever case it was asked by, and none for a repo the project lacks', async () => {
+		signedInAz();
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+		ado.repository('app');
+		ado.repository('Other-App');
+		const adapters = await makeAdapters(home, dir, env(), { request: ado.request });
+		if (adapters.sibling === undefined) throw new Error('Azure Repos reaches no other repo');
+		expect(await adapters.sibling('other-app').spelled()).toBe('Other-App');
+		expect(await adapters.sibling('OTHER-APP').spelled()).toBe('Other-App');
+		expect(await adapters.sibling('missing-app').spelled()).toBeNull();
+	});
+
 	it("trusts the checks the repo's own factory.json names, not the Home repo's", async () => {
 		const own = config({
 			tracker: boards('contoso'),

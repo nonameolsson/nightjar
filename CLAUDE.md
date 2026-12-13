@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Nightjar builds a repo's Features with nobody at the keyboard: it reads Tickets from a Tracker, has a Coding agent build each one, and opens one draft pull request per Feature on a Code host. Specced in #1, with its tickets as that issue's sub-issues.
 
-Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement calls the reviewer holds the code to: `CODING_STANDARDS.md`. UI colors and design principles: `DESIGN.md` (product context: `PRODUCT.md`). The user's docs: the Articles in `docs/articles/`, the one place each command, flag, key and Signal is written; `docs/articles/README.md` is their index, and `npm run site` builds them into the docs site. The README is a pitch (platforms, install, a link to the site), not the reference. `docs/design/color-scheme.md` is the brand palette for the icon, not the page.
+Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement calls the reviewer holds the code to: `CODING_STANDARDS.md`. UI colors and design principles: `DESIGN.md` (product context: `PRODUCT.md`). The user's docs: the Articles in `docs/articles/`, the one place each command, flag, key and Signal is written; `docs/articles/README.md` is their index, and `npm run site` builds them into the docs site. The README is a pitch (platforms, install, a link to the site), not the reference.
 
 ## Build, lint, test
 

@@ -678,6 +678,14 @@ describe('transcriptView Passages', () => {
 		expect(page).toContain('<li id="passage-1" class="tx-passage failed">');
 		expect(page).toContain('<li id="passage-2" class="tx-passage changed">');
 		expect(page).toContain('<li id="passage-3" class="tx-passage">');
+		// a screen reader hears each mark after the Passage's words; the plain dot says nothing
+		expect(page).toContain(
+			'<span class="tx-said" dir="auto">Editing</span><span class="sr">, a Tool call failed</span>'
+		);
+		expect(page).toContain(
+			'<span class="tx-said" dir="auto">Writing</span><span class="sr">, changed a file</span>'
+		);
+		expect(page).not.toContain('Reading</span><span class="sr">');
 		// words with no Tool call after them are a Passage of their own, with no list
 		expect(page).toContain(
 			'<li id="passage-4" class="tx-passage"><p class="tx-words"><a href="#passage-4" data-at="passage-4" aria-controls="tx-pane"><span class="tx-n">4</span><span class="tx-said" dir="auto">Done.</span></a></p></li>'

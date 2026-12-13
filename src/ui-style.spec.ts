@@ -175,6 +175,19 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^header \+ \.wf-desc \{ margin: 0 0 16px; \}/m);
 	});
 
+	it('sets the Workflow templates apart under their own heading, a template’s name as large as a Workflow’s, and its entry in Ink with no box round it', () => {
+		expect(STYLE).toMatch(/^\.wf-templates \{ margin-top: 32px; \}/m);
+		expect(STYLE).toMatch(/^\.wf-row :is\(h2, h3\) \{[^}]*font-size: 14px;/m);
+		expect(STYLE).toMatch(/^\.wf-entry \{ border-top: 1px solid var\(--line\);/m);
+		expect(STYLE).not.toMatch(/^\.wf-entry \{[^}]*border-radius/m);
+		// the heading stands above the rows' names, and the entry keeps its 12px under its heading as a card's content does
+		expect(STYLE).toMatch(/^\.wf-templates > h2 \{[^}]*font-size: 16px;/m);
+		expect(STYLE).toMatch(/^\.wf-entry > h2 \+ \* \{ margin-top: 12px; \}/m);
+		// the pill an "added" and a "template" mark wears
+		expect(STYLE).toMatch(/^\.wf-pill \{/m);
+		expect(STYLE).toMatch(/^\.wf-paste pre \{ color: var\(--ink\);[^}]*tab-size: 2;/m);
+	});
+
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
 	});
@@ -218,6 +231,21 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(
 			/^\.tx-results-list > li:is\(\[data-result="check"\], \[data-result="quick"\]\) > h3::before \{/m
 		);
+	});
+
+	it('keeps one meaning per mark: green for done alone, a changed file a Muted square, the head’s red lead Failed’s ring', () => {
+		expect(STYLE).toContain('.log > li.say.changed, .tx-passage.changed { --mk: var(--muted); }');
+		expect(STYLE).toMatch(
+			/^\.log > li\.say\.changed::before, \.tx-passage\.changed::before \{ border-radius: 1\.5px;/m
+		);
+		expect(STYLE).not.toMatch(/\.change[d]?\b[^{]*\{[^}]*var\(--built\)/);
+		expect(STYLE).toMatch(/^\.verdict a \{[^}]*color: var\(--fault\);/m);
+		expect(STYLE).toMatch(
+			/^\.verdict a::before \{[^}]*box-shadow: inset 0 0 0 1\.5px var\(--fault\);/m
+		);
+		// a running Session's times do not jump as they tick, and Stuck takes no room until it is
+		expect(STYLE).toContain('header .alive time { font-variant-numeric: tabular-nums; }');
+		expect(STYLE).toContain('header span.stuck:empty { display: none; }');
 	});
 
 	it('underlines a link in a spec, as the page’s other text links are', () => {
@@ -525,6 +553,17 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('eases on the Quiet Motion curves alone: one for a layout, one for an arrival, and the quicker ones for leaving', () => {
+		const allowed = [
+			'cubic-bezier(0.2, 0, 0, 1)', // a layout: a Mat folding, a card gliding between Mats
+			'cubic-bezier(0.16, 1, 0.3, 1)', // every arrival: a card landing, the drawer, a fold, a chevron, a row's links
+			'cubic-bezier(0.4, 0, 1, 1)', // the drawer leaving
+			'cubic-bezier(0.5, 0, 0.75, 0)' // a Table row a folded group hides
+		];
+		const used = [...new Set(STYLE.match(/cubic-bezier\([^)]*\)/g) ?? [])];
+		expect(used.filter((curve) => !allowed.includes(curve))).toEqual([]);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {
@@ -637,5 +676,23 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.prose pre \{[^}]*max-height: none;[^}]*white-space: pre;/m);
 		expect(STYLE).toMatch(/^\.prose :is\(th, td\) \{[^}]*white-space: normal;/m);
 		expect(STYLE).toContain('.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }');
+	});
+
+	it('sets a Workflow map’s words at 12px or more, and gives the map the system’s colours in a forced palette', () => {
+		expect(STYLE).toContain('.wm-loop { fill: var(--muted); font: 12px var(--sans); }');
+		expect(STYLE).toContain('.wm-state { fill: var(--ink); font: 500 12px var(--sans); }');
+		expect(STYLE).not.toMatch(/\.wm-[\w-]+ \{[^}]*font: (?:\d+ )?1[01](?:\.\d+)?px/);
+		const forced =
+			/@media \(forced-colors: active\) \{\n\t\.wm-svg[^]*?\n\}/.exec(STYLE)?.[0] ?? '';
+		expect(forced).toContain('fill: Canvas; stroke: CanvasText;');
+		expect(forced).toContain('> a.wm-on > .wm-box { stroke: Highlight; }');
+		expect(forced).toMatch(/\.wm-name[^{]*\{ fill: CanvasText; \}/);
+		expect(forced).toMatch(/\.wm-note[^{]*\{ fill: GrayText; \}/);
+	});
+
+	it('keeps a phone’s stacked Workflow table cell one value, a fact’s mark beside its link', () => {
+		expect(STYLE).toMatch(
+			/@media \(max-width: 760px\) \{[^@]*\.wf-stack \.wf-cell \{ min-width: 0; \}/
+		);
 	});
 });
