@@ -473,6 +473,9 @@ export function joinAxes(
 export const agentIssues = (issues: readonly ReviewIssue[]): ReviewIssue[] =>
 	issues.filter((i) => i.fix === 'agent');
 
+// A Choice's label or consequence on one line: a Choice is posted as one line and read back by line, so a line break inside it would keep a reply to it from being read as a pick.
+const choiceText = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
 // The Choices of a person's issue, lettered from A with the recommended one first, from the Review's `options`. None when there are fewer than 2, more than 4, an entry that is not a label and a sentence, or not exactly one recommended: the issue then stays, with no Choices.
 function readChoices(options: unknown): Choice[] {
 	if (!Array.isArray(options)) return [];
@@ -480,8 +483,8 @@ function readChoices(options: unknown): Choice[] {
 	const read: { label: string; consequence: string; recommended: boolean }[] = [];
 	for (const o of options) {
 		if (!isRecord(o) || typeof o.label !== 'string' || typeof o.consequence !== 'string') return [];
-		const label = o.label.trim();
-		const consequence = o.consequence.trim();
+		const label = choiceText(o.label);
+		const consequence = choiceText(o.consequence);
 		if (label === '' || consequence === '') return [];
 		read.push({ label, consequence, recommended: o.recommended === true });
 	}
