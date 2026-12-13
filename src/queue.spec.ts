@@ -1260,7 +1260,10 @@ describe('queue --watch with the Conflict fix pass', () => {
 		await c.conflicting('24');
 		const ready = await c.open('26', { pending: false, failed: [] });
 		const body = c.host.pulls.find((p) => p.id === ready.id)?.body ?? '';
-		await c.host.editBody(ready, `${body}\n${publishMark({ complete: true, approved: true })}`);
+		await c.host.editBody(
+			ready,
+			`${body}\n${publishMark({ complete: true, approved: true, tripwire: false })}`
+		);
 		const pass = publishPass(true, c.host);
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		w.deps = {
@@ -1290,7 +1293,10 @@ describe('queue --watch with the Conflict fix pass', () => {
 		c.done('20');
 		const pull = await c.conflicting('20');
 		const body = c.host.pulls.find((p) => p.id === pull.id)?.body ?? '';
-		await c.host.editBody(pull, `${body}\n${publishMark({ complete: true, approved: true })}`);
+		await c.host.editBody(
+			pull,
+			`${body}\n${publishMark({ complete: true, approved: true, tripwire: false })}`
+		);
 		const pass = publishPass(true, c.host, { enabled: true });
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		const published: string[] = [];
@@ -2719,6 +2725,83 @@ describe('queue with reserved ports', () => {
 		expect(w.lines.some((l) => l.startsWith('#2 waits: no block of reserved ports'))).toBe(true);
 	});
 
+	it('claims the block of the repo each piece of work runs in, and none where that repo reserves none', async () => {
+		const w = world();
+		const d = withDrafts(w);
+		d.done('20');
+		await d.open('20');
+		const seen = new Map<string, PortEnv | undefined>();
+		const inner = w.deps.build;
+		w.deps = {
+			...w.deps,
+			slots: 3,
+			// the repo Feature 4 builds in reserves no ports; every other repo does
+			claimPorts: (place) => {
+				if (place.kind === 'feature' && place.feature === '4') return Promise.resolve('none');
+				return Promise.resolve({
+					env: { WEB_PORT: '4500' },
+					ports: '4500 to 4500',
+					release: () => undefined
+				});
+			},
+			build: (feature, say, portEnv) => {
+				seen.set(feature.id, portEnv);
+				return inner(feature, say, portEnv);
+			}
+		};
+		await queue(w.deps, true);
+		expect(d.fixed).toEqual(['20']);
+		expect(seen.get('2')).toEqual({ WEB_PORT: '4500' });
+		expect([...seen.keys()]).toContain('4');
+		expect(seen.get('4')).toBeUndefined();
+		expect(w.lines).toContain('#2: ports 4500 to 4500');
+		expect(w.lines.some((l) => l.startsWith('#4: ports'))).toBe(false);
+		expect(w.lines.some((l) => l.includes('waits'))).toBe(false);
+	});
+
+	it('runs a Conflict fix on a draft with its repo block, and gives the block back', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('22');
+		await c.conflicting('22');
+		const pass = w.deps.conflicts;
+		if (pass === undefined) throw new Error('no Conflict fix pass');
+		const given: (PortEnv | undefined)[] = [];
+		let held = 0;
+		w.deps = {
+			...w.deps,
+			claimPorts: () => {
+				held += 1;
+				return Promise.resolve({
+					env: { WEB_PORT: '4500' },
+					ports: '4500 to 4500',
+					release: () => void (held -= 1)
+				});
+			},
+			conflicts: {
+				...pass,
+				fix: (conflicting, say, portEnv) => {
+					given.push(portEnv);
+					return pass.fix(conflicting, say, portEnv);
+				}
+			}
+		};
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22']);
+		expect(given).toEqual([{ WEB_PORT: '4500' }]);
+		expect(held).toBe(0);
+	});
+
+	it('leaves a conflicting draft unresolved while no block is free for its repo', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('22');
+		await c.conflicting('22');
+		w.deps = { ...w.deps, claimPorts: () => Promise.resolve(null) };
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
+	});
+
 	it('claims none when the repo reserves no ports, as before', async () => {
 		const w = world();
 		const seen: (PortEnv | undefined)[] = [];
@@ -3202,7 +3285,7 @@ describe('dryRun with the Conflict fix', () => {
 		const pass = publishPass(true, c.host);
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		w.deps = { ...w.deps, publish: pass };
-		const body = `Nightjar built all of it.\n\n${featureMarker('22')}\n${publishMark({ complete: true, approved: true })}`;
+		const body = `Nightjar built all of it.\n\n${featureMarker('22')}\n${publishMark({ complete: true, approved: true, tripwire: false })}`;
 		const ready = await c.host.createDraft({
 			title: 'Done',
 			head: 'factory/22-done',
@@ -3858,7 +3941,7 @@ function withPublish(w: ReturnType<typeof world>) {
 	const open = async (
 		feature: string,
 		{
-			mark = { complete: true, approved: true },
+			mark = { complete: true, approved: true, tripwire: false },
 			checks = { pending: false, failed: [] },
 			ran = true
 		}: {
@@ -3928,8 +4011,12 @@ describe('queue --watch with Publish', () => {
 	});
 
 	it.each([
-		['a partial Feature', { mark: { complete: false, approved: true } }],
-		['a last Review that said changes', { mark: { complete: true, approved: false } }],
+		['a partial Feature', { mark: { complete: false, approved: true, tripwire: false } }],
+		[
+			'a last Review that said changes',
+			{ mark: { complete: true, approved: false, tripwire: false } }
+		],
+		['a Tripwire that holds', { mark: { complete: true, approved: true, tripwire: true } }],
 		['a body with no mark', { mark: null }],
 		['Pull checks still running', { checks: { pending: true, failed: [] } }],
 		['Pull checks that finished red', { checks: { pending: false, failed: [FAILURE] } }]

@@ -125,6 +125,8 @@ export class RunRepos {
 	readonly home: RepoWork;
 	// the other repos' work, by their full name, each made once its repo is fetched
 	private readonly works = new Map<string, Promise<RepoWork>>();
+	// each other repo's name alone as the Code host spells it, by that name in lower case
+	private readonly spellings = new Map<string, string>();
 
 	constructor(private readonly o: RunReposOptions) {
 		this.home = { ...o.home, ...o.make(o.home) };
@@ -138,7 +140,7 @@ export class RunRepos {
 		...(this.o.owner === true ? { owner: true } : {})
 	});
 
-	// The work of the repo a Feature with this body builds in: the Home repo's, or another repo's, fetched afresh. With `livesIn`, the repo the Feature lives in, a Feature with no `**Repo:**` line builds there (docs/adr/0026). A repo whose factory.json is missing, cannot be read or disagrees with the Home repo's gives the Home repo's work with the reason as its refusal. A fault in git is thrown.
+	// The work of the repo a Feature with this body builds in: the Home repo's, or another repo's, fetched afresh. With `livesIn`, the repo the Feature lives in, a Feature with no `**Repo:**` line builds there (docs/adr/0026). A repo the Code host does not have, or whose factory.json is missing, cannot be read or disagrees with the Home repo's gives the Home repo's work with the reason as its refusal. A fault in git is thrown.
 	async forFeature(body: string, livesIn: string | null = null): Promise<RepoWork> {
 		const reach = this.reach();
 		if (repoOf(body) === null && livesIn !== null && reach.owner === true) {
@@ -179,16 +181,42 @@ export class RunRepos {
 		return next;
 	}
 
+	// The repo's name alone as the Code host spells it, read once per repo for the run; null when its project has no such repo, which is read again the next time, as the repo may be made meanwhile.
+	private async spelling(typed: string): Promise<string | null> {
+		const key = typed.toLowerCase();
+		const known = this.spellings.get(key);
+		if (known !== undefined) return known;
+		const sibling = this.o.sibling;
+		if (sibling === undefined) throw new Error(`this run builds in ${this.o.home.name} alone`);
+		const spelled = await sibling(typed).spelled();
+		if (spelled !== null) this.spellings.set(key, spelled);
+		return spelled;
+	}
+
 	private async fetched(full: string): Promise<RepoWork> {
 		const sibling = this.o.sibling;
 		if (sibling === undefined) throw new Error(`this run builds in ${this.o.home.name} alone`);
-		const repo = sibling(full.split('/').at(-1) ?? full);
-		const root = cloneFolder(this.o.homeDir, repo.repoName);
-		await this.fetch(repo, root);
 		const refused = (reason: string): RepoWork => ({
 			...this.home,
 			setup: { ...this.home.setup, refused: reason }
 		});
+		const typed = full.split('/').at(-1) ?? full;
+		// the Code host's own spelling names the clone, the record and the ledger's lines, so two lines that differ in case name one repo
+		const spelled = await this.spelling(typed);
+		if (spelled === null) {
+			const project = full.split('/').slice(0, -1).join('/');
+			if (this.home.config.codeHost.type === 'github') {
+				return refused(
+					`its \`**Repo:**\` line names \`${full}\`, and GitHub has no repo \`${typed}\` of \`${project}\` that gh's login can see; name a repo of that owner`
+				);
+			}
+			return refused(
+				`its \`**Repo:**\` line names \`${full}\`, and Azure Repos has no repo \`${typed}\` in \`${project}\`; name a repo of that project`
+			);
+		}
+		const repo = sibling(spelled);
+		const root = cloneFolder(this.o.homeDir, repo.repoName);
+		await this.fetch(repo, root);
 		if (!existsSync(join(root, CONFIG_FILE))) {
 			return refused(
 				`its repo \`${repo.repoName}\` has no committed ${CONFIG_FILE}, which says how a build there is checked and set up; commit one to that repo (\`nightjar init\` in a clone of it writes one)`
@@ -250,7 +278,7 @@ export class RunRepos {
 	}
 }
 
-// A pass over Nightjar's drafts in every repo the run builds in: each repo's own pass, as that repo's factory.json sets it, lists its drafts, and `owner` gives back the pass of the repo a listed draft is in, to fix or publish it there.
+// A pass over Nightjar's drafts in every repo the run builds in: each repo's own pass, as that repo's factory.json sets it, lists its drafts, `owner` gives back the pass of the repo a listed draft is in, to fix or publish it there, and `repo` gives back that repo's work.
 export function acrossRepos<P extends { readonly drafts: () => Promise<NightjarDraft[]> }>(
 	repos: Pick<RunRepos, 'known'>,
 	passOf: (work: RepoWork) => P | null,
@@ -259,8 +287,14 @@ export function acrossRepos<P extends { readonly drafts: () => Promise<NightjarD
 ): {
 	readonly drafts: () => Promise<NightjarDraft[]>;
 	readonly owner: (draft: NightjarDraft) => P;
+	readonly repo: (draft: NightjarDraft) => RepoWork;
 } {
-	const owners = new WeakMap<NightjarDraft, P>();
+	const owners = new WeakMap<NightjarDraft, { readonly pass: P; readonly work: RepoWork }>();
+	const ownerOf = (draft: NightjarDraft) => {
+		const owner = owners.get(draft);
+		if (owner === undefined) throw new Error(`no repo of this run lists ${draft.pull.url}`);
+		return owner;
+	};
 	return {
 		drafts: async () => {
 			const all: NightjarDraft[] = [];
@@ -269,17 +303,14 @@ export function acrossRepos<P extends { readonly drafts: () => Promise<NightjarD
 				if (pass === null) continue;
 				for (const draft of await pass.drafts()) {
 					if (!keep(pass, draft)) continue;
-					owners.set(draft, pass);
+					owners.set(draft, { pass, work });
 					all.push(draft);
 				}
 			}
 			return all;
 		},
-		owner: (draft) => {
-			const pass = owners.get(draft);
-			if (pass === undefined) throw new Error(`no repo of this run lists ${draft.pull.url}`);
-			return pass;
-		}
+		owner: (draft) => ownerOf(draft).pass,
+		repo: (draft) => ownerOf(draft).work
 	};
 }
 

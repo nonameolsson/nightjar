@@ -25,6 +25,7 @@ import type {
 	PullCommit,
 	PullState,
 	ReleaseState,
+	PushProtection,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -33,12 +34,14 @@ import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import { SecretRefused } from '../secret-refused.js';
 import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
 import { newSideLines } from './diff.js';
 import { Kept, type KeptRead } from './kept.js';
+import { secretSpots } from './push-protection.js';
 import { GitHubTrust } from './trust.js';
 
 // git in `cwd`, reading `input` on stdin when it is given
@@ -394,6 +397,15 @@ type CheckRun = z.infer<typeof CheckRunSchema>;
 
 const CheckRunsSchema = z.looseObject({ check_runs: z.array(CheckRunSchema) });
 
+// The repo's security settings, which GitHub shows only to a token that may administer the repo: `security_and_analysis` is left out of the answer for any other.
+const RepoSecuritySchema = z.looseObject({
+	security_and_analysis: z
+		.looseObject({
+			secret_scanning_push_protection: z.looseObject({ status: z.string() }).nullish()
+		})
+		.nullish()
+});
+
 // What a check ends in when it is feedback; a pass, a skip and a neutral one say nothing to answer.
 const FAILED = ['failure', 'timed_out'];
 
@@ -443,6 +455,8 @@ const split = (body: string) => splitReferences(body, isReference);
 const join = (text: string, lines: readonly string[]) =>
 	lines.length === 0 ? text : `${text}\n\n${REFERENCES_MARK}\n${lines.join('\n')}`;
 
+const RepoNameSchema = z.looseObject({ name: z.string() });
+
 export class GitHubCodeHost implements CodeHost {
 	private readonly api: GitHubApi;
 	// a finished job's failure never changes, so its log is read once
@@ -474,6 +488,16 @@ export class GitHubCodeHost implements CodeHost {
 
 	readonly branchPrefixes: readonly string[];
 
+	// The repo's name as GitHub spells it, which may differ in case from the name it was asked by; null when GitHub has no such repo that gh's login can see.
+	async spelledName(): Promise<string | null> {
+		const got = await this.api.find(
+			`read the repo ${this.repo}`,
+			[`repos/${this.repo}`],
+			RepoNameSchema
+		);
+		return got?.name ?? null;
+	}
+
 	// What `read` says of listed pull request `p`, kept while its updated_at and head commit hold; read each time when GitHub gave no updated_at.
 	private ofPull<T>(
 		what: string,
@@ -489,7 +513,12 @@ export class GitHubCodeHost implements CodeHost {
 	async push(folder: string, branch: string): Promise<void> {
 		const got = await this.git(['push', '-q', '-u', 'origin', `HEAD:refs/heads/${branch}`], folder);
 		if (got.missing) throw new GitHubFailure('git is not on the PATH.');
-		if (!got.ok) throw new GitHubFailure(`git could not push ${branch}: ${pushFault(got.err)}`);
+		if (!got.ok) {
+			// push protection's refusal is read from what GitHub said, here and nowhere else; any other failure is git's to sort
+			const spots = secretSpots(got.err);
+			if (spots !== null) throw new SecretRefused('GitHub', spots);
+			throw new GitHubFailure(`git could not push ${branch}: ${pushFault(got.err)}`);
+		}
 	}
 
 	// GitHub has no API to put an image in a pull request's body, so the screenshots go on a branch of their own (docs/adr/0025): one commit with no parent, holding only them, force-pushed to EVIDENCE_PREFIX and the branch's name. It is made with git's plumbing, which writes objects and nothing else, so the Feature's branch, index and working tree are never touched. Each link names the commit, so a later build's push leaves an earlier draft's images where they were.
@@ -656,6 +685,18 @@ export class GitHubCodeHost implements CodeHost {
 		const pending =
 			runs.some((r) => r.status !== 'completed') || statuses.some((s) => s.state === 'pending');
 		return pending ? 'pending' : 'passed';
+	}
+
+	// Secret scanning's push protection, as the repo's settings say: `enabled` is yes, `disabled` is no, and a token that cannot see the settings, or a status GitHub gives that is neither, is unknown.
+	async pushProtection(): Promise<PushProtection> {
+		const repo = await this.api.parse(
+			'read the repo settings',
+			[`repos/${this.repo}`],
+			RepoSecuritySchema
+		);
+		const status = repo.security_and_analysis?.secret_scanning_push_protection?.status;
+		if (status === 'enabled') return 'yes';
+		return status === 'disabled' ? 'no' : 'unknown';
 	}
 
 	async createDraft(request: DraftRequest): Promise<Pull> {

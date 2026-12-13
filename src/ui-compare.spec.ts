@@ -9,6 +9,7 @@ import { triesOf } from './session-compare.js';
 import { comparePage, sessionPage } from './ui.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { NO_LINKS } from './ui-links.js';
+import type { SessionWhere } from './session-where.js';
 
 let root: string;
 beforeEach(() => {
@@ -93,31 +94,31 @@ describe('comparing Sessions on their page', () => {
 
 	const sides = (page: string) => page.split('<section class="cmp-side"').slice(1);
 
-	it('shows both Sessions side by side, each with its own header and its own Transcript to scroll', () => {
+	it('shows both Sessions side by side, each with its own header and its own Transcript', () => {
 		const page = comparePage([
 			{ session: session('try-1'), live: false },
 			{ session: session('try-2'), live: false }
 		]);
 		const [mine = '', other = ''] = sides(page);
 		expect(sides(page)).toHaveLength(2);
-		expect(mine).toContain('aria-label="Session try-1"');
-		expect(other).toContain('aria-label="Session try-2"');
-		expect(mine).toContain('<header><h2>Session</h2> <span>try-1</span></header>');
+		expect(mine).toContain('aria-labelledby="try-1-h"');
+		expect(other).toContain('aria-labelledby="try-2-h"');
+		expect(mine).toContain(
+			'<header><h2 id="try-1-h">Session <a href="/sessions/try-1">try-1</a></h2></header>'
+		);
 		expect(mine).toContain('<dt>Outcome</dt><dd data-end="done">round 1</dd>');
 		expect(mine).toContain('<dt>Cost</dt><dd>$0.50</dd>');
-		expect(other).toContain('<header><h2>Session</h2> <span>try-2</span></header>');
+		expect(other).toContain(
+			'<header><h2 id="try-2-h">Session <a href="/sessions/try-2">try-2</a></h2></header>'
+		);
 		expect(other).toContain('<dt>Outcome</dt><dd data-end="done">round 2</dd>');
 		expect(other).toContain('<dt>Cost</dt><dd>$1.25</dd>');
 		expect(mine).toContain('First try reads the ledger');
 		expect(mine).not.toContain('Second try');
 		expect(other).toContain('Second try edits the ledger');
 		expect(other).not.toContain('First try');
-		expect(mine).toContain(
-			'class="cmp-scroll" role="region" aria-label="Transcript of Session try-1" tabindex="0"'
-		);
-		expect(other).toContain(
-			'class="cmp-scroll" role="region" aria-label="Transcript of Session try-2" tabindex="0"'
-		);
+		expect(mine).toContain('<div class="cmp-tl">');
+		expect(other).toContain('<div class="cmp-tl">');
 		// one page heading, and no id drawn twice
 		expect(page.match(/<h1>/g)).toHaveLength(1);
 		const ids = [...page.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
@@ -185,5 +186,41 @@ describe('comparing Sessions on their page', () => {
 		expect(timeline).toContain('<a href="/sessions/try&#34;&#60;1#call-1">');
 		expect(timeline).toContain('<h3 id="try&#34;&#60;1-resume-1">');
 		expect(timeline).not.toContain('try"<1');
+	});
+
+	it('says what both tries share once, and on each side only what is its own', () => {
+		const where = (attempt: number): SessionWhere => ({
+			feature: '261',
+			repo: 'o/app',
+			home: true,
+			base: 'main',
+			branch: 'factory/261-logbook',
+			build: 2,
+			building: false,
+			attempt,
+			model: 'claude-opus-5-5',
+			effort: null,
+			commit: null,
+			pullUrl: 'https://github.com/o/app/pull/9',
+			running: null,
+			review: false
+		});
+		const page = comparePage([
+			{ session: session('try-1'), live: false, where: where(1) },
+			{ session: session('try-2'), live: false, where: where(2) }
+		]);
+		const both =
+			(page.split('<section class="run cmp-both"')[1] ?? '').split('</section>')[0] ?? '';
+		for (const shared of ['Feature', 'Ticket', 'Kind', 'Repo', 'Base', 'Branch', 'Build', 'Model'])
+			expect(both).toContain(`<dt>${shared}</dt>`);
+		expect(both).not.toContain('<dt>Try</dt>');
+		// one Feature has one draft pull request, linked once
+		expect(page.match(/Open the draft pull request<\/a>/g)).toHaveLength(1);
+		expect(both).toContain('Open the draft pull request');
+		const [mine = '', other = ''] = sides(page);
+		expect(mine).toContain('<dt>Try</dt><dd>1st try</dd>');
+		expect(other).toContain('<dt>Try</dt><dd>2nd try</dd>');
+		expect(mine).not.toContain('<dt>Branch</dt>');
+		expect(mine).not.toContain('Open the Logbook');
 	});
 });

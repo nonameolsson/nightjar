@@ -6,6 +6,7 @@ import {
 	codeHostContract,
 	explorationsContract,
 	commitChecksContract,
+	pushProtectionContract,
 	featureWriterContract,
 	mergedPullsContract,
 	nightjarDraftsContract,
@@ -131,4 +132,8 @@ describe('FakeCodeHost meets the reviewThreads contract', () => {
 
 describe('FakeCodeHost meets the commitChecks contract', () => {
 	for (const c of commitChecksContract) it(c.name, () => c.run(fakeCodeHostHarness));
+});
+
+describe('FakeCodeHost meets the pushProtection contract', () => {
+	for (const c of pushProtectionContract) it(c.name, () => c.run(fakeCodeHostHarness));
 });

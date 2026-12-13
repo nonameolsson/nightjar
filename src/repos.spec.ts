@@ -232,7 +232,7 @@ describe('a pass over the drafts of every repo', () => {
 		fromPartial<NightjarDraft>({ pull: { id, url: `u/${String(id)}` } });
 	const work = (root: string) => fromPartial<RepoWork>({ root });
 
-	it('lists each repo’s drafts that its pass keeps, and gives back the pass of the repo a draft is in', async () => {
+	it('lists each repo’s drafts that its pass keeps, and gives back the pass and the work of the repo a draft is in', async () => {
 		const passes = new Map([
 			['/app', { drafts: () => Promise.resolve([draft(1), draft(2)]), name: 'app' }],
 			['/other', { drafts: () => Promise.resolve([draft(3)]), name: 'other' }]
@@ -245,6 +245,8 @@ describe('a pass over the drafts of every repo', () => {
 		const listed = await across.drafts();
 		expect(listed.map((d) => d.pull.id)).toEqual([1, 3]);
 		expect(listed.map((d) => across.owner(d).name)).toEqual(['app', 'other']);
+		expect(listed.map((d) => across.repo(d).root)).toEqual(['/app', '/other']);
 		expect(() => across.owner(draft(9))).toThrow('no repo of this run lists u/9');
+		expect(() => across.repo(draft(9))).toThrow('no repo of this run lists u/9');
 	});
 });

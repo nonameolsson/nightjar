@@ -105,6 +105,12 @@ export type Say = (line: string) => void;
 // The variables that hand a piece of work its block of ports.
 export type PortEnv = Readonly<Record<string, string>>;
 
+// Where a piece of work runs, so its Slot claims the block of ports of that repo: a build or Feedback round in the repo the Feature's `**Repo:**` line names, a Pull-check fix or Conflict fix in the repo its draft is on, and an Exploration in the Home repo.
+export type WorkPlace =
+	| { readonly kind: 'feature'; readonly feature: ItemId }
+	| { readonly kind: 'draft'; readonly draft: NightjarDraft }
+	| { readonly kind: 'home' };
+
 // What tells a --watch run to look for work now (docs/adr/0021): the page's Give the Go, through a wake request the run finds. `on` registers a listener for as long as the Queue sleeps, and returns the call that removes it; a wake that came while none listened is heard at once. `clear` forgets such a wake, as each poll does at its start, since that poll reads the Go.
 export interface Wake {
 	readonly on: (listener: () => void) => () => void;
@@ -146,8 +152,8 @@ export interface QueueDeps {
 	readonly logbook?: Logbook;
 	// `say` is the Slot's own, which marks each line with the Feature's id when the run holds several Slots; `portEnv` is the block of ports the Slot claimed for this work, when the repo reserves ports
 	readonly build: (feature: Named, say: Say, portEnv?: PortEnv) => Promise<FeatureOutcome>;
-	// Claims a block of ports for a Slot's work, or null when none is free; left out when the repo reserves none. The queue releases the lease when the work ends.
-	readonly claimPorts?: () => Promise<PortLease | null>;
+	// Claims the block of ports of the repo a Slot's work runs in, as that repo's factory.json reserves it: `none` when that repo reserves none, null when no block is free. Left out, no work claims one. The queue releases the lease when the work ends.
+	readonly claimPorts?: (place: WorkPlace) => Promise<PortLease | 'none' | null>;
 	readonly status: StatusReport;
 	readonly now: () => Date;
 	readonly say: Say;
@@ -1209,9 +1215,10 @@ interface Ended {
 	readonly explored?: true;
 }
 
-// A piece of work a free Slot takes: the Feature (or, for an Exploration, the issue) it holds the Slot for, and the work, which runs on the block of ports its Slot claimed. `untake` puts the work back, for a Slot that could not claim a block.
+// A piece of work a free Slot takes: the Feature (or, for an Exploration, the issue) it holds the Slot for, where it runs, and the work, which runs on the block of ports its Slot claimed there. `untake` puts the work back, for a Slot that could not claim a block.
 interface Work {
 	readonly feature: ItemId;
+	readonly place: WorkPlace;
 	readonly run: (say: Say, portEnv?: PortEnv) => Promise<Ended>;
 	readonly untake?: () => void;
 }
@@ -1346,6 +1353,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			if (found !== null) {
 				return {
 					feature: found.feature,
+					place: { kind: 'draft', draft: found.draft },
 					run: async (say, portEnv) =>
 						revisitEnd(await fixDraft(deps, conflicts, tried, found, 'conflictFix', say, portEnv))
 				};
@@ -1357,6 +1365,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			if (red !== null) {
 				return {
 					feature: red.feature,
+					place: { kind: 'draft', draft: red.draft },
 					run: async (say, portEnv) => {
 						const got = await fixDraft(deps, pass, tried, red, 'pullFix', say, portEnv);
 						// a Rate limit's pause says itself, with its end time, as the run waits it out
@@ -1395,6 +1404,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			const { id } = exploring;
 			return {
 				feature: id,
+				place: { kind: 'home' },
 				run: async (say, portEnv) => {
 					let end: ExploreEnd;
 					try {
@@ -1426,6 +1436,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			const feature = named(next);
 			return {
 				feature: feature.id,
+				place: { kind: 'feature', feature: feature.id },
 				run: async (say, portEnv) =>
 					builtEnd(
 						feature,
@@ -1439,6 +1450,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (feedback === undefined || a === null) return null;
 		return {
 			feature: a.feature.id,
+			place: { kind: 'feature', feature: a.feature.id },
 			// the request is taken once per run, so a Slot that finds no ports puts it back
 			untake: () => asked.delete(askedKey(a)),
 			run: async (say, portEnv) => {
@@ -1633,19 +1645,19 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		running.set(work.feature, ended);
 	};
 
-	// The block of ports for the work a Slot is about to take: null with no claim when the repo reserves none, and `false` with the work put back and a line saying why when no block is free.
+	// The block of ports for the work a Slot is about to take, in the repo it runs in: null with no claim when that repo reserves none, and `false` with the work put back and a line saying why when no block is free.
 	const claim = async (work: Work): Promise<PortLease | null | false> => {
 		if (deps.claimPorts === undefined) return null;
-		let lease: PortLease | null;
+		let lease: PortLease | 'none' | null;
 		try {
-			lease = await deps.claimPorts();
+			lease = await deps.claimPorts(work.place);
 		} catch (error) {
 			work.untake?.();
 			throw error;
 		}
 		if (lease !== null) {
 			portless.delete(work.feature);
-			return lease;
+			return lease === 'none' ? null : lease;
 		}
 		work.untake?.();
 		blocked.ports = true;

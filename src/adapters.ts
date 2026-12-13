@@ -109,6 +109,8 @@ export interface SiblingRepo {
 	readonly remote: () => Promise<string>;
 	// the run's Tracker as a build in this repo names its items, where that differs from the Home repo's: on GitHub an issue of the Home repo is `owner/name#N` here, and one of this repo `#N`
 	readonly tracker?: Tracker;
+	// the repo's name alone as the Code host spells it, which may differ in case from the name asked for; null when the project has no repo by that name
+	readonly spelled: () => Promise<string | null>;
 }
 
 // How a check's failure is said with its fix; one whose message says it already is kept as it is.
@@ -387,7 +389,8 @@ const CODE_HOSTS: {
 									`https://github.com/${full}.git`
 								);
 							},
-							tracker: namedFrom(t.tracker, issuesRepo, full)
+							tracker: namedFrom(t.tracker, issuesRepo, full),
+							spelled: () => hostOf(full, undefined).spelledName()
 						};
 					};
 		return {
@@ -446,7 +449,8 @@ const CODE_HOSTS: {
 					(origin === null ? null : siblingRemote(origin, name)) ??
 					api.at(`${encodeURIComponent(project)}/_git/${encodeURIComponent(name)}`)
 				);
-			}
+			},
+			spelled: () => hostOf(name, undefined).spelledName()
 		});
 		return Promise.resolve({
 			codeHost,

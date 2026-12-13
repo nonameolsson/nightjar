@@ -33,12 +33,24 @@ export const cameOut = (call: ToolCall) =>
 // The tools whose call changes a file in the worktree, as the Logbook's summary marks them.
 const CHANGING_KINDS = new Set(['edit', 'write']);
 
-// How a Passage is marked in the timeline's gutter, as the Logbook's summary marks one (src/ui.ts): failed where one of its Tool calls failed, changed where one changed a file, else plain. The newest Passage of a running Session gets Building's half ring from the stylesheet.
+// How a Passage is marked in the timeline's gutter, as the Logbook's summary marks one (src/ui.ts): failed where one of its Tool calls failed (Fault Red's ring with a cross), changed where one changed a file (a Muted square), else plain (a grey dot). The newest Passage of a running Session gets Building's half ring from the stylesheet.
 export function passageMark(passage: Passage): '' | ' failed' | ' changed' {
 	if (passage.calls.some((c) => c.failed)) return ' failed';
 	if (passage.calls.some((c) => CHANGING_KINDS.has(c.kind))) return ' changed';
 	return '';
 }
+
+// What a Passage's mark says, for a screen reader, which hears it after the words of the Passage's line; nothing for the plain dot.
+const MARK_WORDS = {
+	' failed': 'a Tool call failed',
+	' changed': 'changed a file',
+	'': ''
+} as const satisfies Readonly<Record<ReturnType<typeof passageMark>, string>>;
+
+const markWords = (passage: Passage): Html => {
+	const said = MARK_WORDS[passageMark(passage)];
+	return said === '' ? html`` : html`<span class="sr">, ${said}</span>`;
+};
 
 // The loops each Tool call is in, by their number on the page (1 for the first loop in the bar).
 export type InLoops = ReadonlyMap<number, readonly number[]>;
@@ -89,7 +101,7 @@ export function callSummary(call: ToolCall, mine: readonly number[]): Html {
 // What a Passage's words line says: its number, the words as plain sentences (no Markdown markers) cut to three lines, and what its message spent, which sits on the words as the first block of that message.
 // The Coding agent may answer in a right-to-left language: its words take their own direction.
 export function wordsSummary(passage: Passage): Html {
-	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(plainText(passage.words))}</span>${spentMark(spent(passage))}`;
+	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(plainText(passage.words))}</span>${markWords(passage)}${spentMark(spent(passage))}`;
 }
 
 // One Tool call's line in the timeline.

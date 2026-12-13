@@ -63,6 +63,18 @@ A test that passes without the change shows nothing. List your test files and ho
 
 Proof changes no Signal and no verdict. The full rules are in [Proof](proof.md).
 
+### `tripwires`: guard more of your files
+
+Nightjar holds a Feature for you when its branch changes what judges it and no Ticket asked: the check's config, the CI workflows, `factory.json` and the rules files the Review reads ([Tripwires](run.md#tripwires)). List the globs of files that matter in your repo, from the repo root, and a change to one is held the same way:
+
+```json
+"tripwires": ["migrations/**", "infra/**"]
+```
+
+- They only add to Nightjar's own list. Nothing in this key removes a guarded file from it.
+- A Ticket or the Feature that names a file, by its path or its file name, lifts its Tripwire before the build, as for any other guarded file.
+- A glob that is absolute or leaves the repo (`/etc/**`, `../other/**`) is refused, naming it, as the `tests` globs are. An empty list is refused too: leave the key out instead.
+
 ### `model` and `effort`: how hard the agent works
 
 The defaults for every Session:
@@ -240,7 +252,7 @@ The review reads the standards file, `CLAUDE.md`, `AGENTS.md` and the `rules` fi
 
 Set `model` to a stronger model than the default `model` the Tickets build on (Tickets on `sonnet`, the review on `opus`, as in the example above): the review's fresh context finds most of what a review can, and a different, stronger model finds partly different issues than the one that built the Feature. Left out, the review runs on the default `model`; a Ticket whose own `**Model:**` line names the review's model was built on the model that reviews it. Nightjar adds no reviewer from another vendor: a second opinion on the pull request is the Code host's ([ADR 0013](../adr/0013-a-second-opinion-is-the-code-hosts-not-nightjars.md)).
 
-Each axis lists the issues it found, and says of each who should fix it: `agent`, a change a Session can make, or `person`, a decision or a trade-off that belongs to a person. Nightjar decides the verdict, not the model: the review approves exactly when both axes finished, found no issue and left no criterion `not met` (a skipped Standards holds nothing back, an axis that did not finish does), and otherwise asks for changes.
+Each axis lists the issues it found, and says of each who should fix it: `agent`, a change a Session can make, or `person`, a decision or a trade-off that belongs to a person. Nightjar decides the verdict, not the model: the review approves exactly when both axes finished, found no issue and left no criterion `not met` (a skipped Standards holds nothing back, an axis that did not finish does), and otherwise asks for changes. An acceptance criterion the Spec axis calls `unverified` counts too: Nightjar turns it into an `agent` issue of the Spec axis, naming the criterion and asking for the test or change that shows it, and so does one the axis calls `met` where every [Proof](proof.md) result that names it is `not proven` (a criterion resting only on tests that pass without the change counts as unverified). With no `tests` key there are no Proof results, and only `unverified` counts. A Review round answers such an issue like any other, and one it declines goes to the pull request with its reason, and is not raised again.
 
 On a complete Feature (every Ticket built, the check green, the run not paused), a review with an `agent` issue on either axis starts a **Review round**: a Session given both axes' `agent` issues, the Feature's diff, and the Feature's built Tickets (each one's id, title and body exactly as written, in Build order, no comments, as the Spec axis sees them, and none for a Lone issue, which is its own Ticket) fixes them, goes through the check and its fix rounds, and lands as one commit with a `Factory-Review:` trailer; then both axes run again. `person` issues get no round: they go to the draft pull request, marked as a person's to settle in the Review section's Still open list, the review comment and its Review threads.
 

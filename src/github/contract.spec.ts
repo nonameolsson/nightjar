@@ -13,6 +13,7 @@ import {
 	codeHostContract,
 	explorationsContract,
 	commitChecksContract,
+	pushProtectionContract,
 	evidenceContract,
 	featureWriterContract,
 	mergedPullsContract,
@@ -431,6 +432,10 @@ describe('GitHubCodeHost meets the reviewThreads contract', () => {
 
 describe('GitHubCodeHost meets the commitChecks contract', () => {
 	for (const c of commitChecksContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the pushProtection contract', () => {
+	for (const c of pushProtectionContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
 describe('GitHubCodeHost meets the attachEvidence contract', () => {

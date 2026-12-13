@@ -308,7 +308,7 @@ const Capture = z
 
 const Workflow = z
 	.strictObject({
-		description: z.string().regex(/\S/, 'description is empty').optional().meta({
+		description: oneLine('description').optional().meta({
 			description:
 				'One line on what the Workflow is for and when to pick it. Nightjar never acts on it and the agent is never given it: it is for the person, /nightjar:feature and the nightjar ui Workflows page'
 		}),
@@ -387,6 +387,12 @@ const Workflow = z
 		description:
 			'A named list of Steps, and a prompt for each Ticket, that a Feature picks with a **Workflow:** line'
 	});
+
+// One Workflow entry, as factory.json loads it under `workflows`; null when it would not load there. The Workflows page reads the shipped Workflow templates through it.
+export function parseWorkflow(value: unknown): z.infer<typeof Workflow> | null {
+	const parsed = Workflow.safeParse(value);
+	return parsed.success ? parsed.data : null;
+}
 
 // How many Features a Source makes in a day when it names no maxPerDay.
 export const DEFAULT_MAX_PER_DAY = 3;
@@ -613,7 +619,8 @@ const repoGlob = (what: string) =>
 		.string()
 		.regex(/\S/, `a ${what} glob is empty`)
 		.refine((g) => !isAbsolute(g) && !g.split(/[\\/]/).includes('..'), {
-			error: `a ${what} glob must lie inside the repo`
+			error: (issue) =>
+				`a ${what} glob must lie inside the repo, not absolute and not leaving it: ${JSON.stringify(issue.input)}`
 		});
 
 // One runner's test files and the command that runs some of them (src/proof.ts).
@@ -686,6 +693,14 @@ export const ConfigSchema = z
 			description:
 				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run."
 		}),
+		tripwires: z
+			.array(repoGlob('tripwire'), { error: missingOr('list the globs of the guarded files') })
+			.min(1, 'list a tripwire glob at least, or leave tripwires out')
+			.optional()
+			.meta({
+				description:
+					"Globs of the repo's own guarded files, from the repo root, such as \"migrations/**\". A change to one that neither the Feature nor a Ticket names holds the Feature for a person (a Tripwire). They add to Nightjar's own guarded files, such as the check's config, the CI workflows and factory.json, and never remove from them."
+			}),
 		allowedCommands: z
 			.array(z.string().regex(/\S/, 'an allowed command is empty'), {
 				error: missingOr('list the commands the agent may run')
