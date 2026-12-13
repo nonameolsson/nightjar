@@ -56,7 +56,8 @@ html { accent-color: var(--accent); caret-color: var(--accent); scrollbar-color:
 .side ul { display: flex; flex-direction: column; gap: 2px; margin: 0; }
 .side a { align-items: center; border-radius: 6px; color: var(--ink); display: flex; gap: 10px; min-height: 24px; height: 30px; padding: 0 8px; text-decoration: none; transition: background-color 120ms ease-out; white-space: nowrap; }
 .side a:hover { background: var(--side-hover); }
-.side a[aria-current="page"] { background: color-mix(in oklab, var(--nav, var(--ink)) var(--nav-wash), var(--canvas)); color: var(--ink); font-weight: 500; }
+.side a[aria-current="page"] { background: var(--side-on); color: var(--ink); font-weight: 500; }
+.side :is(a[data-view], .side-pages a)[aria-current="page"] { background: color-mix(in oklab, var(--nav) var(--nav-wash), var(--canvas)); }
 /* a count beside an entry, at its right: its state's mark (Waiting on you's amber diamond, Failed's red ring and cross) and its figure in Ink, so the hue is never all that says it; its slot has nothing in it at zero, so it takes no room and no gap */
 .side [data-count]:empty { display: none; }
 .side [data-count] { margin-left: auto; }
