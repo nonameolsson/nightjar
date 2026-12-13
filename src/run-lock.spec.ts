@@ -8,9 +8,10 @@ import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar } from './main.js';
 import { lockRefusal, runLockPath, takeRunLock, type LockHolder } from './run-lock.js';
 
-// a pid some other run holds the lock under, and one of a run that is gone
+// a pid some other run holds the lock under, one of a run that is gone, and the one a run of these specs takes it under, whatever pid the worker has
 const OTHER = 4242;
 const GONE = 4343;
+const SELF = 4141;
 const alive = (pid: number) => pid === OTHER;
 // when the machine last started, and a time before it and one after
 const BOOTED = Date.parse('2026-12-13T08:00:00.000Z');
@@ -165,7 +166,8 @@ describe('a run, beside another', () => {
 			env: m.env,
 			request: ado.request,
 			alive: live,
-			bootedAt: BOOTED
+			bootedAt: BOOTED,
+			pid: SELF
 		});
 	const writes = () =>
 		ado.asked.filter((c) => c.method !== 'GET' && !/wiql|workitemsbatch/i.test(c.url));
@@ -212,6 +214,7 @@ describe('a run, beside another', () => {
 			request: ado.request,
 			alive,
 			bootedAt: BOOTED,
+			pid: SELF,
 			stop: stop.signal
 		});
 		await vi.waitFor(() => expect(out.join('\n')).toMatch(/http:\/\/127\.0\.0\.1:\d+/));

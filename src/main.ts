@@ -167,8 +167,10 @@ export interface Host {
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
 	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
 	readonly now?: () => Date;
-	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
+	// whether a pid is alive, for `nightjar logbook --follow` and the run lock (whether its holder still runs); the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
+	// the pid the run lock records for this run; this process's own unless a spec passes one, so a spec does not hang on the pid its worker happens to have
+	readonly pid?: number;
 	// when the machine last started (epoch ms), for the run lock; the machine's own unless a spec passes one
 	readonly bootedAt?: number;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
@@ -311,7 +313,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const now = (host.now ?? (() => new Date()))();
 	const lock = takeRunLock(
 		homeDir,
-		{ pid: process.pid, repo: homeName, startedAt: now.toISOString() },
+		{ pid: host.pid ?? process.pid, repo: homeName, startedAt: now.toISOString() },
 		host.alive ?? pidAlive,
 		host.bootedAt ?? Date.now() - uptime() * 1000
 	);
