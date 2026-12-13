@@ -87,7 +87,7 @@ describe('verdictHtml', () => {
 			{ kind: 'flaky', at, tests: ['a'] }
 		]);
 		expect(html).toBe(
-			'<p class="verdict"><a href="#result-2">The Quick command failed <small>Quick round 2 of 2</small></a></p>'
+			'<p class="verdict"><a href="#result-2">Quick command failed <small>Quick round 2 of 2</small></a></p>'
 		);
 		expect(resultsHtml([{ kind: 'check', at, round: 1, rounds: 3, report: 'FAIL' }])).toContain(
 			'<li data-result="check" id="result-1">'

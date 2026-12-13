@@ -54,7 +54,7 @@ export function verdictHtml(results: readonly CheckResult[]): Html {
 	if (last === undefined || last.kind === 'flaky') return html``;
 	const said =
 		last.kind === 'check'
-			? html`The check ran red <small>fix round ${roundText(last.round, last.rounds)}</small>`
-			: html`The Quick command failed <small>Quick round ${roundText(last.round, last.rounds)}</small>`;
+			? html`Check red <small>fix round ${roundText(last.round, last.rounds)}</small>`
+			: html`Quick command failed <small>Quick round ${roundText(last.round, last.rounds)}</small>`;
 	return html`<p class="verdict"><a href="#result-${at + 1}">${said}</a></p>`;
 }

@@ -11,6 +11,7 @@ import type { SessionWhere } from './session-where.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import {
+	comparePage,
 	logbookPage,
 	noSessionPage,
 	renderPanels,
@@ -302,6 +303,56 @@ describe('the trail of a Session', () => {
 	it('is left off the page of a Session that is not found, and of the Workflows', async () => {
 		expect(noSessionPage('s-404', NO_LINKS)).not.toContain('class="trail"');
 		expect(await workflowsPage(root, linksFor(root, null))).not.toContain('class="trail"');
+	});
+});
+
+describe('the trail of two tries compared', () => {
+	const where: SessionWhere = {
+		feature: '264',
+		repo: null,
+		home: true,
+		base: null,
+		branch: null,
+		build: 2,
+		building: false,
+		attempt: null,
+		model: null,
+		effort: null,
+		commit: null,
+		pullUrl: null,
+		running: null,
+		review: false
+	};
+	const tried = (id: string) => ({
+		session: { id, runs: [], lines: [], transcript: [] },
+		live: false
+	});
+
+	it('goes back through the first try’s page, keeping the view, and ends at Compare', () => {
+		const page = comparePage(
+			[{ ...tried('s-1'), where }, tried('s-2')],
+			withFrom(NO_LINKS, 'fleet'),
+			undefined,
+			undefined,
+			'SSO'
+		);
+		expect(trailOf(page)).toEqual({
+			label: 'Breadcrumb',
+			words: ['Fleet', '#264 SSO', 'Logbook', 'Session', 'Compare'],
+			hrefs: [
+				'/#fleet',
+				'/features/264?from=fleet',
+				'/features/264?from=fleet#build-2',
+				'/sessions/s-1?from=fleet',
+				undefined
+			],
+			current: ['Compare']
+		});
+	});
+
+	it('has only the view, the first try and itself where neither names a Feature', () => {
+		const page = comparePage([tried('s-1'), tried('s-2')], NO_LINKS);
+		expect(trailOf(page).words).toEqual(['Board', 'Session', 'Compare']);
 	});
 });
 
