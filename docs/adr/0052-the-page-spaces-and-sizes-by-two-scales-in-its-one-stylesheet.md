@@ -29,4 +29,5 @@ Bringing the scales in, and the split, moved no pixel: each value that a step he
 - The specs that assert a rule of the stylesheet write its tokens, as the stylesheet does.
 - Folding the counted values, and the three half-pixel type sizes, onto fewer steps is open work for a design change checked against the pictures.
 - A new rule goes in the file for the part of the page it draws; a new file takes its place in `SHEETS`, and a spec holds `SHEETS` to the files. A size of window's rules for a part of the page stay in that size's file, where their order keeps them outranking the part's own rules.
-- A check for selectors nothing draws, and a CSS linter, are separate changes.
+- A selector whose class, id or attribute no code under `src/` draws fails a spec (`src/ui-style.spec.ts`): a rule nothing draws goes with the markup that drew it. It reads a class built from a template (`tk-${kind}`) or set through `dataset` as drawn, so it misses a dead rule whose name a template could still make; it does not check element names.
+- A CSS linter is a separate change.

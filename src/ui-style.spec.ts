@@ -109,6 +109,47 @@ function lastCompound(selector: string): string {
 	return compounds[compounds.length - 1] ?? '';
 }
 
+// The classes, ids and attributes the stylesheet's selectors name that no code draws, given that code: each as the selector writes it (`.wf-old`, `#gone`, `[data-old`). A name counts as drawn where the code holds it as a word, as a `dataset` property (`data-armed` as `dataset.armed`), or as a template's prefix and the rest of its name (`.tk-keyword` from `tk-${kind}` and a `'keyword'`). Element names, pseudo-classes and what an attribute holds are not checked.
+function undrawnSelectors(css: string, code: string): string[] {
+	const names = new Set<string>();
+	for (const { selectorList } of styleRules(css)) {
+		const selectors = selectorList.replace(/"[^"]*"|'[^']*'/g, '""');
+		for (const [, mark = '', name = ''] of selectors.matchAll(/([.#[])(-?[_a-zA-Z][\w-]*)/g)) {
+			// a keyframe's from and to, and a number such as 0.5, are no names
+			if (mark !== '.' || !/^\d/.test(name)) names.add(mark + name);
+		}
+	}
+	const word = (name: string) =>
+		new RegExp(`(?<![\\w-])${name.replace(/-/g, '\\-')}(?![\\w-])`).test(code);
+	const prefixes = [...new Set([...code.matchAll(/([a-z][\w-]*-)\$\{/g)].map(([, p = '']) => p))];
+	const dataset = (name: string) => {
+		const key = name.slice('data-'.length).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+		return new RegExp(`dataset(?:\\.${key}\\b|\\[['"]${key}['"]\\])`).test(code);
+	};
+	return [...names].filter((selector) => {
+		const name = selector.slice(1);
+		if (word(name)) return false;
+		if (prefixes.some((p) => name.startsWith(p) && word(name.slice(p.length)))) return false;
+		return !(name.startsWith('data-') && dataset(name));
+	});
+}
+
+// The code that draws `nightjar ui`: every module under src/ but the specs, the fakes and the stylesheet's own, with whole-line comments left out, so a name a comment mentions is not drawn.
+function drawingCode(): string {
+	return readdirSync(new URL('./', import.meta.url), { recursive: true, encoding: 'utf8' })
+		.filter(
+			(file) =>
+				file.endsWith('.ts') &&
+				!file.includes('.spec.') &&
+				!file.startsWith('fakes/') &&
+				file !== 'ui-style.ts'
+		)
+		.map((file) =>
+			readFileSync(new URL(`./${file}`, import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '')
+		)
+		.join('\n');
+}
+
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
 	it('lets no rule set display on a table row without :not([hidden]), which would bring back a filtered row', () => {
@@ -791,5 +832,17 @@ describe('the page stylesheet', () => {
 		expect(
 			STYLE.startsWith(`\n${readFileSync(new URL('./styles/tokens.css', import.meta.url), 'utf8')}`)
 		).toBe(true);
+	});
+
+	it('names no class, id or attribute that no code of the page draws', () => {
+		const code = `const a = html\`<li class="tx-call \${kind}" data-end="\${end}">\`; el.dataset.armed = '1'; const k = \`tk-\${'keyword'}\`;`;
+		expect(
+			undrawnSelectors(
+				'.tx-call, .tk-keyword { color: red; }\n[data-end], [data-armed="1"] { gap: 0; }\n@keyframes f { from { opacity: 0; } }\n@media (x) { .tx-gone, #old { color: red; } }',
+				code
+			)
+		).toEqual(['.tx-gone', '#old']);
+		// a selector of the page whose class, id or attribute nothing draws styles nothing: take it out with its rule
+		expect(undrawnSelectors(STYLE, drawingCode())).toEqual([]);
 	});
 });
