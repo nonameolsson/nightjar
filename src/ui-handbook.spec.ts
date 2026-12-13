@@ -114,7 +114,12 @@ describe('a page of the Handbook', () => {
 	});
 
 	it('holds its Contents in a details a narrow window opens from a button naming the open Article, Search beside it, and the theme switch at their foot', () => {
-		const { side, search } = handbookPage(book, 'install', '/', html`<div class="theme"></div>`);
+		const { side, dialog, search } = handbookPage(
+			book,
+			'install',
+			'/',
+			html`<div class="theme"></div>`
+		);
 		expect(side).toContain(
 			'<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span><span class="hb-toc-at"> · Install</span></summary>'
 		);
@@ -122,7 +127,12 @@ describe('a page of the Handbook', () => {
 		expect(side).toContain(
 			'<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the Handbook" hidden>'
 		);
-		expect(side).toContain('<dialog class="hb-search" aria-label="Search the Handbook">');
+		// the dialog stands outside the sidebar, whose narrow layout lays its lists in a row
+		expect(side).not.toContain('<dialog');
+		expect(dialog).toContain('<dialog class="hb-search" aria-label="Search the Handbook">');
+		expect(dialog).toContain(
+			'<button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button>'
+		);
 		// the head stays apart from the Contents, so it holds still while they scroll
 		expect(side.indexOf('class="hb-head"')).toBeLessThan(side.indexOf('class="hb-toc"'));
 		expect(handbookPage(null, 'install', '/').side).not.toContain('hb-toc');

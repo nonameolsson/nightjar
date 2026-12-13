@@ -51,6 +51,31 @@ describe('rank', () => {
 		expect(startsWord('a-day', 'day')).toBe(2);
 	});
 
+	it('puts the words typed as a phrase first, then a heading its own words match, then a title found only through its situation', () => {
+		const mixed: SearchEntry[] = [
+			{ ...entry('title', 'Write work'), when: 'you write a feature file' },
+			entry('heading', "A Feature's page: Copy Case file", 'UI'),
+			entry('heading', 'The feature file', 'Ticket contract')
+		];
+		expect(rank(mixed, 'feature file').map((e) => e.text)).toEqual([
+			'The feature file',
+			"A Feature's page: Copy Case file",
+			'Write work'
+		]);
+	});
+
+	it("finds a heading by its section's key terms, below one its own words match", () => {
+		const withTerms: SearchEntry[] = [
+			{ ...entry('heading', 'Limits', 'Configure'), terms: 'maxTurns allowedCommands' },
+			entry('heading', 'allowedCommands', 'Reference')
+		];
+		expect(rank(withTerms, 'allowedcommands').map((e) => e.text)).toEqual([
+			'allowedCommands',
+			'Limits'
+		]);
+		expect(rank(withTerms, 'maxturns').map((e) => e.text)).toEqual(['Limits']);
+	});
+
 	it('matches nothing for empty text or a word no entry holds', () => {
 		expect(texts('')).toEqual([]);
 		expect(texts('   ')).toEqual([]);

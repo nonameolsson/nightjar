@@ -28,8 +28,8 @@ const DIALOG = `
 		dialog.setAttribute('aria-label', 'Search the docs');
 		field = document.createElement('input');
 		field.type = 'search';
-		field.placeholder = 'Search titles and headings';
-		field.setAttribute('aria-label', 'Search titles and headings');
+		field.placeholder = 'Search titles, headings and key terms';
+		field.setAttribute('aria-label', 'Search titles, headings and key terms');
 		field.setAttribute('role', 'combobox');
 		field.setAttribute('aria-expanded', 'true');
 		field.setAttribute('aria-controls', 'search-results');

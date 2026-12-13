@@ -127,6 +127,8 @@ export interface HandbookPage {
 	// the sidebar in place of the page's own: the way back, the Handbook and Search, then the Contents (every Article by group, the open one's sections under it), which a narrow window opens from a button, and the theme switch
 	readonly side: Html;
 	readonly main: Html;
+	// the Search dialog the sidebar's button opens: after the content, outside the sidebar, so the sidebar's narrow layout never reaches it
+	readonly dialog: Html;
 	// what Search looks through (src/handbook/search.ts): every Article and its headings, each address keeping the way back
 	readonly search: readonly SearchEntry[];
 }
@@ -198,8 +200,8 @@ export function handbookPage(
 	const dialog =
 		handbook === null
 			? html``
-			: html`<dialog class="hb-search" aria-label="Search the Handbook"><input type="search" placeholder="Search titles and headings" aria-label="Search titles and headings" role="combobox" aria-expanded="true" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><ul id="hb-results" role="listbox" aria-label="Results"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</p></dialog>`;
-	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}${dialog}</nav>`;
+			: html`<dialog class="hb-search" aria-label="Search the Handbook"><div class="hb-search-head"><input type="search" placeholder="Search titles, headings and key terms" aria-label="Search titles, headings and key terms" role="combobox" aria-expanded="true" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><ul id="hb-results" role="listbox" aria-label="Results"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</p></dialog>`;
+	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}</nav>`;
 	const found =
 		handbook === null
 			? []
@@ -217,6 +219,7 @@ export function handbookPage(
 			status: 404,
 			title: 'nightjar: Not in the Handbook',
 			side,
+			dialog,
 			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p></article>`,
 			search: found
 		};
@@ -226,6 +229,7 @@ export function handbookPage(
 		status: 200,
 		title: `nightjar: ${plain(article.title)}`,
 		side,
+		dialog,
 		main: html`<article class="prose"><h1 id="${escape(anchor)}">${inlineHtml(article.title, r)}</h1>${blocksHtml(article.blocks, r)}</article>`,
 		search: found
 	};

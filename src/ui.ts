@@ -3782,7 +3782,8 @@ function shell(
 		trail = '',
 		counts = NO_SIDE_COUNTS,
 		help = null,
-		side = null
+		side = null,
+		after = html``
 	}: {
 		events?: Html | null;
 		scripts?: readonly Script[];
@@ -3797,6 +3798,8 @@ function shell(
 		help?: { readonly place: HowPlace; readonly from: string } | null;
 		// a sidebar in place of the page's own, as the Handbook's
 		side?: Html | null;
+		// what stands after the content, outside every landmark, as the Handbook's Search dialog
+		after?: Html;
 	} = {}
 ): Html {
 	const box = help === null ? html`` : howBox(shippedHandbook(), help.place, help.from);
@@ -3818,7 +3821,7 @@ ${APP_HEAD}
 <a class="skip" href="#panels">Skip to the ${region}</a>
 ${side ?? sidebar(links, place, counts)}${bar}
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
-${box}${scriptElement(SHELL_SCRIPT)}
+${box}${after}${scriptElement(SHELL_SCRIPT)}
 ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}</body>
 </html>
 `;
@@ -4611,6 +4614,7 @@ export function handbookPage(
 	// the content is named for what it holds, the Article, so it is not a second landmark called Handbook beside the sidebar
 	const page = shell(got.title, html`Article`, got.main, links, {
 		side: got.side,
+		after: got.dialog,
 		scripts: [
 			serverValues({
 				HANDBOOK_SEARCH: got.search,

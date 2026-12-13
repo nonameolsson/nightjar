@@ -135,20 +135,83 @@ export function sectionOf(article: Article, anchor = ''): Section | null {
 	};
 }
 
-/** An Article's lines of the docs' search (src/handbook/search.ts): its title, with its situation, then each of its `##` and `###` headings, each at the address `url` gives its anchor ('' for the Article itself). The docs site and the Handbook both index the Articles so. */
+// The key terms a run of inline text names: its bold words and its code spans, each whole, as a reader would type one.
+function inlineTerms(text: readonly Inline[]): string[] {
+	return text.flatMap((i): string[] =>
+		i.kind === 'code'
+			? [i.text]
+			: i.kind === 'strong'
+				? [plain(i.children)]
+				: i.kind === 'text'
+					? []
+					: inlineTerms(i.children)
+	);
+}
+
+// The key terms of a run of blocks, a fenced block's code apart: what a reader looks a section up by.
+function blockTerms(blocks: readonly Block[]): string[] {
+	return blocks.flatMap((b): string[] =>
+		b.kind === 'paragraph'
+			? inlineTerms(b.text)
+			: b.kind === 'list'
+				? b.items.flatMap((item) => blockTerms(item.blocks))
+				: b.kind === 'table'
+					? [...b.head, ...b.rows.flat()].flatMap(inlineTerms)
+					: b.kind === 'quote'
+						? blockTerms(b.blocks)
+						: []
+	);
+}
+
+// the longest term kept: a whole command line names nothing a reader types
+const TERM_MAX = 40;
+
+// A section's terms as one entry holds them: each once, apart by spaces, none its own words already hold.
+function termsOf(blocks: readonly Block[], own: string): string {
+	const seen = new Set(own.toLowerCase().split(/\s+/));
+	const kept: string[] = [];
+	for (const term of blockTerms(blocks)) {
+		const t = term.trim();
+		if (t === '' || t.length > TERM_MAX || seen.has(t.toLowerCase())) continue;
+		seen.add(t.toLowerCase());
+		kept.push(t);
+	}
+	return kept.join(' ');
+}
+
+/** An Article's lines of the docs' search (src/handbook/search.ts): its title, with its situation, then each of its `##` and `###` headings, each at the address `url` gives its anchor ('' for the Article itself), and each with the key terms (bold words and code spans) of the text under it up to the next heading. The docs site and the Handbook both index the Articles so. */
 export function articleEntries(
 	article: Article,
 	url: (anchor: string) => string,
 	when = ''
 ): SearchEntry[] {
 	const title = plain(article.title);
+	const starts = article.blocks.flatMap((b, at) => (b.kind === 'heading' ? [at] : []));
+	const under = (from: number, to: number | undefined) => article.blocks.slice(from, to);
+	const withTerms = (terms: string) => (terms === '' ? {} : { terms });
 	return [
-		{ kind: 'title', text: title, article: title, url: url(''), ...(when === '' ? {} : { when }) },
-		...article.blocks.flatMap((b): SearchEntry[] =>
-			b.kind === 'heading'
-				? [{ kind: 'heading', text: plain(b.text), article: title, url: url(b.anchor) }]
-				: []
-		)
+		{
+			kind: 'title',
+			text: title,
+			article: title,
+			url: url(''),
+			...(when === '' ? {} : { when }),
+			...withTerms(termsOf(under(0, starts[0]), title))
+		},
+		...starts.flatMap((at, n): SearchEntry[] => {
+			const b = article.blocks[at];
+			if (b?.kind !== 'heading') return [];
+			const text = plain(b.text);
+			return [
+				{
+					kind: 'heading',
+					text,
+					article: title,
+					url: url(b.anchor),
+					...withTerms(termsOf(under(at + 1, starts[n + 1]), text))
+				}
+			];
+		})
 	];
 }
 

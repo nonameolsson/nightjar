@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	PACKAGE_ROOT,
+	articleEntries,
 	firstSentence,
 	handbookHref,
 	readHandbook,
@@ -103,6 +104,26 @@ describe('a section of an Article', () => {
 			{ kind: 'text', text: 'Run ' },
 			{ kind: 'code', text: 'nightjar ui. now' },
 			{ kind: 'text', text: ' to start.' }
+		]);
+	});
+});
+
+describe('articleEntries', () => {
+	it('indexes each heading with the key terms written under it, its bold words and code spans, and the title with those before the first heading', () => {
+		const article = readArticle(
+			'docs/articles/limits.md',
+			'# Limits\n\nSet **a budget** first.\n\n## Turns\n\nSet `maxTurns`, or **Turns** again, and `maxTurns` once.\n\n```sh\nnightjar --secret\n```\n\n- See `allowedCommands`.\n\n### Time\n\nNothing marked.\n'
+		);
+		expect(articleEntries(article, (a) => `/limits#${a}`)).toEqual([
+			{ kind: 'title', text: 'Limits', article: 'Limits', url: '/limits#', terms: 'a budget' },
+			{
+				kind: 'heading',
+				text: 'Turns',
+				article: 'Limits',
+				url: '/limits#turns',
+				terms: 'maxTurns allowedCommands'
+			},
+			{ kind: 'heading', text: 'Time', article: 'Limits', url: '/limits#time' }
 		]);
 	});
 });

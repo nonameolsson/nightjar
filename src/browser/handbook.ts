@@ -39,6 +39,18 @@
 	place();
 	narrow.addEventListener('change', place);
 
+	// the bar's row of links, where it runs past an edge, fades there, as the app's own bar does (src/browser/page.ts)
+	const row = document.querySelector<HTMLElement>('.hb-side .side-in');
+	const edge = () => {
+		if (row === null) return;
+		row.classList.toggle('side-less', row.scrollLeft > 1);
+		row.classList.toggle('side-more', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+	};
+	row?.addEventListener('scroll', edge, { passive: true });
+	addEventListener('resize', edge);
+	addEventListener('load', edge);
+	edge();
+
 	toc?.addEventListener('toggle', () => {
 		if (!narrow.matches) {
 			if (!toc.open) toc.open = true;
@@ -290,6 +302,9 @@
 		});
 		dialog.addEventListener('click', (e) => {
 			if (e.target === dialog) dialog.close();
+		});
+		dialog.querySelector('.hb-search-close')?.addEventListener('click', () => {
+			dialog.close();
 		});
 		const open = () => {
 			if (dialog.open) return;

@@ -99,7 +99,8 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-side { overflow: hidden; padding-bottom: 0; }
 .hb-head { display: flex; flex: none; flex-direction: column; gap: 10px; }
 .hb-head .side-in { flex: none; }
-.hb-toc { display: block; flex: 1 1 auto; margin: 0 -10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px; }
+/* a link reached by Tab stops clear of the theme switch held at the Contents' foot (56px, its height) */
+.hb-toc { display: block; flex: 1 1 auto; margin: 0 -10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px; scroll-padding-block-end: 56px; }
 .hb-toc > summary { display: none; }
 /* shut in the markup, so a narrow window without the script is not covered by them; a wide one shows them all the same */
 @media (min-width: 1100px) {
@@ -136,8 +137,15 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-search { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); color: var(--ink); margin: 12vh auto auto; max-height: min(32rem, 76dvh); padding: 0; width: min(36rem, calc(100vw - 24px)); }
 .hb-search[open] { display: flex; flex-direction: column; }
 .hb-search::backdrop { background: color-mix(in oklab, var(--ink) 18%, transparent); }
-.hb-search input { appearance: none; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; color: var(--ink); flex: none; font: inherit; font-size: 16px; height: 48px; outline: none; padding: 0 16px; width: 100%; }
-.hb-search input:focus-visible { border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.hb-search-head { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex: none; gap: 4px; padding-right: 8px; }
+.hb-search-head:has(input:focus-visible) { border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.hb-search input { appearance: none; background: none; border: 0; border-radius: 12px 0 0 0; color: var(--ink); flex: 1 1 auto; font: inherit; font-size: 16px; height: 48px; min-width: 0; outline: none; padding: 0 8px 0 16px; }
+/* the field's own clear button would sit beside Close; Escape clears it */
+.hb-search input::-webkit-search-cancel-button { appearance: none; display: none; }
+.hb-search-close { background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; flex: none; height: 32px; position: relative; width: 32px; }
+.hb-search-close::before { background: currentColor; content: ""; inset: 0; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='m4 4 8 8M12 4l-8 8'/%3E%3C/svg%3E") center / 16px 16px no-repeat; position: absolute; }
+.hb-search-close:hover { background: var(--side-hover); color: var(--ink); }
+.hb-search-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .hb-search input::placeholder { color: var(--muted); }
 .hb-search ul { flex: 1 1 auto; list-style: none; margin: 0; min-height: 0; overflow-y: auto; padding: 6px; }
 .hb-search ul:empty { display: none; }
@@ -219,10 +227,12 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	/* the Handbook's sidebar in the top bar: the head's links join its row, then Search and the Contents, a button naming the open Article that opens them as a sheet under it */
 	.hb-side { overflow: visible; position: relative; }
 	.hb-head { display: contents; }
+	/* where the bar runs short the Contents button's Article name gives way first, then the row of links, which scrolls */
 	.hb-head .side-in { flex: 0 1 auto; }
 	.hb-search-open { flex: none; margin-left: auto; }
-	.hb-toc { display: block; flex: 0 1 auto; margin: 0; min-width: 0; overflow: visible; padding: 0; }
-	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; max-width: 22rem; padding: 0 10px 0 8px; user-select: none; white-space: nowrap; }
+	.hb-toc { display: block; flex: 0 1000 auto; margin: 0; min-width: 0; overflow: visible; padding: 0; }
+	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; max-width: 22rem; min-width: 0; overflow: hidden; padding: 0 10px 0 8px; user-select: none; white-space: nowrap; }
+	.hb-toc-word { flex: none; }
 	.hb-toc > summary::-webkit-details-marker { display: none; }
 	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h7'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
 	.hb-toc-at { color: var(--muted); font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -230,6 +240,7 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.hb-toc[open] > summary { background: var(--side-on); }
 	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 	.hb-sheet { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); display: block; max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 10px; position: absolute; right: var(--gut); top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
+	.hb-sheet { scroll-padding-block-end: 56px; }
 	.hb-foot { background: var(--surface-2); }
 	/* the bar lays its lists out as a row; the sheet's stay a column */
 	.side .hb-sheet ul { display: block; }
@@ -2062,9 +2073,10 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	/* a touch screen has no keys to name */
 	.hb-search-open kbd, .hb-search-keys { display: none; }
+	.hb-search-close { min-width: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
@@ -2095,6 +2107,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side { align-self: start; }
 	/* but the Handbook's bar stays, as it holds the Contents and Search */
 	.hb-side { position: sticky; top: 0; z-index: 10; }
+	/* so a heading reached by a link or a section stops clear of it (with the heading's own margin) */
+	html { scroll-padding-top: 52px; }
 }
 @media (max-width: 760px) {
 	.side a.hb-back, .side a.hb-home { flex: none; }
@@ -2102,6 +2116,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side a.hb-back, .side a.hb-home, .hb-toc > summary, .hb-search-open { min-height: 44px; }
 	.hb-search-open { justify-content: center; min-width: 44px; padding: 0; }
 	.hb-search-word, .hb-search-open kbd, .hb-toc-at { display: none; }
+	/* the Contents are a glass alone here, which never gives way: the row of links scrolls instead */
+	.hb-toc { flex: none; }
 	.hb-sheet { left: 8px; right: 8px; width: auto; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: 20px; }
