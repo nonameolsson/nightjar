@@ -179,8 +179,12 @@ describe('every card says who moves next', () => {
 	});
 
 	it("leaves the word beside a Today card's mover room in its corner, and ends a Board row's line with it", () => {
-		expect(STYLE).toMatch(/\.mover \.mw \{[^}]*color: var\(--muted\);[^}]*font-size: 12px/);
-		expect(STYLE).toContain('.band .entry:has(.now > .mover.you) .clock { padding-right: 40px; }');
+		expect(STYLE).toMatch(
+			/\.mover \.mw \{[^}]*color: var\(--muted\);[^}]*font-size: var\(--text-xs\)/
+		);
+		expect(STYLE).toContain(
+			'.band .entry:has(.now > .mover.you) .clock { padding-right: var(--space-10); }'
+		);
 		expect(STYLE).toContain(
 			'.band .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }'
 		);

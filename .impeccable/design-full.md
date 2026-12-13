@@ -94,12 +94,28 @@ rounded:
   pill: "9999px"
   round: "50%"
 spacing:
-  xs: "4px"
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "24px"
-  gutter: "28px"
+  "0_5": "2px"
+  "1": "4px"
+  "1_5": "6px"
+  "2": "8px"
+  "2_5": "10px"
+  "3": "12px"
+  "3_5": "14px"
+  "4": "16px"
+  "5": "20px"
+  "6": "24px"
+  "8": "32px"
+  "10": "40px"
+type-scale:
+  "2xs": "11.5px"
+  "xs": "12px"
+  "sm": "12.5px"
+  "base": "13px"
+  "md": "13.5px"
+  "lg": "14px"
+  "xl": "16px"
+  "2xl": "20px"
+  "3xl": "32px"
 components:
   panel:
     backgroundColor: "{colors.light.bg}"
@@ -279,7 +295,7 @@ The window never scrolls as a whole. From 1100px of window width the body is a t
 
 Content fills the panel's width with no cap. The gutter (`--gut`) is 28px, 32px from 1800px and 12px at 760px and below. The UI is a desktop tool, so wide screens give the Board's Mats, the Workflow map and the Logbook more room instead of empty margins. Prose alone keeps a measure: a Step's prompt and a Workflow's line stop at 75ch, a Transcript's words at 72ch, the Measures' ledes at about 70 characters. On the Workflow and Logbook pages a side column grows with the window from 20rem to 28rem beside the main card from 1100px. No view scrolls sideways on a phone: a wide table scrolls inside its own region, with a 36rem minimum. A visually hidden `role="status"` region announces a rise in waiting or failed Features, and a skip link, "Skip to content", jumps to the panel, whose scrolling region is named for the view it holds.
 
-Spacing steps are 4, 8, 12, 16 and 24px, with the 28px gutter; Today's sections stand 40px apart and a stacked Mat's bottom margin is 20px. Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
+Every padding, margin and gap is a `--space` step, N × 4px as Tailwind counts them (2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32 and 40px), with the 28px gutter, and every font size a `--text` step (11.5 to 16px, then 20 and 32px), both on `:root` (ADR 0052); a Hairline (1px) and a 3px nudge that sets a mark on a line stay literal; Today's sections stand 40px apart and a stacked Mat's bottom margin is 20px. Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
 
 **What waits on the person is said first, in every view.** On Today it is the first section, **Your move**. The run header's numbers end with "your move" and its count, in every view: each Feature in Waiting on you and each pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks), the same set Today's Your move holds, so the header, the section's count and the tab's title never disagree. The stacked Board puts Waiting on you first. The Overview's sections and the Table's groups follow the stacked Board's order: Waiting on you, Building, Pull request, Queue, Shelf, Merged. Only the wide Board keeps the order a Feature moves.
 

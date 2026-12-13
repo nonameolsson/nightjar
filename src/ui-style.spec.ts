@@ -172,17 +172,17 @@ describe('the page stylesheet', () => {
 	it('sets a Workflow’s description in Ink under its name, and clear of the header on its own page', () => {
 		expect(STYLE).toMatch(/^\.wf-desc \{[^}]*max-width: 75ch;/m);
 		expect(STYLE).not.toMatch(/^\.wf-desc \{[^}]*color: var\(--muted\)/m);
-		expect(STYLE).toMatch(/^header \+ \.wf-desc \{ margin: 0 0 16px; \}/m);
+		expect(STYLE).toMatch(/^header \+ \.wf-desc \{ margin: 0 0 var\(--space-4\); \}/m);
 	});
 
 	it('sets the Workflow templates apart under their own heading, a template’s name as large as a Workflow’s, and its entry in Ink with no box round it', () => {
-		expect(STYLE).toMatch(/^\.wf-templates \{ margin-top: 32px; \}/m);
-		expect(STYLE).toMatch(/^\.wf-row :is\(h2, h3\) \{[^}]*font-size: 14px;/m);
+		expect(STYLE).toMatch(/^\.wf-templates \{ margin-top: var\(--space-8\); \}/m);
+		expect(STYLE).toMatch(/^\.wf-row :is\(h2, h3\) \{[^}]*font-size: var\(--text-lg\);/m);
 		expect(STYLE).toMatch(/^\.wf-entry \{ border-top: 1px solid var\(--line\);/m);
 		expect(STYLE).not.toMatch(/^\.wf-entry \{[^}]*border-radius/m);
 		// the heading stands above the rows' names, and the entry keeps its 12px under its heading as a card's content does
-		expect(STYLE).toMatch(/^\.wf-templates > h2 \{[^}]*font-size: 16px;/m);
-		expect(STYLE).toMatch(/^\.wf-entry > h2 \+ \* \{ margin-top: 12px; \}/m);
+		expect(STYLE).toMatch(/^\.wf-templates > h2 \{[^}]*font-size: var\(--text-xl\);/m);
+		expect(STYLE).toMatch(/^\.wf-entry > h2 \+ \* \{ margin-top: var\(--space-3\); \}/m);
 		// the pill an "added" and a "template" mark wears
 		expect(STYLE).toMatch(/^\.wf-pill \{/m);
 		expect(STYLE).toMatch(/^\.wf-paste pre \{ color: var\(--ink\);[^}]*tab-size: 2;/m);
@@ -266,12 +266,12 @@ describe('the page stylesheet', () => {
 
 	it('sets a Shelf card’s date apart from its Give the Go, and a Pull request card’s link apart from its time, on the Board and on Today', () => {
 		expect(STYLE).toContain(
-			'.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px;'
+			'.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3);'
 		);
 		// the time and cost stay together when they wrap under the link
 		expect(STYLE).toContain('.entry.pull .clock > span { white-space: nowrap; }');
 		expect(STYLE).toContain(
-			'.now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }'
+			'.now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }'
 		);
 	});
 
@@ -306,21 +306,21 @@ describe('the page stylesheet', () => {
 	it('draws the Fleet’s pull request facts with the one set of marks, set off from the Standing and the draft’s word', () => {
 		// the Sweep grid's own check marks gave way to the facts' marks every view draws
 		expect(STYLE).not.toContain('.cmark');
-		expect(STYLE).toContain('.fleet td.col-state .pfs { margin-left: 6px; }');
-		expect(STYLE).toContain('.fleet td.col-draft .prk { margin-right: 6px;');
+		expect(STYLE).toContain('.fleet td.col-state .pfs { margin-left: var(--space-1_5); }');
+		expect(STYLE).toContain('.fleet td.col-draft .prk { margin-right: var(--space-1_5);');
 	});
 
 	it('sets the Logbook’s pull request facts on a wrapping line under its link, and spaces the conflict chip from its sentence', () => {
 		expect(STYLE).toContain(
-			'.lb-body .wf-sum .pfs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }'
+			'.lb-body .wf-sum .pfs { display: flex; flex-wrap: wrap; gap: var(--space-1_5); margin-top: var(--space-1_5); }'
 		);
 		expect(STYLE).toContain('.lb-body .wf-sum .pfs .pf + .pf { margin-left: 0; }');
-		expect(STYLE).toContain('.lb-note .pf { margin-right: 4px; }');
+		expect(STYLE).toContain('.lb-note .pf { margin-right: var(--space-1); }');
 	});
 
 	it('marks a Lost row that answered a pull request’s fact in Fault Red, set off from its name', () => {
 		expect(STYLE).toContain(
-			'.lost .what .fm { color: var(--fault); margin-right: 6px; vertical-align: -2px; }'
+			'.lost .what .fm { color: var(--fault); margin-right: var(--space-1_5); vertical-align: -2px; }'
 		);
 	});
 
@@ -386,11 +386,11 @@ describe('the page stylesheet', () => {
 	it('keeps the money’s dollars down one edge and a Retro’s table off the side of a phone', () => {
 		// one list over the other, each sharing its columns, so the dollars line up and a long note does not squeeze the bar
 		expect(STYLE).toContain(
-			'.mspend { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }'
+			'.mspend { display: grid; gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }'
 		);
 		expect(STYLE).toContain('.ranked li { grid-column: 1 / -1; grid-template-columns: subgrid; }');
 		// a Retro's side is one line where the page is wide
-		expect(STYLE).toContain('.retros td small { float: left; margin-right: 12px; }');
+		expect(STYLE).toContain('.retros td small { float: left; margin-right: var(--space-3); }');
 		// the global 40px row height does not hold a Retro's row
 		expect(STYLE).toContain(
 			'.retros tbody tr { border-top: 1px solid var(--line); height: auto; }'
@@ -436,7 +436,7 @@ describe('the page stylesheet', () => {
 	it('keeps Change first’s rules to the Measures, so Today’s next step keeps its own margins', () => {
 		// Today's next step is a p.first too; a bare .first rule reached it
 		expect(STYLE).not.toMatch(/^\.first[ {]/m);
-		expect(STYLE).toMatch(/^\.measures \.first \{[^}]*margin: 0 0 16px;/m);
+		expect(STYLE).toMatch(/^\.measures \.first \{[^}]*margin: 0 0 var\(--space-4\);/m);
 	});
 
 	it('keeps the Survey tab’s rules to the Survey, and hides it on every other view as it hides the others on it', () => {
@@ -515,7 +515,7 @@ describe('the page stylesheet', () => {
 			/^button\.stat \{[^}]*border: 1px solid var\(--line\);[^}]*border-radius: 9999px;/m
 		);
 		expect(STYLE).not.toMatch(/button\.stat b \{[^}]*underline/);
-		expect(STYLE).toMatch(/^button\.stat\.need b \{[^}]*font-size: 16px;/m);
+		expect(STYLE).toMatch(/^button\.stat\.need b \{[^}]*font-size: var\(--text-xl\);/m);
 		expect(STYLE).toMatch(/^\.fleetstrip \.spend ul \{[^}]*position: absolute;/m);
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toContain('button.stat,');
@@ -616,7 +616,7 @@ describe('the page stylesheet', () => {
 	});
 
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
-		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: 8px; padding: 0; }');
+		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: var(--space-2); padding: 0; }');
 		expect(STYLE).toMatch(
 			/^\.yrow \{[^}]*border-bottom: 1px solid var\(--line\);[^}]*grid-template-areas: "who move act";/m
 		);
@@ -679,9 +679,11 @@ describe('the page stylesheet', () => {
 	});
 
 	it('sets a Workflow map’s words at 12px or more, and gives the map the system’s colours in a forced palette', () => {
-		expect(STYLE).toContain('.wm-loop { fill: var(--muted); font: 12px var(--sans); }');
-		expect(STYLE).toContain('.wm-state { fill: var(--ink); font: 500 12px var(--sans); }');
-		expect(STYLE).not.toMatch(/\.wm-[\w-]+ \{[^}]*font: (?:\d+ )?1[01](?:\.\d+)?px/);
+		expect(STYLE).toContain('.wm-loop { fill: var(--muted); font: var(--text-xs) var(--sans); }');
+		expect(STYLE).toContain(
+			'.wm-state { fill: var(--ink); font: 500 var(--text-xs) var(--sans); }'
+		);
+		expect(STYLE).not.toMatch(/\.wm-[\w-]+ \{[^}]*font: (?:\d+ )?var\(--text-2xs\)/);
 		const forced =
 			/@media \(forced-colors: active\) \{\n\t\.wm-svg[^]*?\n\}/.exec(STYLE)?.[0] ?? '';
 		expect(forced).toContain('fill: Canvas; stroke: CanvasText;');
@@ -712,7 +714,66 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/\.cmp-tl \{[^}]*(overflow|max-height|border-radius)/);
 		expect(STYLE).not.toContain('.cmp-scroll');
 		expect(STYLE).toContain(
-			'header :is(h1, h2) > :is(span, a) { color: var(--muted); font-size: 12px; font-weight: 400;'
+			'header :is(h1, h2) > :is(span, a) { color: var(--muted); font-size: var(--text-xs); font-weight: 400;'
 		);
+	});
+
+	it('spaces by the --space steps and sizes type by the --text steps, which DESIGN.md lists (ADR 0052)', () => {
+		const scale = (name: string): Record<string, string> =>
+			Object.fromEntries(
+				[...STYLE.matchAll(new RegExp(`--${name}-([\\w-]+): (\\d*\\.?\\d+px);`, 'g'))].map(
+					([, k = '', v = '']) => [k, v]
+				)
+			);
+		// the stylesheet's declarations, its comments left out
+		const declarations = (props: string): string[] =>
+			[
+				...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(
+					new RegExp(`(?:^|[\\s;{])(?:${props})\\s*:\\s*([^;}]*)`, 'g')
+				)
+			].map(([, value = '']) => value);
+		const space = scale('space');
+		expect(Object.keys(space).length).toBeGreaterThan(8);
+		// a padding, margin or gap in pixels is a step, unless it is a Hairline or a nudge of 3px that sets a mark on a line
+		const literals = declarations('(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z-]+)?')
+			.flatMap((value) => value.match(/-?\d*\.?\d+px/g) ?? [])
+			.filter((px) => !['1px', '3px', '-3px'].includes(px));
+		const onScale = Object.values(space);
+		expect(literals.filter((px) => onScale.includes(px.replace('-', '')))).toEqual([]);
+		// the values off the scale the page held when the scale came in: each count may only fall, so lower it when a rule moves onto a step
+		const count = (values: string[]) =>
+			values.reduce<Record<string, number>>((n, v) => ({ ...n, [v]: (n[v] ?? 0) + 1 }), {});
+		expect(count(literals)).toEqual({
+			'5px': 16,
+			'18px': 8,
+			'7px': 5,
+			'28px': 5,
+			'22px': 4,
+			'9px': 2,
+			'13px': 2,
+			'36px': 2,
+			'64px': 2,
+			'70px': 2,
+			'17px': 1,
+			'38px': 1,
+			'44px': 1,
+			'-22px': 1,
+			'-7px': 1,
+			'-5px': 1,
+			'-9px': 1
+		});
+		// every font size is a --text step
+		expect(declarations('font|font-size').filter((value) => /\d+px/.test(value))).toEqual([]);
+		// DESIGN.md's frontmatter `spacing:` and `type-scale:` are the two scales, key for key
+		const front =
+			readFileSync(new URL('../DESIGN.md', import.meta.url), 'utf8').split('\n---')[0] ?? '';
+		const listed = (key: string): Record<string, string> => {
+			const block = front.split(`\n${key}:\n`)[1]?.split(/\n(?! {2})/)[0] ?? '';
+			return Object.fromEntries(
+				[...block.matchAll(/^ {2}"?([\w.-]+)"?: "([^"]+)"$/gm)].map(([, k = '', v = '']) => [k, v])
+			);
+		};
+		expect(listed('spacing')).toEqual(space);
+		expect(listed('type-scale')).toEqual(scale('text'));
 	});
 });
