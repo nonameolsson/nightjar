@@ -175,6 +175,19 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^header \+ \.wf-desc \{ margin: 0 0 16px; \}/m);
 	});
 
+	it('sets the Workflow templates apart under their own heading, a template’s name as large as a Workflow’s, and its entry in Ink with no box round it', () => {
+		expect(STYLE).toMatch(/^\.wf-templates \{ margin-top: 32px; \}/m);
+		expect(STYLE).toMatch(/^\.wf-row :is\(h2, h3\) \{[^}]*font-size: 14px;/m);
+		expect(STYLE).toMatch(/^\.wf-entry \{ border-top: 1px solid var\(--line\);/m);
+		expect(STYLE).not.toMatch(/^\.wf-entry \{[^}]*border-radius/m);
+		// the heading stands above the rows' names, and the entry keeps its 12px under its heading as a card's content does
+		expect(STYLE).toMatch(/^\.wf-templates > h2 \{[^}]*font-size: 16px;/m);
+		expect(STYLE).toMatch(/^\.wf-entry > h2 \+ \* \{ margin-top: 12px; \}/m);
+		// the pill an "added" and a "template" mark wears
+		expect(STYLE).toMatch(/^\.wf-pill \{/m);
+		expect(STYLE).toMatch(/^\.wf-paste pre \{ color: var\(--ink\);[^}]*tab-size: 2;/m);
+	});
+
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
 	});

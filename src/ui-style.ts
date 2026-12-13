@@ -1205,9 +1205,19 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .wf-ledger { list-style: none; margin: 16px 0 0; padding: 0; }
 .wf-row { border-top: 1px solid var(--line); display: grid; gap: 8px 32px; padding: 14px 0; scroll-margin-top: 12px; }
 .wf-row:last-child { border-bottom: 1px solid var(--line); }
-.wf-row h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
-.wf-row h2 a { text-decoration-color: var(--line); }
-.wf-row h2 a:hover { text-decoration-color: currentColor; }
+.wf-row :is(h2, h3) { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; margin: 0; overflow-wrap: anywhere; }
+.wf-row :is(h2, h3) a { text-decoration-color: var(--line); }
+.wf-row :is(h2, h3) a:hover { text-decoration-color: currentColor; }
+/* the Workflow templates Nightjar ships, under the ledger: the same rows, under a heading of their own */
+.wf-templates { margin-top: 32px; }
+.wf-templates > h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.wf-act { margin: 8px 0 0; }
+.wf-act button.copy, .wf-paste button.copy { margin-left: 0; }
+.wf-entry { border-top: 1px solid var(--line); margin-top: 0; padding: 14px 0 16px; }
+.wf-entry h2 { font-size: 14px; font-weight: 600; }
+.wf-entry > h2 + * { margin-top: 12px; }
+.wf-paste { display: grid; gap: 8px; justify-items: start; }
+.wf-paste pre { color: var(--ink); max-height: 24rem; tab-size: 2; width: 100%; }
 .wf-gets { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .wf-desc { font-size: 13px; margin: 4px 0 0; max-width: 75ch; overflow-wrap: anywhere; }
 header + .wf-desc { margin: 0 0 16px; }
@@ -1225,7 +1235,7 @@ header + .wf-desc { margin: 0 0 16px; }
 .wf-nav a { align-items: center; border-radius: 6px; color: var(--muted); display: inline-flex; font-size: 12.5px; height: 28px; overflow-wrap: anywhere; padding: 0 10px; text-decoration: none; }
 .wf-nav a:hover { background: var(--surface-2); color: var(--ink); }
 .wf-nav a[aria-current="page"] { background: var(--surface-3); color: var(--ink); font-weight: 500; }
-header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font-weight: 500; }
+header :is(.wm-default, .wf-pill) { color: var(--ink); display: inline; font-size: 11.5px; font-weight: 500; }
 .wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
 .wf-body { display: grid; gap: 16px; margin-top: 16px; }
 .wf-main { display: grid; gap: 16px; min-width: 0; }

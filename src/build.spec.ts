@@ -15347,5 +15347,47 @@ describe('a Workflow’s model and effort', () => {
 			'1'
 		);
 		expect(takeModels(listed)).toEqual(['sonnet', 'haiku']);
+
+		// a Ticket's own Model line wins over the Workflow's list: as many Takes, each on the Ticket's model
+		const own = makeWorld();
+		withBody(own, '2', '**Model:** fable');
+		await buildFeature(
+			deps(own),
+			onWorkflow(own, { model: 'opus', takes: ['sonnet', 'haiku'] }),
+			'1'
+		);
+		expect(takeModels(own)).toEqual(['fable', 'fable']);
+	});
+
+	it('gives a Ticket’s Quick and fix rounds the Session it was built in, which ran on the Workflow’s model and effort', async () => {
+		const world = makeWorld();
+		world.quickOk = [false];
+		world.checkOk = false;
+		const s = onWorkflow(world, { model: 'opus', effort: 'high' }, { quickCheck: QUICK });
+		await buildFeature(deps(world), s, '1');
+
+		expect(quickRounds(world)).not.toHaveLength(0);
+		expect(fixRounds(world)).not.toHaveLength(0);
+		// each round resumes the build's own Session, and names no model, so it goes on on the one the build started on
+		expect(new Set(askedOf(world, 'fix').map((f) => [f.of.kind, f.resume].join(' ')))).toEqual(
+			new Set(['build session-1'])
+		);
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('build'))).toEqual([
+			'build #2: opus high'
+		]);
+	});
+
+	it('names the Workflow’s model and effort in the draft’s Workflow section, and nothing of them on a Workflow that sets none', async () => {
+		const body = (world: World) => world.host.pulls[0]?.body ?? '';
+		const world = makeWorld();
+		await buildFeature(deps(world), onWorkflow(world, { model: 'opus', effort: 'high' }), '1');
+		expect(body(world)).toContain(
+			"## Workflow `w`\n\nBuilt on the Workflow's model `opus` and effort `high`, save where"
+		);
+
+		const plain = makeWorld();
+		await buildFeature(deps(plain), onWorkflow(plain, {}), '1');
+		expect(body(plain)).not.toContain('## Workflow `w`');
+		expect(body(plain)).not.toContain("Built on the Workflow's");
 	});
 });

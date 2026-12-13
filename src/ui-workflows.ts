@@ -15,6 +15,7 @@ import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
 import { why } from './say.js';
 import { factChip, factMark, factShapes, type PullMark } from './ui-pull-facts.js';
 import { promptOf, skillsNamed } from './workflow.js';
+import { shippedTemplates, type WorkflowTemplate } from './workflow-templates.js';
 import { readInside } from './worktree.js';
 import {
 	arrowSvg,
@@ -28,6 +29,12 @@ import {
 
 // The page's address on the server.
 export const WORKFLOWS_PATH = '/workflows';
+
+// Where a shipped Workflow template's map is: `/workflows/templates/<name>`, two segments, so no repo Workflow's own page (one segment) is ever in its way.
+export const TEMPLATES_PATH = `${WORKFLOWS_PATH}/templates`;
+
+// The Templates section of the Workflows page, by its id.
+export const TEMPLATES_HREF = `${WORKFLOWS_PATH}#templates`;
 
 type Workflow = NonNullable<Config['workflows']>[string];
 type Step = Workflow['steps'][number];
@@ -159,6 +166,9 @@ export interface WorkflowMap {
 	readonly prompt: string | null;
 	// what the Workflow is for, in its own `description`; null when it has none. The agent is never given it.
 	readonly description: string | null;
+	// the model and effort the Workflow itself sets, each null when it leaves it to the repo's
+	readonly model: string | null;
+	readonly effort: string | null;
 }
 
 const POINT_TEXT = {
@@ -596,7 +606,7 @@ const outputOf = (flow: Workflow | undefined) =>
 	flow?.output === 'note' ? 'Note under docs/research/' : 'Draft pull request';
 
 // The page's own ids, which no map may take.
-const PAGE_IDS = ['panels', 'scroll', 'live', 'top'];
+const PAGE_IDS = ['panels', 'scroll', 'live', 'top', 'templates'];
 
 // A name made safe for an id: letters, digits, `_`, `.` and `-`, every other run of characters one `-`.
 const safeId = (name: string) => {
@@ -633,7 +643,9 @@ export async function workflowMaps(config: Config, read: ReadFile): Promise<Work
 			adds: addsOf(flow),
 			output: outputOf(flow),
 			prompt: flow?.prompt ?? null,
-			description: flow?.description ?? null
+			description: flow?.description ?? null,
+			model: flow?.model ?? null,
+			effort: flow?.effort ?? null
 		};
 	};
 	// the anchors are taken in the page's order, before any map is made
@@ -984,6 +996,7 @@ function ownCard(map: WorkflowMap): Html {
 		html`<dl class="wf-sum">`,
 		field(html`Steps`, stepsHtml, 'wf-wide'),
 		field(html`Prompt for each Ticket`, prompt, 'wf-wide'),
+		field(html`Runs on`, runsOnHtml(map)),
 		field(html`Output`, escape(map.output)),
 		field(html`Adds to the sandbox`, addsHtml(map)),
 		html`</dl></section>`
@@ -1080,6 +1093,21 @@ const descriptionHtml = (map: WorkflowMap) =>
 const missingHtml = (b: MapBox) =>
 	b.promptMissing === null ? html`` : html` <strong class="wm-fault">${MISSING_TEXT}</strong>`;
 
+// The model and effort the Workflow sets, as `create --dry-run` says a Ticket's: "opus at high" or "opus"; "the repo's model, at low" for an effort alone; "the repo's model and effort" when it sets neither, as the "No Workflow" map does.
+function runsOnHtml(map: WorkflowMap): Html {
+	if (map.model === null && map.effort === null)
+		return html`<span class="wf-none">the repo's model and effort</span>`;
+	const model =
+		map.model === null
+			? html`<span class="wf-none">the repo's model,</span> `
+			: html`<code>${escape(map.model)}</code>`;
+	const effort =
+		map.effort === null
+			? html``
+			: html`${map.model === null ? html`` : html` `}at <code>${escape(map.effort)}</code>`;
+	return html`${model}${effort}`;
+}
+
 // What a Workflow adds to the sandbox, as a field's words.
 const addsHtml = (map: WorkflowMap) =>
 	map.adds.length === 0
@@ -1107,6 +1135,7 @@ function ledgerRow(map: WorkflowMap): Html {
 		html`<p class="wf-gets">${whoGetsIt(map)}</p></div>`,
 		html`<dl class="wf-sum">`,
 		field(html`Steps`, stepsHtml(map)),
+		field(html`Runs on`, runsOnHtml(map)),
 		field(html`Output`, escape(map.output)),
 		field(html`Adds to the sandbox`, addsHtml(map)),
 		html`</dl></li>`
@@ -1136,8 +1165,11 @@ async function mapsOf(
 	return { config, maps };
 }
 
-// The Workflows page's content: the lines for every Workflow, then the ledger, one line per map, each opening the map's own page; when factory.json does not load, its error in their place.
-export async function workflowsMain(root: string): Promise<Html> {
+// The Workflows page's content: the lines for every Workflow, then the ledger, one line per map, each opening the map's own page, then the Workflow templates Nightjar ships; when factory.json does not load, its error in their place.
+export async function workflowsMain(
+	root: string,
+	templates: readonly WorkflowTemplate[] = shippedTemplates()
+): Promise<Html> {
 	const got = await mapsOf(root);
 	if ('fault' in got) return joinHtml([HEADER, faultHtml(got.fault)]);
 	const shared = html`<p class="wm-line">Every Workflow keeps the sandbox's deny rules.</p>`;
@@ -1146,8 +1178,155 @@ export async function workflowsMain(root: string): Promise<Html> {
 			? html`<p class="wm-line">This repo has no Workflows: <code>workflows</code> in <code>factory.json</code> adds Steps to the build loop.</p>`
 			: '';
 	const rows = joinHtml(got.maps.map(ledgerRow));
-	return html`${HEADER}${shared}${none}<ol class="wf-ledger" aria-label="Workflows">${rows}</ol>`;
+	const shipped = await templatesHtml(root, got.config, got.maps, templates);
+	return html`${HEADER}${shared}${none}<ol class="wf-ledger" aria-label="Workflows">${rows}</ol>${shipped}`;
 }
+
+// A template's map, on its own page under the Workflows page.
+export const templateHref = (name: string) => `${TEMPLATES_PATH}/${encodeURIComponent(name)}`;
+
+// The maps of shipped templates, each drawn on the repo's own factory.json as though the repo had it, with no defaultWorkflow: the repo's budgets, models and stages turned off, the template's Steps, prompt, model and sandbox. So a map says what a build on it would do in this repo.
+async function templateMaps(
+	root: string,
+	config: Config,
+	templates: readonly WorkflowTemplate[]
+): Promise<Map<string, WorkflowMap>> {
+	const { defaultWorkflow: _default, ...rest } = config;
+	const workflows = Object.fromEntries(templates.map((t) => [t.name, t.workflow]));
+	const maps = await workflowMaps({ ...rest, workflows }, (path) =>
+		Promise.resolve(readInside(root, path))
+	);
+	return new Map(maps.flatMap((m) => (m.workflow === null ? [] : [[m.workflow, m] as const])));
+}
+
+// A template's page at its entry, where the JSON is shown to select.
+const entryHref = (t: WorkflowTemplate) => `${templateHref(t.name)}#entry`;
+
+// The Copy JSON button: it puts the template's entry, keyed by its name, on the clipboard, as the page's other copy buttons do (src/browser/shell.ts). Where the browser refuses, it selects the entry's `<code>` beside it; a button with none beside it (a line of the list) opens the template's page at its entry instead, `data-copy-else`. The accessible name starts with the visible words, so a person who says "click Copy JSON" reaches it.
+const copyJson = (t: WorkflowTemplate, inList = false) =>
+	html`<button type="button" class="copy" data-copy="${escape(t.entry)}" data-copy-what="the JSON"${inList ? html` data-copy-else="${escape(entryHref(t))}"` : html``} aria-label="Copy JSON of the ${escape(t.name)} template">Copy JSON</button>`;
+
+// What a template that serves the app needs besides its entry: `ports`, without which factory.json refuses a Workflow with `serve`, named with the variables its command reads, when the repo has none; and a `serve` command that runs this repo's app. Nothing for a template with no `serve`.
+function serveNeeds(t: WorkflowTemplate, config: Config, cls: 'wf-gets' | 'wm-line'): Html {
+	const serve = t.workflow.serve;
+	if (serve === undefined) return html``;
+	const read = [...serve.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1] ?? '');
+	const env = read.length === 0 ? ['PORT'] : [...new Set(read)];
+	const ports = `"ports": ${JSON.stringify({ count: env.length, env })}`;
+	const needs =
+		config.ports === undefined
+			? html`, so <code>factory.json</code> needs <code>${escape(ports)}</code> beside it, or it does not load. Check`
+			: html`. Check`;
+	return html`<p class="${cls}">It serves the app${needs} that its <code>serve</code>, <code>${escape(serve)}</code>, runs this repo's app.</p>`;
+}
+
+// The repo's own map of a Workflow named as a template is, when factory.json has one.
+const repoMapOf = (maps: readonly WorkflowMap[], name: string) =>
+	maps.find((m) => m.workflow === name);
+
+// One line of the Templates list. A template the repo lacks: its name opening its map, its description and the Copy JSON button; the facts of its Steps, model and sandbox are on its page, not repeated on every line. One the repo has: marked added, its name opening the repo's own map, as the repo's copy may differ from the template now.
+function templateRow(
+	t: WorkflowTemplate,
+	config: Config,
+	map: WorkflowMap | undefined,
+	added: WorkflowMap | undefined
+): Html {
+	const about =
+		t.workflow.description === undefined
+			? html``
+			: html`<p class="wf-desc">${escape(t.workflow.description)}</p>`;
+	// a `:` no ledger anchor holds (safeId drops it), so a repo's Workflow named "template-qa" never shares a line's id
+	const id = html`template:${escape(map?.anchor ?? t.name)}`;
+	if (added !== undefined)
+		return joinHtml([
+			html`<li id="${id}" class="wf-row">`,
+			html`<div><h3><a href="${escape(workflowHref(added))}">${escape(t.name)}</a> <span class="wf-pill">added</span></h3>`,
+			about,
+			html`<p class="wf-gets">In this repo's factory.json, so a Feature gets it with <code>**Workflow:** ${escape(t.name)}</code></p></div>`,
+			html`</li>`
+		]);
+	return joinHtml([
+		html`<li id="${id}" class="wf-row">`,
+		html`<div><h3><a href="${escape(templateHref(t.name))}">${escape(t.name)}</a></h3>`,
+		about,
+		serveNeeds(t, config, 'wf-gets'),
+		html`<p class="wf-act">${copyJson(t, true)}</p></div>`,
+		html`</li>`
+	]);
+}
+
+// The Templates section under the ledger: the Workflow templates the running Nightjar ships, those the repo lacks first, then those it has, each by name. It reads them from Nightjar's install and writes no file: a template reaches the repo only as a copy a person pastes into factory.json.
+async function templatesHtml(
+	root: string,
+	config: Config,
+	maps: readonly WorkflowMap[],
+	templates: readonly WorkflowTemplate[]
+): Promise<Html> {
+	if (templates.length === 0) return html``;
+	const drawn = await templateMaps(root, config, templates);
+	const has = (t: WorkflowTemplate) => repoMapOf(maps, t.name) !== undefined;
+	const ordered = [...templates.filter((t) => !has(t)), ...templates.filter(has)];
+	const rows = ordered.map((t) =>
+		templateRow(t, config, drawn.get(t.name), repoMapOf(maps, t.name))
+	);
+	return joinHtml([
+		html`<section class="wf-templates" aria-labelledby="templates">`,
+		html`<h2 id="templates">Templates</h2>`,
+		html`<p class="wm-line">Workflows Nightjar ships. To add one, paste its JSON under <code>workflows</code> in <code>factory.json</code> through the repo's own pull request; a Feature then picks it with a <code>**Workflow:**</code> line. This page changes no file.</p>`,
+		html`<ol class="wf-ledger" aria-label="Templates">${joinHtml(rows)}</ol>`,
+		html`</section>`
+	]);
+}
+
+// A shipped template's page, by its name: what it is, its map drawn on the repo's factory.json as a Workflow's page draws one, then its entry to paste, with the Copy JSON button. Null when Nightjar ships no template by that name.
+export async function templateMain(
+	root: string,
+	name: string,
+	templates: readonly WorkflowTemplate[] = shippedTemplates()
+): Promise<{ title: string; main: Html; name?: string } | null> {
+	const t = templates.find((x) => x.name === name);
+	if (t === undefined) return null;
+	const got = await mapsOf(root);
+	if ('fault' in got) return { title: 'Workflows', main: joinHtml([HEADER, faultHtml(got.fault)]) };
+	const map = (await templateMaps(root, got.config, [t])).get(t.name);
+	if (map === undefined) return null;
+	const added = repoMapOf(got.maps, t.name);
+	const where =
+		added === undefined
+			? html`shipped with Nightjar, not in this repo's factory.json`
+			: html`shipped with Nightjar, and added: <a href="${escape(workflowHref(added))}">this repo's ${escape(t.name)}</a>`;
+	return {
+		title: `${t.name} template`,
+		name: t.name,
+		main: joinHtml([
+			html`<header><h1>${escape(t.name)}</h1> <span class="wf-pill">template</span> <span>${where}</span></header>`,
+			descriptionHtml(map),
+			html`<div class="wf-body wf-plan">`,
+			loopHtml(map),
+			html`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>`,
+			html`</div>`,
+			entryCard(t, got.config),
+			scriptElement(MAP_SCRIPT)
+		])
+	};
+}
+
+// A template's entry, as it pastes under `workflows`, readable and selectable with JavaScript off; the Copy JSON button beside it, so a refused copy selects it.
+function entryCard(t: WorkflowTemplate, config: Config): Html {
+	return joinHtml([
+		html`<section class="wf-entry" aria-labelledby="entry"><h2 id="entry">Its entry for factory.json</h2>`,
+		html`<p class="wm-line">Paste it under <code>workflows</code> in <code>factory.json</code>, through the repo's own pull request, then pick it in a Feature with <code>**Workflow:** ${escape(t.name)}</code>.</p>`,
+		serveNeeds(t, config, 'wm-line'),
+		html`<div class="wf-paste">${copyJson(t)}<pre><code>${escape(t.entry)}</code></pre></div>`,
+		html`</section>`
+	]);
+}
+
+// The page for a name no shipped template has, with the way to the ones there are.
+export const NO_TEMPLATE_MAIN = joinHtml([
+	html`<header><h1>No such template</h1></header>`,
+	html`<p class="wm-line">Nightjar ships no Workflow template by this name. <a class="open" href="${TEMPLATES_HREF}">See every template</a></p>`
+]);
 
 // The other maps, to go to one without the ledger: shown when there is more than one, the open one marked as the page.
 function switcherHtml(maps: readonly WorkflowMap[], open: WorkflowMap): Html {
