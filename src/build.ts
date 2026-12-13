@@ -3585,8 +3585,8 @@ class FeatureRun {
 		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
 		// what the pushed branch changes that no Ticket asked for, found by this code and never by a Session (docs/adr/0050); it runs whether the Review or Publish is on or off
 		const tripped = await this.tripwires(done);
-		// a paused run gets the Go back and checks again at its next push, so only a run that lets the Feature go hands it back for them
-		const handsTripwire = tripped.length > 0 && paused === null;
+		// a paused run gets the Go back and checks again at its next push, so only a run that lets the Feature go hands it back for them; a stop on a red check or waiting Tickets keeps its own Cause, so its Tripwires are not shown to a person and fire again at the next Go
+		const handsTripwire = tripped.length > 0 && paused === null && !stops;
 		const handedIn = (tense: Tense) =>
 			stops
 				? stoppedIn(tense)

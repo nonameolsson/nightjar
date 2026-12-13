@@ -15294,6 +15294,15 @@ describe('a Tripwire', () => {
 		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
 	});
 
+	// the person was asked about the check, not the Tripwire, so the next Go must show it again
+	it('records no Tripwire as shown in the Logbook when a red check stops the build', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+		expect(handedCauses(world)).toEqual(['check']);
+		expect(tripwireEntries(world)).toEqual([]);
+	});
+
 	describe("with the repo's own globs in factory.json's tripwires", () => {
 		const GLOBS = { tripwires: ['migrations/**', 'infra/**'] };
 
