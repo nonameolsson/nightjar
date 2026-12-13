@@ -66,6 +66,7 @@ import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
+import { lockRefusal, takeRunLock } from './run-lock.js';
 import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
@@ -300,13 +301,37 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
+	// the HOME the command is given, as the Claude login and config.json are read under it
+	const homeDir = env.HOME ?? homedir();
+	const homeName = ready.adapters.repoName ?? ready.adapters.repo;
+	// one building run per person (docs/adr/0022): taken before anything is claimed, given back when the run ends, whatever ends it
+	const lock = takeRunLock(homeDir, { pid: process.pid, repo: homeName }, host.alive ?? pidAlive);
+	if (lock.kind === 'held') {
+		console.error(`nightjar: ${lockRefusal(lock.holder, args.feature)}`);
+		return ended(2);
+	}
+	process.once('exit', lock.release);
+	try {
+		return await runBuild(args, host, env, ready, homeDir, homeName);
+	} finally {
+		lock.release();
+		process.removeListener('exit', lock.release);
+	}
+}
+
+// What a run does once it holds the lock: every repo it builds in, from the first claim to the end.
+async function runBuild(
+	args: Args,
+	host: Host,
+	env: Env,
+	ready: Ready,
+	homeDir: string,
+	homeName: string
+): Promise<Built> {
 	const { root, config, adapters } = ready;
 	const clock = host.now ?? (() => new Date());
 	const wait = host.sleep ?? sleep;
-	// the HOME the command is given, as the Claude login and config.json are read under it
-	const homeDir = env.HOME ?? homedir();
 	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0022)
-	const homeName = adapters.repoName ?? adapters.repo;
 	recordRepo(homeDir, { name: homeName, root });
 
 	// each repo the run builds in, by the name its ledger lines carry, for the one spend across them

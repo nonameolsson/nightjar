@@ -15,4 +15,6 @@ The run's Tracker, person, Signal names, `featureType` and trusted logins come f
 
 `codeHost.trustedChecks` belongs to each repo's own Code host, so a Pull-check fix in a repo trusts the checks that repo's own `factory.json` names, not the Home repo's.
 
+"One run per person on the machine" is enforced, not assumed: a run that builds (`--watch`, `--once` or `nightjar <id>`) holds a lock, `~/.nightjar/run.lock`, with its pid and its Home repo. It takes the lock once preflight has passed and before it claims anything, and gives it back when it ends, whatever ends it. A second building run of any kind is refused with exit 2 and a line naming the live run's Home repo and pid; for `nightjar <id>` the line also says to give that Feature the Go, so the live run builds it. A lock whose pid is not alive is taken over, so a run that died does not block the next. Without it, a second run saw only the first run's ended Sessions in the ledgers, not the caps of its running ones, and together the two could pass `dailyUsd`. Commands that build nothing (`doctor`, `ui`, `sweep`, `retro`, `preflight`) do not take it.
+
 The run records each repo it builds in, and the Fleet reads every one of them through the exported reader (docs/adr/0015), one root per call. A Feature with no `**Repo:**` line, where the run builds in more than one repo, is skipped with a reason, not guessed.
