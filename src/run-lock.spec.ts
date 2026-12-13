@@ -12,6 +12,10 @@ import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
 const OTHER = 4242;
 const GONE = 4343;
 const alive = (pid: number) => pid === OTHER;
+// when the machine last started, and a time before it and one after
+const BOOTED = Date.parse('2026-12-13T08:00:00.000Z');
+const BEFORE_BOOT = '2026-12-12T22:00:00.000Z';
+const SINCE_BOOT = '2026-12-13T09:00:00.000Z';
 
 const leave = (home: string, held: { pid: number; repo: string } | string) => {
 	mkdirSync(dirname(runLockPath(home)), { recursive: true });
@@ -26,7 +30,7 @@ describe('taking the run lock', () => {
 	afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 	it('writes the run’s pid and Home repo, and gives the file back once', () => {
-		const lock = takeRunLock(home, { pid: 1, repo: 'o/app' }, alive);
+		const lock = takeRunLock(home, { pid: 1, repo: 'o/app' }, alive, BOOTED);
 		expect(lock.kind).toBe('taken');
 		expect(JSON.parse(readFileSync(runLockPath(home), 'utf8'))).toEqual({ pid: 1, repo: 'o/app' });
 		if (lock.kind === 'taken') {
@@ -41,7 +45,7 @@ describe('taking the run lock', () => {
 
 	it('is refused while the run that holds it is alive, naming that run', () => {
 		leave(home, { pid: OTHER, repo: 'o/other' });
-		expect(takeRunLock(home, { pid: 1, repo: 'o/app' }, alive)).toEqual({
+		expect(takeRunLock(home, { pid: 1, repo: 'o/app' }, alive, BOOTED)).toEqual({
 			kind: 'held',
 			holder: { pid: OTHER, repo: 'o/other' }
 		});
@@ -53,23 +57,49 @@ describe('taking the run lock', () => {
 
 	it('is taken over when the pid that holds it is not alive', () => {
 		leave(home, { pid: GONE, repo: 'o/dead' });
-		const lock = takeRunLock(home, { pid: 1, repo: 'o/app' }, alive);
+		const lock = takeRunLock(home, { pid: 1, repo: 'o/app' }, alive, BOOTED);
 		expect(lock.kind).toBe('taken');
 		expect(JSON.parse(readFileSync(runLockPath(home), 'utf8'))).toEqual({ pid: 1, repo: 'o/app' });
 	});
 
+	it('is refused while a live pid holds a lock taken since the machine started', () => {
+		leave(home, { pid: OTHER, repo: 'o/other', startedAt: SINCE_BOOT });
+		expect(takeRunLock(home, { pid: 1, repo: 'o/app' }, alive, BOOTED).kind).toBe('held');
+	});
+
+	it('is taken over when it was taken before the machine last started, though its pid is alive again', () => {
+		leave(home, { pid: OTHER, repo: 'o/other', startedAt: BEFORE_BOOT });
+		const lock = takeRunLock(home, { pid: 1, repo: 'o/app', startedAt: SINCE_BOOT }, alive, BOOTED);
+		expect(lock.kind).toBe('taken');
+		expect(JSON.parse(readFileSync(runLockPath(home), 'utf8'))).toEqual({
+			pid: 1,
+			repo: 'o/app',
+			startedAt: SINCE_BOOT
+		});
+	});
+
 	it('is taken over when the file does not read, or names this very process', () => {
 		leave(home, 'not json');
-		expect(takeRunLock(home, { pid: 1, repo: 'o/app' }, alive).kind).toBe('taken');
+		expect(takeRunLock(home, { pid: 1, repo: 'o/app' }, alive, BOOTED).kind).toBe('taken');
 		leave(home, { pid: 1, repo: 'o/before' });
-		expect(takeRunLock(home, { pid: 1, repo: 'o/app' }, () => true).kind).toBe('taken');
+		expect(takeRunLock(home, { pid: 1, repo: 'o/app' }, () => true, BOOTED).kind).toBe('taken');
 	});
 
 	it('words the refusal with the Go for a named Feature only', () => {
 		const holder = { pid: OTHER, repo: 'o/other' };
-		expect(lockRefusal(holder, undefined)).toMatch(/o\/other.*4242/);
-		expect(lockRefusal(holder, undefined)).not.toContain('the Go');
-		expect(lockRefusal(holder, '7')).toMatch(/o\/other.*4242.*Give #7 the Go/);
+		const path = runLockPath(home);
+		expect(lockRefusal(holder, undefined, path)).toMatch(/o\/other.*4242/);
+		expect(lockRefusal(holder, undefined, path)).not.toContain('the Go');
+		expect(lockRefusal(holder, '7', path)).toMatch(/o\/other.*4242.*Give #7 the Go/);
+	});
+
+	it('names the file to remove when no such run is going', () => {
+		const path = runLockPath(home);
+		for (const feature of [undefined, '7']) {
+			expect(lockRefusal({ pid: OTHER, repo: 'o/other' }, feature, path)).toContain(
+				`If no run for o/other is going, remove ${path}`
+			);
+		}
 	});
 });
 
@@ -89,7 +119,8 @@ describe('a run, beside another', () => {
 				type: 'azure-devops',
 				organization: 'contoso',
 				project: 'Fabrikam',
-				featureType: 'Product Backlog Item'
+				featureType: 'Product Backlog Item',
+				ticketType: 'Task'
 			},
 			codeHost: {
 				type: 'azure-devops',
@@ -102,6 +133,8 @@ describe('a run, beside another', () => {
 		});
 		ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
 		ado.repository('fabrikam-app');
+		// a Product Backlog Item is a requirement of Scrum, so `nightjar sweep` can read #1 as a Feature
+		ado.process = { system: 'Scrum' };
 		const feature = ado.workItem({
 			type: 'Product Backlog Item',
 			title: 'One escape',
@@ -131,7 +164,8 @@ describe('a run, beside another', () => {
 			cwd: m.root,
 			env: m.env,
 			request: ado.request,
-			alive: live
+			alive: live,
+			bootedAt: BOOTED
 		});
 	const writes = () =>
 		ado.asked.filter((c) => c.method !== 'GET' && !/wiql|workitemsbatch/i.test(c.url));
@@ -144,6 +178,7 @@ describe('a run, beside another', () => {
 			const said = err.join('\n');
 			expect(said).toMatch(/another run is building.*o\/other.*4242/);
 			expect(said.includes('Give #1 the Go')).toBe(mode === '1');
+			expect(said).toContain(`remove ${runLockPath(home())}`);
 			expect(writes()).toEqual([]);
 			expect(JSON.parse(readFileSync(runLockPath(home()), 'utf8'))).toEqual({
 				pid: OTHER,
@@ -165,10 +200,44 @@ describe('a run, beside another', () => {
 		expect(existsSync(runLockPath(home()))).toBe(false);
 	});
 
-	it('runs doctor and sweep beside a live run, as neither builds', async () => {
+	it('runs ui, doctor and sweep beside a live run, as none of them builds', async () => {
 		leave(home(), { pid: OTHER, repo: 'o/other' });
+		const out: string[] = [];
+		vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void out.push(a.join(' ')));
+		const stop = new AbortController();
+		const ui = runNightjar(['ui', '--port', '0'], {
+			os: { platform: 'linux', kernel: '' },
+			cwd: m.root,
+			env: m.env,
+			request: ado.request,
+			alive,
+			bootedAt: BOOTED,
+			stop: stop.signal
+		});
+		await vi.waitFor(() => expect(out.join('\n')).toMatch(/http:\/\/127\.0\.0\.1:\d+/));
+		stop.abort();
+		expect(await ui).toBe(0);
 		expect(await run(['doctor'], alive)).toBe(0);
-		await run(['sweep', '1'], alive);
+		// a Sweep over the one repo, with one Ticket: it makes a Feature, and takes no lock
+		const sweep = ado.workItem({
+			type: 'Feature',
+			title: 'Use the logger',
+			description: 'Replace the print calls with the logger.\n\n**Repos:** fabrikam-app'
+		});
+		ado.addChild(
+			sweep,
+			ado.workItem({
+				type: 'Task',
+				title: 'Add the logger',
+				description: '### Acceptance criteria\n\n- [ ] it logs\n',
+				tags: ['ready-for-agent']
+			})
+		);
+		expect(await run(['sweep', String(sweep)], alive)).toBe(0);
 		expect(err.join('\n')).not.toContain('another run is building');
+		expect(JSON.parse(readFileSync(runLockPath(home()), 'utf8'))).toEqual({
+			pid: OTHER,
+			repo: 'o/other'
+		});
 	});
 });

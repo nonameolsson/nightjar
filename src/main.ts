@@ -1,7 +1,7 @@
 // The `nightjar` command.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, uptime } from 'node:os';
 import { INTAKE_USAGE, parseArgs, platformProblem, usageFor, USAGE, type Args } from './args.js';
 import {
 	buildFeature,
@@ -67,7 +67,7 @@ import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
-import { lockRefusal, takeRunLock } from './run-lock.js';
+import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
 import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
@@ -169,6 +169,8 @@ export interface Host {
 	readonly now?: () => Date;
 	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
+	// when the machine last started (epoch ms), for the run lock; the machine's own unless a spec passes one
+	readonly bootedAt?: number;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
 	readonly followPoll?: () => Promise<void>;
 }
@@ -306,9 +308,15 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const homeDir = env.HOME ?? homedir();
 	const homeName = ready.adapters.repoName ?? ready.adapters.repo;
 	// one building run per person (docs/adr/0022): taken before anything is claimed, given back when the run ends, whatever ends it
-	const lock = takeRunLock(homeDir, { pid: process.pid, repo: homeName }, host.alive ?? pidAlive);
+	const now = (host.now ?? (() => new Date()))();
+	const lock = takeRunLock(
+		homeDir,
+		{ pid: process.pid, repo: homeName, startedAt: now.toISOString() },
+		host.alive ?? pidAlive,
+		host.bootedAt ?? Date.now() - uptime() * 1000
+	);
 	if (lock.kind === 'held') {
-		console.error(`nightjar: ${lockRefusal(lock.holder, args.feature)}`);
+		console.error(`nightjar: ${lockRefusal(lock.holder, args.feature, runLockPath(homeDir))}`);
 		return ended(2);
 	}
 	process.once('exit', lock.release);

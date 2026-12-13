@@ -2,10 +2,11 @@
 import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-// The run that holds the lock: its process and the repo it was started in.
+// The run that holds the lock: its process, the repo it was started in, and when it took the lock (an ISO time; a lock an earlier Nightjar wrote has none).
 export interface LockHolder {
 	readonly pid: number;
 	readonly repo: string;
+	readonly startedAt?: string;
 }
 
 export const runLockPath = (home: string) => join(home, '.nightjar', 'run.lock');
@@ -33,17 +34,29 @@ function holderIn(path: string): LockHolder | null {
 		'repo' in value &&
 		typeof value.repo === 'string'
 	) {
-		return { pid: value.pid, repo: value.repo };
+		const startedAt =
+			'startedAt' in value && typeof value.startedAt === 'string' ? value.startedAt : undefined;
+		return startedAt === undefined
+			? { pid: value.pid, repo: value.repo }
+			: { pid: value.pid, repo: value.repo, startedAt };
 	}
 	return null;
 }
 
-// Takes the run lock under `home`, the person's home folder, for the process `pid` whose Home repo is `repo`. A lock whose pid is not alive (a run that died, or a file that does not read) is taken over, so a run that died does not block the next.
+// Whether the run a lock names may still be going: its pid is alive, and it took the lock after the machine last started (`bootedAt`, epoch ms). A lock from before the last boot is left by a run that is gone, whatever process has its pid now.
+function live(held: LockHolder, alive: (pid: number) => boolean, bootedAt: number): boolean {
+	const started = held.startedAt === undefined ? Number.NaN : Date.parse(held.startedAt);
+	if (started < bootedAt) return false;
+	return alive(held.pid);
+}
+
+// Takes the run lock under `home`, the person's home folder, for the process `pid` whose Home repo is `repo`. A lock whose run is gone (its pid not alive, a lock from before the machine's last boot, or a file that does not read) is taken over, so a run that died does not block the next.
 // The file appears whole or not at all: it is written under a name of its own and linked into place, which fails when another run linked first.
 export function takeRunLock(
 	home: string,
 	holder: LockHolder,
-	alive: (pid: number) => boolean
+	alive: (pid: number) => boolean,
+	bootedAt: number
 ): RunLock {
 	const path = runLockPath(home);
 	mkdirSync(dirname(path), { recursive: true });
@@ -66,7 +79,7 @@ export function takeRunLock(
 			}
 			const held = holderIn(path);
 			// a lock that names this very process is one an earlier run left, its pid since handed to this one
-			if (held !== null && held.pid !== holder.pid && alive(held.pid)) {
+			if (held !== null && held.pid !== holder.pid && live(held, alive, bootedAt)) {
 				return { kind: 'held', holder: held };
 			}
 			// left by a run that is gone: removed only while it still names that pid, then taken in the next try
@@ -97,10 +110,12 @@ function removeQuietly(path: string): void {
 	}
 }
 
-// The line that refuses a second building run: whose run holds the lock, and for `nightjar <id>`, how to have that run build the Feature.
-export function lockRefusal(holder: LockHolder, feature: string | undefined): string {
+// The line that refuses a second building run: whose run holds the lock, how to have that run build the Feature for `nightjar <id>`, and the file to remove when no such run is going.
+export function lockRefusal(holder: LockHolder, feature: string | undefined, path: string): string {
 	const held = `another run is building: the one for ${holder.repo} (pid ${String(holder.pid)}); one run builds per person at a time, so the day's limit holds across them.`;
-	return feature === undefined
-		? `${held} Stop it first, or leave this one off.`
-		: `${held} Give #${feature} the Go, so that run builds it.`;
+	const next =
+		feature === undefined
+			? 'Stop it first, or leave this one off.'
+			: `Give #${feature} the Go, so that run builds it.`;
+	return `${held} ${next} If no run for ${holder.repo} is going, remove ${path} and start this one again.`;
 }
