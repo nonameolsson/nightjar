@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fromAny } from '@total-typescript/shoehorn';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from '../signals.js';
 import type { MirroredStanding } from '../tracker.js';
-import { GitHubFailure } from './api.js';
+import { GitHubFailure, type GhRunner } from './api.js';
 import { failed, fakeGh, ok, on } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
 import { sourceMarker } from '../template.js';
@@ -1049,6 +1049,31 @@ describe('GitHubTracker across the repos of its owner', () => {
 			['bob', true],
 			['carol', false]
 		]);
+	});
+
+	it('names the Feature it opened when GitHub refuses to put it under the Sweep, so a run again does not open a second unseen', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const other = github.other('o/other');
+		const refusing: GhRunner = (args) =>
+			args.some((a) => a.endsWith('/sub_issues'))
+				? Promise.resolve(failed('gh: Server Error (HTTP 502)'))
+				: github.gh(args);
+		const t = new GitHubTracker(
+			'o/r',
+			refusing,
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			undefined,
+			'owner'
+		);
+		const sweep = github.issue({ ...go('The Sweep'), body: '**Repos:** other', labels: [] });
+		await expect(
+			t.createFeatureUnder(String(sweep), {
+				title: 'Use the logger: other',
+				body: '**Repo:** other\n\nb'
+			})
+		).rejects.toThrow(/opened o\/other#1 but could not make it a sub-issue of #1 \(.*HTTP 502.*\)/);
+		expect(other.seen(1).title).toBe('Use the logger: other');
 	});
 
 	it("refuses an id of another owner's repo", async () => {

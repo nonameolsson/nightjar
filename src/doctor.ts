@@ -58,12 +58,12 @@ export async function dryRunReady(
 const countOf = (n: number, what: string) => `${String(n)} ${what}${n === 1 ? '' : 's'}`;
 
 // With `tracker.reach` "owner", the line on the Signal labels of each repo of the owner that holds Features (docs/adr/0026): GitHub keeps labels per repo, and a run creates none, so a repo lacking one is where the Go cannot be given yet. A warning, which `nightjar init` run in that repo clears; reading is all this does.
-export async function signalLabelLines(adapters: Adapters): Promise<readonly Line[]> {
-	const { auditSignalLabels, ownerReach } = adapters;
-	if (auditSignalLabels === undefined || ownerReach === undefined) return [];
+export async function signalLines(adapters: Adapters): Promise<readonly Line[]> {
+	const { auditSignals, ownerReach } = adapters;
+	if (auditSignals === undefined || ownerReach === undefined) return [];
 	const name = 'Signal labels';
 	try {
-		const { checked, gaps } = await auditSignalLabels();
+		const { checked, gaps } = await auditSignals();
 		if (gaps.length === 0) {
 			const detail =
 				checked.length === 0
@@ -96,7 +96,7 @@ export async function runDoctor(options: Omit<CheckOptions, 'failFast'>): Promis
 	const checked = await checkMachine({ ...options, failFast: false });
 	printLines(checked.lines);
 	if (checked.adapters !== null && checked.trackerOk) {
-		printLines(await signalLabelLines(checked.adapters));
+		printLines(await signalLines(checked.adapters));
 	}
 	const failed = failures(checked.lines);
 	if (checked.ready === null) {

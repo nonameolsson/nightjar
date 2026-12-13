@@ -27,7 +27,11 @@ import {
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
-import { auditSignalLabels, committedFile, type LabelAudit } from './github/owner-labels.js';
+import {
+	auditSignalLabels,
+	committedFile,
+	type LabelAudit as SignalAudit
+} from './github/owner-labels.js';
 import { sweepRepoFaults } from './github/sweep-repos.js';
 import { GitHubTracker } from './github/tracker.js';
 import type { SignalNames } from './signals.js';
@@ -43,8 +47,8 @@ import {
 	type Tracker
 } from './tracker.js';
 
-// The names a repo's Signal labels and Nightjar mark label are made under.
-export interface LabelNames {
+// The names a repo's Signals and Nightjar mark are made under.
+export interface SignalSetup {
 	readonly signals: SignalNames;
 	readonly mark: string;
 }
@@ -64,12 +68,12 @@ export interface Adapters {
 	readonly reachCodeHost: () => Promise<void>;
 	// a failed `reachCodeHost` said with how to fix it on this Code host
 	readonly codeHostFix: Fix;
-	// makes the Tracker show the Signals (labels on GitHub), and says what it did; a label that exists is left as it is. Only `nightjar init` calls it, never a run. `like` names the labels where they are not the repo's own factory.json's (docs/adr/0026)
-	readonly prepareSignals: (like?: LabelNames) => Promise<readonly string[]>;
+	// makes the Tracker show the Signals (labels on GitHub), and says what it did; a label that exists is left as it is. Only `nightjar init` calls it, never a run. `like` names the Signals where they are not the repo's own factory.json's (docs/adr/0026)
+	readonly prepareSignals: (like?: SignalSetup) => Promise<readonly string[]>;
 	// the text of a file on the default branch of a repo of the Tracker's service, as committed, null where there is none; left out for a Tracker that keeps no files (GitHub has it)
 	readonly committedFile?: (repo: string, path: string) => Promise<string | null>;
-	// with `tracker.reach` "owner" (docs/adr/0026), the repos of the owner with a committed factory.json and the Signal labels each lacks, for `doctor`; it creates none
-	readonly auditSignalLabels?: () => Promise<LabelAudit>;
+	// with `tracker.reach` "owner" (docs/adr/0026), the repos of the owner with a committed factory.json and the Signals each cannot show yet, for `doctor`; it makes none
+	readonly auditSignals?: () => Promise<SignalAudit>;
 	// the Tracker as one that makes Features and Tickets, or why it cannot
 	readonly writer: (Tracker & FeatureWriter) | string;
 	// reads the repo's issue statuses and throws what it lacks, for `doctor` when `issueStatus` is on; left out for a Tracker whose status Nightjar cannot check; resolves to the line `doctor` says when it has them
@@ -184,11 +188,11 @@ interface TrackerBundle {
 	readonly tracker: Tracker;
 	readonly checked: (person: string) => string;
 	readonly fix: Fix;
-	readonly prepareSignals: (like?: LabelNames) => Promise<readonly string[]>;
+	readonly prepareSignals: (like?: SignalSetup) => Promise<readonly string[]>;
 	// set for GitHub: reads a committed file of a repo
 	readonly committedFile?: (repo: string, path: string) => Promise<string | null>;
-	// set for GitHub with `reach: "owner"`: the owner's repos and the Signal labels each lacks
-	readonly auditSignalLabels?: () => Promise<LabelAudit>;
+	// set for GitHub with `reach: "owner"`: the owner's repos and the Signals each cannot show yet
+	readonly auditSignals?: () => Promise<SignalAudit>;
 	// why this Tracker makes no Features though it may have the methods; null when it may
 	readonly cannotCreate: string | null;
 	// why this Tracker reads no Sweeps though it may have the methods; null when it may
@@ -299,7 +303,7 @@ const TRACKERS: {
 								sweepRepoFaults(m.gh, named, m.config.signals, CONFIG_FILE, repos),
 							subIssuesMax: GITHUB_SUB_ISSUES_MAX
 						},
-						auditSignalLabels: async () =>
+						auditSignals: async () =>
 							auditSignalLabels(
 								m.gh,
 								named.split('/')[0] ?? named,
@@ -550,7 +554,7 @@ export async function makeAdapters(
 		codeHostFix: host.codeHostFix,
 		prepareSignals: t.prepareSignals,
 		...(t.committedFile === undefined ? {} : { committedFile: t.committedFile }),
-		...(t.auditSignalLabels === undefined ? {} : { auditSignalLabels: t.auditSignalLabels }),
+		...(t.auditSignals === undefined ? {} : { auditSignals: t.auditSignals }),
 		writer,
 		sweeper,
 		...(t.checkIssueStatuses === undefined ? {} : { checkIssueStatuses: t.checkIssueStatuses }),

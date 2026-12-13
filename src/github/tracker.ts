@@ -9,6 +9,7 @@ import {
 	type SignalNames
 } from '../signals.js';
 import { inProject, repoOf, reposOf } from '../repo-line.js';
+import { why } from '../say.js';
 import { loneTicket } from '../ticket-making.js';
 import type {
 	Account,
@@ -835,7 +836,15 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		const parent = this.at(sweep);
 		const repo = this.repoNamedIn(feature.body);
 		const id = this.idOf(repo, await this.open(repo, feature));
-		await this.adopt(parent, id);
+		try {
+			await this.adopt(parent, id);
+		} catch (fault) {
+			// GitHub opens an issue and adopts it in two calls; the issue opened stays outside the Sweep, and `nightjar sweep` run again would open a second, so the fault names it
+			const opened = this.at(id).ref;
+			throw new GitHubFailure(
+				`opened ${opened} but could not make it a sub-issue of ${parent.ref} (${why(fault)}); add it under the Sweep by hand, or close it, before running \`nightjar sweep\` again`
+			);
+		}
 		return id;
 	}
 

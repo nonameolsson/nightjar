@@ -12,7 +12,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
-import type { Adapters, LabelNames } from './adapters.js';
+import type { Adapters, SignalSetup } from './adapters.js';
 import { appendAgentSection, planAgentSection, type AgentSectionPlan } from './agent-file.js';
 import { askOnStdin, type Ask } from './ask.js';
 import {
@@ -1299,8 +1299,8 @@ function waitStop(given: AbortSignal | undefined): { signal: AbortSignal; end: (
 const NEXT_STEP = '**Next step**';
 const SIGNATURE = FOOTER.trim();
 
-// The names this repo's Signal labels are made under where another run holds its owner, owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The lock names the Home repo only while its run lives. Null where no run holds the owner, this repo is the Home repo, or the Home repo's factory.json cannot be read, which is said.
-async function homeLabelNames(o: InitOptions, adapters: Adapters): Promise<LabelNames | null> {
+// The names this repo's Signals are made under where another run holds its owner, owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The lock names the Home repo only while its run lives. Null where no run holds the owner, this repo is the Home repo, or the Home repo's factory.json cannot be read, which is said.
+async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<SignalSetup | null> {
 	const { committedFile, repoName } = adapters;
 	if (committedFile === undefined || repoName === null) return null;
 	const owner = repoName.split('/')[0] ?? repoName;
@@ -1460,7 +1460,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 	let problems = failures(checked.lines);
 	if (checked.adapters !== null && checked.trackerOk) {
 		try {
-			const like = await homeLabelNames(o, checked.adapters);
+			const like = await homeSignalNames(o, checked.adapters);
 			for (const line of await checked.adapters.prepareSignals(like ?? undefined)) say(line);
 		} catch (fault) {
 			console.error(`  FAIL  Signals: ${why(fault)}`);
