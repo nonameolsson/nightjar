@@ -111,6 +111,30 @@ function lastCompound(selector: string): string {
 
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
+	it('gives every place an icon and a hue of its own, drawn once, which any element that names the place takes', () => {
+		const places = [
+			'today',
+			'board',
+			'table',
+			'overview',
+			'fleet',
+			'measures',
+			'survey',
+			'workflows',
+			'tracker',
+			'pull'
+		];
+		for (const place of places) {
+			expect(STYLE).toMatch(new RegExp(`--ico-${place}: url\\("data:image/svg\\+xml,`));
+			expect(STYLE).toMatch(
+				new RegExp(
+					`\\[data-place="${place}"\\]\\) \\{ --ico: var\\(--ico-${place}\\); --nav: var\\(--(nav-\\w+|accent)\\); \\}`
+				)
+			);
+		}
+		expect(STYLE).toContain(':is(a, .how-title)[data-place]::before { background: var(--nav);');
+	});
+
 	it('lets no rule set display on a table row without :not([hidden]), which would bring back a filtered row', () => {
 		expect(rowDisplayFaults('.table tbody tr { display: grid; }')).toEqual(['.table tbody tr']);
 		expect(rowDisplayFaults('.table tbody tr:not([hidden]) { display: grid; }')).toEqual([]);

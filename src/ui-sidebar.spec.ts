@@ -191,16 +191,6 @@ describe('the sidebar of nightjar ui', () => {
 describe('the places of nightjar ui', () => {
 	const PLACES = [...HASHES.map((h) => h.slice(1)), 'workflows', 'tracker', 'pull'];
 
-	it('gives every place an icon and a hue of its own, which any element that names the place takes', () => {
-		for (const place of PLACES)
-			expect(STYLE).toMatch(
-				new RegExp(
-					`\\[data-place="${place}"\\]\\) \\{ --ico: var\\(--ico-${place}\\); --nav: var\\(--(nav-\\w+|accent)\\); \\}`
-				)
-			);
-		expect(STYLE).toContain(':is(a, .how-title)[data-place]::before { background: var(--nav);');
-	});
-
 	it('names the open view in the run header, its icon on a wash of its hue, one head a view, shown only for the open one', async () => {
 		const page = await get('/');
 		const heads = [
