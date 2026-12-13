@@ -108,12 +108,28 @@ rounded:
   pill: "9999px"
   round: "50%"
 spacing:
-  xs: "4px"
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "24px"
-  gutter: "28px"
+  "0_5": "2px"
+  "1": "4px"
+  "1_5": "6px"
+  "2": "8px"
+  "2_5": "10px"
+  "3": "12px"
+  "3_5": "14px"
+  "4": "16px"
+  "5": "20px"
+  "6": "24px"
+  "8": "32px"
+  "10": "40px"
+type-scale:
+  "2xs": "11.5px"
+  "xs": "12px"
+  "sm": "12.5px"
+  "base": "13px"
+  "md": "13.5px"
+  "lg": "14px"
+  "xl": "16px"
+  "2xl": "20px"
+  "3xl": "32px"
 components:
   panel:
     backgroundColor: "{colors.light.bg}"
@@ -201,7 +217,8 @@ components:
 Name: Nightjar UI
 Colors: primary: light.accent #5753c6; secondary: light.ask #956a0a; tertiary: light.blue #337ea9; neutral: light.canvas #f6f5f3; neutral: light.bg #ffffff; tertiary: light.blue-ink #306e92; tertiary: light.built #1d7f52 (+9 more in the sidecar)
 Fonts: ui-sans-serif (title, name, body, label); ui-monospace (code)
-Spacing: xs 4px, sm 8px, md 12px, lg 16px, xl 24px
+Spacing: --space-N is N × 4px: 0_5 2px, 1 4px, 1_5 6px, 2 8px, 2_5 10px, 3 12px, 3_5 14px, 4 16px, 5 20px, 6 24px, 8 32px, 10 40px; the gutter (--gut) 28px
+Type scale: --text 2xs 11.5px, xs 12px, sm 12.5px, base 13px, md 13.5px, lg 14px, xl 16px, 2xl 20px, 3xl 32px
 Radius: hair 1px, mark 2px, sm 4px, md 6px, lg 8px (cards), xl 10px (Mats), panel 12px (the content panel, the drawer), pill 9999px, round 50%
 North Star: "The Quiet Workspace" (Linear's frame, Notion's paper greys, Claude's warmth; replaced "The Colourful Ledger" in December 2026)
 Rules:

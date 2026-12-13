@@ -3393,10 +3393,25 @@ describe('nightjar ui audit fixes', () => {
 
 	it('keeps every font size on the 11.5px to 16px ramp and its two display sizes, 20px and 32px', async () => {
 		const { style } = await css();
-		const sizes = [...style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)px/g)].map((m) => m[1]);
-		expect(sizes.length).toBeGreaterThan(0);
-		const ramp = ['11.5', '12', '12.5', '13', '13.5', '14', '16', '20', '32'];
-		expect(sizes.filter((s) => !ramp.includes(s ?? ''))).toEqual([]);
+		// the ramp is the --text steps on :root, and every font size names one of them
+		const ramp = Object.fromEntries(
+			[...style.matchAll(/--text-([\w-]+): (\d*\.?\d+)px;/g)].map(([, k = '', v = '']) => [k, v])
+		);
+		expect(Object.values(ramp)).toEqual([
+			'11.5',
+			'12',
+			'12.5',
+			'13',
+			'13.5',
+			'14',
+			'16',
+			'20',
+			'32'
+		]);
+		expect(style).not.toMatch(/font(?:-size)?:[^;}]*?\d*\.?\d+px/);
+		const used = [...style.matchAll(/font(?:-size)?:[^;}]*?var\(--text-([\w-]+)\)/g)];
+		expect(used.length).toBeGreaterThan(0);
+		expect(used.map(([, k]) => k).filter((k) => !(k !== undefined && k in ramp))).toEqual([]);
 	});
 
 	it("lays the Board out as cards, each state's in a grid that fills the Board's width, with no head row", async () => {
@@ -4508,7 +4523,7 @@ describe('nightjar ui Session page', () => {
 		expect(wide).toContain(
 			'.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }'
 		);
-		expect(style).toContain('.tx-view { display: grid; gap: 16px; }');
+		expect(style).toContain('.tx-view { display: grid; gap: var(--space-4); }');
 	});
 
 	it('puts Follow under the Transcript of a running Session, kept in view as the page scrolls, and none under an ended one', () => {

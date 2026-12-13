@@ -1,0 +1,7 @@
+* { box-sizing: border-box; }
+body { background-color: var(--canvas); color: var(--ink); font: var(--text-base)/1.45 var(--sans); font-feature-settings: 'tnum' 1; -webkit-font-smoothing: antialiased; margin: 0; display: grid; grid-template-areas: "side top" "side main"; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; --gut: 28px; }
+::selection { background: var(--accent-bg); }
+a { color: inherit; text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the scrollbars and the caret take the page's greys and accent, not the browser's */
+html { accent-color: var(--accent); caret-color: var(--accent); scrollbar-color: var(--line-strong) transparent; }

@@ -1,0 +1,42 @@
+@media (max-width: 1099px) {
+	body { background-color: var(--bg); grid-template-areas: "side" "top" "main"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+	/* the panel fills the window: no inset, no radius, no shadow; the bar and the head are ruled off by Hairlines */
+	#top, .pagebar, #scroll, .side + #scroll { border: 0; border-radius: 0; box-shadow: none; grid-row: auto; margin: 0; }
+	#top, .pagebar { border-bottom: 1px solid var(--line); }
+	.side { align-items: center; border-bottom: 1px solid var(--line); flex-direction: row; gap: var(--space-4); min-height: 44px; overflow: visible; padding: var(--space-1_5) var(--gut); }
+	.side :is(a[data-view], .side-pages a, a.away, .side-repos a)::before { content: none; }
+	.theme { margin: 0; }
+	.mark { flex: none; padding: 0; }
+	/* one row that scrolls sideways where it does not fit, never a second line; its padding keeps the focus ring inside the scroll, and it holds what is placed in it (a link's words for a screen reader), so nothing in it widens the page */
+	.side-in { align-items: center; flex-direction: row; gap: var(--space-0_5); margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px var(--space-0_5); position: relative; scrollbar-width: thin; }
+	.side-in .side-h { display: none; }
+	.side ul, .side-foot { align-items: center; display: flex; flex-direction: row; }
+	/* the repos are one select in the row, so a bare name is never taken for a view and Workflows and the links elsewhere stay in the row's reach */
+	.side-repos { display: none; }
+	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: none; font: inherit; font-size: var(--text-sm); height: 28px; max-width: 12rem; padding: 0 var(--space-1_5); }
+	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.side a { flex: none; }
+	.side-pages { margin-left: auto; }
+	.side .side-pages { margin-top: 0; }
+	.side-foot { flex-direction: row; gap: var(--space-2); margin-top: 0; padding-top: 0; }
+	/* a row that runs on past an edge fades there, so the cut-off entry reads as more to scroll to: a mask, not a shadow or a hue */
+	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
+	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
+	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
+}
+/* the Handbook where its sidebar is a top bar: the way back, the Handbook and a Contents button, which opens every Article by group, and the open one's sections, as a popover under it */
+@media (max-width: 1099px) {
+	.hb-back { margin-bottom: 0; }
+	.side a.hb-back, .side a.hb-home { flex: none; }
+	.hb-contents { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-size: var(--text-base); font-weight: 500; gap: var(--space-1_5); height: 30px; margin-left: auto; padding: 0 var(--space-2_5); }
+	.hb-contents::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; margin-top: -3px; transform: rotate(45deg); width: 5px; }
+	.hb-contents:hover { border-color: var(--muted); }
+	.hb-groups:not(:popover-open) { display: none; }
+	.hb-groups:popover-open { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); inset: 52px 8px auto auto; max-height: calc(100dvh - 64px); overflow: auto; overscroll-behavior: contain; padding: var(--space-1) var(--space-2_5) var(--space-3); position: fixed; width: min(320px, calc(100vw - 16px)); }
+	.hb-groups::backdrop { background: transparent; }
+	.side .hb-groups ul { align-items: stretch; flex-direction: column; }
+	.side .hb-groups a { white-space: normal; }
+}
+@media (max-width: 1099px) and (pointer: coarse) {
+	.hb-contents { height: 44px; }
+}

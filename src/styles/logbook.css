@@ -1,0 +1,95 @@
+.lb-standing { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-base); gap: var(--space-1) var(--space-2); margin: var(--space-3) 0 0; }
+.lb-standing strong { font-weight: 600; }
+.lb-standing a.act { background: var(--bg); margin-left: var(--space-1); }
+/* a hand-back for its Review: the headline, then each Open issue and the Review rounds used, in the one box; a person's issue is marked by its words, not its colour */
+.lb-standing.lb-has-open { align-items: stretch; flex-direction: column; gap: var(--space-1_5); }
+.lb-standing .lb-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; }
+.lb-open { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }
+.lb-open li { overflow-wrap: anywhere; }
+.lb-open b { font-weight: 600; }
+.lb-open small { color: var(--muted); font-size: var(--text-xs); }
+.lb-rounds, .lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
+.lb-note .pf { margin-right: var(--space-1); }
+/* a merged Feature: the merge leads, how its last build ended is a muted line under it, and a hand-back's Open issues wait in a fold; no choices */
+.lb-standing.lb-merged { align-items: stretch; flex-direction: column; gap: var(--space-1_5); }
+.lb-was summary { color: var(--muted); cursor: pointer; font-size: var(--text-xs); }
+.lb-was .lb-open { margin-top: var(--space-1); }
+/* the choices: each its name and the line that says what it starts; Give the Go is the one button, whose own row (.sactions) sits inline in its item */
+.lb-choices { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-2); }
+.lb-choices li > span { color: var(--muted); font-size: var(--text-xs); }
+.lb-choices .sactions { margin: 0; }
+.lb-last { color: var(--muted); font-size: var(--text-xs); margin: 0; }
+.lb-done { fill: var(--built); }
+.lb-live { fill: none; stroke: var(--blue); stroke-width: 1.5; }
+.lb-live-half { fill: var(--blue); }
+.lb-handed { fill: var(--ask); }
+.lb-bang { fill: none; stroke: var(--on-fill); stroke-linecap: round; stroke-width: 1.6; }
+.lb-failed { fill: none; stroke: var(--fault); stroke-width: 1.5; }
+.lb-cross { stroke: var(--fault); stroke-linecap: round; stroke-width: 1.5; }
+.lb-neutral { fill: var(--pending); }
+.lb-now .wm-name { font-weight: 600; }
+/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a dashed ring that runs round it. A failure the build got past (.lb-past) keeps only its edge in full red and its mark, so an old failure never outshouts where the build is now */
+.wm-svg g[class]:is(.lb-is-live, .lb-is-failed:not(.lb-past)) > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 2; }
+.wm-svg g.lb-is-failed.lb-past > a > .wm-box { stroke: var(--h); }
+.wm-svg g:is(.lb-is-live, .lb-is-failed:not(.lb-past)) .wm-who, .lb-is-failed:not(.lb-past) .wm-name { font-weight: 600; }
+.wm-run { animation: march 1.2s linear infinite; fill: none; stroke: var(--blue); stroke-dasharray: 1.6 1; stroke-linecap: round; stroke-width: 1.5; }
+.wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
+.wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) td { font-weight: 500; }
+.book > li.failed::before { background: linear-gradient(45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%); border: 1.5px solid var(--fault); height: 14px; left: 0; top: 10px; width: 14px; }
+@keyframes march { to { stroke-dashoffset: -5.2; } }
+.lb-cost { font-size: var(--text-sm); margin-top: var(--space-1_5); }
+.lb-cost :is(td, th) { padding: 5px 0; white-space: normal; }
+.lb-cost td:last-child { text-align: right; }
+.lb-cost td span { color: var(--muted); }
+.lb-cost tbody tr { height: auto; }
+.lb-cost tbody tr:hover { background: none; }
+.lb-cost tfoot th { border-bottom: 0; font-weight: 600; text-align: left; }
+.lb-cost tfoot td { border-bottom: 0; font-weight: 600; }
+.lb-all summary { align-items: baseline; cursor: pointer; display: flex; gap: var(--space-2); list-style: none; min-height: 24px; }
+.lb-all summary::-webkit-details-marker { display: none; }
+.lb-all summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; transform: translateY(-2px) rotate(-45deg); width: 6px; }
+.lb-all details[open] > summary::before { transform: translateY(-4px) rotate(45deg); }
+.lb-all summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The Logbook page has no boxes: its sections split by a Hairline, the map's boxes and the Standing's box the only washed regions. The open part's name and state share a line, its facts one Muted line under it; This build's facts a label and a value a line. The Workflows pages keep their own rules (.wf-plan) */
+.lb-body { gap: 0; margin-top: var(--space-3); }
+.lb-body .wf-card { border: 0; border-radius: 0; padding: 0; }
+.lb-body > .wf-main { gap: 0; }
+.lb-body > .wf-main > .wf-loop { padding: var(--space-2) 0 var(--space-1); }
+/* the map runs into the gutter at its start and half the gap at its end, so its fade falls outside the column */
+.lb-body .wf-map { margin-inline: calc(-1 * var(--gut)) calc(-1 * var(--space-3)); padding-inline: var(--gut) var(--space-3); }
+.lb-body .wf-boxes { margin-top: var(--space-3); padding-top: var(--space-3); }
+.lb-body .wf-box:not([hidden]) { align-items: baseline; column-gap: var(--space-3); display: flex; flex-wrap: wrap; }
+.lb-body .wf-box > :not(h3, .wf-box-who) { flex-basis: 100%; min-width: 0; }
+.lb-body .wf-box h3 { font-size: var(--text-lg); }
+.lb-body .wf-box-who { margin: 0; }
+.lb-body .wf-facts { color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-0_5) var(--space-4); margin: var(--space-1) 0 0; }
+.lb-body .wf-facts > div { display: flex; gap: var(--space-1); }
+.lb-body .wf-facts dt { font-size: inherit; font-weight: 400; margin: 0; }
+.lb-body .wf-facts dd { color: var(--ink); }
+.lb-body .wf-box > .book { margin-top: var(--space-2); }
+.lb-body .lb-all { border-top: 1px solid var(--line); margin-top: var(--space-3); padding: var(--space-2) 0 0; }
+.lb-body > .wf-side { border-top: 1px solid var(--line); margin-top: var(--space-4); padding-top: var(--space-3); }
+.lb-body .wf-side > .wf-card > h2 + * { margin-top: var(--space-2); }
+.lb-body .wf-side .wf-card h3 { margin-top: var(--space-3_5); }
+.lb-body .wf-sum { display: block; }
+.lb-body .wf-sum > div { align-items: baseline; display: grid; gap: var(--space-3); grid-template-columns: 5.5rem minmax(0, 1fr); padding: var(--space-0_5) 0; }
+.lb-body .wf-sum dt { margin: 0; }
+.lb-body .wf-sum .pfs { display: flex; flex-wrap: wrap; gap: var(--space-1_5); margin-top: var(--space-1_5); }
+.lb-body .wf-sum .pfs .pf + .pf { margin-left: 0; }
+@media (min-width: 1100px) {
+	.lb-body { gap: 0 var(--space-6); }
+	.lb-body > .wf-side { align-self: stretch; border-left: 1px solid var(--line); border-top: 0; margin-top: 0; padding: var(--space-2) 0 0 var(--space-6); }
+}
+@media (max-width: 1099px) {
+	/* one column: the map runs out to the gutters, so more of the build shows */
+	.lb-body .wf-map { margin-inline: calc(-1 * var(--gut)); padding-inline: var(--gut); }
+}
+@media (min-width: 761px) {
+	.lb-body .lb-table tbody tr { height: 32px; }
+	.lb-body .lb-table :is(th, td) { padding: var(--space-1) var(--space-2); }
+}
+.lb-all .book { margin-top: var(--space-3); }
+.wf-box .book { margin-top: var(--space-3); }
+.wm-line { color: var(--muted); font-size: var(--text-sm); margin: var(--space-2) 0; }
+.wm-fault { color: var(--fault); }

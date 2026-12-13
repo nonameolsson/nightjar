@@ -7,7 +7,7 @@ related_targets: ["src/ui-survey-make.ts"]
 
 # Surface brief: Survey
 
-Scope: the Survey tab of `nightjar ui` (`/#survey`; src/ui-survey.ts, with Make this the Feature in src/ui-survey-make.ts; styles in the `STYLE` const of src/ui-style.ts). Mode: Operate. Visitor: a developer reading the newest Survey of their repo to pick the refactor Nightjar builds next. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
+Scope: the Survey tab of `nightjar ui` (`/#survey`; src/ui-survey.ts, with Make this the Feature in src/ui-survey-make.ts; styles in src/styles/survey.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a developer reading the newest Survey of their repo to pick the refactor Nightjar builds next. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
 
 Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md). Nightjar draws every figure from the Survey file's measures; the Session wrote only words, and each reaches the page escaped (ADR 0032).
 
