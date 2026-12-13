@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-13T08:16:53Z",
+	"generatedAt": "2026-12-13T08:35:45Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -821,6 +821,21 @@
 				"purpose": "The one curve for every arrival: a card landing, a count pulse, the ring sweep, the drawer, a map detail, a fold, a chevron."
 			},
 			{
+				"name": "ease-leave",
+				"value": "cubic-bezier(0.4, 0, 1, 1)",
+				"purpose": "The drawer leaving: it slides 24px back out in 160ms as it fades in 120ms ease-in, and is emptied only once it is gone. Leaving is quicker than arriving."
+			},
+			{
+				"name": "ease-row-out",
+				"value": "cubic-bezier(0.5, 0, 0.75, 0)",
+				"purpose": "A Table row a group fold hides fading up 6px in 140ms (The Quiet Table Row Rule)."
+			},
+			{
+				"name": "ease-chevron",
+				"value": "cubic-bezier(0.22, 1, 0.36, 1)",
+				"purpose": "A group head's 6px chevron turning 90° in 180ms, and a Table row's links fading in over its end in 120ms."
+			},
+			{
 				"name": "hover",
 				"value": "120ms ease-out",
 				"purpose": "Background, border and text colour of controls, chips, tabs and cards."
@@ -884,8 +899,8 @@
 		"breakpoints": [
 			{
 				"name": "board-columns",
-				"value": "@container board (min-width: 1200px)",
-				"purpose": "The six Mats stand side by side, 12px apart, a folded one 44px wide; below it they stack 20px apart, Waiting on you first, their cards in a grid of at least 280px (420px in Waiting on you)."
+				"value": "@container board (min-width: 1080px)",
+				"purpose": "The six Mats stand side by side, 12px apart, an empty one growing at half the rate of one that holds Features, a folded one 44px wide; below it they stack 20px apart, Waiting on you first, their cards in a grid of at least 280px (420px in Waiting on you)."
 			},
 			{
 				"name": "two-columns",
@@ -900,12 +915,12 @@
 			{
 				"name": "wide",
 				"value": "1800px",
-				"purpose": "Side gutters grow from 24px to 32px; content has no width cap at any size."
+				"purpose": "Side gutters grow from 28px to 32px; content has no width cap at any size."
 			},
 			{
 				"name": "phone",
 				"value": "760px",
-				"purpose": "12px gutters, the mark 12px from the nav, the bar wraps, the run numbers pack tighter, a table keeps a 36rem minimum and scrolls sideways."
+				"purpose": "12px gutters (from 28px), the mark 12px from the nav, the bar wraps, the run numbers pack tighter, a table keeps a 36rem minimum and scrolls sideways."
 			},
 			{
 				"name": "flat-bar",
@@ -1173,7 +1188,10 @@
 			"Do draw the Survey tab's scatter (`.survey .plot`) with no hue: each file a 3px dot in the bars' 55% Ink, solid where a test names it and hollow (Paper inside a 1.5px edge) where none does, the medians dashed in Muted, the axes in the bars' Ink, labels 12px Muted; each candidate's files a 9px Ink disc with its rank in Paper semibold, ringed in Paper so two that touch stay apart, and the accent's focus ring on a hovered or focused one. A sentence for a screen reader names what it shows, and no key sits under it (the Survey Article says what each mark is); the scatter scrolls sideways inside its box below 600px rather than shrink its text.",
 			"Do draw a Survey candidate's card (`.survey .scard`) on Paper inside a Hairline with the 8px radius and no shadow, led by its rank in the same Ink disc the scatter numbers it with (`.srank`), its title at 16px semibold and its kind as a Muted Hairline chip; under them why in 14px at 1.5, the ADR line in Muted 13px, its files in Hairline-ruled rows with tabular figures, and its Tickets in a fold with the daily table's chevron. Last, **Make this the Feature** (`.smake`) as the Fleet's quiet action button (`button.fact`), with what a failed press said beside it in Fault (`.fresult`); once made, the button gives way to a 13px line linking the Feature on the Tracker, and where the page cannot make one, a Muted line says why.",
 			"Do draw a Survey file the tab cannot read (`.survey .sfault`) as one line of Ink text, no louder than the page's body text, led by the amber Waiting on you diamond (`--ask`, 8px, turned 45°) and ending with the command that writes a new one: a fault the person acts on, so it takes Waiting on you's mark and neither Fault's red nor a banner.",
-			"(+4 more)"
+			"Do keep every text and state mark at WCAG AA contrast in the light scheme and the dark one, and in a held theme (The Both Schemes Rule).",
+			"Do set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px, and 20 and 32px for the Measures figures) and keep tabular figures.",
+			"Do make every control at least 24px tall, 44px under `pointer: coarse`, and show the accent's 2px ring on keyboard focus. An issue or pull request link in a card's head or a table cell reaches 24px tall on touch and below 760px through padding cancelled by a negative margin, so the line does not move; a link inside a sentence keeps its own height.",
+			"Do honour `prefers-reduced-motion`: nothing moves (a Mat folds at once, a card that lands fades in, the drawer and a fold fade, the running arc is hidden and every loop stops); colour changes stay. The reduced-motion rules are the stylesheet's last rule, so they outrank every rule that moves."
 		],
 		"donts": [
 			"Don't add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)",
