@@ -177,9 +177,9 @@ describe('the sidebar of nightjar ui', () => {
 		)[0];
 		expect(flow).toContain('body { height: auto; overflow: visible; }');
 		expect(flow).toContain('.side { align-self: start; }');
-		// the current entry on the accent's soft wash, its words in the accent drawn toward Ink
+		// the current entry on a wash of its own place's hue, its words in Ink
 		expect(STYLE).toContain(
-			'.side a[aria-current="page"] { background: var(--side-on); color: var(--side-ink); font-weight: 500; }'
+			'.side a[aria-current="page"] { background: color-mix(in oklab, var(--nav, var(--ink)) var(--nav-wash), var(--canvas)); color: var(--ink); font-weight: 500; }'
 		);
 	});
 });
