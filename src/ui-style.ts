@@ -112,7 +112,7 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-search-open[hidden] { display: none; }
 .hb-search-open:hover { color: var(--ink); }
 .hb-search-open::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='7' cy='7' r='4.25'/%3E%3Cpath d='m10.25 10.25 3.25 3.25'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
-.hb-search-open kbd, .hb-search kbd { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 4px; color: var(--muted); font: 11px/16px var(--mono); padding: 0 5px; }
+.hb-search-open kbd, .hb-search kbd { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 4px; color: var(--muted); font: 11.5px/16px var(--mono); padding: 0 5px; }
 .hb-search-open kbd { margin-left: auto; }
 .hb-side a { height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; }
 .side a.hb-back { color: var(--muted); font-size: 13px; }
@@ -136,7 +136,7 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-search { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); color: var(--ink); margin: 12vh auto auto; max-height: min(32rem, 76dvh); padding: 0; width: min(36rem, calc(100vw - 24px)); }
 .hb-search[open] { display: flex; flex-direction: column; }
 .hb-search::backdrop { background: color-mix(in oklab, var(--ink) 18%, transparent); }
-.hb-search input { appearance: none; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; color: var(--ink); flex: none; font: inherit; font-size: 15px; height: 48px; outline: none; padding: 0 16px; width: 100%; }
+.hb-search input { appearance: none; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; color: var(--ink); flex: none; font: inherit; font-size: 16px; height: 48px; outline: none; padding: 0 16px; width: 100%; }
 .hb-search input:focus-visible { border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
 .hb-search input::placeholder { color: var(--muted); }
 .hb-search ul { flex: 1 1 auto; list-style: none; margin: 0; min-height: 0; overflow-y: auto; padding: 6px; }
@@ -154,10 +154,6 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	/* the Contents keep their drawn lines and name themselves to a screen reader alone, so the way back and the Handbook keep their words */
 	.hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }
 	.hb-toc-word { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
-}
-/* a touch screen has no keys to name */
-@media (pointer: coarse) {
-	.hb-search-open kbd, .hb-search-keys { display: none; }
 }
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
 .prose h1 { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 16px; }
@@ -2067,6 +2063,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 }
 @media (pointer: coarse) {
 	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	/* a touch screen has no keys to name */
+	.hb-search-open kbd, .hb-search-keys { display: none; }
 	.side a, .chips button { padding-inline: 14px; }
 	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
