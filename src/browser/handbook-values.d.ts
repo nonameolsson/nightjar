@@ -6,6 +6,7 @@ interface HandbookEntry {
 	readonly url: string;
 	readonly when?: string;
 	readonly terms?: readonly string[];
+	readonly code?: readonly (readonly [number, number])[];
 }
 interface HandbookHit {
 	readonly entry: HandbookEntry;
@@ -17,4 +18,16 @@ declare function searchFor(
 	entries: readonly HandbookEntry[],
 	typed: string,
 	limit: number
-): { readonly hits: readonly HandbookHit[]; readonly total: number; readonly loose: boolean };
+): {
+	readonly hits: readonly HandbookHit[];
+	readonly whole: number;
+	readonly total: number;
+	readonly searched?: string;
+	readonly missing?: readonly string[];
+};
+declare function marksOf(text: string, typed: string): [number, number][];
+declare function segmentsOf(
+	text: string,
+	marks: readonly (readonly [number, number])[],
+	code: readonly (readonly [number, number])[]
+): { readonly text: string; readonly code: boolean; readonly mark: boolean }[];

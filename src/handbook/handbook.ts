@@ -135,11 +135,11 @@ export function sectionOf(article: Article, anchor = ''): Section | null {
 	};
 }
 
-// The key terms a run of inline text names: its bold words and its code spans, each whole, as a reader would type one.
+// The key terms a run of inline text names: its bold words and its code spans, each whole, as a reader would type one; a code span between backticks, so a dialog shows it as code and a bold word as words.
 function inlineTerms(text: readonly Inline[]): string[] {
 	return text.flatMap((i): string[] =>
 		i.kind === 'code'
-			? [i.text]
+			? [`\`${i.text}\``]
 			: i.kind === 'strong'
 				? [plain(i.children)]
 				: i.kind === 'text'
@@ -166,17 +166,36 @@ function blockTerms(blocks: readonly Block[]): string[] {
 // the longest term kept: a whole command line names nothing a reader types
 const TERM_MAX = 40;
 
+// a term as it is compared with another: its backticks and case apart
+const termKey = (term: string): string => term.replace(/^`|`$/g, '').toLowerCase();
+
 // A section's terms as one entry holds them: each once, its trailing punctuation dropped ("file." is the word file), none its own words already are.
 function termsOf(blocks: readonly Block[], own: string): string[] {
 	const seen = new Set(own.toLowerCase().split(/\s+/));
 	const kept: string[] = [];
 	for (const term of blockTerms(blocks)) {
-		const t = term.trim().replace(/[.,:;!?]+$/, '');
-		if (t === '' || t.length > TERM_MAX || seen.has(t.toLowerCase())) continue;
-		seen.add(t.toLowerCase());
-		kept.push(t);
+		const code = term.startsWith('`');
+		const bare = term
+			.replace(/^`|`$/g, '')
+			.trim()
+			.replace(/[.,:;!?]+$/, '');
+		if (bare === '' || bare.length > TERM_MAX || seen.has(bare.toLowerCase())) continue;
+		seen.add(bare.toLowerCase());
+		kept.push(code ? `\`${bare}\`` : bare);
 	}
 	return kept;
+}
+
+// Where a run of inline text holds code, as [from, to) ranges of its plain text.
+function codeRanges(text: readonly Inline[], from = 0): [number, number][] {
+	const ranges: [number, number][] = [];
+	let at = from;
+	for (const i of text) {
+		if (i.kind === 'code') ranges.push([at, at + i.text.length]);
+		else if (i.kind !== 'text') ranges.push(...codeRanges(i.children, at));
+		at += i.kind === 'text' || i.kind === 'code' ? i.text.length : plain(i.children).length;
+	}
+	return ranges;
 }
 
 // the most of the entries a term may be written under and still find a section: one written under more (`factory.json`) finds them all, so it is dropped, and each finds it by its own words
@@ -189,13 +208,13 @@ export function withoutCommonTerms(
 ): SearchEntry[] {
 	const carried = new Map<string, number>();
 	for (const e of entries)
-		for (const t of new Set((e.terms ?? []).map((t) => t.toLowerCase())))
+		for (const t of new Set((e.terms ?? []).map(termKey)))
 			carried.set(t, (carried.get(t) ?? 0) + 1);
 	const most = entries.length * share;
 	return entries.map((e) => {
 		if (e.terms === undefined) return e;
 		const { terms, ...rest } = e;
-		const kept = terms.filter((t) => (carried.get(t.toLowerCase()) ?? 0) <= most);
+		const kept = terms.filter((t) => (carried.get(termKey(t)) ?? 0) <= most);
 		return kept.length === 0 ? rest : { ...rest, terms: kept };
 	});
 }
@@ -210,6 +229,10 @@ export function articleEntries(
 	const starts = article.blocks.flatMap((b, at) => (b.kind === 'heading' ? [at] : []));
 	const under = (from: number, to: number | undefined) => article.blocks.slice(from, to);
 	const withTerms = (terms: string[]) => (terms.length === 0 ? {} : { terms });
+	const withCode = (text: readonly Inline[]) => {
+		const code = codeRanges(text);
+		return code.length === 0 ? {} : { code };
+	};
 	return [
 		{
 			kind: 'title',
@@ -217,7 +240,8 @@ export function articleEntries(
 			article: title,
 			url: url(''),
 			...(when === '' ? {} : { when }),
-			...withTerms(termsOf(under(0, starts[0]), title))
+			...withTerms(termsOf(under(0, starts[0]), title)),
+			...withCode(article.title)
 		},
 		...starts.flatMap((at, n): SearchEntry[] => {
 			const b = article.blocks[at];
@@ -229,7 +253,8 @@ export function articleEntries(
 					text,
 					article: title,
 					url: url(b.anchor),
-					...withTerms(termsOf(under(at + 1, starts[n + 1]), text))
+					...withTerms(termsOf(under(at + 1, starts[n + 1]), text)),
+					...withCode(b.text)
 				}
 			];
 		})

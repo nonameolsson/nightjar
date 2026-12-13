@@ -92,41 +92,53 @@ const DIALOG = `
 			addNote('Search is not available.');
 			return;
 		}
-		var got = entries === null ? { hits: [], total: 0, loose: false } : searchFor(entries, typed, 30);
+		var got = entries === null ? { hits: [], whole: 0, total: 0 } : searchFor(entries, typed, 30);
+		var searched = got.searched || typed;
 		shown = got.hits.map(function (hit) { return hit.entry; });
 		if (got.total === 0) {
 			if (typed.trim() !== '') addNote('Nothing matches \\u201c' + typed.trim() + '\\u201d');
 			return;
 		}
-		if (got.loose) addNote('Nothing holds every word. These hold some of them.');
+		if (got.searched) addNote('Searching for \\u201c' + got.searched + '\\u201d.');
 		got.hits.forEach(function (hit, i) {
+			if (i === got.whole)
+				addNote(i > 0 ? 'Also matching some of your words:' : got.missing ? 'Nothing mentions \\u201c' + got.missing.join(' ') + '\\u201d. These hold the rest:' : 'Nothing holds every word. These hold some of them:');
 			var entry = hit.entry;
 			var li = document.createElement('li');
 			li.id = 'search-result-' + i;
 			li.setAttribute('role', 'option');
 			li.setAttribute('data-at', String(i));
-			var text = document.createElement('span');
-			var at = 0;
-			hit.marks.forEach(function (m) {
-				text.append(entry.text.slice(at, m[0]));
-				var mk = document.createElement('mark');
-				mk.textContent = entry.text.slice(m[0], m[1]);
-				text.append(mk);
-				at = m[1];
-			});
-			text.append(entry.text.slice(at));
-			li.append(text);
+			li.append(drawn(entry.text, hit.marks, entry.code || []));
 			var said = entry.kind === 'heading' ? entry.article : entry.when;
-			if (hit.term) said = (said ? said + ' \\u00b7 ' : '') + 'mentions ' + hit.term;
-			if (said) {
+			if (said || hit.term) {
 				var where = document.createElement('small');
-				where.textContent = said;
+				if (said) where.append(drawn(said, marksOf(said, searched), []));
+				if (hit.term) {
+					var code = hit.term.charAt(0) === '\\u0060';
+					var term = document.createElement(code ? 'code' : 'b');
+					term.textContent = code ? hit.term.slice(1, -1) : hit.term;
+					where.append(said ? ' \\u00b7 mentions ' : 'Mentions ', term);
+				}
 				li.append(where);
 			}
 			list.append(li);
 		});
 		if (got.total > got.hits.length) addNote('Showing ' + got.hits.length + ' of ' + got.total + '. Add a word to narrow them.');
 		mark();
+	}
+
+	// a run of text as the matcher cuts it: its code as code, the words typed marked
+	function drawn(text, marks, code) {
+		var span = document.createElement('span');
+		var inCode = null;
+		segmentsOf(text, marks, code).forEach(function (run) {
+			var node = document.createTextNode(run.text);
+			if (run.mark) { var m = document.createElement('mark'); m.append(node); node = m; }
+			if (!run.code) { inCode = null; span.append(node); return; }
+			if (inCode === null) { inCode = document.createElement('code'); span.append(inCode); }
+			inCode.append(node);
+		});
+		return span;
 	}
 
 	function addNote(text) {

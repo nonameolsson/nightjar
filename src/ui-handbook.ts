@@ -60,17 +60,19 @@ export function backOf(from: string | null): string {
 	return from;
 }
 
-// The way back's words, named by the page it leads to.
-function backWords(from: string): string {
+// The place the way back leads to, as its words name it after "Back to".
+function backPlace(from: string): string {
 	const view = /^\/(?:\?[^#]*)?#([a-z]+)/.exec(from)?.[1];
 	const named = HOW_VIEWS.find((v) => v === view);
-	if (named !== undefined) return `Back to ${HOW_AT[named].said.replace(/^the /, '')}`;
-	if (from.startsWith('/workflows')) return 'Back to Workflows';
-	if (from.startsWith('/features/')) return 'Back to the Logbook';
-	if (from.startsWith('/sessions/')) return 'Back to the Session';
+	if (named !== undefined) return HOW_AT[named].said.replace(/^the /, '');
+	if (from.startsWith('/workflows')) return 'Workflows';
+	const feature = /^\/features\/(\d+)/.exec(from)?.[1];
+	if (feature !== undefined) return `Feature #${feature}`;
+	if (from.startsWith('/features/')) return 'the Logbook';
+	if (from.startsWith('/sessions/')) return 'the Session';
 	// the page opens on Today where no view is named
-	if (/^\/(?:\?[^#]*)?$/.test(from)) return 'Back to Today';
-	return 'Back to the page';
+	if (/^\/(?:\?[^#]*)?$/.test(from)) return 'Today';
+	return 'the page';
 }
 
 const withFrom = (href: string, from: string): string => {
@@ -181,7 +183,12 @@ export function handbookPage(
 							g.items.map((i) => {
 								const open = i.slug === slug ? handbook.articles.get(i.slug) : undefined;
 								const nest = open === undefined ? '' : sections(open);
-								return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${i.when === '' ? '' : html` title="${escape(i.when)}"`}${current(i.slug)}><span>${codeOnly(i.name)}</span></a>${nest === '' ? '' : html`<ul class="hb-sections" aria-label="On this page">${nest}</ul>`}</li>`;
+								// its situation: the open Article's under its name, every other's on hover, and each its link's description
+								const when =
+									i.when === ''
+										? ''
+										: html`<span class="${i.slug === slug ? 'hb-when' : 'sr'}" id="hb-w-${escape(i.slug)}">${escape(i.when)}</span>`;
+								return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${i.when === '' ? '' : html` title="${escape(i.when)}" aria-describedby="hb-w-${escape(i.slug)}"`}${current(i.slug)}><span>${codeOnly(i.name)}</span></a>${when}${nest === '' ? '' : html`<ul class="hb-sections" aria-label="On this page">${nest}</ul>`}</li>`;
 							})
 						)}</ul>`;
 					})
@@ -191,7 +198,7 @@ export function handbookPage(
 	const contents =
 		handbook === null
 			? html``
-			: html`<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span>${named === '' ? '' : html`<span class="hb-toc-at"> · ${escape(named)}</span>`}</summary><div class="hb-sheet"><div class="hb-groups">${groups}</div>${foot === '' ? '' : html`<div class="side-foot hb-foot">${foot}</div>`}</div></details>`;
+			: html`<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span>${named === '' ? '' : html`<span class="hb-toc-at"> · ${escape(named)}<span class="hb-toc-in"></span></span>`}</summary><div class="hb-sheet"><div class="hb-groups">${groups}</div>${foot === '' ? '' : html`<div class="side-foot hb-foot">${foot}</div>`}</div></details>`;
 	// Search, the docs site's own (src/handbook/search.ts): a button the script shows, as it does nothing without it, and the dialog it opens
 	const search =
 		handbook === null
@@ -200,8 +207,8 @@ export function handbookPage(
 	const dialog =
 		handbook === null
 			? html``
-			: html`<dialog class="hb-search" aria-label="Search the Handbook"><div class="hb-search-head"><input type="search" placeholder="Search titles, headings and key terms" aria-label="Search titles, headings and key terms" role="combobox" aria-expanded="false" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><ul id="hb-results" role="listbox" aria-label="Results" tabindex="-1"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</p></dialog>`;
-	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}</nav>`;
+			: html`<dialog class="hb-search" aria-label="Search the Handbook"><div class="hb-search-head"><input type="search" placeholder="Search titles, headings and key terms" aria-label="Search titles, headings and key terms" role="combobox" aria-expanded="false" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><ul id="hb-results" role="listbox" aria-label="Results" tabindex="-1"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-foot"><span class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</span><span class="hb-count" aria-hidden="true"></span></p></dialog>`;
+	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}"><span><span class="hb-back-to">Back to </span>${escape(backPlace(back))}</span></a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}</nav>`;
 	const found =
 		handbook === null
 			? []
@@ -214,13 +221,15 @@ export function handbookPage(
 							(hash < 0 ? '' : e.url.slice(hash))
 					};
 				});
+	// the words of an Article's name nobody wrote, which the missing page offers to search for
+	const asked = slug.replace(/[-_/.]+/g, ' ').trim();
 	if (handbook === null || article === undefined)
 		return {
 			status: 404,
 			title: 'nightjar: Not in the Handbook',
 			side,
 			dialog,
-			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p></article>`,
+			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p>${handbook === null || asked === '' ? '' : html`<p><button type="button" class="hb-find" data-find="${escape(asked)}" hidden>Search the Handbook for “${escape(asked)}”</button></p>`}</article>`,
 			search: found
 		};
 	const r = handbookRender(handbook, article, back);

@@ -108,7 +108,9 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 }
 .hb-sheet { display: flex; flex: 1 0 auto; flex-direction: column; }
 .hb-groups { flex: 1 0 auto; padding-bottom: 16px; }
-.hb-foot { background: var(--canvas); bottom: 0; margin: 0 -10px; padding: 10px; position: sticky; }
+.hb-foot { --hb-foot-bg: var(--canvas); background: var(--hb-foot-bg); bottom: 0; margin: 0 -10px; padding: 10px; position: sticky; }
+/* the list fades into the foot where it runs on under it, so a row is never cut on a hard line */
+.hb-foot::before { background: linear-gradient(to bottom, transparent, var(--hb-foot-bg)); bottom: 100%; content: ""; height: 16px; left: 0; pointer-events: none; position: absolute; right: 0; }
 .hb-search-open { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; color: var(--muted); cursor: pointer; display: flex; font: inherit; gap: 8px; height: 30px; padding: 0 6px 0 8px; text-align: left; }
 .hb-search-open[hidden] { display: none; }
 .hb-search-open:hover { color: var(--ink); }
@@ -120,6 +122,10 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .side a.hb-back:hover { color: var(--ink); }
 .hb-back::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 8H3M7 4 3 8l4 4'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
 .hb-home { font-weight: 500; }
+/* the Handbook's index is a link like the way back, so it carries a drawn mark as that does: an open book */
+.hb-home::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4.25C6.75 3.25 4.75 3 2.5 3.25v9c2.25-.25 4.25 0 5.5 1 1.25-1 3.25-1.25 5.5-1v-9C11.25 3 9.25 3.25 8 4.25Zm0 0v9'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+/* the open Article's situation, under its name, stepped in to its words */
+.hb-when { color: var(--muted); display: block; font-size: 12px; line-height: 1.4; padding: 0 8px 4px 8px; }
 .hb-group { color: var(--muted); font-size: 12px; font-weight: 500; margin: 18px 8px 4px; }
 .hb-groups ul { list-style: none; margin: 0; padding: 0; }
 .hb-side a[aria-current="page"]::after { background: var(--accent); border-radius: 50%; content: ""; flex: none; height: 6px; margin-left: auto; width: 6px; }
@@ -136,7 +142,7 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 /* Search: the docs site's dialog, on Paper over a faint veil, its results a list the arrow keys move through */
 .hb-search { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); color: var(--ink); margin: 12vh auto auto; max-height: min(32rem, 76dvh); padding: 0; width: min(36rem, calc(100vw - 24px)); }
 .hb-search[open] { display: flex; flex-direction: column; }
-.hb-search::backdrop { background: color-mix(in oklab, var(--ink) 18%, transparent); }
+.hb-search::backdrop { background: var(--scrim); }
 .hb-search-head { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex: none; gap: 4px; padding-right: 8px; }
 .hb-search-head:has(input:focus-visible) { border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
 .hb-search input { appearance: none; background: none; border: 0; border-radius: 12px 0 0 0; color: var(--ink); flex: 1 1 auto; font: inherit; font-size: 16px; height: 48px; min-width: 0; outline: none; padding: 0 8px 0 16px; }
@@ -149,29 +155,39 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-search input::placeholder { color: var(--muted); }
 .hb-search ul { flex: 1 1 auto; list-style: none; margin: 0; min-height: 0; overflow-y: auto; padding: 6px; }
 .hb-search ul:empty { display: none; }
-/* a result: a drawn mark of its kind (a page for an Article, a hash for a section), its words with the ones typed in the accent, then its Article or situation, and the key term it was found by; the one Enter opens carries the sidebar's fill and an accent ring, as the fill alone is too faint to tell */
-.hb-search li[role="option"] { border-radius: 6px; column-gap: 10px; cursor: pointer; display: grid; grid-template-columns: 16px minmax(0, 1fr); padding: 7px 10px; row-gap: 1px; }
-.hb-search li[role="option"] > * { grid-column: 2; }
-.hb-search li[role="option"]::before { background: var(--muted); content: ""; grid-column: 1; grid-row: 1; height: 16px; margin-top: 2px; mask: var(--hb-kind) center / 16px 16px no-repeat; width: 16px; }
+/* a result: a link, so a modified click opens it in a tab of its own, holding a drawn mark of its kind (a page for an Article, a hash for a section), its words with the ones typed in the accent and its code in mono, then one Muted line of its Article or situation and the key term it was found by; the one Enter opens carries the sidebar's fill and an accent ring, as the fill alone is too faint to tell */
+.hb-search li[role="option"] { border-radius: 6px; cursor: pointer; }
+.hb-search li[role="option"] > a { color: inherit; column-gap: 10px; display: grid; grid-template-columns: 16px minmax(0, 1fr); padding: 7px 10px; row-gap: 1px; text-decoration: none; }
+.hb-search li[role="option"] > a > * { grid-column: 2; }
+.hb-search li[role="option"] > a::before { background: var(--muted); content: ""; grid-column: 1; grid-row: 1; height: 16px; margin-top: 2px; mask: var(--hb-kind) center / 16px 16px no-repeat; width: 16px; }
 .hb-search li[data-kind="title"] { --hb-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5L12 5v8.5H4z'/%3E%3Cpath d='M9.5 2.5V5H12'/%3E%3C/svg%3E"); }
 .hb-search li[data-kind="heading"] { --hb-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M6.5 3 5.5 13M10.5 3l-1 10M3.5 6h9.5M3 10h9.5'/%3E%3C/svg%3E"); }
 .hb-search li[aria-selected="true"] { background: var(--side-on); outline: 1px solid var(--accent); outline-offset: -1px; }
-.hb-search li[aria-selected="true"]::before { background: var(--accent); }
+.hb-search li[aria-selected="true"] > a::before { background: var(--accent); }
 .hb-search mark { background: none; color: var(--accent); font-weight: 600; }
+.hb-search li code { background: none; border: 0; font-family: var(--mono); font-size: 12.5px; padding: 0; }
 .hb-search li small { color: var(--muted); font-size: 12px; }
-.hb-search li small code { font-family: var(--mono); font-size: 12px; }
+.hb-search li small code { font-size: 12px; }
+/* a bold term is a word the section defines, in Ink; a code span stays code */
+.hb-search li small b { color: var(--ink); font-weight: 500; }
 .hb-search li.note { color: var(--muted); padding: 12px 10px; }
 .hb-search li.note a { color: var(--accent); }
-.hb-search-keys { border-top: 1px solid var(--line); color: var(--muted); flex: none; font-size: 12px; margin: 0; padding: 8px 16px; }
+.hb-search-foot { align-items: center; border-top: 1px solid var(--line); color: var(--muted); display: flex; flex: none; font-size: 12px; gap: 12px; margin: 0; padding: 8px 16px; }
+.hb-count { margin-left: auto; }
 .hb-search-keys kbd { margin-right: 2px; }
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {
 	.hb-side .mark { font-size: 0; gap: 0; }
 	/* the Contents keep their drawn lines and name themselves to a screen reader alone, so the way back and the Handbook keep their words */
-	.hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }
+	.hb-side .hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }
+	/* the way back keeps its arrow and its place (Today, Feature #42); its first words are for a screen reader alone, so the Handbook keeps its room */
+	/* and the Handbook gives up its book, so its word fits beside a long way back */
+	.hb-home::before { content: none; }
+	.hb-back-to { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 	.hb-toc-word { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 }
 .prose { font-size: 14px; line-height: 1.65; max-width: 46rem; padding: 32px 0 64px; }
+.prose :is(h1, h2, h3) code { background: none; border: 0; font-size: inherit; padding: 0; }
 .prose h1 { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 16px; }
 .prose h2 { border-top: 1px solid var(--line); font-size: 20px; font-weight: 600; line-height: 1.3; margin: 40px 0 12px; padding-top: 24px; scroll-margin-top: 16px; }
 .prose h3 { font-size: 16px; font-weight: 600; margin: 28px 0 8px; scroll-margin-top: 16px; }
@@ -242,14 +258,14 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: 8px; height: 30px; list-style: none; max-width: 22rem; min-width: 0; overflow: hidden; padding: 0 10px 0 8px; user-select: none; white-space: nowrap; }
 	.hb-toc-word { flex: none; }
 	.hb-toc > summary::-webkit-details-marker { display: none; }
-	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h7'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h7.5M6 8h7.5M6 12h7.5'/%3E%3Ccircle cx='3' cy='4' r='.75' fill='black'/%3E%3Ccircle cx='3' cy='8' r='.75' fill='black'/%3E%3Ccircle cx='3' cy='12' r='.75' fill='black'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
 	.hb-toc-at { color: var(--muted); font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.hb-toc > summary:hover { background: var(--side-hover); }
 	.hb-toc[open] > summary { background: var(--side-on); }
 	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 	.hb-sheet { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); display: block; max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 10px; position: absolute; right: var(--gut); top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
 	.hb-sheet { scroll-padding-block-end: 56px; }
-	.hb-foot { background: var(--surface-2); }
+	.hb-foot { --hb-foot-bg: var(--surface-2); }
 	/* the bar lays its lists out as a row; the sheet's stay a column */
 	.side .hb-sheet ul { display: block; }
 	.side .hb-sheet a { flex: none; }
@@ -2084,6 +2100,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	/* a touch screen has no keys to name */
 	.hb-search-open kbd, .hb-search-keys { display: none; }
+	.hb-search-foot:has(.hb-count:empty) { display: none; }
+	.theme button { min-height: 44px; min-width: 44px; }
 	.hb-search-close { min-width: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
 	.trail a { line-height: 44px; }

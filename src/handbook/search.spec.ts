@@ -6,6 +6,7 @@ import {
 	marksOf,
 	rank,
 	searchFor,
+	segmentsOf,
 	startsWord,
 	termOf,
 	wholeWord,
@@ -76,7 +77,7 @@ describe('rank', () => {
 
 	it("finds a heading by its section's key terms, below one its own words match", () => {
 		const withTerms: SearchEntry[] = [
-			{ ...entry('heading', 'Limits', 'Configure'), terms: ['maxTurns', 'allowedCommands'] },
+			{ ...entry('heading', 'Limits', 'Configure'), terms: ['`maxTurns`', '`allowedCommands`'] },
 			entry('heading', 'allowedCommands', 'Reference')
 		];
 		expect(rank(withTerms, 'allowedcommands').map((e) => e.text)).toEqual([
@@ -116,26 +117,30 @@ describe('searchFor', () => {
 	const DOCS: SearchEntry[] = [
 		{ ...entry('title', 'Troubleshooting'), when: 'a build stopped or failed' },
 		entry('heading', 'Why a Build ended', 'Fleet'),
-		{ ...entry('heading', 'Steps', 'Your first Feature'), terms: ['FILE', 'featureType'] },
+		{ ...entry('heading', 'Steps', 'Your first Feature'), terms: ['FILE', '`featureType`'] },
 		entry('heading', 'The feature file', 'Ticket contract')
 	];
 
-	it('drops the words a question carries when no entry holds them all', () => {
+	it('drops the words a question carries, and says what it searched for', () => {
 		const got = searchFor(DOCS, 'why did my build stop', 30);
-		expect(got.loose).toBe(false);
-		expect(got.hits.map((h) => h.entry.text)).toEqual(['Troubleshooting']);
+		expect(got.searched).toBe('build stop');
+		expect(got.hits.map((h) => h.entry.text)).toEqual(['Troubleshooting', 'Why a Build ended']);
+		// the one that holds every word first; where they are few, those that hold some follow
+		expect(got.whole).toBe(1);
 	});
 
-	it('shows the entries that hold some of the words, most first, where none holds all', () => {
+	it('shows the entries that hold some of the words where none holds all, and names the word none holds', () => {
 		const got = searchFor(DOCS, 'build zebra', 30);
-		expect(got.loose).toBe(true);
+		expect(got.whole).toBe(0);
+		expect(got.missing).toEqual(['zebra']);
 		expect(got.hits.map((h) => h.entry.text)).toEqual(['Why a Build ended', 'Troubleshooting']);
-		expect(searchFor(DOCS, 'zebra', 30)).toEqual({ hits: [], total: 0, loose: false });
+		expect(searchFor(DOCS, 'zebra', 30)).toEqual({ hits: [], whole: 0, total: 0 });
 	});
 
 	it('counts every match and keeps the limit, marks the words typed, and names the term it was found by', () => {
 		const got = searchFor(DOCS, 'feature file', 1);
 		expect(got.total).toBe(2);
+		expect(got.whole).toBe(1);
 		expect(got.hits).toEqual([
 			{
 				entry: DOCS[3],
@@ -145,7 +150,6 @@ describe('searchFor', () => {
 				]
 			}
 		]);
-		expect(termOf({ ...entry('heading', 'Steps'), terms: ['FILE'] }, 'feature file')).toBe('FILE');
 		expect(marksOf('Café menu', 'cafe')).toEqual([[0, 4]]);
 		// a decomposed accent folds away, so the ranges would not line up
 		expect(marksOf('Cafe\u0301 menu', 'cafe')).toEqual([]);
@@ -153,5 +157,40 @@ describe('searchFor', () => {
 			[0, 3],
 			[8, 11]
 		]);
+	});
+
+	it('names a bold term, which a section defines, before a code span it only mentions', () => {
+		const both = { ...entry('heading', 'Limits'), terms: ['`sandbox`', 'Sandbox'] };
+		expect(termOf(both, 'sandbox')).toBe('Sandbox');
+		expect(termOf({ ...entry('heading', 'Steps'), terms: ['FILE'] }, 'feature file')).toBe('FILE');
+		const defines = [
+			{ ...entry('heading', 'An example', 'UI'), terms: ['`bubblewrap`'] },
+			{ ...entry('heading', 'Nightjar will not start', 'Help'), terms: ['bubblewrap'] }
+		];
+		expect(rank(defines, 'bubblewrap').map((e) => e.text)).toEqual([
+			'Nightjar will not start',
+			'An example'
+		]);
+	});
+
+	it("leaves a heading its Article's title alone matches to that title", () => {
+		const keys = [
+			entry('title', 'factory.json keys'),
+			entry('heading', 'agent', 'factory.json keys')
+		];
+		expect(rank(keys, 'factory').map((e) => e.text)).toEqual(['factory.json keys']);
+		expect(rank(keys, 'factory agent').map((e) => e.text)).toEqual(['agent']);
+	});
+});
+
+describe('segmentsOf', () => {
+	it('cuts a text where its code and its marks start and end', () => {
+		expect(segmentsOf('Run nightjar ui now', [[4, 8]], [[4, 15]])).toEqual([
+			{ text: 'Run ', code: false, mark: false },
+			{ text: 'nigh', code: true, mark: true },
+			{ text: 'tjar ui', code: true, mark: false },
+			{ text: ' now', code: false, mark: false }
+		]);
+		expect(segmentsOf('plain', [], [])).toEqual([{ text: 'plain', code: false, mark: false }]);
 	});
 });

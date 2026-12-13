@@ -99,17 +99,19 @@ describe('a page of the Handbook', () => {
 
 	it('draws its own sidebar: the way back, the Handbook, every Article by group with the open one marked and its sections under it', () => {
 		const { side } = handbookPage(book, 'ui', '/#board');
-		expect(side).toContain('<a class="hb-back" href="/#board">Back to Board</a>');
+		expect(side).toContain(
+			'<a class="hb-back" href="/#board"><span><span class="hb-back-to">Back to </span>Board</span></a>'
+		);
 		expect(side).toContain('<a class="hb-home" href="/handbook?from=%2F%23board">Handbook</a>');
 		expect(side).toContain(
 			'<p class="hb-group" id="hb-g-get-started">Get started</p><ul aria-labelledby="hb-g-get-started">'
 		);
 		expect(side).toContain(
-			'<a href="/handbook/ui?from=%2F%23board" title="you want the page, its Fleet and its Measures" aria-current="page"><span><code>nightjar ui</code></span></a><ul class="hb-sections" aria-label="On this page">'
+			'<a href="/handbook/ui?from=%2F%23board" title="you want the page, its Fleet and its Measures" aria-describedby="hb-w-ui" aria-current="page"><span><code>nightjar ui</code></span></a><span class="hb-when" id="hb-w-ui">you want the page, its Fleet and its Measures</span><ul class="hb-sections" aria-label="On this page">'
 		);
 		expect(side).toContain('<li><a href="#the-board"><span>The Board</span></a></li>');
 		expect(handbookPage(book, 'run', '/features/42').side).toContain(
-			'<a class="hb-back" href="/features/42">Back to the Logbook</a>'
+			'<a class="hb-back" href="/features/42"><span><span class="hb-back-to">Back to </span>Feature #42</span></a>'
 		);
 	});
 
@@ -121,7 +123,7 @@ describe('a page of the Handbook', () => {
 			html`<div class="theme"></div>`
 		);
 		expect(side).toContain(
-			'<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span><span class="hb-toc-at"> · Install</span></summary>'
+			'<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span><span class="hb-toc-at"> · Install<span class="hb-toc-in"></span></span></summary>'
 		);
 		expect(side).toContain('<div class="side-foot hb-foot"><div class="theme"></div></div>');
 		expect(side).toContain(
@@ -163,11 +165,23 @@ describe('a page of the Handbook', () => {
 		expect(side).toContain('<span>First: run <code>doctor</code></span>');
 	});
 
+	it("gives each Article its situation as its link's description, shown under the open one", () => {
+		const { side } = handbookPage(book, 'install', '/');
+		expect(side).toContain(
+			'aria-describedby="hb-w-install" aria-current="page"><span>Install</span></a><span class="hb-when" id="hb-w-install">you are setting up your machine</span>'
+		);
+		expect(side).toMatch(/aria-describedby="hb-w-ui"[^]*<span class="sr" id="hb-w-ui">/);
+	});
+
 	it('names the way back for the page it leads to, Today where no view is named', () => {
-		expect(handbookPage(book, 'install', '/').side).toContain('>Back to Today</a>');
-		expect(handbookPage(book, 'install', '/?repo=o%2Fapp').side).toContain('>Back to Today</a>');
+		expect(handbookPage(book, 'install', '/').side).toContain(
+			'<span class="hb-back-to">Back to </span>Today</span></a>'
+		);
+		expect(handbookPage(book, 'install', '/?repo=o%2Fapp').side).toContain(
+			'<span class="hb-back-to">Back to </span>Today</span></a>'
+		);
 		expect(handbookPage(book, 'install', '/sessions/dev').side).toContain(
-			'>Back to the Session</a>'
+			'<span class="hb-back-to">Back to </span>the Session</span></a>'
 		);
 	});
 
@@ -175,6 +189,10 @@ describe('a page of the Handbook', () => {
 		const gone = handbookPage(book, 'gone', '/');
 		expect(gone.status).toBe(404);
 		expect(gone.main).toContain('The Handbook has no such Article.');
+		// and offers to search for the words of the name asked for, a button the script shows
+		expect(handbookPage(book, 'stuck-build', '/').main).toContain(
+			'<button type="button" class="hb-find" data-find="stuck build" hidden>Search the Handbook for “stuck build”</button>'
+		);
 		const none = handbookPage(null, 'ui', '/');
 		expect(none.status).toBe(404);
 		expect(none.main).toContain('The Articles installed with Nightjar could not be read.');

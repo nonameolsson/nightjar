@@ -122,9 +122,22 @@ describe('articleEntries', () => {
 				text: 'Turns',
 				article: 'Limits',
 				url: '/limits#turns',
-				terms: ['maxTurns', 'allowedCommands']
+				terms: ['`maxTurns`', '`allowedCommands`']
 			},
 			{ kind: 'heading', text: 'Time', article: 'Limits', url: '/limits#time' }
+		]);
+	});
+});
+
+describe('articleEntries code', () => {
+	it('records where a title or a heading holds code, so a result shows it as the Contents do', () => {
+		const article = readArticle(
+			'docs/articles/ui.md',
+			'# Run `nightjar ui`\n\n## The **`--port`** flag\n'
+		);
+		expect(articleEntries(article, (a) => `#${a}`).map((e) => [e.text, e.code])).toEqual([
+			['Run nightjar ui', [[4, 15]]],
+			['The --port flag', [[4, 10]]]
 		]);
 	});
 });
@@ -139,7 +152,12 @@ describe('withoutCommonTerms', () => {
 			terms
 		});
 		const got = withoutCommonTerms(
-			[at(1, ['factory.json', 'bubblewrap']), at(2, ['Factory.json']), at(3, ['socat']), at(4, [])],
+			[
+				at(1, ['`factory.json`', 'bubblewrap']),
+				at(2, ['Factory.json']),
+				at(3, ['socat']),
+				at(4, [])
+			],
 			0.25
 		);
 		expect(got.map((e) => e.terms)).toEqual([['bubblewrap'], undefined, ['socat'], undefined]);
