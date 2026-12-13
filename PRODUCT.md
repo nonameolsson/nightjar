@@ -24,8 +24,8 @@ Local, single-person tool: runs on macOS, Linux or WSL2 with the person's own `g
 - Hosted/team-wide oversight of many people's Queues is not a goal confirmed here.
 
 ## Brand Commitments
-- The page follows `DESIGN.md`: a quiet workspace in the register of Linear, Notion and Claude, one content panel on a warm neutral canvas, light or dark by a switch that defaults to the machine's scheme. `docs/design/color-scheme.md` is the brand palette for the icon and other assets, not the page.
-- Brand assets: `docs/design/assets/` (banner, icon, wordmark).
+- The page follows `DESIGN.md`: a quiet workspace in the register of Linear, Notion and Claude, one content panel on a warm neutral canvas, light or dark by a switch that defaults to the machine's scheme.
+- The brand is a plain wordmark, "Nightjar", set in type. There is no icon, logo or banner artwork yet; add none without a person's decision.
 
 ## Evidence on Hand
 Real run data comes from the tool itself; no testimonials, customers or benchmarks exist. Do not fabricate any.
