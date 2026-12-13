@@ -10,17 +10,24 @@ import {
 } from './publish.js';
 
 describe('the publish mark in a pull request body', () => {
-	it('gives back whether the Feature was complete and the last Review approved', () => {
+	it('gives back whether the Feature was complete, the last Review approved and a Tripwire holds', () => {
 		for (const complete of [true, false]) {
 			for (const approved of [true, false]) {
-				const body = `Nightjar built it.\n\n## Review\n\nApprove: fine.\n\n${publishMark({ complete, approved })}`;
-				expect(publishMarkOf(body)).toEqual({ complete, approved });
+				for (const tripwire of [true, false]) {
+					const body = `Nightjar built it.\n\n## Review\n\nApprove: fine.\n\n${publishMark({ complete, approved, tripwire })}`;
+					expect(publishMarkOf(body)).toEqual({ complete, approved, tripwire });
+				}
 			}
 		}
 	});
 
+	it('reads the two-field mark written before Tripwires as no Tripwire', () => {
+		const body = 'Built.\n\n<!-- nightjar-publish: complete=yes approved=yes -->';
+		expect(publishMarkOf(body)).toEqual({ complete: true, approved: true, tripwire: false });
+	});
+
 	it('is hidden: an HTML comment on a line of its own', () => {
-		const mark = publishMark({ complete: true, approved: true });
+		const mark = publishMark({ complete: true, approved: true, tripwire: false });
 		expect(mark.startsWith('<!-- ')).toBe(true);
 		expect(mark.endsWith(' -->')).toBe(true);
 		expect(mark).not.toContain('\n');
@@ -34,8 +41,8 @@ describe('the publish mark in a pull request body', () => {
 	});
 
 	it('still reads once later sections are added after it', () => {
-		const body = `Built.\n\n${publishMark({ complete: true, approved: false })}\n\n## Pull checks\n\nRound 1 pushed.\n\n<!-- nightjar-pull-checks: handed to a person -->`;
-		expect(publishMarkOf(body)).toEqual({ complete: true, approved: false });
+		const body = `Built.\n\n${publishMark({ complete: true, approved: false, tripwire: false })}\n\n## Pull checks\n\nRound 1 pushed.\n\n<!-- nightjar-pull-checks: handed to a person -->`;
+		expect(publishMarkOf(body)).toEqual({ complete: true, approved: false, tripwire: false });
 	});
 });
 
@@ -60,7 +67,7 @@ describe('readyToPublish', () => {
 		pull: { id: 7, url: 'https://example.test/pull/7' },
 		branch: 'factory/1-one',
 		headCommit: 'abc',
-		body: `Built.\n\n${publishMark({ complete: true, approved: true })}`,
+		body: `Built.\n\n${publishMark({ complete: true, approved: true, tripwire: false })}`,
 		checks: { pending: false, failed: [] },
 		personEngaged: false,
 		openedAt: OPENED,
@@ -73,12 +80,18 @@ describe('readyToPublish', () => {
 		expect(readyToPublish(draft(), at(1))).toBe(true);
 	});
 
-	it('waits on a Feature that was not complete, a last Review that did not approve, or a body without the mark', () => {
-		const marked = (complete: boolean, approved: boolean) =>
-			draft({ body: `Built.\n\n${publishMark({ complete, approved })}` });
+	it('waits on a Feature that was not complete, a last Review that did not approve, a Tripwire that holds, or a body without the mark', () => {
+		const marked = (complete: boolean, approved: boolean, tripwire = false) =>
+			draft({ body: `Built.\n\n${publishMark({ complete, approved, tripwire })}` });
 		expect(readyToPublish(marked(false, true), at(1))).toBe(false);
 		expect(readyToPublish(marked(true, false), at(1))).toBe(false);
+		expect(readyToPublish(marked(true, true, true), at(1))).toBe(false);
 		expect(readyToPublish(draft({ body: 'Built.' }), at(1))).toBe(false);
+	});
+
+	it('publishes a draft whose body has the two-field mark written before Tripwires', () => {
+		const old = draft({ body: 'Built.\n\n<!-- nightjar-publish: complete=yes approved=yes -->' });
+		expect(readyToPublish(old, at(1))).toBe(true);
 	});
 
 	it('waits while a Pull check runs, and on one that failed', () => {

@@ -716,6 +716,30 @@ describe('the Steps of a Workflow', () => {
 		const steps = await open(bench(), { steps: [lint] });
 		expect(steps.section([], ref)).toBeNull();
 	});
+
+	it('names the model and effort the Workflow set, above its Steps', async () => {
+		const b = bench();
+		b.done = ['w/critique'];
+		const steps = await open(b, { steps: [critique], model: 'opus', effort: 'high' });
+		expect(steps.section([], ref)).toBe(
+			"## Workflow `w`\n\nBuilt on the Workflow's model `opus` and effort `high`, save where `--model` or `--effort`, a Ticket's own line, a Take's model or a Step's own named another. The Review ran on its own.\n\n- `critique`: done"
+		);
+	});
+
+	it('has a section for a Workflow that set only a model, though no Step ran', async () => {
+		const steps = await open(bench(), { steps: [], model: 'opus' });
+		const section = steps.section([], ref);
+		expect(section).toContain("Built on the Workflow's model `opus`, save where");
+		expect(section).not.toContain('effort `');
+		expect(section).not.toContain('\n- ');
+	});
+
+	it('says nothing of a model or effort when the Workflow set neither', async () => {
+		const b = bench();
+		b.done = ['w/critique'];
+		const steps = await open(b, { steps: [critique] });
+		expect(steps.section([], ref)).toBe('## Workflow `w`\n\n- `critique`: done');
+	});
 });
 
 describe('the code', () => {

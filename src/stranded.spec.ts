@@ -192,6 +192,15 @@ describe('strandedOf', () => {
 		expect(strandedOf({ lastBuild: paused, alive: LIVE, tracker })).toBeNull();
 	});
 
+	it('calls the Go with working Stranded whatever the note says, but not once it is handed back', () => {
+		for (const note of ['building', 'paused', 'waiting', null] as const) {
+			const tracker: TrackerView = { signals: ['go', 'working'], note };
+			expect(strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker })).not.toBeNull();
+		}
+		const handed: TrackerView = { signals: ['go', 'working', 'needsInfo'], note: 'paused' };
+		expect(strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker: handed })).toBeNull();
+	});
+
 	it('leaves a Feature alone with no Signal and a note a run ended on', () => {
 		for (const note of ['waiting', 'pull', 'stopped'] as const) {
 			const tracker: TrackerView = { signals: [], note };

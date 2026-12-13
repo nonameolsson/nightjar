@@ -1,7 +1,7 @@
 (() => {
-	// The Session page's own script: it follows a running Session. Each event brings the head again (saying `head-drawn`, so the header's actions show a press still waiting) and the whole Transcript view, which replaces the one drawn; the selected line, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest line is selected and the page keeps to the end; the person selecting a line (src/browser/transcript.ts's `line-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow and takes the newest Passage's Building mark off (`live`). It runs in a function of its own: the shell's script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows; a page without one of its elements is one it has nothing to follow on, so it stops there.
-	// what each event brings, as sessionUpdate in src/ui.ts sends it
-	type SessionEvent = { head: string; view: string; done: boolean };
+	// The Session page's own script: it follows a running Session. Each event brings the head again (saying `head-drawn`, so the header's actions show a press still waiting) and what changed of the Transcript view since the stream's last event (the first event of a stream brings it whole), which makes the view that replaces the one drawn; the selected line, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest line is selected and the page keeps to the end; the person selecting a line (src/browser/transcript.ts's `line-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow and takes the newest Passage's Building mark off (`live`). It runs in a function of its own: the shell's script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows; a page without one of its elements is one it has nothing to follow on, so it stops there.
+	// what each event brings, as the Session's stream in src/ui.ts sends it: the head, and the view as a patch of the view it sent before (src/view-patch.ts)
+	type SessionEvent = { head: string; view: readonly (number | string)[]; done: boolean };
 	const panels = document.getElementById('panels');
 	const scroller = document.getElementById('scroll');
 	const head = document.getElementById('session-head');
@@ -9,6 +9,34 @@
 	const bar = document.getElementById('follow-bar');
 	const said = document.getElementById('follow-said');
 	if (!panels || !scroller || !head || !view || !bar || !said) return;
+	// how long the running Session has run and when it last wrote, ticked each second; once the newer of the two (the one carrying `data-stuck`) is older than the person's Stuck limit, the status beside them says Stuck, as the Fleet would, and says it once
+	const tick = () => {
+		const now = Date.now();
+		for (const t of head.querySelectorAll<HTMLElement>('time[data-since]')) {
+			const since = t.dataset.since;
+			if (since === undefined) continue;
+			const ms = now - Date.parse(since);
+			t.textContent = t.dataset.ago === undefined ? elapsed(ms) : ago(ms);
+		}
+		const quiet = head.querySelector<HTMLElement>('time[data-stuck]');
+		const stuck = head.querySelector<HTMLElement>('.stuck');
+		if (!quiet || !stuck) return;
+		const limit = Number(quiet.dataset.stuck);
+		const isStuck = now - Date.parse(quiet.dataset.since ?? '') >= limit;
+		if (isStuck === stuck.childElementCount > 0) return;
+		stuck.replaceChildren();
+		if (!isStuck) return;
+		const mark = document.createElement('i');
+		mark.className = 'tmark';
+		mark.dataset.trouble = 'stuck';
+		const why = document.createElement('span');
+		why.className = 'sr';
+		why.textContent = `: nothing written to its Transcript for ${stuck.dataset.minutes ?? ''} minutes or more`;
+		stuck.title = `Nothing written to its Transcript for ${stuck.dataset.minutes ?? ''} minutes or more`;
+		stuck.append(mark, 'Stuck', why);
+	};
+	tick();
+	setInterval(tick, 1000);
 	let shown = head.innerHTML;
 	let drawn = view.innerHTML;
 	let ended = false;
@@ -115,10 +143,12 @@
 		const got: unknown = JSON.parse(data);
 		if (typeof got !== 'object' || got === null) return null;
 		if (!('head' in got) || !('view' in got) || !('done' in got)) return null;
+		const parts: unknown = got.view;
 		return typeof got.head === 'string' &&
-			typeof got.view === 'string' &&
+			Array.isArray(parts) &&
+			parts.every((p) => typeof p === 'number' || typeof p === 'string') &&
 			typeof got.done === 'boolean'
-			? { head: got.head, view: got.view, done: got.done }
+			? { head: got.head, view: parts, done: got.done }
 			: null;
 	};
 	const listen = () => {
@@ -130,10 +160,13 @@
 			if (got.head !== shown) {
 				swapIn(head, got.head);
 				shown = got.head;
+				tick();
 				// the header's actions are drawn anew: their script shows again a press waiting for its second
 				panels.dispatchEvent(new CustomEvent('head-drawn'));
 			}
-			if (got.view !== drawn) redraw(got.view);
+			// the event names the pieces of the view the stream sent before (the one drawn) that are still the same, and holds the rest; a stream asked for again starts from nothing, so its first event holds it all
+			const markup = viewPatched(drawn, got.view);
+			if (markup !== drawn) redraw(markup);
 			if (got.done) {
 				ended = true;
 				source.close();

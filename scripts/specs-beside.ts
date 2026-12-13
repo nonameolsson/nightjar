@@ -24,7 +24,9 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
-		'#1067 added only the optional `FailedCheck.log` type; `nightjarPulls`, the one behaviour its spec holds, is unchanged, and the adapters’ specs and the Pull-check specs in build.spec.ts cover what reads and uses `log`.'
+		'#1067 added only the optional `FailedCheck.log` type; `nightjarPulls`, the one behaviour its spec holds, is unchanged, and the adapters’ specs and the Pull-check specs in build.spec.ts cover what reads and uses `log`.',
+	'src/proof.ts':
+		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.

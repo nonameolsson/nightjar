@@ -21,7 +21,7 @@ Which brief a `--target` reaches (the choice for #1044): Today, the Board, the T
 | Session | src-ui-transcript-ts.md | src/ui-transcript.ts |
 | Survey | src-ui-survey-ts.md | src/ui-survey.ts |
 
-Constraints (the one place; the other briefs refer here): single self-contained page, no network or CDN (CSP is default-src 'none'), live updates over server-sent events, GLOSSARY terms, WCAG AA, keyboard operable. The page palette is DESIGN.md's; the brand icon palette (`docs/design/color-scheme.md`) is reference only.
+Constraints (the one place; the other briefs refer here): single self-contained page, no network or CDN (CSP is default-src 'none'), live updates over server-sent events, GLOSSARY terms, WCAG AA, keyboard operable. The page palette is DESIGN.md's.
 
 ## Direction contract
 

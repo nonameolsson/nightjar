@@ -7,9 +7,11 @@ import {
 	apiKeyCheck,
 	codeHostCheck,
 	issueStatusCheck,
+	pushProtectionCheck,
 	trackerCheck,
 	type CheckOptions
 } from './checks.js';
+import type { PushProtection } from './code-host.js';
 import type { Config } from './config.js';
 
 const options = (over: Partial<CheckOptions> = {}): CheckOptions => ({
@@ -109,6 +111,39 @@ describe('the Code host check', () => {
 		expect(lines).toEqual([
 			{ name: 'Code host', status: 'skip', detail: 'needs a usable factory.json', summary: null }
 		]);
+	});
+});
+
+describe('the push protection check', () => {
+	// Adapters whose Code host answers the read as `read` does, or has none
+	const hostWith = (read: (() => Promise<PushProtection>) | undefined): Adapters =>
+		fromPartial({
+			repo: 'o/app',
+			codeHost: read === undefined ? {} : { pushProtection: read }
+		});
+	const lines = async (read: (() => Promise<PushProtection>) | undefined) =>
+		(await runChecks([pushProtectionCheck], options(), false, { adapters: hostWith(read) })).lines;
+
+	it('warns, naming the setting to turn on, when the Code host says push protection is off', async () => {
+		const [line, ...rest] = await lines(() => Promise.resolve('no'));
+		expect(rest).toEqual([]);
+		expect(line).toMatchObject({ name: 'push protection', status: 'warn', summary: null });
+		expect(line?.detail).toContain('o/app');
+		expect(line?.detail).toContain('Push protection');
+	});
+
+	it('says nothing when it is on, when the Code host cannot tell, and when it has no such read', async () => {
+		expect(await lines(() => Promise.resolve('yes'))).toEqual([]);
+		expect(await lines(() => Promise.resolve('unknown'))).toEqual([]);
+		expect(await lines(undefined)).toEqual([]);
+	});
+
+	it('says nothing, and is no failure, when the read itself fails', async () => {
+		expect(await lines(() => Promise.reject(new Error('403 Forbidden')))).toEqual([]);
+	});
+
+	it('says nothing when there are no adapters to read it by', async () => {
+		expect((await runChecks([pushProtectionCheck], options(), false)).lines).toEqual([]);
 	});
 });
 

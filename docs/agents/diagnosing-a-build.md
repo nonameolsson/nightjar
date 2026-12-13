@@ -7,7 +7,7 @@ A person asks why a Feature's build went wrong, often from a screenshot of `nigh
 From GitHub (`gh api`, see `issue-tracker.md`):
 
 - **The Status note**: Nightjar's one comment on the Feature, with its state, Tickets and earlier runs.
-- **The draft pull request's body**: Built, Waiting, Review, Conflicts, Cost, and the `nightjar-publish` mark.
+- **The draft pull request's body**: Built, Waiting, Review, Tripwires, Conflicts, Cost, and the `nightjar-publish` mark (`complete`, `approved`, `tripwire`).
 - **The Feature's branch**, `factory/<id>-<slug>`: each commit's `Factory-` trailers say which Ticket, round or fix made it. Fetch it by name and compare it with `main`:
   - `git merge-base origin/<branch> origin/main`: the release it was cut from.
   - `git rev-list --count origin/<branch>..origin/main`: how far `main` has moved since.
@@ -17,7 +17,7 @@ Only on the person's machine:
 
 - **The Logbook**, `.factory/logbook/<id>.jsonl`: each Session, each gate report a fix round got, each Review's issues, each Signal.
 - **The Session Transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
-- **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed.
+- **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed. A Feature handed back with the Cause *secret found* has its commits there, unpushed, and a copy on the local `<branch>-attempt-secret`: the Code host's push protection refused the push (the file and line are in the Status note), so the secret has to leave the branch's history before the Go is given again.
 
 When the cause is on the machine, ask for the Case file: `nightjar diagnose <id> --out case-file.md` (or **Copy Case file** on the Feature's page in `nightjar ui`). It holds the Logbook, the last gate report, the refused calls, the end of each failed Session, the faults, the cost, the worktree and the branch against `main`, and the Tracker and pull request. Say so, rather than guessing from a screenshot. `nightjar logbook --session <id> --full` shows one Session whole when the Case file cut it. A Session whose summary says a tool or command was denied had it refused by its settings: the `Refused calls` section names the command `allowedCommands` did not allow.
 

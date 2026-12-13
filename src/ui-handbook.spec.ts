@@ -6,6 +6,7 @@ import {
 	HOW_VIEWS,
 	backOf,
 	handbookPage,
+	articleName,
 	howBox,
 	howButton,
 	howTitle,
@@ -58,8 +59,13 @@ describe('How this works', () => {
 		);
 	});
 
+	it('says "the" once before an Article whose title starts with it', () => {
+		expect(articleName('The Logbook')).toBe('the Logbook Article');
+		expect(articleName('nightjar ui')).toBe('the nightjar ui Article');
+	});
+
 	it('is nothing where the Handbook could not be read', () => {
-		const places: HowPlace[] = [...HOW_VIEWS, 'workflows', 'logbook', 'session'];
+		const places: HowPlace[] = [...HOW_VIEWS, 'workflows', 'logbook', 'session', 'compare'];
 		expect(places.sort()).toEqual(Object.keys(HOW_AT).sort());
 		for (const place of places) expect(howBox(null, place, '/')).toBe('');
 	});
@@ -107,6 +113,16 @@ describe('a page of the Handbook', () => {
 		expect(side).toContain('<li><a href="#the-board">The Board</a></li>');
 		expect(handbookPage(book, 'run', '/features/42').side).toContain(
 			'<a class="hb-back" href="/features/42">Back to the Logbook</a>'
+		);
+	});
+
+	it('puts its groups in a popover the Contents button opens, which on a phone also holds the Handbook link', () => {
+		const { side } = handbookPage(book, 'ui', '/#board');
+		expect(side).toContain(
+			'<button type="button" class="hb-contents" popovertarget="hb-groups">Contents</button><div class="hb-groups" id="hb-groups" popover><a class="hb-index" href="/handbook?from=%2F%23board">Handbook</a><p class="hb-group">Get started</p>'
+		);
+		expect(handbookPage(book, '', '/').side).toContain(
+			'<a class="hb-index" href="/handbook?from=%2F" aria-current="page">Handbook</a>'
 		);
 	});
 

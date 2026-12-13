@@ -35,8 +35,8 @@ const out = (href: string, text: Html, title: string) =>
 // A commit's id as people read it: its first seven characters
 const shortSha = (sha: string) => sha.slice(0, 7);
 
-// The links on from the Session, each where it exists
-function linksHtml(where: SessionWhere, links: Links): Html | '' {
+// The links on from the Session, each where it exists; `pull` false leaves out the draft pull request, which a page comparing two tries of one Feature gives once for both
+export function linksHtml(where: SessionWhere, links: Links, pull = true): Html | '' {
 	const found: Html[] = [];
 	if (where.commit !== null) {
 		const href = links.commit(where.commit);
@@ -50,7 +50,7 @@ function linksHtml(where: SessionWhere, links: Links): Html | '' {
 		if (href !== null && safeUrl(href))
 			found.push(out(href, escape("Compare the Feature's branch"), "Compare the Feature's branch"));
 	}
-	if (where.pullUrl !== null && safeUrl(where.pullUrl))
+	if (pull && where.pullUrl !== null && safeUrl(where.pullUrl))
 		found.push(
 			html`${out(where.pullUrl, html`Open the draft pull request`, 'Open the draft pull request')}${
 				(where.pullFacts ?? []).length === 0
@@ -73,22 +73,34 @@ function effortField(effort: SessionWhere['effort']): Html {
 	);
 }
 
+// The fields for where the Session sits, each its name and its markup, in the head's order; a fact the page does not have is left out.
+export function whereFields(where: SessionWhere): (readonly [string, Html])[] {
+	const all: (readonly [string, Html])[] = [
+		['Repo', where.repo === null ? html`` : field('Repo', code(where.repo))],
+		['Base', where.base === null ? html`` : field('Base', code(where.base))],
+		['Branch', where.branch === null ? html`` : field('Branch', code(where.branch))],
+		[
+			'Build',
+			where.build === null
+				? html``
+				: field(
+						'Build',
+						html`${escape(ordinal(where.build))} Build${where.building ? ' (building)' : ''}`
+					)
+		],
+		[
+			'Try',
+			where.attempt === null ? html`` : field('Try', html`${escape(ordinal(where.attempt))} try`)
+		],
+		['Model', where.model === null ? html`` : field('Model', code(where.model))],
+		['Effort', effortField(where.effort)]
+	];
+	return all.filter(([, h]) => h !== '');
+}
+
 // The fields and links for where the Session sits; nothing at all where the page knows none of it.
 export function whereHtml(where: SessionWhere, links: Links): Html | '' {
-	const fields = joinHtml([
-		where.repo === null ? html`` : field('Repo', code(where.repo)),
-		where.base === null ? html`` : field('Base', code(where.base)),
-		where.branch === null ? html`` : field('Branch', code(where.branch)),
-		where.build === null
-			? html``
-			: field(
-					'Build',
-					html`${escape(ordinal(where.build))} Build${where.building ? ' (building)' : ''}`
-				),
-		where.attempt === null ? html`` : field('Try', html`${escape(ordinal(where.attempt))} try`),
-		where.model === null ? html`` : field('Model', code(where.model)),
-		effortField(where.effort)
-	]);
+	const fields = joinHtml(whereFields(where).map(([, h]) => h));
 	const more = linksHtml(where, links);
 	if (fields === '' && more === '') return '';
 	return html`<section class="run where" aria-label="Where the Session sits">${fields === '' ? '' : html`<dl>${fields}</dl>`}${more}</section>`;
