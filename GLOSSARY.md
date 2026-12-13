@@ -404,7 +404,7 @@ A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on t
 _Avoid_: guide page, doc page, post
 
 **Handbook**:
-The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, and the open Article's sections (ADR 0045).
+The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, the open Article's sections, and Search, the docs site's own (ADR 0045). Its index page is titled Handbook there, one name for the place its sidebar link opens.
 _Avoid_: help center, docs page, manual
 
 **How this works**:

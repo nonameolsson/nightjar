@@ -268,6 +268,7 @@ import { compareWith, triesOf } from './session-compare.js';
 import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
+import * as docsSearch from './handbook/search.js';
 import {
 	HOW_VIEWS,
 	handbookPage as handbookContent,
@@ -3774,6 +3775,8 @@ const SESSION_SCRIPT = joinScripts(
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
+// the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
+const HANDBOOK_SCRIPT = browserScript('handbook');
 
 // A page of its own, in the Board's stylesheet: the sidebar every page has, and what the page shows. `events` is where a live page gets its content again, `scripts` what it runs to take it (each in a tag of its own), and `place` which entry of the sidebar it is.
 function shell(
@@ -3790,7 +3793,8 @@ function shell(
 		trail = '',
 		counts = NO_SIDE_COUNTS,
 		help = null,
-		side = null
+		side = null,
+		after = html``
 	}: {
 		events?: Html | null;
 		scripts?: readonly Script[];
@@ -3805,6 +3809,8 @@ function shell(
 		help?: { readonly place: HowPlace; readonly from: string } | null;
 		// a sidebar in place of the page's own, as the Handbook's
 		side?: Html | null;
+		// what stands after the content, outside every landmark, as the Handbook's Search dialog
+		after?: Html;
 	} = {}
 ): Html {
 	const box = help === null ? html`` : howBox(shippedHandbook(), help.place, help.from);
@@ -3826,7 +3832,7 @@ ${styleElement(PAGE_STYLESHEET)}
 <a class="skip" href="#panels">Skip to the ${region}</a>
 ${side ?? sidebar(links, place, counts)}${bar}
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
-${box}${scriptElement(SHELL_SCRIPT)}
+${box}${after}${scriptElement(SHELL_SCRIPT)}
 ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}</body>
 </html>
 `;
@@ -4719,8 +4725,19 @@ export function handbookPage(
 	from: string | null,
 	links: Links = NO_LINKS
 ): { status: number; page: string } {
-	const got = handbookContent(shippedHandbook(), slug, from ?? '/');
-	const page = shell(got.title, html`Handbook`, got.main, links, { side: got.side });
+	const got = handbookContent(shippedHandbook(), slug, from ?? '/', THEME_SWITCH);
+	// the content is named for what it holds, the Article, so it is not a second landmark called Handbook beside the sidebar
+	const page = shell(got.title, html`Article`, got.main, links, {
+		side: got.side,
+		after: got.dialog,
+		scripts: [
+			serverValues({
+				HANDBOOK_SEARCH: got.search,
+				...docsSearch.SEARCH_FUNCTIONS
+			}),
+			HANDBOOK_SCRIPT
+		]
+	});
 	return { status: got.status, page };
 }
 

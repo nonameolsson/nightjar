@@ -11,6 +11,7 @@ import {
 	type Block,
 	type Inline
 } from './reader.js';
+import type { SearchEntry } from './search.js';
 
 export const ARTICLES = 'docs/articles';
 export const INDEX = `${ARTICLES}/README.md`;
@@ -22,6 +23,10 @@ export const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export interface Listed {
 	readonly slug: string;
 	readonly title: string;
+	// the title as the index writes it, its code spans kept
+	readonly name: readonly Inline[];
+	// the reader's situation the index gives it ("you are setting up your machine"), '' where it gives none
+	readonly when: string;
 }
 
 export interface Handbook {
@@ -48,7 +53,7 @@ export function readHandbook(root: string = PACKAGE_ROOT): Handbook {
 			const slug = posix.basename(path, '.md');
 			if (!articles.has(slug)) articles.set(slug, readArticle(path, read(path)));
 			slugs.set(path, slug);
-			return { slug, title: plain(a.title) };
+			return { slug, title: plain(a.title), name: a.title, when: plain(a.when) };
 		})
 	}));
 	return { index: index.article, groups, articles, slugs };
@@ -128,4 +133,156 @@ export function sectionOf(article: Article, anchor = ''): Section | null {
 			b.kind === 'heading' && b.level === level + 1 ? [headingOf(b)] : []
 		)
 	};
+}
+
+// The key terms a run of inline text names: its bold words and its code spans, each whole, as a reader would type one; a code span between backticks, so a dialog shows it as code and a bold word as words.
+function inlineTerms(text: readonly Inline[]): string[] {
+	return text.flatMap((i): string[] =>
+		i.kind === 'code'
+			? [`\`${i.text}\``]
+			: i.kind === 'strong'
+				? [plain(i.children)]
+				: i.kind === 'text'
+					? []
+					: inlineTerms(i.children)
+	);
+}
+
+// The key terms of a run of blocks, a fenced block's code apart: what a reader looks a section up by.
+function blockTerms(blocks: readonly Block[]): string[] {
+	return blocks.flatMap((b): string[] =>
+		b.kind === 'paragraph'
+			? inlineTerms(b.text)
+			: b.kind === 'list'
+				? b.items.flatMap((item) => blockTerms(item.blocks))
+				: b.kind === 'table'
+					? [...b.head, ...b.rows.flat()].flatMap(inlineTerms)
+					: b.kind === 'quote'
+						? blockTerms(b.blocks)
+						: []
+	);
+}
+
+// the longest term kept: a whole command line names nothing a reader types
+const TERM_MAX = 40;
+
+// a term as it is compared with another: its backticks and case apart
+const termKey = (term: string): string => term.replace(/^`|`$/g, '').toLowerCase();
+
+// A section's terms as one entry holds them: each once, its trailing punctuation dropped ("file." is the word file), none its own words already are.
+function termsOf(blocks: readonly Block[], own: string): string[] {
+	const seen = new Set(own.toLowerCase().split(/\s+/));
+	const kept: string[] = [];
+	for (const term of blockTerms(blocks)) {
+		const code = term.startsWith('`');
+		const bare = term
+			.replace(/^`|`$/g, '')
+			.trim()
+			.replace(/[.,:;!?]+$/, '');
+		if (bare === '' || bare.length > TERM_MAX || seen.has(bare.toLowerCase())) continue;
+		seen.add(bare.toLowerCase());
+		kept.push(code ? `\`${bare}\`` : bare);
+	}
+	return kept;
+}
+
+// Where a run of inline text holds code, as [from, to) ranges of its plain text.
+function codeRanges(text: readonly Inline[], from = 0): [number, number][] {
+	const ranges: [number, number][] = [];
+	let at = from;
+	for (const i of text) {
+		if (i.kind === 'code') ranges.push([at, at + i.text.length]);
+		else if (i.kind !== 'text') ranges.push(...codeRanges(i.children, at));
+		at += i.kind === 'text' || i.kind === 'code' ? i.text.length : plain(i.children).length;
+	}
+	return ranges;
+}
+
+// the index's group whose Articles a question lifts in the docs' search (src/handbook/search.ts)
+export const HELP_GROUP = 'Help';
+
+// the most of the entries a term may be written under and still find a section: one written under more (`factory.json`) finds them all, so it is dropped, and each finds it by its own words
+export const COMMON_TERMS = 0.1;
+
+/** The docs' search lines with every term dropped that more than `share` of them carry, case ignored: the docs site and the Handbook both index the Articles so. */
+export function withoutCommonTerms(
+	entries: readonly SearchEntry[],
+	share = COMMON_TERMS
+): SearchEntry[] {
+	const carried = new Map<string, number>();
+	for (const e of entries)
+		for (const t of new Set((e.terms ?? []).map(termKey)))
+			carried.set(t, (carried.get(t) ?? 0) + 1);
+	const most = entries.length * share;
+	return entries.map((e) => {
+		if (e.terms === undefined) return e;
+		const { terms, ...rest } = e;
+		const kept = terms.filter((t) => (carried.get(termKey(t)) ?? 0) <= most);
+		return kept.length === 0 ? rest : { ...rest, terms: kept };
+	});
+}
+
+/** An Article's lines of the docs' search (src/handbook/search.ts), each marked `help` where the Article is one of the Help group: its title, with its situation, then each of its `##` and `###` headings, each at the address `url` gives its anchor ('' for the Article itself), and each with the key terms (bold words and code spans) of the text under it up to the next heading. The docs site and the Handbook both index the Articles so. */
+export function articleEntries(
+	article: Article,
+	url: (anchor: string) => string,
+	when = '',
+	help = false
+): SearchEntry[] {
+	const title = plain(article.title);
+	const starts = article.blocks.flatMap((b, at) => (b.kind === 'heading' ? [at] : []));
+	const under = (from: number, to: number | undefined) => article.blocks.slice(from, to);
+	const withTerms = (terms: string[]) => (terms.length === 0 ? {} : { terms });
+	const withCode = (text: readonly Inline[]) => {
+		const code = codeRanges(text);
+		return code.length === 0 ? {} : { code };
+	};
+	const helps = help ? { help: true } : {};
+	return [
+		{
+			kind: 'title',
+			text: title,
+			article: title,
+			url: url(''),
+			...(when === '' ? {} : { when }),
+			...withTerms(termsOf(under(0, starts[0]), title)),
+			...withCode(article.title),
+			...helps
+		},
+		...starts.flatMap((at, n): SearchEntry[] => {
+			const b = article.blocks[at];
+			if (b?.kind !== 'heading') return [];
+			const text = plain(b.text);
+			return [
+				{
+					kind: 'heading',
+					text,
+					article: title,
+					url: url(b.anchor),
+					...withTerms(termsOf(under(at + 1, starts[n + 1]), text)),
+					...withCode(b.text),
+					...helps
+				}
+			];
+		})
+	];
+}
+
+/** The Handbook's search: every Article the index lists, in its order, each at its Handbook address, its common terms dropped. */
+export function handbookEntries(handbook: Handbook): SearchEntry[] {
+	return withoutCommonTerms(
+		handbook.groups.flatMap((g) =>
+			g.items.flatMap((i) => {
+				const article = handbook.articles.get(i.slug);
+				return article === undefined
+					? []
+					: articleEntries(
+							article,
+							(anchor) => handbookHref(i.slug, anchor),
+							i.when,
+							g.name === HELP_GROUP
+						);
+			})
+		)
+	);
 }

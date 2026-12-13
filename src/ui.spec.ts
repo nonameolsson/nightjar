@@ -2058,15 +2058,18 @@ describe('nightjar ui board', () => {
 		expect(got.status).toBe(200);
 		expect(got.headers.get('content-security-policy')).toContain("default-src 'none'");
 		expect(page).toContain('<title>nightjar: nightjar ui</title>');
-		expect(page).toContain('<a class="hb-back" href="/#board">Back to Board</a>');
+		expect(page).toContain(
+			'<a class="hb-back" href="/#board"><span><span class="hb-back-to">Back to </span>Board</span></a>'
+		);
 		// its sidebar in place of the page's, and no ? of its own
 		expect(page).not.toContain('<nav class="side" aria-label="Views and pages">');
 		expect(page).not.toContain('class="how-open"');
-		expect((await get('/handbook')).text).toContain(
-			'<h1 id="the-nightjar-guide">The Nightjar guide</h1>'
-		);
+		// the index is the Handbook, as its sidebar link names it, whatever the docs site calls its front page
+		const index = (await get('/handbook')).text;
+		expect(index).toContain('<h1 id="the-nightjar-guide">Handbook</h1>');
+		expect(index).toContain('<title>nightjar: Handbook</title>');
 		expect((await get('/handbook/ui?from=https://evil.example')).text).toContain(
-			'<a class="hb-back" href="/">Back to the page</a>'
+			'<a class="hb-back" href="/"><span><span class="hb-back-to">Back to </span>Today</span></a>'
 		);
 		expect((await get('/handbook/gone')).status).toBe(404);
 		expect((await get('/handbook/..%2Fpackage')).status).toBe(404);

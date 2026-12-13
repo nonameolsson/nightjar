@@ -771,14 +771,19 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/(^|[\s,(])\.key\b/m);
 	});
 
-	it("keeps the Handbook's groups in the sidebar beside a column, behind Contents where the sidebar is a top bar, and an Article's code and tables whole", () => {
-		expect(STYLE).toMatch(/^\.hb-groups \{[^}]*display: block;[^}]*position: static;/m);
-		const bar = STYLE.split('@media (max-width: 1099px) {\n\t.hb-back')[1]?.split('\n}')[0] ?? '';
-		expect(bar).toContain('.hb-groups:not(:popover-open) { display: none; }');
-		expect(bar).toMatch(/\.hb-groups:popover-open \{[^}]*position: fixed;/);
-		expect(bar).toMatch(/\.hb-contents \{[^}]*display: inline-flex;/);
-		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
-		expect(phone).toContain('.side a.hb-home { display: none; }');
+	it("keeps the Handbook's Contents in the sidebar beside a column, a sheet under its button where the sidebar is a top bar, rising from the foot on a phone, and an Article's code and tables whole", () => {
+		expect(STYLE).toContain(
+			'@media (min-width: 1100px) {\n\t.hb-toc::details-content { content-visibility: visible; }\n}'
+		);
+		const bar =
+			STYLE.split(
+				'@media (max-width: 1099px) {\n\t.side a.hb-back, .side a.hb-home { flex: none; }'
+			)[1]?.split('\n}')[0] ?? '';
+		expect(bar).toMatch(/\.hb-sheet \{[^}]*position: absolute;/);
+		expect(bar).toMatch(/\.hb-toc > summary \{[^}]*display: flex;/);
+		const phone = STYLE.split('@media (max-width: 480px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toMatch(/\.hb-side \.hb-toc \.hb-sheet \{[^}]*bottom: 0;[^}]*position: fixed;/);
+		expect(phone).toContain('.hb-toc[open] > summary::after { background: var(--scrim);');
 		expect(STYLE).toMatch(/^\.prose pre \{[^}]*max-height: none;[^}]*white-space: pre;/m);
 		expect(STYLE).toMatch(/^\.prose :is\(th, td\) \{[^}]*white-space: normal;/m);
 		expect(STYLE).toContain('.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }');

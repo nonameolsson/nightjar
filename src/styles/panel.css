@@ -23,10 +23,3 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .how-links a:hover { background: var(--surface-2); }
 .how-links a:focus-visible, .how-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .how-more { color: var(--accent); font-size: var(--text-base); font-weight: 500; text-underline-offset: 3px; }
-.hb-side a { height: auto; min-height: 28px; padding: 5px var(--space-2); white-space: normal; }
-.hb-back { color: var(--muted); font-size: var(--text-base); margin-bottom: var(--space-2); }
-.side a.hb-back:hover { color: var(--ink); }
-.hb-back::before { content: "←"; }
-.hb-home { font-weight: 600; }
-.hb-group { color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: var(--space-4) var(--space-2) var(--space-1); }
-.hb-groups ul { list-style: none; padding: 0; }

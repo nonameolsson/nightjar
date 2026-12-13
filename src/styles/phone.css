@@ -1,9 +1,11 @@
 @media (max-width: 760px) {
-	/* on a phone the Handbook's bar holds the mark without its word, the way back and Contents; the Handbook's own link moves into the popover */
-	.hb-side { gap: var(--space-3); }
-	.hb-side .mark { font-size: 0; gap: 0; }
-	.side a.hb-home { display: none; }
-	.side .hb-groups a.hb-index { display: flex; font-weight: 600; margin-top: var(--space-2); }
+	/* a finger's reach for the bar's four: the way back, the Handbook, Search and the Contents; Search keeps its glass alone, the Contents their word alone */
+	.side a.hb-back, .side a.hb-home, .hb-toc > summary, .hb-search-open { min-height: 44px; }
+	.hb-search-open { justify-content: center; min-width: 44px; padding: 0; }
+	.hb-search-word, .hb-search-open kbd, .hb-toc-at { display: none; }
+	/* the Contents are a glass alone here, which never gives way: the row of links scrolls instead */
+	.hb-toc { flex: none; }
+	.hb-sheet { left: 8px; right: 8px; width: auto; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: var(--space-5); }
 	.prose h1 { font-size: var(--text-2xl); }
@@ -163,4 +165,24 @@
 	.lb-body .lb-table td:nth-child(3)::before { content: "Sessions "; }
 	.lb-body .lb-table td:nth-child(4)::before { content: "Cost "; }
 	.lb-body .lb-table td:empty { display: none; }
+}
+/* on a phone the mark keeps its bird and gives its word's room to the bar's links */
+@media (max-width: 480px) {
+	.hb-side .mark { font-size: 0; gap: 0; }
+	/* the Contents keep their drawn lines and name themselves to a screen reader alone, so the way back and the Handbook keep their words */
+	.hb-side .hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }
+	/* the way back keeps its arrow and its place (Today, Feature #42), its first words for a screen reader alone; the Handbook gives up its book, so its word fits beside a long way back */
+	.hb-home::before { content: none; }
+	.hb-back-to { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.hb-toc-word { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	/* the Contents rise from the foot of the window, in a thumb's reach, over the page's veil; a grab edge says it is a sheet */
+	.hb-side .hb-toc .hb-sheet { border-radius: 16px 16px 0 0; bottom: 0; left: 0; max-height: 85dvh; padding-bottom: env(safe-area-inset-bottom); position: fixed; right: 0; top: auto; width: auto; }
+	.hb-side .hb-toc .hb-sheet::before { background: linear-gradient(var(--line-strong), var(--line-strong)) center / 36px 4px no-repeat, var(--surface-2); content: ""; display: block; height: 20px; margin: 0 calc(-1 * var(--space-2_5)); position: sticky; top: 0; z-index: 2; }
+	.hb-side .hb-groups::before { top: 20px; }
+	.hb-toc[open] > summary::after { background: var(--scrim); content: ""; inset: 0; position: fixed; z-index: 19; }
+}
+/* on the narrowest phones the way back keeps its arrow alone, its words for a screen reader, so the Handbook keeps its word */
+@media (max-width: 380px) {
+	.hb-back > span { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.side a.hb-back { justify-content: center; min-width: 44px; }
 }

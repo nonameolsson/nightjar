@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	PACKAGE_ROOT,
+	articleEntries,
+	withoutCommonTerms,
 	firstSentence,
 	handbookHref,
 	readHandbook,
@@ -30,16 +32,22 @@ function repo(): string {
 describe('the Handbook', () => {
 	it('reads every Article the index lists, each by its file name, in the groups of the index', () => {
 		const book = readHandbook(repo());
-		expect(book.groups).toEqual([
-			{ name: 'Start', items: [{ slug: 'install', title: 'Install' }] },
+		expect(
+			book.groups.map((g) => ({
+				name: g.name,
+				items: g.items.map(({ slug, title, when }) => ({ slug, title, when }))
+			}))
+		).toEqual([
+			{ name: 'Start', items: [{ slug: 'install', title: 'Install', when: 'first' }] },
 			{
 				name: 'Look up',
 				items: [
-					{ slug: 'cli', title: 'CLI' },
-					{ slug: 'ticket-contract', title: 'Ticket contract' }
+					{ slug: 'cli', title: 'CLI', when: '' },
+					{ slug: 'ticket-contract', title: 'Ticket contract', when: '' }
 				]
 			}
 		]);
+		expect(book.groups[0]?.items[0]?.name).toEqual([{ kind: 'text', text: 'Install' }]);
 		expect([...book.articles.keys()]).toEqual(['', 'install', 'cli', 'ticket-contract']);
 		expect(book.slugs.get('docs/articles/reference/cli.md')).toBe('cli');
 		expect(book.slugs.get('docs/ticket-contract.md')).toBe('ticket-contract');
@@ -98,5 +106,71 @@ describe('a section of an Article', () => {
 			{ kind: 'code', text: 'nightjar ui. now' },
 			{ kind: 'text', text: ' to start.' }
 		]);
+	});
+});
+
+describe('articleEntries', () => {
+	it('indexes each heading with the key terms written under it, its bold words and code spans, and the title with those before the first heading', () => {
+		const article = readArticle(
+			'docs/articles/limits.md',
+			'# Limits\n\nSet **a budget** first.\n\n## Turns\n\nSet `maxTurns`, or **Turns** again, and `maxTurns.` once.\n\n```sh\nnightjar --secret\n```\n\n- See `allowedCommands`.\n\n### Time\n\nNothing marked.\n'
+		);
+		expect(articleEntries(article, (a) => `/limits#${a}`)).toEqual([
+			{ kind: 'title', text: 'Limits', article: 'Limits', url: '/limits#', terms: ['a budget'] },
+			{
+				kind: 'heading',
+				text: 'Turns',
+				article: 'Limits',
+				url: '/limits#turns',
+				terms: ['`maxTurns`', '`allowedCommands`']
+			},
+			{ kind: 'heading', text: 'Time', article: 'Limits', url: '/limits#time' }
+		]);
+	});
+});
+
+describe('articleEntries code', () => {
+	it('records where a title or a heading holds code, so a result shows it as the Contents do', () => {
+		const article = readArticle(
+			'docs/articles/ui.md',
+			'# Run `nightjar ui`\n\n## The **`--port`** flag\n'
+		);
+		expect(articleEntries(article, (a) => `#${a}`).map((e) => [e.text, e.code])).toEqual([
+			['Run nightjar ui', [[4, 15]]],
+			['The --port flag', [[4, 10]]]
+		]);
+	});
+	it('marks every line of an Article of the Help group, which a question lifts', () => {
+		const article = readArticle(
+			'docs/articles/troubleshooting.md',
+			'# Troubleshooting\n\n## Stuck\n'
+		);
+		expect(articleEntries(article, (a) => `#${a}`, '', true).map((e) => e.help)).toEqual([
+			true,
+			true
+		]);
+		expect(articleEntries(article, (a) => `#${a}`).some((e) => 'help' in e)).toBe(false);
+	});
+});
+
+describe('withoutCommonTerms', () => {
+	it('drops a term more than the share of entries carry, case ignored, and keeps the rest', () => {
+		const at = (n: number, terms: string[]) => ({
+			kind: 'heading' as const,
+			text: `H${String(n)}`,
+			article: 'A',
+			url: `#${String(n)}`,
+			terms
+		});
+		const got = withoutCommonTerms(
+			[
+				at(1, ['`factory.json`', 'bubblewrap']),
+				at(2, ['Factory.json']),
+				at(3, ['socat']),
+				at(4, [])
+			],
+			0.25
+		);
+		expect(got.map((e) => e.terms)).toEqual([['bubblewrap'], undefined, ['socat'], undefined]);
 	});
 });

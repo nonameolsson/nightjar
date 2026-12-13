@@ -1,5 +1,10 @@
 @media (pointer: coarse) {
-	th button, .side a, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	/* a touch screen has no keys to name */
+	.hb-search-open kbd, .hb-search-keys { display: none; }
+	.hb-search-foot:has(.hb-count:empty) { display: none; }
+	.theme button { min-height: 44px; min-width: 44px; }
+	.hb-search-close { min-width: 44px; }
 	.side a, .chips button { padding-inline: var(--space-3_5); }
 	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
@@ -28,4 +33,8 @@
 	#scroll { overflow: visible; }
 	/* the navigation scrolls away with the content, as tall as its entries and no taller */
 	.side { align-self: start; }
+	/* but the Handbook's bar stays, as it holds the Contents and Search */
+	.hb-side { position: sticky; top: 0; z-index: 10; }
+	/* so a heading reached by a link or a section stops clear of it (with the heading's own margin) */
+	html { scroll-padding-top: 52px; }
 }

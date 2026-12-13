@@ -13,7 +13,7 @@ import {
 	type Block,
 	type Index
 } from '../../src/handbook/reader.js';
-import { rank, type SearchEntry } from './search.js';
+import { rank, type SearchEntry } from '../../src/handbook/search.js';
 import { BASE, serveSite } from './serve.js';
 
 // A page of the site: its folder under site-dist/ ('' for the index), its title, and the Markdown it is built from.
