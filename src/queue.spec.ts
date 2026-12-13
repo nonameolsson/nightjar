@@ -1260,7 +1260,10 @@ describe('queue --watch with the Conflict fix pass', () => {
 		await c.conflicting('24');
 		const ready = await c.open('26', { pending: false, failed: [] });
 		const body = c.host.pulls.find((p) => p.id === ready.id)?.body ?? '';
-		await c.host.editBody(ready, `${body}\n${publishMark({ complete: true, approved: true })}`);
+		await c.host.editBody(
+			ready,
+			`${body}\n${publishMark({ complete: true, approved: true, tripwire: false })}`
+		);
 		const pass = publishPass(true, c.host);
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		w.deps = {
@@ -1290,7 +1293,10 @@ describe('queue --watch with the Conflict fix pass', () => {
 		c.done('20');
 		const pull = await c.conflicting('20');
 		const body = c.host.pulls.find((p) => p.id === pull.id)?.body ?? '';
-		await c.host.editBody(pull, `${body}\n${publishMark({ complete: true, approved: true })}`);
+		await c.host.editBody(
+			pull,
+			`${body}\n${publishMark({ complete: true, approved: true, tripwire: false })}`
+		);
 		const pass = publishPass(true, c.host, { enabled: true });
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		const published: string[] = [];
@@ -3268,7 +3274,7 @@ describe('dryRun with the Conflict fix', () => {
 		const pass = publishPass(true, c.host);
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		w.deps = { ...w.deps, publish: pass };
-		const body = `Nightjar built all of it.\n\n${featureMarker('22')}\n${publishMark({ complete: true, approved: true })}`;
+		const body = `Nightjar built all of it.\n\n${featureMarker('22')}\n${publishMark({ complete: true, approved: true, tripwire: false })}`;
 		const ready = await c.host.createDraft({
 			title: 'Done',
 			head: 'factory/22-done',
@@ -3924,7 +3930,7 @@ function withPublish(w: ReturnType<typeof world>) {
 	const open = async (
 		feature: string,
 		{
-			mark = { complete: true, approved: true },
+			mark = { complete: true, approved: true, tripwire: false },
 			checks = { pending: false, failed: [] },
 			ran = true
 		}: {
@@ -3994,8 +4000,12 @@ describe('queue --watch with Publish', () => {
 	});
 
 	it.each([
-		['a partial Feature', { mark: { complete: false, approved: true } }],
-		['a last Review that said changes', { mark: { complete: true, approved: false } }],
+		['a partial Feature', { mark: { complete: false, approved: true, tripwire: false } }],
+		[
+			'a last Review that said changes',
+			{ mark: { complete: true, approved: false, tripwire: false } }
+		],
+		['a Tripwire that holds', { mark: { complete: true, approved: true, tripwire: true } }],
 		['a body with no mark', { mark: null }],
 		['Pull checks still running', { checks: { pending: true, failed: [] } }],
 		['Pull checks that finished red', { checks: { pending: false, failed: [FAILURE] } }]

@@ -609,7 +609,8 @@ const repoGlob = (what: string) =>
 		.string()
 		.regex(/\S/, `a ${what} glob is empty`)
 		.refine((g) => !isAbsolute(g) && !g.split(/[\\/]/).includes('..'), {
-			error: `a ${what} glob must lie inside the repo`
+			error: (issue) =>
+				`a ${what} glob must lie inside the repo, not absolute and not leaving it: ${JSON.stringify(issue.input)}`
 		});
 
 // One runner's test files and the command that runs some of them (src/proof.ts).
@@ -682,6 +683,14 @@ export const ConfigSchema = z
 			description:
 				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run."
 		}),
+		tripwires: z
+			.array(repoGlob('tripwire'), { error: missingOr('list the globs of the guarded files') })
+			.min(1, 'list a tripwire glob at least, or leave tripwires out')
+			.optional()
+			.meta({
+				description:
+					"Globs of the repo's own guarded files, from the repo root, such as \"migrations/**\". A change to one that neither the Feature nor a Ticket names holds the Feature for a person (a Tripwire). They add to Nightjar's own guarded files, such as the check's config, the CI workflows and factory.json, and never remove from them."
+			}),
 		allowedCommands: z
 			.array(z.string().regex(/\S/, 'an allowed command is empty'), {
 				error: missingOr('list the commands the agent may run')

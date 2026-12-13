@@ -16,6 +16,7 @@ import { savePullLogs } from './check.js';
 import type { MergedPull } from './code-host.js';
 import { firstLine, run, type Env, type RunOptions } from './git.js';
 import { isPagePath, type Page } from './prompt.js';
+import type { AddedLine, ChangedFile } from './tripwires.js';
 
 // A git command Nightjar cannot go on without.
 export class GitFailure extends Error {}
@@ -396,6 +397,8 @@ export interface Worktree {
 	pushOutcome(): Promise<PushOutcome>;
 	// Keeps the branch's commits on its -attempt-push side branch, overwriting one kept before, and takes the remote's head; the side branch's name, or null when no remote head is known to go back to.
 	setAsidePush(): Promise<string | null>;
+	// Keeps a copy of the branch's commits on its -attempt-secret side branch, overwriting one kept before, for a push the Code host refused over a secret; the branch itself stays as it is, for a person to take the secret out of its history. The side branch's name.
+	setAsideSecret(): Promise<string>;
 	// Whether a commit the remote lacks, as of the last fetch, is a Ticket's.
 	holdsUnpushedTicket(): Promise<boolean>;
 	// The trailers of the head commit, by key; the last value of a key given twice.
@@ -437,6 +440,62 @@ export interface Worktree {
 	branchEdits(): Promise<string[]>;
 	// The files the worktree now changes against `before`, a mark `head` gave: in the commits since and in the worktree, sorted. A Ticket's own files, which its Proof run reads.
 	filesSince(before: string): Promise<string[]>;
+	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds.
+	branchChanges(): Promise<BranchChanges>;
+}
+
+export interface BranchChanges {
+	readonly changed: readonly ChangedFile[];
+	readonly added: readonly AddedLine[];
+}
+
+// A path as git writes it in a diff: as is, or between quotes with C escapes when it holds a quote, a backslash or a control character.
+function diffPath(text: string): string {
+	if (!text.startsWith('"')) return text;
+	const ESCAPES: Readonly<Record<string, string>> = { n: '\n', t: '\t', '"': '"', '\\': '\\' };
+	return text.slice(1, -1).replace(/\\(.)/g, (_, c: string) => ESCAPES[c] ?? c);
+}
+
+// The files of `git diff --raw -z --no-abbrev`, each with its new blob id; null for a file deleted, whose new id is all zeros.
+export function rawDiffFiles(out: string): ChangedFile[] {
+	const parts = out.split('\0');
+	const files: ChangedFile[] = [];
+	for (let i = 0; i + 1 < parts.length; i += 2) {
+		const meta = parts[i]?.split(' ') ?? [];
+		const file = parts[i + 1] ?? '';
+		const id = meta[3] ?? '';
+		if (file === '') continue;
+		files.push({ file, content: /^0+$/.test(id) || id === '' ? null : id });
+	}
+	return files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
+
+// The lines a unified diff (`git diff -U0`, with the `b/` prefix) adds, each with its file and its number in the new file.
+export function addedLinesOf(diff: string): AddedLine[] {
+	const added: AddedLine[] = [];
+	let file: string | null = null;
+	let line = 0;
+	let inHunk = false;
+	for (const text of diff.split('\n')) {
+		if (text.startsWith('diff --git ')) {
+			file = null;
+			inHunk = false;
+		} else if (!inHunk && text.startsWith('+++ ')) {
+			// a deleted file's is /dev/null, which adds no line
+			// git ends the header of a path with a space with a TAB, so a reader that splits on whitespace finds where the name stops; a tab inside a name is quoted, so this one is never the name's
+			const header = text.slice(4);
+			const path = diffPath(header.startsWith('"') ? header : header.replace(/\t$/, ''));
+			file = path.startsWith('b/') ? path.slice(2) : null;
+		} else if (text.startsWith('@@ ')) {
+			const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+			line = Number(m?.[1] ?? 0);
+			inHunk = true;
+		} else if (inHunk && text.startsWith('+')) {
+			if (file !== null) added.push({ file, line, text: text.slice(1) });
+			line++;
+		}
+	}
+	return added;
 }
 
 // Every trailer of a commit message, in order, a key given twice included: the `Key: value` lines of its last paragraph.
@@ -485,6 +544,9 @@ export type PushOutcome = 'pushed' | 'diverged' | 'fault';
 
 // The side branch a push the remote rejected keeps Nightjar's commits on.
 export const pushAttemptBranch = (branch: string) => attemptBranch(branch, 'push');
+
+// The side branch a push the Code host refused for a secret keeps a copy of Nightjar's commits on.
+export const secretAttemptBranch = (branch: string) => attemptBranch(branch, 'secret');
 
 // Opens the worktree of a Feature's branch, reusing what a run before left.
 export type OpenWorktree = (
@@ -851,6 +913,12 @@ export class GitWorktree implements Worktree {
 		return side;
 	}
 
+	async setAsideSecret(): Promise<string> {
+		const side = secretAttemptBranch(this.at.branch);
+		await this.git(['branch', '-f', side, 'HEAD']);
+		return side;
+	}
+
 	async holdsUnpushedTicket(): Promise<boolean> {
 		const from = (await this.remoteHead()) === null ? this.at.base : this.remote;
 		const out = await this.git([
@@ -1018,6 +1086,25 @@ export class GitWorktree implements Worktree {
 		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
 		const files = `${tracked}\n${untracked}`.split('\n').filter((l) => l !== '');
 		return [...new Set(files)].sort();
+	}
+
+	// The prefixes and quoting are set here, so a person's diff.noprefix or core.quotePath does not change what is parsed; renames are a delete and an add, so a renamed guarded file still counts.
+	async branchChanges(): Promise<BranchChanges> {
+		const range = `${this.at.base}...HEAD`;
+		const quiet = [
+			'-c',
+			'core.quotePath=false',
+			'diff',
+			'--no-color',
+			'--no-ext-diff',
+			'--no-renames'
+		];
+		const raw = await this.git([...quiet, '--raw', '-z', '--no-abbrev', range], FILE_LIST);
+		const diff = await this.git(
+			[...quiet, '-U0', '--src-prefix=a/', '--dst-prefix=b/', range],
+			FILE_LIST
+		);
+		return { changed: rawDiffFiles(raw), added: addedLinesOf(diff) };
 	}
 }
 

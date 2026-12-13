@@ -421,6 +421,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				...(own.rules === undefined ? {} : { rules: own.rules })
 			},
 			...(own.plugins === undefined ? {} : { plugins: own.plugins }),
+			...(own.tripwires === undefined ? {} : { tripwires: own.tripwires }),
 			defaults: { model: own.model, effort: own.effort },
 			review: own.review,
 			preflight: own.preflight,

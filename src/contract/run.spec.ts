@@ -8,6 +8,7 @@ import {
 } from '../fakes/harness.js';
 import { assignContract } from './assign.js';
 import { commitChecksContract } from './commit-checks.js';
+import { pushProtectionContract } from './push-protection.js';
 import { codeHostContract, type CodeHostHarness } from './code-host.js';
 import { feedbackContract } from './feedback.js';
 import { mergedPullsContract } from './merged-pulls.js';
@@ -66,6 +67,7 @@ describe('runContract', () => {
 			'Code host pull state',
 			'Code host Review threads',
 			'Code host commit checks',
+			'Code host push protection',
 			'Code host merged pull requests'
 		]);
 		expect(report.suites[0]?.results.map((r) => r.name)).toEqual(
@@ -125,6 +127,9 @@ describe('runContract', () => {
 			commitChecksContract.map((c) => c.name)
 		);
 		expect(report.suites[20]?.results.map((r) => r.name)).toEqual(
+			pushProtectionContract.map((c) => c.name)
+		);
+		expect(report.suites[21]?.results.map((r) => r.name)).toEqual(
 			mergedPullsContract.map((c) => c.name)
 		);
 		expect(report.failed).toBe(0);
@@ -143,6 +148,7 @@ describe('runContract', () => {
 				postReview: _g,
 				commitChecks: _h,
 				mergedNightjarPulls: _i,
+				pushProtection: _j,
 				...only
 			} = asFakeCodeHost(codeHost);
 			return { ...rest, codeHost: only };
@@ -168,6 +174,7 @@ describe('runContract', () => {
 			'Code host pull state',
 			'Code host Review threads',
 			'Code host commit checks',
+			'Code host push protection',
 			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
@@ -189,6 +196,7 @@ describe('runContract', () => {
 			'Code host pull state',
 			'Code host Review threads',
 			'Code host commit checks',
+			'Code host push protection',
 			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
@@ -210,6 +218,7 @@ describe('runContract', () => {
 			'Code host pull state',
 			'Code host Review threads',
 			'Code host commit checks',
+			'Code host push protection',
 			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
@@ -635,6 +644,7 @@ describe('runContract', () => {
 			'Code host pull state',
 			'Code host Review threads',
 			'Code host commit checks',
+			'Code host push protection',
 			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
@@ -656,6 +666,7 @@ describe('runContract', () => {
 			'Code host bot pull requests',
 			'Code host Review threads',
 			'Code host commit checks',
+			'Code host push protection',
 			'Code host merged pull requests'
 		]);
 		expect(report.failed).toBe(0);
@@ -700,6 +711,35 @@ describe('runContract', () => {
 			'says pending for a commit whose checks have not all finished',
 			'reads the commit it is given, not another',
 			'follows the commit as its checks go on, and when they are run again'
+		]);
+	});
+
+	it('runs no pushProtection suite over a Code host without the method, as a module written before it', async () => {
+		const lacks: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			const { pushProtection: _gone, ...without } = asFakeCodeHost(subject.codeHost);
+			return { ...subject, codeHost: without };
+		};
+		const report = await runContract({ codeHostHarness: lacks });
+		expect(report.suites.map((s) => s.title)).not.toContain('Code host push protection');
+		expect(report.failed).toBe(0);
+	});
+
+	it('names a pushProtection that always says yes as failed', async () => {
+		const wrong: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			return {
+				...subject,
+				codeHost: Object.assign(subject.codeHost, { pushProtection: () => Promise.resolve('yes') })
+			};
+		};
+		const report = await runContract({ codeHostHarness: wrong });
+		const suite = report.suites.find((s) => s.title === 'Code host push protection')?.results ?? [];
+		expect(suite).toHaveLength(pushProtectionContract.length);
+		expect(suite.filter((r) => !r.ok).map((r) => r.name)).toEqual([
+			'says no for a repo whose push protection is off',
+			'says unknown for a repo whose settings the Code host does not show it',
+			'follows the setting as it is turned on and off'
 		]);
 	});
 
@@ -753,6 +793,7 @@ describe('runContract', () => {
 			'Code host pull state',
 			'Code host Review threads',
 			'Code host commit checks',
+			'Code host push protection',
 			'Code host merged pull requests'
 		]);
 	});

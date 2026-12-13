@@ -77,6 +77,7 @@ const CODE_HOST_METHODS: Record<
 		| 'mergedPulls'
 		| 'mergedNightjarPulls'
 		| 'commitChecks'
+		| 'pushProtection'
 		| 'attachEvidence'
 		| 'markPull'
 		| 'branchPrefixes'
@@ -133,6 +134,7 @@ const CODE_HOST: Kind = {
 		'releaseState',
 		'postReview',
 		'commitChecks',
+		'pushProtection',
 		'attachEvidence',
 		'markPull',
 		'mergedNightjarPulls'
