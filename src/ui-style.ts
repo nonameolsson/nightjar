@@ -130,7 +130,7 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: 12.5px/1.55 var(--mono); max-height: none; overflow-x: auto; padding: 12px 14px; white-space: pre; }
 .prose pre code { background: none; border: 0; font-size: inherit; padding: 0; }
 /* code in a heading takes the heading's size, so a title such as nightjar ui reads as the title */
-.prose :is(h1, h2, h3) code { font-size: 0.86em; padding: 0 5px; }
+.prose :is(h1, h2, h3) code { font-size: inherit; padding: 0 5px; }
 .prose table { border-collapse: collapse; display: block; font-size: 13px; overflow-x: auto; }
 /* an Article's table wraps its words, in Ink: none of the view tables' one-line cells or Muted first column */
 .prose :is(th, td) { border-bottom: 1px solid var(--line); overflow-wrap: break-word; padding: 6px 12px 6px 0; text-align: left; vertical-align: top; white-space: normal; }
@@ -191,13 +191,6 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 	.hb-groups::backdrop { background: transparent; }
 	.side .hb-groups ul { align-items: stretch; flex-direction: column; }
 	.side .hb-groups a { white-space: normal; }
-}
-/* on a phone the bar holds the mark without its word, the way back and Contents; the Handbook's own link moves into the popover */
-@media (max-width: 760px) {
-	.hb-side { gap: 12px; }
-	.hb-side .mark { font-size: 0; gap: 0; }
-	.side a.hb-home { display: none; }
-	.side .hb-groups a.hb-index { display: flex; font-weight: 600; margin-top: 8px; }
 }
 @media (max-width: 1099px) and (pointer: coarse) {
 	.hb-contents { height: 44px; }
@@ -2050,6 +2043,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.side { align-self: start; }
 }
 @media (max-width: 760px) {
+	/* on a phone the Handbook's bar holds the mark without its word, the way back and Contents; the Handbook's own link moves into the popover */
+	.hb-side { gap: 12px; }
+	.hb-side .mark { font-size: 0; gap: 0; }
+	.side a.hb-home { display: none; }
+	.side .hb-groups a.hb-index { display: flex; font-weight: 600; margin-top: 8px; }
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: 20px; }
 	.prose h1 { font-size: 20px; }
