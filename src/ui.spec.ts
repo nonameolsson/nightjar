@@ -561,7 +561,8 @@ describe('nightjar ui page', () => {
 		const page = (await get('/')).text;
 		expect(page).toContain('<span class="state">watching</span>');
 		expect(page).toContain('Pull-check fix, round 1 of 2');
-		expect(page).not.toContain('pullChecks');
+		// the Step's key is no word the page says (a Your move row's icon rule names the Cause of that key in the stylesheet)
+		expect(page.replace(/<style>[^]*?<\/style>/, '')).not.toContain('pullChecks');
 		expect(page).toContain('$1.50');
 	});
 
@@ -1888,8 +1889,13 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		// other needs info leaves its Cause's move off its row, under its Cause's head
-		expect(rowOf('Imports').split('</article>')[0]).not.toContain('Answer the questions');
+		// other needs info leaves its Cause's move off its row, saying its Cause's label
+		expect(
+			rowOf('Imports')
+				.split('</article>')[0]
+				?.replace(/ title="[^"]*"/g, '')
+		).not.toContain('Answer the questions');
+		expect(rowOf('Imports')).toContain('<b class="clabel">Question to answer</b>');
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
