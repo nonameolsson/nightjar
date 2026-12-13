@@ -186,3 +186,42 @@ describe('the sidebar of nightjar ui', () => {
 		);
 	});
 });
+
+// Each place's icon and hue, wherever the place is named (DESIGN.md, the Drawn Icon Rule)
+describe('the places of nightjar ui', () => {
+	const PLACES = [...HASHES.map((h) => h.slice(1)), 'workflows', 'tracker', 'pull'];
+
+	it('gives every place an icon and a hue of its own, which any element that names the place takes', () => {
+		for (const place of PLACES)
+			expect(STYLE).toMatch(
+				new RegExp(
+					`\\[data-place="${place}"\\]\\) \\{ --ico: var\\(--ico-${place}\\); --nav: var\\(--(nav-\\w+|accent)\\); \\}`
+				)
+			);
+		expect(STYLE).toContain(':is(a, .how-title)[data-place]::before { background: var(--nav);');
+	});
+
+	it('names the open view in the run header, its icon on a wash of its hue, one head a view, shown only for the open one', async () => {
+		const page = await get('/');
+		const heads = [
+			...page.matchAll(
+				/<span class="view-head" data-place="(\w+)" aria-hidden="true"><i><\/i>([^<]*)<\/span>/g
+			)
+		];
+		expect(heads.map((m) => m[1])).toEqual(PLACES.slice(0, VIEWS.length));
+		expect(heads.map((m) => m[2])).toEqual(VIEWS);
+		expect(STYLE).toMatch(/^\.view-head \{[^}]*display: none;/m);
+		expect(STYLE).toContain('body:has(#panels[data-view="fleet"]) .view-head[data-place="fleet"]');
+	});
+
+	it('starts a trail at its place, and marks a link to a pull request or to the Tracker as that place', async () => {
+		const pages = await detailPages();
+		expect(pages.logbook).toContain('<li><a href="/#board" data-place="board">Board</a></li>');
+		expect(pages.workflow).toContain(
+			'<li><a href="/workflows" data-place="workflows">Workflows</a></li>'
+		);
+		const board = await get('/');
+		for (const m of board.matchAll(/<a class="act ext[^"]*"[^>]*>(Open pull request|Answer)<\/a>/g))
+			expect(m[0]).toMatch(m[1] === 'Answer' ? /data-place="tracker">/ : /data-place="pull">/);
+	});
+});

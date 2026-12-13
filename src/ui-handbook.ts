@@ -102,6 +102,10 @@ export const howButton = (place: HowPlace, view = false): Html =>
 export const articleName = (title: string): string =>
 	/^the /i.test(title) ? `the ${title.slice(4)} Article` : `the ${title} Article`;
 
+// A place with an icon and a hue of its own: a view, or the Workflows page
+const placed = (place: HowPlace): boolean =>
+	place !== 'logbook' && place !== 'session' && place !== 'compare';
+
 export function howBox(handbook: Handbook | null, place: HowPlace, from: string): Html {
 	const at = HOW_AT[place];
 	const article = handbook?.articles.get(at.slug);
@@ -114,7 +118,7 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 		(h) => html`<li><a href="${escape(href(h.anchor))}">${escape(h.text)}</a></li>`
 	);
 	const title = howTitle(place);
-	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title">${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
+	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
 }
 
 export interface HandbookPage {
