@@ -74,7 +74,8 @@ kbd { font: inherit; font-size: 12px; }
 .search-dialog ul { list-style: none; margin: 0; padding: 4px; max-height: 50vh; overflow-y: auto; }
 .search-dialog li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: var(--radius); cursor: pointer; }
 .search-dialog li small { color: var(--muted); }
-.search-dialog li[aria-selected='true'] { background: var(--surface-3); }
+.search-dialog mark { background: none; color: var(--accent); font-weight: 600; }
+.search-dialog li[aria-selected='true'] { background: var(--surface-3); outline: 1px solid var(--accent); outline-offset: -1px; }
 .search-dialog li.note { color: var(--muted); cursor: default; }
 @media (min-width: ${WIDE}) {
 .main { grid-template-columns: minmax(0, 760px) 200px; }

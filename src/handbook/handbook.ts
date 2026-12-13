@@ -166,17 +166,38 @@ function blockTerms(blocks: readonly Block[]): string[] {
 // the longest term kept: a whole command line names nothing a reader types
 const TERM_MAX = 40;
 
-// A section's terms as one entry holds them: each once, apart by spaces, none its own words already hold.
-function termsOf(blocks: readonly Block[], own: string): string {
+// A section's terms as one entry holds them: each once, its trailing punctuation dropped ("file." is the word file), none its own words already are.
+function termsOf(blocks: readonly Block[], own: string): string[] {
 	const seen = new Set(own.toLowerCase().split(/\s+/));
 	const kept: string[] = [];
 	for (const term of blockTerms(blocks)) {
-		const t = term.trim();
+		const t = term.trim().replace(/[.,:;!?]+$/, '');
 		if (t === '' || t.length > TERM_MAX || seen.has(t.toLowerCase())) continue;
 		seen.add(t.toLowerCase());
 		kept.push(t);
 	}
-	return kept.join(' ');
+	return kept;
+}
+
+// the most of the entries a term may be written under and still find a section: one written under more (`factory.json`) finds them all, so it is dropped, and each finds it by its own words
+export const COMMON_TERMS = 0.1;
+
+/** The docs' search lines with every term dropped that more than `share` of them carry, case ignored: the docs site and the Handbook both index the Articles so. */
+export function withoutCommonTerms(
+	entries: readonly SearchEntry[],
+	share = COMMON_TERMS
+): SearchEntry[] {
+	const carried = new Map<string, number>();
+	for (const e of entries)
+		for (const t of new Set((e.terms ?? []).map((t) => t.toLowerCase())))
+			carried.set(t, (carried.get(t) ?? 0) + 1);
+	const most = entries.length * share;
+	return entries.map((e) => {
+		if (e.terms === undefined) return e;
+		const { terms, ...rest } = e;
+		const kept = terms.filter((t) => (carried.get(t.toLowerCase()) ?? 0) <= most);
+		return kept.length === 0 ? rest : { ...rest, terms: kept };
+	});
 }
 
 /** An Article's lines of the docs' search (src/handbook/search.ts): its title, with its situation, then each of its `##` and `###` headings, each at the address `url` gives its anchor ('' for the Article itself), and each with the key terms (bold words and code spans) of the text under it up to the next heading. The docs site and the Handbook both index the Articles so. */
@@ -188,7 +209,7 @@ export function articleEntries(
 	const title = plain(article.title);
 	const starts = article.blocks.flatMap((b, at) => (b.kind === 'heading' ? [at] : []));
 	const under = (from: number, to: number | undefined) => article.blocks.slice(from, to);
-	const withTerms = (terms: string) => (terms === '' ? {} : { terms });
+	const withTerms = (terms: string[]) => (terms.length === 0 ? {} : { terms });
 	return [
 		{
 			kind: 'title',
@@ -215,14 +236,16 @@ export function articleEntries(
 	];
 }
 
-/** The Handbook's search: every Article the index lists, in its order, each at its Handbook address. */
+/** The Handbook's search: every Article the index lists, in its order, each at its Handbook address, its common terms dropped. */
 export function handbookEntries(handbook: Handbook): SearchEntry[] {
-	return handbook.groups.flatMap((g) =>
-		g.items.flatMap((i) => {
-			const article = handbook.articles.get(i.slug);
-			return article === undefined
-				? []
-				: articleEntries(article, (anchor) => handbookHref(i.slug, anchor), i.when);
-		})
+	return withoutCommonTerms(
+		handbook.groups.flatMap((g) =>
+			g.items.flatMap((i) => {
+				const article = handbook.articles.get(i.slug);
+				return article === undefined
+					? []
+					: articleEntries(article, (anchor) => handbookHref(i.slug, anchor), i.when);
+			})
+		)
 	);
 }

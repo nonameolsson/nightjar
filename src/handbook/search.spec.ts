@@ -1,6 +1,16 @@
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { fold, rank, startsWord, type SearchEntry } from './search.js';
+import {
+	SEARCH_FUNCTIONS,
+	fold,
+	marksOf,
+	rank,
+	searchFor,
+	startsWord,
+	termOf,
+	wholeWord,
+	type SearchEntry
+} from './search.js';
 
 const entry = (kind: SearchEntry['kind'], text: string, article = text): SearchEntry => ({
 	kind,
@@ -66,7 +76,7 @@ describe('rank', () => {
 
 	it("finds a heading by its section's key terms, below one its own words match", () => {
 		const withTerms: SearchEntry[] = [
-			{ ...entry('heading', 'Limits', 'Configure'), terms: 'maxTurns allowedCommands' },
+			{ ...entry('heading', 'Limits', 'Configure'), terms: ['maxTurns', 'allowedCommands'] },
 			entry('heading', 'allowedCommands', 'Reference')
 		];
 		expect(rank(withTerms, 'allowedcommands').map((e) => e.text)).toEqual([
@@ -76,6 +86,14 @@ describe('rank', () => {
 		expect(rank(withTerms, 'maxturns').map((e) => e.text)).toEqual(['Limits']);
 	});
 
+	it('puts a whole word above one it only starts, as "go" finds The Go first', () => {
+		const goes = [entry('title', 'Going further'), entry('title', 'The Go')];
+		expect(rank(goes, 'go').map((e) => e.text)).toEqual(['The Go', 'Going further']);
+		expect(wholeWord('the go', 'go')).toBe(true);
+		expect(wholeWord('going', 'go')).toBe(false);
+		expect(wholeWord('going to go.', 'go')).toBe(true);
+	});
+
 	it('matches nothing for empty text or a word no entry holds', () => {
 		expect(texts('')).toEqual([]);
 		expect(texts('   ')).toEqual([]);
@@ -83,13 +101,57 @@ describe('rank', () => {
 	});
 
 	it("ships as its functions' own source, which names nothing but each other", () => {
-		const shipped = [fold, startsWord, rank]
-			.map((f) => `const ${f.name} = ${String(f)};`)
+		const shipped = Object.entries(SEARCH_FUNCTIONS)
+			.map(([name, f]) => `const ${name} = ${String(f)};`)
 			.join('\n');
 		const found: unknown = runInNewContext(
 			`${shipped}\nJSON.stringify(rank(entries, 'install').map((e) => e.text));`,
 			{ entries: ENTRIES }
 		);
 		expect(found).toBe(JSON.stringify(['Install', 'Installing the runner']));
+	});
+});
+
+describe('searchFor', () => {
+	const DOCS: SearchEntry[] = [
+		{ ...entry('title', 'Troubleshooting'), when: 'a build stopped or failed' },
+		entry('heading', 'Why a Build ended', 'Fleet'),
+		{ ...entry('heading', 'Steps', 'Your first Feature'), terms: ['FILE', 'featureType'] },
+		entry('heading', 'The feature file', 'Ticket contract')
+	];
+
+	it('drops the words a question carries when no entry holds them all', () => {
+		const got = searchFor(DOCS, 'why did my build stop', 30);
+		expect(got.loose).toBe(false);
+		expect(got.hits.map((h) => h.entry.text)).toEqual(['Troubleshooting']);
+	});
+
+	it('shows the entries that hold some of the words, most first, where none holds all', () => {
+		const got = searchFor(DOCS, 'build zebra', 30);
+		expect(got.loose).toBe(true);
+		expect(got.hits.map((h) => h.entry.text)).toEqual(['Why a Build ended', 'Troubleshooting']);
+		expect(searchFor(DOCS, 'zebra', 30)).toEqual({ hits: [], total: 0, loose: false });
+	});
+
+	it('counts every match and keeps the limit, marks the words typed, and names the term it was found by', () => {
+		const got = searchFor(DOCS, 'feature file', 1);
+		expect(got.total).toBe(2);
+		expect(got.hits).toEqual([
+			{
+				entry: DOCS[3],
+				marks: [
+					[4, 11],
+					[12, 16]
+				]
+			}
+		]);
+		expect(termOf({ ...entry('heading', 'Steps'), terms: ['FILE'] }, 'feature file')).toBe('FILE');
+		expect(marksOf('Café menu', 'cafe')).toEqual([[0, 4]]);
+		// a decomposed accent folds away, so the ranges would not line up
+		expect(marksOf('Cafe\u0301 menu', 'cafe')).toEqual([]);
+		expect(marksOf('Run it, run', 'run')).toEqual([
+			[0, 3],
+			[8, 11]
+		]);
 	});
 });

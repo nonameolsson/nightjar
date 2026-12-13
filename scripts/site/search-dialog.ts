@@ -72,9 +72,10 @@ const DIALOG = `
 	}
 
 	function mark() {
-		Array.prototype.forEach.call(list.children, function (li, i) {
-			li.setAttribute('aria-selected', i === active ? 'true' : 'false');
-			if (i === active) {
+		Array.prototype.forEach.call(list.querySelectorAll('li[data-at]'), function (li) {
+			var on = Number(li.getAttribute('data-at')) === active;
+			li.setAttribute('aria-selected', on ? 'true' : 'false');
+			if (on) {
 				field.setAttribute('aria-activedescendant', li.id);
 				li.scrollIntoView({ block: 'nearest' });
 			}
@@ -91,20 +92,32 @@ const DIALOG = `
 			addNote('Search is not available.');
 			return;
 		}
-		shown = entries === null ? [] : rank(entries, typed).slice(0, 30);
-		if (shown.length === 0) {
+		var got = entries === null ? { hits: [], total: 0, loose: false } : searchFor(entries, typed, 30);
+		shown = got.hits.map(function (hit) { return hit.entry; });
+		if (got.total === 0) {
 			if (typed.trim() !== '') addNote('Nothing matches \\u201c' + typed.trim() + '\\u201d');
 			return;
 		}
-		shown.forEach(function (entry, i) {
+		if (got.loose) addNote('Nothing holds every word. These hold some of them.');
+		got.hits.forEach(function (hit, i) {
+			var entry = hit.entry;
 			var li = document.createElement('li');
 			li.id = 'search-result-' + i;
 			li.setAttribute('role', 'option');
 			li.setAttribute('data-at', String(i));
 			var text = document.createElement('span');
-			text.textContent = entry.text;
+			var at = 0;
+			hit.marks.forEach(function (m) {
+				text.append(entry.text.slice(at, m[0]));
+				var mk = document.createElement('mark');
+				mk.textContent = entry.text.slice(m[0], m[1]);
+				text.append(mk);
+				at = m[1];
+			});
+			text.append(entry.text.slice(at));
 			li.append(text);
 			var said = entry.kind === 'heading' ? entry.article : entry.when;
+			if (hit.term) said = (said ? said + ' \\u00b7 ' : '') + 'mentions ' + hit.term;
 			if (said) {
 				var where = document.createElement('small');
 				where.textContent = said;
@@ -112,6 +125,7 @@ const DIALOG = `
 			}
 			list.append(li);
 		});
+		if (got.total > got.hits.length) addNote('Showing ' + got.hits.length + ' of ' + got.total + '. Add a word to narrow them.');
 		mark();
 	}
 

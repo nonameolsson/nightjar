@@ -200,7 +200,7 @@ export function handbookPage(
 	const dialog =
 		handbook === null
 			? html``
-			: html`<dialog class="hb-search" aria-label="Search the Handbook"><div class="hb-search-head"><input type="search" placeholder="Search titles, headings and key terms" aria-label="Search titles, headings and key terms" role="combobox" aria-expanded="true" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><ul id="hb-results" role="listbox" aria-label="Results"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</p></dialog>`;
+			: html`<dialog class="hb-search" aria-label="Search the Handbook"><div class="hb-search-head"><input type="search" placeholder="Search titles, headings and key terms" aria-label="Search titles, headings and key terms" role="combobox" aria-expanded="false" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><ul id="hb-results" role="listbox" aria-label="Results" tabindex="-1"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</p></dialog>`;
 	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}</nav>`;
 	const found =
 		handbook === null
@@ -225,12 +225,14 @@ export function handbookPage(
 		};
 	const r = handbookRender(handbook, article, back);
 	const [anchor = ''] = article.anchors;
+	// the index is the Handbook itself, by the name its sidebar link and GLOSSARY.md give it, whatever the docs site calls its front page
+	const heading = slug === '' ? html`Handbook` : inlineHtml(article.title, r);
 	return {
 		status: 200,
-		title: `nightjar: ${plain(article.title)}`,
+		title: `nightjar: ${slug === '' ? 'Handbook' : plain(article.title)}`,
 		side,
 		dialog,
-		main: html`<article class="prose"><h1 id="${escape(anchor)}">${inlineHtml(article.title, r)}</h1>${blocksHtml(article.blocks, r)}</article>`,
+		main: html`<article class="prose"><h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(article.blocks, r)}</article>`,
 		search: found
 	};
 }

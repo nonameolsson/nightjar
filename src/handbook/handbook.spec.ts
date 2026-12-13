@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	PACKAGE_ROOT,
 	articleEntries,
+	withoutCommonTerms,
 	firstSentence,
 	handbookHref,
 	readHandbook,
@@ -112,18 +113,35 @@ describe('articleEntries', () => {
 	it('indexes each heading with the key terms written under it, its bold words and code spans, and the title with those before the first heading', () => {
 		const article = readArticle(
 			'docs/articles/limits.md',
-			'# Limits\n\nSet **a budget** first.\n\n## Turns\n\nSet `maxTurns`, or **Turns** again, and `maxTurns` once.\n\n```sh\nnightjar --secret\n```\n\n- See `allowedCommands`.\n\n### Time\n\nNothing marked.\n'
+			'# Limits\n\nSet **a budget** first.\n\n## Turns\n\nSet `maxTurns`, or **Turns** again, and `maxTurns.` once.\n\n```sh\nnightjar --secret\n```\n\n- See `allowedCommands`.\n\n### Time\n\nNothing marked.\n'
 		);
 		expect(articleEntries(article, (a) => `/limits#${a}`)).toEqual([
-			{ kind: 'title', text: 'Limits', article: 'Limits', url: '/limits#', terms: 'a budget' },
+			{ kind: 'title', text: 'Limits', article: 'Limits', url: '/limits#', terms: ['a budget'] },
 			{
 				kind: 'heading',
 				text: 'Turns',
 				article: 'Limits',
 				url: '/limits#turns',
-				terms: 'maxTurns allowedCommands'
+				terms: ['maxTurns', 'allowedCommands']
 			},
 			{ kind: 'heading', text: 'Time', article: 'Limits', url: '/limits#time' }
 		]);
+	});
+});
+
+describe('withoutCommonTerms', () => {
+	it('drops a term more than the share of entries carry, case ignored, and keeps the rest', () => {
+		const at = (n: number, terms: string[]) => ({
+			kind: 'heading' as const,
+			text: `H${String(n)}`,
+			article: 'A',
+			url: `#${String(n)}`,
+			terms
+		});
+		const got = withoutCommonTerms(
+			[at(1, ['factory.json', 'bubblewrap']), at(2, ['Factory.json']), at(3, ['socat']), at(4, [])],
+			0.25
+		);
+		expect(got.map((e) => e.terms)).toEqual([['bubblewrap'], undefined, ['socat'], undefined]);
 	});
 });

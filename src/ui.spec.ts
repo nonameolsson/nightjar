@@ -2054,9 +2054,10 @@ describe('nightjar ui board', () => {
 		// its sidebar in place of the page's, and no ? of its own
 		expect(page).not.toContain('<nav class="side" aria-label="Views and pages">');
 		expect(page).not.toContain('class="how-open"');
-		expect((await get('/handbook')).text).toContain(
-			'<h1 id="the-nightjar-guide">The Nightjar guide</h1>'
-		);
+		// the index is the Handbook, as its sidebar link names it, whatever the docs site calls its front page
+		const index = (await get('/handbook')).text;
+		expect(index).toContain('<h1 id="the-nightjar-guide">Handbook</h1>');
+		expect(index).toContain('<title>nightjar: Handbook</title>');
 		expect((await get('/handbook/ui?from=https://evil.example')).text).toContain(
 			'<a class="hb-back" href="/">Back to Today</a>'
 		);

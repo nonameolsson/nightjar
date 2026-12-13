@@ -4618,9 +4618,7 @@ export function handbookPage(
 		scripts: [
 			serverValues({
 				HANDBOOK_SEARCH: got.search,
-				fold: docsSearch.fold,
-				startsWord: docsSearch.startsWord,
-				rank: docsSearch.rank
+				...docsSearch.SEARCH_FUNCTIONS
 			}),
 			HANDBOOK_SCRIPT
 		]

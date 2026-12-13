@@ -14,7 +14,7 @@ import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
-import { articleEntries } from '../../src/handbook/handbook.js';
+import { articleEntries, withoutCommonTerms } from '../../src/handbook/handbook.js';
 import {
 	ArticleError,
 	markdownAnchors,
@@ -102,14 +102,16 @@ export function buildSite(
 			g.articles.map((a) => [posix.normalize(posix.join(ARTICLES, a.href)), plain(a.when)] as const)
 		)
 	);
-	const found = [...entries].flatMap(([path, entry]) => {
-		const base = entry.folder === '' ? './' : `${entry.folder}/`;
-		return articleEntries(
-			entry.article,
-			(anchor) => (anchor === '' ? base : `${base}#${anchor}`),
-			whens.get(path) ?? ''
-		);
-	});
+	const found = withoutCommonTerms(
+		[...entries].flatMap(([path, entry]) => {
+			const base = entry.folder === '' ? './' : `${entry.folder}/`;
+			return articleEntries(
+				entry.article,
+				(anchor) => (anchor === '' ? base : `${base}#${anchor}`),
+				whens.get(path) ?? ''
+			);
+		})
+	);
 	return [
 		...pages,
 		{ path: '404.html', html: notFound() },

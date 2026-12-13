@@ -133,6 +133,11 @@ describe('a page of the Handbook', () => {
 		expect(dialog).toContain(
 			'<button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button>'
 		);
+		// the list opens shut, the script saying when it holds results, and Tab passes over it to Close
+		expect(dialog).toContain('role="combobox" aria-expanded="false"');
+		expect(dialog).toContain(
+			'<ul id="hb-results" role="listbox" aria-label="Results" tabindex="-1">'
+		);
 		// the head stays apart from the Contents, so it holds still while they scroll
 		expect(side.indexOf('class="hb-head"')).toBeLessThan(side.indexOf('class="hb-toc"'));
 		expect(handbookPage(null, 'install', '/').side).not.toContain('hb-toc');

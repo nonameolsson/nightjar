@@ -205,14 +205,14 @@
 			if (entry !== undefined) location.href = entry.url;
 		};
 		const markActive = () => {
-			[...results.children].forEach((li, i) => {
-				if (!li.id) return;
-				li.setAttribute('aria-selected', String(i === active));
-				if (i === active) {
+			for (const li of results.querySelectorAll<HTMLLIElement>('li[data-at]')) {
+				const on = Number(li.dataset.at) === active;
+				li.setAttribute('aria-selected', String(on));
+				if (on) {
 					field.setAttribute('aria-activedescendant', li.id);
 					li.scrollIntoView({ block: 'nearest' });
 				}
-			});
+			}
 		};
 		const note = (text: string, link: { href: string; words: string } | null) => {
 			const li = document.createElement('li');
@@ -226,43 +226,76 @@
 			}
 			results.append(li);
 		};
+		// the words typed marked where they start words of a result's text
+		const marked = (text: string, marks: readonly (readonly [number, number])[]) => {
+			const span = document.createElement('span');
+			let at = 0;
+			for (const [from, to] of marks) {
+				span.append(text.slice(at, from));
+				const m = document.createElement('mark');
+				m.textContent = text.slice(from, to);
+				span.append(m);
+				at = to;
+			}
+			span.append(text.slice(at));
+			return span;
+		};
+		const LIMIT = 30;
 		const render = () => {
 			const typed = field.value.trim();
 			results.textContent = '';
 			field.removeAttribute('aria-activedescendant');
 			active = 0;
-			shown = rank(HANDBOOK_SEARCH, typed).slice(0, 30);
+			const got = searchFor(HANDBOOK_SEARCH, typed, LIMIT);
+			shown = got.hits.map((h) => h.entry);
+			const count = (n: number) => `${String(n)} result${n === 1 ? '' : 's'}`;
 			if (said !== null)
 				said.textContent =
 					typed === ''
 						? ''
-						: shown.length === 0
+						: got.total === 0
 							? 'No results'
-							: `${String(shown.length)} result${shown.length === 1 ? '' : 's'}`;
-			if (shown.length === 0) {
+							: `${got.total > got.hits.length ? `First ${String(got.hits.length)} of ${String(got.total)} results` : count(got.total)}${got.loose ? ', each with some of your words' : ''}`;
+			if (got.total === 0) {
 				if (typed !== '')
 					note(`Nothing matches “${typed}”.`, {
 						href: document.querySelector<HTMLAnchorElement>('.hb-home')?.href ?? '/handbook',
 						words: 'See every Article'
 					});
+				field.setAttribute('aria-expanded', String(typed !== ''));
 				return;
 			}
-			shown.forEach((entry, i) => {
+			if (got.loose) note('Nothing holds every word. These hold some of them.', null);
+			got.hits.forEach((hit, i) => {
+				const { entry } = hit;
 				const li = document.createElement('li');
 				li.id = `hb-result-${String(i)}`;
 				li.setAttribute('role', 'option');
 				li.dataset.at = String(i);
-				const text = document.createElement('span');
-				text.textContent = entry.text;
-				li.append(text);
+				li.dataset.kind = entry.kind;
+				li.append(marked(entry.text, hit.marks));
 				const where = entry.kind === 'heading' ? entry.article : entry.when;
 				if (where !== undefined && where !== '') {
 					const small = document.createElement('small');
 					small.textContent = where;
 					li.append(small);
 				}
+				if (hit.term !== undefined) {
+					const small = document.createElement('small');
+					small.className = 'hb-term';
+					const code = document.createElement('code');
+					code.textContent = hit.term;
+					small.append('Mentions ', code);
+					li.append(small);
+				}
 				results.append(li);
 			});
+			if (got.total > got.hits.length)
+				note(
+					`Showing ${String(got.hits.length)} of ${String(got.total)}. Add a word to narrow them.`,
+					null
+				);
+			field.setAttribute('aria-expanded', 'true');
 			markActive();
 		};
 		field.addEventListener('input', render);

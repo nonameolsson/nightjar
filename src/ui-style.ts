@@ -149,9 +149,17 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .hb-search input::placeholder { color: var(--muted); }
 .hb-search ul { flex: 1 1 auto; list-style: none; margin: 0; min-height: 0; overflow-y: auto; padding: 6px; }
 .hb-search ul:empty { display: none; }
-.hb-search li[role="option"] { border-radius: 6px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; }
-.hb-search li[aria-selected="true"] { background: var(--side-on); }
+/* a result: a drawn mark of its kind (a page for an Article, a hash for a section), its words with the ones typed in the accent, then its Article or situation, and the key term it was found by; the one Enter opens carries the sidebar's fill and an accent ring, as the fill alone is too faint to tell */
+.hb-search li[role="option"] { border-radius: 6px; column-gap: 10px; cursor: pointer; display: grid; grid-template-columns: 16px minmax(0, 1fr); padding: 7px 10px; row-gap: 1px; }
+.hb-search li[role="option"] > * { grid-column: 2; }
+.hb-search li[role="option"]::before { background: var(--muted); content: ""; grid-column: 1; grid-row: 1; height: 16px; margin-top: 2px; mask: var(--hb-kind) center / 16px 16px no-repeat; width: 16px; }
+.hb-search li[data-kind="title"] { --hb-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5L12 5v8.5H4z'/%3E%3Cpath d='M9.5 2.5V5H12'/%3E%3C/svg%3E"); }
+.hb-search li[data-kind="heading"] { --hb-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M6.5 3 5.5 13M10.5 3l-1 10M3.5 6h9.5M3 10h9.5'/%3E%3C/svg%3E"); }
+.hb-search li[aria-selected="true"] { background: var(--side-on); outline: 1px solid var(--accent); outline-offset: -1px; }
+.hb-search li[aria-selected="true"]::before { background: var(--accent); }
+.hb-search mark { background: none; color: var(--accent); font-weight: 600; }
 .hb-search li small { color: var(--muted); font-size: 12px; }
+.hb-search li small code { font-family: var(--mono); font-size: 12px; }
 .hb-search li.note { color: var(--muted); padding: 12px 10px; }
 .hb-search li.note a { color: var(--accent); }
 .hb-search-keys { border-top: 1px solid var(--line); color: var(--muted); flex: none; font-size: 12px; margin: 0; padding: 8px 16px; }
