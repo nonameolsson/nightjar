@@ -1281,13 +1281,10 @@ header + .meta { margin: 2px 0 0; }
 .wf-way { align-items: flex-start; display: flex; gap: 8px; }
 .wf-way .wf-mark { margin-top: 3px; }
 .wm-way { fill: var(--ink); font-weight: 500; }
-.wm-way-note { color: var(--muted); display: block; font-size: 12px; }
-.wf-ways-in .wm-way-note { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.wm-way-note { color: var(--muted); font-size: 12px; }
 .wf-causes { font-size: 12.5px; list-style: disc; margin: 2px 0 0; padding-left: 16px; }
 .wm-way-cause { color: var(--ink); }
 .wm-way-cause-off { color: var(--muted); }
-.wf-pause { align-items: flex-start; border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 12px; gap: 8px; margin: 14px 0 0; padding-top: 12px; }
-.wm-pause-mark { border-inline: 2px solid var(--muted); flex: none; height: 9px; margin: 3px 3px 0; width: 7px; }
 /* A Workflow's page has no boxes: the build loop runs across the page, its drawing out to the gutters so more of it shows, and what the Workflow adds and where a person comes in sit under it, each under a Hairline. The Logbook page keeps its cards */
 header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .wf-plan { gap: 0; margin-top: 8px; }
@@ -1318,11 +1315,11 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .wm-svg .wm-off .wm-on .wm-box { stroke-dasharray: 4 3; }
 .wm-name { fill: var(--ink); font: 13px var(--sans); }
 .wm-note, .wm-who { fill: var(--muted); font: 12px var(--sans); }
-.wm-state { fill: var(--ink); font: 500 11.5px var(--sans); }
+.wm-state { fill: var(--ink); font: 500 12px var(--sans); }
 /* on a box that is off, its state is said in Muted, so the name still leads */
 .wm-off .wm-state { fill: var(--muted); font-weight: 400; }
 .wm-miss { fill: var(--fault); font: 500 12px var(--sans); }
-.wm-loop { fill: var(--muted); font: 11.5px var(--sans); }
+.wm-loop { fill: var(--muted); font: 12px var(--sans); }
 .wm-go text { font: 500 13px var(--sans); }
 .wm-return { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; }
 .wm-return-off { stroke-dasharray: 1 4; }
@@ -1897,6 +1894,15 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .wm-svg g.wm-off > a > .wm-box { fill: var(--bg); stroke: var(--pending); }
 .wm-svg g[class] > a:hover > .wm-box { stroke: var(--h, var(--muted)); }
 .wm-svg .wm-on > .wm-box, .wm-svg g[class] > a.wm-on > .wm-box { stroke: var(--ink); }
+/* in a forced palette the map takes the system's colours, as its HTML does: boxes on Canvas, words and lines in CanvasText, what is quiet or off in GrayText, the open box in Highlight; the shapes and words still tell who and what */
+@media (forced-colors: active) {
+	.wm-svg g[class] > a > .wm-box, .wm-svg g.wm-own > a > .wm-box, .wm-svg g.wm-off > a > .wm-box { fill: Canvas; stroke: CanvasText; }
+	.wm-svg g[class] > a.wm-on > .wm-box { stroke: Highlight; }
+	.wm-name, .wm-state, .wm-miss, .wm-go text, .wm-head, .wm-return-head, .wm-person { fill: CanvasText; }
+	.wm-note, .wm-who, .wm-loop, .wm-stage, .wm-off .wm-name, .wm-off .wm-state { fill: GrayText; }
+	.wm-flow, .wm-bracket, .wm-return, .wm-head-off, .wm-agent, .wm-nightjar, .wm-person { stroke: CanvasText; }
+	.wm-fact-conflict, .wm-fact-red { color: CanvasText; }
+}
 .lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: 8px 12px; width: fit-content; }
 /* Merged is nobody's move, so it takes no wash: its mark carries the state */
 .lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }
@@ -2130,6 +2136,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 	.wf-stack td { border: 0; display: grid; gap: 8px; grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
 	.wf-stack td::before { color: var(--muted); content: attr(data-label); font-size: 12px; }
 	.wf-stack td:empty { display: none; }
+	.wf-stack .wf-cell { min-width: 0; }
 	/* a Lost row on a phone: the name and the dollars, what no change prevents, then the share with the change at the line's end, then the bar */
 	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
 	.lost .notyours, .lostbar { grid-column: 2 / -1; grid-row: auto; text-align: left; }

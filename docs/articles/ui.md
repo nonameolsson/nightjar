@@ -137,6 +137,12 @@ The **Workflows** page (`/workflows`) draws each Workflow of `factory.json` as a
 - The Workflow's `description`, one line under its name on both, when it has one ([A Workflow's description](workflows.md#a-workflows-description)).
 - On each box of the map that starts a Session, its budget, time limit, model and effort, when the box is opened. The boxes that run on the build's defaults (Build each Ticket, the Feedback round, the Conflict fix and the Pull-check fix) show the Workflow's `model` and `effort` where it sets them, else the top-level ones; the Review, the Review rounds and the Preflight show their own, never the Workflow's ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - For a Step, its own `description` when its box is opened.
+- The **default** mark on the `defaultWorkflow`, which a Feature with no `**Workflow:**` line gets as well as one that names it.
+- The line under the map gives the check's fix rounds once: every box whose Session runs the check (each Ticket, each Step, the Feedback round, the Review rounds, the Conflict fix and the Pull-check fix) gets up to that many when the check goes red, within that box's own budget. A box's detail lists only the rounds it has on top of that.
+- The table gives a stage once, at its first box, and **Who** only for a box the Coding agent does not do (the draft pull request and Publish are Nightjar's own). On a phone the page opens on the table; **Map** brings the drawing back.
+- **Where a person comes in**: the Go, or a standing Go from a Source with `"go": true`, starts a build before its first stage; a trusted request for changes on the draft pull request comes in at the Feedback round. **Where it hands the Feature back** lists what leads to needs info and to needs a person.
+
+The page leaves out what holds for every Workflow alike. No Workflow can loosen the sandbox's deny rules ([What no setting changes](limits.md#what-no-setting-changes)). A build that runs out of the day's budget or minutes pauses: that is no hand-back, and the run goes on by itself when it can.
 
 ## A Feature's page: Copy Case file
 
