@@ -4,7 +4,7 @@ import { sessionFeatureLink, sessionLogbookLink } from './ui-session-head.js';
 import { featureHref, sessionHref } from './ui-links.js';
 import { TRAIL_START, viewWord, type View } from './ui-views.js';
 import type { SessionWhere } from './session-where.js';
-import { WORKFLOWS_PATH } from './ui-workflows.js';
+import { TEMPLATES_HREF, WORKFLOWS_PATH } from './ui-workflows.js';
 import { idText } from './view-text.js';
 
 // One part of a trail: its words and where it goes; no `href` is the page itself
@@ -85,3 +85,11 @@ export function compareTrail(
 // One Workflow's page: `Workflows › design-review`
 export const workflowTrail = (name: string): Html =>
 	trail([{ text: 'Workflows', href: escape(WORKFLOWS_PATH) }, { text: name }]);
+
+// A shipped Workflow template's page: `Workflows › Templates › qa`
+export const templateTrail = (name: string): Html =>
+	trail([
+		{ text: 'Workflows', href: escape(WORKFLOWS_PATH) },
+		{ text: 'Templates', href: escape(TEMPLATES_HREF) },
+		{ text: name }
+	]);

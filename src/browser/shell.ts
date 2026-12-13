@@ -21,6 +21,8 @@ document.addEventListener('click', (e) => {
 	if (text === undefined) return;
 	button.dataset.label ??= button.textContent;
 	const label = button.dataset.label;
+	// what the button copies, as its news names it: a command unless it says otherwise (the Workflows page's Copy JSON says "the JSON")
+	const what = button.dataset.copyWhat ?? 'the command';
 	// the word on the button is for the eye; a screen reader hears the same news from one polite status the page keeps for it
 	const heard = (news: string) => {
 		const status = document.getElementById('copy-said');
@@ -41,9 +43,9 @@ document.addEventListener('click', (e) => {
 	const say = (word: string) => {
 		heard(
 			word === 'copied'
-				? 'Copied the command.'
+				? `Copied ${what}.`
 				: word === 'selected'
-					? 'Could not copy it: the command is selected, press Command or Control C.'
+					? `Could not copy it: ${what} is selected, press Command or Control C.`
 					: 'Could not copy it.'
 		);
 		button.textContent = word;
@@ -62,6 +64,13 @@ document.addEventListener('click', (e) => {
 		const selection = getSelection();
 		selection?.removeAllRanges();
 		if (code) selection?.addRange(range);
+		// no text beside the button to select (a line of a list): where it points to one, go there, so a refused copy is never a dead end
+		const elsewhere = button.dataset.copyElse;
+		if (!code && elsewhere !== undefined) {
+			heard(`Could not copy it: opening the page that shows ${what} to select.`);
+			location.assign(elsewhere);
+			return;
+		}
 		say(code ? 'selected' : 'not copied');
 	};
 	try {

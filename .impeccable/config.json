@@ -6,5 +6,17 @@
 			"maxFindings": 5,
 			"maxChars": 8000
 		}
+	},
+	"detector": {
+		"ignoreRules": [],
+		"ignoreFiles": [],
+		"ignoreValues": [
+			{
+				"rule": "design-system-font",
+				"value": "x",
+				"createdAt": "2026-12-12T08:25:00.742Z",
+				"reason": "assistant: false positive, 'font-family: x' is a string fixture in a spec for rowDisplayFaults, not rendered UI"
+			}
+		]
 	}
 }

@@ -61,7 +61,13 @@ import {
 	sessionHref,
 	type Links
 } from './ui-links.js';
-import { compareTrail, logbookTrail, sessionTrail, workflowTrail } from './ui-trail.js';
+import {
+	compareTrail,
+	logbookTrail,
+	sessionTrail,
+	templateTrail,
+	workflowTrail
+} from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
 import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
 import { capsOf } from './session-cap.js';
@@ -226,7 +232,15 @@ import {
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { MAP_SCRIPT, progressRing } from './ui-map.js';
-import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
+import {
+	NO_TEMPLATE_MAIN,
+	NO_WORKFLOW_MAIN,
+	TEMPLATES_PATH,
+	templateMain,
+	WORKFLOWS_PATH,
+	workflowMain,
+	workflowsMain
+} from './ui-workflows.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
 import {
@@ -4753,6 +4767,30 @@ export async function workflowPage(
 	return { status: 200, page };
 }
 
+// `/workflows/templates/<name>`: a Workflow template Nightjar ships, its map drawn on the checkout's factory.json and its entry to copy, read again on every request; 404 when Nightjar ships no template by the name
+export async function templatePage(
+	root: string,
+	name: string,
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS
+): Promise<{ status: number; page: string }> {
+	const got = await templateMain(root, name);
+	if (got === null) {
+		const page = shell('nightjar: No such template', html`Workflow`, NO_TEMPLATE_MAIN, links, {
+			place: 'workflows',
+			counts
+		});
+		return { status: 404, page };
+	}
+	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, {
+		place: 'workflows',
+		counts,
+		help: { place: 'workflows', from: `${TEMPLATES_PATH}/${encodeURIComponent(name)}` },
+		trail: got.name === undefined ? '' : templateTrail(got.name)
+	});
+	return { status: 200, page };
+}
+
 // A Feature id from a path: decoded, one to 128 characters, none of them a control character; null otherwise
 function featureId(raw: string): string | null {
 	let id: string;
@@ -5376,6 +5414,25 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// the page reads each Step's prompt file, which takes a turn
 			void workflowsPage(o.root, linksFor(o.root, origin), sideNow()).then(
 				(page) => res.end(req.method === 'HEAD' ? undefined : page),
+				() => res.destroy()
+			);
+		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
+			// one segment after the templates' path, decoded, which names a shipped template
+			let name: string | null;
+			try {
+				name = decodeURIComponent(pathOf(req.url).slice(TEMPLATES_PATH.length + 1));
+			} catch {
+				name = null;
+			}
+			if (name === null || name === '' || name.includes('/')) {
+				res.writeHead(404).end();
+				return;
+			}
+			void templatePage(o.root, name, linksFor(o.root, origin), sideNow()).then(
+				({ status, page }) => {
+					htmlHead(res, status, false);
+					res.end(req.method === 'HEAD' ? undefined : page);
+				},
 				() => res.destroy()
 			);
 		} else if (pathOf(req.url).startsWith(html`${WORKFLOWS_PATH}/`)) {
