@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STYLE } from './ui-style.js';
+import { VIEWS } from './ui-views.js';
 
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
 function rowDisplayFaults(css: string): string[] {
@@ -187,6 +188,23 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.wf-pill \{/m);
 		expect(STYLE).toMatch(/^\.wf-paste pre \{ color: var\(--ink\);[^}]*tab-size: 2;/m);
 	});
+
+	it.each(VIEWS.map(([view]) => view))(
+		'draws the sidebar’s %s entry as a 16px line icon on the 1.5 stroke, so its mask is never empty and its box never solid',
+		(view) => {
+			const rule = new RegExp(
+				`^\\.side a\\[data-view="${view}"\\] \\{ --ico: url\\("data:image/svg\\+xml,([^"]*)"\\); \\}$`,
+				'm'
+			).exec(STYLE);
+			expect(rule, `no --ico rule for .side a[data-view="${view}"]`).not.toBeNull();
+			const svg = decodeURIComponent(rule?.[1] ?? '');
+			expect(svg).toContain("viewBox='0 0 16 16'");
+			expect(svg).toContain("fill='none'");
+			expect(svg).toContain("stroke-width='1.5'");
+			expect(svg).toContain("stroke-linecap='round'");
+			expect(svg).toContain("stroke-linejoin='round'");
+		}
+	);
 
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
