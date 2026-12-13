@@ -113,7 +113,13 @@ import {
 	type StepStands
 } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
-import { CAUSES, causeWords, type Cause, type CauseAct } from './cause.js';
+import {
+	CAUSE_FAMILIES,
+	causeWords,
+	type Cause,
+	type CauseAct,
+	type CauseFamily
+} from './cause.js';
 import { offlineWords } from './offline.js';
 import type { Retrying } from './passing-retry.js';
 import type {
@@ -2751,9 +2757,9 @@ const asksOfYou = (c: PullCard) =>
 // The most Today's Done shows at once; the page script hides the rest and links the Table
 const DONE_SHOWN = 8;
 
-// A Today band's head: its mark (by `data-band`), its name, and a count pill where it has one
+// A Today band's head: its icon on a tile of its hue (by `data-band`), its name, and a count pill where it has one
 const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | '' = '') =>
-	html`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
+	html`<div class="tab"><i class="bico" aria-hidden="true"></i><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
 
 // Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person and one was recorded; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request neither tells is unknown.
 function pullCause(card: PullCard): Cause {
@@ -2765,25 +2771,25 @@ function pullCause(card: PullCard): Cause {
 	return 'unknown';
 }
 
-// One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, and the card's own action. The Cause's move is not said on the row: thirteen rows would repeat "give the Go again" and "on the pull request" beside the buttons that say it, so its sentence is the label's tooltip and the drawer's lead.
-// `move` is a sentence of the Feature's own, said on the row: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason
+// One Feature in Your move: its Cause's icon in its family's hue, its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, and the card's own action. The Cause's move is not said on the row: thirteen rows would repeat "give the Go again" and "on the pull request" beside the buttons that say it, so its sentence is the label's tooltip and the drawer's lead.
+// `move` is a sentence of the Feature's own, said on the row in place of its label: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason. A Cause unknown row says no label, as its family's head is that label.
 function yourRow(
 	card: FeatureCard,
 	cause: Cause,
 	action: Html,
 	links: Links,
-	move: string | null = null,
-	lone = false
+	move: string | null = null
 ): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
-	// a row alone in its Cause has no head over it: its move leads with the Cause's label
-	const label = lone ? html`<b class="clabel">${causeName(cause)}</b>` : html``;
-	const said = move === null ? html`` : html`${lone ? ' ' : ''}${escape(move)}`;
-	const tip = move === null ? html` title="${escape(causeWords(cause).move)}"` : html``;
+	// a sentence of the Feature's own stands in place of its Cause's label, which a Blocking Feature's would contradict
 	const line =
-		label === '' && said === '' ? html`` : html`<p class="move"${tip}>${label}${said}</p>`;
-	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
+		move !== null
+			? html`<p class="move">${escape(move)}</p>`
+			: cause === 'unknown'
+				? html``
+				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b></p>`;
+	return html`<article class="yrow"${id} data-cause="${cause}"><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
 }
 
 // What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of
@@ -2795,35 +2801,14 @@ function unknownMove(card: WaitingCard | undefined, links: Links): string | null
 	return line.length > CAUSE_MAX ? `${line.slice(0, CAUSE_MAX - 1).trimEnd()}…` : line;
 }
 
-// A Cause's label as Your move names it: a Cause the Code host told of a pull request wears that fact's mark, as the Table and the Board draw it
-const causeName = (cause: Cause): Html => {
-	const label = escape(causeWords(cause).label);
-	const fact = CAUSE_FACT[cause];
-	return fact === undefined
-		? label
-		: html`<span class="pf ${PULL_FACT_CLASS[fact]}">${factMark(fact)}${label}</span>`;
-};
+// A family of Your move: its icon on a tile of its hue, its name and how many rows it holds, then its rows, each with its own Cause's icon and label. A `div`, not a `section`, so the band stays the one section.
+const causeFamily = (family: CauseFamily, name: string, rows: readonly Html[]): Html =>
+	html`<div class="cfam" data-family="${family}" role="group" aria-labelledby="family-${family}"><h3 id="family-${family}"><i class="fico" aria-hidden="true"></i>${escape(name)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
 
-// A group of Your move: its Cause's label and how many rows it holds, at two rows or more; a lone row takes no head, as a head over one row costs a line and says what the row says (its move leads with the label). A `div`, not a `section`, so the band stays the one section.
-const causeGroup = (cause: Cause, rows: readonly ((lone: boolean) => Html)[]): Html => {
-	const [only] = rows;
-	if (rows.length === 1 && only !== undefined)
-		return html`<div class="cgroup lone" data-cause="${cause}">${only(true)}</div>`;
-	return html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${causeName(cause)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows.map((row) => row(false)))}</div></div>`;
-};
-
-// The Causes that are a fact of a pull request, by that fact's mark
-const CAUSE_FACT: Partial<Readonly<Record<Cause, PullMark>>> = {
-	pullChecks: 'red',
-	conflict: 'conflict',
-	changes: 'changes'
-};
-
-// Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause in the order of the Cause list (the person's own first, unknown last). Only this band carries Waiting on you's amber.
+// Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause family (CAUSE_FAMILIES), each family's rows in the order of its Causes. Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
-	const rows = new Map<Cause, ((lone: boolean) => Html)[]>();
-	const add = (cause: Cause, row: (lone: boolean) => Html) =>
-		rows.set(cause, [...(rows.get(cause) ?? []), row]);
+	const rows = new Map<Cause, Html[]>();
+	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
 	// a row's move: a Blocking Feature's sentence, else its Cause's, else for a Cause nothing recorded what the Feature itself says
 	const moveOf = (cause: Cause, back: WaitingCard | undefined) =>
 		(back === undefined ? null : blockedSentence(back)) ??
@@ -2836,7 +2821,7 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			...(c.pull === undefined ? {} : { pull: c.pull.url })
 		});
 		const move = moveOf(cause, c);
-		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
+		add(cause, yourRow(c, cause, action, links, move));
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
@@ -2848,12 +2833,12 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const linked = !blocked && causeWords(cause).acts.includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
 		const move = moveOf(cause, back);
-		add(cause, (lone) => yourRow(c, cause, action, links, move, lone));
+		add(cause, yourRow(c, cause, action, links, move));
 	}
 	const groups = joinHtml(
-		CAUSES.flatMap((cause) => {
-			const held = rows.get(cause);
-			return held === undefined ? [] : [causeGroup(cause, held)];
+		CAUSE_FAMILIES.flatMap(({ family, name, causes }) => {
+			const held = causes.flatMap((cause) => rows.get(cause) ?? []);
+			return held.length === 0 ? [] : [causeFamily(family, name, held)];
 		})
 	);
 	let note: Html | '' = '';
