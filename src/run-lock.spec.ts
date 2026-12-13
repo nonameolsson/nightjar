@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar } from './main.js';
-import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
+import { lockRefusal, runLockPath, takeRunLock, type LockHolder } from './run-lock.js';
 
 // a pid some other run holds the lock under, and one of a run that is gone
 const OTHER = 4242;
@@ -17,7 +17,7 @@ const BOOTED = Date.parse('2026-12-13T08:00:00.000Z');
 const BEFORE_BOOT = '2026-12-12T22:00:00.000Z';
 const SINCE_BOOT = '2026-12-13T09:00:00.000Z';
 
-const leave = (home: string, held: { pid: number; repo: string } | string) => {
+const leave = (home: string, held: LockHolder | string) => {
 	mkdirSync(dirname(runLockPath(home)), { recursive: true });
 	writeFileSync(runLockPath(home), typeof held === 'string' ? held : JSON.stringify(held));
 };
