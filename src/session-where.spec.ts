@@ -263,6 +263,20 @@ describe('where a Session sits', () => {
 		});
 	});
 
+	it('says while it runs since when, when it last wrote and the person’s Stuck limit, and nothing once it ends', () => {
+		expect(where({ entries: [], slot: slot() }).alive).toEqual({
+			startedAt: t(10),
+			wroteAt: null,
+			stuckMs: 600_000
+		});
+		expect(where({ entries: [], slot: slot(), wroteAt: t(12), stuckMs: 300_000 }).alive).toEqual({
+			startedAt: t(10),
+			wroteAt: t(12),
+			stuckMs: 300_000
+		});
+		expect(where({ wroteAt: t(12) }).alive).toBeNull();
+	});
+
 	it('names no kind for the setup or the flake re-run, which are no Session’s kind', () => {
 		expect(where({ entries: [], slot: slot({ step: 'setup' }) }).running?.kind).toBeNull();
 		expect(where({ entries: [], slot: slot({ step: 'rerun' }) }).running?.kind).toBeNull();

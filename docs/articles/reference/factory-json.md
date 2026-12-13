@@ -522,7 +522,7 @@ Type: `object`
 
 A named list of Steps, and a prompt for each Ticket, that a Feature picks with a **Workflow:** line
 
-### `workflows.<name>.description` Unreleased
+### `workflows.<name>.description`
 
 Type: `string`
 
@@ -646,13 +646,13 @@ Type: `integer | array of string`
 
 Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output "note".
 
-### `workflows.<name>.model` Unreleased
+### `workflows.<name>.model`
 
 Type: `string`
 
 The model a Feature on the Workflow builds on, in place of the top-level model: its Tickets, Steps, Feedback rounds, Pull-check fixes and Conflict fixes. --model, a Ticket's **Model:** line and a Step's own model win over it; the Review, the judge and the Preflight never run on it
 
-### `workflows.<name>.effort` Unreleased
+### `workflows.<name>.effort`
 
 Type: `string`
 

@@ -330,11 +330,11 @@ tr:is([data-group="pull"], [data-state="pull"]) .gm { border-radius: 0; clip-pat
 .gfold { align-items: center; background: none; border: 0; border-radius: 4px; color: inherit; cursor: pointer; display: inline-flex; font: inherit; gap: 8px; margin-left: -6px; min-height: 24px; padding: 0 6px; }
 .gfold:hover { background: color-mix(in oklab, var(--h) 12%, transparent); }
 .gfold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chev { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; display: inline-block; flex: none; height: 6px; margin: -3px 1px 0; transform: rotate(45deg); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), margin 180ms cubic-bezier(0.22, 1, 0.36, 1); width: 6px; }
+.chev { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; display: inline-block; flex: none; height: 6px; margin: -3px 1px 0; transform: rotate(45deg); transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), margin 180ms cubic-bezier(0.16, 1, 0.3, 1); width: 6px; }
 tr.group[data-folded="true"] .chev { margin: 0 2px 0 0; transform: rotate(-45deg); }
 @keyframes row-in { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes row-out { to { opacity: 0; transform: translateY(-6px); } }
-.table tbody tr[data-motion="in"] { animation: row-in 220ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 16ms) both; }
+.table tbody tr[data-motion="in"] { animation: row-in 220ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 16ms) both; }
 .table tbody tr[data-motion="out"] { animation: row-out 140ms cubic-bezier(0.5, 0, 0.75, 0) both; }
 .gt { display: inline-flex; flex-wrap: wrap; font-size: 12px; font-weight: 400; gap: 2px 8px; margin-left: 8px; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
@@ -463,7 +463,7 @@ td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
 .table td.col-outcome .mover { color: var(--muted); flex: none; font-size: 12px; font-weight: 400; }
 /* the links every row has, its pull request and its Logbook, laid over the row's end on hover or focus, so at rest a row is only its facts */
 .table td.progress { position: relative; }
-.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1); }
+.ra { align-items: center; background: linear-gradient(to right, transparent, var(--surface-2) 24px); display: flex; gap: 14px; opacity: 0; padding: 0 8px 0 32px; position: absolute; right: 0; top: 50%; transform: translateY(-50%); transition: opacity 120ms cubic-bezier(0.16, 1, 0.3, 1); }
 .table tbody tr:is(:hover, :focus-within) .ra { opacity: 1; }
 .table tbody tr:focus-within { background: var(--surface-2); }
 .ra a.act { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: auto; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
@@ -963,6 +963,10 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .seg.notNeeded { background: linear-gradient(var(--pending), var(--pending)) center / 100% 2px no-repeat; }
 .part { border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; margin: 20px 0 4px; padding-top: 10px; }
 header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; margin-left: 6px; }
+/* beside running: how long it has run and when it last wrote, in figures that do not jump as they tick; Stuck, once it is, in the Fleet's hourglass and Ink */
+header .alive time { font-variant-numeric: tabular-nums; }
+header span.stuck { align-items: center; color: var(--ink); display: inline-flex; font-weight: 500; }
+header span.stuck:empty { display: none; }
 .run { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; padding: 10px 14px; }
 .run dl { display: grid; gap: 6px 20px; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: 0; }
 .run dt { color: var(--muted); font-size: 12px; font-weight: 500; }
@@ -994,12 +998,13 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log > li { padding: 10px 0; }
 .log > li + li { border-top: 1px solid var(--line); }
 .log > li.say, .tx-passage { --mk: var(--gray); --mk-bg: var(--bg); padding-inline-start: 22px; position: relative; }
-.log > li.say.changed, .tx-passage.changed { --mk: var(--built); }
+.log > li.say.changed, .tx-passage.changed { --mk: var(--muted); }
 .log.live > li.say:last-child, .live .tx-part:last-child .tx-passage:last-child { --mk: var(--blue); }
 .log > li.say.failed, .tx-passage.failed { --mk: var(--fault); }
 .log > li.say::before, .tx-passage::before { background: var(--mk); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; inset-inline-start: 7px; position: absolute; top: var(--mk-top, 20px); translate: -50% -50%; width: 6px; }
 [dir="rtl"] .log > li.say::before, [dir="rtl"] .tx-passage::before { translate: 50% -50%; }
-.log > li.say.changed::before, .tx-passage.changed::before { height: 10px; width: 10px; }
+/* a Passage that changed a file is a Muted square, a shape of its own: green is for done alone */
+.log > li.say.changed::before, .tx-passage.changed::before { border-radius: 1.5px; height: 7px; width: 7px; }
 .log.live > li.say:last-child:not(.failed)::before, .live .tx-part:last-child .tx-passage:last-child:not(.failed)::before { background: conic-gradient(var(--mk) 0 50%, transparent 0); border: 1.5px solid var(--mk); box-shadow: inset 0 0 0 1.5px var(--mk-bg); height: 11px; width: 11px; }
 .log > li.say.failed::before, .tx-passage.failed::before { background: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat, linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat; border: 1.5px solid var(--mk); height: 11px; width: 11px; }
 /* in a forced palette the marks keep their shapes in the system's text colour; the fold's words still say which failed or changed a file */
@@ -1027,6 +1032,13 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .run dd[data-end="failed"]::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
 .run dd:is([data-end="questions"], [data-end="gaveUp"])::before { background: var(--ask); border-radius: 1px; height: 8px; margin-inline: 1px 7px; transform: rotate(45deg); width: 8px; }
 .run dd:is([data-end="stopped"], [data-end="paused"])::before { box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* the head's lead when the check or the Quick command ran red on the Session's work: Failed's ring with a cross and the words in Fault Red, linking down to the result */
+.verdict { margin: 0; padding: 2px 0; }
+.verdict a { align-items: center; color: var(--fault); display: inline-flex; font-weight: 500; gap: 6px; min-height: 24px; text-decoration: none; }
+.verdict a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.verdict a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.verdict a::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fault); content: ""; flex: none; height: 10px; width: 10px; }
+.verdict small { color: var(--muted); font-size: 12px; font-weight: 400; }
 /* Refused is the timeline's refused tag, the amber wash of a move the person makes (allowing a command), so the head and the timeline name it alike */
 .run .refused dt { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font-size: 11.5px; padding: 0 8px; }
 .run .refused dd > code { display: block; margin: 0 0 2px; max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
@@ -1038,7 +1050,6 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log .calls > ol { margin: 2px 0 4px; padding-inline-start: 13px; }
 .log .call { color: var(--muted); font: 12px/1.6 var(--mono); padding: 2px 0; }
 .log .call b { color: var(--ink); font-weight: 600; }
-.log .call.change b { color: var(--built); }
 .log .call .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 11.5px var(--sans); margin-inline-start: 6px; padding: 0 8px; }
 .log .call > .helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: 4px 0 2px; padding: 4px 8px; }
 .log .helper .said p { color: var(--ink); font: 12px/1.5 var(--sans); margin: 2px 0; }
@@ -1205,9 +1216,19 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .wf-ledger { list-style: none; margin: 16px 0 0; padding: 0; }
 .wf-row { border-top: 1px solid var(--line); display: grid; gap: 8px 32px; padding: 14px 0; scroll-margin-top: 12px; }
 .wf-row:last-child { border-bottom: 1px solid var(--line); }
-.wf-row h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
-.wf-row h2 a { text-decoration-color: var(--line); }
-.wf-row h2 a:hover { text-decoration-color: currentColor; }
+.wf-row :is(h2, h3) { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; margin: 0; overflow-wrap: anywhere; }
+.wf-row :is(h2, h3) a { text-decoration-color: var(--line); }
+.wf-row :is(h2, h3) a:hover { text-decoration-color: currentColor; }
+/* the Workflow templates Nightjar ships, under the ledger: the same rows, under a heading of their own */
+.wf-templates { margin-top: 32px; }
+.wf-templates > h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.wf-act { margin: 8px 0 0; }
+.wf-act button.copy, .wf-paste button.copy { margin-left: 0; }
+.wf-entry { border-top: 1px solid var(--line); margin-top: 0; padding: 14px 0 16px; }
+.wf-entry h2 { font-size: 14px; font-weight: 600; }
+.wf-entry > h2 + * { margin-top: 12px; }
+.wf-paste { display: grid; gap: 8px; justify-items: start; }
+.wf-paste pre { color: var(--ink); max-height: 24rem; tab-size: 2; width: 100%; }
 .wf-gets { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .wf-desc { font-size: 13px; margin: 4px 0 0; max-width: 75ch; overflow-wrap: anywhere; }
 header + .wf-desc { margin: 0 0 16px; }
@@ -1225,7 +1246,7 @@ header + .wf-desc { margin: 0 0 16px; }
 .wf-nav a { align-items: center; border-radius: 6px; color: var(--muted); display: inline-flex; font-size: 12.5px; height: 28px; overflow-wrap: anywhere; padding: 0 10px; text-decoration: none; }
 .wf-nav a:hover { background: var(--surface-2); color: var(--ink); }
 .wf-nav a[aria-current="page"] { background: var(--surface-3); color: var(--ink); font-weight: 500; }
-header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font-weight: 500; }
+header :is(.wm-default, .wf-pill) { color: var(--ink); display: inline; font-size: 11.5px; font-weight: 500; }
 .wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
 .wf-body { display: grid; gap: 16px; margin-top: 16px; }
 .wf-main { display: grid; gap: 16px; min-width: 0; }

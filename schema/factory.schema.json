@@ -557,7 +557,7 @@
 					"description": {
 						"description": "One line on what the Workflow is for and when to pick it. Nightjar never acts on it and the agent is never given it: it is for the person, /nightjar:feature and the nightjar ui Workflows page",
 						"type": "string",
-						"pattern": "\\S"
+						"pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$"
 					},
 					"prompt": {
 						"description": "Text added to the build Session's instructions for each Ticket of a Feature that picks the Workflow, such as how to build a bug fix. A Workflow with a prompt may have no Steps.",

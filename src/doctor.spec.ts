@@ -874,6 +874,22 @@ describe('nightjar doctor over Workflows', () => {
 		expect(out).toContain('  ok    factory.json: read');
 	});
 
+	it.each([
+		['model', 'a model is empty'],
+		['effort', 'an effort is empty']
+	])(
+		'refuses a Workflow whose %s is empty, naming the Workflow, before any build',
+		async (key, said) => {
+			m = machine();
+			m.writeConfig({ ...GITHUB, workflows: { sec: { prompt: 'p', [key]: ' ' } } });
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				new RegExp(`FAIL {2}factory\\.json: workflows\\.sec\\.${key}: ${said}`)
+			);
+			expect(out.join('\n')).toContain('  skip  Tracker: needs a usable factory.json');
+		}
+	);
+
 	it('does not stop a build: only a Feature that picks the broken Workflow is refused', async () => {
 		const env = withWorkflows('tdd');
 		const checked = await checkMachine({
@@ -999,6 +1015,7 @@ describe('nightjar doctor over Workflows', () => {
 				'performance',
 				'accessibility',
 				'security',
+				'qa',
 				'deps',
 				'code-review',
 				'changelog',
@@ -1017,12 +1034,13 @@ describe('nightjar doctor over Workflows', () => {
 		expect(out).toContain('  ok    Workflow performance: 2 Steps');
 		expect(out).toContain('  ok    Workflow accessibility: 2 Steps');
 		expect(out).toContain('  ok    Workflow security: 2 Steps');
+		expect(out).toContain('  ok    Workflow qa: 1 Step');
 		expect(out).toContain('  ok    Workflow deps: 2 Steps');
 		expect(out).toContain('  ok    Workflow code-review: 2 Steps');
 		expect(out).toContain('  ok    Workflow migrate: 2 Steps');
 		expect(out).toContain('  ok    Workflow refactor: 1 Step');
 		expect(err.join('\n')).not.toMatch(
-			/Workflow (tests|simplify|performance|accessibility|security|deps|code-review|changelog|migrate|refactor)/
+			/Workflow (tests|simplify|performance|accessibility|security|qa|deps|code-review|changelog|migrate|refactor)/
 		);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});

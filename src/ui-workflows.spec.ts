@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { ownLogin } from './fakes/login.js';
 import { LIMITS } from './build.js';
 import { STAGE_TEXT } from './build-cost.js';
@@ -17,6 +18,9 @@ import {
 import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { startUi, type Ui } from './ui.js';
 import { STYLE } from './ui-style.js';
+import { templateMain, workflowMain, workflowsMain } from './ui-workflows.js';
+import { escape } from './html.js';
+import { shippedTemplates } from './workflow-templates.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -168,6 +172,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(row('research')).toMatchObject({ Output: 'Note under docs/research/' });
 		expect(row('no-workflow')).toEqual({
 			Steps: '<span class="wf-none">No Steps</span>',
+			'Runs on': '<span class="wf-none">the repo\'s model and effort</span>',
 			Output: 'Draft pull request'
 		});
 		// the Workflow's own page says the same, with its prompt; its Steps are the map's boxes, not listed again
@@ -176,6 +181,7 @@ describe('nightjar ui Workflows page', () => {
 		const part = own.slice(sum, own.indexOf('</dl>', sum));
 		expect(fields(part)).toEqual({
 			'Prompt for each Ticket': '<span class="wf-prompt">Build the page.</span>',
+			'Runs on': '<span class="wf-none">the repo\'s model and effort</span>',
 			Output: 'Draft pull request',
 			'Adds to the sandbox': web
 		});
@@ -183,6 +189,7 @@ describe('nightjar ui Workflows page', () => {
 		const at = bare.indexOf('<dl class="wf-sum">');
 		expect(fields(bare.slice(at, bare.indexOf('</dl>', at)))).toEqual({
 			'Prompt for each Ticket': '<span class="wf-prompt">Do it.</span>',
+			'Runs on': '<span class="wf-none">the repo\'s model and effort</span>',
 			Output: 'Draft pull request'
 		});
 	});
@@ -1213,7 +1220,9 @@ describe('nightjar ui Workflows page', () => {
 		const line = '<p class="wf-desc">Pages &#38; &#60;forms&#62;: pick it for a UI change.</p>';
 		const ledger = await page();
 		expect(ledger).toContain(line);
-		expect(ledger.split('class="wf-desc"')).toHaveLength(2);
+		// one in the repo's own ledger; the Templates section under it gives each shipped template its own
+		const own = ledger.slice(0, ledger.indexOf('<section class="wf-templates"'));
+		expect(own.split('class="wf-desc"')).toHaveLength(2);
 		// under the name, before how a Feature gets it
 		const row = ledger.slice(ledger.indexOf('<li class="wf-row" id="design">'));
 		expect(row.indexOf('wf-desc')).toBeGreaterThan(row.indexOf('<h2>'));
@@ -1240,6 +1249,37 @@ describe('nightjar ui Workflows page', () => {
 		expect(of('Preflight')).toMatchObject({ Model: 'sonnet', Effort: 'high' });
 	});
 
+	it('says what a Workflow runs on, on the ledger and on its own page, and the repo’s for one that sets neither', async () => {
+		const design = CAPS_LEFT_OUT.workflows.design;
+		write({
+			...CAPS_LEFT_OUT,
+			model: 'sonnet',
+			workflows: {
+				design: { ...design, model: 'opus', effort: 'high' },
+				fast: { ...design, effort: 'low' },
+				plain: { ...design }
+			}
+		});
+		// drawn as the server draws them, with no port to open
+		const runsOn = (html: string) => /<dt>Runs on<\/dt><dd>(.*?)<\/dd>/.exec(html)?.[1];
+		const rowOf = (ledger: string, id: string) =>
+			ledger.slice(ledger.indexOf(`<li class="wf-row" id="${id}">`));
+		const ledger = await workflowsMain(root);
+		expect(runsOn(rowOf(ledger, 'design'))).toBe('<code>opus</code> at <code>high</code>');
+		expect(runsOn(rowOf(ledger, 'fast'))).toBe(
+			'<span class="wf-none">the repo\'s model,</span> at <code>low</code>'
+		);
+		expect(runsOn(rowOf(ledger, 'plain'))).toBe(
+			'<span class="wf-none">the repo\'s model and effort</span>'
+		);
+		expect(runsOn((await workflowMain(root, 'design'))?.main ?? '')).toBe(
+			'<code>opus</code> at <code>high</code>'
+		);
+		expect(runsOn((await workflowMain(root, 'plain'))?.main ?? '')).toBe(
+			'<span class="wf-none">the repo\'s model and effort</span>'
+		);
+	});
+
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {
 		write(ALL_ON);
 		const pages = [await page(), (await get('/workflows/design')).text];
@@ -1252,6 +1292,240 @@ describe('nightjar ui Workflows page', () => {
 			)
 		);
 		expect(classes).toContain('wm-box');
+		for (const c of classes) expect(STYLE, c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));
+	});
+});
+
+describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', () => {
+	const shipped = shippedTemplates();
+	// the shipped bug template, as a repo that copied it holds it
+	const bugFile: unknown = JSON.parse(
+		readFileSync(new URL('../templates/workflows/bug.json', import.meta.url), 'utf8')
+	);
+	// the Templates section of the page, after the ledger
+	const section = (html: string) => {
+		const start = html.indexOf('<section class="wf-templates"');
+		if (start === -1) throw new Error('no Templates section');
+		return html.slice(start, html.indexOf('</section>', start));
+	};
+	// a template's line in the section, by its name
+	const rowOf = (html: string, name: string) => {
+		const start = html.indexOf(`<li id="template:${name}" class="wf-row">`);
+		if (start === -1) throw new Error(`no line for ${name}`);
+		const next = html.indexOf('<li id="template:', start + 1);
+		return html.slice(start, next === -1 ? undefined : next);
+	};
+	// the names in the section, in its order
+	const names = (html: string) => all(html, /<li id="template:([^"]+)" class="wf-row">/g);
+	const escapeText = (text: string) => String(escape(text));
+	// the Workflows page's content and a template page's, as the server draws them, with no port to open
+	const ledger = async () => String(await workflowsMain(root));
+	const templateOf = async (name: string) => {
+		const got = await templateMain(root, name);
+		if (got === null) throw new Error(`no template ${name}`);
+		return String(got.main);
+	};
+	const unescaped = (text: string) =>
+		text.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
+	// what a Copy JSON button puts on the clipboard
+	const copied = (html: string) => {
+		const got = /data-copy="([^"]*)"/.exec(html)?.[1];
+		if (got === undefined) throw new Error('no Copy JSON button');
+		return unescaped(got);
+	};
+
+	it('ships templates for the page to list, qa and security among them', () => {
+		expect(shipped.map((t) => t.name)).toEqual(expect.arrayContaining(['bug', 'qa', 'security']));
+		for (const t of shipped) expect(t.workflow.description, t.name).toMatch(/\S/);
+	});
+
+	it('lists each shipped template the repo lacks under the ledger, with its name, its description and a link to its map', async () => {
+		write(ALL_ON);
+		const html = await ledger();
+		expect(html.indexOf('<section class="wf-templates"')).toBeGreaterThan(
+			html.indexOf('<ol class="wf-ledger" aria-label="Workflows">')
+		);
+		const templates = section(html);
+		expect(templates).toContain('<h2 id="templates">Templates</h2>');
+		expect(names(templates)).toEqual(shipped.map((t) => t.name));
+		for (const t of shipped) {
+			const row = rowOf(templates, t.name);
+			expect(row).toContain(`<h3><a href="/workflows/templates/${t.name}">${t.name}</a></h3>`);
+			expect(row).toContain(`<p class="wf-desc">${escapeText(t.workflow.description ?? '')}</p>`);
+			expect(row).toContain('>Copy JSON</button>');
+		}
+		// a line is a name, a sentence and a button: the facts of Steps, model and sandbox are on the template's page
+		expect(rowOf(templates, 'security')).not.toContain('<dl');
+		const qa = await templateOf('qa');
+		expect(qa).toContain('cover-criteria');
+		expect(await templateOf('security')).toContain('<dt>Runs on</dt><dd><code>opus</code></dd>');
+		// the ledger's own lines are the repo's Workflows alone
+		expect(ids(html)).toEqual(['design', 'research']);
+	});
+
+	it('copies a template as its entry keyed by its name, which loads when pasted under workflows, with the ports its line asks for', async () => {
+		write(ALL_ON);
+		const templates = section(await ledger());
+		for (const t of shipped) {
+			const row = rowOf(templates, t.name);
+			const entry = copied(row);
+			expect(entry.startsWith(`"${t.name}": {`), t.name).toBe(true);
+			// a template that serves the app says what ports factory.json needs beside it
+			const ports = /<code>(&#34;ports&#34;: [^<]*)<\/code>/.exec(row)?.[1];
+			const base: object =
+				ports === undefined
+					? ALL_ON
+					: {
+							...ALL_ON,
+							...z.record(z.string(), z.unknown()).parse(JSON.parse(`{${unescaped(ports)}}`))
+						};
+			const pasted = `{${JSON.stringify(base).slice(1, -1).replace('"workflows":{', `"workflows":{${entry},`)}}`;
+			writeFileSync(join(root, 'factory.json'), pasted);
+			expect(loadConfig(root).workflows?.[t.name], t.name).toEqual(t.workflow);
+			write(ALL_ON);
+		}
+	});
+
+	it('says a template that serves the app needs ports, naming the variables its serve reads, until the repo has them', async () => {
+		write(ALL_ON);
+		const row = rowOf(section(await ledger()), 'design-review');
+		expect(row).toContain(
+			'<p class="wf-gets">It serves the app, so <code>factory.json</code> needs <code>&#34;ports&#34;: {&#34;count&#34;:1,&#34;env&#34;:[&#34;APP_PORT&#34;]}</code> beside it, or it does not load. Check that its <code>serve</code>, <code>npm run dev -- --port $APP_PORT</code>, runs this repo\'s app.</p>'
+		);
+		expect(rowOf(section(await ledger()), 'qa')).not.toContain('serves the app');
+		write({ ...ALL_ON, ports: { count: 1, env: ['APP_PORT'] } });
+		const held = rowOf(section(await ledger()), 'design-review');
+		expect(held).toContain('It serves the app. Check that its <code>serve</code>');
+		expect(held).not.toContain('needs <code>');
+		expect(await templateOf('design-review')).toContain(
+			'<p class="wm-line">It serves the app. Check that its <code>serve</code>'
+		);
+	});
+
+	it('marks a template the repo already has as added, linking to the repo’s map, after those it lacks', async () => {
+		write({ ...ALL_ON, workflows: { ...ALL_ON.workflows, bug: bugFile } });
+		const templates = section(await ledger());
+		const row = rowOf(templates, 'bug');
+		expect(row).toContain(
+			'<h3><a href="/workflows/bug">bug</a> <span class="wf-pill">added</span></h3>'
+		);
+		expect(row).not.toContain('Copy JSON');
+		expect(row).not.toContain('/workflows/templates/bug');
+		expect(names(templates).at(-1)).toBe('bug');
+		// the template's own map still says where the repo's is
+		expect(await templateOf('bug')).toContain(
+			'and added: <a href="/workflows/bug">this repo\'s bug</a>'
+		);
+	});
+
+	it('draws a template’s map as a Workflow’s page does, on the repo’s factory.json, with its entry to copy beside it', async () => {
+		write({ ...ALL_ON, review: { fixRounds: 2, model: 'haiku' } });
+		const main = await templateOf('qa');
+		expect(main).toContain(
+			'<h1>qa</h1> <span class="wf-pill">template</span> <span>shipped with Nightjar, not in this repo\'s factory.json</span>'
+		);
+		const qa = shipped.find((t) => t.name === 'qa');
+		expect(main).toContain(`<p class="wf-desc">${escapeText(qa?.workflow.description ?? '')}</p>`);
+		expect(main).toContain('<svg class="wm-svg" role="group" aria-label="Workflow map of qa"');
+		expect(boxes(main)).toEqual([
+			'Preflight',
+			'Build each Ticket',
+			'cover-criteria',
+			'Feedback round',
+			'Review',
+			'Review rounds',
+			'Draft pull request',
+			'Conflict fix',
+			'Pull-check fix',
+			'Publish'
+		]);
+		expect(main).toContain('<h2 id="own">What it adds to the loop</h2>');
+		// the repo's own settings: its Review's model
+		expect(main).toContain('<dt>Model</dt><dd>haiku</dd>');
+		// the entry, readable and selectable with JavaScript off, beside its button
+		expect(main).toContain(`<pre><code>${escapeText(qa?.entry ?? '')}</code></pre>`);
+		expect(copied(main)).toBe(qa?.entry);
+		expect(await templateMain(root, 'nope')).toBeNull();
+	});
+
+	it('serves a template’s map on its own route under /workflows, in the trail under Templates, and 404s a name no template has', async () => {
+		write(ALL_ON);
+		const got = await get('/workflows/templates/qa');
+		expect(got.status).toBe(200);
+		expect(got.text).toContain(
+			'<li><a href="/workflows">Workflows</a></li><li><a href="/workflows#templates">Templates</a></li><li><span aria-current="page">qa</span></li>'
+		);
+		for (const path of ['/workflows/templates/nope', '/workflows/templates/qa.json']) {
+			const missing = await get(path);
+			expect(missing.status, path).toBe(404);
+			expect(missing.text, path).toContain('See every template');
+		}
+		expect((await get('/workflows/templates/qa/x')).status).toBe(404);
+		expect((await get('/workflows/templates/%E0%A4%A')).status).toBe(404);
+	});
+
+	it('names each Copy JSON button from its visible words, and sends a refused copy on a line of the list to the template’s entry', async () => {
+		write(ALL_ON);
+		const templates = section(await ledger());
+		const row = rowOf(templates, 'qa');
+		expect(row).toContain('aria-label="Copy JSON of the qa template"');
+		expect(row).toContain('data-copy-else="/workflows/templates/qa#entry"');
+		// on the template's page the entry is beside the button, so a refused copy selects it there
+		const page = await templateOf('qa');
+		expect(page).toContain('aria-label="Copy JSON of the qa template"');
+		expect(page).not.toContain('data-copy-else');
+		expect(page).toContain('<section class="wf-entry" aria-labelledby="entry">');
+		expect(page).not.toContain('wf-card wf-entry');
+	});
+
+	it('keeps a repo’s Workflow named templates, or template:qa, off the ids of the Templates section and its lines', async () => {
+		write({
+			...ALL_ON,
+			workflows: { ...ALL_ON.workflows, templates: bugFile, 'template:qa': bugFile }
+		});
+		const html = await ledger();
+		const own = html.slice(0, html.indexOf('<section class="wf-templates"'));
+		expect(all(own, /<li class="wf-row" id="([^"]+)">/g)).toEqual([
+			'design',
+			'research',
+			'templates-2',
+			'template-qa'
+		]);
+		expect(all(html, /id="templates"/g)).toHaveLength(1);
+		expect(new Set(all(html, /<li [^>]*id="([^"]+)"/g)).size).toBe(
+			all(html, /<li [^>]*id="([^"]+)"/g).length
+		);
+	});
+
+	it('writes nothing: factory.json stays as it was, a write is refused, and the section needs no script', async () => {
+		write(ALL_ON);
+		const before = readFileSync(join(root, 'factory.json'), 'utf8');
+		const templates = section(await ledger());
+		await templateOf('security');
+		expect(readFileSync(join(root, 'factory.json'), 'utf8')).toBe(before);
+		expect(templates).not.toContain('<script');
+		expect(templates).not.toContain('<form');
+		// every name opens its map by a plain link, with no script
+		expect(all(templates, /<h3><a href="([^"]+)"/g)).toEqual(
+			shipped.map((t) => `/workflows/templates/${t.name}`)
+		);
+		// the server takes no write on a template's route
+		await get('/workflows/templates/security');
+		expect(readFileSync(join(root, 'factory.json'), 'utf8')).toBe(before);
+		for (const method of ['POST', 'PUT', 'DELETE'])
+			expect((await get('/workflows/templates/qa', method)).status, method).toBe(405);
+	});
+
+	it("draws a template's page in the Board's one stylesheet, with a rule for each class it draws", async () => {
+		write(ALL_ON);
+		const html = (await get('/workflows/templates/design-review')).text;
+		expect(html.split('<style>')[1]?.split('</style>')[0]).toBe(STYLE);
+		const classes = new Set(
+			[...(html.split('<body>')[1] ?? '').matchAll(/class="([^"]+)"/g)].flatMap((m) =>
+				(m[1] ?? '').split(' ')
+			)
+		);
+		expect(classes).toContain('wf-paste');
 		for (const c of classes) expect(STYLE, c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));
 	});
 });

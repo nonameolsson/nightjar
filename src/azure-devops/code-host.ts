@@ -106,6 +106,9 @@ const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
 
+// a repo, by the name Azure Repos spells it with
+const RepositorySchema = z.looseObject({ name: z.string() });
+
 // the labels on a pull request
 const LabelsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
 
@@ -563,6 +566,24 @@ export class AzureReposCodeHost implements CodeHost {
 			method: 'GET',
 			url: this.api.at(`${this.project}/_apis/git/repositories/${this.repo}?${API}`)
 		});
+	}
+
+	// The repo's name as Azure Repos spells it, which may differ in case from the name it was asked by; null when the project has no repo by that name.
+	async spelledName(): Promise<string | null> {
+		try {
+			const got = await this.api.parse(
+				`read the repo ${this.settings.repo}`,
+				{
+					method: 'GET',
+					url: this.api.at(`${this.project}/_apis/git/repositories/${this.repo}?${API}`)
+				},
+				RepositorySchema
+			);
+			return got.name;
+		} catch (fault) {
+			if (fault instanceof AzureDevOpsFailure && fault.status === 404) return null;
+			throw fault;
+		}
 	}
 
 	// The sign-in rides in git's environment as a header for Azure DevOps alone, never in a URL or a config file.
