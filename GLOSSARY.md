@@ -107,7 +107,7 @@ The state of a Feature whose pull request, one carrying Nightjar's `nightjar-fea
 _Avoid_: done, landed, shipped, completed
 
 **Stranded**:
-A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working, a Building or Paused Status note, or no Signal. A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
+A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working (the Go beside working counts: a Pause that died between putting the Go back and taking working off), a Building or Paused Status note, or no Signal (the Go without working is not: the run takes it in as work). A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
