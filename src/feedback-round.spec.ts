@@ -840,6 +840,26 @@ describe('the issues a person settled', () => {
 		expect(settled).toEqual([]);
 	});
 
+	it('keep the pick the first round answered when a later reply in its thread reads as another pick, answered by a later round or not', () => {
+		const answered = pickOn('comment:1', 'comment:5', 'B', 'keep the log line');
+		const later = {
+			...pickOn('comment:1', 'comment:7', 'A', 'quick question'),
+			at: '2026-01-02T00:00:00Z'
+		};
+		const question = { ...asked('comment:1', 'Gap?', later), picks: [answered, later] };
+		for (const answeredBy of [
+			new Map([['comment:5', 'abc1234']]),
+			new Map([
+				['comment:5', 'abc1234'],
+				['comment:7', 'def5678']
+			])
+		]) {
+			expect(
+				settledOf([question], answeredBy).map((s) => [s.choice.letter, s.note, s.commit])
+			).toEqual([['B', 'keep the log line', 'abc1234']]);
+		}
+	});
+
 	it('leave out an issue whose pick names a letter it has no Choice for', () => {
 		const settled = settledOf(
 			[asked('comment:1', 'Gap?', pickOn('comment:1', 'comment:5', 'D'))],

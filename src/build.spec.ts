@@ -9400,6 +9400,26 @@ describe('a Feedback round on the draft pull request', () => {
 				expect(body(world)).toContain('### Settled');
 			});
 
+			it('reads a reply in the thread after a round answered its pick as new Feedback, and the issue stays settled on the pick', async () => {
+				const world = makeWorld();
+				const { pull, again } = await opened(world);
+				const thread = await asked(world, pull);
+				say(world, pull, thread, 'B');
+				await again();
+				// its first word is A, a letter of the thread's Choices, but the thread's pick is answered
+				const follow = say(world, pull, thread, 'A quick question: why the log line?');
+				world.asked.length = 0;
+
+				await again();
+				const [req] = rounds(world);
+				expect(req?.feedback.map((f) => [f.id, f.pick])).toEqual([[follow, undefined]]);
+				expect(req?.questions).toBeUndefined();
+				const reviews = askedOf(world, 'review');
+				expect(reviews.length).toBeGreaterThan(0);
+				for (const review of reviews) expect(told(review)).toEqual([settled('')]);
+				expect(body(world)).toMatch(/### Settled\n\n- .*\n {2}Picked B: Write the entry/);
+			});
+
 			it('tells the Review nothing of an issue whose pick no round has answered', async () => {
 				const world = makeWorld();
 				const { pull, again } = await opened(world);
@@ -12153,6 +12173,21 @@ describe('a request for changes under --watch', () => {
 			await run();
 			expect(rounds(world)).toHaveLength(1);
 
+			await run();
+			await run(true);
+			expect(rounds(world)).toHaveLength(1);
+		});
+
+		it('starts nothing on a reply in a thread whose pick a Feedback round answered, which is new Feedback', async () => {
+			const world = makeWorld();
+			const { pull, run } = await opened(world);
+			const [thread] = await reviewed(world, pull);
+			if (thread === undefined) throw new Error('the Review started no thread');
+			pick(world, pull, thread, 'B');
+			await run();
+			expect(rounds(world)).toHaveLength(1);
+
+			pick(world, pull, thread, 'A quick question: why the log line?');
 			await run();
 			await run(true);
 			expect(rounds(world)).toHaveLength(1);

@@ -298,18 +298,25 @@ export function pickedInDecision(
 	return { ...reply, pick: { question: decision.id, letter, note: (said[3] ?? '').trim() } };
 }
 
-// Each asked question with its latest trusted pick among `feedback`, by time, the later of two at one moment as `feedback` lists them.
+// The latest of `picks` by time, the later of two at one moment as `picks` lists them; undefined for none.
+export const latestPick = (picks: readonly Feedback[]): Feedback | undefined =>
+	picks.reduce<Feedback | undefined>(
+		(last, f) => (last === undefined || f.at >= last.at ? f : last),
+		undefined
+	);
+
+// Each asked question with its trusted picks among `feedback`, oldest first, and the latest of them by time, the later of two at one moment as `feedback` lists them.
 export function questionsWith(
 	asked: readonly (AskedQuestion & { readonly id: string })[],
 	feedback: readonly Feedback[]
 ): ChoiceQuestion[] {
 	return asked.map((q) => {
-		const picks = feedback.filter((f) => f.trusted && f.pick?.question === q.id);
-		const latest = picks.reduce<Feedback | undefined>(
-			(last, f) => (last === undefined || f.at >= last.at ? f : last),
-			undefined
-		);
+		// a stable sort keeps two at one moment as `feedback` lists them
+		const picks = feedback
+			.filter((f) => f.trusted && f.pick?.question === q.id)
+			.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+		const latest = latestPick(picks);
 		const { id, problem, choices } = q;
-		return { id, problem, choices, ...(latest === undefined ? {} : { pick: latest }) };
+		return { id, problem, choices, picks, ...(latest === undefined ? {} : { pick: latest }) };
 	});
 }

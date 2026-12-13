@@ -119,6 +119,8 @@ export interface ChoiceQuestion {
 	readonly choices: readonly Choice[];
 	// the latest trusted Feedback that picks one of its Choices; left out while none does
 	readonly pick?: Feedback;
+	// every trusted Feedback that picks one of its Choices, oldest first, `pick` last: once a Feedback round answered one, a later reply in its thread is new Feedback and not a pick, which only the branch's trailers tell (`standingPick` in src/feedback-round.ts). Optional, so a Code host module written before it still loads; without it `pick` is read alone
+	readonly picks?: readonly Feedback[];
 }
 
 // Which Reviews' person's issues `questions` lists: those of the last Review posted, or of every one.

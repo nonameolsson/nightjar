@@ -14,12 +14,19 @@ import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
 import { bareLabel, type Settled } from './prompt.js';
+import { latestPick } from './review-threads.js';
 import { TRIES, type RunRound, type Stopped } from './session-runner.js';
 import type { WaitingComment } from './status-note.js';
 import type { Allowance, Entry } from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
-import { FEEDBACK_ASKED_TRAILER, FEEDBACK_TRAILER, trailersOf, type Worktree } from './worktree.js';
+import {
+	FEEDBACK_ASKED_TRAILER,
+	FEEDBACK_TRAILER,
+	feedbackIds,
+	trailersOf,
+	type Worktree
+} from './worktree.js';
 
 // A piece of feedback the round did not answer, and why.
 export interface Unanswered {
@@ -99,7 +106,7 @@ const NONE: FeedbackRoundEnd = { kind: 'none' };
 // The most characters of an answered piece of Feedback its round's Logbook entry keeps.
 export const FEEDBACK_TEXT_CHARS = 500;
 
-// The trusted feedback on the pull request that no Factory-Feedback trailer on the branch names.
+// The trusted feedback on the pull request that no Factory-Feedback trailer on the branch names. A reply that picks on a person's issue one of whose picks a trailer names already is new Feedback, with no pick (GLOSSARY.md, Choice).
 async function unanswered(
 	codeHost: CodeHost,
 	tree: FeedbackRoundContext['tree'],
@@ -108,8 +115,50 @@ async function unanswered(
 	if (codeHost.feedback === undefined) return [];
 	const answered = await tree.answeredFeedback();
 	// feedback from an author Nightjar does not trust never reaches the Coding agent
-	return (await codeHost.feedback(pull)).filter((f) => f.trusted && !answered.has(f.id));
+	const trusted = (await codeHost.feedback(pull)).filter((f) => f.trusted);
+	const closed = new Set(
+		trusted.flatMap((f) => (f.pick !== undefined && answered.has(f.id) ? [f.pick.question] : []))
+	);
+	return trusted
+		.filter((f) => !answered.has(f.id))
+		.map((f) => (f.pick !== undefined && closed.has(f.pick.question) ? withoutPick(f) : f));
 }
+
+// A piece of Feedback read as one that picks nothing.
+function withoutPick(f: Feedback): Feedback {
+	const { pick: _pick, ...rest } = f;
+	return rest;
+}
+
+// The pick that stands on a person's issue (GLOSSARY.md, Choice), given which commit's Factory-Feedback trailer names each answered piece of Feedback (`answeredBy`, undefined for one none names): once a round answered its picks, the latest pick that first round answered, `answered`, as every reply in its thread after it is new Feedback, even once a later round answers it; before that, its latest pick. Null while it has none. A Code host that lists no `picks` gives its `pick` alone.
+export function standingPick(
+	q: Pick<ChoiceQuestion, 'pick' | 'picks'>,
+	answeredBy: (id: string) => string | undefined
+): { readonly pick: Feedback; readonly answered: boolean } | null {
+	const picks = q.picks ?? (q.pick === undefined ? [] : [q.pick]);
+	const done = picks.filter((p) => answeredBy(p.id) !== undefined);
+	const first = done.reduce<Feedback | undefined>(
+		(early, p) => (early === undefined || p.at < early.at ? p : early),
+		undefined
+	);
+	if (first !== undefined) {
+		const round = answeredBy(first.id);
+		const acted = latestPick(done.filter((p) => answeredBy(p.id) === round)) ?? first;
+		return { pick: acted, answered: true };
+	}
+	const latest = latestPick(picks);
+	return latest === undefined ? null : { pick: latest, answered: false };
+}
+
+// Each feedback id the branch's Factory-Feedback trailers name, with the commit that names it, as its place among `commits`.
+const answeredIds = (commits: readonly PullCommit[]): Map<string, string> =>
+	new Map(
+		commits.flatMap((c, n) =>
+			feedbackIds(trailersOf(c.message).get(FEEDBACK_TRAILER) ?? '').map(
+				(id) => [id, String(n)] as const
+			)
+		)
+	);
 
 // The person's issue and the Choice a piece of Feedback picks.
 interface Picked {
@@ -409,28 +458,33 @@ export function newRequest(
 	return later.at(-1) ?? null;
 }
 
-// The pick that starts a Feedback round with no Go (GLOSSARY.md, Choice): the latest of the picks, once every person's issue with Choices of the last Review has one and at least one is later than the branch's last Feedback round, or after the pull request opened when it has had none. Null while some issue has no pick, or every pick is answered already, and for a Review with no such issue. A time that cannot be read is never later.
+// The pick that starts a Feedback round with no Go (GLOSSARY.md, Choice): the latest of the picks no round answered, once every person's issue with Choices of the last Review has a pick that stands (`standingPick`) and at least one unanswered pick is later than the branch's last Feedback round, or after the pull request opened when it has had none. Null while some issue has no pick, or every pick is answered already, and for a Review with no such issue. A reply in a thread whose pick a round answered is new Feedback, so it starts nothing here. A time that cannot be read is never later.
 export function newPicks(
-	questions: readonly Pick<ChoiceQuestion, 'pick'>[],
+	questions: readonly Pick<ChoiceQuestion, 'pick' | 'picks'>[],
 	commits: readonly PullCommit[]
 ): Feedback | null {
-	const picks = questions.map((q) => q.pick);
-	const given = picks.filter((p): p is Feedback => p !== undefined);
-	if (given.length === 0 || given.length < picks.length) return null;
+	const answered = answeredIds(commits);
+	const standing = questions.map((q) => standingPick(q, (id) => answered.get(id)));
+	const given = standing.filter((s) => s !== null);
+	if (given.length === 0 || given.length < standing.length) return null;
 	const { lastAt } = feedbackHistory(commits);
 	const since = lastAt === null ? -Infinity : Date.parse(lastAt);
-	if (!given.some((p) => Date.parse(p.at) > since)) return null;
-	return given.reduce((last, p) => (Date.parse(p.at) >= Date.parse(last.at) ? p : last));
+	const fresh = given
+		.filter((s) => !s.answered && Date.parse(s.pick.at) > since)
+		.map((s) => s.pick);
+	if (fresh.length === 0) return null;
+	return fresh.reduce((last, p) => (Date.parse(p.at) >= Date.parse(last.at) ? p : last));
 }
 
-// The person's issues of the Reviews posted on the pull request (`questions` with `every`, oldest first) that a Feedback round answered through a pick (GLOSSARY.md, Choice): those whose latest pick a branch's commit names in its `Factory-Feedback` trailer. `answeredBy` gives each answered piece of Feedback's id the short id of the commit that answered it. An issue with no pick, or whose latest pick no round has answered yet, is not settled. An issue two Reviews both raised shows once, as the later settled it.
+// The person's issues of the Reviews posted on the pull request (`questions` with `every`, oldest first) that a Feedback round answered through a pick (GLOSSARY.md, Choice): those one of whose picks a branch's commit names in its `Factory-Feedback` trailer, as the pick the first such round acted on (`standingPick`); a reply in its thread after that is new Feedback, answered or not, and leaves it settled as it was. `answeredBy` gives each answered piece of Feedback's id the short id of the commit that answered it. An issue with no pick, or whose picks no round has answered yet, is not settled. An issue two Reviews both raised shows once, as the later settled it.
 export function settledOf(
 	questions: readonly ChoiceQuestion[],
 	answeredBy: ReadonlyMap<string, string>
 ): Settled[] {
 	const found = new Map<string, Settled>();
 	for (const q of questions) {
-		const { pick } = q;
+		const standing = standingPick(q, (id) => answeredBy.get(id));
+		const pick = standing?.answered === true ? standing.pick : undefined;
 		const commit = pick === undefined ? undefined : answeredBy.get(pick.id);
 		const choice = q.choices.find((c) => c.letter === pick?.pick?.letter);
 		if (pick === undefined || commit === undefined || choice === undefined) continue;
