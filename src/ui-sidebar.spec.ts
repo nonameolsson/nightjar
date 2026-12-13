@@ -177,9 +177,41 @@ describe('the sidebar of nightjar ui', () => {
 		)[0];
 		expect(flow).toContain('body { height: auto; overflow: visible; }');
 		expect(flow).toContain('.side { align-self: start; }');
-		// the current entry on the sidebar's own grey, its icon in Ink
+		// the current entry on the sidebar's grey, or on a wash of its own place's hue where it has one, its words in Ink
 		expect(STYLE).toContain(
 			'.side a[aria-current="page"] { background: var(--side-on); color: var(--ink); font-weight: 500; }'
 		);
+		expect(STYLE).toContain(
+			'.side :is(a[data-view], .side-pages a)[aria-current="page"] { background: color-mix(in oklab, var(--nav) var(--nav-wash), var(--canvas)); }'
+		);
+	});
+});
+
+// Each place's icon and hue, wherever the place is named (DESIGN.md, the Drawn Icon Rule)
+describe('the places of nightjar ui', () => {
+	const PLACES = [...HASHES.map((h) => h.slice(1)), 'workflows', 'tracker', 'pull'];
+
+	it('names the open view in the run header, its icon on a wash of its hue, one head a view, shown only for the open one', async () => {
+		const page = await get('/');
+		const heads = [
+			...page.matchAll(
+				/<span class="view-head" data-place="(\w+)" aria-hidden="true"><i><\/i>([^<]*)<\/span>/g
+			)
+		];
+		expect(heads.map((m) => m[1])).toEqual(PLACES.slice(0, VIEWS.length));
+		expect(heads.map((m) => m[2])).toEqual(VIEWS);
+		expect(STYLE).toMatch(/^\.view-head \{[^}]*display: none;/m);
+		expect(STYLE).toContain('body:has(#panels[data-view="fleet"]) .view-head[data-place="fleet"]');
+	});
+
+	it('starts a trail at its place, and marks a link to a pull request or to the Tracker as that place', async () => {
+		const pages = await detailPages();
+		expect(pages.logbook).toContain('<li><a href="/#board" data-place="board">Board</a></li>');
+		expect(pages.workflow).toContain(
+			'<li><a href="/workflows" data-place="workflows">Workflows</a></li>'
+		);
+		const board = await get('/');
+		for (const m of board.matchAll(/<a class="act ext[^"]*"[^>]*>(Open pull request|Answer)<\/a>/g))
+			expect(m[0]).toMatch(m[1] === 'Answer' ? /data-place="tracker">/ : /data-place="pull">/);
 	});
 });

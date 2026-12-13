@@ -520,7 +520,7 @@ function header(
 		typeof account?.name === 'string' && account.name !== ''
 			? html` <span class="account">signed in as ${escape(account.name)}</span>`
 			: html``;
-	return html`<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}${HOW_BUTTONS}</header>${heldHtml(held)}`;
+	return html`<header>${VIEW_HEADS}<h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}${HOW_BUTTONS}</header>${heldHtml(held)}`;
 }
 
 // What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
@@ -815,7 +815,7 @@ function overviewPull(all: Features, links: Links): Html {
 // `plain`: an underlined link in its line, not a box, where the row's main action is another or nothing on the row asks to be pressed
 const pullLinkHtml = (url: string, text: Html = html`draft pull request`, plain = false) =>
 	safeUrl(url)
-		? html`<a class="act ext${plain ? ' plain' : ''}" href="${escape(url)}" ${EXTERNAL}>${text}</a>`
+		? html`<a class="act ext${plain ? ' plain' : ''}" href="${escape(url)}" ${EXTERNAL} data-place="pull">${text}</a>`
 		: escape(url);
 
 // What a Pull request card says it is asked: a person who asked for changes waits for the Go
@@ -1914,11 +1914,11 @@ function causeActions(
 			case 'answer':
 				return href === null
 					? html``
-					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(target))} on ${escape(onTracker(links))}">Answer</a>`;
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(target))} on ${escape(onTracker(links))}" data-place="tracker">Answer</a>`;
 			case 'tracker':
 				return href === null
 					? html``
-					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL}>Open on ${escape(onTracker(links))}</a>`;
+					: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="tracker">Open on ${escape(onTracker(links))}</a>`;
 			case 'pull':
 				return at.pull === undefined ? html`` : pullLinkHtml(at.pull, html`Open pull request`);
 			case 'go':
@@ -3687,6 +3687,14 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${THEME_SWITCH}</div>`;
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
+
+// Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts). The sidebar already says which view is current, so a screen reader hears it there
+const VIEW_HEADS = joinHtml(
+	VIEWS.map(
+		([v, word]) =>
+			html`<span class="view-head" data-place="${v}" aria-hidden="true"><i></i>${word}</span>`
+	)
+);
 
 // Each view's ? button, in the run header; the page shows the open view's (src/ui-style.ts)
 const HOW_BUTTONS = joinHtml(HOW_VIEWS.map((v) => howButton(v, true)));

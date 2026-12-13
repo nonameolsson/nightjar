@@ -7121,7 +7121,7 @@ describe('nightjar ui Logbook page', () => {
 			trackerCannotList: false
 		});
 		await open();
-		const answer = 'aria-label="Answer #261 on GitHub">Answer</a>';
+		const answer = 'aria-label="Answer #261 on GitHub" data-place="tracker">Answer</a>';
 		const line = (page: string) => page.split('<p class="lb-standing')[1]?.split('</p>')[0] ?? '';
 		expect((await get('/')).text).toContain(answer);
 		const asks = line((await get('/features/261')).text);

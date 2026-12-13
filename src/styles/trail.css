@@ -7,6 +7,7 @@
 .trail li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trail li + li::before { content: "›"; content: "›" / ""; color: var(--muted); }
 .trail a { color: var(--muted); display: block; line-height: 24px; max-width: 24rem; min-height: 24px; min-width: 0; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.trail a[data-place] { display: inline-flex; }
 .trail a:hover { color: var(--ink); text-decoration: underline; }
 .trail [aria-current="page"] { color: var(--ink); font-weight: 500; }
 #scroll { background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 12px 12px; border-top: 0; box-shadow: var(--shadow-panel); grid-area: main; margin: 0 var(--space-2) var(--space-2) 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

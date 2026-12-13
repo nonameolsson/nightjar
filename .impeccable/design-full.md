@@ -9,6 +9,13 @@ colors:
     surface-3: "#eeede9"
     side-hover: "#ecebe7"
     side-on: "#e6e5e0"
+    nav-orange: "#c2571a"
+    nav-blue: "#2f74b5"
+    nav-teal: "#13807a"
+    nav-purple: "#8a4fc0"
+    nav-green: "#2f8a3e"
+    nav-rose: "#c23d6e"
+    nav-brown: "#8b5e3c"
     ink: "#262522"
     muted: "#66655f"
     line: "#ebe9e5"
@@ -36,6 +43,13 @@ colors:
     surface-3: "#2b2b29"
     side-hover: "#1e1e1d"
     side-on: "#262625"
+    nav-orange: "#f0884a"
+    nav-blue: "#6aa6e8"
+    nav-teal: "#4cc2b6"
+    nav-purple: "#b48af0"
+    nav-green: "#6cc87c"
+    nav-rose: "#f07aa4"
+    nav-brown: "#c9a27f"
     ink: "#e6e5e1"
     muted: "#9e9d97"
     line: "#2b2b29"
@@ -136,7 +150,7 @@ components:
     textColor: "{colors.light.ink}"
   nav-icon:
     size: "16px"
-    textColor: "{colors.light.muted}"
+    textColor: "{colors.light.nav-orange}"
   theme-switch:
     backgroundColor: "{colors.light.surface-3}"
     rounded: "{rounded.lg}"
@@ -246,7 +260,8 @@ Each Mat, band and Table group sets its hue once, through `--h`, and its field, 
 - **Paper** (`bg`): the content panel, cards, rows, Today's lists, the drawer and every outlined button.
 - **Surface 2, Paper Wash** (`surface-2`): the Mats' columns, a Table group head's ground, a hovered row, meters, the drawer's move box, code blocks.
 - **Surface 3, Paper Shade** (`surface-3`): the theme switch's track, the run header's state chip, a pressed chip, the `default` pill, inline code.
-- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and the current one.
+- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and a current entry with no hue of its own (a Handbook Article); a view's current entry takes its own hue's wash instead.
+- **Sidebar hues** (`nav-orange`, `nav-blue`, `nav-teal`, `nav-purple`, `nav-green`, `nav-rose`, `nav-brown`): one per place in the sidebar, its icon's colour and, at `--nav-wash`, its current entry's field. Wayfinding only: no state is told by them.
 - **Ink** (`ink`): text, the Merged disc and the person's next-mover disc. **Muted** (`muted`): secondary text, labels, meta, the sidebar's icons.
 - **Hairline** (`line`): every rule and border. **Hairline Strong** (`line-strong`): an outlined button's edge, a card's hover edge and the **?** button's ring. **Pending** (`pending`): the dashed ring of a waiting Ticket, the not-reached and not-needed Steps-bar segments, the dashed edge of a map box the repo turns off.
 - **On Fill** (`on-fill`): the check and bang drawn inside a filled mark.
@@ -339,7 +354,7 @@ Native and restrained: every control is the platform face on Paper, a text butto
 
 One sidebar on every page, drawn by one function given the page it is on, so a person reading a Logbook can still go to any view. It is one `nav` landmark, after the skip link and before the panel. In source order: the mark (the app icon's crescent cut from an 8px-radius tile in the accent, 20px, beside "nightjar" at 14px, 600); the views under no label (Today, Board, Table, Overview, Fleet, Measures, Survey), each a link to its view's own URL (`/#today` … `/#survey`), so a view can be bookmarked and Back returns to the last one; then, only when the run builds in more than one repo, **Repos** (the one labelled section, 12px, 500 Muted), each repo's name with its need-you count, opening the Fleet filtered to it, a long list scrolling in its own section and a native select below 1100px; then Workflows; and at its foot the Tracker and pull requests, led away by the opens-elsewhere mask and read as "opens in a new tab", over the theme switch. The Handbook (`/handbook`) has its own sidebar on the Canvas: the way back first, then the Articles by group.
 
-An entry is 30px high (44px on touch), 8px side padding (14px on touch), 6px radius, 10px between its icon and its words, in Ink; hover steps to Sidebar Hover in 120ms; the current entry (`aria-current="page"`) is on Sidebar On at 500, its icon in the accent. Each entry carries a 16px line icon on one 1.5 stroke, drawn as a CSS mask in Muted (The Drawn Icon Rule), so the markup stays the entry's words; no emoji or glyph stands in for an icon. The sidebar has no collapse button and no rule of its own; only the window's width changes its shape.
+An entry is 30px high (44px on touch), 8px side padding (14px on touch), 6px radius, 10px between its icon and its words, in Ink; hover steps to Sidebar Hover in 120ms; the current entry (`aria-current="page"`) is on a wash of its own hue at 500, its words in Ink. Each entry carries a 16px line icon on one 1.5 stroke, drawn as a CSS mask in its place's hue (The Drawn Icon Rule); the same icon in the same hue marks the place wherever it is named (the open view's head in the run header, a trail's start, How this works, a link to a pull request or the Tracker), so the markup stays the entry's words; no emoji or glyph stands in for an icon. The sidebar has no collapse button and no rule of its own; only the window's width changes its shape.
 
 **Theme switch.** The sidebar's foot holds one segmented switch (The Theme Switch Rule): a Surface 3 track, 8px radius, 2px padding, 2px gaps, holding System, Light and Dark as 24px icon buttons (14px icons, 6px radius), each with its word for a screen reader; the pressed one is on Paper with the card shadow in Ink. System follows the machine's scheme; the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (`src/browser/theme.ts`) before the body is drawn.
 
