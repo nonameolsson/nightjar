@@ -6,6 +6,7 @@ import { PROOF_FILES, type TestsConfig } from './config.js';
 import { DEFAULT_LOAD_FAILURE } from './gate.js';
 import type { Env } from './git.js';
 import type { LogbookEntry } from './logbook.js';
+import { criterionKey } from './prompt.js';
 import type { ItemId } from './tracker.js';
 import { GitFailure, type OpenBaseWorktree, type TestShown, type TicketTest } from './worktree.js';
 
@@ -53,13 +54,6 @@ export function testsToProve(
 		.map((entry) => ({ entry, files: changed.filter((file) => entryOf(file, tests) === entry) }))
 		.filter((group) => group.files.length > 0);
 }
-
-// A criterion with spacing, list marker and checkbox ignored, so a copy matches.
-const criterionKey = (text: string): string =>
-	text
-		.replace(/^\s*(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/, '')
-		.replace(/\s+/g, ' ')
-		.trim();
 
 // The answer's `tests` entries kept: a covered file with one of the Ticket's criteria, first entry per file.
 export function keptTests(

@@ -21,6 +21,7 @@ import type {
 	PullState,
 	ChoiceQuestion,
 	QuestionScope,
+	PushProtection,
 	ReleaseState,
 	Review
 } from '../code-host.js';
@@ -40,6 +41,7 @@ import {
 	threadText,
 	type AskedDecision
 } from '../review-threads.js';
+import { SecretRefused, type SecretSpot } from '../secret-refused.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import type { DiffFile } from '../contract/code-host.js';
@@ -136,8 +138,14 @@ export class FakeCodeHost implements CodeHost {
 	// a push that fails as a network or auth fault would, with `why`; `lands` is one whose commits reached the branch first
 	failPushes: { readonly why: string; readonly lands: boolean } | null = null;
 
+	// a push the host refuses because it holds a secret at these places, as GitHub's push protection does; nothing lands
+	refusePushesForSecret: readonly SecretSpot[] | null = null;
+
 	// a new head commit has its Pull checks queued, as a real Code host starts them on a push
 	push = (folder: string, branch: string): Promise<void> => {
+		if (this.refusePushesForSecret !== null) {
+			return Promise.reject(new SecretRefused('The fake Code host', this.refusePushesForSecret));
+		}
 		const fault = this.failPushes;
 		if (fault !== null && !fault.lands) return Promise.reject(new Error(fault.why));
 		// never forced: a branch holding a commit the push lacks rejects it, as git does
@@ -276,6 +284,15 @@ export class FakeCodeHost implements CodeHost {
 	// what the host's own checks say of the commit, which a person's or a pull request's makes no difference to
 	setCommitChecks(commit: string, state: CommitCheckState): void {
 		this.commitStates.set(commit, state);
+	}
+
+	private protection: PushProtection = 'unknown';
+
+	// what the repo's settings say of push protection; unknown until a spec sets it
+	pushProtection = (): Promise<PushProtection> => Promise.resolve(this.protection);
+
+	setPushProtection(state: PushProtection): void {
+		this.protection = state;
 	}
 
 	// none until a spec sets it, so the fake shows the Evidence as a Code host written before it does

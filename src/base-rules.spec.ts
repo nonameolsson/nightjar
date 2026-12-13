@@ -4,10 +4,22 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { gitShow, loadReviewRules, type BaseReader } from './base-rules.js';
+import { gitShow, loadReviewRules, reviewRuleFiles, type BaseReader } from './base-rules.js';
 import { ConfigError } from './config.js';
 
 vi.setConfig({ testTimeout: 30_000 });
+
+describe('the files the Review reads its rules from', () => {
+	it('are the standards file, CLAUDE.md, AGENTS.md and the rules file factory.json names, which the Tripwire check guards', () => {
+		expect(reviewRuleFiles()).toEqual(['CODING_STANDARDS.md', 'CLAUDE.md', 'AGENTS.md']);
+		expect(reviewRuleFiles({ standards: 'docs/standards.md', rules: 'docs/rules.md' })).toEqual([
+			'docs/standards.md',
+			'CLAUDE.md',
+			'AGENTS.md',
+			'docs/rules.md'
+		]);
+	});
+});
 
 const baseWith =
 	(files: Readonly<Record<string, string>>): BaseReader =>

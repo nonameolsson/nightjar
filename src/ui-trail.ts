@@ -1,10 +1,10 @@
 // The trail in the head of a Logbook, Session or Workflow page: the way back to where the person came from, now that the sidebar holds the views and the pages hold no "Back to the Board". It starts at the view a link named in `?from=` (the Board when none, or one the page does not have), goes through the Feature's Logbook, and ends at the page itself, as text.
 import { escape, html, joinHtml, type Html } from './html.js';
 import { sessionFeatureLink, sessionLogbookLink } from './ui-session-head.js';
-import { featureHref } from './ui-links.js';
+import { featureHref, sessionHref } from './ui-links.js';
 import { TRAIL_START, viewWord, type View } from './ui-views.js';
 import type { SessionWhere } from './session-where.js';
-import { WORKFLOWS_PATH } from './ui-workflows.js';
+import { TEMPLATES_HREF, WORKFLOWS_PATH } from './ui-workflows.js';
 import { idText } from './view-text.js';
 
 // One part of a trail: its words and where it goes; no `href` is the page itself
@@ -63,6 +63,33 @@ export function sessionTrail(
 	]);
 }
 
+// Two tries compared go through the first one's page: `Board › #264 SSO › Logbook › Session › Compare`, its Session the way back to the try the person compared from.
+export function compareTrail(
+	where: SessionWhere | null,
+	title: string | undefined,
+	from: View | undefined,
+	session: string
+): Html {
+	const feature = where?.feature ?? null;
+	const own = { text: 'Session', href: sessionHref(session, from) };
+	if (feature === null) return trail([start(from), own, { text: 'Compare' }]);
+	return trail([
+		start(from),
+		{ text: featureText(feature, title), href: sessionFeatureLink(feature, where, from) },
+		{ text: 'Logbook', href: sessionLogbookLink(feature, where, from) },
+		own,
+		{ text: 'Compare' }
+	]);
+}
+
 // One Workflow's page: `Workflows › design-review`
 export const workflowTrail = (name: string): Html =>
 	trail([{ text: 'Workflows', href: escape(WORKFLOWS_PATH) }, { text: name }]);
+
+// A shipped Workflow template's page: `Workflows › Templates › qa`
+export const templateTrail = (name: string): Html =>
+	trail([
+		{ text: 'Workflows', href: escape(WORKFLOWS_PATH) },
+		{ text: 'Templates', href: escape(TEMPLATES_HREF) },
+		{ text: name }
+	]);

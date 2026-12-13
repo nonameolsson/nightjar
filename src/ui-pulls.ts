@@ -7,7 +7,7 @@ import { nightjarPulls, type CodeHost, type NightjarDraft, type OpenPull } from 
 import { newRequest } from './feedback-round.js';
 import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
-import { publishedByNightjar, publishMarkOf } from './publish.js';
+import { markPublishable, publishedByNightjar, publishMarkOf } from './publish.js';
 import { why } from './say.js';
 import { MERGED_DAYS, draftOf, draftsOf, type History, type PullFact } from './standing.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
@@ -103,13 +103,11 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 	const d = drafts?.find((x) => x.pull.id === p.pull.id);
 	const feature = featureOfBody(p.body);
 	const checks = d === undefined ? undefined : checksOf(d);
-	const mark = d === undefined ? null : publishMarkOf(d.body);
 	// a draft whose Publish is yet to come
 	const publish =
 		d !== undefined &&
 		!publishedByNightjar(d.body) &&
-		mark?.complete === true &&
-		mark.approved &&
+		markPublishable(publishMarkOf(d.body)) &&
 		!d.personEngaged &&
 		checks !== 'red' &&
 		d.conflicts !== 'yes';

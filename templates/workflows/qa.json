@@ -1,0 +1,13 @@
+{
+	"description": "Has each Ticket built test-first, then adds a test for each acceptance criterion no test covers. Pick it for a Feature that must leave the change covered, as a QA engineer would.",
+	"prompt": "Build this Ticket test-first:\n\n1. Before you change any code, write a test for each acceptance criterion of this Ticket, in the repo's own test setup and beside the code it covers. Test behaviour through the code's public interface, not its internals.\n2. Run the tests and see each one fail, for the reason its criterion describes. A test that passes before the change, or fails for another reason, does not show its criterion: change it until it does.\n3. Write the code that makes them pass, and run them again. Fix the code, not the test.\n4. Keep the tests in the change.\n5. In your final answer, say which test covers which criterion, and how you saw each one fail and then pass.",
+	"steps": [
+		{
+			"name": "cover-criteria",
+			"description": "Adds a test for each acceptance criterion of the Feature's Tickets that no test covers yet, and changes no code but tests.",
+			"point": "afterAllTickets",
+			"prompt": "Make sure every acceptance criterion of this Feature's Tickets has a test.\n\n1. Read the acceptance criteria of each Ticket listed above, then the Feature's diff and the tests beside the code it touches, in the repo's own test setup.\n2. For each criterion, find the test that would fail if the criterion stopped holding. A test that only runs the code, with no assertion on what the criterion says, does not count.\n3. For each criterion with no such test, write one, in the repo's own test setup, beside the tests that are already there, in their style. Test behaviour through the code's public interface, not its internals.\n4. Run each new test and see it pass. Then break the code it covers on purpose, see the test fail, and put the code back: a test that passes either way proves nothing, so change it until it fails.\n5. Change only tests: no code, no config. When a test shows the code does not meet its criterion, leave the code as it is, and write it in a Markdown file in the notes folder: the criterion, the test, and what the test shows.\n6. In your final answer, say which criteria you covered, which already had a test, and which the code does not meet.",
+			"budgetUsd": 5
+		}
+	]
+}

@@ -60,6 +60,10 @@ _Avoid_: lane, worker, runner, thread
 A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, set the model and effort the Feature builds on in place of the repo's defaults, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
 _Avoid_: Flow, pipeline, process
 
+**Workflow template**:
+A Workflow Nightjar ships in `templates/workflows/`, which a repo copies into `factory.json` under `workflows`. A copy, never a reference, so a Nightjar upgrade never changes a repo's Sessions unseen; the Workflows page of `nightjar ui` lists them with a Copy JSON button.
+_Avoid_: role, bot, preset, persona
+
 **Step**:
 One instruction in a Workflow, given to the Coding agent at a fixed point in a build: after each Ticket, or after all Tickets.
 _Avoid_: Stage, phase, hook, task
@@ -107,7 +111,7 @@ The state of a Feature whose pull request, one carrying Nightjar's `nightjar-fea
 _Avoid_: done, landed, shipped, completed
 
 **Stranded**:
-A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working, a Building or Paused Status note, or no Signal. A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
+A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working (the Go beside working counts: a Pause that died between putting the Go back and taking working off), a Building or Paused Status note, or no Signal (the Go without working is not: the run takes it in as work). A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
@@ -236,7 +240,7 @@ The one Feature per repo that tells a person the base is red: made by Nightjar t
 _Avoid_: alert, base-red issue, base report
 
 **Proof run**:
-The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run, and the draft's Proof section shows beside it the acceptance criterion the Ticket's Session says it shows, when it named one that is the Ticket's (kept as a `Factory-Test` trailer on the Ticket's commit). It needs `tests` in `factory.json`, and is advisory: it changes no Signal, verdict or Publish.
+The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run, and the draft's Proof section shows beside it the acceptance criterion the Ticket's Session says it shows, when it named one that is the Ticket's (kept as a `Factory-Test` trailer on the Ticket's commit). It needs `tests` in `factory.json`, and it stops no build: it changes no Signal and no Publish. It reaches the Review in one way: an acceptance criterion the Spec axis calls met, where every file the Proof run shows beside it is not proven, counts as unverified, as one the axis calls unverified does. Either becomes an `agent` issue that holds the verdict and goes to a Review round, and a decline reaches the person like any declined issue.
 _Avoid_: baseline test, mutation test, test validation
 
 **Proof round**:
@@ -316,7 +320,7 @@ A change that no Ticket or the Feature asked for to a guarded file or pattern, s
 _Avoid_: guard, unasked change, red flag, safety check
 
 **Publish**:
-Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.
+Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, no Tripwire holds it, its Pull checks are green and no person has engaged. A Tripwire is lifted by the Feature or a Ticket naming its file; while one holds, the hidden mark the build writes in the body says so and Publish leaves the draft. Nightjar never turns a pull request back into a draft, and never merges one.
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
 
 **Evidence**:

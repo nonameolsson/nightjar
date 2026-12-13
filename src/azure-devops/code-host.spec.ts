@@ -151,6 +151,17 @@ describe('AzureReposCodeHost', () => {
 		);
 	});
 
+	it('reads the name Azure Repos spells a repo with, whatever case it was asked by, and none for a repo the project lacks', async () => {
+		const ado = world();
+		ado.repository('Other-App');
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const named = (repo: string) =>
+			new AzureReposCodeHost(api, { project: 'Fabrikam', repo, referencesAs: 'text' }, noGit);
+		expect(await named('other-app').spelledName()).toBe('Other-App');
+		expect(await named('OTHER-APP').spelledName()).toBe('Other-App');
+		expect(await named('missing-app').spelledName()).toBeNull();
+	});
+
 	it('cuts a body to what Azure Repos keeps, and never cuts the references', async () => {
 		const ado = world();
 		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
@@ -848,6 +859,18 @@ describe('AzureReposCodeHost.releaseState', () => {
 		const pull = await open('factory/1-a');
 		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
 		expect(await host.releaseState(pull)).toBe('not yet');
+	});
+});
+
+describe('AzureReposCodeHost.pushProtection', () => {
+	it('says unknown, as Nightjar reads no Advanced Security setting', async () => {
+		const api = new AzureDevOpsApi('contoso', tokens(), world().request);
+		const host: CodeHost = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'work items' },
+			noGit
+		);
+		expect(await host.pushProtection?.()).toBe('unknown');
 	});
 });
 

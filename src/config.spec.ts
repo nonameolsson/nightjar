@@ -404,6 +404,32 @@ describe('loadConfig', () => {
 		expect(refusal()).toContain(`factory.json: ${said}`);
 	});
 
+	it("loads the repo's own guarded globs of tripwires, and sets none by itself", () => {
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('tripwires');
+		write({ ...VALID, tripwires: ['migrations/**', 'infra/**'] });
+		expect(loadConfig(root).tripwires).toEqual(['migrations/**', 'infra/**']);
+	});
+
+	it.each([
+		['an absolute glob', '/etc/**'],
+		['a glob that leaves the repo', '../other/**'],
+		['a glob with .. inside', 'a/../../b/**']
+	])('refuses a tripwires entry that is %s, naming it', (_, glob) => {
+		write({ ...VALID, tripwires: ['migrations/**', glob] });
+		const said = refusal();
+		expect(said).toContain('factory.json: tripwires.1: ');
+		expect(said).toContain(JSON.stringify(glob));
+	});
+
+	it.each([
+		['an empty list', []],
+		['an empty glob', [' ']]
+	])('refuses tripwires with %s', (_, tripwires) => {
+		write({ ...VALID, tripwires });
+		expect(refusal()).toMatch(/^factory\.json: tripwires/m);
+	});
+
 	it('loads a quick check, sets none by itself, and refuses an empty one', () => {
 		write(VALID);
 		expect(loadConfig(root)).not.toHaveProperty('quickCheck');
@@ -1171,7 +1197,9 @@ describe('workflows', () => {
 			'A security change: pick it for auth work.'
 		);
 		write({ ...VALID, workflows: { w: { description: ' ', steps: [step] } } });
-		expect(refusal()).toContain('description: description is empty');
+		expect(refusal()).toContain('description: description is one line');
+		write({ ...VALID, workflows: { w: { description: 'one\ntwo', steps: [step] } } });
+		expect(refusal()).toContain('description: description is one line');
 		write({ ...VALID, workflows: WORKFLOWS });
 		expect(loadConfig(root).workflows?.['design-review']).not.toHaveProperty('description');
 	});
@@ -1381,7 +1409,7 @@ describe('workflows', () => {
 		}
 	);
 
-	it('describes every recipe Nightjar ships in one line, and sets no model or effort on the Workflow', () => {
+	it('describes every recipe Nightjar ships in one line, and sets a model on the Workflow only where it is the point of it', () => {
 		const dir = new URL('../templates/workflows/', import.meta.url);
 		const names = readdirSync(dir).filter((file) => file.endsWith('.json'));
 		expect(names.length).toBeGreaterThan(0);
@@ -1392,10 +1420,58 @@ describe('workflows', () => {
 				.parse(JSON.parse(readFileSync(new URL(file, dir), 'utf8')));
 			expect(flow.description, file).toMatch(/\S/);
 			expect(flow.description, file).not.toContain('\n');
-			// a recipe that needs a model sets it on its Step, as code-review does
-			expect(flow, file).not.toHaveProperty('model');
+			// a recipe that needs a model sets it on its Step, as code-review does; only security sets one on the Workflow
+			if (file === 'security.json') expect(flow, file).toHaveProperty('model');
+			else expect(flow, file).not.toHaveProperty('model');
 			expect(flow, file).not.toHaveProperty('effort');
 		}
+	});
+
+	it('accepts the qa Workflow Nightjar ships: each Ticket built test-first, then a test for each acceptance criterion that has none, on any machine', () => {
+		const qa: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/qa.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { qa } });
+		const flow = loadConfig(root).workflows?.qa;
+		expect(flow?.description).toMatch(/\S/);
+		expect(flow).not.toHaveProperty('output');
+		// nothing widens a Session: it runs the same on macOS, Linux and WSL2
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		const prompt = flow?.prompt ?? '';
+		expect(prompt).toMatch(/test-first/);
+		expect(prompt).toMatch(/Before you change any code/);
+		expect(prompt).toMatch(/each acceptance criterion/);
+		expect(prompt).toMatch(/see each one fail/);
+		// no skill, which a headless Session may not load
+		expect(prompt).not.toMatch(/(^|\s)\/[a-z]/);
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([
+			['cover-criteria', 'afterAllTickets']
+		]);
+		const [cover] = flow?.steps ?? [];
+		expect(cover?.description).toBeTruthy();
+		// inline: a repo copies one file
+		expect(cover?.prompt).not.toMatch(/^@/);
+		expect(cover?.prompt).not.toMatch(/(^|\s)\/[a-z]/);
+		expect(cover?.prompt).toMatch(/acceptance criteria of each Ticket/);
+		expect(cover?.prompt).toMatch(/Change only tests/);
+		expect(cover?.budgetUsd).toBeGreaterThan(0);
+	});
+
+	it('sets a stronger model on the security Workflow Nightjar ships, and holds no Feature back with it: its Steps are advisory', () => {
+		const security: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/security.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, model: 'sonnet', workflows: { security } });
+		const flow = loadConfig(root).workflows?.security;
+		expect(flow?.model).toBe('opus');
+		expect(flow).not.toHaveProperty('effort');
+		const [scan] = flow?.steps ?? [];
+		expect(scan?.point).toBe('afterAllTickets');
+		expect(scan?.prompt).toMatch(/notes folder/);
+		expect(scan?.prompt).toMatch(/worst first/);
+		expect(scan?.prompt).toMatch(/Change no file/);
 	});
 
 	it('reviews on a model of its own in the code-review recipe, for a second opinion on the build, and fixes on the default', () => {

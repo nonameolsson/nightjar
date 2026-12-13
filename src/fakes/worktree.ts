@@ -15,6 +15,7 @@ import {
 	pushAttemptBranch,
 	pullFixCommitMessage,
 	reviewCommitMessage,
+	secretAttemptBranch,
 	stepCommitMessage,
 	ticketAssumptionsOf,
 	ticketCommitMessage,
@@ -30,8 +31,10 @@ import {
 	type StepCommit,
 	type TakeOf,
 	type TestShown,
+	type BranchChanges,
 	type Worktree
 } from '../worktree.js';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { PULL_LOGS, pullLogPath } from '../check.js';
@@ -467,6 +470,16 @@ class MemoryWorktree implements Worktree {
 		return Promise.resolve(side);
 	};
 
+	// a copy of the branch's commits, files and all; the branch stays as it is
+	setAsideSecret = () => {
+		const side = secretAttemptBranch(this.at.branch);
+		this.sides.set(
+			side,
+			this.folder.commits.flatMap((c) => [...c.files.keys()])
+		);
+		return Promise.resolve(side);
+	};
+
 	headTrailers = (): Promise<ReadonlyMap<string, string>> => {
 		const head = this.folder.commits.at(-1);
 		return Promise.resolve(head === undefined ? new Map() : trailersOf(head.message));
@@ -631,6 +644,32 @@ class MemoryWorktree implements Worktree {
 		return Promise.resolve(
 			[...new Set(own.flatMap((c) => [...c.files.keys()]))].filter((f) => onBase.has(f)).sort()
 		);
+	};
+
+	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; the model deletes no file.
+	branchChanges = (): Promise<BranchChanges> => {
+		const onBase = new Map<string, string>();
+		for (const c of this.base.slice(0, this.holdsOfBase()))
+			for (const [file, text] of c) onBase.set(file, text);
+		const latest = new Map<string, string>();
+		for (const c of this.folder.commits)
+			for (const [file, text] of c.files) if (onBase.get(file) !== text) latest.set(file, text);
+		const files = [...latest.keys()].sort();
+		return Promise.resolve({
+			changed: files.map((file) => ({
+				file,
+				content: createHash('sha1')
+					.update(latest.get(file) ?? '')
+					.digest('hex')
+			})),
+			added: files.flatMap((file) => {
+				const before = new Set((onBase.get(file) ?? '').split('\n'));
+				return (latest.get(file) ?? '')
+					.split('\n')
+					.map((text, i) => ({ file, line: i + 1, text }))
+					.filter((l) => l.text !== '' && !before.has(l.text));
+			})
+		});
 	};
 
 	discard(before: string, ticket: string) {

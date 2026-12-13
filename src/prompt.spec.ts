@@ -36,9 +36,11 @@ import {
 	specPrompt,
 	standardsPrompt,
 	stepPrompt,
+	agentIssues,
 	type AxisReview,
 	type ReviewIssue
 } from './prompt.js';
+import type { ProofResult } from './proof.js';
 import { waitingCommentText } from './status-note.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
@@ -436,9 +438,79 @@ describe('joinAxes criteria', () => {
 		expect(review?.criteria).toEqual([unmet]);
 	});
 
-	it('approves when every criterion is met or unverified', () => {
-		const spec = { ...clean, criteria: [{ ...unmet, status: 'unverified' }] } as const;
+	const met = { ...unmet, status: 'met' } as const;
+	const unverified = { ...unmet, status: 'unverified' } as const;
+	const proof = (verdict: ProofResult['verdict'], file = 'a.spec.ts'): ProofResult => ({
+		ticket: '1',
+		file,
+		verdict,
+		criterion: '- [ ] c'
+	});
+
+	it('approves when every criterion is met', () => {
+		const spec = { ...clean, criteria: [met] } as const;
 		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
+	});
+
+	it('asks for changes on an unverified criterion, as an agent issue of the Spec axis', () => {
+		const spec = { ...clean, criteria: [unverified] } as const;
+		const review = joinAxes({ standards: clean, spec });
+		expect(review?.verdict).toBe('changes');
+		expect(review?.issues).toHaveLength(1);
+		expect(review?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec', file: '#1' });
+		expect(review?.issues[0]?.problem).toContain('"c"');
+		expect(agentIssues(review?.issues ?? [])).toHaveLength(1);
+	});
+
+	it('counts a met criterion whose only Proof files are not proven as unverified', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		const review = joinAxes({ standards: clean, spec }, [
+			proof('not proven'),
+			proof('not proven', 'b.spec.ts')
+		]);
+		expect(review?.verdict).toBe('changes');
+		expect(review?.issues).toHaveLength(1);
+		expect(review?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec', file: 'a.spec.ts' });
+		expect(review?.issues[0]?.problem).toContain('a.spec.ts, b.spec.ts');
+	});
+
+	it('adds no issue to a met criterion with a proven file among its Proof results', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		expect(
+			joinAxes({ standards: clean, spec }, [proof('not proven'), proof('proven', 'b.spec.ts')])
+				?.verdict
+		).toBe('approve');
+	});
+
+	it('adds no issue to a met criterion with no Proof result that names it', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
+		const other = { ...proof('not proven'), criterion: 'another' };
+		expect(joinAxes({ standards: clean, spec }, [other])?.verdict).toBe('approve');
+		expect(
+			joinAxes({ standards: clean, spec }, [{ ...proof('not proven'), ticket: '2' }])?.verdict
+		).toBe('approve');
+	});
+
+	it('leaves a not met criterion to the issue the axis lists, adding none', () => {
+		const spec = { ...clean, criteria: [unmet] } as const;
+		expect(joinAxes({ standards: clean, spec })?.issues).toEqual([]);
+	});
+
+	it('does not raise again an unverified criterion a Review round declined', () => {
+		const spec = { ...clean, criteria: [unverified] } as const;
+		const [issue] = joinAxes({ standards: clean, spec })?.issues ?? [];
+		if (issue === undefined) throw new Error('no issue');
+		const review = joinAxes({ standards: clean, spec }, [], [{ ...issue, reason: 'it is shown' }]);
+		expect(review?.verdict).toBe('approve');
+		expect(review?.issues).toEqual([]);
+	});
+
+	it('leaves a Feature with no criteria as it was', () => {
+		expect(joinAxes({ standards: clean, spec: clean }, [proof('not proven')])).toMatchObject({
+			verdict: 'approve',
+			issues: []
+		});
 	});
 });
 

@@ -98,7 +98,7 @@ import {
 	type ReviewIssue,
 	type Settled
 } from './prompt.js';
-import { markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
+import { markPublishable, markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
 import type { Entry, ModelUsage, Spend } from './spend.js';
 import type { WorkflowConfig } from './workflow.js';
 import type { Served } from './serve.js';
@@ -3244,7 +3244,7 @@ describe('buildFeature', () => {
 			await buildFeature(deps(world), setup(world), '1');
 
 			const body = world.host.pulls[0]?.body ?? '';
-			expect(publishMarkOf(body)).toEqual({ complete: false, approved: true });
+			expect(publishMarkOf(body)).toEqual({ complete: false, approved: true, tripwire: false });
 			const section = body.split('## Red on the base too')[1]?.split('\n## ')[0] ?? '';
 			expect(section).toContain(`\`${BASE}\``);
 			expect(section).toContain(`- ${OTHER_TEST}`);
@@ -5728,21 +5728,21 @@ describe('the publish mark in the pull request', () => {
 	it('says complete and approved when every Ticket is built, the check is green and the Review approves', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
-		expect(mark(world)).toEqual({ complete: true, approved: true });
+		expect(mark(world)).toEqual({ complete: true, approved: true, tripwire: false });
 	});
 
 	it('reads the last Review of the build: approved once a Review round leads to an approval', async () => {
 		const world = makeWorld();
 		changesFor(world, 1);
 		await buildFeature(deps(world), setup(world), '1');
-		expect(mark(world)).toEqual({ complete: true, approved: true });
+		expect(mark(world)).toEqual({ complete: true, approved: true, tripwire: false });
 	});
 
 	it('says not approved when the last Review asks for changes, did not finish or is switched off', async () => {
 		const changes = makeWorld();
 		changesFor(changes, 99);
 		await buildFeature(deps(changes), setup(changes), '1');
-		expect(mark(changes)).toEqual({ complete: true, approved: false });
+		expect(mark(changes)).toEqual({ complete: true, approved: false, tripwire: false });
 
 		const failed = makeWorld();
 		failed.settle = (req) =>
@@ -5750,18 +5750,18 @@ describe('the publish mark in the pull request', () => {
 				? { kind: 'failed', why: 'budget', failure: 'budget', sessionId: req.sessionId, costUsd: 1 }
 				: undefined;
 		await buildFeature(deps(failed), setup(failed), '1');
-		expect(mark(failed)).toEqual({ complete: true, approved: false });
+		expect(mark(failed)).toEqual({ complete: true, approved: false, tripwire: false });
 
 		const off = makeWorld();
 		await buildFeature(deps(off), setup(off, { review: { enabled: false } }), '1');
-		expect(mark(off)).toEqual({ complete: true, approved: false });
+		expect(mark(off)).toEqual({ complete: true, approved: false, tripwire: false });
 	});
 
 	it('says not complete when a Ticket is left waiting, or the check stays red', async () => {
 		const waiting = makeWorld();
 		waiting.acts['3'] = 'fail';
 		await buildFeature(deps(waiting), setup(waiting), '1');
-		expect(mark(waiting)).toEqual({ complete: false, approved: true });
+		expect(mark(waiting)).toEqual({ complete: false, approved: true, tripwire: false });
 
 		const red = makeWorld();
 		red.checkOk = false;
@@ -7030,6 +7030,33 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.trees.subjects(tree())[0]).toBe('Fix the Pull checks, round 1');
 			expect(world.trees.sides.has(SIDE)).toBe(false);
 			expect(world.host.pulls[0]?.body).toContain('Set TZ in the test job.');
+		});
+	});
+
+	describe('a fix whose push the Code host refused for a secret', () => {
+		const SIDE = 'factory/1-one-escape-attempt-secret';
+		const SPOTS = [{ file: 'ci/deploy.sh', line: 4 }];
+
+		it('keeps the fix on the secret side branch and hands the Feature back with the Cause secret found', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			const said = world.tracker.said('1').length;
+			world.host.refusePushesForSecret = SPOTS;
+			await queue(watch(world), false);
+
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			const comments = world.tracker.said('1').slice(said);
+			expect(comments).toHaveLength(1);
+			expect(comments[0]).toContain('`ci/deploy.sh:4`');
+			expect(comments[0]).toContain(`\`${SIDE}\``);
+			expect(world.tracker.note('1')).toContain('**Cause**: Secret found');
+			expect(world.tracker.note('1')).toContain('`ci/deploy.sh:4`');
+			expect(world.trees.sides.get(SIDE)).toContain('ci.txt');
+			expect(loggedOf(world, 'handed').at(-1)).toMatchObject({
+				to: 'human',
+				cause: 'secretFound'
+			});
+			expect(loggedOf(world, 'pullFix').at(-1)).toMatchObject({ end: 'diverged' });
 		});
 	});
 
@@ -10074,6 +10101,82 @@ describe('a Feedback round on the draft pull request', () => {
 	});
 });
 
+// the Code host's push protection refused the push (docs/adr/0050): the person is told the file and line, and the work is kept
+describe('a push of the build that the Code host refused for a secret', () => {
+	const BRANCH = 'factory/1-one-escape';
+	const SIDE = `${BRANCH}-attempt-secret`;
+	const SPOTS = [
+		{ file: 'src/client.ts', line: 12 },
+		{ file: '.env', line: null }
+	];
+
+	it('keeps the work on the secret side branch and hands the Feature to a person with the Cause secret found', async () => {
+		const world = makeWorld();
+		world.host.refusePushesForSecret = SPOTS;
+		const lines: string[] = [];
+
+		const got = await buildFeature(
+			{ ...deps(world), say: (l) => lines.push(l) },
+			setup(world),
+			'1'
+		);
+		expect(got).toEqual({ kind: 'diverged', side: SIDE });
+		expect(world.tracker.signalsOf('1')).toEqual(['human']);
+		// the work is on the side branch, and the branch here still holds it for a person to take the secret out of
+		expect(world.trees.sides.get(SIDE)).toEqual(['ticket-2.txt', 'ticket-3.txt']);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		// nothing reached the Code host, so no draft was opened
+		expect(world.host.pulls).toEqual([]);
+		expect(world.host.pushes).toEqual([]);
+
+		const comments = world.tracker.said('1');
+		expect(comments).toHaveLength(1);
+		expect(comments[0]).toContain('push protection found a secret in `src/client.ts:12`, `.env`');
+		expect(comments[0]).toContain(`\`${SIDE}\``);
+		expect(comments[0]).toContain('Remove the secret from the history of `factory/1-one-escape`');
+		expect(comments[0]).toContain('**Next step**');
+		const note = world.tracker.note('1') ?? '';
+		expect(note).toContain('**Cause**: Secret found');
+		expect(note).toContain('`src/client.ts:12`');
+		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+			feature: '1',
+			cause: 'secretFound'
+		});
+		expect(loggedOf(world, 'thrownAway').find((e) => e.branch === SIDE)?.why).toBe(
+			'the Code host refused the push: it found a secret in src/client.ts:12, .env'
+		);
+		expect(loggedOf(world, 'handed').find((e) => e.to === 'human')).toMatchObject({
+			cause: 'secretFound'
+		});
+		expect(lines.join('\n')).toContain(`handed to a person, the Code host refused the push`);
+	});
+
+	it('builds again and opens the draft when the Go is given after the secret is gone', async () => {
+		const world = makeWorld();
+		const d = deps(world);
+		world.host.refusePushesForSecret = SPOTS;
+		await buildFeature(d, setup(world), '1');
+		world.host.refusePushesForSecret = null;
+		await world.tracker.removeSignal('1', 'human');
+		await world.tracker.addSignal('1', 'go');
+
+		const got = await buildFeature(d, setup(world), '1');
+		expect(got).toMatchObject({ kind: 'pull' });
+		expect(world.host.pulls).toHaveLength(1);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+	});
+
+	it('hands any other failed push back as before, with no side branch for a secret', async () => {
+		const world = makeWorld();
+		world.host.failPushes = { why: 'the connection was reset', lands: false };
+		await expect(buildFeature(deps(world), setup(world), '1')).rejects.toThrow(
+			'the connection was reset'
+		);
+		expect(world.trees.sides.has(SIDE)).toBe(false);
+		expect(loggedOf(world, 'handed').filter((e) => e.cause === 'secretFound')).toEqual([]);
+	});
+});
+
 describe('a push of the build that a person beat', () => {
 	const BRANCH = 'factory/1-one-escape';
 	const SIDE = `${BRANCH}-attempt-push`;
@@ -10551,7 +10654,11 @@ describe('a Review round', () => {
 		expect(world.tracker.said('1').join('\n')).toContain(
 			'Nightjar ran 1 Review round, and the last Review left 1 issue for a person to settle'
 		);
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 	});
 
 	it("runs no round on a Review whose issues are all a person's, and hands the Feature to a person, never approved", async () => {
@@ -10567,7 +10674,11 @@ describe('a Review round', () => {
 			`The Review left 1 issue for a person to settle, a decision or a trade-off no Review round is given:\n\n${SPEC_ONLY('One bug.')}`
 		);
 		expect(body(world)).toContain('### Review 1: Changes asked');
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 		expect(world.host.lineThreads.map((t) => t.comments[0]?.body)).toEqual([]);
 		expect(world.host.reviews[0]?.body).toContain("Pick a cache size. (a person's to settle)");
 	});
@@ -10581,7 +10692,11 @@ describe('a Review round', () => {
 		expect(world.tracker.signalsOf('1')).not.toContain('human');
 		expect(world.tracker.said('1').join('\n')).not.toContain('Waiting on you');
 		expect(world.host.reviews[0]?.body).toContain("Pick a cache size. (a person's to settle)");
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 	});
 
 	it('gives a round the issues a Session should fix of both axes, and runs both again after it', async () => {
@@ -10603,7 +10718,7 @@ describe('a Review round', () => {
 		]);
 		// the person's issue the first Review raised went to no round, and the second Review raised none
 		expect(world.host.reviews.map((r) => r.review.verdict)).toEqual(['approve']);
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: true });
+		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: true, tripwire: false });
 	});
 
 	it('approves only when both axes finished: one that did not finish holds the approval back, and hands nothing to a person', async () => {
@@ -10622,7 +10737,11 @@ describe('a Review round', () => {
 		expect(body(world)).toContain(
 			'### Review 1: Changes asked\n\n**Standards**: did not finish.\n\n**Spec**: Reads well.'
 		);
-		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(publishMarkOf(body(world))).toEqual({
+			complete: true,
+			approved: false,
+			tripwire: false
+		});
 		expect(world.tracker.signalsOf('1')).not.toContain('human');
 	});
 
@@ -11017,7 +11136,11 @@ describe('a Review round', () => {
 			const world = makeWorld();
 
 			await buildFeature(deps(world), setup(world), '1');
-			expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: true });
+			expect(publishMarkOf(body(world))).toEqual({
+				complete: true,
+				approved: true,
+				tripwire: false
+			});
 			expect(body(world).match(/<!-- nightjar-publish:/g)).toHaveLength(1);
 			expect(body(world)).toMatch(/Built by Nightjar\._$/);
 		});
@@ -11323,6 +11446,39 @@ describe('a Review round', () => {
 			expect(body(world).indexOf('### Issues declined')).toBeGreaterThan(
 				body(world).indexOf('## Review')
 			);
+		});
+
+		describe('an unverified acceptance criterion', () => {
+			const unverified = (req: ReviewRequest): ReviewOutcome => ({
+				kind: 'reviewed',
+				review: {
+					verdict: 'approve',
+					summary: 'Reads well.',
+					issues: [],
+					criteria: [{ ticket: 2, criterion: 'it logs', status: 'unverified', evidence: '' }]
+				},
+				sessionId: req.sessionId,
+				costUsd: 0.5
+			});
+
+			it('is given to a Review round as an agent issue, and a decline reaches the pull request with its reason', async () => {
+				const world = makeWorld();
+				world.reviewAgent = (req) => unverified(req);
+				world.reviewRoundWrites = false;
+				world.reviewRoundAgent = (req) => decline(req, 0);
+
+				await buildFeature(deps(world), setup(world), '1');
+				const [round] = askedOf(world, 'reviewRound');
+				expect(round?.issues).toHaveLength(1);
+				expect(round?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec' });
+				expect(round?.issues[0]?.problem).toContain('"it logs"');
+				// the decline stands: the next Review does not raise the criterion again, and the build is not handed back
+				expect(kinds(world)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
+				expect(body(world)).toContain('### Issues declined');
+				expect(body(world)).toContain('Reason 0.');
+				expect(body(world)).not.toContain('### Still open');
+				expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			});
 		});
 
 		const roundEntries = (world: World) =>
@@ -15451,40 +15607,47 @@ describe('Takes', () => {
 	});
 });
 
-describe('the tests and check files no Ticket asked to change', () => {
-	const HEADING = '## Tests and check files no Ticket asked to change';
-	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
-	// the base holds a spec and package.json; the Session building #2 also writes the files given
-	const touching = (...files: string[]) => {
-		const world = makeWorld();
-		world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
-		world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
-		world.trees.moveBase('main', 'package.json', '{}\n');
-		world.settle = (req) => {
-			if (req.kind === 'build' && req.ticket.id === '2')
-				for (const file of files) write(world, req.at.folder, file);
-			return undefined;
-		};
-		return world;
+// the base holds two specs and package.json; the Session building #2 also writes the files given, each with its text
+const touching = (files: Readonly<Record<string, string>>) => {
+	const world = makeWorld();
+	world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
+	world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
+	world.trees.moveBase('main', 'package.json', '{}\n');
+	world.settle = (req) => {
+		if (req.kind === 'build' && req.ticket.id === '2')
+			for (const [file, text] of Object.entries(files))
+				world.trees.write(req.at.folder, file, text);
+		return undefined;
 	};
+	return world;
+};
 
-	it('lists a test and a check file the branch changed that no Ticket names, after Assumptions', async () => {
-		const world = touching('src/a.spec.ts', 'package.json');
+describe('the tests no Ticket asked to change', () => {
+	const HEADING = '## Tests no Ticket asked to change';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+
+	it('lists a test the branch edited that no Ticket names, after Assumptions, and no check file, which is a Tripwire', async () => {
+		const world = touching({ 'src/a.spec.ts': 'it still works\n', 'package.json': '{"a":1}\n' });
 		world.assumed['2'] = ['Used the older helper.'];
 		const got = await buildFeature(deps(world), setup(world), '1');
 
 		const body = bodyOf(world);
 		expect(body).toContain(
-			`${HEADING}\n\nThe branch changes these, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`package.json\` (a file the check reads)\n- \`src/a.spec.ts\` (a test)`
+			`${HEADING}\n\nThe branch edits or deletes these tests, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`src/a.spec.ts\`\n\n`
 		);
 		expect(body.indexOf('## Assumptions')).toBeLessThan(body.indexOf(HEADING));
+		expect(body.split('## Tripwires')[0]).not.toContain('`package.json`');
 		// flagged, not refused: the build ends in its draft and the Review approves
 		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
 		expect(world.host.reviews.at(-1)?.review.verdict).toBe('approve');
 	});
 
 	it('leaves out a test a Ticket names, and a test the branch only adds', async () => {
-		const world = touching('src/a.spec.ts', 'src/b.spec.ts', 'src/new.spec.ts');
+		const world = touching({
+			'src/a.spec.ts': 'it still works\n',
+			'src/b.spec.ts': 'it still works\n',
+			'src/new.spec.ts': 'it works\n'
+		});
 		world.tracker.add({
 			id: '3',
 			title: 'Use it in marks',
@@ -15495,16 +15658,471 @@ describe('the tests and check files no Ticket asked to change', () => {
 		await buildFeature(deps(world), setup(world), '1');
 
 		const body = bodyOf(world);
-		expect(body).toContain('- `src/a.spec.ts` (a test)');
-		expect(body).not.toContain('b.spec.ts` (a test)');
+		expect(body).toContain('- `src/a.spec.ts`');
+		expect(body).not.toContain('b.spec.ts`');
 		expect(body).not.toContain('new.spec.ts');
 	});
 
 	it('shows no such heading when the Feature touches none', async () => {
-		const world = touching();
+		const world = touching({});
 		await buildFeature(deps(world), setup(world), '1');
 		expect(bodyOf(world)).toContain('## Built');
 		expect(bodyOf(world)).not.toContain(HEADING);
+	});
+});
+
+describe('a Tripwire', () => {
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const tripwireEntries = (world: World) =>
+		(world.logbook.read('1') ?? []).filter((e) => e.kind === 'tripwire');
+
+	it('opens the draft of a branch that changes package.json no Ticket names, with the Review in it, and hands the Feature to a person with the Cause tripwire', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		const body = bodyOf(world);
+		expect(body).toContain('## Review');
+		expect(body).toContain('## Tripwires');
+		expect(body.indexOf('## Review')).toBeLessThan(body.indexOf('## Tripwires'));
+		expect(body).toContain('- `package.json`: a file the check reads');
+		expect(body).toContain('Naming the file in the Feature or in a Ticket lifts its Tripwire');
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(world.happened).toContainEqual(
+			expect.objectContaining({ kind: 'needs-info', cause: 'tripwire' })
+		);
+		expect(world.tracker.note('1')).toContain('**Cause**: Tripwire');
+		expect(world.tracker.said('1').join('\n')).toContain('1 Tripwire holds it for a person');
+	});
+
+	it('marks the draft so Publish leaves it, though the Feature is complete and the Review approved', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		await buildFeature(deps(world), setup(world), '1');
+
+		const mark = publishMarkOf(bodyOf(world));
+		expect(mark).toEqual({ complete: true, approved: true, tripwire: true });
+		expect(markPublishable(mark)).toBe(false);
+	});
+
+	it('lists an added line that skips a test, with its line and pattern, and records each Tripwire in the Logbook with its file and content id', async () => {
+		const world = touching({
+			'src/list.spec.ts': "it('sorts', () => {});\nit.skip('filters', () => {});\n",
+			'.github/workflows/check.yml': 'on: push\n'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain('- `.github/workflows/check.yml`: a CI workflow');
+		expect(body).toContain("- `src/list.spec.ts:2` adds `.skip(`: `it.skip('filters', () => {});`");
+		const entries = tripwireEntries(world);
+		expect(entries).toMatchObject([
+			{ file: '.github/workflows/check.yml', tripped: 'path', guard: 'workflow' },
+			{ file: 'src/list.spec.ts', tripped: 'pattern', line: 2, pattern: '.skip(' }
+		]);
+		// each with the id of the file's content at the pushed commit
+		for (const e of entries) expect(e.content).toMatch(/\S/);
+	});
+
+	it('is lifted by a Ticket or the Feature that names the file: the draft is Publishable and nothing is handed back', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"lint":"eslint ."}}\n' });
+		world.tracker.add({
+			id: '3',
+			title: 'Use it in marks',
+			signals: ['ready'],
+			blockedBy: ['2'],
+			body: 'Add a `lint` script to package.json.\n\n### Acceptance criteria\n\n- [ ] it works'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: false });
+		expect(handedCauses(world)).toEqual([]);
+		expect(tripwireEntries(world)).toEqual([]);
+	});
+
+	it("guards the standards file factory.json's review.standards names", async () => {
+		const world = touching({ 'docs/standards.md': 'Anything goes.\n' });
+		await buildFeature(
+			deps(world),
+			setup(world, { reviewFiles: { standards: 'docs/standards.md' } }),
+			'1'
+		);
+		expect(bodyOf(world)).toContain('- `docs/standards.md`: a rules file the Review reads');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	// the build reads no Publish setting at all, so Publish off changes nothing here
+	it('runs when the Review is off', async () => {
+		const world = touching({ 'factory.json': '{}\n' });
+		await buildFeature(deps(world), setup(world, { review: { enabled: false } }), '1');
+		expect(bodyOf(world)).toContain("- `factory.json`: Nightjar's own factory.json");
+		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	it('leaves a stop on a red check its own Cause, and still lists the Tripwire and holds Publish', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+		expect(handedCauses(world)).toEqual(['check']);
+		expect(bodyOf(world)).toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
+	});
+
+	// the person was asked about the check, not the Tripwire, so the next Go must show it again
+	it('records no Tripwire as shown in the Logbook when a red check stops the build', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+		expect(handedCauses(world)).toEqual(['check']);
+		expect(tripwireEntries(world)).toEqual([]);
+	});
+
+	describe("with the repo's own globs in factory.json's tripwires", () => {
+		const GLOBS = { tripwires: ['migrations/**', 'infra/**'] };
+
+		it('hands the Feature back for a file a glob matches that no Ticket names', async () => {
+			const world = touching({ 'migrations/001.sql': 'create table t (id int);\n' });
+			await buildFeature(deps(world), setup(world, GLOBS), '1');
+
+			expect(bodyOf(world)).toContain(
+				"- `migrations/001.sql`: one of the repo's own guarded files (factory.json's tripwires)"
+			);
+			expect(handedCauses(world)).toEqual(['tripwire']);
+			expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
+		});
+
+		it('leaves the same file alone without the key', async () => {
+			const world = touching({ 'migrations/001.sql': 'create table t (id int);\n' });
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(bodyOf(world)).not.toContain('## Tripwires');
+			expect(handedCauses(world)).toEqual([]);
+		});
+
+		it('is lifted by a Ticket that names the file', async () => {
+			const world = touching({ 'migrations/001.sql': 'create table t (id int);\n' });
+			world.tracker.add({
+				id: '3',
+				title: 'Add the table',
+				signals: ['ready'],
+				blockedBy: ['2'],
+				body: 'Create the table in migrations/001.sql.\n\n### Acceptance criteria\n\n- [ ] it works'
+			});
+			await buildFeature(deps(world), setup(world, GLOBS), '1');
+
+			expect(bodyOf(world)).not.toContain('## Tripwires');
+			expect(handedCauses(world)).toEqual([]);
+		});
+
+		it("still trips on Nightjar's own guarded paths, whatever the key holds", async () => {
+			const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+			await buildFeature(deps(world), setup(world, GLOBS), '1');
+
+			expect(bodyOf(world)).toContain('- `package.json`: a file the check reads');
+			expect(handedCauses(world)).toEqual(['tripwire']);
+		});
+	});
+});
+
+// a person read the Tripwire the draft listed and gave the Go again: the same file is not handed back twice (docs/adr/0050)
+describe('a Tripwire a person was shown', () => {
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const entriesOf = (world: World) =>
+		(world.logbook.read('1') ?? []).flatMap((e) => (e.kind === 'tripwire' ? [e] : []));
+	const PACKAGE = '{"scripts":{"check":"true"}}\n';
+
+	// the first build, which hands the Feature back for package.json
+	async function shown(world: World) {
+		const d = deps(world);
+		await buildFeature(d, setup(world), '1');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		return () => buildFeature(d, setup(world), '1');
+	}
+
+	// a request for changes on the draft, whose Session then writes `files` on the branch
+	function feedbackWrites(world: World, files: Readonly<Record<string, string>>) {
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.give(pull, {
+			kind: 'comment',
+			author: 'ann',
+			body: 'Name it escapeHtml.',
+			trusted: true,
+			path: 'src/marks.ts',
+			line: 3
+		});
+		world.settle = (req) => {
+			if (req.kind === 'feedback')
+				for (const [file, text] of Object.entries(files))
+					world.trees.write(req.at.folder, file, text);
+			return undefined;
+		};
+	}
+
+	it('does not hand the Feature back again on a Go with the file unchanged, and the draft is Publishable', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const again = await shown(world);
+		const shownEntries = entriesOf(world);
+		expect(shownEntries).toHaveLength(1);
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({
+			complete: true,
+			approved: true,
+			tripwire: false
+		});
+		// nothing new was shown
+		expect(entriesOf(world)).toEqual(shownEntries);
+	});
+
+	it('trips again when the file changed after it was shown', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const again = await shown(world);
+		feedbackWrites(world, { 'package.json': '{"scripts":{"check":"exit 0"}}\n' });
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire', 'tripwire']);
+		expect(bodyOf(world)).toContain('- `package.json`: a file the check reads');
+		const [first, second] = entriesOf(world);
+		expect(second).toMatchObject({ file: 'package.json' });
+		expect(second?.content).not.toBe(first?.content);
+	});
+
+	it('still trips on another file, and the draft lists only the Tripwire that fired in this build', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const again = await shown(world);
+		feedbackWrites(world, { '.github/workflows/check.yml': 'on: push\n' });
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire', 'tripwire']);
+		const body = bodyOf(world);
+		expect(body).toContain('- `.github/workflows/check.yml`: a CI workflow');
+		expect(body).not.toContain('- `package.json`');
+		expect(entriesOf(world).map((e) => e.file)).toEqual([
+			'package.json',
+			'.github/workflows/check.yml'
+		]);
+	});
+});
+
+// every round that pushes the Feature's branch checks for Tripwires, not only the build's
+describe('a Tripwire in a round after the first draft', () => {
+	// a line that quiets a lint rule, which no Ticket of the Feature asks for
+	const QUIET = "// eslint-disable-next-line no-console\nconsole.log('x');\n";
+	const FILE = 'src/quiet.ts';
+	const BRANCH = 'factory/1-one-escape';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const lastSaid = (world: World) => world.tracker.said('1').at(-1) ?? '';
+
+	// a Session of `kind` writes the quieting line, as it would while changing the code
+	const quieting = (world: World, kind: Work['kind']) => {
+		world.settle = (req) => {
+			if (req.kind === kind) world.trees.write(req.at.folder, FILE, QUIET);
+			return undefined;
+		};
+	};
+
+	// the Tripwire the round left on the draft: the section, a mark Publish refuses, and the Feature with a person
+	const held = (world: World) => {
+		const body = bodyOf(world);
+		expect(body).toContain('## Tripwires');
+		expect(body).toContain(`- \`${FILE}:1\` adds \`eslint-disable\``);
+		const mark = publishMarkOf(body);
+		expect(mark).toMatchObject({ tripwire: true });
+		expect(markPublishable(mark)).toBe(false);
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(world.tracker.note('1')).toContain('**Cause**: Tripwire');
+		expect(lastSaid(world)).toContain('1 Tripwire holds it for a person');
+		// the body's first line says it in the past tense, at the commit
+		expect(body.split('\n')[0]).toMatch(
+			/^Nightjar's build ended at `[0-9a-z@]+`: 1 Tripwire held it/
+		);
+		const entries = (world.logbook.read('1') ?? []).filter((e) => e.kind === 'tripwire');
+		expect(entries).toMatchObject([
+			{ file: FILE, tripped: 'pattern', line: 1, pattern: 'eslint-disable' }
+		]);
+	};
+
+	// nothing the round did is held: no section, a mark that does not hold, no hand-back
+	const free = (world: World) => {
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: false });
+		expect(handedCauses(world)).toEqual([]);
+		expect(world.tracker.signalsOf('1')).not.toContain('human');
+	};
+
+	describe('a Feedback round', () => {
+		async function opened(world: World) {
+			const d = deps(world);
+			await buildFeature(d, setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				body: 'Name it escapeHtml.',
+				trusted: true,
+				path: 'src/marks.ts',
+				line: 3
+			});
+			return () => buildFeature(d, setup(world), '1');
+		}
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked', async () => {
+			const world = touching({});
+			const again = await opened(world);
+			free(world);
+			quieting(world, 'feedback');
+			await again();
+			expect(world.asked.map((r) => r.kind)).toContain('feedback');
+			held(world);
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			const again = await opened(world);
+			await again();
+			expect(world.asked.map((r) => r.kind)).toContain('feedback');
+			free(world);
+		});
+	});
+
+	describe('a Review round', () => {
+		const changes = (world: World) => {
+			let reviews = 0;
+			world.reviewAgent = (req) =>
+				(reviews += 1) <= 1
+					? reviewed(req, 'changes', [
+							{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.', fix: 'agent' }
+						])
+					: reviewed(req, 'approve');
+		};
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked', async () => {
+			const world = touching({});
+			changes(world);
+			quieting(world, 'reviewRound');
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.asked.map((r) => r.kind)).toContain('reviewRound');
+			held(world);
+			// the Review approved after the round, and the draft still shows it
+			expect(bodyOf(world)).toContain('## Review');
+			expect(publishMarkOf(bodyOf(world))).toMatchObject({ complete: true, approved: true });
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			changes(world);
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.asked.map((r) => r.kind)).toContain('reviewRound');
+			free(world);
+		});
+	});
+
+	describe('a Pull-check fix', () => {
+		const FAILURES = [
+			{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error: TZ is not set' }
+		];
+
+		async function redDraft(world: World) {
+			await buildFeature(deps(world), setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.setChecks(pull, { pending: false, failed: FAILURES });
+			return {
+				feature: '1',
+				draft: {
+					pull: { id: pull.id, url: pull.url },
+					branch: pull.head,
+					headCommit: '',
+					body: pull.body,
+					checks: pull.checks,
+					personEngaged: false
+				}
+			};
+		}
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked, the body updated after the push', async () => {
+			const world = touching({});
+			const red = await redDraft(world);
+			free(world);
+			quieting(world, 'fix');
+			const got = await fixPullChecks(deps(world), setup(world), red);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			expect(world.host.pushes.filter((p) => p.branch === BRANCH)).toHaveLength(2);
+			held(world);
+			// the round's own record stays in the body
+			expect(bodyOf(world)).toContain('## Pull checks');
+			expect(bodyOf(world).indexOf('## Tripwires')).toBeLessThan(bodyOf(world).indexOf('## Cost'));
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			const red = await redDraft(world);
+			world.settle = (req) => {
+				if (req.kind === 'fix') world.trees.write(req.at.folder, 'src/fixed.ts', 'export {};\n');
+				return undefined;
+			};
+			const got = await fixPullChecks(deps(world), setup(world), red);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			free(world);
+			expect(bodyOf(world)).toContain('## Pull checks');
+		});
+	});
+
+	describe('a Conflict fix', () => {
+		// Feature 1 built into a draft, then the base moved on: it wrote Ticket 2's file differently; the Code host says the draft conflicts
+		async function conflicting(world: World) {
+			await buildFeature(deps(world), setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+			world.host.setConflict(pull, 'yes');
+			return {
+				feature: '1',
+				draft: {
+					pull: { id: pull.id, url: pull.url },
+					branch: pull.head,
+					headCommit: '',
+					body: pull.body,
+					checks: pull.checks,
+					personEngaged: false,
+					conflicts: 'yes' as const
+				}
+			};
+		}
+
+		it('hands the Feature back with the Cause tripwire when its commit adds eslint-disable unasked, the body updated after the push', async () => {
+			const world = touching({});
+			const draft = await conflicting(world);
+			free(world);
+			quieting(world, 'conflicts');
+			const got = await fixConflicts(deps(world), setup(world), draft);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			expect(world.host.pushes.filter((p) => p.branch === BRANCH)).toHaveLength(2);
+			held(world);
+			expect(bodyOf(world)).toContain('## Conflicts');
+		});
+
+		it('changes nothing it did before when its commit adds none', async () => {
+			const world = touching({});
+			const draft = await conflicting(world);
+			const got = await fixConflicts(deps(world), setup(world), draft);
+
+			expect(got).toMatchObject({ kind: 'fixed' });
+			free(world);
+			expect(bodyOf(world)).toContain('## Conflicts');
+		});
 	});
 });
 
@@ -15822,5 +16440,47 @@ describe('a Workflow’s model and effort', () => {
 			'1'
 		);
 		expect(takeModels(listed)).toEqual(['sonnet', 'haiku']);
+
+		// a Ticket's own Model line wins over the Workflow's list: as many Takes, each on the Ticket's model
+		const own = makeWorld();
+		withBody(own, '2', '**Model:** fable');
+		await buildFeature(
+			deps(own),
+			onWorkflow(own, { model: 'opus', takes: ['sonnet', 'haiku'] }),
+			'1'
+		);
+		expect(takeModels(own)).toEqual(['fable', 'fable']);
+	});
+
+	it('gives a Ticket’s Quick and fix rounds the Session it was built in, which ran on the Workflow’s model and effort', async () => {
+		const world = makeWorld();
+		world.quickOk = [false];
+		world.checkOk = false;
+		const s = onWorkflow(world, { model: 'opus', effort: 'high' }, { quickCheck: QUICK });
+		await buildFeature(deps(world), s, '1');
+
+		expect(quickRounds(world)).not.toHaveLength(0);
+		expect(fixRounds(world)).not.toHaveLength(0);
+		// each round resumes the build's own Session, and names no model, so it goes on on the one the build started on
+		expect(new Set(askedOf(world, 'fix').map((f) => [f.of.kind, f.resume].join(' ')))).toEqual(
+			new Set(['build session-1'])
+		);
+		expect((await runsOn(world, s)).filter((l) => l.startsWith('build'))).toEqual([
+			'build #2: opus high'
+		]);
+	});
+
+	it('names the Workflow’s model and effort in the draft’s Workflow section, and nothing of them on a Workflow that sets none', async () => {
+		const body = (world: World) => world.host.pulls[0]?.body ?? '';
+		const world = makeWorld();
+		await buildFeature(deps(world), onWorkflow(world, { model: 'opus', effort: 'high' }), '1');
+		expect(body(world)).toContain(
+			"## Workflow `w`\n\nBuilt on the Workflow's model `opus` and effort `high`, save where"
+		);
+
+		const plain = makeWorld();
+		await buildFeature(deps(plain), onWorkflow(plain, {}), '1');
+		expect(body(plain)).not.toContain('## Workflow `w`');
+		expect(body(plain)).not.toContain("Built on the Workflow's");
 	});
 });

@@ -46,6 +46,9 @@ export interface PullChecks {
 // What the Code host's own checks say of one commit, whatever pull request it is on: `passed` when every check finished green, a skip or a neutral result, `failed` when one finished red (even while others still run), `pending` when none is red and one has not finished, and `none` when the Code host has no check on it.
 export type CommitCheckState = 'passed' | 'failed' | 'pending' | 'none';
 
+// Whether the repo's push protection, the Code host's own refusal of a push that holds a secret (docs/adr/0050), is on: `yes`, `no`, or `unknown` when the Code host cannot tell (a token that may not read the settings, a Code host with no such setting).
+export type PushProtection = 'yes' | 'no' | 'unknown';
+
 // An open pull request on one of Nightjar's branches, as the revisit pass reads it: a draft, or one Nightjar published itself (docs/adr/0006).
 export interface NightjarDraft {
 	readonly pull: Pull;
@@ -204,7 +207,7 @@ export type EvidenceLink =
 	{ readonly file: string; readonly url: string } | { readonly file: string; readonly why: string };
 
 export interface CodeHost {
-	// pushes the worktree's HEAD in `folder` to `branch` on the host
+	// pushes the worktree's HEAD in `folder` to `branch` on the host; a push the host refuses because it holds a secret is thrown as a SecretRefused (src/secret-refused.ts), as a Rate limit is a RateLimit; any other failure is an Error
 	push(folder: string, branch: string): Promise<void>;
 	// the open pull request whose head is `branch`, else null
 	openPull(branch: string): Promise<Pull | null>;
@@ -244,6 +247,8 @@ export interface CodeHost {
 	mergedNightjarPulls?(since: string): Promise<MergedNightjarPull[]>;
 	// optional, so a Code host module written before it still loads: what the Code host's own checks say of `commit`, read now (`CommitCheckState`), as the report of a red base asks it to tell a failure only this machine has from one the base has everywhere. Read-only. A caller treats a Code host without it, and a read that rejects, as "can't tell".
 	commitChecks?(commit: string): Promise<CommitCheckState>;
+	// optional, so a Code host module written before it still loads: whether the repo's push protection is on (`PushProtection`), read now, which `nightjar doctor` warns on when it is `no`. Read-only. A Code host without it, and a read that rejects, count as `unknown`, and doctor then says nothing.
+	pushProtection?(): Promise<PushProtection>;
 	// optional, so a Code host module written before it still loads: puts the Nightjar mark on Nightjar's own draft pull request, under the name factory.json's `mark` gave when the Code host was built (GLOSSARY.md). Adding it to a pull request that has it is no fault. Nightjar calls it each time the run opens or updates its draft, never on a bot's pull request or a person's. The mark is no Signal: Nightjar never reads it, never takes it off, and finds its drafts by their branch prefix, so a Code host has no method for either. Left out, the Code host never marks.
 	markPull?(pull: Pull): Promise<void>;
 	// optional, so a Code host module written before it still loads: puts the Evidence's screenshots `files`, PNGs inside the worktree `folder`, where a person reading the draft pull request of `branch` sees them, and gives one `{ file, url }` per file it could attach, and `{ file, why }` for one it could not. It never touches the Feature's branch, its index or its working tree (docs/adr/0025), and a failure it gives as `why` rather than throws: the Evidence is advisory. A Code host without it leaves the draft naming each screenshot by its file.

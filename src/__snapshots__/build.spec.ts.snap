@@ -30,7 +30,7 @@ Estimated cost of this run: $6.50.
 
 <!-- nightjar-feature: 1 -->
 
-<!-- nightjar-publish: complete=yes approved=yes -->
+<!-- nightjar-publish: complete=yes approved=yes tripwire=no -->
 
 ---
 _Built by Nightjar._"
@@ -79,7 +79,7 @@ Estimated cost of this run: $6.50.
 
 <!-- nightjar-feature: 1 -->
 
-<!-- nightjar-publish: complete=yes approved=yes -->
+<!-- nightjar-publish: complete=yes approved=yes tripwire=no -->
 
 ---
 _Built by Nightjar._"

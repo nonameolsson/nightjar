@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Choice, Pull, Review } from '../code-host.js';
 import { FOOTER } from '../footer.js';
 import type { Run } from '../git.js';
+import { SecretRefused } from '../secret-refused.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure } from './api.js';
 import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
@@ -75,6 +76,49 @@ describe('GitHubCodeHost', () => {
 				'git could not push factory/1-a: ! [rejected] HEAD -> factory/1-a (fetch first)'
 			)
 		);
+	});
+
+	it("throws a SecretRefused naming each file and line when GitHub's push protection refuses the push, and never the secret", async () => {
+		const git: GitRunner = () =>
+			Promise.resolve(
+				failed(
+					[
+						'remote: error: GH013: Repository rule violations found for refs/heads/factory/1-a.',
+						'remote: - GITHUB PUSH PROTECTION',
+						'remote:     - Push cannot contain secrets',
+						'remote:       —— GitHub Personal Access Token ——————————————————————',
+						'remote:        locations:',
+						'remote:          - commit: 1a2b3c4d5e6f',
+						'remote:            path: src/client.ts:12',
+						' ! [remote rejected] HEAD -> factory/1-a (push declined due to repository rule violations)'
+					].join('\n')
+				)
+			);
+		const fault = await new GitHubCodeHost('o/r', fakeGh().gh, git)
+			.push('/w', 'factory/1-a')
+			.catch((e: unknown) => e);
+		if (!(fault instanceof SecretRefused)) throw fault;
+		expect(fault.spots).toEqual([{ file: 'src/client.ts', line: 12 }]);
+		expect(fault.message).toBe(
+			"GitHub's push protection refused the push: it holds a secret (src/client.ts:12)"
+		);
+	});
+
+	it('still fails as before on a rule of the repo that is not about secrets', async () => {
+		const git: GitRunner = () =>
+			Promise.resolve(
+				failed(
+					[
+						'remote: error: GH013: Repository rule violations found for refs/heads/factory/1-a.',
+						'remote: - Changes must be made through a pull request.',
+						' ! [remote rejected] HEAD -> factory/1-a (push declined due to repository rule violations)'
+					].join('\n')
+				)
+			);
+		const fault = await new GitHubCodeHost('o/r', fakeGh().gh, git)
+			.push('/w', 'factory/1-a')
+			.catch((e: unknown) => e);
+		expect(fault).toBeInstanceOf(GitHubFailure);
 	});
 
 	it('finds the open pull request of a branch, or none', async () => {
