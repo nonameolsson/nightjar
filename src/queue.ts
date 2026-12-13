@@ -1151,7 +1151,7 @@ const startedBy = (a: AskedFeature) =>
 const limitWhy = (a: AskedFeature) =>
 	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
 
-// A request for changes past the limit starts no round: the Feature gets needs a person and a comment saying why, once; a Feature that carries needs a person already is left alone.
+// A request for changes, or a set of picks on every person's issue, past the limit starts no round: the Feature gets needs a person and a comment saying why, once; a Feature that carries needs a person already is left alone.
 async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	const { id } = a.feature;
 	const { author } = a.start;

@@ -258,7 +258,7 @@ export const REVIEW_SCHEMA = {
 						description:
 							'"agent" when a Session can fix it in the code; "person" when it needs a decision or a trade-off only a person can make'
 					},
-					options: {
+					choices: {
 						type: 'array',
 						description:
 							'Only on a "person" issue that is a choice between known ways: 2 to 4 Choices, exactly one with "recommended" true. Leave it out for an open question and for an "agent" issue.',
@@ -476,12 +476,12 @@ export const agentIssues = (issues: readonly ReviewIssue[]): ReviewIssue[] =>
 // A Choice's label or consequence on one line: a Choice is posted as one line and read back by line, so a line break inside it would keep a reply to it from being read as a pick.
 const choiceText = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-// The Choices of a person's issue, lettered from A with the recommended one first, from the Review's `options`. None when there are fewer than 2, more than 4, an entry that is not a label and a sentence, or not exactly one recommended: the issue then stays, with no Choices.
-function readChoices(options: unknown): Choice[] {
-	if (!Array.isArray(options)) return [];
-	if (options.length < MIN_CHOICES || options.length > MAX_CHOICES) return [];
+// The Choices of a person's issue, lettered from A with the recommended one first, from the Review's unlettered `choices`. None when there are fewer than 2, more than 4, an entry that is not a label and a sentence, or not exactly one recommended: the issue then stays, with no Choices.
+function readChoices(offered: unknown): Choice[] {
+	if (!Array.isArray(offered)) return [];
+	if (offered.length < MIN_CHOICES || offered.length > MAX_CHOICES) return [];
 	const read: { label: string; consequence: string; recommended: boolean }[] = [];
-	for (const o of options) {
+	for (const o of offered) {
 		if (!isRecord(o) || typeof o.label !== 'string' || typeof o.consequence !== 'string') return [];
 		const label = choiceText(o.label);
 		const consequence = choiceText(o.consequence);
@@ -502,7 +502,7 @@ export function readReview(output: unknown): Review | null {
 		if (!isRecord(i) || typeof i.file !== 'string' || typeof i.problem !== 'string') return [];
 		const line = typeof i.line === 'number' ? { line: i.line } : {};
 		const fix: IssueFixer = i.fix === 'person' ? 'person' : 'agent';
-		const choices = fix === 'person' ? readChoices(i.options) : [];
+		const choices = fix === 'person' ? readChoices(i.choices) : [];
 		return [
 			{
 				file: i.file,
@@ -1315,7 +1315,7 @@ function declinedEarlier(declined: readonly Declined[]): string {
 
 // How either axis answers: Nightjar decides the verdict from the issues, and each issue says who fixes it.
 const reviewAnswer = (person: string) =>
-	`Answer with the structured output: a short summary, and one issue per problem with its file and line. Nightjar approves the branch only when neither axis lists an issue, so list only what should change before a person merges it, and leave out praise and taste. Give each issue "fix": "agent" when a Session can fix it in the code with nothing left to decide; "person" when fixing it needs a decision or a trade-off that belongs to a person, such as ${person}, or a cost only a person can weigh. A Review round fixes the "agent" issues; the "person" issues go to the person on the draft pull request. When a "person" issue is a choice between known ways, not an open question, offer 2 to 4 of them in "options": each a short label and one sentence on what follows from it, exactly one marked "recommended" (the way you advise; Nightjar shows it first, as A). Leave "options" out for an open question, and never give it on an "agent" issue. ${PLAIN}`;
+	`Answer with the structured output: a short summary, and one issue per problem with its file and line. Nightjar approves the branch only when neither axis lists an issue, so list only what should change before a person merges it, and leave out praise and taste. Give each issue "fix": "agent" when a Session can fix it in the code with nothing left to decide; "person" when fixing it needs a decision or a trade-off that belongs to a person, such as ${person}, or a cost only a person can weigh. A Review round fixes the "agent" issues; the "person" issues go to the person on the draft pull request. When a "person" issue is a choice between known ways, not an open question, offer 2 to 4 of them in "choices": each a short label and one sentence on what follows from it, exactly one marked "recommended" (the way you advise; Nightjar shows it first, as A). Leave "choices" out for an open question, and never give it on an "agent" issue. ${PLAIN}`;
 
 // The Review's Standards axis: the diff against the rules the base branch has. It sees neither the Feature nor its Tickets, so it judges the code, not the intent.
 export function standardsPrompt(

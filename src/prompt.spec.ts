@@ -353,10 +353,10 @@ describe('readReview', () => {
 			consequence: `${label} follows.`,
 			recommended
 		});
-		const read = (fix: string, options: unknown) =>
-			readReview({ summary: 's', issues: [{ file: 'a.ts', problem: 'p', fix, options }] })?.issues;
+		const read = (fix: string, choices: unknown) =>
+			readReview({ summary: 's', issues: [{ file: 'a.ts', problem: 'p', fix, choices }] })?.issues;
 
-		it("letters a person's options from A, the recommended one first", () => {
+		it("letters a person's Choices from A, the recommended one first", () => {
 			const issues = read('person', [option('x'), option('y', true), option('z')]);
 			expect(issues).toEqual([
 				{
@@ -401,15 +401,15 @@ describe('readReview', () => {
 			['two recommended', [option('x', true), option('y', true)]],
 			['an entry with no sentence', [option('x', true), { label: 'y', recommended: false }]],
 			['not a list', 'A or B']
-		])('drops a set of %s whole and keeps the issue as a person’s with none', (_why, options) => {
-			expect(read('person', options)).toEqual([{ file: 'a.ts', problem: 'p', fix: 'person' }]);
+		])('drops a set of %s whole and keeps the issue as a person’s with none', (_why, choices) => {
+			expect(read('person', choices)).toEqual([{ file: 'a.ts', problem: 'p', fix: 'person' }]);
 		});
 
-		it('asks for options on an issue in the schema, and says when to offer them', () => {
+		it('asks for Choices on an issue in the schema, and says when to offer them', () => {
 			const { properties } = REVIEW_SCHEMA.properties.issues.items;
-			expect(properties.options.items.required).toEqual(['label', 'consequence', 'recommended']);
-			expect(REVIEW_SCHEMA.properties.issues.items.required).not.toContain('options');
-			expect(standardsPrompt('main', 'Tabs.')).toContain('offer 2 to 4 of them in "options"');
+			expect(properties.choices.items.required).toEqual(['label', 'consequence', 'recommended']);
+			expect(REVIEW_SCHEMA.properties.issues.items.required).not.toContain('choices');
+			expect(standardsPrompt('main', 'Tabs.')).toContain('offer 2 to 4 of them in "choices"');
 		});
 	});
 
