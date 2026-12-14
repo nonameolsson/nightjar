@@ -54,7 +54,7 @@ export interface Build {
 	readonly cause?: Cause;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
-	// set on a Failed or Handed back Build that an entry ended: the Session it ended in and the kind of work it was (`FoldedBuild.endSession`), whose Transcript says where it went wrong (`readEndedIn`, src/logbook-reader.ts); the Fleet reads that on drawing, not here
+	// set on a Failed or Handed back Build whose entries name a Session, one no entry ended included: the Session it ended in and the kind of work it was (`FoldedBuild.endSession`), whose Transcript says where it went wrong (`readEndedIn`, src/logbook-reader.ts); the Fleet reads that on drawing, not here
 	readonly endSession?: FoldedBuild['endSession'];
 	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
 	readonly lastActivityAt: string | null;
@@ -457,18 +457,18 @@ export interface FoldedBuild {
 	readonly entries: readonly LogbookEntry[];
 	// the ledger lines of its Sessions: those whose Session its entries name, and, for a line no entry names, those from its start up to the next Build's
 	readonly lines: readonly Spent[];
-	// set on a Failed or Handed back Build that an entry ended: the Logbook entry that gave its end, and the Session it ended in, which is the last one its entries name up to that entry (never a ledger line's guess), with the kind of work the ledger records that Session as; `step` is absent where the ledger has no line for it. Absent for a Build no entry ended (`unended`) and for one whose entries name no Session.
+	// set on a Failed or Handed back Build whose entries name a Session: the Session it ended in, which is the last one its entries name up to the entry that ended it, or of them all for a Build no entry ended (`unended`, its run lost) (never a ledger line's guess), with the kind of work the ledger records that Session as; `step` is absent where the ledger has no line for it. `endEntry` is the Logbook entry that gave its end, set beside `endSession` only, so absent for an `unended` Build. Both absent for a Build whose entries name no Session.
 	readonly endEntry?: LogbookEntry;
 	readonly endSession?: { readonly id: string; readonly step?: Spent['step'] };
 }
 
-// The Session a Build ended in: the last that its entries name, up to the entry that ended it.
+// The Session a Build ended in: the last that its entries name, up to the entry that ended it, or of them all where no entry ended it.
 function endSessionOf(
-	end: LogbookEntry,
+	end: LogbookEntry | undefined,
 	entries: readonly LogbookEntry[],
 	lines: readonly Spent[]
 ): FoldedBuild['endSession'] {
-	const at = entries.indexOf(end);
+	const at = end === undefined ? -1 : entries.indexOf(end);
 	const id = (at < 0 ? entries : entries.slice(0, at + 1)).findLast(
 		(e) => e.session !== undefined
 	)?.session;
@@ -546,8 +546,9 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 				piece.durationMs ?? (Number.isNaN(piece.start) ? null : Math.max(0, endAt - piece.start));
 			endedAt = Number.isNaN(endAt) ? null : new Date(endAt).toISOString();
 		}
+		// a Build no entry ended still names the last Session its entries name, so its run's loss links where the work stopped
 		const endSession =
-			endEntry !== undefined && (state === 'failed' || state === 'handedBack')
+			state === 'failed' || state === 'handedBack'
 				? endSessionOf(endEntry, piece.entries, lines)
 				: undefined;
 		return {
@@ -568,7 +569,8 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			opener: piece.opener,
 			entries: piece.entries,
 			lines,
-			...(endSession === undefined || endEntry === undefined ? {} : { endEntry, endSession })
+			...(endSession === undefined ? {} : { endSession }),
+			...(endSession === undefined || endEntry === undefined ? {} : { endEntry })
 		};
 	});
 }

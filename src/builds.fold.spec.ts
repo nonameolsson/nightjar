@@ -683,22 +683,43 @@ describe('the Session a Build ended in', () => {
 		expect(builds.map((b) => b.endSession?.id)).toEqual(['s-a', 's-b']);
 	});
 
-	it('is none for a Build that did not Fail or get Handed back, one no entry ended, and one whose entries name no Session', () => {
+	it('is none for a Build that did not Fail or get Handed back, and one whose entries name no Session', () => {
 		const builds = [
 			// a draft opened
 			fold([started(0), red(2, 's-a'), opened(5)]),
 			// a person's Stop
 			fold([started(0), red(2, 's-a'), entry(4, { kind: 'stopped' })]),
-			// nothing ended it: the run was lost
-			fold([started(0), red(2, 's-a')]),
 			// a fault that names no Session, in a Build whose entries name none
-			fold([started(0), faultIn(4)])
+			fold([started(0), faultIn(4)]),
+			// nothing ended it and its entries name no Session
+			fold([started(0)])
 		];
 		for (const [build] of builds) {
 			expect(build?.endSession).toBeUndefined();
 			expect(build?.endEntry).toBeUndefined();
 		}
-		expect(builds[2]?.[0]?.unended).toBe(true);
+		expect(builds[3]?.[0]?.unended).toBe(true);
+	});
+
+	it('is the last Session the entries name for a Failed Build no entry ended, its run lost, with no end entry', () => {
+		const [build] = fold(
+			[started(0), red(2, 's-a'), red(4, 's-b')],
+			[line(2, 'build', { id: 's-a' }), line(4, 'fix', { id: 's-b' })]
+		);
+		expect(build?.state).toBe('failed');
+		expect(build?.unended).toBe(true);
+		expect(build?.endSession).toEqual({ id: 's-b', step: 'fix' });
+		expect(build).not.toHaveProperty('endEntry');
+	});
+
+	it('is none for the Build a live process holds', () => {
+		const [build] = foldBuilds({
+			entries: [started(0), red(2, 's-a')],
+			lines: [],
+			alive: { kind: 'build', startedAt: t(0) }
+		});
+		expect(build?.state).toBe('building');
+		expect(build?.endSession).toBeUndefined();
 	});
 
 	it('is the entry that stranded a Build a later run took in', () => {
