@@ -36,6 +36,14 @@ describe('an Article as HTML', () => {
 		);
 	});
 
+	it('adds what the page adds to a list item', () => {
+		const list = article('- one\n- [ ] two').blocks;
+		const r = render({ itemAttrs: (item) => html`id="at-${item.line}"` });
+		expect(blocksHtml(list, r)).toBe(
+			'<ul><li id="at-3">one</li><li class="task" id="at-4"><input type="checkbox" disabled> two</li></ul>'
+		);
+	});
+
 	it('leaves a picture of the page to the page', () => {
 		const md = '![The Board](https://nonameolsson.github.io/nightjar/pictures/board.png)';
 		expect(blocksHtml(article(md).blocks, render())).toBe('<p>picture board</p>');

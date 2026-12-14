@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
-import { linksFor, NO_LINKS } from './ui-links.js';
+import { endedInHtml, linksFor, NO_LINKS } from './ui-links.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,5 +103,30 @@ describe('page links', () => {
 		});
 		expect(links.signals.needsInfo).toBe('question');
 		expect(links.signals.ready).toBe('ready-for-agent');
+	});
+});
+
+describe('endedInHtml', () => {
+	it('links where a Build ended to its Session at the Tool call, and keeps the view the link is in', () => {
+		expect(
+			String(
+				endedInHtml(
+					{ session: 's 1', step: 'fix', call: { kind: 'call', n: 214, class: 'check red' } },
+					'fleet'
+				)
+			)
+		).toBe(
+			'<a class="endat" href="/sessions/s%201?from=fleet#call-214" title="Open Session s 1 at Tool call 214">Ended in a fix round, at Tool call 214 (check red)</a>'
+		);
+	});
+
+	it('links the Session alone, saying why, where it names no Tool call', () => {
+		expect(
+			String(
+				endedInHtml({ session: 's-2', step: 'build', call: { kind: 'none', why: 'transcript' } })
+			)
+		).toBe(
+			'<a class="endat" href="/sessions/s-2" title="Open Session s-2">Ended in a build; its Transcript is not on this machine</a>'
+		);
 	});
 });

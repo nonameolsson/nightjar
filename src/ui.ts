@@ -14,9 +14,11 @@ import { inProject, namesRepo, repoOfItem } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig, publishOn } from './config.js';
 import {
+	checkCommands,
 	featureTotals,
 	isSessionId,
 	listLogbooks,
+	readEndedIn,
 	readLogbook,
 	sessionsOfItems,
 	sessionSummary,
@@ -52,6 +54,7 @@ import {
 } from './html.js';
 import {
 	EXTERNAL,
+	endedInHtml,
 	featureHref,
 	idHtml,
 	inView,
@@ -70,7 +73,8 @@ import {
 	workflowTrail
 } from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
-import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
+import { buildOpenings, queuedOnly, readBuilds, type Build } from './builds.js';
+import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
 import {
 	buildAnchor,
@@ -248,8 +252,18 @@ import {
 	workflowMain,
 	workflowsMain
 } from './ui-workflows.js';
-import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
+import {
+	secretHider,
+	sessionPassages,
+	type PassagesOptions,
+	type SessionPassages
+} from './passages.js';
+import {
+	TRANSCRIPT_SCRIPT,
+	failuresLine,
+	transcriptDetail,
+	transcriptView
+} from './ui-transcript.js';
 import {
 	sessionWhere,
 	type Alive,
@@ -3268,6 +3282,16 @@ function spentOn(root: string, now: Date): number {
 	return sum;
 }
 
+// Where a Failed or Handed back Build of the repo at `root` ended: the Session that ended it and its last unrecovered failure, read from that Session's Transcript in the repo's own .factory/ (cached while the file is unchanged). The repo's check commands are read once, for the first such Build.
+function endedInAt(root: string): (build: Build) => EndedIn | null {
+	let check: string[] | undefined;
+	return (build) => {
+		if (build.endSession === undefined) return null;
+		check ??= checkCommands(root);
+		return readEndedIn(root, build.endSession, check);
+	};
+}
+
 // The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
@@ -3351,7 +3375,8 @@ function fleetRepos(
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf,
 				pullFactsOf: factsIn(all.pull),
-				pullAsksOf: asksIn(all.pull)
+				pullAsksOf: asksIn(all.pull),
+				endedIn: endedInAt(k.root)
 			};
 		}
 		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
@@ -3380,7 +3405,8 @@ function fleetRepos(
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf: (f) => placed.standings.get(f)?.standing ?? null,
 				pullFactsOf: factsIn(placed.pull),
-				pullAsksOf: asksIn(placed.pull)
+				pullAsksOf: asksIn(placed.pull),
+				endedIn: endedInAt(k.root)
 			};
 		} catch {
 			return queueOnly(k.name, k.root, 'unreadable', queue);
@@ -3786,6 +3812,8 @@ const SESSION_SCRIPT = joinScripts(
 const SHELL_SCRIPT = browserScript('shell');
 // the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
 const HANDBOOK_SCRIPT = browserScript('handbook');
+// a term's definition beside the word, where an Article links one (src/browser/term-popover.ts, ADR 0053)
+const TERM_SCRIPT = browserScript('term-popover');
 
 // A page of its own, in the Board's stylesheet: the sidebar every page has, and what the page shows. `events` is where a live page gets its content again, `scripts` what it runs to take it (each in a tag of its own), and `place` which entry of the sidebar it is.
 function shell(
@@ -4053,7 +4081,7 @@ function aliveHtml(alive: Alive): Html {
 	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}"${alive.wroteAt === null ? limit : ''}>${since(alive.startedAt, elapsed)}</time>${wrote}</span><span class="stuck" role="status" data-minutes="${minutes}"${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
 }
 
-// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
+// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the latest red Result, the line counting its failed Tool calls by class, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
 function sessionHead(
 	session: SessionView,
 	links: Links,
@@ -4064,7 +4092,9 @@ function sessionHead(
 	// the Fleet's actions on the Session's Build (`buildActions`)
 	actions: readonly FleetAction[] = [],
 	// what the check said of its work (`sessionResults`), whose latest red the head leads with
-	results: readonly CheckResult[] = []
+	results: readonly CheckResult[] = [],
+	// its Passages, whose failed Tool calls the head counts by class under that red (`failuresLine`); left out, it counts none
+	found?: SessionPassages
 ): Html {
 	let runs: Html;
 	const last = session.runs.length - 1;
@@ -4096,7 +4126,8 @@ function sessionHead(
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
 	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
 	// the id is in the heading, so a list of the page's headings says which Session it is
-	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${runs}${sits}`;
+	const failures = found === undefined ? '' : failuresLine(found);
+	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${failures}${runs}${sits}`;
 }
 
 // How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
@@ -4118,9 +4149,10 @@ export interface SessionPageOptions {
 const sessionView = (
 	session: SessionView,
 	passages: PassagesOptions,
+	found: SessionPassages,
 	results: readonly CheckResult[]
 ): Html =>
-	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(results)}`;
+	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(found, session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(results)}`;
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
@@ -4149,8 +4181,9 @@ export function sessionPage(
 	const trail = sessionTrail(where, featureTitle, links.from);
 	const open = html`${copy === null ? '' : resumeHtml(copy)}${compareHtml(session.id, tries)}`;
 	const results = sessionResults(book, session.id, passages.env);
-	const head = sessionHead(session, links, live, where, passages.env, actions, results);
-	const view = sessionView(session, passages, results);
+	const found = sessionPassages(session.transcript, passages);
+	const head = sessionHead(session, links, live, where, passages.env, actions, results, found);
+	const view = sessionView(session, passages, found, results);
 	// a page that can write carries the place a press's result shows and the script that posts it
 	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
 	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
@@ -4273,16 +4306,6 @@ export function comparePage(
 	);
 }
 
-// The repo's check and quick commands, which make a command a check; none when factory.json does not load.
-function checkCommands(root: string): string[] {
-	try {
-		const config = loadConfig(root);
-		return config.quickCheck === undefined ? [config.check] : [config.check, config.quickCheck];
-	} catch {
-		return [];
-	}
-}
-
 // What one event of a followed Session brings: its head, its whole Transcript view (a new Tool call can change a fold or a loop already drawn), and whether the Session has ended, after which nothing more is sent.
 export interface SessionUpdate {
 	readonly head: string;
@@ -4308,9 +4331,11 @@ export function sessionUpdate(
 	}
 	const live = followed.state === 'going';
 	const results = sessionResults(book, followed.session.id, passages.env);
+	const found = sessionPassages(followed.session.transcript, passages);
 	return {
-		head: sessionHead(followed.session, links, live, where, passages.env, actions, results),
-		view: sessionView(followed.session, passages, results),
+		// the head counts the failed Tool calls, so it changes as the Transcript grows
+		head: sessionHead(followed.session, links, live, where, passages.env, actions, results, found),
+		view: sessionView(followed.session, passages, found, results),
 		done: !live
 	};
 }
@@ -4433,7 +4458,9 @@ function logbookDecision(
 	key: string,
 	links: Links,
 	// the number of the Build this decision opens, which the Fleet's row links to
-	build?: number
+	build?: number,
+	// where the Build this decision ended, a Failed or Handed back one, went wrong
+	ended?: EndedIn
 ): Html {
 	const said = decisionText(entry, links.signals);
 	let line = withCode(said.line);
@@ -4456,7 +4483,11 @@ function logbookDecision(
 	}
 	const anchor = build === undefined ? html`` : html` id="${buildAnchor(build)}"`;
 	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
-	return html`<li class="decision ${entry.kind}${failed}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
+	const where =
+		ended === undefined
+			? html``
+			: html`<p class="endat-line">${endedInHtml(ended, links.from)}</p>`;
+	return html`<li class="decision ${entry.kind}${failed}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${where}${more}</li>`;
 }
 
 // The Feature's build in flight, if it is building now.
@@ -4509,7 +4540,13 @@ export function logbookMain(
 		if (item.kind === 'session')
 			return logbookSession(item.session, key, links, summary(item.session));
 		if (item.kind === 'review') return logbookReview(item.review, key, links, summary);
-		return logbookDecision(item.entry, key, links, anchored ? opens.get(item.entry) : undefined);
+		return logbookDecision(
+			item.entry,
+			key,
+			links,
+			anchored ? opens.get(item.entry) : undefined,
+			book.ends?.get(item.entry)
+		);
 	};
 	const items = joinHtml(book.items.map((item, i) => itemHtml(item, html`i${i}`, true)));
 	const doing = liveBuild(view, book.feature);
@@ -4663,7 +4700,7 @@ export function logbookSection(
 			const key = html`p${i}`;
 			if (item.kind === 'session') return logbookSession(item.session, key, links, null);
 			if (item.kind === 'review') return logbookReview(item.review, key, links, null);
-			return logbookDecision(item.entry, key, links);
+			return logbookDecision(item.entry, key, links, undefined, book.ends?.get(item.entry));
 		})
 	);
 	return joinHtml([
@@ -4750,7 +4787,8 @@ export function handbookPage(
 				HANDBOOK_SEARCH: got.search,
 				...docsSearch.SEARCH_FUNCTIONS
 			}),
-			HANDBOOK_SCRIPT
+			HANDBOOK_SCRIPT,
+			TERM_SCRIPT
 		]
 	});
 	return { status: got.status, page };

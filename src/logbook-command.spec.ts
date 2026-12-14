@@ -4,6 +4,7 @@ import {
 	appendFileSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync
@@ -247,6 +248,135 @@ describe('nightjar logbook FEATURE', () => {
 		expect(await runNightjar(['logbook', '77'], host(dir))).toBe(1);
 		expect(out).toEqual([]);
 		expect(err.join('\n')).toContain('nothing recorded for Feature #77');
+	});
+});
+
+describe('nightjar logbook FEATURE: where a Build ended', () => {
+	const tool = (id: string, name: string, input: object) => ({
+		type: 'tool_use',
+		id,
+		name,
+		input
+	});
+	const said = (text: string) => assistant({ type: 'text', text });
+	const back = (id: string, content: string, isError = false) =>
+		results({
+			type: 'tool_result',
+			tool_use_id: id,
+			content,
+			...(isError ? { is_error: true } : {})
+		});
+
+	// a Failed Build whose fix round's Session `session` ran, and whose fault names it
+	const failedIn = (session: string) => {
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm run check',
+				allowedCommands: ['npm run check']
+			})
+		);
+		decided(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
+		record(
+			ledgerPath(dir),
+			ran(6, { step: 'fix', session, outcome: 'round 3', costUsd: 1, durationMs: 62_000 })
+		);
+		decided(7, {
+			kind: 'fault',
+			place: 'in a fix round',
+			why: 'the check stayed red after 3 fix rounds',
+			passing: false,
+			session
+		});
+	};
+	const endedLine = (text: string) =>
+		untimed(text)
+			.split('\n')
+			.find((l) => l.includes('Ended in'));
+
+	it("prints, under the decision that ended a Failed Build, the Session that ended it and that Session's last unrecovered failure with its class", async () => {
+		failedIn('fix-1');
+		transcript('fix-1', [
+			said('Looking'),
+			assistant(tool('a', 'Read', { file_path: 'src/a.ts' })),
+			back('a', 'File does not exist.', true),
+			said('Reading again'),
+			assistant(tool('b', 'Read', { file_path: 'src/a.ts' })),
+			back('b', 'const a = 1;'),
+			said('Checking'),
+			assistant(tool('c', 'Bash', { command: 'npm run check' })),
+			back('c', 'Exit code 1\nsrc/x.ts(3,7): error TS2322', true)
+		]);
+
+		const code = await runNightjar(['logbook', '1'], host(dir));
+
+		expect(code).toBe(0);
+		const lines = untimed(out.join('\n')).split('\n');
+		const fault = lines.findIndex((l) => l.includes('the check stayed red after 3 fix rounds'));
+		expect(fault).toBeGreaterThan(0);
+		// the read of src/a.ts that failed was recovered by the one after it, so the check is the failure that ended it
+		expect(lines[fault + 1]).toBe(
+			'    Ended in Session fix-1, a fix round, at Tool call 3 (check red)'
+		);
+		expect(lines.filter((l) => l.includes('Ended in'))).toHaveLength(1);
+	});
+
+	it('names the Session alone and says why it has no Tool call: its Transcript is not on this machine, or it recovered from every failure', async () => {
+		failedIn('gone-1');
+		await runNightjar(['logbook', '1'], host(dir));
+		expect(endedLine(out.join('\n'))).toBe(
+			'    Ended in Session gone-1, a fix round; its Transcript is not on this machine'
+		);
+
+		out.length = 0;
+		transcript('gone-1', [
+			said('Looking'),
+			assistant(tool('a', 'Read', { file_path: 'src/a.ts' })),
+			back('a', 'File does not exist.', true),
+			said('Reading again'),
+			assistant(tool('b', 'Read', { file_path: 'src/a.ts' })),
+			back('b', 'const a = 1;'),
+			said('Done')
+		]);
+		await runNightjar(['logbook', '1'], host(dir));
+		expect(endedLine(out.join('\n'))).toBe(
+			'    Ended in Session gone-1, a fix round; none of its Tool calls failed without recovering'
+		);
+	});
+
+	it('prints nothing of the kind for a Build no entry names a Session in, a Build that ended well, or one that is still going', async () => {
+		decided(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
+		decided(5, {
+			kind: 'fault',
+			place: 'while building Ticket #2',
+			why: 'out of budget',
+			passing: false
+		});
+		decided(10, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
+		decided(20, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+		decided(30, { kind: 'buildStarted', by: 'feedback', branch: 'factory/1-one', workflow: null });
+
+		const code = await runNightjar(['logbook', '1'], host(dir));
+
+		expect(code).toBe(0);
+		expect(out.join('\n')).not.toContain('Ended in');
+	});
+
+	it('writes nothing to the Logbook for it', async () => {
+		failedIn('fix-1');
+		transcript('fix-1', [
+			said('Checking'),
+			assistant(tool('c', 'Bash', { command: 'npm run check' })),
+			back('c', 'Exit code 1', true)
+		]);
+		const file = join(dir, '.factory', 'logbook', '1.jsonl');
+		const before = readFileSync(file, 'utf8');
+
+		await runNightjar(['logbook', '1'], host(dir));
+
+		expect(readFileSync(file, 'utf8')).toBe(before);
 	});
 });
 

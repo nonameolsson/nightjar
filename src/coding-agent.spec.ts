@@ -1502,6 +1502,19 @@ const retroRequest = (): RetroRequest => ({
 		}
 	],
 	more: 4,
+	failureCounts: {
+		read: 1,
+		left: 0,
+		classes: [
+			{
+				class: 'sandbox',
+				recovered: 2,
+				unrecovered: 0,
+				sessions: 1,
+				top: [{ ref: 'F1', session: 's-1', recovered: 2, unrecovered: 0 }]
+			}
+		]
+	},
 	issues: [
 		{
 			ref: 'R1',
@@ -1598,6 +1611,56 @@ describe('the Retro', () => {
 		expect(prompt).toContain('1. Navigation');
 		expect(prompt).toContain('7. Information access');
 		expect(prompt).toContain('8. Ticket gaps: what the Feature or its Tickets lacked');
+	});
+
+	it('hands it the failed Tool calls by class, recovered and not apart, with the Sessions holding the most and how many were left out', async () => {
+		const { sent, session } = fakeSession(done({}));
+		const base = retroRequest();
+		const [one] = base.failures;
+		if (one === undefined) throw new Error('retroRequest lists a failure');
+		await codingAgent(SETUP, session).retro({
+			...base,
+			failures: [one, { ...one, ref: 'F2', session: 's-2' }, { ...one, ref: 'F3', session: 's-3' }],
+			failureCounts: {
+				read: 3,
+				left: 1,
+				classes: [
+					{
+						class: 'sandbox',
+						recovered: 10,
+						unrecovered: 1,
+						sessions: 3,
+						top: [
+							{ ref: null, session: 's-ok', recovered: 5, unrecovered: 0 },
+							{ ref: 'F2', session: 's-2', recovered: 4, unrecovered: 0 },
+							{ ref: 'F1', session: 's-1', recovered: 1, unrecovered: 1 }
+						]
+					},
+					{
+						class: 'edit missed',
+						recovered: 0,
+						unrecovered: 1,
+						sessions: 1,
+						top: [{ ref: 'F1', session: 's-1', recovered: 0, unrecovered: 1 }]
+					}
+				]
+			}
+		});
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'# The failed Tool calls by class, in every Session of the last 30 days'
+		);
+		expect(prompt).toContain(
+			'in the Transcripts of 3 of the 4 Sessions the ledger names in the window, those that ended well as well as those that failed, by class'
+		);
+		expect(prompt).toContain(
+			'A Session listed above goes by its F ref; any other by its Session id.'
+		);
+		expect(prompt).toContain(
+			'- refused by the sandbox: 11 failed Tool calls in 3 Sessions, 10 recovered and 1 not recovered. Most in: `s-ok` (5, 5 recovered), F2 (`s-2`: 4, 4 recovered), F1 (`s-1`: 2, 1 recovered)\n- edit missed: 1 failed Tool call in 1 Session, 0 recovered and 1 not recovered. Most in: F1 (`s-1`: 1, 0 recovered)'
+		);
+		expect(prompt).toContain('1 Session has no Transcript on this machine and is left out');
+		expect(prompt).toContain('a Session that keeps meeting the sandbox');
 	});
 
 	it("hands it the Review's issues one line each with how they ended, and the Preflight's questions in full", async () => {

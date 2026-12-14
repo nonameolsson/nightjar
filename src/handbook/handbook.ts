@@ -12,6 +12,7 @@ import {
 	type Inline
 } from './reader.js';
 import type { SearchEntry } from './search.js';
+import { WORDS, readTerms, type Term } from './terms.js';
 
 export const ARTICLES = 'docs/articles';
 export const INDEX = `${ARTICLES}/README.md`;
@@ -36,6 +37,9 @@ export interface Handbook {
 	readonly articles: ReadonlyMap<string, Article>;
 	// each Article's slug by its path under the repo, such as `docs/articles/reference/cli.md` to `cli`
 	readonly slugs: ReadonlyMap<string, string>;
+	// the terms "Words you'll meet" defines, and its slug, where the index lists it (ADR 0053); none where it does not
+	readonly terms: readonly Term[];
+	readonly words: string | null;
 }
 
 /** The Handbook read from the repo or package at `root`; fails with an ArticleError where the reader does. Each Article is known by its file's name without `.md`, as the docs site names its page. */
@@ -56,7 +60,10 @@ export function readHandbook(root: string = PACKAGE_ROOT): Handbook {
 			return { slug, title: plain(a.title), name: a.title, when: plain(a.when) };
 		})
 	}));
-	return { index: index.article, groups, articles, slugs };
+	const words = slugs.get(WORDS) ?? null;
+	const dictionary = words === null ? undefined : articles.get(words);
+	const terms = dictionary === undefined ? [] : readTerms(dictionary);
+	return { index: index.article, groups, articles, slugs, terms, words };
 }
 
 let cached: Handbook | null = null;

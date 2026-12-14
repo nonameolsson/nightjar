@@ -218,7 +218,7 @@ Type: `array of string`
 
 Globs of the files a test needs beside it, such as fixtures, stand-ins and page objects: each one the Feature changed is copied onto the base with the tests. A Ticket that changes only test and support files gets no Proof run.
 
-## `tripwires` Unreleased
+## `tripwires`
 
 Type: `array of string`
 

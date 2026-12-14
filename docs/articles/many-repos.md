@@ -46,7 +46,7 @@ A run with `"owner"` builds in every repo of the owner that has committed its ow
 - **Limits.** One `dailyUsd` and one pause of your Claude login hold across every repo, as on Azure Repos.
 - **The page.** [`nightjar ui`](ui.md) reads the Queue, Waiting on you and the Shelf through the same listing, so they hold your Features from every repo of the owner. A line of a Feature outside the Home repo names its repo after its title, in the muted ink; a line of a Home repo Feature is as before. Its id there is `o/other#12`, a link to that issue, and its detail panel and Logbook open as for any Feature, the Logbook read from the repo's clone once a run has built there.
 
-An owner-wide run is one run like any other: it holds the run lock, `~/.nightjar/run.lock`, as every building run does (see [`nightjar run`](run.md#every-command)), so no second run on the machine, of this owner or another, starts beside it to race it to a Feature. Runs on two machines are guarded only by the working Signal, as before. `nightjar doctor` says the reach on its `reach` line.
+An owner-wide run is one run like any other: it holds the run lock, `~/.nightjar/run.lock`, as every building run does (see [One run at a time](run.md#one-run-at-a-time)), so no second run on the machine, of this owner or another, starts beside it to race it to a Feature. Runs on two machines are guarded only by the working Signal, as before. `nightjar doctor` says the reach on its `reach` line.
 
 ## One change for many repos: a Sweep
 

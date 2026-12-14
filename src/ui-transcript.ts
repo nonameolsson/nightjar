@@ -19,6 +19,7 @@ import {
 	type SessionPassages,
 	type ToolCall
 } from './passages.js';
+import { FAILURE_WORDS } from './failures.js';
 import { markdown, plainText } from './markdown.js';
 import { KIND_TEXT } from './view-text.js';
 
@@ -26,16 +27,37 @@ const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 
 export const passagesText = (n: number) => count(n, 'Passage', 'Passages');
 export const callsText = (n: number) => count(n, 'Tool call', 'Tool calls');
 
-// How a Tool call came out; a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed.
-export const cameOut = (call: ToolCall) =>
-	html`${call.failed ? html`<span class="tx-came failed"><i class="tx-fail"></i>failed</span>` : html`<span class="tx-came">done</span>`}${call.refused === true ? html`<span class="tx-refused">refused</span>` : ''}`;
+// A failed Tool call the Session went on to recover from (src/failures.ts).
+const recovered = (call: ToolCall) =>
+	call.failed && call.failure !== undefined && call.failure.recovered !== null;
+
+// A failed Tool call the Session did not recover from: the failure that mattered.
+export const unrecovered = (call: ToolCall) => call.failed && !recovered(call);
+
+// How a Tool call came out: done; failed, with the fault mark, where the Session did not recover from it; recovered, with a quiet mark, where it did. A failed one names its Failure class beside the mark, and a call the Session's settings refused is tagged as well, so it reads apart from a call that ran and failed.
+export function cameOut(call: ToolCall): Html {
+	const came = !call.failed
+		? html`<span class="tx-came">done</span>`
+		: recovered(call)
+			? html`<span class="tx-came recovered"><i class="tx-mended" aria-hidden="true"></i>recovered</span>`
+			: html`<span class="tx-came failed"><i class="tx-fail"></i>failed</span>`;
+	const cls =
+		call.failure === undefined
+			? ''
+			: html`<span class="tx-class">${escape(FAILURE_WORDS[call.failure.class])}</span>`;
+	return html`${came}${cls}${call.refused === true ? html`<span class="tx-refused">refused</span>` : ''}`;
+}
+
+// A Tool call's line marked for how it came out: `data-failed` only where the Session did not recover from it, `data-recovered` where it did.
+export const cameAttribute = (call: ToolCall) =>
+	unrecovered(call) ? ' data-failed="true"' : recovered(call) ? ' data-recovered="true"' : '';
 
 // The tools whose call changes a file in the worktree, as the Logbook's summary marks them.
 const CHANGING_KINDS = new Set(['edit', 'write']);
 
-// How a Passage is marked in the timeline's gutter, as the Logbook's summary marks one (src/ui.ts): failed where one of its Tool calls failed (Fault Red's ring with a cross), changed where one changed a file (a Muted square), else plain (a grey dot). The newest Passage of a running Session gets Building's half ring from the stylesheet.
+// How a Passage is marked in the timeline's gutter, as the Logbook's summary marks one (src/ui.ts): failed where one of its Tool calls failed and the Session did not recover from it (Fault Red's ring with a cross), changed where one changed a file (a Muted square), else plain (a grey dot). The newest Passage of a running Session gets Building's half ring from the stylesheet.
 export function passageMark(passage: Passage): '' | ' failed' | ' changed' {
-	if (passage.calls.some((c) => c.failed)) return ' failed';
+	if (passage.calls.some(unrecovered)) return ' failed';
 	if (passage.calls.some((c) => CHANGING_KINDS.has(c.kind))) return ' changed';
 	return '';
 }
@@ -108,7 +130,7 @@ export function wordsSummary(passage: Passage): Html {
 function callLine(call: ToolCall, first: string, loops: InLoops): Html {
 	const mine = loops.get(call.n) ?? [];
 	const at = html`call-${call.n}`;
-	return html`<li id="${at}" class="tx-call" data-kind="${call.kind}"${call.failed ? ' data-failed="true"' : ''}${loopAttribute(mine)}>${lineLink(at, at === first, callSummary(call, mine))}</li>`;
+	return html`<li id="${at}" class="tx-call" data-kind="${call.kind}"${cameAttribute(call)}${loopAttribute(mine)}>${lineLink(at, at === first, callSummary(call, mine))}</li>`;
 }
 
 // A run of Tool calls as one closed line that opens in place to the Tool calls in it, which keep their own lines and links; `data-key` names the fold by its first Tool call, so a push of the page can keep it open.
@@ -187,13 +209,60 @@ const LOOP_CALLS_SHOWN = 8;
 const jumpLink = (n: number, text: Html) =>
 	html`<a href="#call-${n}" data-jump="call-${n}">${text}</a>`;
 
-// The bar above the timeline: a jump to the first failed Tool call and to the first Tool call of the earliest loop, or a line that says the Session has none, then each loop with its Tool calls, in a fold.
+// A failed Tool call's number and class, as the header's line counts them.
+interface Failed {
+	readonly n: number;
+	readonly cls: string;
+	readonly recovered: boolean;
+}
+
+// The classes of a group of failed Tool calls, in the fixed order of the list, each a link to its first Tool call in the group. Where the group holds one class its count is left out: the line has said it.
+function classLinks(group: readonly Failed[]): Html {
+	const by = new Map<string, number[]>();
+	for (const { n, cls } of group) by.set(cls, [...(by.get(cls) ?? []), n]);
+	const links = Object.entries(FAILURE_WORDS).flatMap(([cls, word]) => {
+		const calls = by.get(cls);
+		const first = calls?.[0];
+		if (calls === undefined || first === undefined) return [];
+		return [jumpLink(first, escape(by.size === 1 ? word : `${String(calls.length)} ${word}`))];
+	});
+	return joinHtml(links, html`, `);
+}
+
+// The line above the Transcript that counts the Session's failed Tool calls by class, recovered and not apart: "6 Tool calls failed, 5 recovered: 3 refused by the sandbox, 1 not allowed, 1 edit missed. 1 not recovered: check red." Each class links to its first Tool call in its group. Nothing where no Tool call failed; "all recovered" where the Session worked past every one. It is worked out from the Transcript as it stands, so a running Session's line follows it.
+export function failuresLine(found: SessionPassages): Html {
+	const failed: Failed[] = found.calls.flatMap((c) =>
+		c.failed && c.failure !== undefined
+			? [{ n: c.n, cls: c.failure.class, recovered: c.failure.recovered !== null }]
+			: []
+	);
+	if (failed.length === 0) return html``;
+	const mended = failed.filter((f) => f.recovered);
+	const open = failed.filter((f) => !f.recovered);
+	const lead =
+		mended.length === 0
+			? 'none recovered'
+			: open.length === 0
+				? 'all recovered'
+				: `${String(mended.length)} recovered`;
+	const first = html`${escape(`${callsText(failed.length)} failed, ${lead}: `)}${classLinks(mended.length === 0 ? open : mended)}.`;
+	const rest =
+		mended.length > 0 && open.length > 0
+			? html` <span class="tx-unrecovered">${open.length} not recovered</span>: ${classLinks(open)}.`
+			: '';
+	return html`<p class="tx-failures" aria-label="Failed Tool calls">${first}${rest}</p>`;
+}
+
+// The bar above the timeline: a jump to the first failure the Session did not recover from and to the first Tool call of the earliest loop, or a line that says the Session has none (and, for failures, whether none happened or all were recovered), then each loop with its Tool calls. A loop is marked whether or not its failures were recovered.
 function loopBar(found: SessionPassages): Html {
 	const { failed, loop } = found.jumps;
 	const jump = (n: number | null, name: Html, none: Html) =>
 		n === null
 			? html`<span class="tx-none">${none}</span>`
 			: jumpLink(n, html`${name} <small>Tool call ${n}</small>`);
+	const noFailure = found.calls.some((c) => c.failed)
+		? html`Every failure was recovered.`
+		: html`No failure.`;
 	const byN = new Map(found.calls.map((c) => [c.n, c]));
 	const loops = found.loops.map((l, i) => {
 		const lead = byN.get(l.calls[0] ?? 0);
@@ -206,7 +275,7 @@ function loopBar(found: SessionPassages): Html {
 		loops.length === 0
 			? ''
 			: html`<details class="tx-loops-fold" data-key="loops"><summary>${escape(count(loops.length, 'loop', 'loops'))} <small>each with its Tool calls</small></summary><ol class="tx-loops">${loops}</ol></details>`;
-	return html`<nav class="tx-bar" aria-label="Failures and loops"><p class="tx-jumps">${jump(failed, html`First failure`, html`No Tool call failed.`)} ${jump(loop, html`First loop`, html`No loop.`)}</p>${list}</nav>`;
+	return html`<nav class="tx-bar" aria-label="Failures and loops"><p class="tx-jumps">${jump(failed, html`First unrecovered failure`, noFailure)} ${jump(loop, html`First loop`, html`No loop.`)}</p>${list}</nav>`;
 }
 
 // What the page selects before its script reads the address: the first Passage's words, or its first Tool call where it has none.
@@ -399,6 +468,15 @@ function wordsDetail(passage: Passage, selected: boolean, about: About): Html {
 	);
 }
 
+// Whether the Session recovered from a failed Tool call: a link that selects the Tool call that recovered it, or "Not recovered"; nothing for one that did not fail.
+function recoveryFact(call: ToolCall): Html[] {
+	if (call.failure === undefined) return [];
+	const by = call.failure.recovered;
+	return by === null
+		? [html`<span class="tx-unrecovered">Not recovered</span>`]
+		: [jumpLink(by, html`Recovered at Tool call ${by}`)];
+}
+
 function callDetail(call: ToolCall, selected: boolean, about: About, loops: Html): Html {
 	const at = html`call-${call.n}`;
 	const kind = call.kind === 'other' ? kindWord(call) : `${call.kind} · ${call.tool}`;
@@ -407,7 +485,7 @@ function callDetail(call: ToolCall, selected: boolean, about: About, loops: Html
 		at,
 		selected,
 		html`Tool call ${call.n} <small>${escape(kind)}</small>`,
-		[cameOut(call), ...(cost === '' ? [] : [escape(cost)])],
+		[cameOut(call), ...recoveryFact(call), ...(cost === '' ? [] : [escape(cost)])],
 		html`${loops}${copyHtml(callText(call, about))}${thinkingFold(at, call.thinking)}${callBody(call)}`
 	);
 }

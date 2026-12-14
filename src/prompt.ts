@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { PAGE_PATH } from './capture.js';
 import type { ChoiceQuestion, Feedback } from './code-host.js';
+import { FAILURE_WORDS, type FailureClass } from './failures.js';
 import { sandboxBlockedIn } from './gate.js';
 import type { ProofResult } from './proof.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
@@ -1921,6 +1922,36 @@ export interface RetroFailure {
 	readonly tail: string;
 }
 
+// How many failed Tool calls of one class one Session of the window holds.
+export interface RetroClassSession {
+	// its ref in the prompt, the F of the Session listed; null for a Session not listed
+	readonly ref: string | null;
+	readonly session: string;
+	readonly recovered: number;
+	readonly unrecovered: number;
+}
+
+// The failed Tool calls of one Failure class across every Session of the Retro's window, Recovered and not apart (src/failures.ts), and the three Sessions holding the most.
+export interface RetroClassCount {
+	readonly class: FailureClass;
+	readonly recovered: number;
+	readonly unrecovered: number;
+	// how many Sessions hold at least one
+	readonly sessions: number;
+	// at most three, the most first, a tie by the older Session
+	readonly top: readonly RetroClassSession[];
+}
+
+// Nightjar's count of failed Tool calls by class over the Transcripts of every Session the ledger names in the window, ended well or not, never the Session's.
+export interface RetroFailureCounts {
+	// how many of the window's Sessions have a Transcript on this machine and were counted
+	readonly read: number;
+	// how many have none here and are left out
+	readonly left: number;
+	// the classes with at least one failed Tool call, in the fixed order of src/failures.ts
+	readonly classes: readonly RetroClassCount[];
+}
+
 // How a Review's issue ended in its build: gone at the next Review of its axis (fixed), declined by a Review round with its reason, still there at the build's last Review, or there with a person to fix it.
 export type RetroIssueEnd =
 	| { readonly kind: 'fixed' }
@@ -2046,6 +2077,8 @@ export interface RetroContext {
 	readonly failures: readonly RetroFailure[];
 	// how many more failed Sessions the window holds than `failures` lists
 	readonly more: number;
+	// the failed Tool calls, by Failure class, in the Transcripts of every Session the ledger names in the window, not only `failures`'
+	readonly failureCounts: RetroFailureCounts;
 	// the Review's issues, newest first
 	readonly issues: readonly RetroIssue[];
 	// how many more the window holds than `issues` lists
@@ -2064,6 +2097,38 @@ export interface RetroContext {
 	readonly base: string;
 	// the last Retro whose Feature merged after it ran, for the Retro to judge whether it helped; null when there is none
 	readonly last: RetroLast | null;
+}
+
+const times = (n: number, what: string) => `${String(n)} ${what}${n === 1 ? '' : 's'}`;
+
+// One class on one line: its words, its failed Tool calls with how many were recovered, and the Sessions that hold the most.
+const classLine = (k: RetroClassCount) => {
+	const total = k.recovered + k.unrecovered;
+	const top = k.top
+		.map((t) => {
+			const held = `${String(t.recovered + t.unrecovered)}, ${String(t.recovered)} recovered`;
+			return t.ref === null
+				? `${code(t.session)} (${held})`
+				: `${t.ref} (${code(t.session)}: ${held})`;
+		})
+		.join(', ');
+	return `- ${FAILURE_WORDS[k.class]}: ${times(total, 'failed Tool call')} in ${times(k.sessions, 'Session')}, ${String(k.recovered)} recovered and ${String(k.unrecovered)} not recovered. Most in: ${top}`;
+};
+
+// What the Transcripts of every Session in the window say of how their Tool calls failed, counted by Nightjar.
+function failureClassesText(counts: RetroFailureCounts, days: number): string {
+	const heading = `# The failed Tool calls by class, in every Session of the last ${String(days)} days`;
+	const all = counts.read + counts.left;
+	if (all === 0) return `${heading}\n\nNone: the ledger names no Session in the window.`;
+	const left =
+		counts.left === 0
+			? ''
+			: ` ${times(counts.left, 'Session')} ${counts.left === 1 ? 'has' : 'have'} no Transcript on this machine and ${counts.left === 1 ? 'is' : 'are'} left out of these counts.`;
+	if (counts.read === 0)
+		return `${heading}\n\nNone counted: ${all === 1 ? 'the one Session has no Transcript' : `none of the ${String(all)} Sessions has a Transcript`} on this machine.`;
+	const intro = `Nightjar counted each Tool call that failed in the Transcripts of ${String(counts.read)} of the ${times(all, 'Session')} the ledger names in the window, those that ended well as well as those that failed, by class, with no model reading them: the sandbox refused it, the Coding agent's permissions refused it (${code('allowedCommands')}, a pipe, \`;\` or \`&&\`), an edit missed, a path was not found, the repo's check was red, any other command failed, or something else. A Session listed above goes by its F ref; any other by its Session id. A failed Tool call is recovered when the Session went on to a later one that succeeded, the same kind on the same target, or for the first two classes, a next one of the same kind that succeeded; a failure in a Session's last Passage never is. A recovered failure still spent the Session's budget: a Session that keeps meeting the sandbox and works round it wastes time even when it ends well, so a count of recovered failures is evidence for a line in ${code('CLAUDE.md')} or a change to ${code('allowedCommands')}.${left}`;
+	if (counts.classes.length === 0) return `${heading}\n\n${intro}\n\nNo Tool call failed in them.`;
+	return `${heading}\n\n${intro}\n\n${counts.classes.map(classLine).join('\n')}`;
 }
 
 // A Logbook's text on one line, cut to `max` characters.
@@ -2630,6 +2695,8 @@ ${featureFileRules(
 )}
 
 ${c.last === null ? '' : `${lastRetroText(c.last)}\n\n`}${source('The failed and handed-back Sessions, oldest first', c.failures.map(failureText), more, '\n\n')}
+
+${failureClassesText(c.failureCounts, c.days)}
 
 ${source("The Review's issues, newest first", c.issues.map(retroIssueLine), issuesMore, '\n')}
 
