@@ -1,5 +1,6 @@
 // Where the page sends a click: a Feature or Ticket on the Tracker, the pull requests on the Code host.
 import { loadConfig } from './config.js';
+import { endedInText, type EndedIn } from './ended-in.js';
 import { repoFromRemote } from './github/api.js';
 import { escape, html, type Html } from './html.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
@@ -57,6 +58,13 @@ export const featureHref = (id: string, repo?: string, from?: View) =>
 // A Session's own page; `from` is the view the link is in, which the Logbook it came from keeps
 export const sessionHref = (id: string, from?: View) =>
 	escape(`/sessions/${encodeURIComponent(id)}${queryOf(undefined, from)}`);
+
+// Where a Failed or Handed back Build ended, as one link: its sentence (`endedInText`) opens the Session that ended it at that Session's last unrecovered Tool call (`/sessions/<id>#call-<n>`), or at the Session alone where it has none, the sentence then saying why. `from` is the view the link is in.
+export function endedInHtml(e: EndedIn, from?: View): Html {
+	const call = e.call.kind === 'call' ? html`#call-${e.call.n}` : html``;
+	const at = e.call.kind === 'call' ? html` at Tool call ${e.call.n}` : html``;
+	return html`<a class="endat" href="${sessionHref(e.session, from)}${call}" title="Open Session ${escape(e.session)}${at}">${escape(endedInText(e))}</a>`;
+}
 
 // The same links, for the page of one view: the Logbook and Session links they draw name that view
 export const inView = (links: Links, from: View): Links => ({ ...links, from });

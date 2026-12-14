@@ -10,7 +10,7 @@ nightjar doctor
 
 It checks your machine, your sign-ins and `factory.json`, and lists the Features it would build, without building anything. Every line is `ok`, `FAIL` (with how to fix it), `warn` or `skip`. Fix the `FAIL` lines from the top. A `warn` line stops nothing: it tells you about a setting you may want to change.
 
-One `warn` is about secrets, which Nightjar leaves to the Code host's push protection ([A secret the Code host refuses](run.md#a-secret-the-code-host-refuses)). `doctor` warns `push protection: push protection is off on <repo>` when a GitHub repo has it off; turn on "Push protection" under Secret Protection in the repo's Settings, Advanced Security. It says nothing when the setting is on, and nothing when it cannot tell: on Azure Repos, or on GitHub with a token that may not read the repo's security settings.
+One `warn` is about secrets, which Nightjar leaves to the Code host's push protection ([A secret the Code host refuses](pull-request.md#a-secret-the-code-host-refuses)). `doctor` warns `push protection: push protection is off on <repo>` when a GitHub repo has it off; turn on "Push protection" under Secret Protection in the repo's Settings, Advanced Security. It says nothing when the setting is on, and nothing when it cannot tell: on Azure Repos, or on GitHub with a token that may not read the repo's security settings.
 
 To check one Feature's Tickets:
 

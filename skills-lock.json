@@ -40,13 +40,6 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
-    "documentation": {
-      "commit": "7a6070e1bc6b061e23170b3d97f5a92bd6b112b7",
-      "computedHash": "f309ec5a5d9f38d56f6298e2fa70b44825f20825b27d6b0163f6029e3810d19c",
-      "skillPath": "plugins/core/skills/documentation/SKILL.md",
-      "source": "vinnie357/claude-skills",
-      "sourceType": "github"
-    },
     "domain-modeling": {
       "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
       "computedHash": "b78689833404148c769077355e12dbe5ad996a158a1e21e58ddf169e439d9d8c",

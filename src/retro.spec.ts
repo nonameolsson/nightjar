@@ -281,6 +281,160 @@ describe('nightjar retro', () => {
 		]);
 	});
 
+	describe('the failed Tool calls by class', () => {
+		const assistant = (content: object[]) =>
+			JSON.stringify({ type: 'assistant', message: { content } });
+		const user = (content: object[]) => JSON.stringify({ type: 'user', message: { content } });
+		const words = (text: string) => assistant([{ type: 'text', text }]);
+		let ids = 0;
+		// one Bash Tool call and what came back
+		const bash = (command: string, out: string, failed: boolean) => {
+			ids += 1;
+			const id = `t${String(ids)}`;
+			return [
+				assistant([{ type: 'tool_use', id, name: 'Bash', input: { command } }]),
+				user([
+					{
+						type: 'tool_result',
+						tool_use_id: id,
+						content: out,
+						...(failed ? { is_error: true } : {})
+					}
+				])
+			];
+		};
+		const edit = (file: string) => {
+			ids += 1;
+			const id = `t${String(ids)}`;
+			return [
+				assistant([
+					{
+						type: 'tool_use',
+						id,
+						name: 'Edit',
+						input: { file_path: file, old_string: 'a', new_string: 'b' }
+					}
+				]),
+				user([
+					{
+						type: 'tool_result',
+						tool_use_id: id,
+						content: '<tool_use_error>String to replace not found in file.</tool_use_error>',
+						is_error: true
+					}
+				])
+			];
+		};
+		const PORT = 'Exit code 1\nError: listen EPERM: operation not permitted 127.0.0.1:4000';
+		// a spec that opens a port and is refused, then another command that works: the Session went another way
+		const refusedThenWorked = () => [
+			...bash('npm test', PORT, true),
+			...bash('git status', 'clean', false)
+		];
+		const write = (session: string, lines: readonly string[]) => {
+			mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+			writeFileSync(join(root, '.factory', 'logs', `${session}.jsonl`), `${lines.join('\n')}\n`);
+		};
+		// the oldest first: F1 is s-1
+		const five = Array.from({ length: 5 }, (_, i) =>
+			entry({ session: `s-${String(i + 1)}`, at: ago((5 - i) * 1000) })
+		);
+
+		it('counts them per class over every Session of the window, recovered and not apart, with the three Sessions that hold the most, and counts the Sessions with no Transcript', async () => {
+			write('s-1', [words('Go.'), ...refusedThenWorked(), words('Done.')]);
+			write('s-2', [
+				words('Go.'),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				...edit('src/a.ts'),
+				words('Done.')
+			]);
+			write('s-3', [words('Go.'), ...refusedThenWorked(), ...refusedThenWorked(), words('Done.')]);
+			// no words after its Tool calls: they are in its last Passage, which recovers nothing
+			write('s-4', [words('Go.'), ...refusedThenWorked(), ...refusedThenWorked()]);
+			// s-5 has no Transcript on this machine
+			// s-ok ended well, so it is not listed, yet its recovered failures count, by its Session id
+			write('s-ok', [
+				words('Go.'),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				...refusedThenWorked(),
+				words('Done.')
+			]);
+			const ok = entry({ session: 's-ok', at: ago(500), outcome: 'done' });
+			const { failure: _, ...well } = ok;
+			const { run, asked } = retro([...five, well]);
+			await run();
+			expect(asked[0]?.failures.map((f) => f.session)).not.toContain('s-ok');
+			expect(asked[0]?.failureCounts).toEqual({
+				read: 5,
+				left: 1,
+				classes: [
+					{
+						class: 'sandbox',
+						recovered: 10,
+						unrecovered: 2,
+						sessions: 5,
+						top: [
+							{ ref: null, session: 's-ok', recovered: 4, unrecovered: 0 },
+							{ ref: 'F2', session: 's-2', recovered: 3, unrecovered: 0 },
+							{ ref: 'F3', session: 's-3', recovered: 2, unrecovered: 0 }
+						]
+					},
+					{
+						class: 'edit missed',
+						recovered: 0,
+						unrecovered: 1,
+						sessions: 1,
+						top: [{ ref: 'F2', session: 's-2', recovered: 0, unrecovered: 1 }]
+					}
+				]
+			});
+		});
+
+		it('leaves the caps and the window as they were, and counts the failed Sessions older than the 20 listed, but none from before the window', async () => {
+			const many = Array.from({ length: 22 }, (_, i) =>
+				entry({ session: `s-${String(i)}`, at: ago((22 - i) * 1000) })
+			);
+			// s-0 and s-1 are older than the 20 listed; s-old is older than the window
+			for (const s of ['s-0', 's-1', 's-2', 's-old'])
+				write(s, [words('Go.'), ...refusedThenWorked(), words('Done.')]);
+			const old = entry({ session: 's-old', at: ago(31 * DAY_MS) });
+			const { run, asked } = retro([old, ...many]);
+			await run();
+			expect(asked[0]?.failures).toHaveLength(20);
+			expect(asked[0]?.more).toBe(2);
+			expect(asked[0]?.failureCounts).toMatchObject({
+				read: 3,
+				left: 19,
+				classes: [
+					{
+						class: 'sandbox',
+						recovered: 3,
+						sessions: 3,
+						top: [
+							{ ref: null, session: 's-0' },
+							{ ref: null, session: 's-1' },
+							{ ref: 'F1', session: 's-2' }
+						]
+					}
+				]
+			});
+		});
+
+		it('says none were counted when no listed Session has a Transcript here, and none failed when its Tool calls did not', async () => {
+			const none = retro([entry()]);
+			await none.run();
+			expect(none.asked[0]?.failureCounts).toEqual({ read: 0, left: 1, classes: [] });
+			write('s-1', [words('Go.'), ...bash('git status', 'clean', false), words('Done.')]);
+			const clean = retro([entry()]);
+			await clean.run();
+			expect(clean.asked[0]?.failureCounts).toEqual({ read: 1, left: 0, classes: [] });
+		});
+	});
+
 	it("keeps a Helper's Moves in a failure's Transcript tail apart, marked as the Helper's", async () => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const line = (parent: string | null, ...content: object[]) =>
