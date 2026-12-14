@@ -21,6 +21,9 @@ import {
 	fixPrompt,
 	proofPrompt,
 	pullChecksPrompt,
+	retroPrompt,
+	type RetroContext,
+	type RetroFailureCounts,
 	judgePrompt,
 	questionList,
 	questionRounds,
@@ -45,6 +48,81 @@ import { waitingCommentText } from './status-note.js';
 import { readQuestion, threadText } from './review-threads.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
+
+describe("the Retro prompt's failed Tool calls by class", () => {
+	const context = (failureCounts: RetroFailureCounts): RetroContext => ({
+		days: 30,
+		failures: [],
+		more: 0,
+		failureCounts,
+		issues: [],
+		issuesMore: 0,
+		preflights: [],
+		preflightsMore: 0,
+		corrections: [],
+		correctionsMore: 0,
+		correctionsNote: null,
+		base: 'main',
+		last: null
+	});
+	const HEADING = '# The failed Tool calls by class, in every Session of the last 30 days';
+	const section = (counts: RetroFailureCounts) => {
+		const prompt = retroPrompt(context(counts));
+		const start = prompt.indexOf(HEADING);
+		return prompt.slice(start, prompt.indexOf("\n\n# The Review's issues", start));
+	};
+
+	it('says the ledger names no Session in the window', () => {
+		expect(section({ read: 0, left: 0, classes: [] })).toBe(
+			`${HEADING}\n\nNone: the ledger names no Session in the window.`
+		);
+	});
+
+	it('says none was counted when no Session has a Transcript here, one or many', () => {
+		expect(section({ read: 0, left: 1, classes: [] })).toBe(
+			`${HEADING}\n\nNone counted: the one Session has no Transcript on this machine.`
+		);
+		expect(section({ read: 0, left: 3, classes: [] })).toBe(
+			`${HEADING}\n\nNone counted: none of the 3 Sessions has a Transcript on this machine.`
+		);
+	});
+
+	it('says no Tool call failed in the Sessions it counted', () => {
+		const text = section({ read: 2, left: 0, classes: [] });
+		expect(text).toContain('in the Transcripts of 2 of the 2 Sessions the ledger names');
+		expect(text).not.toContain('left out');
+		expect(text.endsWith('\n\nNo Tool call failed in them.')).toBe(true);
+	});
+
+	it('gives each class a line, recovered and not apart, with the Sessions holding the most by ref or id', () => {
+		const text = section({
+			read: 1,
+			left: 2,
+			classes: [
+				{
+					class: 'not allowed',
+					recovered: 1,
+					unrecovered: 0,
+					sessions: 1,
+					top: [{ ref: null, session: 's-ok', recovered: 1, unrecovered: 0 }]
+				},
+				{
+					class: 'check red',
+					recovered: 2,
+					unrecovered: 1,
+					sessions: 1,
+					top: [{ ref: 'F1', session: 's-1', recovered: 2, unrecovered: 1 }]
+				}
+			]
+		});
+		expect(text).toContain(
+			'2 Sessions have no Transcript on this machine and are left out of these counts.'
+		);
+		expect(text).toContain(
+			'\n\n- not allowed: 1 failed Tool call in 1 Session, 1 recovered and 0 not recovered. Most in: `s-ok` (1, 1 recovered)\n- check red: 3 failed Tool calls in 1 Session, 2 recovered and 1 not recovered. Most in: F1 (`s-1`: 3, 2 recovered)'
+		);
+	});
+});
 
 describe("the Survey's answer", () => {
 	const candidate = {

@@ -96,7 +96,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 				if (writer === undefined) throw new Error('the Tracker cannot take a Signal from the page');
 				return writer;
 			},
-			// a person's pick on one of their Open issues, posted as their reply on the pull request (docs/adr/0053): the page's one write to the Code host
+			// a person's pick on one of their Open issues, posted as their reply on the pull request (docs/adr/0054): the page's one write to the Code host
 			replies: async () => {
 				const codeHost = (await page()).hosts?.codeHost;
 				if (codeHost?.questions === undefined || codeHost.answer === undefined)

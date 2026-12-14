@@ -51,6 +51,15 @@ describe('the Handbook', () => {
 		expect([...book.articles.keys()]).toEqual(['', 'install', 'cli', 'ticket-contract']);
 		expect(book.slugs.get('docs/articles/reference/cli.md')).toBe('cli');
 		expect(book.slugs.get('docs/ticket-contract.md')).toBe('ticket-contract');
+		// its index lists no Words you'll meet, so it has no terms
+		expect(book.words).toBeNull();
+		expect(book.terms).toEqual([]);
+	});
+
+	it("reads the terms Words you'll meet defines, and knows its slug", () => {
+		const book = readHandbook(process.cwd());
+		expect(book.words).toBe('words');
+		expect(book.terms.find((t) => t.name === 'Tripwire')?.anchor).toBe('term-tripwire');
 	});
 
 	it('reads the Articles shipped with Nightjar, from the package', () => {

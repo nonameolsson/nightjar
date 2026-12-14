@@ -231,7 +231,7 @@ export interface CodeHost {
 	feedback?(pull: Pull): Promise<Feedback[]>;
 	// A line comment is answered in its thread, anything else in the conversation quoting its start; the body ends with the footer.
 	reply?(pull: Pull, feedbackId: string, body: string): Promise<void>;
-	// optional, so a Code host module written before it still loads: posts a person's own reply to one of their issues, `question` as `questions` names it: in its Review thread, or, for a Decision, as a comment on the pull request. The body is posted as written, with no footer, so it reads back as the person's Feedback and its pick (docs/adr/0053). A Code host without it lets `nightjar ui` only link where to reply
+	// optional, so a Code host module written before it still loads: posts a person's own reply to one of their issues, `question` as `questions` names it: in its Review thread, or, for a Decision, as a comment on the pull request. The body is posted as written, with no footer, so it reads back as the person's Feedback and its pick (docs/adr/0054). A Code host without it lets `nightjar ui` only link where to reply
 	answer?(pull: Pull, question: string, body: string): Promise<void>;
 	// optional, so a Code host module written before it still loads: the open pull requests, draft or not, of this repo's own branches that start with `prefix`, oldest first; a Code host without it, or without feedback and reply, gets no Feedback round a request for changes starts; without it, a rebuild drops the mark of a pull request Nightjar published
 	openPulls?(prefix: string): Promise<OpenPull[]>;

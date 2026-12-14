@@ -724,7 +724,7 @@ describe('the Feature page’s Give the Go', () => {
 	});
 });
 
-// a person's pick on their Open issue, posted from the Feature's page as their reply on the pull request (docs/adr/0053)
+// a person's pick on their Open issue, posted from the Feature's page as their reply on the pull request (docs/adr/0054)
 describe('the Feature page’s Send reply', () => {
 	const choices = [
 		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },

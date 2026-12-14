@@ -1,6 +1,7 @@
 // An Article's blocks as HTML, for the docs site (scripts/site/build.ts) and the Handbook in `nightjar ui` (src/ui-handbook.ts) alike. Where each link goes and how a `nightjar ui` picture shows are the page's to say: the site serves its own copy of a picture, the Handbook links to the site's.
 import { escape, html, joinHtml, type Html } from '../html.js';
-import { plain, type Block, type Inline } from './reader.js';
+import { plain, type Block, type Inline, type ListItem } from './reader.js';
+import type { Term } from './terms.js';
 
 // Turns a link's target into the address the page links to, or fails with the line it is on.
 export type Resolve = (href: string, line: number) => string;
@@ -13,6 +14,8 @@ export interface Render {
 	readonly picture: (b: PictureBlock) => Html;
 	// what a link adds after its address, such as opening another site in a tab of its own; nothing unless given
 	readonly linkAttrs?: (href: string) => Html;
+	// what a list item adds to its tag, such as the id the site gives a term's definition; nothing unless given
+	readonly itemAttrs?: (item: ListItem) => Html;
 }
 
 export function inlineHtml(items: readonly Inline[], r: Render): Html {
@@ -69,9 +72,11 @@ function blockHtml(b: Block, r: Render): Html {
 					item.blocks.length === 1 && only?.kind === 'paragraph'
 						? inlineHtml(only.text, r)
 						: blocksHtml(item.blocks, r);
-				if (item.task === null) return html`<li>${body}</li>`;
+				const more = r.itemAttrs?.(item) ?? '';
+				const attrs = more === '' ? '' : html` ${more}`;
+				if (item.task === null) return html`<li${attrs}>${body}</li>`;
 				const box = item.task === 'done' ? ' checked' : '';
-				return html`<li class="task"><input type="checkbox" disabled${box}> ${body}</li>`;
+				return html`<li class="task"${attrs}><input type="checkbox" disabled${box}> ${body}</li>`;
 			});
 			return b.ordered
 				? html`<ol${b.start === 1 ? '' : html` start="${b.start}"`}>${items}</ol>`
@@ -85,3 +90,49 @@ export const blocksHtml = (list: readonly Block[], r: Render): Html =>
 		list.map((b) => blockHtml(b, r)),
 		html`\n`
 	);
+
+// A term's link as the page resolved it: the dictionary's page, then the definition's anchor, `#term-` and its slug (src/handbook/terms.ts).
+const TERM_LINK = /#(term-[^#/?]+)$/;
+
+/** What a term's link adds (ADR 0053): its mark and, where `described`, its definition at the page's foot as its description; nothing on any other link. The dictionary's own page links its entries to each other undescribed, as the entry is on the page. */
+export function termLinkAttrs(href: string, described = true): Html {
+	const anchor = TERM_LINK.exec(href)?.[1];
+	if (anchor === undefined) return joinHtml([]);
+	return described
+		? html`class="term" aria-describedby="def-${escape(anchor)}"`
+		: html`class="term"`;
+}
+
+// A definition's words as the popover shows them: its code kept, a link's words alone.
+const definitionHtml = (items: readonly Inline[]): Html =>
+	joinHtml(
+		items.map((i) => {
+			switch (i.kind) {
+				case 'text':
+					return escape(i.text);
+				case 'code':
+					return html`<code>${escape(i.text)}</code>`;
+				case 'strong':
+					return html`<strong>${definitionHtml(i.children)}</strong>`;
+				case 'emphasis':
+					return html`<em>${definitionHtml(i.children)}</em>`;
+				case 'link':
+					return definitionHtml(i.children);
+			}
+		})
+	);
+
+/** The definitions of the terms a page links to, by their anchors, hidden: each term's link names its own as its description, so a screen reader says what it means, and the popover (src/browser/term-popover.ts) shows it. Nothing where it links none. */
+export function termDefinitions(anchors: readonly string[], terms: readonly Term[]): Html {
+	const defs = anchors.flatMap((a) => {
+		const term = terms.find((t) => t.anchor === a);
+		return term === undefined
+			? []
+			: [
+					html`<p id="def-${escape(a)}"><strong>${escape(term.name)}</strong>: ${definitionHtml(term.text)}</p>`
+				];
+	});
+	return defs.length === 0
+		? joinHtml([])
+		: html`<div class="term-defs" hidden>${joinHtml(defs)}</div>`;
+}

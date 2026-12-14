@@ -666,7 +666,15 @@ describe('the page stylesheet', () => {
 	});
 
 	it('gives an empty Mat half a column on the wide Board, so the Mats that hold Features get the room', () => {
-		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
+		expect(STYLE).toContain(
+			'.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; max-width: 16rem; min-width: 9rem; }'
+		);
+	});
+
+	it('stops a Mat at a reading width on the wide Board, so one or two open Mats do not stretch across the panel', () => {
+		expect(STYLE).toMatch(
+			/\.mat \{ flex: 1 1 0; margin-bottom: 0; max-width: 32rem; min-width: 15rem; \}/
+		);
 	});
 
 	it("slides the drawer out faster than in, and leaves a Mat's fold to the page script, with no view transition", () => {
@@ -914,5 +922,18 @@ describe('the page stylesheet', () => {
 		).toEqual(['.tx-gone', '#old']);
 		// a selector of the page whose class, id or attribute nothing draws styles nothing: take it out with its rule
 		expect(undrawnSelectors(STYLE, drawingCode())).toEqual([]);
+	});
+});
+
+describe('the marks of a failure the Session recovered from', () => {
+	it('draws the recovered mark and the Failure class in the muted ink, with no fault hue', () => {
+		const rules = (name: string) =>
+			[...STYLE.matchAll(new RegExp(`\\${name}[^{]*\\{[^}]*\\}`, 'g'))].map((m) => m[0]).join('\n');
+		expect(rules('.tx-mended')).toContain('var(--muted)');
+		expect(rules('.tx-mended')).not.toContain('--fault');
+		expect(rules('.tx-class')).toContain('var(--muted)');
+		expect(STYLE).toContain(
+			'.tx-failures .tx-unrecovered { color: var(--ink); font-weight: 500; }'
+		);
 	});
 });

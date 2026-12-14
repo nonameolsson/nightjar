@@ -1041,7 +1041,7 @@ export interface GoAction {
 	readonly on?: boolean;
 	// a `--watch` run is on, so a Feedback round starts by itself once each person's issue has its pick
 	readonly watching?: boolean;
-	// where the page posts a person's pick on one of their Open issues (`/features/<id>/reply`, docs/adr/0053); left out, the page posts none and each issue links where to reply
+	// where the page posts a person's pick on one of their Open issues (`/features/<id>/reply`, docs/adr/0054); left out, the page posts none and each issue links where to reply
 	readonly post?: string;
 	// the replies the page posted on the Open issues, by question (`.factory/replies.json`): each one's form says it was sent
 	readonly sent?: ReadonlyMap<string, SentReply>;
