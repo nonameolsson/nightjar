@@ -367,7 +367,8 @@ async function runBuild(
 					: { usageReserve: ready.person.usageReserve }),
 				...(ready.person.useOverage === true ? { useOverage: true } : {}),
 				slots: slotsFor(args.parallel, ready.person),
-				...(trackerAccount === undefined ? {} : { trackerAccount })
+				...(trackerAccount === undefined ? {} : { trackerAccount }),
+				login: loginPausePath(env, ready.person.profile)
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
