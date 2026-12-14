@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { renderAgentSection } from './agent-file.js';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps, type FakeProcess } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
@@ -22,6 +23,11 @@ import { packageVersion, releaseOf } from './version.js';
 
 // what init writes as the lowest Nightjar the file needs: the running version, never a literal
 const RUNNING = releaseOf(packageVersion());
+
+// the begin marker of the agent file's section, stamped with the release and a hash of its text
+const BEGIN_MARKER_LINE = /<!-- nightjar:begin release=\d+\.\d+\.\d+ hash=[0-9a-f]{12} -->/;
+// the same as init prints it, indented
+const BEGIN_MARKER_SHOWN = new RegExp(`^  ${BEGIN_MARKER_LINE.source}$`);
 
 let out: string[];
 let err: string[];
@@ -1051,7 +1057,7 @@ describe('nightjar init --dry-run', () => {
 			'nightjar: would create AGENTS.md with a Nightjar section, as follows:'
 		);
 		expect(section).toBeGreaterThan(-1);
-		expect(out.at(section + 1)).toBe('  <!-- nightjar:begin -->');
+		expect(out.at(section + 1)).toMatch(BEGIN_MARKER_SHOWN);
 		expect(out.at(-1)).toBe('  <!-- nightjar:end -->');
 		expect(out.slice(0, section)).toEqual([
 			'nightjar: detected `make check` from Makefile "check"',
@@ -1367,10 +1373,11 @@ describe('nightjar init on a terminal', () => {
 			'nightjar: init would create AGENTS.md with a Nightjar section, as follows:'
 		);
 		expect(shown).toBeGreaterThan(-1);
-		expect(out.slice(shown + 1, shown + 3)).toEqual(['  <!-- nightjar:begin -->', '  ## Nightjar']);
+		expect(out.at(shown + 1)).toMatch(BEGIN_MARKER_SHOWN);
+		expect(out.at(shown + 2)).toBe('  ## Nightjar');
 		expect(out).toContain('  <!-- nightjar:end -->');
 		const written = readFileSync(join(m.root, 'AGENTS.md'), 'utf8');
-		expect(written.startsWith('<!-- nightjar:begin -->\n## Nightjar\n')).toBe(true);
+		expect(written).toMatch(BEGIN_MARKER_LINE);
 		expect(out).toContain(
 			'nightjar: added a Nightjar section to AGENTS.md, on how to file work Nightjar can build'
 		);
@@ -1431,7 +1438,7 @@ describe('nightjar init on a terminal', () => {
 		const argv = ['init', '--yes', '--check', 'make check', '--no-tour'];
 		expect(await tourUi([], argv)).toBe(0);
 		expect(sections).toEqual([]);
-		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toContain('<!-- nightjar:begin -->');
+		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toMatch(BEGIN_MARKER_LINE);
 	});
 
 	describe('offering the Nightjar skills', () => {
@@ -2406,7 +2413,7 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 	it('creates AGENTS.md with the section where neither file is there', async () => {
 		expect(await init(piped)).toBe(0);
 		const section = read('AGENTS.md');
-		expect(section.startsWith('<!-- nightjar:begin -->\n## Nightjar\n')).toBe(true);
+		expect(section).toMatch(new RegExp(`^${BEGIN_MARKER_LINE.source}\n## Nightjar\n`));
 		expect(section).toContain('GitHub Issues');
 		expect(section).toContain('`ready-for-agent`');
 		expect(section).toContain('`factory-go`');
@@ -2418,8 +2425,8 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 		writeFileSync(file('CLAUDE.md'), '# Mine\n\nUse tabs.\n');
 		expect(await init(piped)).toBe(0);
 		const text = read('CLAUDE.md');
-		expect(text.startsWith('# Mine\n\nUse tabs.\n\n<!-- nightjar:begin -->\n## Nightjar\n')).toBe(
-			true
+		expect(text).toMatch(
+			new RegExp(`^# Mine\n\nUse tabs.\n\n${BEGIN_MARKER_LINE.source}\n## Nightjar\n`)
 		);
 		expect(existsSync(file('AGENTS.md'))).toBe(false);
 	});
@@ -2428,7 +2435,7 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 		writeFileSync(file('AGENTS.md'), '# Agents\n');
 		writeFileSync(file('CLAUDE.md'), '# Claude\n');
 		expect(await init(piped)).toBe(0);
-		expect(read('AGENTS.md')).toContain('<!-- nightjar:begin -->');
+		expect(read('AGENTS.md')).toMatch(BEGIN_MARKER_LINE);
 		expect(read('AGENTS.md').startsWith('# Agents\n\n')).toBe(true);
 		expect(read('CLAUDE.md')).toBe('# Claude\n');
 	});
@@ -2471,6 +2478,94 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 		expect(read('CLAUDE.md')).toBe('# Mine\n');
 		expect(existsSync(file('AGENTS.md'))).toBe(false);
 		expect(said()).toEqual([]);
+	});
+
+	describe('with a factory.json there already, and a section an older release wrote', () => {
+		const settings = {
+			tracker: { type: 'github' as const },
+			signals: { ...DEFAULT_SIGNAL_NAMES, go: 'nj-go' }
+		};
+		const current = renderAgentSection({ ...settings, signals: DEFAULT_SIGNAL_NAMES });
+		const wrapped = (section: string) => `# Mine\n\nUse tabs.\n\n${section}\nMore of mine.\n`;
+		const oldFile = () => wrapped(renderAgentSection(settings, '0.0.1'));
+		const configure = () =>
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: []
+			});
+
+		it('rewrites an untouched section to the current text, showing the diff first', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile());
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(wrapped(current));
+			const shown = out.indexOf(
+				'nightjar: init would update the Nightjar section in AGENTS.md, untouched since release 0.0.1 wrote it, as follows:'
+			);
+			expect(shown).toBeGreaterThan(-1);
+			expect(out.filter((l) => /^ {2}[+-] /.test(l)).some((l) => l.includes('nj-go'))).toBe(true);
+			const wroteAt = out.findIndex((l) => l.startsWith('nightjar: updated the Nightjar section'));
+			expect(wroteAt).toBeGreaterThan(shown);
+			expect(asked).toEqual([]);
+		});
+
+		it('says nothing the second time, as the section is current', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile());
+			await init([]);
+			out.length = 0;
+			expect(await init([])).toBe(0);
+			expect(said()).toEqual([]);
+			expect(read('AGENTS.md')).toBe(wrapped(current));
+		});
+
+		it('leaves a section a person edited, and says how to update it by hand', async () => {
+			configure();
+			const edited = oldFile().replace('Never add Signals by hand.', 'Do not add Signals.');
+			writeFileSync(file('AGENTS.md'), edited);
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(edited);
+			expect(out).toContain(
+				'nightjar: left AGENTS.md as it is: its Nightjar section was edited since release 0.0.1 wrote it; to update it by hand, replace the text from the begin marker to the end marker with the current section, which `nightjar init --dry-run` prints'
+			);
+		});
+
+		it('leaves a section with no release or hash, which it cannot tell from an edited one', async () => {
+			configure();
+			const legacy = '# Mine\n\n<!-- nightjar:begin -->\n## Nightjar\nold\n<!-- nightjar:end -->\n';
+			writeFileSync(file('AGENTS.md'), legacy);
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(legacy);
+			expect(out.join('\n')).toContain('records no release or hash');
+		});
+
+		it('shows the diff under --dry-run and writes nothing', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile());
+			expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+			expect(read('AGENTS.md')).toBe(oldFile());
+			expect(out).toContain(
+				'nightjar: would update the Nightjar section in AGENTS.md, untouched since release 0.0.1 wrote it, as follows:'
+			);
+		});
+
+		it('prints the current section under --dry-run where it would leave an edited one', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile().replace('Never add', 'Do not add'));
+			expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+			expect(out.join('\n')).toContain('would leave AGENTS.md as it is');
+			expect(out).toContain('  ## Nightjar');
+			expect(out.join('\n')).toContain('`factory-go`');
+		});
+
+		it('adds no section to a file that holds none', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), '# Mine\n');
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe('# Mine\n');
+		});
 	});
 
 	it('names the file and the section under --dry-run, and writes none', async () => {

@@ -11,7 +11,14 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
-import { appendAgentSection, planAgentSection, type AgentSectionPlan } from './agent-file.js';
+import {
+	appendAgentSection,
+	planAgentSection,
+	planSectionUpdate,
+	writeSectionUpdate,
+	type AgentSectionPlan,
+	type SectionUpdate
+} from './agent-file.js';
 import { askOnStdin, type Ask } from './ask.js';
 import {
 	azureRepoFromRemote,
@@ -967,6 +974,69 @@ function showDryRunSection(root: string, config: Pick<Config, 'tracker' | 'signa
 	else showSection(root, plan, 'would');
 }
 
+const DIFF_MARK = { add: '+', remove: '-', same: ' ' } as const;
+
+// the section's changes, each line marked + or -, under a line saying what they are
+function showSectionDiff(update: Extract<SectionUpdate, { kind: 'rewrite' }>, lead: string): void {
+	const { standing, file } = update;
+	say(
+		`${lead} the Nightjar section in ${file}, untouched since release ${standing.release ?? ''} wrote it, as follows:`
+	);
+	for (const line of update.diff) console.log(`  ${DIFF_MARK[line.op]} ${line.text}`);
+}
+
+// why a section a person edited is left as it is, and how to update it by hand
+function byHandLine(update: Extract<SectionUpdate, { kind: 'by-hand' }>, dryRun: boolean): string {
+	const { file, standing } = update;
+	const why =
+		standing.kind === 'edited'
+			? `its Nightjar section was edited since release ${standing.release ?? ''} wrote it`
+			: 'its Nightjar section records no release or hash, so it cannot be told from an edited one';
+	const current = dryRun
+		? 'the current section, as follows:'
+		: 'the current section, which `nightjar init --dry-run` prints';
+	return `${dryRun ? 'would leave' : 'left'} ${file} as it is: ${why}; to update it by hand, replace the text from the begin marker to the end marker with ${current}`;
+}
+
+const SECTION_UPDATE_QUESTION = (file: string) => `Update the Nightjar section in ${file}?`;
+
+// With a factory.json there already: brings an untouched, older Nightjar section in the agent file up to the current text, after showing the diff, and asks first at a terminal; leaves an edited one alone with a line on how to update it by hand; says nothing of a file with no section or a current one.
+async function updateNightjarSection(
+	root: string,
+	terminal: Prompter | undefined,
+	config: Pick<Config, 'tracker' | 'signals'>
+): Promise<void> {
+	const update = planSectionUpdate(root, config);
+	if (update.kind === 'none') return;
+	if (update.kind === 'by-hand') {
+		say(byHandLine(update, false));
+		return;
+	}
+	showSectionDiff(update, 'init would update');
+	if (terminal !== undefined) {
+		const question = SECTION_UPDATE_QUESTION(update.file);
+		if (!orCancel(await terminal.confirm(question, true), question)) {
+			say(`left ${update.file} as it is: the Nightjar section was not updated`);
+			return;
+		}
+	}
+	writeSectionUpdate(root, update);
+	say(
+		`updated the Nightjar section in ${update.file} to release ${releaseOf(packageVersion()) ?? packageVersion()}`
+	);
+}
+
+// A dry run's word on an older section: the diff it would apply, or the current section to copy from where it would leave it.
+function showDryRunUpdate(root: string, config: Pick<Config, 'tracker' | 'signals'>): void {
+	const update = planSectionUpdate(root, config);
+	if (update.kind === 'rewrite') showSectionDiff(update, 'would update');
+	else if (update.kind === 'by-hand') {
+		say(byHandLine(update, true));
+		for (const line of update.section.trimEnd().split('\n'))
+			console.log(line === '' ? '' : `  ${line}`);
+	}
+}
+
 const CHECK_TAIL_LINES = 30;
 
 function printTail(output: string): void {
@@ -1153,9 +1223,14 @@ async function showDryRun(
 				: 'logins (only claude is checked until the Tracker and Code host lack no value):'
 	});
 	if (!gitignore && !ignoresFactory(o.root)) say(ADD_FACTORY);
-	// a kept factory.json leaves the agent file alone
+	// a kept factory.json adds no section to the agent file, and brings an older one up to date
 	if (wrote)
 		showDryRunSection(o.root, {
+			tracker: shown.tracker,
+			signals: shown.signals ?? DEFAULT_SIGNAL_NAMES
+		});
+	else
+		showDryRunUpdate(o.root, {
 			tracker: shown.tracker,
 			signals: shown.signals ?? DEFAULT_SIGNAL_NAMES
 		});
@@ -1396,6 +1471,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 	const terminal = o.yes ? undefined : o.prompter;
 	if (!wrote) {
 		say(`${CONFIG_FILE} is there already; keeping it`);
+		await updateNightjarSection(o.root, terminal, loadConfig(o.root));
 	} else {
 		const settled =
 			terminal === undefined

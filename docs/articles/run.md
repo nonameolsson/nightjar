@@ -58,7 +58,7 @@ A Ticket that waits on a Ticket of another Feature waits for that Feature to mer
 
 Nightjar first checks your machine: Node, `factory.json`, the Tracker and Code host logins, that `claude` is installed and signed in, and commit signing. A build stops at the first check that fails, with exit code 2 and a line that says why.
 
-`nightjar doctor` runs every check and lists each as `ok`, `FAIL` (with how to fix it) or `skip`. It builds nothing, so run it any time something is wrong. It refuses a repo with no check command.
+`nightjar doctor` runs every check and lists each as `ok`, `FAIL` (with how to fix it), `warn` or `skip`. It builds nothing, so run it any time something is wrong. It refuses a repo with no check command. Where your agent file holds the Nightjar section, it also says whether an older release wrote it and whether it was edited since ([Update the section](init.md#update-the-section)).
 
 ## One run at a time
 
