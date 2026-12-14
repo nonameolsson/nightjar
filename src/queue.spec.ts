@@ -3890,6 +3890,22 @@ describe("queue --watch with Publish under a Nightjar App: the owner's review (d
 		expect(p.host.reviewRequests).toEqual([{ pull: pull.id, reviewer: 'ann' }]);
 	});
 
+	it('asks nobody of a draft the owner opened before the App, as GitHub refuses a request to its author, and asks of the one the App opened', async () => {
+		const w = world({ app: true });
+		const logbook = memoryLogbook();
+		w.deps = { ...w.deps, logbook };
+		const p = withPublish(w, 'ann');
+		const before = await p.open('20');
+		p.host.openedBy(before, 'Ann');
+		const after = await p.open('30');
+		p.host.openedBy(after, 'nightjar-ann[bot]');
+		await queue(w.deps, false);
+		expect([p.draftOf(before), p.draftOf(after)]).toEqual([false, false]);
+		expect(p.host.reviewRequests).toEqual([{ pull: after.id, reviewer: 'ann' }]);
+		expect(w.lines.filter((l) => l.includes('could not ask'))).toEqual([]);
+		expect(logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toEqual([]);
+	});
+
 	it('asks nobody without an App', async () => {
 		const w = world();
 		const p = withPublish(w);

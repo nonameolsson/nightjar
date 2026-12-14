@@ -395,15 +395,16 @@ async function publishNext(
 const noteOf = (deps: Pick<QueueDeps, 'logbook' | 'now'>, feature: ItemId): Note | undefined =>
 	deps.logbook === undefined ? undefined : noteFor(deps.logbook, feature, deps.now);
 
-// The owner's review of a draft Publish just took out of draft, when the pass has an owner to ask; a refusal goes to the Feature's Logbook, the Feature being the one the pull request body names.
+// The owner's review of a draft Publish just took out of draft, when the pass has an owner to ask; a refusal goes to the Feature's Logbook, the Feature being the one the pull request body names. A draft the owner opened, as Nightjar did as them before a Nightjar App, is not asked: the Code host refuses a request to a pull request's author.
 async function askOwnerToReview(
 	deps: Pick<QueueDeps, 'say' | 'logbook' | 'now'>,
 	pass: PublishPass,
 	draft: NightjarDraft
 ): Promise<void> {
 	if (pass.review === undefined) return;
-	const feature = featureOfBody(draft.body);
 	const { reviewer, request } = pass.review;
+	if (draft.author?.toLowerCase() === reviewer.toLowerCase()) return;
+	const feature = featureOfBody(draft.body);
 	await askForReview(deps, {
 		reviewer,
 		pull: draft.pull,

@@ -7,7 +7,7 @@ import { run, type Env, type Run } from '../git.js';
 import { PassingFault } from '../passing-fault.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure, type GhRunner } from './api.js';
-import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
+import { GitHubCodeHost, pushedTo, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
 
@@ -36,6 +36,28 @@ const PULL_ROW = (n: number) => ({
 	head: { ref: 'factory/1-a', sha: `head${String(n)}` }
 });
 
+describe('pushedTo', () => {
+	const URL = 'https://github.com/o/r.git';
+	const config = (...entries: string[]) => entries.map((e) => `${e}\0`).join('');
+
+	it('is the address itself with no url rule that matches it', () => {
+		expect(pushedTo(URL, config('user.name\nAnn', 'url.gh:.insteadof\nhttps://gitlab.com/'))).toBe(
+			URL
+		);
+	});
+
+	it('takes the longest match, and a pushInsteadOf over any insteadOf, as git does', () => {
+		const rules = config(
+			'url.git@github.com:.insteadof\nhttps://github.com/',
+			'url.git@github.com:o/.insteadof\nhttps://github.com/o/'
+		);
+		expect(pushedTo(URL, rules)).toBe('git@github.com:o/r.git');
+		expect(
+			pushedTo(URL, rules + config('url.ssh://git@github.com/.pushinsteadof\nhttps://github.com/'))
+		).toBe('ssh://git@github.com/o/r.git');
+	});
+});
+
 describe('GitHubCodeHost', () => {
 	it("pushes the worktree's HEAD to the branch on origin", async () => {
 		const ran: { args: readonly string[]; cwd: string }[] = [];
@@ -51,9 +73,16 @@ describe('GitHubCodeHost', () => {
 
 	describe('with a Nightjar App', () => {
 		const ran: { args: readonly string[]; env: Env | undefined }[] = [];
+		// git, as asked for its config: no url rule of the person's
+		const pushUrl = (args: readonly string[]): Run | null =>
+			args[0] === 'config'
+				? { ok: true, out: 'user.name\nAnn\0core.bare\nfalse\0', err: '', missing: false }
+				: null;
 		const recording =
 			(result: Run): GitRunner =>
 			(args, _cwd, _input, env) => {
+				const asked = pushUrl(args);
+				if (asked !== null) return Promise.resolve(asked);
 				ran.push({ args, env });
 				return Promise.resolve(result);
 			};
@@ -126,6 +155,8 @@ describe('GitHubCodeHost', () => {
 
 		it("sends the evidence ref's push with the token too", async () => {
 			const git: GitRunner = (args, _cwd, _input, env) => {
+				const asked = pushUrl(args);
+				if (asked !== null) return Promise.resolve(asked);
 				if (args[0] === 'push') ran.push({ args, env });
 				const out = args[0] === 'hash-object' ? 'blob1\n' : 'abc123\n';
 				return Promise.resolve<Run>({ ok: true, out, err: '', missing: false });
@@ -149,37 +180,47 @@ describe('GitHubCodeHost', () => {
 			expect(ran[0]?.env?.GIT_CONFIG_VALUE_0).toMatch(/^Authorization: Basic /);
 		});
 
+		// A real checkout with one commit, a bare origin, and a global git config holding `rules`. Its host's git sends a push to the repo's https address to the bare origin, where GitHub would answer it; `pushes` counts the pushes git ran.
+		async function realGit(base: string, rules = '') {
+			const origin = join(base, 'origin.git');
+			const folder = join(base, 'work');
+			const config = join(base, 'gitconfig');
+			await writeFile(config, rules);
+			const env = {
+				...process.env,
+				GIT_CONFIG_GLOBAL: config,
+				GIT_CONFIG_NOSYSTEM: '1',
+				GIT_AUTHOR_NAME: 'Test',
+				GIT_AUTHOR_EMAIL: 'test@example.com',
+				GIT_COMMITTER_NAME: 'Test',
+				GIT_COMMITTER_EMAIL: 'test@example.com'
+			};
+			const git = async (args: readonly string[], cwd: string) => {
+				const got = await run('git', args, cwd, env);
+				if (!got.ok) throw new Error(`git ${args.join(' ')} failed: ${got.err}`);
+				return got.out.trim();
+			};
+			await git(['init', '-q', '--bare', '-b', 'main', origin], base);
+			await git(['init', '-q', '-b', 'main', folder], base);
+			await git(['commit', '-q', '--allow-empty', '-m', 'one'], folder);
+			let pushes = 0;
+			const host = new GitHubCodeHost(
+				'o/r',
+				fakeGh().gh,
+				(args, cwd, input, extra) => {
+					if (args[0] === 'push') pushes += 1;
+					const to = args.map((a) => (a === 'https://github.com/o/r.git' ? origin : a));
+					return run('git', to, cwd, { ...env, ...extra }, input === undefined ? {} : { input });
+				},
+				{ pushToken: token }
+			);
+			return { origin, folder, config, git, host, pushes: () => pushes };
+		}
+
 		it('leaves the token in no git config and no remote, with real git', async () => {
 			const base = await mkdtemp(join(tmpdir(), 'nightjar-github-push-'));
 			try {
-				const origin = join(base, 'origin.git');
-				const folder = join(base, 'work');
-				// the repo's https address is answered by a bare repo of our own, as git's own config can say
-				const config = join(base, 'gitconfig');
-				await writeFile(config, `[url "${origin}"]\n\tinsteadOf = https://github.com/o/r.git\n`);
-				const env = {
-					...process.env,
-					GIT_CONFIG_GLOBAL: config,
-					GIT_CONFIG_NOSYSTEM: '1',
-					GIT_AUTHOR_NAME: 'Test',
-					GIT_AUTHOR_EMAIL: 'test@example.com',
-					GIT_COMMITTER_NAME: 'Test',
-					GIT_COMMITTER_EMAIL: 'test@example.com'
-				};
-				const git = async (args: readonly string[], cwd: string) => {
-					const got = await run('git', args, cwd, env);
-					if (!got.ok) throw new Error(`git ${args.join(' ')} failed: ${got.err}`);
-					return got.out.trim();
-				};
-				await git(['init', '-q', '--bare', '-b', 'main', origin], base);
-				await git(['init', '-q', '-b', 'main', folder], base);
-				await git(['commit', '-q', '--allow-empty', '-m', 'one'], folder);
-				const host = new GitHubCodeHost(
-					'o/r',
-					fakeGh().gh,
-					(args, cwd, _input, extra) => run('git', args, cwd, { ...env, ...extra }),
-					{ pushToken: token }
-				);
+				const { origin, folder, config, git, host } = await realGit(base);
 				await host.push(folder, 'factory/1-a');
 				expect(await git(['rev-parse', 'refs/heads/factory/1-a'], origin)).toBe(
 					await git(['rev-parse', 'HEAD'], folder)
@@ -193,6 +234,39 @@ describe('GitHubCodeHost', () => {
 				await rm(base, { recursive: true, force: true });
 			}
 		});
+
+		it.each([
+			['insteadOf', '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n'],
+			['pushInsteadOf', '[url "ssh://git@github.com/"]\n\tpushInsteadOf = https://github.com/\n']
+		])(
+			"refuses to push when git's %s rule sends github.com elsewhere, as the push would go out as the person",
+			async (_rule, rules) => {
+				const base = await mkdtemp(join(tmpdir(), 'nightjar-github-push-'));
+				try {
+					const { folder, host, pushes } = await realGit(base, rules);
+					const fault: unknown = await host.push(folder, 'factory/1-a').catch((e: unknown) => e);
+					if (!(fault instanceof GitHubFailure)) throw fault;
+					expect(fault.message).toMatch(
+						/^git could not push factory\/1-a: git's url.<base>.insteadOf or pushInsteadOf config sends a push to https:\/\/github.com\/o\/r.git to another address/
+					);
+					// the address the rule names is not said
+					expect(fault.message).not.toContain('git@github.com');
+					expect(pushes()).toBe(0);
+					const links = await host.attachEvidence(folder, 'factory/1-a', [
+						join(folder, '.git', 'HEAD')
+					]);
+					expect(links).toEqual([
+						{
+							file: join(folder, '.git', 'HEAD'),
+							why: fault.message.replace('factory/1-a', evidenceBranchFor('factory/1-a'))
+						}
+					]);
+					expect(pushes()).toBe(0);
+				} finally {
+					await rm(base, { recursive: true, force: true });
+				}
+			}
+		);
 	});
 
 	it('names the reason a push failed', async () => {

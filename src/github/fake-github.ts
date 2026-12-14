@@ -919,6 +919,7 @@ export class FakeGitHub {
 			title: issue.title,
 			body: issue.body,
 			state: issue.state,
+			user: { login: this.pullAuthors.get(issue.number) ?? this.person },
 			draft: issue.pull?.draft ?? false,
 			merged: this.merged.has(issue.number),
 			merged_at: this.merged.get(issue.number) ?? null,

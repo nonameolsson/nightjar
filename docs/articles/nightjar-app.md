@@ -77,6 +77,7 @@ A run on the server still builds one person's Features: the `assignee` in the se
 With the App set up, the push of a Feature's branch, and of the screenshots Nightjar shows in its draft, signs in with the repo's installation token, not with git's own credentials:
 
 - The push goes to `https://github.com/<owner>/<repo>.git`, whatever `origin` is. An `origin` that is an SSH remote would ignore the token and push with your SSH key.
+- git applies your `url.<base>.insteadOf` and `pushInsteadOf` rules to that address too, so a rule such as `insteadOf = https://github.com/` that sends GitHub to SSH would push with your key. Nightjar reads those rules first, and refuses to push while one sends the address anywhere else: the build fails with that reason, and pushes nothing. Remove the rule, or scope it to other hosts.
 - The token rides in git's environment as an `http.https://github.com/.extraHeader` for `github.com` alone, as Nightjar's Azure Repos push does for Azure DevOps. It is never written into a remote URL or a git config file, so no file in the checkout, the worktree or `~/.gitconfig` holds it.
 - No credential helper runs for the push. If GitHub refuses the token, git cannot ask your login instead.
 - A refused token fails the push, and says that GitHub refused the App's token, and that the App needs to be installed on the repo with write access to its contents. Nightjar does not push again as you.

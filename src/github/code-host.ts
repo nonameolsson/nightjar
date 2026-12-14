@@ -55,6 +55,31 @@ const TOKEN_REFUSED =
 type Plumbed =
 	{ readonly ok: true; readonly out: string } | { readonly ok: false; readonly why: string };
 
+// Where a push goes and what it adds to git's environment, or why it must not go at all.
+type PushTo =
+	| { readonly remote: string; readonly upstream: string[]; readonly env: Env | undefined }
+	| { readonly refused: string };
+
+// The address git pushes to when told to push to `url`, given its config as `git config -z --list` lists it. As git does it: the longest `pushInsteadOf` value `url` starts with, else the longest `insteadOf` one, swapped for its rule's base; else `url` itself.
+export function pushedTo(url: string, rules: string): string {
+	const longest = (name: string) => {
+		let best: { base: string; value: string } | null = null;
+		for (const entry of rules.split('\0')) {
+			const at = entry.indexOf('\n');
+			if (at < 0) continue;
+			const key = entry.slice(0, at);
+			const value = entry.slice(at + 1);
+			// the base may hold dots; the variable's name is after the last
+			const dot = key.lastIndexOf('.');
+			if (!key.startsWith('url.') || key.slice(dot + 1).toLowerCase() !== name) continue;
+			if (!url.startsWith(value) || value.length <= (best?.value.length ?? 0)) continue;
+			best = { base: key.slice('url.'.length, dot), value };
+		}
+		return best === null ? null : best.base + url.slice(best.value.length);
+	};
+	return longest('pushinsteadof') ?? longest('insteadof') ?? url;
+}
+
 export interface GitHubCodeHostOptions {
 	// factory.json's trusted list; when set it replaces the write-access default
 	readonly trusted?: readonly string[] | undefined;
@@ -191,6 +216,8 @@ const READY_FOR_REVIEW =
 const ListedPullSchema = PullSchema.extend({
 	title: z.string().nullish(),
 	draft: z.boolean().optional(),
+	// who opened it; null for a deleted account
+	user: z.looseObject({ login: z.string() }).nullish(),
 	created_at: z.string().nullish(),
 	// moves with each push, comment and review, so an answer read at one updated_at holds while it does
 	updated_at: z.string().nullish(),
@@ -491,11 +518,14 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	// Where a push goes and what it adds to git's environment. Without a Nightjar App it goes to origin with git's own credentials. With one, it goes to the repo's https address, as an origin that is an ssh remote would ignore a header and push as the person, and carries the App's token as a header for github.com alone: never in a URL or a config file, and with no credential helper to ask the person's login once the token is refused.
-	private async pushTo(): Promise<{ remote: string; upstream: string[]; env: Env | undefined }> {
+	private async pushTo(folder: string): Promise<PushTo> {
 		if (this.pushToken === undefined) return { remote: 'origin', upstream: ['-u'], env: undefined };
+		const remote = `https://github.com/${this.repo}.git`;
+		const rewritten = await this.rewrittenPush(folder, remote);
+		if (rewritten !== null) return { refused: rewritten };
 		const basic = Buffer.from(`x-access-token:${await this.pushToken()}`).toString('base64');
 		return {
-			remote: `https://github.com/${this.repo}.git`,
+			remote,
 			upstream: [],
 			env: {
 				GIT_TERMINAL_PROMPT: '0',
@@ -508,6 +538,15 @@ export class GitHubCodeHost implements CodeHost {
 		};
 	}
 
+	// Why git would not push `remote` as itself, or null when it would. git applies the person's `url.<base>.insteadOf` and `pushInsteadOf` rules to an address on the command line too, so a rule that sends github.com to ssh would drop the header and push with the person's key. git has no command that says where a push to an address goes, so the rules are read from its config and applied as git applies them (`pushedTo`).
+	private async rewrittenPush(folder: string, remote: string): Promise<string | null> {
+		const got = await this.plumbing(folder, ['config', '-z', '--list']);
+		if (!got.ok) return `git could not read its url rules: ${firstLine(got.why)}`;
+		if (pushedTo(remote, got.out) === remote) return null;
+		// the address it goes to is not said, as a rule may carry a password in it
+		return `git's url.<base>.insteadOf or pushInsteadOf config sends a push to ${remote} to another address, where the Nightjar App's token would not go and the push could go out as you; Nightjar does not push as you instead, so remove that rule for github.com`;
+	}
+
 	// A refused push said as one: of the App's token, when the push carried it and GitHub did not take it.
 	private pushRefusal(err: string): string {
 		if (this.pushToken !== undefined && TOKEN_REFUSED.test(err)) {
@@ -517,7 +556,8 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	async push(folder: string, branch: string): Promise<void> {
-		const to = await this.pushTo();
+		const to = await this.pushTo(folder);
+		if ('refused' in to) throw new GitHubFailure(`git could not push ${branch}: ${to.refused}`);
 		const got = await this.git(
 			['push', '-q', ...to.upstream, to.remote, `HEAD:refs/heads/${branch}`],
 			folder,
@@ -550,7 +590,8 @@ export class GitHubCodeHost implements CodeHost {
 		const made = await this.evidenceCommit(folder, branch, each);
 		if (!made.ok)
 			return unattached(`git could not make the commit of ${ref}: ${firstLine(made.why)}`);
-		const to = await this.pushTo();
+		const to = await this.pushTo(folder);
+		if ('refused' in to) return unattached(`git could not push ${ref}: ${to.refused}`);
 		const pushed = await this.plumbing(
 			folder,
 			['push', '-q', '--force', to.remote, `${made.out}:refs/heads/${ref}`],
@@ -973,6 +1014,7 @@ export class GitHubCodeHost implements CodeHost {
 				body: p.body ?? '',
 				checks,
 				personEngaged: await this.ofPull('engaged', p, () => this.personEngaged(pull)),
+				...(p.user == null ? {} : { author: p.user.login }),
 				...(p.created_at == null ? {} : { openedAt: p.created_at }),
 				checkCount: count,
 				// GitHub's list leaves `mergeable` out

@@ -57,6 +57,8 @@ export interface NightjarDraft {
 	readonly checks: PullChecks;
 	// whether an account other than the signed-in one reviewed or commented on it
 	readonly personEngaged: boolean;
+	// the login that opened it; Publish asks no review of it, as a Code host refuses a request to a pull request's author (docs/adr/0051). Absent from a Code host module written before it, and Publish then asks as before
+	readonly author?: string;
 	// What Publish (docs/adr/0006) reads besides the above. Each is absent from a Code host module written before it, and Publish then waits: it never takes a draft out of draft on a guess.
 	// when the pull request opened, as an ISO time
 	readonly openedAt?: string;

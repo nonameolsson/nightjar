@@ -273,6 +273,9 @@ A Pull-check fix reads each failed check's `logTail`, cut from the middle to the
 		// on the branch that its base lacks, oldest first, each with its whole message, listed only
 		// when called with { commits: true }. Publish reads these three, and asks for the commits; a
 		// Code host that leaves them out never has its drafts published.
+		// You may give `author` too, the login that opened the pull request: with `requestReview`
+		// (below), Publish asks no review of a draft the Tracker's `owner` opened, which your host
+		// would refuse. Without it, Publish asks of every draft it publishes.
 		nightjarDrafts: todo('nightjarDrafts'),
 ```
 
