@@ -31,7 +31,7 @@ On GitHub, `tracker.reach` in the Home repo's `factory.json` says which repos on
 "tracker": { "type": "github", "reach": "owner" }
 ```
 
-- `"repo"`, the default, is one run for the Home repo. Nothing changes, and the run takes no lock.
+- `"repo"`, the default, is one run for the Home repo. Nothing changes.
 - `"owner"` is one run for the repos of the Home repo's owner (a user or an organization). Only the Home repo's value counts: a `reach` in another repo's `factory.json` is not read. A value other than these two is refused at the config check, with the two it takes.
 
 A run with `"owner"` builds in every repo of the owner that has committed its own `factory.json`, with no list to keep: a repo opts in by committing one.
