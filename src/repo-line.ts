@@ -91,14 +91,12 @@ export interface RepoReach {
 	readonly own: string;
 	// whether the run may build in another repo of own's project, fetching it into ~/.nightjar/
 	readonly others: boolean;
-	// the repos the person's runs have built in, as ~/.nightjar/ records them
-	readonly recorded: readonly string[];
 	// GitHub with `tracker.reach` "owner": the others are the repos of own's owner, and a Feature with no `**Repo:**` line builds in the repo it lives in, so it is never skipped for lacking one
 	readonly owner?: boolean;
 }
 
 // A run that builds in its one repo, as before ADR 0022: it skips a Feature that names another.
-export const oneRepo = (own: string): RepoReach => ({ own, others: false, recorded: [] });
+export const oneRepo = (own: string): RepoReach => ({ own, others: false });
 
 // The full name of the repo other than the Home repo that a Feature's body names and the run may build in, or null: the body names none, names the Home repo, or names one the run does not reach.
 export function otherRepo(body: string, reach: RepoReach): string | null {
@@ -107,12 +105,9 @@ export function otherRepo(body: string, reach: RepoReach): string | null {
 	return reach.others ? inProject(named.repo, reach.own) : null;
 }
 
-// Whether the run builds in more than one repo: it reaches others, and either a repo of the Home repo's project other than it is recorded, or one of `bodies` names one.
+// Whether the run builds in more than one repo (docs/adr/0022): it reaches others, and one of `bodies`, the Features it holds now, names a repo other than the Home repo that it reaches. What ~/.nightjar/ records does not count: nothing removes a repo from it, so it would skip Features with no line for good.
 export function manyRepos(reach: RepoReach, bodies: readonly string[]): boolean {
-	if (!reach.others) return false;
-	const other = (name: string) =>
-		!namesRepo(name, reach.own) && inProject(name, reach.own) !== null;
-	return reach.recorded.some(other) || bodies.some((b) => otherRepo(b, reach) !== null);
+	return reach.others && bodies.some((b) => otherRepo(b, reach) !== null);
 }
 
 // Why a run skips a Feature with this body, or null when it keeps it. It keeps a Feature whose `**Repo:**` line names a repo it builds in, or names no repo (a fault the build hands back, as it does a bad `**Base:**` line). With no line, it keeps the Feature unless it builds in more than one repo (`many`), as it never guesses which; on GitHub with `tracker.reach` "owner" it keeps it, as the Feature builds in the repo it lives in. A run that does not know its repo's name (`reach` null) keeps every Feature.

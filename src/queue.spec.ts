@@ -3116,6 +3116,44 @@ describe('cannotClaim', () => {
 	});
 });
 
+describe('cannotClaim where the run reaches the other repos of its project', () => {
+	const reach = () => ({ own: 'contoso/Fabrikam/app', others: true });
+	function reaching() {
+		const w = world();
+		w.tracker.add({
+			id: '20',
+			title: 'No line',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: 'Words.'
+		});
+		return { ...w, deps: { ...w.deps, reach } };
+	}
+
+	it('lets the person take a Feature with no Repo line while none the Tracker holds names another repo', async () => {
+		const w = reaching();
+		expect(await cannotClaim(w.deps, '20')).toBeNull();
+	});
+
+	it('refuses a Feature with no Repo line while a Feature the Tracker holds names another repo, and takes that one', async () => {
+		const w = reaching();
+		w.tracker.add({
+			id: '21',
+			title: 'Elsewhere',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: '**Repo:** other'
+		});
+		expect(await cannotClaim(w.deps, '20')).toBe(
+			'#20 is skipped: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which. Add a `**Repo:**` line naming the repo it builds in.'
+		);
+		expect(await cannotClaim(w.deps, '21')).toBeNull();
+		// once that Feature no longer carries the Go, nothing the run holds names another repo
+		await w.tracker.removeSignal('21', 'go');
+		expect(await cannotClaim(w.deps, '20')).toBeNull();
+	});
+});
+
 describe('a lone issue', () => {
 	function loneWorld() {
 		const w = world();

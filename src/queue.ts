@@ -660,7 +660,9 @@ export async function cannotClaim(
 	// a Feature of a repo this run does not build in is built by a run there, with its Go and Signals as they are
 	const reach = deps.reach?.();
 	if (reach === undefined) return null;
-	const other = skipWhy(body, reach, manyRepos(reach, [body]));
+	// the run builds in more than one repo when a Feature the Tracker holds for the person names another, as a pass over the Queue reads it
+	const held = (await deps.tracker.assignedFeatures(deps.person)).map((f) => f.body);
+	const other = skipWhy(body, reach, manyRepos(reach, [body, ...held]));
 	if (other === null) return null;
 	const fix =
 		repoOf(body) === null

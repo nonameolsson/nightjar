@@ -132,11 +132,10 @@ export class RunRepos {
 		this.home = { ...o.home, ...o.make(o.home) };
 	}
 
-	// Which repos the run builds in now: the record is read afresh, so a repo another run fetched counts.
+	// Which repos the run reaches: the Home repo, and the others of its project or owner where the Code host reaches them.
 	readonly reach = (): RepoReach => ({
 		own: this.o.home.name,
 		others: this.o.sibling !== undefined,
-		recorded: recordedRepos(this.o.homeDir).map((r) => r.name),
 		...(this.o.owner === true ? { owner: true } : {})
 	});
 

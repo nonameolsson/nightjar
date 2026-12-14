@@ -183,12 +183,12 @@ describe('when a run in one repo skips a Feature', () => {
 	});
 
 	it('never builds in more than one repo', () => {
-		expect(manyRepos({ ...reach, recorded: ['o/other'] }, ['**Repo:** o/other'])).toBe(false);
+		expect(manyRepos(reach, ['**Repo:** o/other'])).toBe(false);
 	});
 });
 
 describe('when a run that reaches its project’s repos skips a Feature', () => {
-	const reach: RepoReach = { own: 'contoso/Fabrikam/app', others: true, recorded: [] };
+	const reach: RepoReach = { own: 'contoso/Fabrikam/app', others: true };
 
 	it('keeps a Feature that names another repo of the project, and knows which', () => {
 		expect(skipWhy('**Repo:** other', reach)).toBeNull();
@@ -202,12 +202,12 @@ describe('when a run that reaches its project’s repos skips a Feature', () => 
 		);
 	});
 
-	it('builds in more than one repo once another is recorded or a Feature names one', () => {
+	it('builds in more than one repo only while a Feature it holds names another repo of the project', () => {
+		expect(manyRepos(reach, [])).toBe(false);
 		expect(manyRepos(reach, ['No line.', '**Repo:** app'])).toBe(false);
-		expect(manyRepos({ ...reach, recorded: ['contoso/Fabrikam/app'] }, [])).toBe(false);
-		expect(manyRepos({ ...reach, recorded: ['adatum/Other/x'] }, [])).toBe(false);
-		expect(manyRepos({ ...reach, recorded: ['contoso/Fabrikam/other'] }, [])).toBe(true);
-		expect(manyRepos(reach, ['**Repo:** other'])).toBe(true);
+		expect(manyRepos(reach, ['**Repo:** Tailspin/other'])).toBe(false);
+		expect(manyRepos(reach, ['No line.', '**Repo:** other'])).toBe(true);
+		expect(manyRepos(reach, ['**Repo:** Fabrikam/other'])).toBe(true);
 	});
 
 	it('skips a Feature with no line only where it builds in more than one repo', () => {
@@ -220,7 +220,7 @@ describe('when a run that reaches its project’s repos skips a Feature', () => 
 
 // GitHub with tracker.reach "owner" (docs/adr/0026)
 describe('when a run that reaches its owner’s repos skips a Feature', () => {
-	const reach: RepoReach = { own: 'o/r', others: true, recorded: ['o/other'], owner: true };
+	const reach: RepoReach = { own: 'o/r', others: true, owner: true };
 
 	it('keeps a Feature with no line however many repos it builds in, as it builds where it lives', () => {
 		expect(skipWhy('No line.', reach, true)).toBeNull();
