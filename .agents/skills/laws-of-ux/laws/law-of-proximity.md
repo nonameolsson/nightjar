@@ -1,6 +1,6 @@
 # Law of Proximity
 
-Things that are near each other are seen as belonging together. Spacing is grouping. Source: https://lawsofux.com/law-of-proximity/
+Things that are near each other are seen as belonging together. Spacing is grouping.
 
 ## Apply
 
@@ -32,3 +32,7 @@ Things that are near each other are seen as belonging together. Spacing is group
 ## Not a violation
 
 - Dense tables where rows rely on alignment and rules rather than spacing.
+
+## Further reading
+
+- [Law of Proximity on Laws of UX](https://lawsofux.com/law-of-proximity/): the law, its origin, and the research behind it.

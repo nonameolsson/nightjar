@@ -1,6 +1,6 @@
 # Mental Model
 
-People carry a simplified picture of how a system works and act on it. A UI that matches that picture is easy; one that contradicts it causes errors. Source: https://lawsofux.com/mental-model/
+People carry a simplified picture of how a system works and act on it. A UI that matches that picture is easy; one that contradicts it causes errors.
 
 ## Apply
 
@@ -34,3 +34,7 @@ People carry a simplified picture of how a system works and act on it. A UI that
 ## Not a violation
 
 - A deliberate new model, taught where it first appears, when the old model would mislead (for example, explaining that a "draft" pull request is not yet reviewed).
+
+## Further reading
+
+- [Mental Model on Laws of UX](https://lawsofux.com/mental-model/): the law, its origin, and the research behind it.

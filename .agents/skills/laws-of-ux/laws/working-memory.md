@@ -1,6 +1,6 @@
 # Working Memory
 
-The short-term store that holds and works on information during a task. It is small and fades within seconds, so a UI should not ask people to carry things in their heads. Source: https://lawsofux.com/working-memory/
+The short-term store that holds and works on information during a task. It is small and fades within seconds, so a UI should not ask people to carry things in their heads.
 
 ## Apply
 
@@ -35,3 +35,7 @@ The short-term store that holds and works on information during a task. It is sm
 ## Not a violation
 
 - A secret the person is meant to remember (a password); the UI should still offer a password manager path.
+
+## Further reading
+
+- [Working Memory on Laws of UX](https://lawsofux.com/working-memory/): the law, its origin, and the research behind it.

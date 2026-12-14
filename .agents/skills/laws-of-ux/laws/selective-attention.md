@@ -1,6 +1,6 @@
 # Selective Attention
 
-People focus on what serves their goal and filter out the rest. Anything that looks like noise, or like an ad, gets ignored, and changes outside the focus go unseen. Source: https://lawsofux.com/selective-attention/
+People focus on what serves their goal and filter out the rest. Anything that looks like noise, or like an ad, gets ignored, and changes outside the focus go unseen.
 
 ## Apply
 
@@ -35,3 +35,7 @@ People focus on what serves their goal and filter out the rest. Anything that lo
 
 - A cue you did not notice at first: before you report a missing one, look for a fade, a scroll shadow, a count or a badge that already gives it.
 - Ambient information placed in the periphery on purpose (a sync indicator), when nothing depends on noticing it at once.
+
+## Further reading
+
+- [Selective Attention on Laws of UX](https://lawsofux.com/selective-attention/): the law, its origin, and the research behind it.

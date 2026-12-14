@@ -1,6 +1,6 @@
 # Chunking
 
-Breaking information into small, meaningful groups makes it easier to scan, understand and remember. Source: https://lawsofux.com/chunking/
+Breaking information into small, meaningful groups makes it easier to scan, understand and remember.
 
 ## Apply
 
@@ -32,3 +32,7 @@ Breaking information into small, meaningful groups makes it easier to scan, unde
 ## Not a violation
 
 - Values that must be copied exactly, where grouping with spaces would break the copy. Group visually with CSS (letter spacing, `<span>` gaps) and keep the copied text raw.
+
+## Further reading
+
+- [Chunking on Laws of UX](https://lawsofux.com/chunking/): the law, its origin, and the research behind it.

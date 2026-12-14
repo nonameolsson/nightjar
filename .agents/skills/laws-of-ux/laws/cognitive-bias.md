@@ -1,6 +1,6 @@
 # Cognitive Bias
 
-Systematic errors in thinking shape how people perceive and decide: anchoring, framing, defaults, loss aversion and more. Designs use these effects whether or not the designer means to; the designer's own biases shape the design too. Source: https://lawsofux.com/cognitive-bias/
+Systematic errors in thinking shape how people perceive and decide: anchoring, framing, defaults, loss aversion and more. Designs use these effects whether or not the designer means to; the designer's own biases shape the design too.
 
 ## Apply
 
@@ -32,3 +32,7 @@ Systematic errors in thinking shape how people perceive and decide: anchoring, f
 ## Not a violation
 
 - A recommended option marked as such, when the recommendation is in the person's interest and the alternatives stay easy to pick.
+
+## Further reading
+
+- [Cognitive Bias on Laws of UX](https://lawsofux.com/cognitive-bias/): the law, its origin, and the research behind it.

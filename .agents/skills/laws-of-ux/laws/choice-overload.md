@@ -1,6 +1,6 @@
 # Choice Overload
 
-Too many options can overwhelm people, so they decide worse, regret more, or give up and choose nothing. Source: https://lawsofux.com/choice-overload/
+Too many options can overwhelm people, so they decide worse, regret more, or give up and choose nothing.
 
 ## Apply
 
@@ -33,3 +33,7 @@ Too many options can overwhelm people, so they decide worse, regret more, or giv
 ## Not a violation
 
 - A browse experience where exploring is the point (a shop's full catalogue), provided search and filters exist.
+
+## Further reading
+
+- [Choice Overload on Laws of UX](https://lawsofux.com/choice-overload/): the law, its origin, and the research behind it.

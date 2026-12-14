@@ -1,6 +1,6 @@
 # Doherty Threshold
 
-People stay productive when the system answers within about 400 ms. Past that, attention drifts and they lose the thread of the task. Source: https://lawsofux.com/doherty-threshold/
+People stay productive when the system answers within about 400 ms. Past that, attention drifts and they lose the thread of the task.
 
 ## Apply
 
@@ -38,3 +38,8 @@ People stay productive when the system answers within about 400 ms. Past that, a
 
 - A deliberate delay that protects the person (a hold-to-confirm on a destructive action, an undo window).
 - Work that is genuinely long and already shows clear progress.
+
+## Further reading
+
+- [Doherty Threshold on Laws of UX](https://lawsofux.com/doherty-threshold/): the law, its origin, and the research behind it.
+- [Response Times: The 3 Important Limits (Nielsen Norman Group)](https://www.nngroup.com/articles/response-times-3-important-limits/)

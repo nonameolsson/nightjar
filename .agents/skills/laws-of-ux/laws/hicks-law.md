@@ -1,6 +1,6 @@
 # Hick's Law
 
-The time to decide grows with the number and complexity of the choices. Every extra option costs a little time for every person, every time. Source: https://lawsofux.com/hicks-law/
+The time to decide grows with the number and complexity of the choices. Every extra option costs a little time for every person, every time.
 
 ## Apply
 
@@ -37,3 +37,7 @@ The time to decide grows with the number and complexity of the choices. Every ex
 
 - Expert tools where people know what they want and a flat, complete set is faster than drilling down (a code editor's command palette with search, a well-labelled data table's columns). Hick's Law measures unfamiliar choices; practised people choose by recall.
 - Navigation with many items that are well grouped and scanned, not compared.
+
+## Further reading
+
+- [Hick's Law on Laws of UX](https://lawsofux.com/hicks-law/): the law, its origin, and the research behind it.

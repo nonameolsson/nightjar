@@ -1,6 +1,6 @@
 # Parkinson's Law
 
-Any task expands to fill the time available for it. In a UI, people take as long as the UI lets them; make the task shorter than they expect. Source: https://lawsofux.com/parkinsons-law/
+Any task expands to fill the time available for it. In a UI, people take as long as the UI lets them; make the task shorter than they expect.
 
 ## Apply
 
@@ -30,3 +30,7 @@ Any task expands to fill the time available for it. In a UI, people take as long
 ## Not a violation
 
 - Exploratory or creative tasks where time spent is the point.
+
+## Further reading
+
+- [Parkinson's Law on Laws of UX](https://lawsofux.com/parkinsons-law/): the law, its origin, and the research behind it.

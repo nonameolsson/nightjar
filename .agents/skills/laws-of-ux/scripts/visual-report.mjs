@@ -113,7 +113,7 @@ for (const { finding: f, before, after } of shots) {
     <label><input type="checkbox" value="${esc(f.id)}" ${f.severity === 'High' ? 'checked' : ''}> Apply</label>
     <span class="sev">${esc(f.severity)}</span>
     <h2>${esc(f.id)}. ${esc(f.title)}</h2>
-    <p class="meta">${esc(f.law)} · <code>${esc(f.where)}</code></p>
+    <p class="meta">${f.lawUrl ? `<a href="${esc(f.lawUrl)}" target="_blank" rel="noopener">${esc(f.law)}</a>` : esc(f.law)} · <code>${esc(f.where)}</code></p>
   </header>
   <dl>
     <dt>What is wrong</dt><dd>${esc(f.wrong)}</dd>
@@ -151,6 +151,7 @@ const html = `<!DOCTYPE html>
   .pair.stack { grid-template-columns: 1fr; }
   figure { margin: 0; } figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
   figure img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  .meta a { color: inherit; }
   .none { color: var(--muted); font-style: italic; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 12px 24px; display: flex; gap: 16px; align-items: center; justify-content: center; }
   .bar button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 6px; border: 0; background: #5753c6; color: #fff; cursor: pointer; }

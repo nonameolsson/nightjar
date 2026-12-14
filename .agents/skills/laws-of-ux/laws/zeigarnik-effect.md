@@ -1,6 +1,6 @@
 # Zeigarnik Effect
 
-People remember unfinished or interrupted tasks better than finished ones. Showing what is left can draw people back to complete it. Source: https://lawsofux.com/zeigarnik-effect/
+People remember unfinished or interrupted tasks better than finished ones. Showing what is left can draw people back to complete it.
 
 ## Apply
 
@@ -31,3 +31,7 @@ People remember unfinished or interrupted tasks better than finished ones. Showi
 ## Not a violation
 
 - A task that is short enough to finish in one go, where progress indicators would be noise.
+
+## Further reading
+
+- [Zeigarnik Effect on Laws of UX](https://lawsofux.com/zeigarnik-effect/): the law, its origin, and the research behind it.

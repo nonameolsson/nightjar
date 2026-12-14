@@ -1,6 +1,6 @@
 # Law of Similarity
 
-Things that look alike are seen as alike: as one group, or as having the same function. Source: https://lawsofux.com/law-of-similarity/
+Things that look alike are seen as alike: as one group, or as having the same function.
 
 ## Apply
 
@@ -31,3 +31,7 @@ Things that look alike are seen as alike: as one group, or as having the same fu
 ## Not a violation
 
 - A deliberate difference that marks emphasis (see Von Restorff Effect), used once.
+
+## Further reading
+
+- [Law of Similarity on Laws of UX](https://lawsofux.com/law-of-similarity/): the law, its origin, and the research behind it.

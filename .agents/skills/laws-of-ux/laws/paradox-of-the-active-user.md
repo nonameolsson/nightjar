@@ -1,6 +1,6 @@
 # Paradox of the Active User
 
-People skip manuals and start using software at once, to get their task done. They learn by doing, even when reading first would save time. Source: https://lawsofux.com/paradox-of-the-active-user/
+People skip manuals and start using software at once, to get their task done. They learn by doing, even when reading first would save time.
 
 ## Apply
 
@@ -32,3 +32,7 @@ People skip manuals and start using software at once, to get their task done. Th
 ## Not a violation
 
 - Expert tools where documentation is expected and linked from the UI, as long as the common path is still discoverable.
+
+## Further reading
+
+- [Paradox of the Active User on Laws of UX](https://lawsofux.com/paradox-of-the-active-user/): the law, its origin, and the research behind it.

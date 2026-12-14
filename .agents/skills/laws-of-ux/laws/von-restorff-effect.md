@@ -1,6 +1,6 @@
 # Von Restorff Effect
 
-When several similar things are present, the one that differs is the one noticed and remembered. Also called the isolation effect. Source: https://lawsofux.com/von-restorff-effect/
+When several similar things are present, the one that differs is the one noticed and remembered. Also called the isolation effect.
 
 ## Apply
 
@@ -33,3 +33,8 @@ When several similar things are present, the one that differs is the one noticed
 ## Not a violation
 
 - A deliberately prominent destructive action when deletion is the point of the screen (a "Delete account" page), provided it is confirmed.
+
+## Further reading
+
+- [Von Restorff Effect on Laws of UX](https://lawsofux.com/von-restorff-effect/): the law, its origin, and the research behind it.
+- [Understanding WCAG 2.2: Use of Color](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html)

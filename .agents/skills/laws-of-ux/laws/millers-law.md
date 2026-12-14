@@ -1,6 +1,6 @@
 # Miller's Law
 
-People hold only a handful of items (classically 7 ± 2, likely fewer) in working memory at once. Organise content so they need not hold more. Source: https://lawsofux.com/millers-law/
+People hold only a handful of items (classically 7 ± 2, likely fewer) in working memory at once. Organise content so they need not hold more.
 
 ## Apply
 
@@ -29,3 +29,7 @@ People hold only a handful of items (classically 7 ± 2, likely fewer) in workin
 ## Not a violation
 
 - A long list that is scanned, searched or sorted rather than memorised, such as a well-labelled table or a searchable menu.
+
+## Further reading
+
+- [Miller's Law on Laws of UX](https://lawsofux.com/millers-law/): the law, its origin, and the research behind it.

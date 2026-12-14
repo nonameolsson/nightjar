@@ -1,6 +1,6 @@
 # Postel's Law
 
-Be liberal in what you accept and conservative in what you send. Accept the many ways people type, paste and format input; give back output that is clear and consistent. Source: https://lawsofux.com/postels-law/
+Be liberal in what you accept and conservative in what you send. Accept the many ways people type, paste and format input; give back output that is clear and consistent.
 
 ## Apply
 
@@ -38,3 +38,8 @@ Be liberal in what you accept and conservative in what you send. Accept the many
 ## Not a violation
 
 - Strict input where ambiguity would cause harm, for example an amount in a payment where a misplaced separator changes the value by 1000. Be strict, and say so in the label.
+
+## Further reading
+
+- [Postel's Law on Laws of UX](https://lawsofux.com/postels-law/): the law, its origin, and the research behind it.
+- [Understanding WCAG 2.2: Identify Input Purpose](https://www.w3.org/WAI/WCAG22/Understanding/identify-input-purpose.html)

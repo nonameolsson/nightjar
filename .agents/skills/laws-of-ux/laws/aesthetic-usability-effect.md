@@ -1,6 +1,6 @@
 # Aesthetic-Usability Effect
 
-People see attractive designs as easier to use, and forgive their small problems. Polish raises trust; it also hides problems in usability tests. Source: https://lawsofux.com/aesthetic-usability-effect/
+People see attractive designs as easier to use, and forgive their small problems. Polish raises trust; it also hides problems in usability tests.
 
 ## Apply
 
@@ -31,3 +31,7 @@ People see attractive designs as easier to use, and forgive their small problems
 
 - Content cut at the edge of a scroll container that fades or shadows that edge to show there is more.
 - Deliberately plain design for a utility, as long as it is consistent and finished. Attractive does not mean decorated.
+
+## Further reading
+
+- [Aesthetic-Usability Effect on Laws of UX](https://lawsofux.com/aesthetic-usability-effect/): the law, its origin, and the research behind it.

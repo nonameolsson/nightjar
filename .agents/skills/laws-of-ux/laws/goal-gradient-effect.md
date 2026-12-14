@@ -1,6 +1,6 @@
 # Goal-Gradient Effect
 
-People speed up as they get closer to a goal. Showing progress, and how close the end is, keeps them going. Source: https://lawsofux.com/goal-gradient-effect/
+People speed up as they get closer to a goal. Showing progress, and how close the end is, keeps them going.
 
 ## Apply
 
@@ -30,3 +30,7 @@ People speed up as they get closer to a goal. Showing progress, and how close th
 ## Not a violation
 
 - Short flows of one or two steps.
+
+## Further reading
+
+- [Goal-Gradient Effect on Laws of UX](https://lawsofux.com/goal-gradient-effect/): the law, its origin, and the research behind it.

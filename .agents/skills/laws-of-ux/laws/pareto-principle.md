@@ -1,6 +1,6 @@
 # Pareto Principle
 
-Roughly 80 per cent of effects come from 20 per cent of causes. In a UI, a few features carry most of the use, and a few problems cause most of the pain. Source: https://lawsofux.com/pareto-principle/
+Roughly 80 per cent of effects come from 20 per cent of causes. In a UI, a few features carry most of the use, and a few problems cause most of the pain.
 
 ## Apply
 
@@ -31,3 +31,7 @@ Roughly 80 per cent of effects come from 20 per cent of causes. In a UI, a few f
 ## Not a violation
 
 - A rare but critical action (recovery, export before deletion) that is prominent where it is needed. Rarity is not the only measure; consequence counts too.
+
+## Further reading
+
+- [Pareto Principle on Laws of UX](https://lawsofux.com/pareto-principle/): the law, its origin, and the research behind it.

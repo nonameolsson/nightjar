@@ -1,6 +1,6 @@
 # Law of Uniform Connectedness
 
-Elements joined by a visual connection (a line, an arrow, a shared frame) are seen as more related than elements that are not. Source: https://lawsofux.com/law-of-uniform-connectedness/
+Elements joined by a visual connection (a line, an arrow, a shared frame) are seen as more related than elements that are not.
 
 ## Apply
 
@@ -30,3 +30,7 @@ Elements joined by a visual connection (a line, an arrow, a shared frame) are se
 ## Not a violation
 
 - Items whose relation is already clear from proximity or region, where a connector would add noise.
+
+## Further reading
+
+- [Law of Uniform Connectedness on Laws of UX](https://lawsofux.com/law-of-uniform-connectedness/): the law, its origin, and the research behind it.

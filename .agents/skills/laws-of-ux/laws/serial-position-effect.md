@@ -1,6 +1,6 @@
 # Serial Position Effect
 
-People remember the first and last items in a series best, and the middle worst. Source: https://lawsofux.com/serial-position-effect/
+People remember the first and last items in a series best, and the middle worst.
 
 ## Apply
 
@@ -29,3 +29,7 @@ People remember the first and last items in a series best, and the middle worst.
 ## Not a violation
 
 - Sequences with a fixed natural order (chronology, steps of a process, alphabetical lists people search by name).
+
+## Further reading
+
+- [Serial Position Effect on Laws of UX](https://lawsofux.com/serial-position-effect/): the law, its origin, and the research behind it.

@@ -1,6 +1,6 @@
 # Law of Prägnanz
 
-People read ambiguous or complex images in their simplest form, because that takes the least effort. Also called the law of simplicity or good figure. Source: https://lawsofux.com/law-of-pr%C3%A4gnanz/
+People read ambiguous or complex images in their simplest form, because that takes the least effort. Also called the law of simplicity or good figure.
 
 ## Apply
 
@@ -29,3 +29,7 @@ People read ambiguous or complex images in their simplest form, because that tak
 ## Not a violation
 
 - Illustration or brand art where richness is the point and no action depends on reading it.
+
+## Further reading
+
+- [Law of Prägnanz on Laws of UX](https://lawsofux.com/law-of-pr%C3%A4gnanz/): the law, its origin, and the research behind it.

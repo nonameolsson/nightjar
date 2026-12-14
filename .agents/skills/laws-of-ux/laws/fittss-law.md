@@ -1,6 +1,6 @@
 # Fitts's Law
 
-The time to reach a target grows with its distance and shrinks with its size. Small, far-away targets are slow and error-prone to hit. Source: https://lawsofux.com/fittss-law/
+The time to reach a target grows with its distance and shrinks with its size. Small, far-away targets are slow and error-prone to hit.
 
 ## Apply
 
@@ -39,3 +39,8 @@ The time to reach a target grows with its distance and shrinks with its size. Sm
 - Small inline links inside a sentence of body text (WCAG exempts them).
 - A target under 24 px whose centre is 24 px or more from every other target's (WCAG 2.5.8's spacing exception), such as a small id link alone in a 40 px table row. Measure the spacing before you report the size.
 - Dense expert tables where rows are reached by keyboard and a larger hit area would cost the comparison the table exists for; note the trade-off instead.
+
+## Further reading
+
+- [Fitts's Law on Laws of UX](https://lawsofux.com/fittss-law/): the law, its origin, and the research behind it.
+- [Understanding WCAG 2.2: Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)

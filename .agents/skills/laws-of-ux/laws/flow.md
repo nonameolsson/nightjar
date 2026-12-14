@@ -1,6 +1,6 @@
 # Flow
 
-Flow is a state of full, energised focus on a task. A UI supports it by matching the challenge to the person's skill, giving quick feedback, and staying out of the way. Source: https://lawsofux.com/flow/
+Flow is a state of full, energised focus on a task. A UI supports it by matching the challenge to the person's skill, giving quick feedback, and staying out of the way.
 
 ## Apply
 
@@ -33,3 +33,7 @@ Flow is a state of full, energised focus on a task. A UI supports it by matching
 ## Not a violation
 
 - A confirmation for an irreversible, destructive action.
+
+## Further reading
+
+- [Flow on Laws of UX](https://lawsofux.com/flow/): the law, its origin, and the research behind it.

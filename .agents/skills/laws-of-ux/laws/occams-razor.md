@@ -1,6 +1,6 @@
 # Occam's Razor
 
-Among solutions that work equally well, prefer the one with the fewest assumptions. In a UI: the simplest design that does the job is the best one. Source: https://lawsofux.com/occams-razor/
+Among solutions that work equally well, prefer the one with the fewest assumptions. In a UI: the simplest design that does the job is the best one.
 
 ## Apply
 
@@ -33,3 +33,7 @@ Among solutions that work equally well, prefer the one with the fewest assumptio
 
 - Redundancy that serves a different context: a keyboard shortcut and a button for the same action, or a primary action repeated at the end of a long page.
 - Text that adds information, even if it is near a label.
+
+## Further reading
+
+- [Occam's Razor on Laws of UX](https://lawsofux.com/occams-razor/): the law, its origin, and the research behind it.

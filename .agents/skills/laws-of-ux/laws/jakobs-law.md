@@ -1,6 +1,6 @@
 # Jakob's Law
 
-People spend most of their time in other products, so they expect yours to work the same way. Familiar patterns let them use what they already know. Source: https://lawsofux.com/jakobs-law/
+People spend most of their time in other products, so they expect yours to work the same way. Familiar patterns let them use what they already know.
 
 ## Apply
 
@@ -33,3 +33,7 @@ People spend most of their time in other products, so they expect yours to work 
 ## Not a violation
 
 - A product-specific pattern that is consistent within the product and taught where it first appears, when no convention exists for the task.
+
+## Further reading
+
+- [Jakob's Law on Laws of UX](https://lawsofux.com/jakobs-law/): the law, its origin, and the research behind it.

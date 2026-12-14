@@ -1,6 +1,6 @@
 # Cognitive Load
 
-The mental effort it takes to understand and use an interface. Some effort is the task itself; the rest, caused by the design, is waste. Source: https://lawsofux.com/cognitive-load/
+The mental effort it takes to understand and use an interface. Some effort is the task itself; the rest, caused by the design, is waste.
 
 ## Apply
 
@@ -36,3 +36,7 @@ The mental effort it takes to understand and use an interface. Some effort is th
 ## Not a violation
 
 - Density that the task needs, for practised people (a trading screen, a log viewer), when it is well structured. Judge extraneous load, not the total amount of information.
+
+## Further reading
+
+- [Cognitive Load on Laws of UX](https://lawsofux.com/cognitive-load/): the law, its origin, and the research behind it.

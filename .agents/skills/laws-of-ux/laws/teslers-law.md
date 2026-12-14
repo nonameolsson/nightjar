@@ -1,6 +1,6 @@
 # Tesler's Law
 
-Every system has some complexity that cannot be removed, only moved. The question is who carries it: the system or the person. Source: https://lawsofux.com/teslers-law/
+Every system has some complexity that cannot be removed, only moved. The question is who carries it: the system or the person.
 
 ## Apply
 
@@ -32,3 +32,7 @@ Every system has some complexity that cannot be removed, only moved. The questio
 ## Not a violation
 
 - Asking for confirmation of an inferred value when a wrong guess would be costly; show the guess as a default the person can change.
+
+## Further reading
+
+- [Tesler's Law on Laws of UX](https://lawsofux.com/teslers-law/): the law, its origin, and the research behind it.

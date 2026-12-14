@@ -1,6 +1,6 @@
 # Law of Common Region
 
-Elements inside a shared, clearly bounded area are seen as a group. A border or a background ties things together. Source: https://lawsofux.com/law-of-common-region/
+Elements inside a shared, clearly bounded area are seen as a group. A border or a background ties things together.
 
 ## Apply
 
@@ -31,3 +31,7 @@ Elements inside a shared, clearly bounded area are seen as a group. A border or 
 ## Not a violation
 
 - A faint boundary that is decorative only, where spacing already groups the content.
+
+## Further reading
+
+- [Law of Common Region on Laws of UX](https://lawsofux.com/law-of-common-region/): the law, its origin, and the research behind it.

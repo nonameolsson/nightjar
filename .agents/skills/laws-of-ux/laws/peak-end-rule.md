@@ -1,6 +1,6 @@
 # Peak-End Rule
 
-People judge an experience mostly by its most intense moment and by its end, not by the average of every moment. Source: https://lawsofux.com/peak-end-rule/
+People judge an experience mostly by its most intense moment and by its end, not by the average of every moment.
 
 ## Apply
 
@@ -29,3 +29,7 @@ People judge an experience mostly by its most intense moment and by its end, not
 ## Not a violation
 
 - Frequent small actions where a confirmation each time would be noise; a quiet state change is the right end.
+
+## Further reading
+
+- [Peak-End Rule on Laws of UX](https://lawsofux.com/peak-end-rule/): the law, its origin, and the research behind it.
