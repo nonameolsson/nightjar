@@ -63,6 +63,10 @@ GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh 
 
 Before building tickets (`/implement-spec`, `/implement`), see `docs/agents/model-and-effort.md`: each ticket names the model and effort its implementer runs on.
 
+### Milestones
+
+Every issue you create goes in a milestone, stability first. See `docs/agents/milestones.md`.
+
 ### Triage labels
 
 Default five labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
