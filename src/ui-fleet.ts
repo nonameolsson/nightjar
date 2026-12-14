@@ -461,9 +461,18 @@ const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => Html>> = 
 	unfetched: () => html`is not fetched yet: the run fetches it when it builds there`
 };
 
-// A Feature whose latest Build should be looked at now: it Failed, was Handed back, or is Stuck or Costly. Not the person's move (the run header's "your move" counts that, by Standing): its line is washed
-const toLookAt = (l: Line): boolean =>
-	l.build.state === 'failed' || l.build.state === 'handedBack' || l.troubles.length > 0;
+// A Feature whose latest Build should be looked at now: it Failed or was Handed back and nothing has taken it up since (it is not back in the Queue by the Go, nor in Pull request with no Signal on it), or it is Stuck or Costly. Not the person's move (the run header's "your move" counts that, by Standing): its line is washed
+const toLookAt = (l: Line): boolean => {
+	if (l.troubles.length > 0) return true;
+	if (l.build.state !== 'failed' && l.build.state !== 'handedBack') return false;
+	const place = l.repo.standingOf(l.build.feature);
+	const taken =
+		'on' in place &&
+		(place.on.because === 'go' ||
+			place.on.because === 'draftOpen' ||
+			place.on.because === 'pullOpen');
+	return !taken;
+};
 
 // The health of the Fleet, counted in Features by their latest Build: building now, Queued, Failed in the last 24 hours, to look at, and the spend today across repos, which opens into each repo's. Building, Queued and to look at are switches that show only those Features. A repo that cannot be listed has its note beneath.
 function strip(shelved: readonly Shelved[], input: FleetInput): Html {
@@ -497,7 +506,7 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 		toggle('building', html`building now`),
 		toggle('queued', html`queued`),
 		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed}</b></div>`,
-		html`<button type="button" class="stat" data-stat="tolook" data-flook aria-pressed="false"${look > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>to look at</span> <b>${look}</b></button>`,
+		html`<button type="button" class="stat" data-stat="tolook" data-flook aria-pressed="false"${look > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed or was Handed back and that are not back in the Queue, or that are Stuck or Costly"><span>to look at</span> <b>${look}</b></button>`,
 		html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>`,
 		html`</div>${noted}</section>`
 	]);

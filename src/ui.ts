@@ -1799,7 +1799,7 @@ function moveHtml(card: FeatureCard, links: Links): Html {
 	return html`<div class="move">${head}${moveAction(card, links)}</div>`;
 }
 
-// "Where it is": the six Standings in the order a Feature moves, the current one marked. The ones passed and the ones ahead differ in form (a checked disc, a dashed ring) as well as in hue; a screen reader hears each one's place.
+// "Where it is": the six Standings in the order a Feature moves, the current one marked. Each one draws its Standing's own mark, in the Standing's hue where the Feature is and in muted elsewhere; the current one is also bold, and a screen reader hears each one's place.
 function trackHtml(standing: Standing): Html {
 	const here = STANDINGS.indexOf(standing);
 	const item = (s: Standing, i: number) => {

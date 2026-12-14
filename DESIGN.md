@@ -174,7 +174,7 @@ Full: .impeccable/design-full.md (read a section when you need its detail)
 
 ## Marks
 
-Every mark on the page, with its shape and what it means. A shape means one idea: two marks share a shape only where they mean the same thing (a Ticket's building mark is Building's half ring). A Standing's mark is a filled shape (Shelf's hollow ring is the one exception, as the Standing with nothing in it yet; Merged's check has no inside to fill). A Build's mark is a line glyph: a stroke on no ground, never a closed filled shape, in the hue of the Standing it most often leads to. Each mark is `aria-hidden` and sits beside its word.
+Every mark on the page, with its shape and what it means. A shape means one idea: two marks share a shape only where they mean the same thing (a Ticket's building mark is Building's half ring). A Standing's mark is a filled shape (Shelf's hollow ring is the one exception, as the Standing with nothing in it yet; Merged's check has no inside to fill). A Build's mark is a line glyph: strokes or dots on no ground, never a closed filled area larger than a dot, in the hue of the Standing it most often leads to. A Standing draws its own shape wherever it is marked: on its Mat's tab, in the Table's and the Fleet's Standing cell, and on the drawer's track of the six Standings (in its hue where the Feature is, in muted elsewhere). Each mark is `aria-hidden` and sits beside its word.
 
 | Mark | Shape | Hue | Means |
 |---|---|---|---|
@@ -188,8 +188,8 @@ Every mark on the page, with its shape and what it means. A shape means one idea
 | Build: Building | open arc (a ring with a quarter gap) | Building Blue | a Slot holds it |
 | Build: Handed back | return arrow ↩ | Needs-Person Amber | needs info or needs a person |
 | Build: Draft opened | arrow up out of a line | Built Green | opened a draft pull request |
-| Build: Failed | bare cross ✕ | Fault Red | ended in a fault |
-| Build: Stopped | short filled bar ▬ | Shelf Grey | a person stopped it |
+| Build: Failed | bare cross ✕ (also a refused action's mark on the Fleet) | Fault Red | ended in a fault, or the Tracker refused the Signal |
+| Build: Stopped | short thick bar ▬, one stroke | Shelf Grey | a person stopped it |
 | Build: Paused | hourglass | Shelf Grey | a limit paused it |
 | Mover: you | solid disc | Ink | you move next |
 | Mover: Nightjar | hexagon | Queue Violet | Nightjar moves next |
@@ -197,6 +197,7 @@ Every mark on the page, with its shape and what it means. A shape means one idea
 | Ticket: building | half-filled ring (the Standing's) | Building Blue | being built |
 | Ticket: needs a person | disc with a bang inside | Needs-Person Amber | needs a person |
 | Ticket: not started, empty Slot | dashed ring | Pending | not started |
+| Standing track (drawer) | each Standing's own mark from the first six rows, in its hue where the Feature is, muted elsewhere | Standing hue, Muted | where the Feature is |
 | Trouble: Stuck | square split by a gap | Needs-Person Amber | a Building Build has written nothing for the set time |
 | Trouble: Costly | wide outlined bar, part filled | Needs-Person Amber | a Building Build passed the set share of its cap |
 | Pull request: draft | dashed square | Shelf Grey | a draft |

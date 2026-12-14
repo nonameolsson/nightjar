@@ -131,6 +131,24 @@ describe('the Standing cell of a Fleet line', () => {
 		);
 	});
 
+	it('asks to look at a Failed or Handed back line only while nothing has taken the Feature up', () => {
+		const looked = (state: BuildState, place: Placement) => {
+			const page = fleetOf(state, place);
+			const washed = page.includes(' data-look');
+			// the strip counts exactly the lines that are washed
+			expect(/<span>to look at<\/span> <b>(\d+)<\/b>/.exec(page)?.[1]).toBe(washed ? '1' : '0');
+			return washed;
+		};
+		// no Go and no Signal: nobody has it, so it is to look at
+		expect(looked('failed', on('waiting', 'failed'))).toBe(true);
+		expect(looked('handedBack', on('waiting', 'signal'))).toBe(true);
+		expect(looked('failed', off({ because: 'unknown' }))).toBe(true);
+		// back in the Queue by the Go, or in Pull request with no Signal on it: already taken up
+		expect(looked('failed', on('queue', 'go'))).toBe(false);
+		expect(looked('handedBack', on('pull', 'draftOpen'))).toBe(false);
+		expect(looked('handedBack', on('pull', 'pullOpen'))).toBe(false);
+	});
+
 	it('says "Not on the Board" and why for a Feature on no Mat, never a blank cell', () => {
 		expect(cellOf('draftOpened', off({ because: 'mergedLongAgo', at: merged }))).toBe(
 			`Not on the Board · its pull request merged on ${day}`

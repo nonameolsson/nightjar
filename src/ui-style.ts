@@ -19,10 +19,8 @@ const LINE_GLYPHS = {
 	draftOpened: glyph("<path d='M5 7V1.5M2.5 4 5 1.5 7.5 4M1.5 9H8.5'/>"),
 	// a bare cross
 	failed: glyph("<path d='M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5'/>"),
-	// a short filled bar
-	stopped: glyph(
-		"<rect x='0.5' y='3' width='9' height='4' rx='1' fill='currentColor' stroke='none'/>"
-	),
+	// a short thick bar: one stroke, centred, well short of Costly's wide outlined bar
+	stopped: glyph("<path stroke-width='2.5' d='M3.2 5H6.8'/>"),
 	// an hourglass: two triangles meeting at a point, in an outline
 	paused: glyph("<path d='M1.5 1H8.5L5 5 8.5 9H1.5L5 5Z'/>"),
 	// Merged's Standing mark, a bare check (a Standing mark is filled, but a check has no inside)
@@ -258,8 +256,13 @@ td.progress { max-width: 0; min-width: 15rem; width: 24%; }
 td.progress p { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 td.col-outcome a.act { flex: none; }
 td.col-title a.book-link { flex: none; margin-left: 0; }
-td.col-state::before { background: var(--h); border-radius: 50%; content: ""; display: inline-block; height: 7px; margin-right: 8px; vertical-align: 1px; width: 7px; }
-tr[data-state="merged"] td.col-state::before, .fleet tr[data-standing="merged"] td.col-state::before { ${CHECK} height: 9px; vertical-align: 0; width: 9px; }
+/* a Standing's mark in the Table's and the Fleet's cell is its Mat's own shape, so hue never tells two Standings apart alone; Building, whose rows carry no attribute, keeps the half ring */
+td.col-state::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); border-radius: 50%; content: ""; display: inline-block; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
+tr[data-state="shelf"] td.col-state::before, .fleet tr[data-standing="shelf"] td.col-state::before { background: none; }
+tr[data-state="queue"] td.col-state::before, .fleet tr[data-standing="queue"] td.col-state::before { background: var(--h); border: 0; border-radius: 2px; }
+tr[data-state="waiting"] td.col-state::before, .fleet tr[data-standing="waiting"] td.col-state::before { background: var(--h); border: 0; border-radius: 1px; height: 8px; margin: 0 10px 0 1px; transform: rotate(45deg); vertical-align: 0; width: 8px; }
+tr[data-state="pull"] td.col-state::before, .fleet tr[data-standing="pull"] td.col-state::before { background: var(--h); border: 0; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+tr[data-state="merged"] td.col-state::before, .fleet tr[data-standing="merged"] td.col-state::before { ${CHECK} border: 0; }
 tr { --h: var(--blue); }
 tr[data-state="waiting"] { --h: var(--ask); }
 tr[data-state="queue"] { --h: var(--purple); }
@@ -548,11 +551,22 @@ button.close:hover { background: var(--surface-2); }
 .track { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 0; }
 .track li { align-items: center; color: var(--muted); display: inline-flex; gap: 6px; }
 .track li.here { color: var(--ink); font-weight: 600; }
-.tm { display: inline-block; flex: none; height: 12px; position: relative; width: 12px; }
-.track .passed .tm { background: var(--built); border-radius: 50%; }
-.track .passed .tm::after { border: solid var(--on-fill); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; left: 4px; position: absolute; top: 1.5px; transform: rotate(45deg); width: 3px; }
-.track .here .tm { background: var(--accent); border-radius: 2px; transform: rotate(45deg) scale(0.85); }
-.track .ahead .tm { border: 1.5px dashed var(--muted); border-radius: 50%; }
+/* each place on the track is its Standing's own mark, in the Standing's hue where the Feature is and in muted where it was or will be; the place is also said by the weight of its word and to a screen reader */
+.track li { --tc: var(--muted); }
+.track li.here { --tc: var(--th); }
+.track li:nth-child(1) { --th: var(--gray); }
+.track li:nth-child(2) { --th: var(--purple); }
+.track li:nth-child(3) { --th: var(--blue); }
+.track li:nth-child(4) { --th: var(--ask); }
+.track li:nth-child(5) { --th: var(--built); }
+.track li:nth-child(6) { --th: var(--ink); }
+.tm { background: var(--tc); border-radius: 50%; display: inline-block; flex: none; height: 10px; width: 10px; }
+.track li:nth-child(1) .tm { background: none; border: 1.5px solid var(--tc); }
+.track li:nth-child(2) .tm { border-radius: 2px; }
+.track li:nth-child(3) .tm { background: conic-gradient(var(--tc) 0 50%, transparent 0); border: 1.5px solid var(--tc); }
+.track li:nth-child(4) .tm { border-radius: 1px; height: 8px; margin: 0 1px; transform: rotate(45deg); width: 8px; }
+.track li:nth-child(5) .tm { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.track li:nth-child(6) .tm { --h: var(--tc); ${CHECK} }
 #feature section { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 10px; }
 #feature h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 0 0 6px; }
 #feature .fault { color: var(--fault); }
@@ -949,7 +963,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet tr:is(.fline[data-lstate="failed"], [data-bstate="failed"]) td.col-bstate { color: var(--fault); }
 .fleet tr[data-sstate="failed"] td.col-bstate, .fleet tr[data-checks="red"] td.col-checks { color: var(--fault); }
 /* a Build's mark is a line glyph (a stroke, never a filled shape), so a filled shape always means a Standing; the glyph is the ::before, so the latest Build's ring (an outline on the mark) is not cut by the mask */
-.bmark { --bh: var(--gray); border-radius: 3px; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
+.bmark { --bh: var(--gray); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
 .bmark::before { background: var(--bh); content: ""; display: block; height: 100%; width: 100%; }
 .bmark[data-bstate="queued"] { --bh: var(--purple); }
 .bmark[data-bstate="queued"]::before { ${LINE_GLYPHS.queued} }

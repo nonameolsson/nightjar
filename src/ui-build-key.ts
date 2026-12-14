@@ -46,11 +46,12 @@ export const BUILD_LEADS: Readonly<Record<BuildState, readonly Lead[]>> = {
 		{ standing: 'waiting', when: SIGNAL },
 		{ standing: 'shelf', when: NOTHING }
 	],
+	// a Stop puts needs a person on the Feature, so Waiting on you is the usual lead
 	stopped: [
+		{ standing: 'waiting', when: SIGNAL },
 		{ standing: 'queue', when: GO },
 		{ standing: 'pull', when: DRAFT },
 		{ standing: 'merged', when: MERGES },
-		{ standing: 'waiting', when: SIGNAL },
 		{ standing: 'shelf', when: NOTHING }
 	]
 };

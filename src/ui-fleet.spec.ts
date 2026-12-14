@@ -327,7 +327,7 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		expect(page).toContain(
-			'title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>to look at</span> <b>2</b>'
+			'title="Features whose latest Build Failed or was Handed back and that are not back in the Queue, or that are Stuck or Costly"><span>to look at</span> <b>2</b>'
 		);
 		expect(page).not.toContain('<span>need you</span>');
 		for (const f of ['2', '3']) expect(lineOf(page, f)).toContain(' data-look ');

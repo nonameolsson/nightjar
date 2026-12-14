@@ -3092,6 +3092,34 @@ describe('nightjar ui audit fixes', () => {
 		for (const f of forms) expect(f).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
 	});
 
+	it('draws each Standing’s own shape in the Table’s and the Fleet’s Standing cell, and on the drawer’s track', async () => {
+		const { style: sheet } = await css();
+		const lines = sheet.split('\n');
+		const cell = (s: string) => {
+			const l = lines.find(
+				(x) =>
+					x.startsWith(`tr[data-state="${s}"] td.col-state::before, `) &&
+					x.includes(`.fleet tr[data-standing="${s}"] td.col-state::before {`)
+			);
+			expect(l, s).toBeDefined();
+			return (l ?? '').split(' {')[1] ?? '';
+		};
+		const shapes = ['shelf', 'queue', 'waiting', 'pull', 'merged'].map(cell);
+		// Building keeps the base rule's half ring; the five others each differ from it and each other
+		const base = (lines.find((x) => x.startsWith('td.col-state::before {')) ?? '').split(' {')[1];
+		expect(base).toContain('conic-gradient');
+		expect(new Set([...shapes, base]).size).toBe(6);
+		// Merged is the bare check, not a disc
+		expect(cell('merged')).toContain('mask: url("data:image/svg+xml,');
+		// the track draws the same six shapes in order, one per place
+		for (const n of ['1', '2', '3', '4', '5', '6'])
+			expect(
+				lines.some((x) => x.startsWith(`.track li:nth-child(${n}) .tm {`)),
+				`place ${n}`
+			).toBe(true);
+		expect(lines.find((x) => x.startsWith('.track li:nth-child(6) .tm {'))).toContain('mask: url(');
+	});
+
 	it('folds a Mat with a button that shows its state in aria-expanded, and starts Merged folded', async () => {
 		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		await open();

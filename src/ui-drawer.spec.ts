@@ -280,14 +280,21 @@ describe('the drawer’s stylesheet', () => {
 		expect(rule('.detail')).not.toContain('sticky');
 	});
 
-	it('draws the three places of the track in three shapes, in tokens only', () => {
-		expect(rule('.track .passed .tm')).toContain('border-radius: 50%');
-		expect(STYLE).toMatch(/\.track \.passed \.tm::after \{[^}]*rotate\(45deg\)/);
-		expect(rule('.track .here .tm')).toContain('border-radius: 2px');
-		expect(rule('.track .here .tm')).toContain('rotate(45deg)');
-		expect(rule('.track .ahead .tm')).toContain('dashed');
+	it('draws each place of the track as its Standing’s own mark, in tokens only, and tells the current one by weight and hue', () => {
+		// the six marks of the six Standings, in the order a Feature moves in
+		const marks = [1, 2, 3, 4, 5, 6].map((n) => rule(`.track li:nth-child(${String(n)}) .tm`));
+		expect(rule('.tm')).toContain('border-radius: 50%');
+		expect(marks[0]).toContain('border: 1.5px solid');
+		expect(marks[1]).toContain('border-radius: 2px');
+		expect(marks[2]).toContain('conic-gradient');
+		expect(marks[3]).toContain('rotate(45deg)');
+		expect(marks[4]).toContain('clip-path: polygon(50% 0');
+		expect(marks[5]).toContain('mask: url(');
+		expect(new Set(marks).size).toBe(6);
+		expect(STYLE).toContain('.track li.here { --tc: var(--th); }');
+		expect(STYLE).toContain('.track li { --tc: var(--muted); }');
 		expect(rule('.track li.here')).toContain('font-weight: 600');
-		for (const s of ['.move', '.track .passed .tm', '.track .here .tm', '.track .ahead .tm'])
+		for (const s of ['.move', '.tm', ...marks.map((m) => m.split(' {')[0] ?? '')])
 			expect(rule(s), s).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
 	});
 
