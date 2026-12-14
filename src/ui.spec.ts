@@ -3453,10 +3453,12 @@ describe('nightjar ui audit fixes', () => {
 		expect(block).toContain('.mats { align-items: flex-start; flex-direction: row;');
 		// the columns follow the page's source, so none is moved
 		expect(block).toContain('.mat[data-state] { order: 0; }');
-		// equal widths, top-aligned, and nothing in a column that scrolls on its own
+		// equal widths, top-aligned, and nothing in a column that scrolls on its own: only the row scrolls, sideways, when its Mats do not fit
 		expect(block).toContain('.mat { flex: 1 1 0;');
-		for (const l of [rule(style, '.mat'), rule(style, '.mats'), rule(style, '.lines'), block])
+		for (const l of [rule(style, '.mat'), rule(style, '.mats'), rule(style, '.lines')])
 			expect(l).not.toMatch(/overflow(-[xy])?: (auto|scroll)/);
+		expect(block).toMatch(/\.mats \{[^}]*overflow-x: auto/);
+		expect(block).not.toMatch(/\.(mat|lines)(?![\w-])[^{]*\{[^}]*overflow/);
 		// below it they stack, what needs the person first, by CSS: the source keeps the columns' order
 		const stacked = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'].map((s) =>
 			Number(new RegExp(`\\.mat\\[data-state="${s}"\\] \\{ order: (\\d+); \\}`).exec(style)?.[1])
