@@ -765,10 +765,16 @@ function reviewTask(
 			: go.on === true
 				? 'Replies sent: the next build acts on them'
 				: 'Replies sent: give the Go';
-	if (person.length > 0)
-		return person.every(hasChoices)
-			? `Pick a Choice for ${count(person.length)}`
-			: `Settle ${count(person.length)} in the Review thread`;
+	if (person.length > 0) {
+		const picks = person.filter(hasChoices).length;
+		if (picks === person.length) return `Pick a Choice for ${count(person.length)}`;
+		if (picks === 0)
+			return person.length === 1
+				? 'Settle 1 Open issue in its Review thread'
+				: `Settle ${count(person.length)} in their Review threads`;
+		// some to pick and some to answer in words: the headline counts each, so neither kind hides behind the other
+		return `Settle ${count(person.length)}: ${String(picks)} to pick, ${String(person.length - picks)} to answer`;
+	}
 	if (open.length === 0) return null;
 	return go.on === true
 		? `The next build takes ${count(open.length)}: the Go is on`
@@ -860,38 +866,32 @@ function moveHtml(
 		const forms = person.filter(postable);
 		const sentCount = forms.filter((i) => go.sent?.has(i.question) === true).length;
 		const others = person.length - forms.length;
-		const folded = person.length > PERSON_SHOWN;
-		const name =
-			sentCount === forms.length && others === 0
-				? person.length === 1
-					? 'Your reply is sent'
-					: 'Your replies are sent'
-				: others > 0
-					? 'Reply to each of your Open issues'
-					: person.length === 1
-						? 'Pick a Choice above and send it'
-						: `Pick a Choice on each of the ${String(person.length)} above and send it`;
-		const said = [
-			sentCount === forms.length && others === 0
-				? person.length === 1
-					? 'Send again to change your pick.'
-					: 'Send again on one to change its pick.'
-				: 'Send reply posts it on the pull request as your reply.',
-			others > 0
-				? `${others === 1 ? 'The one' : `The ${String(others)}`} with no form: reply where ${others === 1 ? 'it says' : 'each says'}.`
-				: '',
-			folded && sentCount < forms.length ? 'Every one needs its pick, the folded ones too.' : '',
-			forms.length > 1 && sentCount > 0 && sentCount < forms.length
-				? `${String(sentCount)} of ${String(forms.length)} sent.`
-				: ''
-		].filter((line) => line !== '');
-		steps.push(
-			step(
-				html`<strong>${escape(name)}</strong>`,
-				escape(said.join(' ')),
-				sentCount === forms.length && others === 0 ? 'lb-sent' : ''
-			)
-		);
+		const done = sentCount === forms.length && others === 0;
+		const name = done
+			? person.length === 1
+				? 'Your reply is sent'
+				: 'Your replies are sent'
+			: others > 0
+				? `Settle each of the ${String(person.length)} above`
+				: person.length === 1
+					? 'Pick a Choice above and send it'
+					: `Pick a Choice on each of the ${String(person.length)} above and send it`;
+		const said = done
+			? person.length === 1
+				? 'Send again to change your pick.'
+				: 'Send again on one to change its pick.'
+			: [
+					others > 0
+						? `Send a pick on the ${forms.length === 1 ? 'one' : String(forms.length)} with Choices, and reply to ${others === 1 ? 'the other in its thread' : `the other ${String(others)} in their threads`}.`
+						: '',
+					`Send reply posts ${forms.length === 1 ? 'it' : 'each pick'} as your reply, through the account Nightjar signs in with.`,
+					forms.length > 1 && sentCount > 0
+						? `${String(sentCount)} of ${String(forms.length)} sent.`
+						: ''
+				]
+					.filter((line) => line !== '')
+					.join(' ');
+		steps.push(step(html`<strong>${escape(name)}</strong>`, escape(said), done ? 'lb-sent' : ''));
 	} else if (person.length > 0) {
 		const placed = person.every((i) => i.replyUrl !== undefined || i.decision !== undefined);
 		const name = escape(
@@ -1011,24 +1011,15 @@ function factsLine(
 	return html`<p class="lb-facts">${joinHtml(facts)}</p>`;
 }
 
-// How many of a person's Open issues show before the rest fold, so the move stays near
-const PERSON_SHOWN = 2;
-
 // The Open issues by who clears them, each group in the Review's order: a person's first, under their heading, each with its Choices and where to reply, the first two open and the rest folded; a Session's folded, as Give the Go hands them to one.
 function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null, go: GoAction = {}): Html {
 	const person = open.filter((i) => i.fix === 'person');
 	const agent = open.filter((i) => i.fix === 'agent');
 	const label = 'Open issues for you to settle';
-	const shown = person.slice(0, PERSON_SHOWN);
-	const later = person.slice(PERSON_SHOWN);
-	const folded =
-		later.length === 0
-			? ''
-			: html`<details class="lb-more" data-key="lb-later"><summary>${escape(`${String(later.length)} more for you to settle`)}</summary>${openIssuesHtml(later, label, pullUrl, go)}</details>`;
 	const yours =
 		person.length === 0
 			? ''
-			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3>${openIssuesHtml(shown, label, pullUrl, go)}${folded}</section>`;
+			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3>${openIssuesHtml(person, label, pullUrl, go)}</section>`;
 	const count = `${String(agent.length)} ${agent.length === 1 ? 'Open issue' : 'Open issues'}`;
 	const sessions =
 		agent.length === 0
@@ -1078,8 +1069,15 @@ function openIssuesHtml(
 				: html` <code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`;
 		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
 		const who = grouped ? '' : html` <small>${escape(FIX_WORDS[issue.fix])}</small>`;
-		if (grouped && post !== undefined && postable(issue))
-			return html`<li>${axis}${escape(issue.text)}${where}${answerForm(issue, pullUrl, post, go.sent?.get(issue.question))}</li>`;
+		if (grouped && post !== undefined && postable(issue)) {
+			const sent = go.sent?.get(issue.question);
+			// a reply sent from the page marks its issue, so which are done reads down the list
+			const mark =
+				sent === undefined
+					? ''
+					: html` <small class="lb-sent-mark">${stateIcon('done')}Sent</small>`;
+			return html`<li${sent === undefined ? html`` : html` data-sent="true"`}>${axis}${escape(issue.text)}${mark}${where}${answerForm(issue, pullUrl, post, sent)}</li>`;
+		}
 		const picks = grouped ? choicesOf(issue.choices) : '';
 		const reply = grouped && issue.fix === 'person' ? replyLine(issue, pullUrl) : '';
 		return html`<li>${axis}${escape(issue.text)}${where}${who}${picks}${reply}</li>`;
@@ -1108,9 +1106,8 @@ function answerForm(
 	sent?: SentReply
 ): Html {
 	const item = (c: OpenChoice) =>
-		html`<li><label><input type="radio" name="pick" value="${escape(c.letter)}"${sent?.letter === c.letter ? html` checked` : html``}> <b>${escape(c.letter)}</b><span class="sr">:</span> ${escape(c.label.replace(/[\s.]+$/, ''))}${c.recommended ? html` <small class="lb-rec">recommended</small>` : html``}<span class="sr">.</span> <span>${escape(c.consequence)}</span></label></li>`;
-	const where = issue.decision === undefined ? 'in its Review thread' : 'on the pull request';
-	return html`<form class="lb-answer" data-reply="${escape(`${post}?question=${encodeURIComponent(issue.question)}`)}"${sent === undefined ? html`` : html` data-sent="true"`}><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks">${joinHtml((issue.choices ?? []).map(item))}</ol></fieldset><label class="lb-note-field"><span>Note, if you want one</span><textarea name="note" rows="2" maxlength="2000">${escape(sent?.note ?? '')}</textarea></label><p class="lb-send"><button type="submit" class="fact go">${sent === undefined ? 'Send reply' : 'Send again'}</button> <span class="lb-said" role="status" data-said${sent === undefined ? html`` : html` data-ok="true"`}>${sent === undefined ? '' : escape(sentWords(sent.said))}</span></p><p class="lb-via">${escape(`Nightjar posts it ${where} as the account it signs in with.`)} ${replyLine(issue, pullUrl, true)}</p></form>`;
+		html`<li><label><input type="radio" name="pick" value="${escape(c.letter)}"${sent?.letter === c.letter ? html` checked data-was` : html``}> <b>${escape(c.letter)}</b><span class="sr">:</span> ${escape(c.label.replace(/[\s.]+$/, ''))}${c.recommended ? html` <small class="lb-rec">recommended</small>` : html``}<span class="sr">.</span> <span>${escape(c.consequence)}</span></label></li>`;
+	return html`<form class="lb-answer" data-reply="${escape(`${post}?question=${encodeURIComponent(issue.question)}`)}"${sent === undefined ? html`` : html` data-sent="true"`}><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks">${joinHtml((issue.choices ?? []).map(item))}</ol></fieldset><label class="lb-note-field"><span>Note, if you want one</span><textarea name="note" rows="2" maxlength="2000" placeholder="Why, or what the next build should know">${escape(sent?.note ?? '')}</textarea></label><p class="lb-send"><button type="submit" class="fact go">${sent === undefined ? 'Send reply' : 'Send again'}</button> <span class="lb-via">${replyLine(issue, pullUrl, true)}</span></p><p class="lb-said" role="status" data-said${sent === undefined ? html`` : html` data-ok="true"`}>${sent === undefined ? '' : escape(sentWords(sent.said))}</p></form>`;
 }
 
 // The Go's line once every reply is sent from the page
@@ -1118,7 +1115,7 @@ const goOnReplies = (n: number) =>
 	`A new build acts on your ${n === 1 ? 'reply' : 'replies'}, then runs the Review again.`;
 
 // What a form says of the reply the page posted on it; src/browser/reply.ts says the same once a press sends one
-export const sentWords = (said: string) => `Sent: ${said}. Send again to change it.`;
+export const sentWords = (said: string) => `Sent: ${said}.`;
 
 // Where and how a person replies to one of their Open issues: a Decision (an issue with no line) by commenting its number and a Choice's letter on the pull request, with the recommended pick to copy; one in a Review thread by replying there with the letter; one with no Choices in its own words. The link goes to its thread or Decision comment where the hand-back recorded it, else to the pull request.
 function replyLine(issue: OpenIssue, pullUrl: string | null, inline = false): Html {

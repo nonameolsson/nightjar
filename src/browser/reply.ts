@@ -52,7 +52,7 @@ async function replySend(form: HTMLFormElement): Promise<void> {
 					const again = f.querySelector<HTMLButtonElement>('button[type="submit"]');
 					if (again) again.textContent = 'Send again';
 				}
-			tell(`Sent: ${field('said')}. Send again to change it.`, true);
+			tell(`Sent: ${field('said')}.`, true);
 		} else
 			tell(
 				`Could not send it: ${field('why') || `the page answered ${String(res.status)}`}`,

@@ -6781,7 +6781,7 @@ describe('nightjar ui Logbook page', () => {
 			});
 			const shown = banner();
 			expect(shown).toContain(
-				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in the Review thread</strong>'
+				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in its Review thread</strong>'
 			);
 			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
 			expect(shown).toContain('<b>Standards</b> Pick a cache size. <code>src/cache.ts</code>');
