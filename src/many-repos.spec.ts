@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { AzureDevOpsApi } from './azure-devops/api.js';
+import { AzureReposCodeHost } from './azure-devops/code-host.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar, type Host } from './main.js';
@@ -424,6 +426,56 @@ describe('a run started in its Home repo', () => {
 });
 
 // Each repo's own `ports` (docs/adr/0022): a Build claims the block its repo's factory.json reserves, with that repo's count and names, or none.
+describe('picks on a Review of another repo', () => {
+	it('start a Feedback round with no Go on that repo’s pull request', async () => {
+		world();
+		const id = feature('One escape', '**Repo:** other-app');
+		expect(await run(['--once'])).toBe(0);
+		const host = new AzureReposCodeHost(
+			new AzureDevOpsApi('contoso', ado.signIn(), ado.request),
+			{ project: 'Fabrikam', repo: 'other-app', referencesAs: 'work items' },
+			() => Promise.reject(new Error('the spec pushes nothing'))
+		);
+		const [open] = await host.openPulls('factory/');
+		if (open === undefined) throw new Error('other-app has no open pull request');
+		// the build took the Go off; a Review leaves a person's issue with Choices off the diff, which Azure Repos asks in a thread with no file
+		expect(ado.tagsOf(id)).not.toContain('factory-go');
+		await host.postReview(open.pull, {
+			verdict: 'changes',
+			summary: 'Calls for a person.',
+			issues: [
+				{
+					file: '',
+					problem: 'Which escape?',
+					fix: 'person',
+					choices: [
+						{ letter: 'A', label: 'Single', consequence: 'Fewer quotes.', recommended: true },
+						{ letter: 'B', label: 'Double', consequence: 'More quotes.', recommended: false }
+					]
+				}
+			]
+		});
+		const asked = ado
+			.pullThreads(open.pull.id)
+			.find((t) => t.on === null && /Reply with a letter/.test(t.comments[0]?.content ?? ''));
+		if (asked === undefined) throw new Error('the Review asked in no thread');
+		ado.join('bob@contoso.com', { contributor: true });
+		ado.replyOnPull(open.pull.id, asked.id, 'bob@contoso.com', 'A');
+		out = [];
+
+		expect(await run(['--once'])).toBe(0);
+		expect(out).toContain(
+			`nightjar: #${String(id)}: bob@contoso.com picked a Choice on every person's issue of the Review on ${open.pull.url}`
+		);
+		expect(
+			out.some((l) =>
+				l.startsWith(`nightjar: #${String(id)} Feedback round: 1 unanswered on ${open.pull.url}`)
+			)
+		).toBe(true);
+		expect(pushed('fabrikam-app', 'factory/1-one-escape')).toBe(false);
+	});
+});
+
 describe('the ports of each repo', () => {
 	// the setup says which repo ran it and the port variables it was handed
 	const said = (repo: string) =>

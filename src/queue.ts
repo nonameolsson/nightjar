@@ -1148,15 +1148,36 @@ const startedBy = (a: AskedFeature) =>
 		? `${a.start.author} picked a Choice on every person's issue of the Review on ${a.open.pull.url}`
 		: `${a.start.author} asked for changes on ${a.open.pull.url}`;
 
+// the words that open the limit's sentence for picks, which `limitSaid` finds it by
+const PICKS_LIMIT = 'Nightjar did not act on the Choices';
+
 const limitWhy = (a: AskedFeature) =>
 	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
 
-// A request for changes, or a set of picks on every person's issue, past the limit starts no round: the Feature gets needs a person and a comment saying why, once; a Feature that carries needs a person already is left alone.
+// Whether the Feature was told already that its pull request is at the limit. Needs a person says so for a request for changes. Picks wait on a Review that left a person's issue, which gives the Feature needs a person before any limit, so for them only the limit's words say so: in its Status note, which the next build rewrites, or in any comment on a Tracker that keeps no note.
+async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
+	if (!a.signals.includes('human')) return false;
+	if (!a.start.picks) return true;
+	const comments = await deps.tracker.comments(a.feature.id);
+	const read =
+		deps.tracker.statusNote === undefined
+			? comments
+			: [statusNoteOf(comments, await deps.tracker.me())].filter((c) => c !== undefined);
+	return read.some((c) => c.body.includes(PICKS_LIMIT) && c.body.includes(a.open.pull.url));
+}
+
+// A request for changes, or a set of picks on every person's issue, past the limit starts no round: the Feature gets needs a person and a comment saying why, once (`limitSaid`).
 async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	const { id } = a.feature;
 	const { author } = a.start;
 	const { url } = a.open.pull;
-	if (a.signals.includes('human')) return;
+	try {
+		if (await limitSaid(deps, a)) return;
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		deps.say(`could not read #${id}'s comments: ${why(fault)}`);
+		return;
+	}
 	const because = limitWhy(a);
 	deps.say(`#${id}: ${startedBy(a)}, and ${because}; handed to a person`);
 	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
@@ -1170,7 +1191,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 			{
 				ask: {
 					sentence: a.start.picks
-						? `Nightjar did not act on the Choices ${author} picked on its pull request.`
+						? `${PICKS_LIMIT} ${author} picked on its pull request.`
 						: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
 					cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
 					pull: { url },
