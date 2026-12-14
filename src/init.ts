@@ -1380,7 +1380,7 @@ async function buildFirstFeature(
 
 // What init says once a setup on GitHub checks out and no Nightjar App is set up (docs/adr/0051).
 export const APP_OFFER =
-	'to have Nightjar act on GitHub as a bot of its own rather than as you, so GitHub notifies you of its drafts and you can approve them, run `nightjar app`';
+	'to have Nightjar act on GitHub through a Nightjar App rather than as you, so GitHub notifies you of its drafts and you can approve them, run `nightjar app`';
 
 // Whether init offers `nightjar app`: the repo's Tracker or Code host is GitHub, and neither config.json nor the environment names an App. A malformed App setting is doctor's to say, so it is not offered over it.
 function offersApp(config: Config, env: Env): boolean {

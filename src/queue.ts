@@ -1194,7 +1194,9 @@ async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 	const read =
 		deps.tracker.statusNote === undefined
 			? comments
-			: [statusNoteOf(comments, await deps.tracker.me())].filter((c) => c !== undefined);
+			: [statusNoteOf(comments, await deps.tracker.me(), deps.tracker.owner)].filter(
+					(c) => c !== undefined
+				);
 	return read.some((c) => c.body.includes(PICKS_LIMIT) && c.body.includes(a.open.pull.url));
 }
 

@@ -69,7 +69,7 @@ To decline, answer no at the prompt; under `--yes` or piped answers, delete the 
 
 It ends with a recap of how to go on: commit `factory.json` and `.gitignore`, write Features and give each the Go, then `nightjar --watch`, `nightjar ui` and `nightjar doctor`.
 
-On GitHub, when no [Nightjar App](nightjar-app.md) is set up, a setup whose checks all pass also offers `nightjar app`, just before the tour or the recap: with an App, Nightjar acts on GitHub as a bot of its own rather than as you, so GitHub notifies you of its drafts and you can approve them.
+On GitHub, when no [Nightjar App](nightjar-app.md) is set up, a setup whose checks all pass also offers `nightjar app`, just before the tour or the recap: Nightjar then acts on GitHub through the App rather than as you, so GitHub notifies you of its drafts and you can approve them.
 
 ## Without a terminal, or as a script
 
