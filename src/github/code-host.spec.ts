@@ -1289,6 +1289,32 @@ describe('GitHubCodeHost.questions', () => {
 			expect(last).toContain('Done in abc1234.');
 			expect(last.endsWith(FOOTER)).toBe(true);
 		});
+
+		it('keeps reading the Decisions and Review posted as the owner before a Nightjar App, with their picks (docs/adr/0051)', async () => {
+			const { github, pull } = await reviewed();
+			const BOT = 'nightjar-ann[bot]';
+			github.asApp(BOT);
+			const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+			const actingLogin = () => Promise.resolve(BOT);
+			const app = new GitHubCodeHost('o/r', gh, noGit, { actingLogin, owner: 'ann' });
+			const picked = `comment:${String(github.say(pull.id, 'bea', '2B').id)}`;
+			const [first, second, ...more] = await app.questions(pull);
+			expect(more).toEqual([]);
+			expect(first?.problem).toBe('Keep the flag?');
+			expect(second?.pick?.id).toBe(picked);
+			expect((await app.feedback(pull)).find((f) => f.id === picked)?.pick).toEqual({
+				question: second?.id,
+				letter: 'B',
+				note: ''
+			});
+			// with no owner named, the owner's words are a person's, and no Decision is Nightjar's
+			const ownerless = new GitHubCodeHost('o/r', gh, noGit, { actingLogin });
+			expect(await ownerless.questions(pull, 'every')).toEqual([]);
+			// the App's own later Review links the owner's as the earlier one
+			await app.postReview(pull, APART);
+			const [owners, apps] = github.postedReviews(pull.id);
+			expect(apps?.body).toContain(owners?.url ?? 'no earlier review');
+		});
 	});
 });
 

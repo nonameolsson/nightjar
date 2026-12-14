@@ -299,6 +299,7 @@ const CODE_HOSTS: {
 		const repo = spec.repo ?? (await m.fromOrigin('codeHost.repo'));
 		const gh = m.ghFor(repo);
 		const acting = m.actingLogin();
+		const owner = m.owner();
 		const pushToken = m.pushToken(repo);
 		return {
 			codeHost: new GitHubCodeHost(
@@ -312,6 +313,7 @@ const CODE_HOSTS: {
 					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
 					mark: m.config.mark,
 					...(acting === undefined ? {} : { actingLogin: acting }),
+					...(owner === undefined ? {} : { owner }),
 					...(pushToken === undefined ? {} : { pushToken })
 				}
 			),

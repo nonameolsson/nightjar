@@ -111,6 +111,8 @@ export interface GitHubCodeHostOptions {
 	readonly mark?: string;
 	// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
 	readonly actingLogin?: () => Promise<string>;
+	// the person a Nightjar App acts for, config.json's assignee (Tracker.owner): what they posted ending with the footer is Nightjar's, as before the App it acted as them; left out without an App
+	readonly owner?: string;
 	// a token of the Nightjar App for this repo, which a push carries as a header (docs/adr/0051); left out without an App, when git pushes with its own credentials
 	readonly pushToken?: () => Promise<string>;
 }
@@ -522,10 +524,12 @@ export class GitHubCodeHost implements CodeHost {
 		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
 		this.mark = options.mark ?? DEFAULT_MARK;
 		this.actingLogin = options.actingLogin;
+		this.owner = options.actingLogin === undefined ? undefined : options.owner;
 		this.pushToken = options.pushToken;
 	}
 
 	private readonly actingLogin: (() => Promise<string>) | undefined;
+	private readonly owner: string | undefined;
 	private readonly pushToken: (() => Promise<string>) | undefined;
 
 	readonly branchPrefixes: readonly string[];
@@ -954,7 +958,7 @@ export class GitHubCodeHost implements CodeHost {
 			(page) => page
 		);
 		const own = raw.filter(
-			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+			(r) => this.nightjars(r, me) && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
 		);
 		return own.at(-1)?.html_url;
 	}
@@ -1318,7 +1322,17 @@ export class GitHubCodeHost implements CodeHost {
 		return this.signedIn;
 	}
 
-	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0051); what ends with the footer is still Nightjar's, as the Review and replies it posted as the owner on a draft opened before the App.
+	// Whether Nightjar wrote `a`: the login it acts as did, or, under a Nightjar App, the owner did and it ends with the footer, as Nightjar's words on a draft opened before the App were posted as the owner (docs/adr/0051).
+	private nightjars(
+		a: { readonly user?: { readonly login: string } | null; readonly body?: string | null },
+		me: string
+	): boolean {
+		const login = a.user?.login;
+		if (login === me) return true;
+		return this.owner !== undefined && login === this.owner && endsWithFooter(a.body ?? '');
+	}
+
+	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0051), save what the owner's login posted ending with the footer, which is Nightjar's (`nightjars`).
 	private async personEngaged(pull: Pull): Promise<boolean> {
 		const me = await this.login();
 		const n = String(pull.id);
@@ -1332,9 +1346,7 @@ export class GitHubCodeHost implements CodeHost {
 			[`repos/${this.repo}/issues/${n}/comments?${PAGE}`],
 			AuthoredSchema
 		);
-		const nightjars = (body: string | null | undefined) =>
-			this.actingLogin !== undefined && endsWithFooter(body ?? '');
-		return [...reviews, ...comments].some((a) => a.user?.login !== me && !nightjars(a.body));
+		return [...reviews, ...comments].some((a) => !this.nightjars(a, me));
 	}
 
 	async feedback(pull: Pull): Promise<Feedback[]> {
@@ -1397,7 +1409,7 @@ export class GitHubCodeHost implements CodeHost {
 			(page) => page
 		);
 		const mine = reviews.filter(
-			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+			(r) => this.nightjars(r, me) && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
 		);
 		const chosen = scope === 'every' ? mine : mine.slice(-1);
 		if (chosen.length === 0) return [];
@@ -1433,14 +1445,14 @@ export class GitHubCodeHost implements CodeHost {
 		);
 	}
 
-	// The Decision comments among the conversation comments, oldest first: those the signed-in account wrote.
+	// The Decision comments among the conversation comments, oldest first: those Nightjar wrote (`nightjars`).
 	private async decisionsIn(
 		raw: readonly ConversationComment[]
 	): Promise<(AskedDecision & { readonly id: string })[]> {
 		const found: (AskedDecision & { readonly id: string })[] = [];
 		for (const c of raw) {
 			const asked = readDecision(c.body ?? '');
-			if (asked !== null && c.user?.login === (await this.login())) {
+			if (asked !== null && this.nightjars(c, await this.login())) {
 				found.push({ id: `comment:${String(c.id)}`, ...asked });
 			}
 		}
@@ -1458,7 +1470,8 @@ export class GitHubCodeHost implements CodeHost {
 		const above: (AskedDecision & { readonly id: string })[] = [];
 		for (const c of raw) {
 			const asked = readDecision(c.body ?? '');
-			if (asked !== null && c.user?.login === (await this.login())) {
+			// the login is read only once a comment reads as a Decision
+			if (asked !== null && this.nightjars(c, await this.login())) {
 				above.push({ id: `comment:${String(c.id)}`, ...asked });
 			} else if (hasWords(c)) {
 				found.push(pickedInDecision(await this.said('comment', c.id, c, c.created_at), above));
