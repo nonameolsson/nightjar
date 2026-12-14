@@ -13,7 +13,7 @@ import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
-import { termScript } from './term-popover.js';
+import { browserScript } from '../../src/browser-script.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import { HELP_GROUP, articleEntries, withoutCommonTerms } from '../../src/handbook/handbook.js';
 import {
@@ -24,7 +24,14 @@ import {
 	readIndex,
 	type Article
 } from '../../src/handbook/reader.js';
-import { blocksHtml, inlineHtml, type Render, type Resolve } from '../../src/handbook/render.js';
+import {
+	blocksHtml,
+	inlineHtml,
+	termDefinitions,
+	termLinkAttrs,
+	type Render,
+	type Resolve
+} from '../../src/handbook/render.js';
 import {
 	TERM_HREF,
 	WORDS,
@@ -139,7 +146,9 @@ export function buildSite(
 		{ path: '404.html', html: notFound() },
 		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
 		{ path: 'search.js', html: searchScript() },
-		...(dictionary === null ? [] : [{ path: 'terms.js', html: termScript() }])
+		...(dictionary === null
+			? []
+			: [{ path: 'terms.js', html: browserScript('term-popover').source }])
 	];
 }
 
@@ -308,7 +317,7 @@ ${onThisPage(article)}
 </div>
 </div>
 </div>
-${dictionary === null ? '' : definitions(linked, dictionary.terms)}
+${dictionary === null ? '' : termDefinitions(linked, dictionary.terms)}
 </body>
 </html>
 `;
@@ -350,32 +359,10 @@ export function gitDate(root: string): (file: string) => string | null {
 	};
 }
 
-// The definitions of the terms a page links to, hidden: each term's link names its own as its description, so a screen reader says what it means, and the page's popover (scripts/site/term-popover.ts) shows it.
-function definitions(anchors: readonly string[], terms: readonly Term[]): Html {
-	if (anchors.length === 0) return joinHtml([]);
-	const defs = anchors.flatMap((a) => {
-		const term = terms.find((t) => t.anchor === a);
-		return term === undefined
-			? []
-			: [
-					html`<p id="def-${escape(a)}"><strong>${escape(term.name)}</strong>: ${escape(term.definition)}</p>`
-				];
-	});
-	return html`<div class="term-defs" hidden>${defs}</div>`;
-}
-
-// A term's link, as the resolver wrote it: the dictionary's page, then `#term-`.
-const TERM_LINK = /#(term-[^#/]+)$/;
-
 // The site's way to show an Article: its links resolved for this page, a term's link marked with its definition, a term's definition given its anchor on the dictionary's own page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.
 const siteRender = (resolve: Resolve, dictionary = false): Render => ({
 	resolve,
-	linkAttrs: (href) => {
-		const anchor = TERM_LINK.exec(href)?.[1];
-		return anchor === undefined
-			? joinHtml([])
-			: html`class="term" aria-describedby="def-${escape(anchor)}"`;
-	},
+	linkAttrs: termLinkAttrs,
 	...(dictionary
 		? {
 				itemAttrs: (item) => {

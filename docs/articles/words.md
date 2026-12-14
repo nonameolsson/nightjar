@@ -1,6 +1,6 @@
 # Words you'll meet
 
-Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in `nightjar ui`, so here they are in plain language. On the docs site, each of these words links here the first time it appears in a section, with its meaning shown when you point at it or focus it. The full list is in [GLOSSARY.md](../../GLOSSARY.md).
+Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in `nightjar ui`, so here they are in plain language. On the docs site and in the Handbook of `nightjar ui`, each of these words links here the first time it appears in a section, with its meaning shown when you point at it or focus it. The full list is in [GLOSSARY.md](../../GLOSSARY.md).
 
 ## The story in one paragraph
 

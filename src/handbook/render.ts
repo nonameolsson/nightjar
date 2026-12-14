@@ -1,6 +1,7 @@
 // An Article's blocks as HTML, for the docs site (scripts/site/build.ts) and the Handbook in `nightjar ui` (src/ui-handbook.ts) alike. Where each link goes and how a `nightjar ui` picture shows are the page's to say: the site serves its own copy of a picture, the Handbook links to the site's.
 import { escape, html, joinHtml, type Html } from '../html.js';
 import { plain, type Block, type Inline, type ListItem } from './reader.js';
+import type { Term } from './terms.js';
 
 // Turns a link's target into the address the page links to, or fails with the line it is on.
 export type Resolve = (href: string, line: number) => string;
@@ -89,3 +90,29 @@ export const blocksHtml = (list: readonly Block[], r: Render): Html =>
 		list.map((b) => blockHtml(b, r)),
 		html`\n`
 	);
+
+// A term's link as the page resolved it: the dictionary's page, then the definition's anchor, `#term-` and its slug (src/handbook/terms.ts).
+const TERM_LINK = /#(term-[^#/?]+)$/;
+
+/** What a term's link adds (ADR 0053): its mark, and its definition, at the page's foot, as its description; nothing on any other link. */
+export function termLinkAttrs(href: string): Html {
+	const anchor = TERM_LINK.exec(href)?.[1];
+	return anchor === undefined
+		? joinHtml([])
+		: html`class="term" aria-describedby="def-${escape(anchor)}"`;
+}
+
+/** The definitions of the terms a page links to, by their anchors, hidden: each term's link names its own as its description, so a screen reader says what it means, and the popover (src/browser/term-popover.ts) shows it. Nothing where it links none. */
+export function termDefinitions(anchors: readonly string[], terms: readonly Term[]): Html {
+	const defs = anchors.flatMap((a) => {
+		const term = terms.find((t) => t.anchor === a);
+		return term === undefined
+			? []
+			: [
+					html`<p id="def-${escape(a)}"><strong>${escape(term.name)}</strong>: ${escape(term.definition)}</p>`
+				];
+	});
+	return defs.length === 0
+		? joinHtml([])
+		: html`<div class="term-defs" hidden>${joinHtml(defs)}</div>`;
+}
