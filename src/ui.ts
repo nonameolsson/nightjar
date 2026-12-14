@@ -252,7 +252,12 @@ import {
 	workflowMain,
 	workflowsMain
 } from './ui-workflows.js';
-import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
+import {
+	secretHider,
+	sessionPassages,
+	type PassagesOptions,
+	type SessionPassages
+} from './passages.js';
 import {
 	TRANSCRIPT_SCRIPT,
 	failuresLine,
@@ -4065,7 +4070,7 @@ function aliveHtml(alive: Alive): Html {
 	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}"${alive.wroteAt === null ? limit : ''}>${since(alive.startedAt, elapsed)}</time>${wrote}</span><span class="stuck" role="status" data-minutes="${minutes}"${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
 }
 
-// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
+// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the latest red Result, the line counting its failed Tool calls by class, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
 function sessionHead(
 	session: SessionView,
 	links: Links,
@@ -4076,7 +4081,9 @@ function sessionHead(
 	// the Fleet's actions on the Session's Build (`buildActions`)
 	actions: readonly FleetAction[] = [],
 	// what the check said of its work (`sessionResults`), whose latest red the head leads with
-	results: readonly CheckResult[] = []
+	results: readonly CheckResult[] = [],
+	// its Passages, whose failed Tool calls the head counts by class under that red (`failuresLine`); left out, it counts none
+	found?: SessionPassages
 ): Html {
 	let runs: Html;
 	const last = session.runs.length - 1;
@@ -4108,7 +4115,8 @@ function sessionHead(
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
 	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
 	// the id is in the heading, so a list of the page's headings says which Session it is
-	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${runs}${sits}`;
+	const failures = found === undefined ? '' : failuresLine(found);
+	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${failures}${runs}${sits}`;
 }
 
 // How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
@@ -4130,11 +4138,10 @@ export interface SessionPageOptions {
 const sessionView = (
 	session: SessionView,
 	passages: PassagesOptions,
+	found: SessionPassages,
 	results: readonly CheckResult[]
-): Html => {
-	const found = sessionPassages(session.transcript, passages);
-	return html`${failuresLine(found)}${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(found, session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(results)}`;
-};
+): Html =>
+	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(found, session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(results)}`;
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
@@ -4163,8 +4170,9 @@ export function sessionPage(
 	const trail = sessionTrail(where, featureTitle, links.from);
 	const open = html`${copy === null ? '' : resumeHtml(copy)}${compareHtml(session.id, tries)}`;
 	const results = sessionResults(book, session.id, passages.env);
-	const head = sessionHead(session, links, live, where, passages.env, actions, results);
-	const view = sessionView(session, passages, results);
+	const found = sessionPassages(session.transcript, passages);
+	const head = sessionHead(session, links, live, where, passages.env, actions, results, found);
+	const view = sessionView(session, passages, found, results);
 	// a page that can write carries the place a press's result shows and the script that posts it
 	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
 	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
@@ -4312,9 +4320,11 @@ export function sessionUpdate(
 	}
 	const live = followed.state === 'going';
 	const results = sessionResults(book, followed.session.id, passages.env);
+	const found = sessionPassages(followed.session.transcript, passages);
 	return {
-		head: sessionHead(followed.session, links, live, where, passages.env, actions, results),
-		view: sessionView(followed.session, passages, results),
+		// the head counts the failed Tool calls, so it changes as the Transcript grows
+		head: sessionHead(followed.session, links, live, where, passages.env, actions, results, found),
+		view: sessionView(followed.session, passages, found, results),
 		done: !live
 	};
 }

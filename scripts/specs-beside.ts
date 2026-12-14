@@ -25,8 +25,6 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
 		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface; `nightjarPulls`, the one behaviour its spec holds, is unchanged by either. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts and the Review threads contract cover what uses them.',
-	'src/prompt.ts':
-		'#878 added the Retro prompt’s failed Tool calls by class; the Retro prompt’s specs sit in coding-agent.spec.ts (the prompt as the Coding agent is handed it) and retro.spec.ts (the counts it is given), with the other Retro prompt specs.',
 	'src/proof.ts':
 		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
 };

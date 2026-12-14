@@ -4878,14 +4878,17 @@ describe('nightjar ui Session page', () => {
 			...call('a', 'Read', { file_path: 'src/x.ts' }),
 			assistant({ type: 'text', text: 'Done.' })
 		]);
+		logged();
 		await open();
 		const page = (await get('/sessions/sess-1')).text;
 		expect(page).toContain(
 			'<p class="tx-failures" aria-label="Failed Tool calls">2 Tool calls failed, 1 recovered: <a href="#call-1" data-jump="call-1">refused by the sandbox</a>. <span class="tx-unrecovered">1 not recovered</span>: <a href="#call-3" data-jump="call-3">command failed</a>.</p>'
 		);
-		// above the Transcript, under the header, and each link names a Tool call the timeline has
-		expect(page.indexOf('class="tx-failures"')).toBeGreaterThan(page.indexOf('</header>'));
-		expect(page.indexOf('class="tx-failures"')).toBeLessThan(page.indexOf('class="tx-view"'));
+		// in the head, under its heading line and above what the ledger says of the Session, and each link names a Tool call the timeline has
+		const line = page.indexOf('class="tx-failures"');
+		expect(line).toBeGreaterThan(page.indexOf('</header>'));
+		expect(line).toBeLessThan(page.indexOf('<section class="run">'));
+		expect(line).toBeLessThan(page.indexOf('class="tx-view"'));
 		expect(page).toContain('<li id="call-1" class="tx-call"');
 		expect(page).toContain('<li id="call-3" class="tx-call"');
 		expect((await get('/sessions/sess-2')).text).not.toContain('class="tx-failures"');
@@ -5932,6 +5935,7 @@ describe('nightjar ui Session page', () => {
 			await open();
 			const reader = defined((await fetch(eventsUrl())).body, 'event stream').getReader();
 			const first = await next(reader);
+			expect(first?.head).not.toContain('tx-failures');
 			expect(first?.view).not.toContain('tx-failures');
 			const edit = (id: string, out: string, isError: boolean) => {
 				grow(
@@ -5956,11 +5960,11 @@ describe('nightjar ui Session page', () => {
 					}
 				});
 			};
-			// a push may come before the Transcript has all that was written: read until the view says it
+			// a push may come before the Transcript has all that was written: read until the head says it
 			const until = async (said: string) => {
 				for (let tries = 0; tries < 10; tries += 1) {
 					const got = await next(reader);
-					if (got?.view.includes(said) === true) return got.view;
+					if (got?.head.includes(said) === true) return got.head;
 				}
 				throw new Error(`no push said ${said}`);
 			};

@@ -2077,7 +2077,7 @@ export interface RetroContext {
 	readonly failures: readonly RetroFailure[];
 	// how many more failed Sessions the window holds than `failures` lists
 	readonly more: number;
-	// the failed Tool calls of `failures`' Transcripts, by Failure class
+	// the failed Tool calls, by Failure class, in the Transcripts of every Session the ledger names in the window, not only `failures`'
 	readonly failureCounts: RetroFailureCounts;
 	// the Review's issues, newest first
 	readonly issues: readonly RetroIssue[];
