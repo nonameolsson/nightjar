@@ -691,6 +691,11 @@ describe('AzureReposCodeHost.questions', () => {
 		expect(listed.map((q) => [q.id, q.problem, q.choices])).toEqual([
 			[id, 'Accept or write?', choices]
 		]);
+		// the pull request's page opens the thread its discussion id names
+		expect(listed[0]?.url).toBe(`${pull.url}?discussionId=${String(asked.id)}`);
+		// a person's answer from the page goes in the same thread, as written
+		await host.answer(pull, id, 'B, after all');
+		expect(ado.pullThreads(pull.id)[1]?.comments.at(-1)?.content).toBe('B, after all');
 		expect(listed[0]?.pick).toMatchObject({
 			id: `comment:${String(asked.id)}.${String(reply)}`,
 			trusted: true,

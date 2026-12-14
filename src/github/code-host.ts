@@ -346,7 +346,9 @@ const ConversationCommentSchema = z.looseObject({
 	body: z.string().nullable(),
 	user: UserSchema,
 	created_at: z.string(),
-	author_association: z.string().optional()
+	author_association: z.string().optional(),
+	// where the comment shows in a browser
+	html_url: z.string().optional()
 });
 
 type ConversationComment = z.infer<typeof ConversationCommentSchema>;
@@ -1293,7 +1295,15 @@ export class GitHubCodeHost implements CodeHost {
 			const threads = raw.flatMap((c) => {
 				if (c.pull_request_review_id !== review.id || c.in_reply_to_id != null) return [];
 				const question = readQuestion(c.body ?? '');
-				return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
+				return question === null
+					? []
+					: [
+							{
+								id: `comment:${String(c.id)}`,
+								...question,
+								...(c.html_url === undefined ? {} : { url: c.html_url })
+							}
+						];
 			});
 			const decisions = everyDecision
 				.filter((d) => d.review === review.html_url)
@@ -1326,7 +1336,11 @@ export class GitHubCodeHost implements CodeHost {
 		for (const c of raw) {
 			const asked = readDecision(c.body ?? '');
 			if (asked !== null && c.user?.login === (await this.login())) {
-				found.push({ id: `comment:${String(c.id)}`, ...asked });
+				found.push({
+					id: `comment:${String(c.id)}`,
+					...asked,
+					...(c.html_url === undefined ? {} : { url: c.html_url })
+				});
 			}
 		}
 		return found;
@@ -1412,6 +1426,30 @@ export class GitHubCodeHost implements CodeHost {
 					trusted: slug === ACTIONS || this.trustedChecks.includes(slug)
 				};
 			});
+	}
+
+	// A person's reply to their issue: in the Review thread its first comment starts, else (a Decision) on the conversation, as written and with no footer.
+	async answer(pull: Pull, question: string, body: string): Promise<void> {
+		const n = String(pull.id);
+		const named = /^comment:(\d+)$/.exec(question);
+		if (named === null) throw new GitHubFailure(`${question} is no id of a question.`);
+		const number = named[1] ?? '';
+		const line = await this.api.find(
+			`read comment ${number}`,
+			[`repos/${this.repo}/pulls/comments/${number}`],
+			LineCommentSchema
+		);
+		if (line !== null && (line.pull_request_url ?? '').endsWith(`/pulls/${n}`)) {
+			await this.api.call(`reply to comment ${number}`, [
+				'-X',
+				'POST',
+				`repos/${this.repo}/pulls/${n}/comments/${String(line.in_reply_to_id ?? line.id)}/replies`,
+				'-f',
+				`body=${body}`
+			]);
+			return;
+		}
+		await this.comment(pull, body);
 	}
 
 	async reply(pull: Pull, feedbackId: string, body: string): Promise<void> {

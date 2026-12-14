@@ -1238,7 +1238,8 @@ export class FakeGitHub {
 			subject_type: 'line',
 			...(c.inReplyTo === undefined ? {} : { in_reply_to_id: c.inReplyTo }),
 			pull_request_review_id: c.review ?? null,
-			pull_request_url: `https://api.github.com/repos/${this.repo}/pulls/${String(c.pull)}`
+			pull_request_url: `https://api.github.com/repos/${this.repo}/pulls/${String(c.pull)}`,
+			html_url: `https://github.com/${this.repo}/pull/${String(c.pull)}#discussion_r${String(c.id)}`
 		};
 	}
 

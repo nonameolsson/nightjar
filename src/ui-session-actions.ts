@@ -15,7 +15,9 @@ import { idText } from './view-text.js';
 export function sessionActionsHtml(
 	feature: string,
 	actions: readonly FleetAction[],
-	reviewHanded = false
+	reviewHanded = false,
+	// what Give the Go says while it waits for its second press, in place of its usual ask
+	goAsk?: string
 ): Html | '' {
 	if (actions.length === 0) return '';
 	const id = escape(idText(feature));
@@ -25,10 +27,15 @@ export function sessionActionsHtml(
 			a === 'giveGo' && reviewHanded
 				? (reviewChoices().find((c) => c.id === 'giveGo')?.line ?? words.hint)
 				: words.hint;
-		return html`<button type="button" class="fact${a === 'stop' ? ' stop' : a === 'giveGo' ? ' go' : ''}" data-saction="${a}" data-starget="${escape(feature)}" aria-label="${escape(words.button)} ${id}" title="${escape(hint)}">${escape(words.button)}</button>`;
+		const ask =
+			a === 'giveGo' && goAsk !== undefined ? html` data-sask="${escape(goAsk)}"` : html``;
+		return html`<button type="button" class="fact${a === 'stop' ? ' stop' : a === 'giveGo' ? ' go' : ''}" data-saction="${a}" data-starget="${escape(feature)}"${ask} aria-label="${escape(words.button)} ${id}" title="${escape(hint)}">${escape(words.button)}</button>`;
 	});
 	return html`<div class="sactions" role="group" aria-label="Actions on the Build of ${id}">${joinHtml(buttons, html` `)}</div>`;
 }
+
+// Give the Go's second-press ask on a Review hand-back whose person's issue waits for its reply
+export const GO_BEFORE_REPLY = 'Replied? Press again';
 
 // Where a press's result shows: outside the head, which a running Session's push draws again, so what a press said stays when its button goes
 export const SESSION_ACTION_RESULT = html`<p class="fresult sresult" data-sresult role="status" hidden></p>`;

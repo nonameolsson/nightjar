@@ -915,6 +915,21 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		);
 	});
 
+	it('counts the Feedback rounds a request for changes or a person’s picks started, and not those a Go did', async () => {
+		const { world, branch, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await tree.feedbackAsked()).toBe(0);
+		world.write(tree, 'b.txt');
+		await tree.commitFeedback(['comment:12'], 'Renamed it.', 's2', 'comment:12');
+		world.write(tree, 'c.txt');
+		await tree.commitFeedback(['comment:13'], 'Kept it.', 's3');
+		await tree.commitFeedback(['comment:14'], 'Kept it as it is.', 's4', 'comment:14', true);
+
+		const again = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await again.feedbackAsked()).toBe(2);
+	});
+
 	it('commits a Feedback round that changed no file when asked to, as a round of picked Choices is, with its trailer', async () => {
 		const { world, tree } = await fresh();
 		world.write(tree, 'a.txt');

@@ -96,6 +96,17 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 				if (writer === undefined) throw new Error('the Tracker cannot take a Signal from the page');
 				return writer;
 			},
+			// a person's pick on one of their Open issues, posted as their reply on the pull request (docs/adr/0054): the page's one write to the Code host
+			replies: async () => {
+				const codeHost = (await page()).hosts?.codeHost;
+				if (codeHost?.questions === undefined || codeHost.answer === undefined)
+					return 'the Code host cannot take a reply from the page';
+				return {
+					questions: (pull, scope) => codeHost.questions?.(pull, scope) ?? Promise.resolve([]),
+					answer: (pull, question, body) =>
+						codeHost.answer?.(pull, question, body) ?? Promise.resolve()
+				};
+			},
 			// the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets, with no Signal, as `nightjar create` does; a Tracker that cannot make one is said on each card
 			features: async () =>
 				(await page()).maker ?? 'the Tracker cannot make a Feature from the page',
@@ -118,7 +129,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 		say(`http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 		if (allowHost !== undefined)
 			say(
-				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go`
+				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go and reply on your pull requests as you`
 			);
 		const stop = host.stop ?? onSignals();
 		await new Promise<void>((done) => {

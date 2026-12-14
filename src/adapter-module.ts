@@ -67,6 +67,7 @@ const CODE_HOST_METHODS: Record<
 		| 'nightjarDrafts'
 		| 'feedback'
 		| 'reply'
+		| 'answer'
 		| 'openPulls'
 		| 'publish'
 		| 'conflicts'

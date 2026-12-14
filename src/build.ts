@@ -137,7 +137,7 @@ import {
 	type Captured
 } from './evidence.js';
 import type { Failure } from './session.js';
-import { openIssueOf } from './handed-review.js';
+import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
@@ -3757,7 +3757,11 @@ class FeatureRun {
 		} else if (handsTripwire) {
 			ask = { signal: 'human', cause: 'tripwire', ask: this.handTripwire(pull, tripped) };
 		} else if (open !== null && review !== null && review !== 'off') {
-			ask = { signal: 'human', cause: 'review', ask: this.handReview(pull, open, review, head) };
+			ask = {
+				signal: 'human',
+				cause: 'review',
+				ask: await this.handReview(pull, open, review, head)
+			};
 		} else if (noteName !== null) {
 			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
 		}
@@ -3921,6 +3925,22 @@ class FeatureRun {
 				session: this.session
 			}
 		};
+	}
+
+	// Where a person replies to each person's issue of the Review just posted, read back from the Code host so the page can link each one: nothing on a Code host that reads no questions, with no person's issue, or when the read fails.
+	private async replyPlacesOf(pull: Pull, review: Review): Promise<(ReplyPlace | undefined)[]> {
+		const { codeHost, say } = this.deps;
+		if (codeHost.questions === undefined || !review.issues.some((i) => i.fix === 'person')) {
+			return [];
+		}
+		try {
+			return replyPlaces(review.issues, await codeHost.questions(pull));
+		} catch (fault) {
+			say(
+				`${hash(this.feature.id)}: could not read where to reply on the pull request: ${why(fault)}`
+			);
+			return [];
+		}
 	}
 
 	// The person's issues of every Review on the pull request that a person settled by picking a Choice and a Feedback round answered (`settledOf`): read from every Review, as each build posts a new one that no longer holds what was settled. Nothing is settled before the pull request opens, on a Code host that reads no questions, or when the read fails: the Review then runs as it would without them.
@@ -4107,7 +4127,12 @@ class FeatureRun {
 	}
 
 	// The Feature is a person's now: the Review still asks for changes, and Nightjar's Review rounds could not, or did not get to, answer them. The run's end gives it needs a person.
-	private handReview(pull: Pull, open: ReviewLeftOpen, review: Review, head: string): Ask {
+	private async handReview(
+		pull: Pull,
+		open: ReviewLeftOpen,
+		review: Review,
+		head: string
+	): Promise<Ask> {
 		const id = this.feature.id;
 		const next = reviewStep(this.setup.signals);
 		const why =
@@ -4116,12 +4141,17 @@ class FeatureRun {
 				: open.kind === 'person'
 					? 'its Review left issues for a person to settle'
 					: 'its Review still asks for changes';
+		const places = await this.replyPlacesOf(pull, review);
 		// what the page says of the Review's Open issues: they stand as the build leaves them, the rounds it used and what the Review and its rounds cost
 		const recorded: HandedReview = {
-			open: review.issues.map(openIssueOf),
+			open: review.issues.map((issue, i) => openIssueOf(issue, places[i])),
 			rounds: {
 				used: open.kind === 'failed' ? open.round : open.rounds,
 				limit: this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS
+			},
+			feedback: {
+				used: await this.tree.feedbackAsked(),
+				limit: this.setup.limits.feedbackRounds
 			},
 			head,
 			reviewUsd: this.costs

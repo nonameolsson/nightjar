@@ -1324,7 +1324,10 @@ export class AzureReposCodeHost implements CodeHost {
 			.sort((a, b) => a.id - b.id)
 			.flatMap((t) => {
 				const question = askedIn(t);
-				return question === null ? [] : [question];
+				// the pull request's page opens the thread its discussion id names
+				return question === null
+					? []
+					: [{ ...question, url: `${pull.url}?discussionId=${String(t.id)}` }];
 			});
 		if (asked.length === 0) return [];
 		const feedback = (await this.commentsIn(threads)).map((l) => l.feedback);
@@ -1407,6 +1410,18 @@ export class AzureReposCodeHost implements CodeHost {
 	}
 
 	// A comment is answered in its own thread; anything else in a new thread on the pull request, quoting the start of what it answers.
+	// A person's reply to their issue, in the thread that asks it (`comment:<thread>.<comment>`, as `questions` names it), as written and with no footer.
+	async answer(pull: Pull, question: string, body: string): Promise<void> {
+		const named = /^comment:(\d+)\.(\d+)$/.exec(question);
+		if (named === null) throw new AzureDevOpsFailure(`${question} is no id of a question.`);
+		const [, thread = '', comment = ''] = named;
+		await this.api.call(`answer in thread ${thread}`, {
+			method: 'POST',
+			url: this.at(`pullRequests/${String(pull.id)}/threads/${thread}/comments?${API}`),
+			body: { content: body, parentCommentId: Number(comment), commentType: 1 }
+		});
+	}
+
 	async reply(pull: Pull, feedbackId: string, body: string): Promise<void> {
 		const n = String(pull.id);
 		if (!FEEDBACK_ID.test(feedbackId)) {

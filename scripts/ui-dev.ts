@@ -51,6 +51,7 @@ const SCENARIOS = [
 	'review-round',
 	'conflict-fix',
 	'review-handed',
+	'review-many',
 	'fleet',
 	'many-repos',
 	'sweep',
@@ -704,7 +705,7 @@ entry('264', 45, {
 	session: 's-264-r2'
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
-// What the build recorded when it handed #264 back, in `review-handed`: an Open issue a Session should fix and one a person must settle, the Review rounds used, the draft's head commit and what the Review cost. The other scenarios keep a hand-back from before Nightjar recorded it.
+// What the build recorded when it handed #264 back, in `review-handed`: an Open issue a Session should fix and one a person must settle, with its two Choices, the Review rounds used, the draft's head commit and what the Review cost. The other scenarios keep a hand-back from before Nightjar recorded it.
 const handedReview = {
 	open: [
 		{
@@ -718,19 +719,103 @@ const handedReview = {
 			axis: 'spec',
 			text: 'a session lasts 30 days: keep that, or sign people out sooner?',
 			path: 'src/sso/session.ts',
-			fix: 'person'
+			fix: 'person',
+			choices: [
+				{
+					letter: 'A',
+					label: 'Keep 30 days',
+					consequence: 'People stay signed in for a month, as the Ticket says.',
+					recommended: true
+				},
+				{
+					letter: 'B',
+					label: 'Sign people out after 7 days',
+					consequence: 'People sign in again each week; the Ticket changes to say so.',
+					recommended: false
+				}
+			],
+			// a person's issue with no line is asked in a Decision comment, picked by commenting its number and a letter
+			decision: 1,
+			replyUrl: 'https://github.com/o/app/pull/305#issuecomment-1',
+			question: 'comment:1'
 		}
 	],
 	rounds: { used: 2, limit: 2 },
 	head: 'c0ffee1',
-	reviewUsd: 3.4
+	// the map's Review ($1.20) and its Review rounds ($0.90)
+	reviewUsd: 2.1
 } as const;
+// in `review-many` the Review left four issues for the person: two Review threads, a Decision and one with no Choices, and two a Session can fix
+const choice = (letter: string, label: string, consequence: string, recommended = false) => ({
+	letter,
+	label,
+	consequence,
+	recommended
+});
+const manyReview = {
+	...handedReview,
+	open: [
+		handedReview.open[0],
+		{
+			axis: 'spec',
+			text: 'a failed sign-in shows the provider’s raw error: show it, or a plain message?',
+			path: 'src/sso/callback.ts',
+			line: 63,
+			fix: 'person',
+			choices: [
+				choice(
+					'A',
+					'A plain message',
+					'People read “Sign-in failed, try again”; the raw error goes to the log.',
+					true
+				),
+				choice('B', 'The raw error', 'People see what the provider said, which may be cryptic.')
+			],
+			replyUrl: 'https://github.com/o/app/pull/305#discussion_r2',
+			question: 'comment:2'
+		},
+		handedReview.open[1],
+		{
+			axis: 'standards',
+			text: 'the provider list is hard-coded: keep it, or read it from settings?',
+			path: 'src/sso/providers.ts',
+			line: 8,
+			fix: 'person',
+			choices: [
+				choice('A', 'Keep it hard-coded', 'Adding a provider stays a code change.', true),
+				choice(
+					'B',
+					'Read it from settings',
+					'An admin adds one; the settings page grows a section.'
+				),
+				choice('C', 'Both', 'Settings add to the built-in list.')
+			],
+			replyUrl: 'https://github.com/o/app/pull/305#discussion_r3',
+			question: 'comment:3'
+		},
+		{
+			axis: 'spec',
+			text: 'the Ticket does not say who may turn SSO off for a team',
+			path: 'src/sso/admin.ts',
+			fix: 'person',
+			replyUrl: 'https://github.com/o/app/pull/305#discussion_r4'
+		},
+		{
+			axis: 'standards',
+			text: 'the callback has no test for an expired state',
+			path: 'src/sso/callback.spec.ts',
+			fix: 'agent'
+		}
+	]
+} as const;
+const reviewing = scenario === 'review-handed' || scenario === 'review-many';
+const handedNow = scenario === 'review-many' ? manyReview : handedReview;
 entry('264', 44, {
 	kind: 'handed',
 	to: 'human',
 	why: 'Its Review still asks for changes.',
 	cause: 'review',
-	...(scenario === 'review-handed' ? handedReview : {})
+	...(reviewing ? handedNow : {})
 });
 
 // #280's Logbook: a person stopped its build, so the Fleet has a Build of each state
@@ -855,13 +940,13 @@ file.happened({
 	startedAt: ago(5 * 60),
 	tickets: { built: 2, total: 2 }
 });
-if (scenario === 'review-handed') {
+if (reviewing) {
 	file.happened({
 		kind: 'needs-info',
 		feature: '264',
 		ticket: null,
 		why: 'Its Review still asks for changes.',
-		...handedReview
+		...handedNow
 	});
 }
 file.happened({
@@ -1877,7 +1962,7 @@ const pull = async (
 };
 await pull('271', 'Bulk edit', 298, 100);
 // in `review-handed` #264's draft conflicts with main, as a draft handed back for its Review may
-await pull('264', 'SSO', 305, 44, scenario === 'review-handed' ? { conflict: true } : {});
+await pull('264', 'SSO', 305, 44, reviewing ? { conflict: true } : {});
 await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
 await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
 await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
@@ -2058,6 +2143,34 @@ const ui = await startUi({
 	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
 	...(scenario === 'fleet' || scenario === 'many-repos' || scenario === 'sweep'
 		? { signals: () => Promise.resolve(tracker) }
+		: {}),
+	// a person's pick on #264's Open issue is posted to a stand-in that says what it would post, so Send reply is drawn and a press shows what went
+	...(reviewing
+		? {
+				signals: () => Promise.resolve(tracker),
+				replies: () =>
+					Promise.resolve({
+						questions: () =>
+							Promise.resolve(
+								handedNow.open.flatMap((i) =>
+									'question' in i && 'choices' in i
+										? [
+												{
+													id: i.question,
+													problem: i.text,
+													choices: i.choices,
+													...('decision' in i ? { decision: i.decision } : {})
+												}
+											]
+										: []
+								)
+							),
+						answer: (_pull: unknown, _question: string, body: string) => {
+							console.log(`posted on the pull request: ${body}`);
+							return Promise.resolve();
+						}
+					})
+			}
 		: {}),
 	// the Survey's cards make their Feature on the fake Tracker, so Make this the Feature is drawn and a press links the Feature it made
 	...(scenario === 'survey' ? { features: () => Promise.resolve(tracker) } : {}),

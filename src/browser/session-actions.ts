@@ -9,7 +9,7 @@ function sactShow(): void {
 		const action = b.dataset.saction ?? '';
 		const armed = sactArmed === action;
 		b.dataset.armed = String(armed);
-		b.textContent = (armed ? SACT_ASK[action] : SACT_BUTTON[action]) ?? '';
+		b.textContent = (armed ? (b.dataset.sask ?? SACT_ASK[action]) : SACT_BUTTON[action]) ?? '';
 		b.disabled = sactBusy;
 	}
 	for (const out of document.querySelectorAll<HTMLElement>('[data-sresult]')) {

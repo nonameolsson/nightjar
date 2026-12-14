@@ -117,6 +117,10 @@ export interface ChoiceQuestion {
 	readonly problem: string;
 	// lettered from A, the recommended one first
 	readonly choices: readonly Choice[];
+	// where a person replies to it in a browser: its thread's first comment, or the Decision comment that asks it. Optional, so a Code host module written before it still loads; without it the page links the pull request
+	readonly url?: string;
+	// a Decision's number, for a person's issue with no line, which is asked in a Decision comment and picked by commenting the number and the letter (`1A`); left out for one asked in a Review thread
+	readonly decision?: number;
 	// the latest trusted Feedback that picks one of its Choices; left out while none does
 	readonly pick?: Feedback;
 	// every trusted Feedback that picks one of its Choices, oldest first, `pick` last: once a Feedback round answered one, a later reply in its thread is new Feedback and not a pick, which only the branch's trailers tell (`standingPick` in src/feedback-round.ts). Optional, so a Code host module written before it still loads; without it `pick` is read alone
@@ -227,6 +231,8 @@ export interface CodeHost {
 	feedback?(pull: Pull): Promise<Feedback[]>;
 	// A line comment is answered in its thread, anything else in the conversation quoting its start; the body ends with the footer.
 	reply?(pull: Pull, feedbackId: string, body: string): Promise<void>;
+	// optional, so a Code host module written before it still loads: posts a person's own reply to one of their issues, `question` as `questions` names it: in its Review thread, or, for a Decision, as a comment on the pull request. The body is posted as written, with no footer, so it reads back as the person's Feedback and its pick (docs/adr/0054). A Code host without it lets `nightjar ui` only link where to reply
+	answer?(pull: Pull, question: string, body: string): Promise<void>;
 	// optional, so a Code host module written before it still loads: the open pull requests, draft or not, of this repo's own branches that start with `prefix`, oldest first; a Code host without it, or without feedback and reply, gets no Feedback round a request for changes starts; without it, a rebuild drops the mark of a pull request Nightjar published
 	openPulls?(prefix: string): Promise<OpenPull[]>;
 	// optional, so a Code host module written before it still loads: whether the pull request conflicts with its base branch, read now; a Code host without it counts as unknown, and its drafts get no Conflicts section
