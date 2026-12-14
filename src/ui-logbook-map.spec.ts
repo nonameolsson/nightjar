@@ -840,7 +840,7 @@ describe('the run card', () => {
 			expect(banner).toContain(`<strong>Handed back</strong> <span>${reason}</span>`);
 			// a person's issue leads, open, under the words that say it is theirs
 			expect(banner).toContain(
-				'<p class="lb-label">1 Open issue for you to settle</p><ul class="lb-open" aria-label="Open issues"><li><b>Standards</b> Pick a cache size. <code>src/cache.ts</code></li></ul>'
+				'<p class="lb-label">1 Open issue for you to settle</p><ul class="lb-open" aria-label="Open issues for you to settle"><li><b>Standards</b> Pick a cache size. <code>src/cache.ts</code></li></ul>'
 			);
 			// a Session's issues wait in a fold, in the Review's order; a file and line read as one
 			expect(banner).toContain(

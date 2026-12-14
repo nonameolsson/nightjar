@@ -11,7 +11,8 @@
 .lb-open { display: flex; flex-direction: column; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
 .lb-open li { line-height: 1.5; max-width: 72ch; overflow-wrap: anywhere; }
 .lb-open b { font-weight: 600; margin-right: var(--space-1); }
-.lb-open li > code { color: var(--muted); display: block; font-size: var(--text-xs); margin-top: var(--space-0_5); width: fit-content; }
+.lb-open small { color: var(--muted); font-size: var(--text-xs); }
+.lb-has-open .lb-open li > code { color: var(--muted); display: block; font-size: var(--text-xs); margin-top: var(--space-0_5); width: fit-content; }
 .lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 .lb-note .pf { margin-right: var(--space-1); }
 .lb-has-open .lb-note { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -28,7 +29,7 @@
 .lb-move { border-top: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); }
 .lb-move .lb-label { margin: 0; }
 .lb-choices { display: flex; flex-direction: column; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
-.lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-2); }
+.lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 .lb-choices li > span { color: var(--muted); font-size: var(--text-xs); }
 .lb-choices .sactions { margin: 0; }
 .lb-more .lb-choices, .lb-more .lb-open { padding-left: var(--space-3_5); }

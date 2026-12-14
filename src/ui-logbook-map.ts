@@ -832,12 +832,12 @@ function issuesHtml(open: readonly OpenIssue[]): Html {
 	const yours =
 		person.length === 0
 			? ''
-			: html`<div class="lb-issues"><p class="lb-label">${escape(`${count(person.length)} for you to settle`)}</p>${openIssuesHtml(person)}</div>`;
+			: html`<div class="lb-issues"><p class="lb-label">${escape(`${count(person.length)} for you to settle`)}</p>${openIssuesHtml(person, 'Open issues for you to settle')}</div>`;
 	const theirs = person.length === 0 ? count(agent.length) : `${String(agent.length)} more`;
 	const sessions =
 		agent.length === 0
 			? ''
-			: html`<details class="lb-issues lb-more"><summary>${escape(`${theirs} a Session can fix`)}</summary>${openIssuesHtml(agent)}</details>`;
+			: html`<details class="lb-issues lb-more"><summary>${escape(`${theirs} a Session can fix`)}</summary>${openIssuesHtml(agent, 'Open issues a Session can fix')}</details>`;
 	return html`${yours}${sessions}`;
 }
 
@@ -847,17 +847,29 @@ export interface GoAction {
 	readonly result?: Html | '';
 }
 
-// Each Open issue, in the Review's order: its axis, its text, and its file and line where it has them.
-function openIssuesHtml(open: readonly OpenIssue[]): Html {
+// The words for who clears an Open issue, where its list does not group them (the merged fold).
+const FIX_WORDS: Readonly<Record<OpenIssue['fix'], string>> = {
+	agent: 'a Session should fix it',
+	person: 'a person must settle it'
+};
+
+// Each Open issue, in the Review's order: its axis, its text, and its file and line where it has them, and who clears it where the list does not say.
+function openIssuesHtml(
+	open: readonly OpenIssue[],
+	// the list's name; the banner's groups name who clears their issues, so only the merged fold, which keeps them in one list, says it of each
+	label = 'Open issues'
+): Html {
+	const grouped = label !== 'Open issues';
 	const item = (issue: OpenIssue) => {
 		const where =
 			issue.path === undefined
 				? ''
 				: html` <code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`;
 		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
-		return html`<li>${axis}${escape(issue.text)}${where}</li>`;
+		const who = grouped ? '' : html` <small>${escape(FIX_WORDS[issue.fix])}</small>`;
+		return html`<li>${axis}${escape(issue.text)}${where}${who}</li>`;
 	};
-	return html`<ul class="lb-open" aria-label="Open issues">${joinHtml(open.map(item))}</ul>`;
+	return html`<ul class="lb-open" aria-label="${escape(label)}">${joinHtml(open.map(item))}</ul>`;
 }
 
 // What the page's live read of the draft pull request tells the banner. `conflict` is set only where the Code host said the draft conflicts with its base; a Code host that cannot tell leaves it out, as it leaves out `head`.
