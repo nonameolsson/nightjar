@@ -1,0 +1,32 @@
+# Parkinson's Law
+
+Any task expands to fill the time available for it. In a UI, people take as long as the UI lets them; make the task shorter than they expect. Source: https://lawsofux.com/parkinsons-law/
+
+## Apply
+
+- Shorten tasks below what people expect: autofill, defaults, remembered choices, fewer fields.
+- Tell people how long a task takes ("About 2 minutes") so they set aside the right time.
+- When there is a real deadline (a reservation hold, a session timeout), show the time left and warn before it ends, with a way to extend.
+
+## Look for
+
+- Forms that ask for more than the task needs, or that do not use autofill.
+- Long tasks with no time estimate.
+- Hidden timeouts that expire and lose work with no warning.
+- Fake urgency: countdown timers with no real deadline.
+
+## Severity
+
+- **High**: a hidden timeout loses work.
+- **Medium**: a long form with no autofill or estimate; fake urgency.
+- **Low**: an estimate or a default that would shorten a task.
+
+## Fix
+
+- Remove fields; add `autocomplete` and defaults.
+- Show time estimates; warn before timeouts and allow extension.
+- Remove countdowns that are not tied to a real deadline.
+
+## Not a violation
+
+- Exploratory or creative tasks where time spent is the point.

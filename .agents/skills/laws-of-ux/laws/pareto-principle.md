@@ -1,0 +1,33 @@
+# Pareto Principle
+
+Roughly 80 per cent of effects come from 20 per cent of causes. In a UI, a few features carry most of the use, and a few problems cause most of the pain. Source: https://lawsofux.com/pareto-principle/
+
+## Apply
+
+- Find the few tasks most people come for, and give them the most prominent, fastest path.
+- Give rare features a place, but a quieter one: a menu, a settings page, a secondary tab.
+- When fixing UX, fix the problems that affect the most people or the most frequent task first.
+- Use real usage data when there is any; say when you are guessing.
+
+## Look for
+
+- The most frequent task buried (two or more clicks deep, below the fold, in an overflow menu) while rare features sit in the main view.
+- Navigation or a toolbar ordered by implementation history or by alphabet rather than by use.
+- Equal visual weight for every feature, so nothing says "start here".
+- An audit or backlog that spends effort on rare edge cases while a frequent path has a known problem.
+
+## Severity
+
+- **High**: the main task of the screen is hard to find or reach.
+- **Medium**: a frequent task takes more steps than a rare one; prominence does not follow use.
+- **Low**: ordering that could better follow use.
+
+## Fix
+
+- Name the top tasks of the screen; promote them, demote the rest.
+- Reorder navigation and actions by frequency.
+- Prioritise fixes by reach and frequency.
+
+## Not a violation
+
+- A rare but critical action (recovery, export before deletion) that is prominent where it is needed. Rarity is not the only measure; consequence counts too.
