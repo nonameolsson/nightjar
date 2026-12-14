@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { Worker } from 'node:worker_threads';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
 	inProject,
 	manyRepos,
@@ -12,6 +13,29 @@ import {
 	withoutReposLine,
 	type RepoReach
 } from './repo-line.js';
+
+// a long run of spaces and tabs, as a pasted line may end in
+const RUN = ' \t'.repeat(50_000);
+
+// A pattern in which two parts can take the same spaces tries every split of such a run, quadratic in its length: the pattern before took 24 seconds over it. Each read runs in a worker, so a pattern that is not linear outlasts the runner's time for the spec and fails it, with no clock read here; the worker is ended after each spec.
+const LINEAR_MS = 5_000;
+const workers: Worker[] = [];
+afterEach(async () => {
+	await Promise.all(workers.splice(0).map((w) => w.terminate()));
+});
+function inWorker(read: 'repoOf' | 'reposOf', line: string): Promise<unknown> {
+	const worker = new Worker(
+		`import { workerData, parentPort } from 'node:worker_threads';
+		const m = await import(workerData.url);
+		parentPort.postMessage(m[workerData.read](workerData.line));`,
+		{ eval: true, workerData: { url: new URL('./repo-line.ts', import.meta.url).href, read, line } }
+	);
+	workers.push(worker);
+	return new Promise((resolve, reject) => {
+		worker.once('message', resolve);
+		worker.once('error', reject);
+	});
+}
 
 describe('the **Repo:** line', () => {
 	it('reads back the repo it writes', () => {
@@ -30,6 +54,25 @@ describe('the **Repo:** line', () => {
 		expect(repoOf('A Feature for no repo.\n\nA report on the repo: none.')).toBeNull();
 		expect(repoOf('**Repos:** o/a, o/b')).toBeNull();
 	});
+
+	it(
+		'reads a line with a long run of spaces or tabs in linear time',
+		{ timeout: LINEAR_MS },
+		async () => {
+			const lines: [string, unknown][] = [
+				[
+					`**Repo:** o/app${RUN}x`,
+					{ fault: `its \`**Repo:**\` line names \`o/app${RUN}x\`, which is no repo name` }
+				],
+				[`**Repo:** o/app${RUN}\n\nMore.`, { repo: 'o/app' }],
+				[`**Repo:**${RUN}o/app`, { repo: 'o/app' }],
+				[`**Repo:**${RUN}`, { fault: 'its `**Repo:**` line names no repo' }]
+			];
+			for (const [line, read] of lines) {
+				expect(await inWorker('repoOf', line), JSON.stringify(line.slice(0, 20))).toEqual(read);
+			}
+		}
+	);
 
 	it('is a fault when the line names no repo or something that is no repo name', () => {
 		expect(repoOf('**Repo:**')).toEqual({ fault: 'its `**Repo:**` line names no repo' });
@@ -62,6 +105,23 @@ describe('the **Repos:** line of a Sweep', () => {
 			fault: 'its `**Repos:**` line names `a/b/c/d`, which is no repo name'
 		});
 	});
+
+	it(
+		'reads a line with a long run of spaces or tabs in linear time',
+		{ timeout: LINEAR_MS },
+		async () => {
+			const lines = [
+				`**Repos:** a${RUN}b`,
+				`**Repos:** a, b${RUN}\n\nMore.`,
+				`**Repos:**${RUN}a, b`
+			];
+			for (const line of lines) {
+				expect(await inWorker('reposOf', line), JSON.stringify(line.slice(0, 20))).toEqual({
+					repos: ['a', 'b']
+				});
+			}
+		}
+	);
 
 	it('is left out of the spec a Feature carries', () => {
 		expect(withoutReposLine('The spec.\n\n**Repos:** a, b\n\nMore.')).toBe('The spec.\n\nMore.');
@@ -154,6 +214,26 @@ describe('when a run that reaches its project’s repos skips a Feature', () => 
 		expect(skipWhy('No line.', reach, false)).toBeNull();
 		expect(skipWhy('No line.', reach, true)).toBe(
 			'it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+		);
+	});
+});
+
+// GitHub with tracker.reach "owner" (docs/adr/0026)
+describe('when a run that reaches its owner’s repos skips a Feature', () => {
+	const reach: RepoReach = { own: 'o/r', others: true, recorded: ['o/other'], owner: true };
+
+	it('keeps a Feature with no line however many repos it builds in, as it builds where it lives', () => {
+		expect(skipWhy('No line.', reach, true)).toBeNull();
+	});
+
+	it('keeps one that names another repo of the owner, and knows which', () => {
+		expect(skipWhy('**Repo:** other', reach, true)).toBeNull();
+		expect(otherRepo('**Repo:** other', reach)).toBe('o/other');
+	});
+
+	it('skips one that names a repo of another owner, naming both', () => {
+		expect(skipWhy('**Repo:** p/elsewhere', reach, true)).toBe(
+			'its `**Repo:**` line names `p/elsewhere`, which is not a repo of `o`, the owner this run builds in'
 		);
 	});
 });

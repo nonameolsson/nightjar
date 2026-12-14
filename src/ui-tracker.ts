@@ -9,7 +9,7 @@ import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
-import { inProject, repoOf, sameRepo } from './repo-line.js';
+import { inProject, repoOf, repoOfItem, sameRepo } from './repo-line.js';
 import { why } from './say.js';
 import { readStatusNote, waitingOfNote, type NoteState } from './status-note.js';
 import type { FeaturePull, HandBack, Queued, TicketCounts, WaitingItem } from './status-shape.js';
@@ -220,11 +220,9 @@ export async function readUpcoming(
 	});
 	const queue = features.map((f): Queued => {
 		const named = repoOf(f.body);
-		return {
-			id: f.id,
-			title: f.title,
-			...(named !== null && 'repo' in named ? { repo: named.repo } : {})
-		};
+		// the repo a Feature builds in: its `**Repo:**` line's, else the repo it lives in, where the Tracker reads many (docs/adr/0026)
+		const repo = named !== null && 'repo' in named ? named.repo : repoOfItem(f.id);
+		return { id: f.id, title: f.title, ...(repo === null ? {} : { repo }) };
 	});
 	// the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, which no run left Stranded
 	const listed = new Set([...queue, ...waiting].map((f) => f.id));

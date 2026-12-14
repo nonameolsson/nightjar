@@ -50,6 +50,16 @@ function live(held: LockHolder, alive: (pid: number) => boolean, bootedAt: numbe
 	return alive(held.pid);
 }
 
+// The run that holds the lock now, read without taking it: null when none does, or when the run it names is gone (`live`).
+export function heldRun(
+	home: string,
+	alive: (pid: number) => boolean,
+	bootedAt: number
+): LockHolder | null {
+	const held = holderIn(runLockPath(home));
+	return held !== null && live(held, alive, bootedAt) ? held : null;
+}
+
 // Takes the run lock under `home`, the person's home folder, for the process `pid` whose Home repo is `repo`. A lock whose run is gone (its pid not alive, a lock from before the machine's last boot, or a file that does not read) is taken over, so a run that died does not block the next.
 // The file appears whole or not at all: it is written under a name of its own and linked into place, which fails when another run linked first.
 export function takeRunLock(

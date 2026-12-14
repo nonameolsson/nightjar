@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar } from './main.js';
-import { lockRefusal, runLockPath, takeRunLock, type LockHolder } from './run-lock.js';
+import { heldRun, lockRefusal, runLockPath, takeRunLock, type LockHolder } from './run-lock.js';
 
 // a pid some other run holds the lock under, one of a run that is gone, and the one a run of these specs takes it under, whatever pid the worker has
 const OTHER = 4242;
@@ -101,6 +101,35 @@ describe('taking the run lock', () => {
 				`If no run for o/other is going, remove ${path}`
 			);
 		}
+	});
+});
+
+describe('reading who holds the run lock', () => {
+	let home: string;
+	beforeEach(() => {
+		home = mkdtempSync(join(tmpdir(), 'nightjar-lock-'));
+	});
+	afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+	it('names the live run that holds it, and takes nothing', () => {
+		leave(home, { pid: OTHER, repo: 'o/app', startedAt: SINCE_BOOT });
+		expect(heldRun(home, alive, BOOTED)).toEqual({
+			pid: OTHER,
+			repo: 'o/app',
+			startedAt: SINCE_BOOT
+		});
+		expect(JSON.parse(readFileSync(runLockPath(home), 'utf8'))).toMatchObject({ pid: OTHER });
+	});
+
+	it('names none when no file is there, its run is gone, it is from before the boot, or it does not read', () => {
+		expect(heldRun(home, alive, BOOTED)).toBeNull();
+		leave(home, { pid: GONE, repo: 'o/app' });
+		expect(heldRun(home, alive, BOOTED)).toBeNull();
+		leave(home, { pid: OTHER, repo: 'o/app', startedAt: BEFORE_BOOT });
+		expect(heldRun(home, alive, BOOTED)).toBeNull();
+		leave(home, 'not json');
+		expect(heldRun(home, alive, BOOTED)).toBeNull();
+		expect(existsSync(runLockPath(home))).toBe(true);
 	});
 });
 

@@ -1041,6 +1041,116 @@ describe('GitHubTracker referenced', () => {
 	});
 });
 
+// tracker.reach "owner" (docs/adr/0026): the issues of every repo of o, its own repo's by number and another's as owner/name#N.
+describe('GitHubTracker across the repos of its owner', () => {
+	const owned = () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const t = new GitHubTracker(
+			'o/r',
+			github.gh,
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			'owner'
+		);
+		return { github, other: github.other('o/other'), elsewhere: github.other('p/x'), t };
+	};
+	const go = (title: string) => ({
+		title,
+		body: 'b',
+		state: 'open' as const,
+		labels: ['factory-go'],
+		assignees: ['ann']
+	});
+
+	it("lists the person's Features of every repo of the owner in one call, and none of another owner's", async () => {
+		const { github, other, elsewhere, t } = owned();
+		github.issue(go('Home one'));
+		other.issue(go('Other one'));
+		elsewhere.issue(go('Not ours'));
+		const before = github.calls.length;
+		const listed = await t.assignedFeatures('ann');
+		expect(listed.map((f) => [f.id, f.title])).toEqual([
+			['1', 'Home one'],
+			['o/other#1', 'Other one']
+		]);
+		expect(github.calls.slice(before).map((c) => c.path)).toEqual(['issues']);
+		expect(t.livesIn('o/other#1')).toBe('o/other');
+		expect(t.livesIn('1')).toBe('o/r');
+	});
+
+	it('reads, signals and comments on an issue of another repo in that repo, naming its Tickets there', async () => {
+		const { other, t } = owned();
+		const id = other.issue(go('Other one'));
+		const ticket = other.issue({ ...go('Its Ticket'), labels: ['ready-for-agent'] });
+		other.addSubIssue(id, ticket);
+		expect((await t.feature('o/other#1')).title).toBe('Other one');
+		expect((await t.tickets('o/other#1')).map((x) => x.id)).toEqual(['o/other#2']);
+		expect(await t.standing('o/other#2')).toMatchObject({ parent: 'o/other#1' });
+		await t.addSignal('o/other#1', 'working');
+		await t.comment('o/other#1', 'On it.');
+		expect(other.labelsOf(id)).toContain('agent-working');
+		expect(other.said(id)).toEqual(['On it.']);
+		expect(t.reference('o/other#2').text).toBe('o/other#2');
+		expect(t.reference('2').text).toBe('#2');
+	});
+
+	it('trusts a comment by write access to the repo the issue lives in', async () => {
+		const { github, other, t } = owned();
+		const id = other.issue(go('Other one'));
+		other.grant('bob', 'write');
+		github.grant('carol', 'write');
+		other.say(id, 'bob', 'from bob');
+		other.say(id, 'carol', 'from carol');
+		expect((await t.comments('o/other#1')).map((c) => [c.author, c.trusted])).toEqual([
+			['bob', true],
+			['carol', false]
+		]);
+	});
+
+	it('names the Feature it opened when GitHub refuses to put it under the Sweep, so a run again does not open a second unseen', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const other = github.other('o/other');
+		const refusing: GhRunner = (args) =>
+			args.some((a) => a.endsWith('/sub_issues'))
+				? Promise.resolve(failed('gh: Server Error (HTTP 502)'))
+				: github.gh(args);
+		const t = new GitHubTracker(
+			'o/r',
+			refusing,
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			'owner'
+		);
+		const sweep = github.issue({ ...go('The Sweep'), body: '**Repos:** other', labels: [] });
+		await expect(
+			t.createFeatureUnder(String(sweep), {
+				title: 'Use the logger: other',
+				body: '**Repo:** other\n\nb'
+			})
+		).rejects.toThrow(/opened o\/other#1 but could not make it a sub-issue of #1 \(.*HTTP 502.*\)/);
+		expect(other.seen(1).title).toBe('Use the logger: other');
+	});
+
+	it("refuses an id of another owner's repo", async () => {
+		const { t } = owned();
+		await expect(t.feature('p/x#1')).rejects.toThrow(
+			/an issue of p, and this run reads the repos of o alone/
+		);
+	});
+
+	it('reads a qualified id as no issue number with reach "repo"', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const t = new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		await expect(t.feature('o/other#1')).rejects.toThrow(/is no GitHub issue number/);
+	});
+});
+
 describe('GitHubTracker standing', () => {
 	it('says a closed issue is closed, and says nothing of an open one', async () => {
 		const github = new FakeGitHub('o/r', 'ann');

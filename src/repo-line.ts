@@ -2,7 +2,8 @@
 
 export const repoLine = (repo: string): string => `**Repo:** ${repo}`;
 
-const LINE = /^(?:\*\*)?Repo:(?:\*\*)?[ \t]*(.*?)\s*$/im;
+// the rest of the line, trimmed where it is read: no two parts of the pattern take the same space, so a long run of spaces or tabs costs linear time
+const LINE = /^(?:\*\*)?Repo:(?:\*\*)?(.*)$/im;
 
 // a repo as a Code host spells it: one to three parts joined by `/` (`owner/name`, `project/repo`, `organization/project/repo`, or a repo's name alone)
 const NAME = /^[^\s/]+(?:\/[^\s/]+){0,2}$/;
@@ -14,7 +15,10 @@ export function repoOf(body: string): Repo | null {
 	const found = LINE.exec(body);
 	if (found === null) return null;
 	// a name in backticks is read as the name
-	const repo = (found[1] ?? '').replace(/^`(.*)`$/, '$1').trim();
+	const repo = (found[1] ?? '')
+		.trim()
+		.replace(/^`(.*)`$/, '$1')
+		.trim();
 	if (repo === '') return { fault: 'its `**Repo:**` line names no repo' };
 	if (!NAME.test(repo)) {
 		return { fault: `its \`**Repo:**\` line names \`${repo}\`, which is no repo name` };
@@ -22,7 +26,14 @@ export function repoOf(body: string): Repo | null {
 	return { repo };
 }
 
-const REPOS_LINE = /^(?:\*\*)?Repos:(?:\*\*)?[ \t]*(.*?)\s*$/im;
+const QUALIFIED_ITEM = /^([^/\s#]+\/[^/\s#]+)#\d+$/;
+
+// The repo an item lives in when its id names one: on GitHub with `tracker.reach` "owner" (docs/adr/0026) an issue of another repo of the owner is `owner/name#N`, while one of the Tracker's own repo is its number alone. Null for a number, and for an id of any other form.
+export function repoOfItem(id: string): string | null {
+	return QUALIFIED_ITEM.exec(id)?.[1] ?? null;
+}
+
+const REPOS_LINE = /^(?:\*\*)?Repos:(?:\*\*)?(.*)$/im;
 
 export type Repos = { readonly repos: readonly string[] } | { readonly fault: string };
 
@@ -49,7 +60,7 @@ export const withoutReposLine = (body: string): string =>
 
 // Why a run never builds an item that has a `**Repos:**` line.
 export const sweepNeverBuilt = (id: string): string =>
-	`#${id} is a Sweep, as its \`**Repos:**\` line says, and a Sweep is never built. Run \`nightjar sweep ${id}\` to make its Features, and build those.`;
+	`${repoOfItem(id) === null ? '#' : ''}${id} is a Sweep, as its \`**Repos:**\` line says, and a Sweep is never built. Run \`nightjar sweep ${id}\` to make its Features, and build those.`;
 
 // Whether `named` is the repo `own`: the whole name or its last parts, whatever the case, so `app` and `proj/app` name `org/proj/app`.
 export function namesRepo(named: string, own: string): boolean {
@@ -74,7 +85,7 @@ export function inProject(named: string, own: string): string | null {
 	return [...parts.slice(0, -1), wanted.at(-1) ?? ''].join('/');
 }
 
-// Which repos a run builds in (docs/adr/0022): its Home repo, and with an Azure Repos Code host every other repo of the Home repo's project.
+// Which repos a run builds in (docs/adr/0022): its Home repo, and with an Azure Repos Code host every other repo of the Home repo's project; on GitHub with `tracker.reach` "owner" (docs/adr/0026), every other repo of the Home repo's owner.
 export interface RepoReach {
 	// the Home repo, as its Code host names it
 	readonly own: string;
@@ -82,6 +93,8 @@ export interface RepoReach {
 	readonly others: boolean;
 	// the repos the person's runs have built in, as ~/.nightjar/ records them
 	readonly recorded: readonly string[];
+	// GitHub with `tracker.reach` "owner": the others are the repos of own's owner, and a Feature with no `**Repo:**` line builds in the repo it lives in, so it is never skipped for lacking one
+	readonly owner?: boolean;
 }
 
 // A run that builds in its one repo, as before ADR 0022: it skips a Feature that names another.
@@ -102,12 +115,12 @@ export function manyRepos(reach: RepoReach, bodies: readonly string[]): boolean 
 	return reach.recorded.some(other) || bodies.some((b) => otherRepo(b, reach) !== null);
 }
 
-// Why a run skips a Feature with this body, or null when it keeps it. It keeps a Feature whose `**Repo:**` line names a repo it builds in, or names no repo (a fault the build hands back, as it does a bad `**Base:**` line). With no line, it keeps the Feature unless it builds in more than one repo (`many`), as it never guesses which. A run that does not know its repo's name (`reach` null) keeps every Feature.
+// Why a run skips a Feature with this body, or null when it keeps it. It keeps a Feature whose `**Repo:**` line names a repo it builds in, or names no repo (a fault the build hands back, as it does a bad `**Base:**` line). With no line, it keeps the Feature unless it builds in more than one repo (`many`), as it never guesses which; on GitHub with `tracker.reach` "owner" it keeps it, as the Feature builds in the repo it lives in. A run that does not know its repo's name (`reach` null) keeps every Feature.
 export function skipWhy(body: string, reach: RepoReach | null, many = false): string | null {
 	if (reach === null) return null;
 	const named = repoOf(body);
 	if (named === null) {
-		return many
+		return many && reach.owner !== true
 			? 'it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
 			: null;
 	}
@@ -117,5 +130,6 @@ export function skipWhy(body: string, reach: RepoReach | null, many = false): st
 	}
 	if (inProject(named.repo, reach.own) !== null) return null;
 	const project = reach.own.split('/').slice(0, -1).join('/');
-	return `its \`**Repo:**\` line names \`${named.repo}\`, which is not a repo of \`${project}\`, the project this run builds in`;
+	const what = reach.owner === true ? 'owner' : 'project';
+	return `its \`**Repo:**\` line names \`${named.repo}\`, which is not a repo of \`${project}\`, the ${what} this run builds in`;
 }

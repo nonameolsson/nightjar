@@ -14,9 +14,16 @@ import {
 	type ReferencesAs
 } from './azure-devops/index.js';
 import type { CodeHost } from './code-host.js';
-import { CONFIG_FILE, ConfigError, type Config } from './config.js';
+import { CONFIG_FILE, ConfigError, DEFAULT_REACH, type Config } from './config.js';
 import { run, type Env } from './git.js';
-import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
+import {
+	GitHubApi,
+	ghFix,
+	ghRunner,
+	repoFromRemote,
+	siblingRemote as gitHubSiblingRemote,
+	type GhRunner
+} from './github/api.js';
 import { appGh, AppTokens, tokenFor, type AppRequest } from './github/app-token.js';
 import {
 	appSetting,
@@ -27,18 +34,32 @@ import {
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
+import {
+	auditSignalLabels,
+	committedFile,
+	type LabelAudit as SignalAudit
+} from './github/owner-labels.js';
 import { requiresSignedCommits } from './github/signed-commits.js';
+import { sweepRepoFaults } from './github/sweep-repos.js';
 import { GitHubTracker } from './github/tracker.js';
+import type { SignalNames } from './signals.js';
 import { branchPrefixesOf } from './worktree.js';
 import {
 	canCreate,
 	canSweep,
 	FEATURE_WRITER_METHODS,
 	type FeatureWriter,
+	type ItemId,
 	type SweepMaker,
 	type TicketReference,
 	type Tracker
 } from './tracker.js';
+
+// The names a repo's Signals and Nightjar mark are made under.
+export interface SignalSetup {
+	readonly signals: SignalNames;
+	readonly mark: string;
+}
 
 export interface Adapters {
 	readonly tracker: Tracker;
@@ -55,16 +76,26 @@ export interface Adapters {
 	readonly reachCodeHost: () => Promise<void>;
 	// a failed `reachCodeHost` said with how to fix it on this Code host
 	readonly codeHostFix: Fix;
-	// makes the Tracker show the Signals (labels on GitHub), and says what it did
-	readonly prepareSignals: () => Promise<readonly string[]>;
+	// makes the Tracker show the Signals (labels on GitHub), and says what it did; a label that exists is left as it is. Only `nightjar init` calls it, never a run. `like` names the Signals where they are not the repo's own factory.json's (docs/adr/0026)
+	readonly prepareSignals: (like?: SignalSetup) => Promise<readonly string[]>;
+	// the text of a file on the default branch of a repo of the Tracker's service, as committed, null where there is none; left out for a Tracker that keeps no files (GitHub has it)
+	readonly committedFile?: (repo: string, path: string) => Promise<string | null>;
+	// with `tracker.reach` "owner" (docs/adr/0026), the repos of the owner with a committed factory.json and the Signals each cannot show yet, for `doctor`; it makes none
+	readonly auditSignals?: () => Promise<SignalAudit>;
 	// the Tracker as one that makes Features and Tickets, or why it cannot
 	readonly writer: (Tracker & FeatureWriter) | string;
 	// reads the repo's issue statuses and throws what it lacks, for `doctor` when `issueStatus` is on; left out for a Tracker whose status Nightjar cannot check; resolves to the line `doctor` says when it has them
 	readonly checkIssueStatuses?: () => Promise<string>;
 	// the Tracker as one that also reads a Sweep and makes a Feature under it (docs/adr/0023), or why it cannot
 	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
-	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
+	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: Azure Repos does, and GitHub with `tracker.reach` "owner" (docs/adr/0026)
 	readonly sibling?: (repo: string) => SiblingRepo;
+	// the GitHub owner whose repos one run is for, where the Home repo's `tracker.reach` is "owner" (docs/adr/0026); left out otherwise
+	readonly ownerReach?: string;
+	// the repo an item lives in, in full, where the Tracker reads the items of many repos (GitHub with `tracker.reach` "owner"); left out otherwise
+	readonly livesIn?: (id: ItemId) => string;
+	// what `nightjar sweep` checks before it makes anything, where the Tracker makes each Feature in its own repo (GitHub with `tracker.reach` "owner", docs/adr/0026); left out otherwise
+	readonly sweepChecks?: SweepChecks;
 	// the Nightjar App every GitHub call goes through (docs/adr/0051), for doctor to check; left out without one, or where no Adapter is GitHub's
 	readonly app?: AppReach;
 	// whether the Code host's rules require signed commits on a branch, for `doctor`; left out where the Adapter cannot read them: only GitHub's can
@@ -98,6 +129,17 @@ export async function personOf(
 	return me;
 }
 
+// The checks a Sweep must pass before any of its Features is made.
+export interface SweepChecks {
+	// one line for each listed repo that cannot have its Feature yet, naming it and why; empty when every one can
+	readonly repoFaults: (repos: readonly string[]) => Promise<readonly string[]>;
+	// the most sub-issues the Tracker holds under one item, the Sweep's Tickets and Features together
+	readonly subIssuesMax: number;
+}
+
+// GitHub holds at most 100 sub-issues under one issue.
+const GITHUB_SUB_ISSUES_MAX = 100;
+
 // Another repo of the Home repo's project on its Code host.
 export interface SiblingRepo {
 	// the repo's Code host, trusting the checks the repo's own factory.json `own` names in codeHost.trustedChecks; left out, the Code host's default ones
@@ -108,6 +150,8 @@ export interface SiblingRepo {
 	readonly repoName: string;
 	// where git fetches the repo from, for a run that has not fetched it yet
 	readonly remote: () => Promise<string>;
+	// the run's Tracker as a build in this repo names its items, where that differs from the Home repo's: on GitHub an issue of the Home repo is `owner/name#N` here, and one of this repo `#N`
+	readonly tracker?: Tracker;
 	// the repo's name alone as the Code host spells it, which may differ in case from the name asked for; null when the project has no repo by that name
 	readonly spelled: () => Promise<string | null>;
 }
@@ -191,7 +235,11 @@ interface TrackerBundle {
 	readonly tracker: Tracker;
 	readonly checked: (person: string) => string;
 	readonly fix: Fix;
-	readonly prepareSignals: () => Promise<readonly string[]>;
+	readonly prepareSignals: (like?: SignalSetup) => Promise<readonly string[]>;
+	// set for GitHub: reads a committed file of a repo
+	readonly committedFile?: (repo: string, path: string) => Promise<string | null>;
+	// set for GitHub with `reach: "owner"`: the owner's repos and the Signals each cannot show yet
+	readonly auditSignals?: () => Promise<SignalAudit>;
 	// why this Tracker makes no Features though it may have the methods; null when it may
 	readonly cannotCreate: string | null;
 	// why this Tracker reads no Sweeps though it may have the methods; null when it may
@@ -202,6 +250,14 @@ interface TrackerBundle {
 	readonly organization?: string;
 	// the link to an item's page, for a Code host that cannot read the Tracker's own reference
 	readonly page?: (id: string) => string;
+	// set for GitHub with `reach: "owner"`: the owner of the Tracker's repo
+	readonly ownerReach?: string;
+	// set for GitHub with `reach: "owner"`: the repo an issue lives in
+	readonly livesIn?: (id: ItemId) => string;
+	// set for GitHub: the repo whose issues `#N` names
+	readonly issuesRepo?: string;
+	// set for GitHub with `reach: "owner"`: what `nightjar sweep` checks first
+	readonly sweepChecks?: SweepChecks;
 }
 
 type TrackerSpec<K extends TrackerKind> = Extract<Config['tracker'], { type: K }>;
@@ -252,6 +308,7 @@ const TRACKERS: {
 	},
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
+		const reach = spec.reach ?? DEFAULT_REACH;
 		const gh = m.ghFor(named);
 		const acting = m.actingLogin();
 		const tracker = new GitHubTracker(
@@ -261,10 +318,12 @@ const TRACKERS: {
 			m.config.trusted,
 			m.config.mark,
 			acting,
-			m.owner()
+			m.owner(),
+			reach
 		);
 		return {
 			tracker,
+			issuesRepo: named,
 			checkIssueStatuses: async () => {
 				await tracker.issueStatuses();
 				return `${named} has the issue statuses Todo, In progress and In review`;
@@ -274,14 +333,53 @@ const TRACKERS: {
 					? `gh as ${person} on ${named}`
 					: `the Nightjar App as ${person} on ${named}`,
 			fix: m.ghFix(),
-			prepareSignals: () => createSignalLabels(gh, named, m.config.signals, m.config.mark),
+			prepareSignals: (like) =>
+				createSignalLabels(
+					gh,
+					named,
+					like?.signals ?? m.config.signals,
+					like?.mark ?? m.config.mark
+				),
+			committedFile: (repo, path) => committedFile(gh, repo, path),
 			cannotCreate: null,
+			// a Sweep's Features are made in the repos it lists, which only a run for the owner reaches (docs/adr/0026)
 			cannotSweep:
-				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
-			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`
+				reach === 'owner'
+					? null
+					: `${CONFIG_FILE}: tracker.reach: on GitHub a Sweep makes each repo's Feature in that repo, so \`nightjar sweep\` needs "reach": "owner"`,
+			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`,
+			...(reach === 'owner'
+				? {
+						ownerReach: named.split('/')[0] ?? named,
+						livesIn: (id: ItemId) => tracker.livesIn(id),
+						sweepChecks: {
+							repoFaults: (repos: readonly string[]) =>
+								sweepRepoFaults(gh, named, m.config.signals, CONFIG_FILE, repos),
+							subIssuesMax: GITHUB_SUB_ISSUES_MAX
+						},
+						auditSignals: async () =>
+							auditSignalLabels(
+								gh,
+								named.split('/')[0] ?? named,
+								await tracker.me(),
+								m.config.signals,
+								CONFIG_FILE
+							)
+					}
+				: {})
 		};
 	}
 };
+
+// The Tracker as a build in the GitHub repo `repo` names its items: `#N`, an issue of `issuesRepo`, in full, and one of `repo` itself as `#N`, so the draft's text and its `Closes` lines name each issue where it lives.
+function namedFrom(tracker: Tracker, issuesRepo: string, repo: string): Tracker {
+	return referencing(tracker, (r) => {
+		const own = /^#(\d+)$/.exec(r.text);
+		if (own !== null) return { ...r, text: `${issuesRepo}#${own[1] ?? ''}` };
+		const full = /^([^/\s#]+\/[^/\s#]+)#(\d+)$/.exec(r.text);
+		return full !== null && sameName(full[1] ?? '', repo) ? { ...r, text: `#${full[2] ?? ''}` } : r;
+	});
+}
 
 type HostBundle = Pick<
 	Adapters,
@@ -318,30 +416,61 @@ const CODE_HOSTS: {
 		checkedTail: '',
 		fit: null
 	}),
-	github: async (spec, m) => {
+	github: async (spec, m, t) => {
 		const repo = spec.repo ?? (await m.fromOrigin('codeHost.repo'));
-		const gh = m.ghFor(repo);
 		const acting = m.actingLogin();
 		const owner = m.owner();
-		const pushToken = m.pushToken(repo);
-		return {
-			codeHost: new GitHubCodeHost(
-				repo,
-				gh,
+		// trustedChecks is each repo's own; trusted agrees across them, as the Tracker they share reads it (docs/adr/0026); each repo's calls and push carry its own App token, where there is an App
+		const hostOf = (name: string, trustedChecks: readonly string[] | undefined) => {
+			const pushToken = m.pushToken(name);
+			return new GitHubCodeHost(
+				name,
+				m.ghFor(name),
 				(args, cwd, input, env) =>
 					run('git', args, cwd, { ...m.env, ...env }, input === undefined ? {} : { input }),
 				{
 					trusted: m.config.trusted,
-					trustedChecks: spec.trustedChecks,
+					trustedChecks,
 					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
 					mark: m.config.mark,
 					...(acting === undefined ? {} : { actingLogin: acting }),
 					...(owner === undefined ? {} : { owner }),
 					...(pushToken === undefined ? {} : { pushToken })
 				}
-			),
+			);
+		};
+		const gh = m.ghFor(repo);
+		const { ownerReach, issuesRepo } = t;
+		// with `tracker.reach` "owner", every other repo of the owner (docs/adr/0026)
+		const sibling =
+			ownerReach === undefined || issuesRepo === undefined
+				? undefined
+				: (name: string): SiblingRepo => {
+						const full = `${ownerReach}/${name}`;
+						return {
+							codeHost: (own) => {
+								const theirs = own?.codeHost;
+								return hostOf(full, theirs?.type === 'github' ? theirs.trustedChecks : undefined);
+							},
+							repo: full,
+							repoName: full,
+							// in the form origin is in, so the login that fetches the Home repo fetches this one
+							remote: async () => {
+								const origin = await m.origin();
+								return (
+									(origin === null ? null : gitHubSiblingRemote(origin, name)) ??
+									`https://github.com/${full}.git`
+								);
+							},
+							tracker: namedFrom(t.tracker, issuesRepo, full),
+							spelled: () => hostOf(full, undefined).spelledName()
+						};
+					};
+		return {
+			codeHost: hostOf(repo, spec.trustedChecks),
 			repo,
 			repoName: repo,
+			...(sibling === undefined ? {} : { sibling }),
 			requiresSignedCommits: (branch) => requiresSignedCommits(repo, gh, branch),
 			// the pull request is opened as the person gh is signed in as, or as the Nightjar App, whose token reads the repo but not `user`
 			reachCodeHost: async () => {
@@ -556,10 +685,15 @@ export async function makeAdapters(
 		reachCodeHost: host.reachCodeHost,
 		codeHostFix: host.codeHostFix,
 		prepareSignals: t.prepareSignals,
+		...(t.committedFile === undefined ? {} : { committedFile: t.committedFile }),
+		...(t.auditSignals === undefined ? {} : { auditSignals: t.auditSignals }),
 		writer,
 		sweeper,
 		...(t.checkIssueStatuses === undefined ? {} : { checkIssueStatuses: t.checkIssueStatuses }),
 		...(host.sibling === undefined ? {} : { sibling: host.sibling }),
+		...(t.ownerReach === undefined ? {} : { ownerReach: t.ownerReach }),
+		...(t.livesIn === undefined ? {} : { livesIn: t.livesIn }),
+		...(t.sweepChecks === undefined ? {} : { sweepChecks: t.sweepChecks }),
 		...(host.requiresSignedCommits === undefined
 			? {}
 			: { requiresSignedCommits: host.requiresSignedCommits })

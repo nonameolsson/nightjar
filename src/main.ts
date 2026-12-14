@@ -104,6 +104,7 @@ import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
 import { PACKAGE_DIR, packageVersion } from './version.js';
+import { idMark } from './view-text.js';
 
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((done) => {
@@ -487,7 +488,8 @@ async function runBuild(
 			signal: stop.signal
 		};
 		const deps: Deps = {
-			tracker: adapters.tracker,
+			// the run's Tracker, naming its items as this repo's drafts name them
+			tracker: parts.tracker ?? adapters.tracker,
 			codeHost: parts.codeHost,
 			codingAgent: codingAgent(setup, session),
 			runCheck: (command, cwd, env) =>
@@ -535,6 +537,7 @@ async function runBuild(
 		homeDir,
 		env,
 		...(adapters.sibling === undefined ? {} : { sibling: adapters.sibling }),
+		...(adapters.ownerReach === undefined ? {} : { owner: true }),
 		make: workOf
 	});
 	// whether the run may build in other repos than its Home repo, so its passes look at each
@@ -557,7 +560,7 @@ async function runBuild(
 	const stopSlot = (feature: ItemId): boolean => {
 		const own = slotStops.get(feature);
 		if (own === undefined || own.signal.aborted) return own !== undefined;
-		runSay(`#${feature}: stopping, as a person asked from the Fleet`);
+		runSay(`${idMark(feature)}: stopping, as a person asked from the Fleet`);
 		own.abort();
 		return true;
 	};
@@ -581,7 +584,7 @@ async function runBuild(
 			await tracker.removeSignal(feature, 'working');
 			await tracker.removeSignal(feature, 'go');
 		} catch (fault) {
-			runSay(`#${feature}: stopped, but could not put needs a person on it: ${why(fault)}`);
+			runSay(`${idMark(feature)}: stopped, but could not put needs a person on it: ${why(fault)}`);
 		}
 		return got;
 	};
@@ -643,9 +646,11 @@ async function runBuild(
 						})
 			}
 		: publishOf(repos.home);
-	// The repo a Feature builds in, as its `**Repo:**` line names it: the Tracker's Feature read and the repo fetched. A fault in either is thrown.
+	// The repo a Feature builds in, as its `**Repo:**` line names it, else on GitHub with reach "owner" the repo it lives in: the Tracker's Feature read and the repo fetched. A fault in either is thrown.
 	const featureRepo = async (id: ItemId): Promise<RepoWork> =>
-		spans ? repos.forFeature((await adapters.tracker.feature(id)).body) : repos.home;
+		spans
+			? repos.forFeature((await adapters.tracker.feature(id)).body, adapters.livesIn?.(id) ?? null)
+			: repos.home;
 	// the repo each Feature's claim of ports found, which its build then runs in, so one read and one fetch serve both; a fault the claim met is the build's to meet
 	const placed = new Map<ItemId, Promise<RepoWork>>();
 	const repoOfPlace = (place: WorkPlace): Promise<RepoWork> => {
@@ -670,7 +675,7 @@ async function runBuild(
 		if (lease === null && place.kind === 'feature') placed.delete(place.feature);
 		return lease;
 	};
-	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go
+	// the build of one Feature, in the repo its `**Repo:**` line names, else on GitHub with reach "owner" the repo it lives in, with the request for changes that started it when it has no Go
 	const build = async (feature: Named, say: Say, portEnv?: PortEnv, started?: Asked) => {
 		building.add(feature);
 		try {
@@ -679,7 +684,7 @@ async function runBuild(
 			const work = await (claimed ?? featureRepo(feature.id));
 			status.place(feature.id, work.root);
 			if (work !== repos.home && work.setup.refused === undefined) {
-				say(`#${feature.id} builds in ${work.name}`);
+				say(`${idMark(feature.id)} builds in ${work.name}`);
 			}
 			return await inSlot(feature.id, work, async (signal) => {
 				const slot = slotWork(work, say, portEnv, signal);

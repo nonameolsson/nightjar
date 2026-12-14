@@ -230,6 +230,12 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/url\((?!"data:)/);
 	});
 
+	it('cuts the repo named after a title with an ellipsis, in one line', () => {
+		expect(STYLE).toMatch(
+			/\.listrepo \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/
+		);
+	});
+
 	it("sets a Helper's Moves apart with a tint, not a side stripe", () => {
 		expect(STYLE).toMatch(/^\.tx-helper \{[^}]*background: color-mix/m);
 		expect(STYLE).toMatch(/^\.log \.call > \.helper \{[^}]*background: color-mix/m);
