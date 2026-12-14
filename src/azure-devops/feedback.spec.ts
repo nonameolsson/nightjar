@@ -71,16 +71,22 @@ describe('AzureReposCodeHost feedback', () => {
 			}
 		);
 
-		it('reads a thread of no status, an unknown one, active and pending as open', async () => {
+		// the fake gives a line thread with no status `active`, as Azure Repos does, so a Review thread with none has no case of its own
+		it('reads a Review thread that is active, pending, unknown or of a status Azure Repos does not name as open', async () => {
 			const { ado, host, pull } = await world();
-			const open = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Active.', { on });
-			const pending = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Pending.', {
-				on,
-				status: 'pending'
-			});
-			const none = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Talk.');
+			const said = (text: string, status?: string) =>
+				ado.sayOnPull(pull.id, 'bea@contoso.com', text, {
+					on,
+					...(status === undefined ? {} : { status })
+				});
+			const threads = [
+				said('Active.'),
+				said('Pending.', 'pending'),
+				said('Unknown.', 'unknown'),
+				said('Later.', 'someday')
+			];
 			expect(idsOf(await host.feedback(pull))).toEqual(
-				[open, pending, none].map((s) => `comment:${String(s.thread)}.1`).sort()
+				threads.map((s) => `comment:${String(s.thread)}.1`).sort()
 			);
 		});
 
