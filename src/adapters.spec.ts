@@ -94,12 +94,13 @@ describe('makeAdapters', () => {
 		mkdirSync(folder, { recursive: true });
 		writeFileSync(join(folder, 'config.json'), JSON.stringify({ assignee: 'ann' }));
 		const { keyFile, publicKey } = appKey(dir);
-		const app = new FakeGitHubApp(1234, publicKey);
+		const appClock = () => Date.UTC(2026, 10, 5, 9, 0);
+		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', appClock);
 		app.install('o/r');
 		const github = new FakeGitHub('o/r', 'ann');
 		const home = { HOME: dir, PATH: process.env.PATH };
 		const withApp = { ...home, NIGHTJAR_APP_ID: '1234', NIGHTJAR_APP_KEY_FILE: keyFile };
-		const seams = { gh: github.gh, request: app.request };
+		const seams = { gh: github.gh, request: app.request, appClock };
 		const acting = await makeAdapters(config({}), dir, withApp, seams);
 		expect(await acting.tracker.me()).toBe('nightjar-ann[bot]');
 		expect(acting.tracker.owner).toBe('ann');

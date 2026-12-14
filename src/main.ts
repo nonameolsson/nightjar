@@ -128,7 +128,8 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 		cwd: host.cwd,
 		failFast: true,
 		...(host.request === undefined ? {} : { request: host.request }),
-		...(host.gh === undefined ? {} : { gh: host.gh })
+		...(host.gh === undefined ? {} : { gh: host.gh }),
+		...(host.appClock === undefined ? {} : { appClock: host.appClock })
 	});
 	if (checked.refusal !== null) throw new Refusal(checked.refusal);
 	const { ready, lines } = checked;
@@ -154,6 +155,8 @@ export interface Host {
 	readonly request?: AzureDevOpsRequest;
 	// runs every `gh` call; a spec passes a fake GitHub
 	readonly gh?: GhRunner;
+	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's unless a spec passes its own
+	readonly appClock?: () => number;
 	// where init's questions are put; standard input unless a spec passes its own
 	readonly ask?: Ask;
 	// select and multi-select prompts for init; a terminal gets them unless a spec passes its own
@@ -264,7 +267,7 @@ export async function runNightjar(
 	}
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };
 	if (args.mode === 'doctor') {
-		const { cwd, request, gh } = host;
+		const { cwd, request, gh, appClock } = host;
 		if (args.feature !== undefined) {
 			return runFeatureDoctor({
 				feature: args.feature,
@@ -281,7 +284,8 @@ export async function runNightjar(
 			env,
 			cwd,
 			...(request ? { request } : {}),
-			...(gh ? { gh } : {})
+			...(gh ? { gh } : {}),
+			...(appClock ? { appClock } : {})
 		});
 	}
 	return (await runBuilds(args, host, env)).code;

@@ -1500,6 +1500,9 @@ describe('nightjar doctor with a Nightjar App', () => {
 	let app: FakeGitHubApp;
 	let keyFile: string;
 
+	// the one time the fake GitHub and the run's token source both read: 09:00 local, so a token GitHub gives lasts until 10:00
+	const appClock = () => new Date(2026, 10, 5, 9, 0).getTime();
+
 	// a machine whose environment names the App, and whose config.json builds for `person`
 	function withApp(person: Record<string, unknown> = { assignee: 'ann' }, installed = true) {
 		m = machine();
@@ -1509,7 +1512,7 @@ describe('nightjar doctor with a Nightjar App', () => {
 		writeFileSync(join(folder, 'config.json'), JSON.stringify(person));
 		const key = appKey(folder);
 		keyFile = key.keyFile;
-		app = new FakeGitHubApp(1234, key.publicKey);
+		app = new FakeGitHubApp(1234, key.publicKey, 'nightjar-ann', appClock);
 		if (installed) app.install('o/r', 42);
 	}
 
@@ -1519,7 +1522,8 @@ describe('nightjar doctor with a Nightjar App', () => {
 			cwd: m.root,
 			env: { ...m.env, NIGHTJAR_APP_ID: '1234', NIGHTJAR_APP_KEY_FILE: keyFile },
 			gh: github.gh,
-			request: app.request
+			request: app.request,
+			appClock
 		});
 
 	it('says where the App was set, its key, its login, its installation and its token, and reaches GitHub only through it', async () => {
@@ -1532,12 +1536,10 @@ describe('nightjar doctor with a Nightjar App', () => {
 				`  ok    App key: ${keyFile}, readable only by you`,
 				'  ok    App login: acts as nightjar-ann[bot], building for ann',
 				'  ok    App installation: o/r, installation 42',
+				'  ok    App token: one for o/r, good until 10:00; renewed before it expires',
 				'  ok    Tracker: the Nightjar App as nightjar-ann[bot] on o/r',
 				'nightjar: would build #1 One escape'
 			])
-		);
-		expect(out.join('\n')).toMatch(
-			/ok {4}App token: one for o\/r, good until \d\d:\d\d; renewed before it expires/
 		);
 		expect(github.calls.length).toBeGreaterThan(0);
 		expect(github.calls.filter((c) => c.token !== 'ghs_1')).toEqual([]);

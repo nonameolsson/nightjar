@@ -77,6 +77,8 @@ export interface CheckOptions {
 	readonly cwd: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's unless a spec passes its own
+	readonly appClock?: () => number;
 	// stop at the first check that fails, as a build does
 	readonly failFast: boolean;
 	// the skills a headless claude session loads; a spec passes its own
@@ -264,7 +266,8 @@ const adaptersCheck = check({
 		found: {
 			adapters: await makeAdapters(loaded.config, root, o.env, {
 				...(o.request === undefined ? {} : { request: o.request }),
-				...(o.gh === undefined ? {} : { gh: o.gh })
+				...(o.gh === undefined ? {} : { gh: o.gh }),
+				...(o.appClock === undefined ? {} : { appClock: o.appClock })
 			})
 		}
 	})

@@ -801,7 +801,8 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 		config = loadConfig(root);
 		const seams = {
 			...(host.request === undefined ? {} : { request: host.request }),
-			...(host.gh === undefined ? {} : { gh: host.gh })
+			...(host.gh === undefined ? {} : { gh: host.gh }),
+			...(host.appClock === undefined ? {} : { appClock: host.appClock })
 		};
 		adapters = await makeAdapters(config, root, env, seams);
 	} catch (fault) {
