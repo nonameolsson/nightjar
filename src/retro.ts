@@ -17,7 +17,7 @@ import {
 import { firstLine, run as git } from './git.js';
 import { firstTicketLine } from './feature-file.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { everyLogbook, isSessionId } from './logbook-reader.js';
+import { checkCommands, everyLogbook, isSessionId } from './logbook-reader.js';
 import { MEASURE_DAYS, openedPulls, withinWindow, type PullStates } from './measures.js';
 import {
 	measuresPath,
@@ -43,6 +43,7 @@ import {
 	RETRO_MARKER_LINE,
 	writeRetroRecord
 } from './retro-record.js';
+import { callsOfTranscript, failureCountsOf, sessionsIn } from './retro-failure-counts.js';
 import { say, why } from './say.js';
 import { markedText, renderSession } from './session-render.js';
 import { ledgerWriter, runSession, sleepFor } from './session-runner.js';
@@ -354,6 +355,16 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 			.slice(0, MAX_CORRECTIONS)
 			.map((c, i) => ({ ref: `C${String(i + 1)}`, ...c }))
 	};
+	// every Session of the window's failed Tool calls by class, counted from their Transcripts here: a Session that ended well and an older failed one count too, as only the list is capped
+	const check = checkCommands(d.root);
+	const refs = new Map(listed.failures.map((f) => [f.session, f.ref]));
+	const failureCounts = failureCountsOf(
+		sessionsIn(d.spend.entries(), window).map((session) => ({
+			ref: refs.get(session) ?? null,
+			session,
+			calls: callsOfTranscript(d.root, session, check)
+		}))
+	);
 	d.say(
 		`reading ${many(failed.length, 'failed or handed-back Session')}, ${many(issues.length, 'Review issue')}, ${many(preflights.length, 'Preflight answer')} and ${many(corrections.length, 'Correction')} of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
 	);
@@ -394,6 +405,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 					days: RETRO_DAYS,
 					...listed,
 					more: failed.length - listed.failures.length,
+					failureCounts,
 					issuesMore: issues.length - listed.issues.length,
 					preflightsMore: preflights.length - listed.preflights.length,
 					correctionsMore: corrections.length - listed.corrections.length,

@@ -14,7 +14,7 @@ How it works:
 
 Nightjar never merges, never closes your issues by hand, and never starts work you did not give the Go.
 
-New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language.
+New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language. A word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
 
 ## Get started
 
@@ -35,6 +35,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 - [The Go](the-go.md): you want to know what starts a build, on GitHub or Azure DevOps
 - [Run it](run.md): you want Nightjar to build, and to follow along
+- [The draft pull request](pull-request.md): you want to read the draft, or ask for changes on it
 - [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
 - [Run unattended](unattended.md): you want `--watch` to run overnight without the login expiring
 - [When the check is red](red-check.md): the check fails on tests the Feature did not touch
@@ -71,6 +72,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [CLI commands](reference/cli.md): you want every command and its flags
 - [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default
 - [Signals](reference/signals.md): you want each Signal and its default name
+- [The `.factory/` folder](factory-folder.md): you want what Nightjar keeps on disk
 
 ## Help
 

@@ -13,6 +13,7 @@ import { stampHtml } from './ui-fleet.js';
 import {
 	callsText,
 	callSummary,
+	cameAttribute,
 	inLoops,
 	loopAttribute,
 	passageMark,
@@ -36,7 +37,7 @@ export function compareHtml(session: string, tries: readonly Entry[]): Html | ''
 // A Tool call's line, a link to the call on its Session's own page.
 function callLine(call: ToolCall, session: Html, loops: InLoops): Html {
 	const mine = loops.get(call.n) ?? [];
-	return html`<li class="tx-call" data-kind="${call.kind}"${call.failed ? ' data-failed="true"' : ''}${loopAttribute(mine)}><a href="/sessions/${session}#call-${call.n}">${callSummary(call, mine)}</a></li>`;
+	return html`<li class="tx-call" data-kind="${call.kind}"${cameAttribute(call)}${loopAttribute(mine)}><a href="/sessions/${session}#call-${call.n}">${callSummary(call, mine)}</a></li>`;
 }
 
 // A fold, closed until opened, as the timeline draws it; the Tool calls in it keep their lines.

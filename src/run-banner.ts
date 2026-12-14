@@ -161,17 +161,25 @@ export function runBanners(
 ): readonly RunBanner[] {
 	const banners: RunBanner[] = [];
 	const own = read.run.state === 'paused' ? read.run.pause : null;
-	if (own !== null) banners.push({ kind: 'pause', text: pauseText(own, now, zone) });
+	// the windows a Pause already says, so a warning of the same window is not said again
+	const said = new Set<string>();
+	if (own !== null) {
+		banners.push({ kind: 'pause', text: pauseText(own, now, zone) });
+		if (own.window !== null) said.add(own.window);
+	}
 	const login = read.loginPause ?? null;
 	const lapsed = login !== null && login.until !== null && Date.parse(login.until) <= now.getTime();
-	if (login !== null && !lapsed && own?.limit !== login.limit)
+	if (login !== null && !lapsed && own?.limit !== login.limit) {
 		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
+		if (login.window !== null) said.add(login.window);
+	}
 	const over = read.spendingOverage ?? null;
 	if (over !== null && overageStands(over, now))
 		banners.push({ kind: 'warning', overage: true, text: overageWords(over, now, zone) });
 	for (const warning of read.warnings) {
 		// a window that has reset has no reading to warn by, nor one read five hours ago that gave no reset
 		if (!readingStands(warning, now)) continue;
+		if (warning.window !== null && said.has(warning.window)) continue;
 		banners.push({ kind: 'warning', text: warningWords(warning, now, zone) });
 	}
 	return banners;

@@ -121,6 +121,12 @@ describe('the section keeps to the Ticket contract', () => {
 		expect(section).toContain('Lone issue');
 	});
 
+	it('says how to work on a draft Nightjar opened', () => {
+		expect(section).toContain("don't post plain reply comments");
+		expect(section).toContain('Choice letter');
+		expect(section).toContain('A pull request with a conflict runs no checks');
+	});
+
 	it('links the Ticket contract and the Article, which are in this repo', () => {
 		expect(section).toContain('/blob/main/docs/ticket-contract.md');
 		expect(section).toContain('/blob/main/docs/articles/write-a-feature.md');

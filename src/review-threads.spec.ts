@@ -8,6 +8,7 @@ import {
 	isReviewThread,
 	personReplied,
 	pickedInDecision,
+	pickText,
 	placeIssues,
 	readDecision,
 	readPick,
@@ -231,6 +232,19 @@ describe("a person's Choices in a Decision", () => {
 			at: '2026-11-01T00:00:00Z',
 			trusted
 		});
+
+		it.each([
+			['', 'B', { letter: 'B', note: '' }],
+			['with a note', 'A', { letter: 'A', note: 'but keep the log line' }]
+		])(
+			'reads the words the page posts for a pick %s back as that pick, in a thread and on a Decision',
+			(_, letter, pick) => {
+				expect(readPick(pickText(letter, pick.note), choices)).toEqual(pick);
+				expect(
+					pickedInDecision(said(pickText(letter, pick.note, 2)), [decision('comment:2', 2)]).pick
+				).toEqual({ question: 'comment:2', ...pick });
+			}
+		);
 
 		it.each([
 			['2B', { letter: 'B', note: '' }],

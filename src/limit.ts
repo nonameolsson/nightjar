@@ -226,6 +226,8 @@ export function limitEvent(info: unknown): LimitEvent | null {
 export interface LimitWarning extends LimitReading {
 	// an ISO time
 	readonly readAt: string;
+	// the Claude login (its config folder) whose Session gave the reading; left out of a file from before Nightjar wrote it
+	readonly login?: string;
 }
 
 // The facts of a Pause as data: what `status.json` holds and `@nonameolsson/nightjar/run` gives. `reset` is an ISO time, null where the limit did not say.

@@ -30,7 +30,7 @@ With `pullChecks` on, `--watch` fixes the failed CI checks on its own draft pull
 
 ## Take ready pull requests out of draft: `publish`
 
-With `publish` on, `--watch` marks a pull request ready for review once every Ticket is built, the review approved, no [Tripwire](run.md#tripwires) holds it and CI is green. It never merges.
+With `publish` on, `--watch` marks a pull request ready for review once every Ticket is built, the review approved, no [Tripwire](pull-request.md#tripwires) holds it and CI is green. It never merges.
 [`factory.json`: every key](configure.md#every-key)
 
 ## Build several Features at once

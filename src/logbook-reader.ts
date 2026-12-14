@@ -1,9 +1,13 @@
 // The one reader of a Feature's Logbook, for the page and the CLI: its decisions from .factory/logbook/, joined with its Sessions from the ledger, each with its Transcript's path.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { foldBuilds } from './builds.js';
 import { logsPath } from './coding-agent.js';
-import { ledgerPath, readEntries } from './ledger.js';
-import { fileLogbook, logbookFolder, readLogbookCounted, type LogbookEntry } from './logbook.js';
+import { loadConfig } from './config.js';
+import { endCallOf, type EndCall, type EndedIn } from './ended-in.js';
+import { ledgerPath, readEntries, spentFrom } from './ledger.js';
+import { everyLogbook, readLogbookCounted, type LogbookEntry } from './logbook.js';
+import { sessionPassages } from './passages.js';
 import { REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import { renderSession, type SessionLine } from './session-render.js';
 import { onNoFeature, type Entry } from './spend.js';
@@ -76,7 +80,11 @@ export interface LogbookView {
 	readonly items: readonly LogbookItem[];
 	// how many lines of the Logbook file could not be read; absent when none
 	readonly unreadable?: number;
+	// where each Build of the Feature that Failed or was Handed back ended, by the Logbook entry that ended it (src/ended-in.ts): worked out on reading, never written to the Logbook. Absent when no Build did.
+	readonly ends?: ReadonlyMap<LogbookEntry, EndedIn>;
 }
+
+export { everyLogbook };
 
 const sessionOf = (root: string, e: Entry): LoggedSession => ({
 	id: e.session,
@@ -249,17 +257,81 @@ export function readSession(root: string, id: string): SessionView | null {
 	return sessionFromReads(root, id, entries, text.split('\n'));
 }
 
+// The repo's check and quick commands, which make a command a check; none when factory.json does not load.
+export function checkCommands(root: string): string[] {
+	try {
+		const config = loadConfig(root);
+		return config.quickCheck === undefined ? [config.check] : [config.check, config.quickCheck];
+	} catch {
+		return [];
+	}
+}
+
+// What a Transcript last gave, by its path: read again only when the file changed (a finished Session's never does) or the check commands did, as the Fleet asks for every Failed Build's on each drawing.
+const endCalls = new Map<string, { readonly stamp: string; readonly call: EndCall }>();
+const END_CALLS_KEPT = 500;
+
+// The last Tool call of the Session that failed and was not recovered from, read from its Transcript in `root`'s .factory/logs/; why it has none when it has no Transcript here or no such Tool call. Secrets are not hidden, as only the Tool call's number and class are kept.
+function endCallIn(root: string, session: string, check: readonly string[]): EndCall {
+	if (!isSessionId(session)) return { kind: 'none', why: 'transcript' };
+	const path = join(logsPath(root), `${session}.jsonl`);
+	let stamp: string;
+	try {
+		const stat = statSync(path);
+		stamp = `${String(stat.mtimeMs)}:${String(stat.size)}:${check.join('\n')}`;
+	} catch {
+		return { kind: 'none', why: 'transcript' };
+	}
+	const had = endCalls.get(path);
+	if (had?.stamp === stamp) return had.call;
+	let text: string;
+	try {
+		text = readFileSync(path, 'utf8');
+	} catch {
+		return { kind: 'none', why: 'transcript' };
+	}
+	const call = endCallOf(sessionPassages(text.split('\n'), { env: {}, check }));
+	if (endCalls.size >= END_CALLS_KEPT) endCalls.clear();
+	endCalls.set(path, { stamp, call });
+	return call;
+}
+
+// Where a Build ended: the Session it ended in (`end`, as the fold names it) and that Session's last unrecovered failure, from its Transcript in `root`'s .factory/.
+export function readEndedIn(
+	root: string,
+	end: { readonly id: string; readonly step?: EndedIn['step'] },
+	check: readonly string[] = checkCommands(root)
+): EndedIn {
+	return {
+		session: end.id,
+		...(end.step === undefined ? {} : { step: end.step }),
+		call: endCallIn(root, end.id, check)
+	};
+}
+
 // A Feature's Logbook, read from the repo root's .factory/ and nothing else.
 export function readLogbook(root: string, feature: ItemId): LogbookView {
 	const read = readLogbookCounted(root, feature);
-	const sessions = readEntries(ledgerPath(root))
-		.filter((e) => e.feature === feature)
-		.map((e) => sessionOf(root, e));
+	const ledger = readEntries(ledgerPath(root)).filter((e) => e.feature === feature);
+	const sessions = ledger.map((e) => sessionOf(root, e));
+	// the Builds by the fold the Fleet uses, so a Build ends here as it does there; one no entry ended is no end to explain
+	const folded = foldBuilds({
+		entries: read?.entries ?? [],
+		lines: spentFrom(ledger),
+		alive: null
+	}).filter((b) => !b.unended);
+	const ends = new Map<LogbookEntry, EndedIn>();
+	// the check commands are read once, and only for a Feature with an end to explain
+	const check = folded.some((b) => b.endSession !== undefined) ? checkCommands(root) : [];
+	for (const b of folded)
+		if (b.endEntry !== undefined && b.endSession !== undefined)
+			ends.set(b.endEntry, readEndedIn(root, b.endSession, check));
 	return {
 		feature,
 		recorded: read !== null,
 		items: groupReviews(merge(read?.entries ?? [], sessions)),
-		...(read !== null && read.unreadable > 0 ? { unreadable: read.unreadable } : {})
+		...(read !== null && read.unreadable > 0 ? { unreadable: read.unreadable } : {}),
+		...(ends.size === 0 ? {} : { ends })
 	};
 }
 
@@ -281,29 +353,6 @@ export interface LogbookListing {
 	readonly costUsd: number;
 	// false with ledger lines and no Logbook file
 	readonly recorded: boolean;
-}
-
-// Every Logbook file under .factory/logbook/, by Feature: its entries, oldest first. A file whose name does not decode is skipped.
-export function everyLogbook(root: string): Map<ItemId, readonly LogbookEntry[]> {
-	const books = new Map<ItemId, readonly LogbookEntry[]>();
-	let files: string[];
-	try {
-		files = readdirSync(logbookFolder(root));
-	} catch {
-		files = [];
-	}
-	const book = fileLogbook(root);
-	for (const name of files) {
-		if (!name.endsWith('.jsonl')) continue;
-		let feature: string;
-		try {
-			feature = decodeURIComponent(name.slice(0, -'.jsonl'.length));
-		} catch {
-			continue;
-		}
-		books.set(feature, book.read(feature) ?? []);
-	}
-	return books;
 }
 
 // What a Feature's Sessions in the ledger took in all: their dollars and the time they ran. `ms` is null when no line of the Feature says how long its Session ran (older lines lack it).

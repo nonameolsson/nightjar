@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLogbook } from './fakes/logbook.js';
 import { placeText, type FaultPlace } from './fault.js';
-import { fileLogbook, logbookPath, noteFor, type Logbook, type LogbookEntry } from './logbook.js';
+import {
+	everyLogbook,
+	fileLogbook,
+	logbookPath,
+	noteFor,
+	type Logbook,
+	type LogbookEntry
+} from './logbook.js';
 
 let dir: string;
 beforeEach(() => {
@@ -160,6 +167,24 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			{ at: at(3), feature: '1', kind: 'signal', signal: 'needsInfo', on: true, ticket: '2' },
 			{ at: at(3), feature: '1', kind: 'paused', why: 'the day is over' }
 		]);
+	});
+});
+
+describe('everyLogbook', () => {
+	it("reads every Feature's Logbook under .factory/logbook/, by its id, and skips a file that is not one", () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		logbook.write(started);
+		logbook.write(red);
+		appendFileSync(join(root, '.factory', 'logbook', 'notes.txt'), 'not a Logbook');
+		appendFileSync(join(root, '.factory', 'logbook', '%E0%A4%A.jsonl'), '');
+		const books = everyLogbook(root);
+		expect([...books.keys()]).toEqual(['1']);
+		expect(books.get('1')).toEqual([started, red]);
+	});
+
+	it('gives none where there is no Logbook folder', () => {
+		expect(everyLogbook(join(dir, 'none')).size).toBe(0);
 	});
 });
 
