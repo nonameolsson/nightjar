@@ -1,4 +1,4 @@
-// GitHub's App manifest flow (docs/adr/0050): the manifest `nightjar app` posts to GitHub's new-App page, and the trade of the code GitHub sends back for the new App's credentials. The trade goes through the `request` seam, as the App's tokens do (src/github/app-token.ts).
+// GitHub's App manifest flow (docs/adr/0051): the manifest `nightjar app` posts to GitHub's new-App page, and the trade of the code GitHub sends back for the new App's credentials. The trade goes through the `request` seam, as the App's tokens do (src/github/app-token.ts).
 import { z } from 'zod';
 import { why } from '../say.js';
 import type { AppRequest } from './app-token.js';

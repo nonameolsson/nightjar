@@ -22,7 +22,7 @@ export const DEFAULT_STUCK_MINUTES = 10;
 // What share of its cap a running Session may pass before the Fleet shows its Build as Costly
 export const DEFAULT_COSTLY_SHARE = 0.8;
 
-// The Nightjar App's ID and the absolute path of its private key file (docs/adr/0050); never in factory.json.
+// The Nightjar App's ID and the absolute path of its private key file (docs/adr/0051); never in factory.json.
 const AppSchema = z.strictObject({
 	id: z.int("the App's ID, a whole number").positive("the App's ID, a whole number above 0"),
 	keyFile: z
@@ -98,7 +98,7 @@ export function personConfigPath(env: Env): string {
 export const APP_ID_VARIABLE = 'NIGHTJAR_APP_ID';
 export const APP_KEY_VARIABLE = 'NIGHTJAR_APP_KEY_FILE';
 
-// The Nightjar App a run acts on GitHub through (docs/adr/0050), and where its setting came from.
+// The Nightjar App a run acts on GitHub through (docs/adr/0051), and where its setting came from.
 export interface AppSetting {
 	readonly id: number;
 	// the absolute path of the App's private key file

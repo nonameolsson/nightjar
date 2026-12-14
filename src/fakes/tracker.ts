@@ -124,7 +124,7 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	me = () => Promise.resolve(this.person);
 
-	// the person a Nightjar App acts for, once `actFor` named one; `person` is then the App's bot (docs/adr/0050)
+	// the person a Nightjar App acts for, once `actFor` named one; `person` is then the App's bot (docs/adr/0051)
 	owner?: string;
 
 	// From now on the signed-in `person` is a Nightjar App's bot acting for `owner`, whose Status notes from before the App are still the Features'.

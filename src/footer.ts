@@ -1,4 +1,4 @@
-// Nightjar's signature on every comment and reply it posts. Without a Nightjar App it signs in as a person, often the reviewer, so the footer alone tells its words from theirs; with one, the App's bot is its author first (docs/adr/0050), and the footer still marks its words.
+// Nightjar's signature on every comment and reply it posts. Without a Nightjar App it signs in as a person, often the reviewer, so the footer alone tells its words from theirs; with one, the App's bot is its author first (docs/adr/0051), and the footer still marks its words.
 export const FOOTER = '\n\n---\n_Built by Nightjar._';
 
 const SIGNATURE = FOOTER.trim();

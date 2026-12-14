@@ -68,7 +68,7 @@ export interface GitHubCodeHostOptions {
 	readonly mark?: string;
 	// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
 	readonly actingLogin?: () => Promise<string>;
-	// a token of the Nightjar App for this repo, which a push carries as a header (docs/adr/0050); left out without an App, when git pushes with its own credentials
+	// a token of the Nightjar App for this repo, which a push carries as a header (docs/adr/0051); left out without an App, when git pushes with its own credentials
 	readonly pushToken?: () => Promise<string>;
 }
 
@@ -800,7 +800,7 @@ export class GitHubCodeHost implements CodeHost {
 		]);
 	}
 
-	// Asks `reviewer` for a review, which notifies them. GitHub refuses a request to the pull request's author (HTTP 422), so the build asks only when a Nightjar App opened it (docs/adr/0050); one already asked stays asked.
+	// Asks `reviewer` for a review, which notifies them. GitHub refuses a request to the pull request's author (HTTP 422), so the build asks only when a Nightjar App opened it (docs/adr/0051); one already asked stays asked.
 	async requestReview(pull: Pull, reviewer: string): Promise<void> {
 		const n = String(pull.id);
 		await this.api.call(`request a review of pull request #${n} from ${reviewer}`, [
@@ -1227,7 +1227,7 @@ export class GitHubCodeHost implements CodeHost {
 		return this.signedIn;
 	}
 
-	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0050); what ends with the footer is still Nightjar's, as the Review and replies it posted as the owner on a draft opened before the App.
+	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0051); what ends with the footer is still Nightjar's, as the Review and replies it posted as the owner on a draft opened before the App.
 	private async personEngaged(pull: Pull): Promise<boolean> {
 		const me = await this.login();
 		const n = String(pull.id);

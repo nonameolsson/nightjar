@@ -1,4 +1,4 @@
-// `nightjar app`: makes a Nightjar App (docs/adr/0050) from GitHub's App manifest flow. A one-page flow on 127.0.0.1 posts the manifest to GitHub; GitHub sends the person back with a code, which is traded for the App's key. The key goes to a file only the person can read, under their Nightjar config folder, and the App to their config.json; never to factory.json.
+// `nightjar app`: makes a Nightjar App (docs/adr/0051) from GitHub's App manifest flow. A one-page flow on 127.0.0.1 posts the manifest to GitHub; GitHub sends the person back with a code, which is traded for the App's key. The key goes to a file only the person can read, under their Nightjar config folder, and the App to their config.json; never to factory.json.
 import { randomBytes } from 'node:crypto';
 import {
 	chmodSync,

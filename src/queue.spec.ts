@@ -54,7 +54,7 @@ import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
 import { statusNoteText, untilText } from './status-note.js';
 import { branchFor, GitFailure } from './worktree.js';
 
-// `app`: Nightjar acts through a Nightjar App's bot for ann (docs/adr/0050)
+// `app`: Nightjar acts through a Nightjar App's bot for ann (docs/adr/0051)
 function world(o: { readonly app?: true } = {}) {
 	const tracker =
 		o.app === true ? new FakeTracker('nightjar-ann[bot]').actFor('ann') : new FakeTracker('ann');
@@ -3880,7 +3880,7 @@ function withPublish(w: ReturnType<typeof world>, owner?: string) {
 	};
 }
 
-describe("queue --watch with Publish under a Nightjar App: the owner's review (docs/adr/0050)", () => {
+describe("queue --watch with Publish under a Nightjar App: the owner's review (docs/adr/0051)", () => {
 	it('asks the owner for a review of the draft it published', async () => {
 		const w = world({ app: true });
 		const p = withPublish(w, 'ann');
@@ -4196,7 +4196,7 @@ describe('the Stranded Features', () => {
 			readonly assignees?: readonly string[];
 			// the entries the run logged; the run's own by default
 			readonly entries?: readonly Decision[];
-			// a Nightjar App acts for ann, who wrote the note as herself before the App (docs/adr/0050)
+			// a Nightjar App acts for ann, who wrote the note as herself before the App (docs/adr/0051)
 			readonly app?: true;
 		} = {}
 	) {

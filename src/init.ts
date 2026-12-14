@@ -1378,7 +1378,7 @@ async function buildFirstFeature(
 	return code;
 }
 
-// What init says once a setup on GitHub checks out and no Nightjar App is set up (docs/adr/0050).
+// What init says once a setup on GitHub checks out and no Nightjar App is set up (docs/adr/0051).
 export const APP_OFFER =
 	'to have Nightjar act on GitHub as a bot of its own rather than as you, so GitHub notifies you of its drafts and you can approve them, run `nightjar app`';
 

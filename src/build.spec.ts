@@ -1897,7 +1897,7 @@ describe('buildFeature', () => {
 		});
 	});
 
-	describe("the owner's review of Nightjar's draft pull request (docs/adr/0050)", () => {
+	describe("the owner's review of Nightjar's draft pull request (docs/adr/0051)", () => {
 		// the signed-in `ann` is the App's bot here, acting for `maya`
 		const underApp = (world: World): World => {
 			world.tracker.actFor('maya');
@@ -12289,7 +12289,7 @@ describe('the Status note', () => {
 		expect(note).toContain(` · ${firstHeadline ?? ''}\n\nLogbook:`);
 	});
 
-	it("carries the owner's note from before a Nightjar App into the App's own, its headline under Earlier runs, and leaves the owner's as it was (docs/adr/0050)", async () => {
+	it("carries the owner's note from before a Nightjar App into the App's own, its headline under Earlier runs, and leaves the owner's as it was (docs/adr/0051)", async () => {
 		const bot = 'nightjar-ann[bot]';
 		const tracker = new FakeTracker(bot)
 			.actFor('ann')

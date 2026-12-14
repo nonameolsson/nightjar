@@ -1,16 +1,24 @@
 // Single checks, each run in-process on the facts it needs; doctor.spec.ts runs them all on a machine.
-import { describe, expect, it } from 'vitest';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { Adapters } from './adapters.js';
 import { runChecks } from './check-runner.js';
 import {
+	APP_CHECKS,
 	apiKeyCheck,
 	codeHostCheck,
 	issueStatusCheck,
+	signingCheck,
 	trackerCheck,
 	type CheckOptions
 } from './checks.js';
 import type { Config } from './config.js';
+import type { AppTokens } from './github/app-token.js';
+import { appKey } from './github/fake-app.js';
+import type { PersonConfig } from './person-config.js';
 
 const options = (over: Partial<CheckOptions> = {}): CheckOptions => ({
 	useApiKey: false,
@@ -159,5 +167,246 @@ describe('the issueStatus check', () => {
 			loaded: loaded(true)
 		});
 		expect(lines).toEqual([]);
+	});
+});
+
+let dir: string;
+beforeEach(() => {
+	dir = mkdtempSync(join(tmpdir(), 'nightjar-checks-'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('the Nightjar App checks (docs/adr/0051)', () => {
+	// the hour a token GitHub gave lasts until, in local time, as the line says it
+	const EXPIRES = new Date(2026, 10, 5, 10, 0).getTime();
+
+	// Adapters acting through App 1234 on `repos`, whose tokens answer as `over` says, else as an installed App does.
+	function acting(
+		keyFile: string,
+		over: Partial<AppTokens> = {},
+		repos: readonly string[] = ['o/app']
+	): Adapters {
+		const tokens = fromPartial<AppTokens>({
+			login: () => Promise.resolve('nightjar-ann[bot]'),
+			installation: () => Promise.resolve(42),
+			fresh: () => Promise.resolve({ token: 'ghs_1', expiresAt: EXPIRES }),
+			...over
+		});
+		return fromPartial({
+			app: {
+				setting: { id: 1234, keyFile, from: 'NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE' },
+				tokens,
+				repos
+			}
+		});
+	}
+	const person = (assignee?: string): PersonConfig =>
+		fromPartial(assignee === undefined ? {} : { assignee });
+
+	it('says where the App was set, its key, the login it acts as, its installation and a token for each repo', async () => {
+		const { keyFile } = appKey(dir);
+		const { lines, failed } = await runChecks(APP_CHECKS, options(), false, {
+			adapters: acting(keyFile, {}, ['o/app', 'o/lib']),
+			person: person('ann')
+		});
+		expect(failed).toBeNull();
+		expect(lines.map((l) => [l.name, l.status, l.detail])).toEqual([
+			['Nightjar App', 'ok', 'App 1234, set by NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE'],
+			['App key', 'ok', `${keyFile}, readable only by you`],
+			['App login', 'ok', 'acts as nightjar-ann[bot], building for ann'],
+			['App installation', 'ok', 'o/app, installation 42\no/lib, installation 42'],
+			[
+				'App token',
+				'ok',
+				'one for o/app, good until 10:00\none for o/lib, good until 10:00; renewed before it expires'
+			]
+		]);
+	});
+
+	it('says nothing without an App', async () => {
+		const { lines, failed } = await runChecks(APP_CHECKS, options(), false, {
+			adapters: fromPartial<Adapters>({}),
+			person: person('ann')
+		});
+		expect(lines).toEqual([]);
+		expect(failed).toBeNull();
+	});
+
+	it('fails a key file others can read, and one that is missing', async () => {
+		const { keyFile } = appKey(dir);
+		chmodSync(keyFile, 0o644);
+		const open = await runChecks(APP_CHECKS.slice(0, 2), options(), false, {
+			adapters: acting(keyFile)
+		});
+		expect(open.failed).toMatchObject({ name: 'App key', status: 'fail' });
+		expect(open.failed?.detail).toMatch(/can be read by others \(mode 644\): run `chmod 600 /);
+		const gone = await runChecks(APP_CHECKS.slice(0, 2), options(), false, {
+			adapters: acting(join(dir, 'gone.pem'))
+		});
+		expect(gone.failed?.detail).toMatch(/gone\.pem is missing/);
+	});
+
+	it('says only that a key is there on Windows, whose file modes say nothing of who reads it', async () => {
+		const { keyFile } = appKey(dir);
+		const { lines } = await runChecks(
+			APP_CHECKS.slice(1, 2),
+			options({ os: { platform: 'win32', kernel: '' } }),
+			false,
+			{ adapters: acting(keyFile) }
+		);
+		expect(lines).toEqual([{ name: 'App key', status: 'ok', detail: keyFile, summary: null }]);
+	});
+
+	it('fails without an assignee, as the App is no person whose Features to build', async () => {
+		const { keyFile } = appKey(dir);
+		const { failed } = await runChecks(APP_CHECKS, options(), false, {
+			adapters: acting(keyFile),
+			person: person()
+		});
+		expect(failed).toMatchObject({ name: 'App login', status: 'fail' });
+		expect(failed?.detail).toMatch(
+			/^Nightjar acts on GitHub as nightjar-ann\[bot\], which is no person, .*set "assignee" in .*config\.json to your GitHub login\.$/
+		);
+	});
+
+	it('fails the login GitHub would not give', async () => {
+		const { keyFile } = appKey(dir);
+		const { failed } = await runChecks(APP_CHECKS, options(), false, {
+			adapters: acting(keyFile, {
+				login: () => Promise.reject(new Error('GitHub refused to read the Nightjar App: HTTP 401'))
+			}),
+			person: person('ann')
+		});
+		expect(failed).toEqual({
+			name: 'App login',
+			status: 'fail',
+			detail: 'GitHub refused to read the Nightjar App: HTTP 401',
+			summary: null
+		});
+	});
+
+	it('fails each repo the App is not installed on, names them all, and then asks for no token', async () => {
+		const { keyFile } = appKey(dir);
+		let asked = false;
+		const { lines } = await runChecks(APP_CHECKS, options(), false, {
+			adapters: acting(
+				keyFile,
+				{
+					installation: (repo: string) =>
+						repo === 'o/app'
+							? Promise.resolve(42)
+							: Promise.reject(new Error(`the Nightjar App 1234 is not installed on ${repo}`)),
+					fresh: () => {
+						asked = true;
+						return Promise.resolve({ token: 'ghs_1', expiresAt: EXPIRES });
+					}
+				},
+				['o/app', 'o/lib', 'o/web']
+			),
+			person: person('ann')
+		});
+		expect(lines.find((l) => l.name === 'App installation')).toEqual({
+			name: 'App installation',
+			status: 'fail',
+			detail:
+				'the Nightjar App 1234 is not installed on o/lib\nthe Nightjar App 1234 is not installed on o/web',
+			summary: null
+		});
+		expect(lines.map((l) => l.name)).not.toContain('App token');
+		expect(asked).toBe(false);
+	});
+
+	it("fails GitHub's refusal of a token", async () => {
+		const { keyFile } = appKey(dir);
+		const { failed } = await runChecks(APP_CHECKS, options(), false, {
+			adapters: acting(keyFile, {
+				fresh: () =>
+					Promise.reject(new Error('GitHub refused to get an installation token: HTTP 403'))
+			}),
+			person: person('ann')
+		});
+		expect(failed).toMatchObject({
+			name: 'App token',
+			detail: 'GitHub refused to get an installation token: HTTP 403'
+		});
+	});
+});
+
+describe('the git signing check', () => {
+	// git reads only this folder's own config file: no system one, and no repo around the folder
+	function git(config: string): CheckOptions {
+		const global = join(dir, 'gitconfig');
+		writeFileSync(global, config);
+		return options({
+			cwd: dir,
+			env: {
+				PATH: process.env.PATH,
+				HOME: dir,
+				GIT_CONFIG_GLOBAL: global,
+				GIT_CONFIG_NOSYSTEM: '1',
+				GIT_CEILING_DIRECTORIES: dirname(dir)
+			}
+		});
+	}
+	const SIGNS = '[commit]\n\tgpgsign = true\n';
+	// Adapters whose Code host says whether its rules require signed commits, and keeps the branch it was asked of
+	function rules(required: () => Promise<boolean>) {
+		const asked: string[] = [];
+		const adapters = fromPartial<Adapters>({
+			requiresSignedCommits: (branch: string) => {
+				asked.push(branch);
+				return required();
+			}
+		});
+		return { adapters, asked };
+	}
+
+	it("fails where the repo's rules require signed commits and git here does not sign, asking of the default branch", async () => {
+		const { adapters, asked } = rules(() => Promise.resolve(true));
+		const { failed } = await runChecks([signingCheck], git(''), false, { root: dir, adapters });
+		expect(failed).toMatchObject({ name: 'git signing', status: 'fail' });
+		expect(failed?.detail).toMatch(
+			/^the repo requires signed commits, but git here does not sign: set commit\.gpgsign to true/
+		);
+		// a folder with no origin names no default branch
+		expect(asked).toEqual(['main']);
+	});
+
+	it("fails where the repo's rules require signed commits and git is set to sign but cannot", async () => {
+		const { adapters } = rules(() => Promise.resolve(true));
+		const { failed } = await runChecks([signingCheck], git(SIGNS), false, { root: dir, adapters });
+		expect(failed?.detail).toBe(
+			'the repo requires signed commits, and git cannot sign a commit here: unlock or install the signing key, then run again.'
+		);
+	});
+
+	it('gives a repo that does not require signed commits no failing line, and counts a rule it cannot read as none', async () => {
+		for (const required of [
+			() => Promise.resolve(false),
+			() => Promise.reject(new Error('HTTP 403'))
+		]) {
+			const { adapters } = rules(required);
+			const { lines } = await runChecks([signingCheck], git(''), false, { root: dir, adapters });
+			expect(lines).toEqual([
+				{
+					name: 'git signing',
+					status: 'ok',
+					detail: 'commits unsigned',
+					summary: 'commits unsigned'
+				}
+			]);
+		}
+	});
+
+	it('reads no rules where the Code host cannot, and fails only a git that is set to sign and cannot', async () => {
+		const plain = await runChecks([signingCheck], git(''), false, {
+			root: dir,
+			adapters: fromPartial<Adapters>({})
+		});
+		expect(plain.lines.map((l) => [l.status, l.detail])).toEqual([['ok', 'commits unsigned']]);
+		const locked = await runChecks([signingCheck], git(SIGNS), false, { root: dir });
+		expect(locked.failed?.detail).toBe(
+			'git cannot sign a commit; unlock your signing key and run again.'
+		);
 	});
 });

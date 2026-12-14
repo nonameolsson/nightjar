@@ -1152,7 +1152,7 @@ async function postComment(
 }
 
 // The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is, the Feature's.
-// With a Nightjar App acting for an owner (`Tracker.owner`, passed as `owner`), it opens with an @mention of them, as GitHub notifies a person of another login's mention and never of their own act (docs/adr/0050).
+// With a Nightjar App acting for an owner (`Tracker.owner`, passed as `owner`), it opens with an @mention of them, as GitHub notifies a person of another login's mention and never of their own act (docs/adr/0051).
 const askText = (feature: ItemId, ask: Ask, session: string | null, owner?: string): string =>
 	waitingCommentText({
 		...ask,
@@ -1517,7 +1517,7 @@ async function tryStatusNote(
 	const at = deps.now().toISOString();
 	const beginning = newRuns.get(tracker)?.has(feature.id) === true;
 	try {
-		// the history is the note's own: what it holds now stays, and a new run adds the headline it replaces; a Nightjar App carries over the owner's note from before it into its own (docs/adr/0050)
+		// the history is the note's own: what it holds now stays, and a new run adds the headline it replaces; a Nightjar App carries over the owner's note from before it into its own (docs/adr/0051)
 		const found = statusNoteOf(
 			await tracker.comments(feature.id),
 			await tracker.me(),
@@ -1624,7 +1624,7 @@ async function markDraft(
 	}
 }
 
-// Asks `reviewer`, the owner a Nightjar App acts for, to review Nightjar's own draft, so the Code host notifies them (docs/adr/0050): `request` is the Code host's call. A refusal is said and written to the Logbook (`when` says at which end of the draft's life), and the build goes on; it is no owed write and no fault. A Rate limit is thrown, so the run Pauses.
+// Asks `reviewer`, the owner a Nightjar App acts for, to review Nightjar's own draft, so the Code host notifies them (docs/adr/0051): `request` is the Code host's call. A refusal is said and written to the Logbook (`when` says at which end of the draft's life), and the build goes on; it is no owed write and no fault. A Rate limit is thrown, so the run Pauses.
 export async function askForReview(
 	deps: Pick<Deps, 'say'>,
 	o: {

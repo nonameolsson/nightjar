@@ -1,4 +1,4 @@
-// A Nightjar App's tokens (docs/adr/0050): a JWT signed with the App's private key, swapped for each repo's installation token, kept and renewed before it expires. It calls GitHub through the `request` seam, as gh cannot send a JWT; `appGh` hands each gh call its repo's token.
+// A Nightjar App's tokens (docs/adr/0051): a JWT signed with the App's private key, swapped for each repo's installation token, kept and renewed before it expires. It calls GitHub through the `request` seam, as gh cannot send a JWT; `appGh` hands each gh call its repo's token.
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';

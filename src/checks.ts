@@ -269,7 +269,7 @@ const adaptersCheck = check({
 	})
 });
 
-// The Nightjar App (docs/adr/0050): with one set up, each line below refuses the start where it fails, as no GitHub call may fall back to the person's gh login. Without one they say nothing.
+// The Nightjar App (docs/adr/0051): with one set up, each line below refuses the start where it fails, as no GitHub call may fall back to the person's gh login. Without one they say nothing.
 const appSettingCheck = check({
 	name: 'Nightjar App',
 	needs: ['adapters'],
@@ -372,7 +372,7 @@ const appTokenCheck = check({
 const clock = (at: Date): string =>
 	`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 
-const APP_CHECKS = [
+export const APP_CHECKS = [
 	appSettingCheck,
 	appKeyCheck,
 	appLoginCheck,
@@ -660,7 +660,7 @@ const claudeCheck = check({
 	}
 });
 
-const signingCheck = check({
+export const signingCheck = check({
 	name: 'git signing',
 	needs: ['root'],
 	run: async ({ root, adapters }, o) => {

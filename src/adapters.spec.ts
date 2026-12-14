@@ -89,7 +89,7 @@ describe('makeAdapters', () => {
 		);
 	});
 
-	it("gives the GitHub Tracker config.json's assignee as its owner under a Nightjar App, and none without one (docs/adr/0050)", async () => {
+	it("gives the GitHub Tracker config.json's assignee as its owner under a Nightjar App, and none without one (docs/adr/0051)", async () => {
 		const folder = join(dir, '.config', 'nightjar');
 		mkdirSync(folder, { recursive: true });
 		writeFileSync(join(folder, 'config.json'), JSON.stringify({ assignee: 'ann' }));

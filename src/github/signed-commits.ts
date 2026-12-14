@@ -1,4 +1,4 @@
-// Whether GitHub's rules for a branch require signed commits, which `doctor` holds a server's git to (docs/adr/0050).
+// Whether GitHub's rules for a branch require signed commits, which `doctor` holds a server's git to (docs/adr/0051).
 import { z } from 'zod';
 import { GitHubApi, type GhRunner } from './api.js';
 

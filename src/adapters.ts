@@ -60,7 +60,7 @@ export interface Adapters {
 	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
 	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
 	readonly sibling?: (repo: string) => SiblingRepo;
-	// the Nightjar App every GitHub call goes through (docs/adr/0050), for doctor to check; left out without one, or where no Adapter is GitHub's
+	// the Nightjar App every GitHub call goes through (docs/adr/0051), for doctor to check; left out without one, or where no Adapter is GitHub's
 	readonly app?: AppReach;
 	// whether the Code host's rules require signed commits on a branch, for `doctor`; left out where the Adapter cannot read them: only GitHub's can
 	readonly requiresSignedCommits?: (branch: string) => Promise<boolean>;
@@ -149,7 +149,7 @@ interface Machine {
 	readonly ghFor: (repo: string) => GhRunner;
 	// the Nightjar App's bot login, for the GitHub Adapters to read in place of `user`; undefined without an App
 	readonly actingLogin: () => (() => Promise<string>) | undefined;
-	// the person the Nightjar App acts for, config.json's assignee, whose own Status notes from before the App are still the Features' (docs/adr/0050); undefined without an App, or with no assignee, which doctor refuses
+	// the person the Nightjar App acts for, config.json's assignee, whose own Status notes from before the App are still the Features' (docs/adr/0051); undefined without an App, or with no assignee, which doctor refuses
 	readonly owner: () => string | undefined;
 	// the Nightjar App's token for GitHub repo `repo`, which the push carries as a header; undefined without an App, when git pushes with its own credentials
 	readonly pushToken: (repo: string) => (() => Promise<string>) | undefined;

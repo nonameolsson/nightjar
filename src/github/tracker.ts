@@ -610,7 +610,7 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		return url.success ? url.data.html_url : undefined;
 	}
 
-	// Every page of the comments is read, so a note made among more than one page's worth is still found. A note the owner wrote before a Nightjar App acted for them is never edited: the App posts its own, which the caller carried the old note's Earlier runs into (docs/adr/0050).
+	// Every page of the comments is read, so a note made among more than one page's worth is still found. A note the owner wrote before a Nightjar App acted for them is never edited: the App posts its own, which the caller carried the old note's Earlier runs into (docs/adr/0051).
 	async statusNote(id: ItemId, body: string): Promise<void> {
 		const n = issue(id);
 		const me = await this.signedIn();

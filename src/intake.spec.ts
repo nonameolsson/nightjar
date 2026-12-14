@@ -292,7 +292,7 @@ describe('intake', () => {
 		expect(tracker.said(id)).toEqual([]);
 	});
 
-	it(`carries the owner's Status note from before a Nightjar App into the App's own with the "happened again" line, and leaves the owner's as it was (docs/adr/0050)`, async () => {
+	it(`carries the owner's Status note from before a Nightjar App into the App's own with the "happened again" line, and leaves the owner's as it was (docs/adr/0051)`, async () => {
 		await start();
 		await post(event('k-1'));
 		const id = features()[0]?.id ?? '';

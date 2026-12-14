@@ -105,7 +105,7 @@ export interface Account {
 export interface Tracker {
 	// true when the Tracker can tell whether an issue has sub-issues, so an issue with none and no parent is a lone issue, a Feature of one Ticket; left out, it lists no such issue and builds nothing for one
 	readonly loneIssues?: boolean;
-	// the person Nightjar acts for when `me` is another login: config.json's `assignee` under a Nightjar App, whose bot `me` gives (docs/adr/0050). A Status note this person wrote, marker and footer both, is the Feature's until Nightjar writes its own (`statusNoteOf`). The comment that says a Feature waits on a person opens with an @mention of this person, and the Code host is asked to request their review of each draft (`CodeHost.requestReview`), as the acts of `me` never notify them. Left out where `me` is the person.
+	// the person Nightjar acts for when `me` is another login: config.json's `assignee` under a Nightjar App, whose bot `me` gives (docs/adr/0051). A Status note this person wrote, marker and footer both, is the Feature's until Nightjar writes its own (`statusNoteOf`). The comment that says a Feature waits on a person opens with an @mention of this person, and the Code host is asked to request their review of each draft (`CodeHost.requestReview`), as the acts of `me` never notify them. Left out where `me` is the person.
 	readonly owner?: string;
 	// the login Nightjar acts as: the signed-in person, or a Nightjar App's bot
 	me(): Promise<string>;
@@ -193,7 +193,7 @@ export const STATUS_MARKER = '<!-- nightjar:status -->';
 // Whether a comment's body is a Status note: it opens with the marker.
 export const isStatusNote = (body: string): boolean => body.trimStart().startsWith(STATUS_MARKER);
 
-// The Feature's Status note among its comments, oldest first: the first one `me`, the login Nightjar acts as, wrote, as the Adapter edits that one. Without one, the first that `owner` wrote with the marker and the footer: the note Nightjar wrote as its person before a Nightjar App acted for them (docs/adr/0050), which the App's next note carries over and never edits. Pass `tracker.owner`; left out, only `me`'s note counts.
+// The Feature's Status note among its comments, oldest first: the first one `me`, the login Nightjar acts as, wrote, as the Adapter edits that one. Without one, the first that `owner` wrote with the marker and the footer: the note Nightjar wrote as its person before a Nightjar App acted for them (docs/adr/0051), which the App's next note carries over and never edits. Pass `tracker.owner`; left out, only `me`'s note counts.
 export function statusNoteOf<C extends Pick<Comment, 'author' | 'body'>>(
 	comments: readonly C[],
 	me: string,

@@ -15,7 +15,7 @@ export class GitHubTrust {
 		private readonly api: GitHubApi,
 		// factory.json's trusted list; when set it replaces the write-access default
 		private readonly trusted?: readonly string[],
-		// a Nightjar App's bot, the login Nightjar acts as (docs/adr/0050); left out without an App, where Nightjar acts as the person
+		// a Nightjar App's bot, the login Nightjar acts as (docs/adr/0051); left out without an App, where Nightjar acts as the person
 		private readonly bot?: () => Promise<string>
 	) {}
 

@@ -57,7 +57,7 @@ function overriding<T extends object>(target: T, over: object): T {
 	});
 }
 
-// `app`: Nightjar acts through a Nightjar App's bot for ann, who wrote the note before the App (docs/adr/0050)
+// `app`: Nightjar acts through a Nightjar App's bot for ann, who wrote the note before the App (docs/adr/0051)
 function world(o: { readonly signals?: readonly Signal[]; readonly app?: true } = {}) {
 	const tracker =
 		o.app === true

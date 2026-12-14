@@ -244,7 +244,7 @@ export interface PublishPass {
 	readonly conflicts?: boolean;
 	// how long a draft's head commit with no Pull checks waits before it counts as green; NO_CHECKS_WAIT_MS when left out
 	readonly noChecksMs?: number;
-	// asks the owner a Nightjar App acts for to review a draft just published, so the Code host notifies them (docs/adr/0050); left out where Nightjar acts as the owner or the Code host cannot ask
+	// asks the owner a Nightjar App acts for to review a draft just published, so the Code host notifies them (docs/adr/0051); left out where Nightjar acts as the owner or the Code host cannot ask
 	readonly review?: {
 		readonly reviewer: string;
 		readonly request: (draft: NightjarDraft) => Promise<void>;

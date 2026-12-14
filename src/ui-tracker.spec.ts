@@ -114,7 +114,7 @@ describe('readUpcoming', () => {
 		expect(got.queue).toEqual([{ id: '1', title: 'Saved filters' }]);
 	});
 
-	it("reads a waiting Feature's Status note from the owner's login while a Nightjar App has written none of its own (docs/adr/0050)", async () => {
+	it("reads a waiting Feature's Status note from the owner's login while a Nightjar App has written none of its own (docs/adr/0051)", async () => {
 		const tracker = new FakeTracker('nightjar-ann[bot]', () => at)
 			.actFor('ann')
 			.add({ id: '4', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });

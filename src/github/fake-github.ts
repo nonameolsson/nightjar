@@ -282,7 +282,7 @@ export class FakeGitHub {
 		readonly person: string
 	) {}
 
-	// From now on a call that carries an installation token comments, reviews, replies and edits as `bot`, a Nightjar App's (docs/adr/0050).
+	// From now on a call that carries an installation token comments, reviews, replies and edits as `bot`, a Nightjar App's (docs/adr/0051).
 	asApp(bot: string): void {
 		this.bot = bot;
 	}
@@ -642,7 +642,7 @@ export class FakeGitHub {
 			return failed('To get started with GitHub CLI, please run:  gh auth login');
 		}
 		if (method === 'GET' && path === 'user') {
-			// an installation token reads no `user` (docs/adr/0050)
+			// an installation token reads no `user` (docs/adr/0051)
 			if (call.token !== undefined) {
 				return failed('gh: Resource not accessible by integration (HTTP 403)');
 			}
