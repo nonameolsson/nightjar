@@ -1337,7 +1337,12 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('<li class="built"><i class="egg built"></i>');
 		expect(page).toContain('Webhooks');
 		expect(page).toContain('Facets <small>needs info</small>');
-		expect(page).toContain('<h2>Current build</h2>');
+		// the Overview's section is named for the Standing, as the Mat is
+		expect(page).toContain('<section id="current"><h2>Building</h2>');
+		expect(page).not.toContain('Current build');
+		// a Ticket not yet started is "not started" in the Key, never "waiting", beside Waiting on you
+		expect(page).toContain('<i class="slot"></i>not started</span>');
+		expect(page).not.toContain('<i class="slot"></i>waiting');
 		const board = page.split('<div class="board">')[1]?.split('<div class="table">')[0] ?? '';
 		const card =
 			board
@@ -1703,7 +1708,7 @@ describe('nightjar ui board', () => {
 		await open();
 		alive = false;
 		const page = (await get('/')).text;
-		for (const word of ['built', 'building', 'needs a person', 'waiting'])
+		for (const word of ['built', 'building', 'needs a person', 'not started'])
 			expect(page).toContain(`</i>${word}</span>`);
 		expect(page).toContain('<section class="mat" data-state="queue"');
 		for (const state of ['waiting', 'building', 'queue'])
@@ -2400,8 +2405,17 @@ describe('nightjar ui Table', () => {
 		const page = (await get('/')).text;
 		expect(page).toContain('<a href="#table" data-view="table">Table</a>');
 		const table = await tableHtml();
-		for (const name of ['Id', 'Title', 'State', 'Time', 'Cost', 'Outcome'])
-			expect(table).toContain(`data-sort="${name.toLowerCase()}">${name}</button>`);
+		for (const [key, name] of [
+			['id', 'Id'],
+			['title', 'Title'],
+			['state', 'Standing'],
+			['time', 'Time'],
+			['cost', 'Cost'],
+			['outcome', 'Outcome']
+		])
+			expect(table).toContain(`data-sort="${key}">${name}</button>`);
+		// the column holds the Standing, so it never reads "State"
+		expect(table).not.toContain('>State</button>');
 		const ids = [...table.matchAll(/<tr data-state="(\w+)"[^>]*data-id="(\d+)"/g)].map(
 			(m) => `${m[1] ?? ''}:${m[2] ?? ''}`
 		);
@@ -2562,9 +2576,9 @@ describe('nightjar ui Table', () => {
 		const buttons = [...group.matchAll(/data-pick="(\w+)">([^<]*)</g)];
 		expect(buttons.map((m) => `${m[1] ?? ''}:${m[2] ?? ''}`)).toEqual([
 			'any:Any',
-			'completed:Completed',
+			'completed:Draft opened',
 			'failed:Failed',
-			'waiting:Needs a person'
+			'waiting:Handed back'
 		]);
 		expect(group).toContain('class="chips-label">Outcome</span>');
 		// they are buttons, so a keyboard reaches and presses them
@@ -2697,11 +2711,11 @@ describe('nightjar ui last seven days', () => {
 		statusAt(at).doing({ kind: 'idle', nextPollAt: at.toISOString() });
 
 		const overview = panels().split('<div class="overview">')[1] ?? '';
-		// it comes first, before the Current build
+		// it comes first, before Building
 		expect(overview.startsWith('<section id="week"><h2 title="')).toBe(true);
 		expect(overview).toContain('>Last seven days</h2>');
 		const week = weekOf();
-		expect(week).toContain('<b>1</b> Feature completed');
+		expect(week).toContain('<b>1</b> Feature opened a draft');
 		expect(week).toContain('<b>1</b> Feature failed');
 		// the failed Feature was handed back too, and counts as failed alone
 		expect(week).toContain('<b>1</b> Feature handed back');
@@ -2714,22 +2728,29 @@ describe('nightjar ui last seven days', () => {
 			expect(week).toMatch(new RegExp(`<a class="count" href="#panels" data-goto="${pick}">`));
 		expect(week.match(/<a /g)).toHaveLength(3);
 		// each link says what the Table will show, which is not the week's alone
-		expect(week).toContain('<span class="sr">, show every completed Feature in the Table</span>');
-		expect(week).toContain('<span class="sr">, show every failed Feature in the Table</span>');
 		expect(week).toContain(
-			'<span class="sr">, show the Features that need a person now in the Table</span>'
+			'<span class="sr">, show every Feature that opened a draft, from any day, in the Table</span>'
+		);
+		expect(week).toContain(
+			'<span class="sr">, show every failed Feature, from any day, in the Table</span>'
+		);
+		expect(week).toContain(
+			'<span class="sr">, show the Features handed back that need a person now, from any day, in the Table</span>'
 		);
 		// how they are counted is a tooltip on the heading, not a paragraph
 		expect(week).toContain('A count opens the Table filtered by its outcome, of any day.');
 		expect(week).not.toContain('<p class="meta">');
 		// words carry the meaning, not a colour
-		expect(week).toContain('Features completed');
+		expect(week).toContain('Features opened a draft');
 		expect(week).toContain('Features failed');
+		expect(week).toContain('Features handed back');
+		// the old word is gone from what a person reads (the key `completed` only names the filter)
+		expect(week.replace(/data-goto="\w+"/g, '')).not.toContain('completed');
 	});
 
 	it('shows zeros, not an error, for a repo with no ledger and no status', () => {
 		const week = weekOf();
-		expect(week).toContain('<b>0</b> Features completed');
+		expect(week).toContain('<b>0</b> Features opened a draft');
 		expect(week).toContain('<b>0</b> Features failed');
 		expect(week).toContain('<b>0</b> Features handed back');
 		expect(week).toContain('<li><b>$0.00</b> spent</li>');
@@ -2884,8 +2905,8 @@ describe('nightjar ui page, more', () => {
 			building();
 			await open();
 			const page = (await get('/')).text;
-			expect(page).toContain('<i class="slot"></i>waiting');
-			expect(page).not.toContain('<i class="egg waiting"></i>waiting');
+			expect(page).toContain('<i class="slot"></i>not started');
+			expect(page).not.toContain('<i class="egg waiting"></i>not started');
 		});
 
 		it('lets a keyboard scroll the Table', async () => {

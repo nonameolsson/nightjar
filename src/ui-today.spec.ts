@@ -1,4 +1,4 @@
-// Today, the landing view of `nightjar ui`: Your move, Done since you left, Running, over a Code host stand-in.
+// Today, the landing view of `nightjar ui`: Your move, Done since you left, Building, over a Code host stand-in.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,10 +116,13 @@ const ids = (part: string, attr = 'data-id') =>
 	[...part.matchAll(new RegExp(`<article[^>]* ${attr}="([^"]+)"`, 'g'))].map((m) => m[1]);
 
 describe('Today', () => {
-	it('opens on three bands in the order a person comes back to them: Your move, Done, Running', async () => {
+	it('opens on three bands in the order a person comes back to them: Your move, Done, Building', async () => {
 		const html = await page();
 		const bands = [...todayOf(html).matchAll(/<section class="band" data-band="(\w+)"/g)];
 		expect(bands.map((m) => m[1])).toEqual(['yours', 'done', 'running']);
+		// the third band is named for the Standing it holds, as the Board's Mat is, never "Running"
+		expect(bandOf(html, 'running')).toContain('<h2 id="band-running">Building</h2>');
+		expect(todayOf(html)).not.toContain('>Running<');
 		// it comes before the other views, and no other view repeats its first band as a line of its own
 		expect(html.indexOf('<div class="today">')).toBeLessThan(html.indexOf('<div class="board">'));
 		expect(html).not.toContain('id="yours"');
@@ -180,7 +183,7 @@ describe('Today', () => {
 		expect(done).not.toContain('data-done="merged"');
 	});
 
-	it('says in Running what the run is doing where no card does, then the Queue in a line', async () => {
+	it('says in Building what the run is doing where no card does, then the Queue in a line', async () => {
 		const html = await page();
 		const off = bandOf(html, 'running');
 		expect(off).toContain('Nightjar is off, so nothing is being built.');

@@ -457,12 +457,12 @@ function cards(view: FactoryView, all: Features, lists: Lists): Html {
 	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${view.builtToday}</b></div>${yourMoveStat(all, lists)}</section>`;
 }
 
-// What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
+// What the Table can be filtered to, in the words of its buttons, which are the Build states' words (`BUILD_STATE_WORDS`); the page script reads the keys from here. The keys stay as saved filters hold them: `completed` is Draft opened, `waiting` is Handed back.
 const OUTCOMES = [
 	['any', 'Any'],
-	['completed', 'Completed'],
+	['completed', 'Draft opened'],
 	['failed', 'Failed'],
-	['waiting', 'Needs a person']
+	['waiting', 'Handed back']
 ] as const;
 
 // The last seven local days, which the Overview opens with. A count of Features is a link to the Table's outcome filter; the dollars are not, as no Feature is one.
@@ -473,9 +473,19 @@ function week(view: FactoryView): Html {
 		html`<li><a class="count" href="#panels" data-goto="${pick}"><b>${n}</b> ${n === 1 ? 'Feature' : 'Features'} ${what}<span class="sr">, show ${shows} in the Table</span></a></li>`;
 	return joinHtml([
 		html`<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">`,
-		count(w.completed, 'completed', html`completed`, html`every completed Feature`),
-		count(w.failed, 'failed', html`failed`, html`every failed Feature`),
-		count(w.handed, 'waiting', html`handed back`, html`the Features that need a person now`),
+		count(
+			w.completed,
+			'completed',
+			html`opened a draft`,
+			html`every Feature that opened a draft, from any day,`
+		),
+		count(w.failed, 'failed', html`failed`, html`every failed Feature, from any day,`),
+		count(
+			w.handed,
+			'waiting',
+			html`handed back`,
+			html`the Features handed back that need a person now, from any day,`
+		),
 		html`<li><b>${escape(dollars(w.spentUsd))}</b> spent</li></ul></section>`
 	]);
 }
@@ -561,7 +571,7 @@ function current(view: FactoryView, links: Links): Html {
 		builds.length === 0
 			? html`<p class="empty">nothing is being built</p>`
 			: joinHtml(builds.map(one));
-	return html`<section id="current"><h2>Current build</h2>${body}</section>`;
+	return html`<section id="current"><h2>Building</h2>${body}</section>`;
 }
 
 // A reason, after a comma; nothing without one
@@ -2114,7 +2124,7 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links, place = ''
 	return html`<div class="help" id="help-${escape(place)}${escape(card.id)}" hidden><ol>${joinHtml(steps.map((x) => html`<li>${x}</li>`))}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
-const LEGEND = html`<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>waiting</span><span><span class="mover you"><i class="mv"></i></span>you move next</span><span><span class="mover nightjar"><i class="mv"></i></span>Nightjar moves next</span></p>`;
+const LEGEND = html`<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>not started</span><span><span class="mover you"><i class="mv"></i></span>you move next</span><span><span class="mover nightjar"><i class="mv"></i></span>Nightjar moves next</span></p>`;
 
 function board(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
 	const on = running(view);
@@ -2242,7 +2252,7 @@ function todayDone(all: Features, links: Links): Html {
 	]);
 }
 
-// What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
+// What the run is doing, in words, where Building has no card to say it: off, stopped, paused, or waiting for its next poll
 function runSaid(view: FactoryView, builds: number): Html {
 	const state = runState(view);
 	// how to start it again is the run header's to say, on every view
@@ -2287,7 +2297,7 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
 	return joinHtml([
 		html`<section class="band" data-band="running" aria-labelledby="band-running">`,
-		bandHead(html`running`, html`Running`, on ? all.building.length : null),
+		bandHead(html`running`, html`Building`, on ? all.building.length : null),
 		runSaid(view, all.building.length),
 		cards === '' ? html`` : html`<div class="lines">${cards}</div>`,
 		queueLine(all, lists, links),
@@ -2295,7 +2305,7 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	]);
 }
 
-// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running).
+// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Building).
 function today(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
 	return html`<div class="today">${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
 }
@@ -2326,7 +2336,7 @@ const STATES = STANDINGS.map((s) => [s, escape(STANDING_WORDS[s])] as const);
 const COLUMNS = [
 	['id', 'Id'],
 	['title', 'Title'],
-	['state', 'State'],
+	['state', 'Standing'],
 	['time', 'Time'],
 	['cost', 'Cost'],
 	['outcome', 'Outcome'],
