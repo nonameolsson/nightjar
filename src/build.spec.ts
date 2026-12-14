@@ -2649,7 +2649,13 @@ describe('buildFeature', () => {
 				feature: '1',
 				ticket: null,
 				why: 'it built nothing',
-				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false }),
+				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+					waiting: [
+						{ id: '2', title: 'Share the function', why: 'needs info' },
+						{ id: '3', title: 'Use it in marks', why: 'blocked by', blocker: '2' }
+					],
+					red: false
+				}),
 				// the Feature waits on its Ticket's questions, so its Cause is theirs
 				cause: 'question'
 			}
@@ -2814,7 +2820,7 @@ describe('buildFeature', () => {
 			ticket: null,
 			why: 'the check fails after #2',
 			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-				waiting: true,
+				waiting: [{ id: '3', title: 'Use it in marks', why: 'not reached' }],
 				red: true,
 				check: { command: 'make check', branch: 'factory/1-one-escape' }
 			}),
@@ -2823,6 +2829,11 @@ describe('buildFeature', () => {
 		});
 		expect(handedCauses(world).at(-1)).toBe('check');
 		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
+		// #3 was only not reached: it needs nothing from a person, so the step sends no one to its comments
+		const comment = world.tracker.said('1')[0] ?? '';
+		expect(comment).not.toContain('Deal with');
+		expect(comment).toContain('#3 is built on the next Go; nothing to do for it.');
+		expect(comment).toContain('Run `make check` on the branch `factory/1-one-escape`');
 	});
 
 	// the Logbook's entries of the limit that ended the fix rounds
@@ -4187,7 +4198,11 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: null,
 			why: 'the check could not run after #2',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true, broken: true }),
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+				waiting: [{ id: '3', title: 'Use it in marks', why: 'not reached' }],
+				red: true,
+				broken: true
+			}),
 			// a check that could not start is the machine's, not the code's
 			cause: 'machine'
 		});
@@ -6362,7 +6377,7 @@ describe('the next step in each comment', () => {
 		const world = makeWorld();
 		world.acts['2'] = 'ask';
 		await buildFeature(deps(world), setup(world), '1');
-		expect(said(world, '1')).toContain('waiting Tickets');
+		expect(said(world, '1')).toContain('Deal with #2 above');
 	});
 
 	it('sends a person from a red check to the branch, not to a waiting Ticket', async () => {
@@ -13053,7 +13068,10 @@ describe('the Status note', () => {
 		expect(note).toContain('- #3 Use it in marks: waiting, needs info');
 		expect(note).toContain('**Next step**');
 		const comment = world.tracker.said('1')[0] ?? '';
-		const next = featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false });
+		const next = featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+			waiting: [{ id: '3', title: 'Use it in marks', why: 'needs info' }],
+			red: false
+		});
 		expect(comment).toContain(nextStepText(next));
 		expect(note).toContain(nextStepText(next));
 	});

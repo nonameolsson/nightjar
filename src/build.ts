@@ -3478,7 +3478,7 @@ class FeatureRun {
 				return { kind: 'paused', ...paused };
 			}
 			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left.length > 0,
+				waiting: left,
 				red: false
 			});
 			const why =
@@ -3743,7 +3743,7 @@ class FeatureRun {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const branch = this.tree.at.branch;
 			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left.length > 0,
+				waiting: left,
 				red: red !== null,
 				broken: red?.broken === true,
 				check: { command: this.setup.check, branch }
