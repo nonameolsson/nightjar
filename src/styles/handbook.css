@@ -127,13 +127,20 @@
 .prose li + li { margin-top: var(--space-1); }
 .prose li.task { list-style: none; margin-left: -22px; }
 .prose a { color: var(--accent); text-underline-offset: 3px; }
-/* a term's first use in a section (ADR 0053): the text's own colour on a dotted Muted underline, so a section of them still reads as prose and a link stays the accent; pointed at, the underline goes solid. Its definition shows by the word on Paper with the pop shadow, as How this works does, and a definition a link opened takes the heading's fading wash */
+/* a term's first use in a section (ADR 0053): the text's own colour on a dotted Muted underline, so a section of them still reads as prose and a link stays the accent; pointed at, the underline goes solid, and a term this browser has shown loses it until then. Its definition shows by the word on Surface 2 under the pop shadow, its own ring the box's edge; at 480px and below it stands at the window's foot. A definition a link opened keeps a tint of the accent after the heading's fading wash */
 .prose a.term { color: inherit; text-decoration: underline dotted var(--muted); text-decoration-thickness: 1px; }
+.prose a.term.read { text-decoration-color: transparent; }
 .prose a.term:hover { text-decoration-color: currentColor; text-decoration-style: solid; }
-.term-tip { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-pop); color: var(--ink); font-size: var(--text-md); line-height: 1.5; margin: 0; max-width: min(360px, calc(100vw - 16px)); padding: var(--space-2) var(--space-3); position: fixed; z-index: 40; }
+.prose a.term:focus-visible { border-radius: 3px; outline-offset: 1px; }
+.term-tip { background: var(--surface-2); border-radius: 8px; box-shadow: var(--shadow-pop); color: var(--ink); font-size: var(--text-md); line-height: 1.5; margin: 0; max-width: min(360px, calc(100vw - 16px)); padding: var(--space-2) var(--space-3); position: fixed; z-index: 40; }
 .term-tip[hidden] { display: none; }
-.prose li[id^="term-"] { scroll-margin-top: var(--space-4); }
-.prose li[id^="term-"]:target { animation: hb-target 1.6s ease-out; border-radius: 4px; }
+.term-tip code { font-family: var(--mono); font-size: var(--text-sm); }
+.term-tip-more { color: var(--muted); display: block; font-size: var(--text-sm); margin-top: var(--space-1); }
+.term-tip-sheet { border-radius: 12px; bottom: var(--space-2); left: var(--space-2); max-width: none; padding: var(--space-3) var(--space-4); right: var(--space-2); }
+.prose li[id^="term-"] { scroll-margin-top: 30vh; }
+.prose li[id^="term-"]:target { isolation: isolate; position: relative; }
+.prose li[id^="term-"]:target::before { animation: hb-term-target 1.6s ease-out; background-color: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 4px; content: ""; inset: calc(-1 * var(--space-0_5)) calc(-1 * var(--space-2)) calc(-1 * var(--space-0_5)) calc(-1 * var(--space-6)); position: absolute; z-index: -1; }
+@keyframes hb-term-target { from { background-color: color-mix(in srgb, var(--accent) 22%, transparent); } }
 .prose code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: var(--text-sm); padding: 1px var(--space-1); }
 /* an Article's code shows whole, in Ink, one line a line: none of the page's capped, Muted log box */
 .prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: var(--text-sm)/1.55 var(--mono); max-height: none; overflow-x: auto; padding: var(--space-3) var(--space-3_5); white-space: pre; }

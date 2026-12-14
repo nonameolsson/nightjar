@@ -263,7 +263,7 @@ describe('terms', () => {
 	const files = {
 		'docs/articles/README.md': INDEXED,
 		'docs/articles/words.md':
-			'# Words\n\n## The work\n\n- **Feature**: one piece of work. See [Run it](run.md).\n- **Go**: the Signal that says "build this".\n',
+			'# Words\n\n## The work\n\n- **Feature**: one piece of work.\n- **Go**: the Signal that says "build this" to a Feature.\n',
 		'docs/articles/run.md':
 			'# Run it\n\nGive the Feature the Go.\n\n## Again\n\nThe Go once more.\n'
 	};
@@ -282,17 +282,31 @@ describe('terms', () => {
 
 	it('holds the definitions of the terms it links, hidden, and loads terms.js', () => {
 		expect(run).toContain(
-			'<div class="term-defs" hidden><p id="def-term-feature"><strong>Feature</strong>: one piece of work.</p><p id="def-term-go"><strong>Go</strong>: the Signal that says &#34;build this&#34;.</p></div>'
+			'<div class="term-defs" hidden><p id="def-term-feature"><strong>Feature</strong>: one piece of work.</p><p id="def-term-go"><strong>Go</strong>: the Signal that says &#34;build this&#34; to a Feature.</p></div>'
 		);
 		expect(run).toContain('<script src="../terms.js" defer></script>');
 		expect(pages.map((p) => p.path)).toContain('terms.js');
 	});
 
-	it("gives each definition its anchor on the dictionary's page, which links no term", () => {
+	it("gives each definition its anchor on the dictionary's page, whose entries link the other terms they use on the page itself", () => {
 		const words = pageAt(pages, 'words/index.html');
 		expect(words).toContain('<li id="term-feature"><strong>Feature</strong>: one piece');
-		expect(words).not.toContain('class="term"');
+		expect(words).toContain('to a <a href="#term-feature" class="term">Feature</a>.');
+		expect(words).not.toContain('aria-describedby');
 		expect(words).not.toContain('terms.js');
+	});
+
+	it('links none of the uses of a term on the Article its closing See names', () => {
+		const homed = buildSite(
+			repo({
+				...files,
+				'docs/articles/words.md':
+					'# Words\n\n- **Feature**: one piece of work. See [Run it](run.md).\n- **Go**: the Signal.\n'
+			})
+		);
+		const page = pageAt(homed, 'run/index.html');
+		expect(page).not.toContain('#term-feature');
+		expect(page).toContain('#term-go');
 	});
 
 	it('links nothing, and ships no terms.js, when the index lists no dictionary', () => {

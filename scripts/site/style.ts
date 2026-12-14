@@ -8,7 +8,7 @@ const WIDE = '1180px';
 
 // The tokens come first (`withTokens`); these rules follow them. A literal, so `withTokens` takes it as a string this program wrote.
 export const SITE_STYLE = withTokens(
-	`:root { --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --radius: 6px; --link: var(--accent); }
+	`:root { --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --term-target: color-mix(in oklab, var(--accent) 8%, transparent); --radius: 6px; --link: var(--accent); }
 @media (prefers-color-scheme: dark) {
 :root { --link: var(--blue-ink); }
 }
@@ -81,10 +81,17 @@ kbd { font: inherit; font-size: 12px; }
 .search-dialog li[role='group'] .note { padding: 8px 10px 2px; }
 .search-dialog ul ul { max-height: none; overflow: visible; padding: 0; }
 .term { color: inherit; text-decoration: underline dotted; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.term.read { text-decoration-color: transparent; }
 .term:hover { text-decoration-style: solid; text-decoration-color: currentColor; }
-.term-tip { position: fixed; z-index: 10; max-width: min(360px, calc(100vw - 16px)); margin: 0; padding: 8px 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 16px color-mix(in oklab, var(--ink) 14%, transparent); font-size: 14px; line-height: 1.5; }
-li[id^='term-'] { scroll-margin-top: 16px; border-radius: var(--radius); }
-li[id^='term-']:target { background: var(--surface-2); outline: 4px solid var(--surface-2); }
+.term:focus-visible { outline-offset: 1px; border-radius: 3px; }
+.term-tip { position: fixed; z-index: 10; max-width: min(360px, calc(100vw - 16px)); margin: 0; padding: 8px 12px; color: var(--ink); background: var(--surface-2); border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 13.5px; line-height: 1.5; }
+.term-tip code { font-size: 0.9em; }
+.term-tip-more { display: block; margin-top: 4px; color: var(--muted); font-size: 12.5px; }
+.term-tip-sheet { left: 8px; right: 8px; bottom: 8px; max-width: none; padding: 12px 16px; border-radius: 12px; }
+li[id^='term-'] { scroll-margin-top: 30vh; }
+li[id^='term-']:target { position: relative; isolation: isolate; }
+li[id^='term-']:target::before { content: ''; position: absolute; inset: -2px -8px -2px -24px; z-index: -1; border-radius: var(--radius); background: var(--term-target); animation: term-target 1.6s ease-out; }
+@keyframes term-target { from { background-color: color-mix(in oklab, var(--accent) 22%, transparent); } }
 .search-suggest { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; cursor: pointer; }
 @media (min-width: ${WIDE}) {
 .main { grid-template-columns: minmax(0, 760px) 200px; }
@@ -98,6 +105,9 @@ li[id^='term-']:target { background: var(--surface-2); outline: 4px solid var(--
 }
 @media (prefers-reduced-motion: no-preference) {
 .nav a, .pager a, .anchor { transition: background-color 0.12s, opacity 0.12s; }
+}
+@media (prefers-reduced-motion: reduce) {
+li[id^='term-']:target::before { animation: none; }
 }
 ` as const
 );

@@ -221,18 +221,20 @@ describe('a page of the Handbook', () => {
 		const got = handbookPage(book, 'pull-request', '/#board');
 		const tripwires = got.main.slice(got.main.indexOf('id="tripwires"'));
 		expect(tripwires).toContain(
-			'<a href="/handbook/words?from=%2F%23board#term-tripwire" class="term" aria-describedby="def-term-tripwire">Tripwire</a>'
+			'<a href="/handbook/words?from=%2F%23board#term-ticket" class="term" aria-describedby="def-term-ticket">Ticket</a>'
 		);
 		expect(got.main).toContain('<div class="term-defs" hidden>');
-		expect(got.main).toContain(
-			'<p id="def-term-tripwire"><strong>Tripwire</strong>: a change no Ticket asked for'
-		);
+		expect(got.main).toContain('<p id="def-term-ticket"><strong>Ticket</strong>:');
+		// the page its definition's See names explains Tripwire in full, so it links none of its uses
+		expect(got.main).not.toContain('#term-tripwire');
 	});
 
-	it("gives each definition its anchor on Words you'll meet, which links no term", () => {
+	it("gives each definition its anchor on Words you'll meet, whose entries link the other terms they use on the page itself", () => {
 		const got = handbookPage(book, 'words', '/');
-		expect(got.main).toContain('<li id="term-tripwire"><strong>Tripwire</strong>:');
-		expect(got.main).not.toContain('class="term"');
+		expect(got.main).toContain(
+			'<li id="term-tripwire"><strong>Tripwire</strong>: a change no <a href="#term-ticket" class="term">Ticket</a> asked for'
+		);
+		expect(got.main).not.toContain('aria-describedby');
 		expect(got.main).not.toContain('term-defs');
 	});
 

@@ -188,7 +188,7 @@ The **?** button on every page opens **How this works**: what the page is for, l
 
 - **The sidebar** starts with the way back to where you came from, then lists every Article, with the open one's sections. It marks the section you are reading.
 - **Search** opens with `/` or Cmd/Ctrl+K. It finds Articles, headings and key terms, and ranks titles first. It offers **Did you mean** for a typo. Opened empty, it lists the Help Articles. Arrow keys move, Enter opens, Escape closes.
-- **A word with a dotted underline** is one of Nightjar's own words. Point at it, or move to it with Tab, to see what it means. On a phone, tap it once; tap again to open its entry in [Words you'll meet](words.md).
+- **A word with a dotted underline** is one of Nightjar's own words. Point at it, or move to it with Tab, to see what it means. On a phone, tap it once and its meaning rises from the foot of the screen; tap the word again to open its entry in [Words you'll meet](words.md). A word you have looked up before loses its underline, so the new ones stand out.
 - **On a narrow window**, the list is under the **Contents** button. On a phone it rises from the bottom of the screen.
 
 A link to another Article stays in the Handbook. A link to any other file opens it on GitHub.

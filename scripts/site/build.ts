@@ -37,7 +37,8 @@ import {
 	WORDS,
 	itemTerm,
 	linkedTerms,
-	markTerms,
+	markArticle,
+	neverMarked,
 	readTerms,
 	type Term
 } from '../../src/handbook/terms.js';
@@ -106,6 +107,20 @@ export function buildSite(
 	const words = entries.get(WORDS);
 	const dictionary: Dictionary | null =
 		words === undefined ? null : { folder: words.folder, terms: readTerms(words.article) };
+	// a term the Articles write in another case than the dictionary's is never linked: the build says so, at its definition
+	const [unlinked] =
+		dictionary === null
+			? []
+			: neverMarked(
+					dictionary.terms,
+					[...entries.values()].map((e) => e.article)
+				);
+	if (unlinked !== undefined)
+		throw new ArticleError(
+			WORDS,
+			unlinked.term.line,
+			`${unlinked.term.name} is never linked, as the Articles write "${unlinked.written}": define it as they write it`
+		);
 	const pages = [...entries.values()].map((entry) => ({
 		path: entry.folder === '' ? 'index.html' : `${entry.folder}/index.html`,
 		html: page(
@@ -169,7 +184,7 @@ function resolver(
 	const home = folder === '' ? '' : '../';
 	return (href, line) => {
 		if (dictionary !== null && href.startsWith(TERM_HREF))
-			return `${pagePath(folder, dictionary.folder)}#${href.slice(TERM_HREF.length)}`;
+			return `${dictionary.folder === folder ? '' : pagePath(folder, dictionary.folder)}#${href.slice(TERM_HREF.length)}`;
 		// a `nightjar ui` picture is served from this deploy (the reader checked its name)
 		if (href.startsWith(PICTURES_URL)) return `${home}pictures/${href.slice(PICTURES_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
@@ -274,10 +289,9 @@ function page(
 ): string {
 	const { article, folder } = entry;
 	const own = dictionary !== null && dictionary.folder === folder;
-	// the dictionary's page defines its terms rather than linking them
-	const body =
-		dictionary === null || own ? article.blocks : markTerms(article.blocks, dictionary.terms);
-	const linked = dictionary === null ? [] : linkedTerms(body);
+	const body = dictionary === null ? article.blocks : markArticle(article, dictionary.terms);
+	// the dictionary's page links its entries to each other, and needs no definitions beside them
+	const linked = dictionary === null || own ? [] : linkedTerms(body);
 	const render = siteRender(resolve, own);
 	const title = plain(article.title);
 	const [anchor = ''] = article.anchors;
@@ -362,7 +376,7 @@ export function gitDate(root: string): (file: string) => string | null {
 // The site's way to show an Article: its links resolved for this page, a term's link marked with its definition, a term's definition given its anchor on the dictionary's own page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.
 const siteRender = (resolve: Resolve, dictionary = false): Render => ({
 	resolve,
-	linkAttrs: termLinkAttrs,
+	linkAttrs: (href) => termLinkAttrs(href, !dictionary),
 	...(dictionary
 		? {
 				itemAttrs: (item) => {

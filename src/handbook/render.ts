@@ -94,13 +94,33 @@ export const blocksHtml = (list: readonly Block[], r: Render): Html =>
 // A term's link as the page resolved it: the dictionary's page, then the definition's anchor, `#term-` and its slug (src/handbook/terms.ts).
 const TERM_LINK = /#(term-[^#/?]+)$/;
 
-/** What a term's link adds (ADR 0053): its mark, and its definition, at the page's foot, as its description; nothing on any other link. */
-export function termLinkAttrs(href: string): Html {
+/** What a term's link adds (ADR 0053): its mark and, where `described`, its definition at the page's foot as its description; nothing on any other link. The dictionary's own page links its entries to each other undescribed, as the entry is on the page. */
+export function termLinkAttrs(href: string, described = true): Html {
 	const anchor = TERM_LINK.exec(href)?.[1];
-	return anchor === undefined
-		? joinHtml([])
-		: html`class="term" aria-describedby="def-${escape(anchor)}"`;
+	if (anchor === undefined) return joinHtml([]);
+	return described
+		? html`class="term" aria-describedby="def-${escape(anchor)}"`
+		: html`class="term"`;
 }
+
+// A definition's words as the popover shows them: its code kept, a link's words alone.
+const definitionHtml = (items: readonly Inline[]): Html =>
+	joinHtml(
+		items.map((i) => {
+			switch (i.kind) {
+				case 'text':
+					return escape(i.text);
+				case 'code':
+					return html`<code>${escape(i.text)}</code>`;
+				case 'strong':
+					return html`<strong>${definitionHtml(i.children)}</strong>`;
+				case 'emphasis':
+					return html`<em>${definitionHtml(i.children)}</em>`;
+				case 'link':
+					return definitionHtml(i.children);
+			}
+		})
+	);
 
 /** The definitions of the terms a page links to, by their anchors, hidden: each term's link names its own as its description, so a screen reader says what it means, and the popover (src/browser/term-popover.ts) shows it. Nothing where it links none. */
 export function termDefinitions(anchors: readonly string[], terms: readonly Term[]): Html {
@@ -109,7 +129,7 @@ export function termDefinitions(anchors: readonly string[], terms: readonly Term
 		return term === undefined
 			? []
 			: [
-					html`<p id="def-${escape(a)}"><strong>${escape(term.name)}</strong>: ${escape(term.definition)}</p>`
+					html`<p id="def-${escape(a)}"><strong>${escape(term.name)}</strong>: ${definitionHtml(term.text)}</p>`
 				];
 	});
 	return defs.length === 0

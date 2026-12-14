@@ -18,7 +18,7 @@ import {
 	termLinkAttrs,
 	type Render
 } from './handbook/render.js';
-import { TERM_HREF, itemTerm, linkedTerms, markTerms } from './handbook/terms.js';
+import { TERM_HREF, itemTerm, linkedTerms, markArticle } from './handbook/terms.js';
 import { EXTERNAL } from './ui-links.js';
 
 const GITHUB = 'https://github.com/nonameolsson/nightjar';
@@ -103,8 +103,13 @@ function handbookRender(handbook: Handbook, article: Article, from: string): Ren
 	const words = handbook.words;
 	return {
 		resolve: (href) => {
-			if (words !== null && href.startsWith(TERM_HREF))
-				return withFrom(handbookHref(words, href.slice(TERM_HREF.length)), from);
+			if (words !== null && href.startsWith(TERM_HREF)) {
+				const anchor = href.slice(TERM_HREF.length);
+				// on the dictionary's own page an entry links to another on the same page
+				return handbook.slugs.get(article.file) === words
+					? `#${anchor}`
+					: withFrom(handbookHref(words, anchor), from);
+			}
 			if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
 			const hash = href.indexOf('#');
 			const target = hash < 0 ? href : href.slice(0, hash);
@@ -119,7 +124,10 @@ function handbookRender(handbook: Handbook, article: Article, from: string): Ren
 		},
 		picture: (b) =>
 			html`<p class="hb-picture"><a href="${escape(`${PICTURES_URL}${pictureFiles(b.picture.name).light}`)}" ${EXTERNAL}>Picture: ${escape(b.alt)}</a></p>`,
-		linkAttrs: (href) => (/^https?:/.test(href) ? EXTERNAL : termLinkAttrs(href)),
+		linkAttrs: (href) =>
+			/^https?:/.test(href)
+				? EXTERNAL
+				: termLinkAttrs(href, handbook.slugs.get(article.file) !== words),
 		...(words !== null && handbook.slugs.get(article.file) === words
 			? {
 					itemAttrs: (item) => {
@@ -294,14 +302,15 @@ export function handbookPage(
 	const [anchor = ''] = article.anchors;
 	// the index is the Handbook itself, by the name its sidebar link and GLOSSARY.md give it, whatever the docs site calls its front page
 	const heading = slug === '' ? html`Handbook` : inlineHtml(article.title, r);
-	// the first use of each term in a section links to its definition, but not on the dictionary's own page (ADR 0053)
-	const body = slug === handbook.words ? article.blocks : markTerms(article.blocks, handbook.terms);
+	// the first use of each term links to its definition (ADR 0053); the dictionary's own entries link to each other
+	const body = markArticle(article, handbook.terms);
+	const described = slug === handbook.words ? [] : linkedTerms(body);
 	return {
 		status: 200,
 		title: `nightjar: ${slug === '' ? 'Handbook' : plain(article.title)}`,
 		side,
 		dialog,
-		main: html`<article class="prose"><h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(body, r)}${termDefinitions(linkedTerms(body), handbook.terms)}</article>`,
+		main: html`<article class="prose"><h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(body, r)}${termDefinitions(described, handbook.terms)}</article>`,
 		search: found
 	};
 }

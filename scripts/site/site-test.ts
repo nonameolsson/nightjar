@@ -249,7 +249,7 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
-		name: "a term's definition shows on pointing, focus and a first tap, and Escape hides it",
+		name: "a term's definition shows on pointing, focus and a first tap, as a sheet on a phone, Escape hides it, and a term shown once is quieter",
 		run: async (site) => {
 			const page = await newPage(site);
 			await page.goto(site.url(''));
@@ -277,6 +277,15 @@ const CHECKS: readonly Check[] = [
 			await page.waitForURL(new URL(href, site.url('')).href);
 			const anchor = new URL(page.url()).hash.slice(1);
 			assert.equal(await page.locator(`li[id="${anchor}"]`).count(), 1, `no definition #${anchor}`);
+			// back on the page, a term this browser has shown is quieter, so the new ones stand out
+			await page.goBack();
+			await page.waitForURL(site.url(''));
+			await page.locator('main.article a.term.read').first().waitFor();
+			assert.equal(
+				await page.locator('main.article a.term').first().getAttribute('class'),
+				'term read',
+				'the term shown before is not quieter'
+			);
 
 			const touch = await newPage(site, {
 				hasTouch: true,
@@ -286,8 +295,14 @@ const CHECKS: readonly Check[] = [
 			await touch.goto(site.url(''));
 			const tapped = touch.locator('main.article a.term').first();
 			await tapped.tap();
-			await touch.locator('.term-tip').waitFor({ state: 'visible' });
+			const sheet = touch.locator('.term-tip');
+			await sheet.waitFor({ state: 'visible' });
 			assert.equal(touch.url(), site.url(''), 'the first tap left the page');
+			// at 390px it stands at the window's foot, and says what a second tap does
+			assert.match((await sheet.getAttribute('class')) ?? '', /\bterm-tip-sheet\b/);
+			const box = await sheet.boundingBox();
+			assert.ok(box !== null && box.y + box.height > 844 - 16, 'the sheet is not at the foot');
+			assert.match((await sheet.textContent()) ?? '', /Tap the word again/);
 			await tapped.tap();
 			await touch.waitForURL(new URL(href, site.url('')).href);
 

@@ -72,4 +72,4 @@ It goes the same way, except that Signals are tags, which appear the first time 
 
 - Write real work: [Write a Feature](write-a-feature.md).
 - Every question, file and flag of `init`, and how to script it: [`nightjar init` in full](init.md).
-- A word you did not know on the way: [Words you'll meet](words.md).
+- A word you did not know on the way: point at it or tap it, as each word with a dotted underline shows what it means, or read [Words you'll meet](words.md).
