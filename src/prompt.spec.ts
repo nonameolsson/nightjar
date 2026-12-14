@@ -80,7 +80,7 @@ describe("the Retro prompt's failed Tool calls by class", () => {
 
 	it('says none was counted when no Session has a Transcript here, one or many', () => {
 		expect(section({ read: 0, left: 1, classes: [] })).toBe(
-			`${HEADING}\n\nNone counted: the one Session has a Transcript on this machine.`
+			`${HEADING}\n\nNone counted: the one Session has no Transcript on this machine.`
 		);
 		expect(section({ read: 0, left: 3, classes: [] })).toBe(
 			`${HEADING}\n\nNone counted: none of the 3 Sessions has a Transcript on this machine.`
