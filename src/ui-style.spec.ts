@@ -667,13 +667,13 @@ describe('the page stylesheet', () => {
 
 	it('gives an empty Mat half a column on the wide Board, so the Mats that hold Features get the room', () => {
 		expect(STYLE).toContain(
-			'.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; max-width: 16rem; }'
+			'.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; max-width: 16rem; min-width: 9rem; }'
 		);
 	});
 
 	it('stops a Mat at a reading width on the wide Board, so one or two open Mats do not stretch across the panel', () => {
 		expect(STYLE).toMatch(
-			/\.mat \{ flex: 1 1 0; margin-bottom: 0; max-width: 32rem; min-width: 0; \}/
+			/\.mat \{ flex: 1 1 0; margin-bottom: 0; max-width: 32rem; min-width: 15rem; \}/
 		);
 	});
 
