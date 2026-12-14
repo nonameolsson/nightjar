@@ -239,6 +239,8 @@ Change `serve` to the command that starts your app, and `capture.paths` to the s
 
 It works on macOS. On Linux and WSL2 its Steps may not reach the app, and `nightjar doctor` warns about it. Then `critique` judges the screens from their code alone. To use a design skill such as Impeccable instead of the inline prompts, see the [example below](#serve-the-app-and-reach-localhost).
 
+Nightjar's own `factory.json` gives `design-review` a `capture` of `/`, `/features/264` and `/sessions/dev` (routes `npm run ui:dev` serves), with `changed` set to `src/ui*.ts` and `scripts/ui-dev*.ts`. It also sets `defaultWorkflow` to `ui-evidence`, a Workflow with the same `serve` and `capture`, no Steps and the prompt `Build the Ticket as it asks.`, so any Feature that changes the page gets screenshots in its draft's Evidence, and one that does not builds as before.
+
 ### Put several in one Workflow
 
 A Feature picks one Workflow. To run several recipes on every Feature, copy their Steps into one Workflow's `steps` and make it your `defaultWorkflow`. Steps run in the order listed. One order that works:
