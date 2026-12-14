@@ -22,6 +22,7 @@ import { appSetting, loadPersonConfig, type AppSetting } from './person-config.j
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
+import { requiresSignedCommits } from './github/signed-commits.js';
 import { GitHubTracker } from './github/tracker.js';
 import { branchPrefixesOf } from './worktree.js';
 import {
@@ -61,6 +62,8 @@ export interface Adapters {
 	readonly sibling?: (repo: string) => SiblingRepo;
 	// the Nightjar App every GitHub call goes through (docs/adr/0050), for doctor to check; left out without one, or where no Adapter is GitHub's
 	readonly app?: AppReach;
+	// whether the Code host's rules require signed commits on a branch, for `doctor`; left out where the Adapter cannot read them: only GitHub's can
+	readonly requiresSignedCommits?: (branch: string) => Promise<boolean>;
 }
 
 // A run's Nightjar App: its setting, its tokens, and the GitHub repos the run reaches through it, each needing the App installed.
@@ -257,7 +260,13 @@ const TRACKERS: {
 
 type HostBundle = Pick<
 	Adapters,
-	'codeHost' | 'repo' | 'repoName' | 'reachCodeHost' | 'codeHostFix' | 'sibling'
+	| 'codeHost'
+	| 'repo'
+	| 'repoName'
+	| 'reachCodeHost'
+	| 'codeHostFix'
+	| 'sibling'
+	| 'requiresSignedCommits'
 > & {
 	// what the preflight line adds after the Tracker
 	readonly checkedTail: string;
@@ -306,6 +315,7 @@ const CODE_HOSTS: {
 			),
 			repo,
 			repoName: repo,
+			requiresSignedCommits: (branch) => requiresSignedCommits(repo, gh, branch),
 			// the pull request is opened as the person gh is signed in as, or as the Nightjar App, whose token reads the repo but not `user`
 			reachCodeHost: async () => {
 				const api = new GitHubApi(repo, gh);
@@ -515,6 +525,9 @@ export async function makeAdapters(
 		writer,
 		sweeper,
 		...(t.checkIssueStatuses === undefined ? {} : { checkIssueStatuses: t.checkIssueStatuses }),
-		...(host.sibling === undefined ? {} : { sibling: host.sibling })
+		...(host.sibling === undefined ? {} : { sibling: host.sibling }),
+		...(host.requiresSignedCommits === undefined
+			? {}
+			: { requiresSignedCommits: host.requiresSignedCommits })
 	};
 }

@@ -227,6 +227,7 @@ export class FakeGitHub {
 	private readonly issues = new Map<number, Issue>();
 	private readonly comments = new Map<number, IssueComment[]>();
 	private readonly permissions = new Map<string, string>();
+	private signedCommits = false;
 	private readonly lineComments: LineComment[] = [];
 	private readonly reviews: Review[] = [];
 	private readonly checkRuns: CheckRun[] = [];
@@ -429,6 +430,11 @@ export class FakeGitHub {
 
 	private lineCommentAt(id: number): LineComment | undefined {
 		return this.lineComments.find((c) => c.id === id);
+	}
+
+	// Makes the repo's branch rules require signed commits on every branch.
+	requireSignedCommits(): void {
+		this.signedCommits = true;
 	}
 
 	// Makes `login` a collaborator with `permission` (read, write, maintain, admin).
@@ -643,6 +649,9 @@ export class FakeGitHub {
 			return ok({ login: this.person, id: this.personId });
 		}
 		if (method === 'GET' && path === repo) return ok({ full_name: this.repo });
+		if (method === 'GET' && path.startsWith(`${repo}/rules/branches/`)) {
+			return ok(this.signedCommits ? [{ type: 'required_signatures' }] : []);
+		}
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
 		if (method === 'POST' && path === `${repo}/labels`) return this.createLabel(call);
 		const named = new RegExp(`^${repo}/labels/([^/]+)$`).exec(path);

@@ -100,6 +100,36 @@ describe('nightjar doctor', () => {
 		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 	});
 
+	describe('signed commits', () => {
+		const setToSign = () =>
+			writeFileSync(m.env.GIT_CONFIG_GLOBAL ?? '', '[commit]\n\tgpgsign = true\n');
+
+		it('fails where the repo requires signed commits and git cannot sign here', async () => {
+			github.requireSignedCommits();
+			m = machine();
+			m.writeConfig(GITHUB);
+			setToSign();
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				/FAIL {2}git signing: the repo requires signed commits, and git cannot sign a commit here/
+			);
+		});
+
+		it('fails where the repo requires signed commits and git is not set to sign', async () => {
+			github.requireSignedCommits();
+			expect(await doctor()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				/FAIL {2}git signing: the repo requires signed commits, but git here does not sign/
+			);
+		});
+
+		it('gives a repo that does not require them no failing line', async () => {
+			expect(await doctor()).toBe(0);
+			expect(out).toContain('  ok    git signing: commits unsigned');
+			expect(err).toEqual([]);
+		});
+	});
+
 	it('is what --dry-run does', async () => {
 		expect(await doctor({ argv: ['--dry-run'] })).toBe(0);
 		expect(out).toContain('nightjar: would build #1 One escape');

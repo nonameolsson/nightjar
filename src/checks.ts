@@ -663,8 +663,26 @@ const claudeCheck = check({
 const signingCheck = check({
 	name: 'git signing',
 	needs: ['root'],
-	run: async ({ root }, o) => {
+	run: async ({ root, adapters }, o) => {
 		const signs = await signing(root, o.env);
+		// a repo whose rules require signed commits stops a build at its first commit when git here cannot sign; a rule that cannot be read counts as none
+		let required = false;
+		if (adapters?.requiresSignedCommits !== undefined) {
+			try {
+				required = await adapters.requiresSignedCommits(
+					(await defaultBranch(root, o.env)) ?? 'main'
+				);
+			} catch {
+				required = false;
+			}
+		}
+		if (required && signs !== 'signs') {
+			throw new Refusal(
+				signs === 'unsigned'
+					? 'the repo requires signed commits, but git here does not sign: set commit.gpgsign to true and user.signingkey to this machine’s key, and give it to GitHub, then run again.'
+					: 'the repo requires signed commits, and git cannot sign a commit here: unlock or install the signing key, then run again.'
+			);
+		}
 		if (signs === 'fails') {
 			throw new Refusal('git cannot sign a commit; unlock your signing key and run again.');
 		}

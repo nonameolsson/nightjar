@@ -62,7 +62,15 @@ An organization makes one App for its server, so the whole company reads as one 
    These two win over `config.json`'s `app`, and go as a pair: one without the other is a fault that names the missing one. The service's `config.json` still needs `assignee`, the person whose Features the server builds.
 5. Run `nightjar doctor` as that user.
 
-The server's commits use the git identity and signing key the server is given.
+### The server's commits
+
+Commits keep the git identity and signing key the server is given, not the App's. A Nightjar App makes no commits of its own: Nightjar commits as whoever `git config user.name` and `user.email` name on the server, and signs with the key `user.signingkey` names. For an identity that reads as the App, give the server the App's noreply address, `<ID>+<slug>[bot]@users.noreply.github.com`, as `user.email`.
+
+If the repo's branch rules (a ruleset, or classic branch protection) require signed commits, set `commit.gpgsign` to `true` on the server, with a key GitHub knows, such as a GPG or SSH key added to the account whose address the commits carry. `nightjar doctor` reads those rules from GitHub, and when they require signing it fails the `git signing` line if git here is not set to sign or cannot sign (a locked or missing key), so a build does not stop at its first commit. A repo that does not require signed commits gets no failing line, whatever git does. A rule that GitHub does not show the App's token is counted as none.
+
+### One owner per run
+
+A run on the server still builds one person's Features: the `assignee` in the service's `config.json`. Features assigned to anyone else are not built by it. Building many people's Features from one run or server is a separate piece of work, [#376](https://github.com/nonameolsson/nightjar/issues/376); this Article does not repeat it.
 
 ## How the push signs in
 
