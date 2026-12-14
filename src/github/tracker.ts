@@ -140,7 +140,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	// each repo's Todo, In progress and In review, read once, for the issue status mirror
 	private readonly statuses = new Map<string, Promise<ReadonlyMap<string, IssueStatus>>>();
 	// the owner whose repos it reads, with `reach` "owner"; null when it reads its own repo alone
-	private readonly owner: string | null;
+	private readonly reachOwner: string | null;
 
 	constructor(
 		readonly repo: string,
@@ -150,23 +150,27 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		private readonly trusted?: readonly string[],
 		// the Nightjar mark's name, factory.json's `mark`
 		private readonly mark: string = DEFAULT_MARK,
+		// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
+		private readonly actingLogin?: () => Promise<string>,
+		// the person a Nightjar App acts for, config.json's assignee (Tracker.owner); left out without an App
+		readonly owner?: string,
 		// factory.json's tracker.reach: "owner" reads the issues of every repo of the repo's owner (docs/adr/0026)
 		reach: 'repo' | 'owner' = 'repo'
 	) {
 		this.api = new GitHubApi(repo, gh);
-		this.owner = reach === 'owner' ? ownerOf(repo) : null;
+		this.reachOwner = reach === 'owner' ? ownerOf(repo) : null;
 	}
 
 	// The issue an id names: a number is one of the Tracker's own repo; with reach "owner", `owner/name#N` is one of another repo of the owner.
 	private at(id: ItemId): Place {
 		if (/^\d+$/.test(id)) return this.place(this.repo, id);
 		const full = QUALIFIED.exec(id);
-		if (full !== null && this.owner !== null) {
+		if (full !== null && this.reachOwner !== null) {
 			const [, repo = '', n = ''] = full;
 			if (same(repo, this.repo)) return this.place(this.repo, n);
-			if (same(ownerOf(repo), this.owner)) return this.place(repo, n);
+			if (same(ownerOf(repo), this.reachOwner)) return this.place(repo, n);
 			throw new GitHubFailure(
-				`${id} is an issue of ${ownerOf(repo)}, and this run reads the repos of ${this.owner} alone.`
+				`${id} is an issue of ${ownerOf(repo)}, and this run reads the repos of ${this.reachOwner} alone.`
 			);
 		}
 		throw new GitHubFailure(`${id} is no GitHub issue number.`);
@@ -183,7 +187,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	// The id of issue `number` of `repo`, as `at` reads it back: its number alone in the Tracker's own repo, and in any repo when it reads that one alone.
 	private idOf(repo: string, number: number): ItemId {
-		return this.owner === null || same(repo, this.repo)
+		return this.reachOwner === null || same(repo, this.repo)
 			? String(number)
 			: `${repo}#${String(number)}`;
 	}
@@ -216,7 +220,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		const key = repo.toLowerCase();
 		let trust = this.trustByRepo.get(key);
 		if (trust === undefined) {
-			trust = new GitHubTrust(new GitHubApi(repo, this.gh), this.trusted);
+			trust = new GitHubTrust(new GitHubApi(repo, this.gh), this.trusted, this.actingLogin);
 			this.trustByRepo.set(key, trust);
 		}
 		return trust;
@@ -230,6 +234,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	}
 
 	async me(): Promise<string> {
+		if (this.actingLogin !== undefined) return this.actingLogin();
 		const user = await this.api.parse(
 			'read the signed-in user',
 			['user'],
@@ -240,11 +245,16 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	// The signed-in login and GitHub's numeric id for the user, as a string.
 	async account(): Promise<Account> {
-		const user = await this.api.parse(
-			'read the signed-in user',
-			['user'],
-			z.looseObject({ login: z.string(), id: z.int() })
-		);
+		const schema = z.looseObject({ login: z.string(), id: z.int() });
+		const acting = await this.actingLogin?.();
+		const user =
+			acting === undefined
+				? await this.api.parse('read the signed-in user', ['user'], schema)
+				: await this.api.parse(
+						`read the user ${acting}`,
+						[`users/${encodeURIComponent(acting)}`],
+						schema
+					);
 		return { name: user.login, id: String(user.id) };
 	}
 
@@ -339,7 +349,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	): Promise<T[]> {
 		const query = new URLSearchParams({ filter: 'assigned', state: 'open', ...params });
 		const raw = await this.api.everyPage(
-			`list the issues assigned to ${person} across ${this.owner ?? this.repo}`,
+			`list the issues assigned to ${person} across ${this.reachOwner ?? this.repo}`,
 			`issues?${query.toString()}`,
 			schema,
 			(page) => page
@@ -348,7 +358,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 			const repo = i.repository_url === undefined ? null : repoOfApiUrl(i.repository_url);
 			return (
 				repo !== null &&
-				same(ownerOf(repo), this.owner ?? '') &&
+				same(ownerOf(repo), this.reachOwner ?? '') &&
 				(i.assignees ?? []).some((a) => same(a.login, person))
 			);
 		});
@@ -357,7 +367,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	// the open Features assigned to `person` that carry the label, oldest first
 	private async featuresWith(person: string, label: string): Promise<Feature[]> {
 		const raw =
-			this.owner === null
+			this.reachOwner === null
 				? await this.api.parse(
 						'list the assigned issues',
 						[
@@ -382,7 +392,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	async shelf(person: string, max: number): Promise<Shelf> {
 		const params = { sort: 'updated', direction: 'desc' };
 		const raw =
-			this.owner === null
+			this.reachOwner === null
 				? await this.api.everyPage(
 						`list the issues assigned to ${person}`,
 						`repos/${this.repo}/issues?${new URLSearchParams({ state: 'open', assignee: person, ...params }).toString()}`,
@@ -707,7 +717,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		return url.success ? url.data.html_url : undefined;
 	}
 
-	// Every page of the comments is read, so a note made among more than one page's worth is still found.
+	// Every page of the comments is read, so a note made among more than one page's worth is still found. A note the owner wrote before a Nightjar App acted for them is never edited: the App posts its own, which the caller carried the old note's Earlier runs into (docs/adr/0051).
 	async statusNote(id: ItemId, body: string): Promise<void> {
 		const at = this.at(id);
 		const me = await this.signedIn();
@@ -860,7 +870,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		if (full === null) {
 			throw new GitHubFailure(`${named.repo} is no repo of ${ownerOf(this.repo)}.`);
 		}
-		if (this.owner === null && !same(full, this.repo)) {
+		if (this.reachOwner === null && !same(full, this.repo)) {
 			throw new GitHubFailure(
 				`${full} is not ${this.repo}, the one repo this Tracker reads with tracker.reach "repo".`
 			);
@@ -870,7 +880,8 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	// The open Sweeps, oldest first: the issue search finds the open issues of the owner (of the Tracker's own repo, with `reach` "repo") whose body holds `Repos`, and the `**Repos:**` line itself is read from each.
 	async sweeps(): Promise<ItemId[]> {
-		const scope = this.owner === null ? `repo:${this.repo}` : await this.ownerScope(this.owner);
+		const scope =
+			this.reachOwner === null ? `repo:${this.repo}` : await this.ownerScope(this.reachOwner);
 		const found = await this.search(
 			'find the issues that are Sweeps',
 			`${scope} is:issue is:open in:body "Repos"`,

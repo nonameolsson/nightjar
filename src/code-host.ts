@@ -60,6 +60,8 @@ export interface NightjarDraft {
 	readonly checks: PullChecks;
 	// whether an account other than the signed-in one reviewed or commented on it
 	readonly personEngaged: boolean;
+	// the login that opened it; Publish asks no review of it, as a Code host refuses a request to a pull request's author (docs/adr/0051). Absent from a Code host module written before it, and Publish then asks as before
+	readonly author?: string;
 	// What Publish (docs/adr/0006) reads besides the above. Each is absent from a Code host module written before it, and Publish then waits: it never takes a draft out of draft on a guess.
 	// when the pull request opened, as an ISO time
 	readonly openedAt?: string;
@@ -117,6 +119,10 @@ export interface ChoiceQuestion {
 	readonly problem: string;
 	// lettered from A, the recommended one first
 	readonly choices: readonly Choice[];
+	// where a person replies to it in a browser: its thread's first comment, or the Decision comment that asks it. Optional, so a Code host module written before it still loads; without it the page links the pull request
+	readonly url?: string;
+	// a Decision's number, for a person's issue with no line, which is asked in a Decision comment and picked by commenting the number and the letter (`1A`); left out for one asked in a Review thread
+	readonly decision?: number;
 	// the latest trusted Feedback that picks one of its Choices; left out while none does
 	readonly pick?: Feedback;
 	// every trusted Feedback that picks one of its Choices, oldest first, `pick` last: once a Feedback round answered one, a later reply in its thread is new Feedback and not a pick, which only the branch's trailers tell (`standingPick` in src/feedback-round.ts). Optional, so a Code host module written before it still loads; without it `pick` is read alone
@@ -227,6 +233,8 @@ export interface CodeHost {
 	feedback?(pull: Pull): Promise<Feedback[]>;
 	// A line comment is answered in its thread, anything else in the conversation quoting its start; the body ends with the footer.
 	reply?(pull: Pull, feedbackId: string, body: string): Promise<void>;
+	// optional, so a Code host module written before it still loads: posts a person's own reply to one of their issues, `question` as `questions` names it: in its Review thread, or, for a Decision, as a comment on the pull request. The body is posted as written, with no footer, so it reads back as the person's Feedback and its pick (docs/adr/0054). A Code host without it lets `nightjar ui` only link where to reply
+	answer?(pull: Pull, question: string, body: string): Promise<void>;
 	// optional, so a Code host module written before it still loads: the open pull requests, draft or not, of this repo's own branches that start with `prefix`, oldest first; a Code host without it, or without feedback and reply, gets no Feedback round a request for changes starts; without it, a rebuild drops the mark of a pull request Nightjar published
 	openPulls?(prefix: string): Promise<OpenPull[]>;
 	// optional, so a Code host module written before it still loads: whether the pull request conflicts with its base branch, read now; a Code host without it counts as unknown, and its drafts get no Conflicts section
@@ -253,6 +261,8 @@ export interface CodeHost {
 	pushProtection?(): Promise<PushProtection>;
 	// optional, so a Code host module written before it still loads: puts the Nightjar mark on Nightjar's own draft pull request, under the name factory.json's `mark` gave when the Code host was built (GLOSSARY.md). Adding it to a pull request that has it is no fault. Nightjar calls it each time the run opens or updates its draft, never on a bot's pull request or a person's. The mark is no Signal: Nightjar never reads it, never takes it off, and finds its drafts by their branch prefix, so a Code host has no method for either. Left out, the Code host never marks.
 	markPull?(pull: Pull): Promise<void>;
+	// optional, so a Code host module written before it still loads: asks the person `reviewer`, a login, to review the pull request, so the Code host notifies them (docs/adr/0051). The build calls it for Nightjar's own draft with the owner, when the draft opens and when Publish takes it out of draft, and only when a Nightjar App acts for that owner: a Code host refuses a request to a pull request's author. A refusal it throws is said and written to the Logbook, never a fault. Asking one already asked is no fault. It never approves, merges or changes the pull request. Left out, the Code host requests nothing.
+	requestReview?(pull: Pull, reviewer: string): Promise<void>;
 	// optional, so a Code host module written before it still loads: puts the Evidence's screenshots `files`, PNGs inside the worktree `folder`, where a person reading the draft pull request of `branch` sees them, and gives one `{ file, url }` per file it could attach, and `{ file, why }` for one it could not. It never touches the Feature's branch, its index or its working tree (docs/adr/0025), and a failure it gives as `why` rather than throws: the Evidence is advisory. A Code host without it leaves the draft naming each screenshot by its file.
 	attachEvidence?(
 		folder: string,

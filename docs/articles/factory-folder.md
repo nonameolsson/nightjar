@@ -8,6 +8,7 @@ Add `.factory/` to the repo's `.gitignore`. Nightjar never touches your checkout
 
 - **`status.json`**: what Nightjar is doing now and what it did last. It is rewritten at every change.
 - **`base-runs.json`**: the run's Base runs, one per base commit, while the run lasts.
+- **`replies.json`**: each reply `nightjar ui`'s Send posted on a Feature's Open issues, so its page says it was sent ([The Logbook](logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges)).
 - **`logbook/<id>.jsonl`**: each Feature's Logbook, the decisions Nightjar made between its Sessions ([The Logbook](logbook.md)).
 - **`logs/`**: each Session's Transcript, what Claude Code printed. Its first line is Nightjar's own (`"type": "nightjar"`) and holds the prompt, since Claude Code does not print it.
 

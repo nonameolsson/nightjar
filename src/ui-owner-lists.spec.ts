@@ -54,7 +54,16 @@ function owner() {
 }
 
 const trackerOf = (github: FakeGitHub, reach: 'repo' | 'owner') =>
-	new GitHubTracker('o/app', github.gh, DEFAULT_SIGNAL_NAMES, undefined, undefined, reach);
+	new GitHubTracker(
+		'o/app',
+		github.gh,
+		DEFAULT_SIGNAL_NAMES,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		reach
+	);
 
 describe('the page over the owner’s repos', () => {
 	let root: string;

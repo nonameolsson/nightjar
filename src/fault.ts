@@ -1,6 +1,7 @@
 // A fault that stops a build (docs/adr/0012): where in the build it happened, whether giving the Go again is likely to help, and what the Status note and the comment that asks a person say of it. Its stack trace goes only to the Logbook, never to the Tracker.
 import type { Cause } from './cause.js';
 import type { NextStep } from './next-step.js';
+import { PassingFault } from './passing-fault.js';
 import { why } from './say.js';
 import { PASSING_LINE } from './session.js';
 import type { NoteTicket, WaitingComment } from './status-note.js';
@@ -94,8 +95,11 @@ export class BuildFault extends Error {
 	}
 }
 
-// Whether the fault looks like one that goes away by itself, such as the network or an overloaded service, so giving the Go again is likely to help.
-export const passingFault = (fault: unknown): boolean => PASSING_LINE.test(why(fault));
+// Whether the fault looks like one that goes away by itself, such as the network or an overloaded service, so giving the Go again is likely to help; an Adapter's PassingFault is one whatever it says.
+export const passingFault = (fault: unknown): boolean => {
+	const inner = fault instanceof BuildFault ? fault.fault : fault;
+	return inner instanceof PassingFault || PASSING_LINE.test(why(fault));
+};
 
 // The Cause of a fault that stopped a build: a passing fault when it looks like one; a machine problem when it happened while the Feature was set up or is a git command that failed, such as a commit its signing agent refused; else unknown, as Nightjar cannot tell whose it is. `place` is where the build was, null when the fault escaped from outside any build.
 export function faultCause(fault: unknown, place: FaultPlace | null): Cause {

@@ -92,6 +92,8 @@ export interface FakePull extends Pull, DraftRequest {
 	readonly checks: PullChecks;
 	// whether a person other than Nightjar reviewed or commented on it
 	readonly personEngaged: boolean;
+	// the login that opened it, which the fake's drafts list; a spec sets it through `openedBy`, and it is left out until then, as from a Code host module that does not say
+	readonly author?: string;
 	// when it opened
 	readonly openedAt: string;
 	// how many Pull checks its head commit has; none until the Code host registers some
@@ -230,6 +232,25 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve();
 	};
 
+	// the reviews asked for, in order, each as the pull request's id and the login asked
+	readonly reviewRequests: { readonly pull: number; readonly reviewer: string }[] = [];
+	// why the host refuses every review request from now on, as one to a pull request's author is refused; null takes them
+	refuseReviews: string | null = null;
+
+	// says the pull request was opened by `login`, as one Nightjar opened as its owner before a Nightjar App
+	openedBy(pull: Pull, login: string): void {
+		this.change(pull.id, () => ({ author: login }));
+	}
+
+	requestReview = (pull: Pull, reviewer: string): Promise<void> => {
+		if (this.refuseReviews !== null) return Promise.reject(new Error(this.refuseReviews));
+		if (!this.pulls.some((p) => p.id === pull.id)) {
+			return Promise.reject(new Error(`the fake Code host has no pull request ${String(pull.id)}`));
+		}
+		this.reviewRequests.push({ pull: pull.id, reviewer });
+		return Promise.resolve();
+	};
+
 	// how many times each pull request's conflict state was asked
 	readonly conflictReads = new Map<number, number>();
 
@@ -313,6 +334,7 @@ export class FakeCodeHost implements CodeHost {
 			body: p.body,
 			checks: p.checks,
 			personEngaged: p.personEngaged,
+			...(p.author === undefined ? {} : { author: p.author }),
 			openedAt: p.openedAt,
 			checkCount: p.checkCount,
 			conflicts: p.conflict,
@@ -548,7 +570,9 @@ export class FakeCodeHost implements CodeHost {
 				const first = t.comments[0];
 				if (t.pull !== pull.id || t.review !== review.url || first === undefined) return [];
 				const question = readQuestion(first.body);
-				return question === null ? [] : [{ id: first.id, ...question }];
+				return question === null
+					? []
+					: [{ id: first.id, ...question, url: `${pull.url}#${first.id}` }];
 			});
 			const decisions = (this.given.get(pull.id) ?? [])
 				.flatMap((f) => {
@@ -556,7 +580,7 @@ export class FakeCodeHost implements CodeHost {
 						f.kind === 'comment' && f.author === SIGNED_IN ? readDecision(f.body) : null;
 					return decided === null || decided.review !== review.url
 						? []
-						: [{ id: f.id, ...decided }];
+						: [{ id: f.id, ...decided, url: `${pull.url}#${f.id}` }];
 				})
 				.sort((a, b) => a.number - b.number);
 			return [...threads, ...decisions];
@@ -658,6 +682,19 @@ export class FakeCodeHost implements CodeHost {
 			});
 		}
 		return Promise.resolve({ url });
+	};
+
+	// the person's replies `nightjar ui` posted, in order
+	readonly answers: { pull: number; question: string; body: string }[] = [];
+
+	// A person's reply to their issue, posted by the signed-in account: in the issue's thread, else on the conversation, trusted and with no footer.
+	answer = (pull: Pull, question: string, body: string): Promise<void> => {
+		this.answers.push({ pull: pull.id, question, body });
+		const thread = this.threadOf(pull, question);
+		if (thread !== undefined)
+			this.replyInThread(pull, thread, { author: SIGNED_IN, body, trusted: true });
+		else this.record(pull, { kind: 'comment', author: SIGNED_IN, body, trusted: true });
+		return Promise.resolve();
 	};
 
 	// A person replies in a thread on a line, which engages them in the pull request; gives the reply's feedback id.

@@ -139,6 +139,13 @@ describe('parseArgs', () => {
 		expect(USAGE).toContain('--create      make the top one on the Tracker, with no Signal');
 	});
 
+	it('says under START that nightjar app makes a Nightjar App and saves it to config.json', () => {
+		const start = USAGE.slice(USAGE.indexOf('START'), USAGE.indexOf('QUEUE'));
+		expect(start).toContain('nightjar app [--org ORG] [--replace] [--port PORT]');
+		expect(start).toContain('Make a Nightjar App on GitHub');
+		expect(start).toContain('--org         make it under this organization');
+	});
+
 	it('reads explore with one issue and the flags a Session takes, and nothing that builds', () => {
 		expect(parseArgs(['explore', '#42'])).toEqual({
 			mode: 'explore',

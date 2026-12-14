@@ -81,6 +81,7 @@ import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand, UI_USAGE } from './ui-command.js';
+import { APP_USAGE, runAppCommand } from './app-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
@@ -128,7 +129,8 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 		cwd: host.cwd,
 		failFast: true,
 		...(host.request === undefined ? {} : { request: host.request }),
-		...(host.gh === undefined ? {} : { gh: host.gh })
+		...(host.gh === undefined ? {} : { gh: host.gh }),
+		...(host.appClock === undefined ? {} : { appClock: host.appClock })
 	});
 	if (checked.refusal !== null) throw new Refusal(checked.refusal);
 	const { ready, lines } = checked;
@@ -154,6 +156,8 @@ export interface Host {
 	readonly request?: AzureDevOpsRequest;
 	// runs every `gh` call; a spec passes a fake GitHub
 	readonly gh?: GhRunner;
+	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's unless a spec passes its own
+	readonly appClock?: () => number;
 	// where init's questions are put; standard input unless a spec passes its own
 	readonly ask?: Ask;
 	// select and multi-select prompts for init; a terminal gets them unless a spec passes its own
@@ -181,6 +185,7 @@ export interface Host {
 // What each command prints for `nightjar COMMAND --help`.
 const COMMAND_USAGE: Readonly<Record<string, string>> = {
 	init: INIT_USAGE,
+	app: APP_USAGE,
 	create: CREATE_USAGE,
 	sweep: SWEEP_USAGE,
 	ui: UI_USAGE,
@@ -244,6 +249,7 @@ export async function runNightjar(
 			});
 		return runInitCommand(argv.slice(1), { ...host, build });
 	}
+	if (argv[0] === 'app') return runAppCommand(argv.slice(1), host);
 	if (argv[0] === 'contract') return runContractCommand(argv.slice(1));
 	if (argv[0] === 'create') return runCreateCommand(argv.slice(1));
 	if (argv[0] === 'sweep') return runSweepCommand(argv.slice(1), host);
@@ -262,7 +268,7 @@ export async function runNightjar(
 	}
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };
 	if (args.mode === 'doctor') {
-		const { cwd, request, gh } = host;
+		const { cwd, request, gh, appClock } = host;
 		if (args.feature !== undefined) {
 			return runFeatureDoctor({
 				feature: args.feature,
@@ -279,7 +285,8 @@ export async function runNightjar(
 			env,
 			cwd,
 			...(request ? { request } : {}),
-			...(gh ? { gh } : {})
+			...(gh ? { gh } : {}),
+			...(appClock ? { appClock } : {})
 		});
 	}
 	return (await runBuilds(args, host, env)).code;
@@ -368,7 +375,8 @@ async function runBuild(
 					: { usageReserve: ready.person.usageReserve }),
 				...(ready.person.useOverage === true ? { useOverage: true } : {}),
 				slots: slotsFor(args.parallel, ready.person),
-				...(trackerAccount === undefined ? {} : { trackerAccount })
+				...(trackerAccount === undefined ? {} : { trackerAccount }),
+				login: loginPausePath(env, ready.person.profile)
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -616,15 +624,26 @@ async function runBuild(
 		})
 	);
 	const publishOf = (work: RepoWork) =>
-		publishPass(work.config.publish, work.codeHost, work.config.conflicts);
+		publishPass(work.config.publish, work.codeHost, work.config.conflicts, adapters.tracker.owner);
 	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>
 		// each repo's drafts are held to its own conflicts setting here, so the pass over all of them adds none
 		readyToPublish(draft, clock(), readinessOf(pass))
 	);
+	const reviewer = adapters.tracker.owner;
 	const publish: PublishPass | null = spans
 		? {
 				drafts: publishAcross.drafts,
-				publish: (draft) => publishAcross.owner(draft).publish(draft)
+				publish: (draft) => publishAcross.owner(draft).publish(draft),
+				// a repo whose Code host cannot ask asks nobody
+				...(reviewer === undefined
+					? {}
+					: {
+							review: {
+								reviewer,
+								request: (draft) =>
+									publishAcross.owner(draft).review?.request(draft) ?? Promise.resolve()
+							}
+						})
 			}
 		: publishOf(repos.home);
 	// The repo a Feature builds in, as its `**Repo:**` line names it, else on GitHub with reach "owner" the repo it lives in: the Tracker's Feature read and the repo fetched. A fault in either is thrown.

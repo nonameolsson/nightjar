@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fromAny } from '@total-typescript/shoehorn';
+import { FOOTER } from '../footer.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from '../signals.js';
-import type { MirroredStanding } from '../tracker.js';
+import { STATUS_MARKER, type MirroredStanding } from '../tracker.js';
 import { GitHubFailure, type GhRunner } from './api.js';
 import { failed, fakeGh, ok, on } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
@@ -834,6 +835,62 @@ describe('GitHubTracker', () => {
 	});
 });
 
+describe('GitHubTracker under a Nightjar App', () => {
+	const BOT = 'nightjar-ann[bot]';
+	const NOTE = `${STATUS_MARKER}\n**Building**: Ticket 1 of 1: Share the escape${FOOTER}`;
+	// o/r with issue #1, where each call carries the App's token, so GitHub authors its writes as the bot
+	const world = (trusted?: readonly string[]) => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.asApp(BOT);
+		github.issue({ title: 'One escape', body: '', state: 'open', labels: [], assignees: ['ann'] });
+		const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+		const acting = () => Promise.resolve(BOT);
+		const t = new GitHubTracker(
+			'o/r',
+			gh,
+			DEFAULT_SIGNAL_NAMES,
+			trusted,
+			'nightjar',
+			acting,
+			'ann'
+		);
+		return { github, t };
+	};
+
+	it("acts as the App's bot, for the owner config.json names", async () => {
+		const { t } = world();
+		expect(await t.me()).toBe(BOT);
+		expect(t.owner).toBe('ann');
+	});
+
+	it("posts the App's own Status note beside the owner's from before the App, never editing the owner's, and edits its own after", async () => {
+		const { github, t } = world();
+		github.say(1, 'ann', NOTE);
+		await t.statusNote('1', `${STATUS_MARKER}\n**Merged**: first${FOOTER}`);
+		await t.statusNote('1', `${STATUS_MARKER}\n**Merged**: second${FOOTER}`);
+		const comments = await t.comments('1');
+		expect(comments.map((c) => [c.author, c.body])).toEqual([
+			['ann', NOTE],
+			[BOT, `${STATUS_MARKER}\n**Merged**: second${FOOTER}`]
+		]);
+	});
+
+	it("never trusts the App's bot as a person, whatever its access or the trusted list", async () => {
+		for (const trusted of [undefined, ['ann', BOT]]) {
+			const { github, t } = world(trusted);
+			github.grant('ann', 'write');
+			github.grant(BOT, 'write');
+			github.say(1, BOT, 'Words of its own.');
+			github.say(1, 'ann', 'Mine.');
+			expect((await t.comments('1')).map((c) => [c.author, c.trusted])).toEqual([
+				[BOT, false],
+				['ann', true]
+			]);
+			expect(await t.trusts(BOT)).toBe(false);
+		}
+	});
+});
+
 describe('GitHubTracker explorations', () => {
 	const explore = (number: number, over: Record<string, unknown> = {}) =>
 		rawIssue(number, {
@@ -994,6 +1051,8 @@ describe('GitHubTracker across the repos of its owner', () => {
 			DEFAULT_SIGNAL_NAMES,
 			undefined,
 			undefined,
+			undefined,
+			undefined,
 			'owner'
 		);
 		return { github, other: github.other('o/other'), elsewhere: github.other('p/x'), t };
@@ -1062,6 +1121,8 @@ describe('GitHubTracker across the repos of its owner', () => {
 			'o/r',
 			refusing,
 			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			undefined,
 			undefined,
 			undefined,
 			'owner'

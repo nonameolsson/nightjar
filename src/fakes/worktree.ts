@@ -1,6 +1,7 @@
 // The worktree's in-memory adapter, which the build loop's specs run over in place of real git: a branch is a list of commits, and what a Session leaves is files written to it.
 import {
 	CONFLICTS_TRAILER,
+	FEEDBACK_ASKED_TRAILER,
 	FEEDBACK_TRAILER,
 	PULL_FIX_TRAILER,
 	SETUP_INPUTS,
@@ -501,6 +502,11 @@ class MemoryWorktree implements Worktree {
 					feedbackIds(trailersOf(c.message).get(FEEDBACK_TRAILER) ?? '')
 				)
 			)
+		);
+
+	feedbackAsked = (): Promise<number> =>
+		Promise.resolve(
+			this.folder.commits.filter((c) => trailersOf(c.message).has(FEEDBACK_ASKED_TRAILER)).length
 		);
 
 	// each answered id to the short id `commitFeedback` gave its commit

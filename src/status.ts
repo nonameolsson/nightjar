@@ -117,7 +117,8 @@ const Warning = z.looseObject({
 	window: Window.nullable().catch(null),
 	fill: z.number().nullable().catch(null),
 	resetsAt: z.number().nullable(),
-	readAt: z.string()
+	readAt: z.string(),
+	login: optional(z.string())
 });
 const Pause = z.looseObject({
 	why: z.string(),
@@ -313,6 +314,8 @@ export class StatusFile implements StatusReport {
 			readonly slots?: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
 			readonly trackerAccount?: TrackerAccount;
+			// the Claude login (its config folder) the run's Sessions use; readings of another login are not kept
+			readonly login?: string;
 			// under --watch
 			readonly watching?: boolean;
 		}
@@ -322,19 +325,31 @@ export class StatusFile implements StatusReport {
 		this.recent = last?.recent ?? [];
 		this.handedBack = last?.handedBack ?? [];
 		// the read leaves out a warning edited by hand into something else
-		this.warnings = last?.warnings ?? [];
-		this.overage = this.o.useOverage === true ? (last?.spendingOverage ?? null) : null;
+		// a reading of another login, or of none known, says nothing of this login's windows
+		const ours = (w: LimitWarning) => o.login === undefined || w.login === o.login;
+		this.warnings = (last?.warnings ?? []).filter(ours);
+		const lastOverage = last?.spendingOverage ?? null;
+		this.overage =
+			this.o.useOverage === true && lastOverage !== null && ours(lastOverage) ? lastOverage : null;
+	}
+
+	private loginTag(): { login: string } | Record<string, never> {
+		return this.o.login === undefined ? {} : { login: this.o.login };
 	}
 
 	// A Session read that the run spends past the plan into paid overage, as `useOverage` allows: it stands, with the time it was read, until the window resets.
 	readonly overageRead = (reading: LimitReading) => {
-		this.overage = { ...reading, readAt: this.o.now().toISOString() };
+		this.overage = { ...reading, readAt: this.o.now().toISOString(), ...this.loginTag() };
 		this.write();
 	};
 
 	// A Session read a warning of a usage window: it stands as that window's latest reading, with the time it was read, until the window resets.
 	readonly limitRead = (reading: LimitReading) => {
-		const warning: LimitWarning = { ...reading, readAt: this.o.now().toISOString() };
+		const warning: LimitWarning = {
+			...reading,
+			readAt: this.o.now().toISOString(),
+			...this.loginTag()
+		};
 		this.warnings = [...this.warnings.filter((w) => w.window !== reading.window), warning];
 		this.write();
 	};

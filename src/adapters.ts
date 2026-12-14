@@ -24,6 +24,13 @@ import {
 	siblingRemote as gitHubSiblingRemote,
 	type GhRunner
 } from './github/api.js';
+import { appGh, AppTokens, tokenFor, type AppRequest } from './github/app-token.js';
+import {
+	appSetting,
+	loadPersonConfig,
+	personConfigPath,
+	type AppSetting
+} from './person-config.js';
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
@@ -32,6 +39,7 @@ import {
 	committedFile,
 	type LabelAudit as SignalAudit
 } from './github/owner-labels.js';
+import { requiresSignedCommits } from './github/signed-commits.js';
 import { sweepRepoFaults } from './github/sweep-repos.js';
 import { GitHubTracker } from './github/tracker.js';
 import type { SignalNames } from './signals.js';
@@ -88,6 +96,37 @@ export interface Adapters {
 	readonly livesIn?: (id: ItemId) => string;
 	// what `nightjar sweep` checks before it makes anything, where the Tracker makes each Feature in its own repo (GitHub with `tracker.reach` "owner", docs/adr/0026); left out otherwise
 	readonly sweepChecks?: SweepChecks;
+	// the Nightjar App every GitHub call goes through (docs/adr/0051), for doctor to check; left out without one, or where no Adapter is GitHub's
+	readonly app?: AppReach;
+	// whether the Code host's rules require signed commits on a branch, for `doctor`; left out where the Adapter cannot read them: only GitHub's can
+	readonly requiresSignedCommits?: (branch: string) => Promise<boolean>;
+}
+
+// A run's Nightjar App: its setting, its tokens, and the GitHub repos the run reaches through it, each needing the App installed.
+export interface AppReach {
+	readonly setting: AppSetting;
+	readonly tokens: AppTokens;
+	readonly repos: readonly string[];
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+// Why a Nightjar App with no `assignee` builds for nobody: its bot, `login`, is no person, and GitHub assigns no issue to it (docs/adr/0051).
+export function noAssigneeText(login: string, env: Env): string {
+	return `Nightjar acts on GitHub as ${login}, which is no person, so it cannot tell whose Features to build: set "assignee" in ${personConfigPath(env)} to your GitHub login.`;
+}
+
+// The person whose Features a run, `nightjar ui` or a Sweep's Go is for: config.json's assignee, else the login the Tracker acts as. A Tracker that acts as the Nightjar App's bot has no person to read, so the assignee alone, and none is a ConfigError; a Tracker that is not GitHub's still acts as its person beside a GitHub Code host's App.
+export async function personOf(
+	adapters: Pick<Adapters, 'tracker' | 'app'>,
+	env: Env
+): Promise<string> {
+	const { assignee } = loadPersonConfig(env);
+	if (assignee !== undefined) return assignee;
+	const me = await adapters.tracker.me();
+	if (adapters.app !== undefined && sameName(me, await adapters.app.tokens.login()))
+		throw new ConfigError(noAssigneeText(me, env));
+	return me;
 }
 
 // The checks a Sweep must pass before any of its Features is made.
@@ -166,17 +205,25 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(explorations === undefined ? {} : { explorations }),
 		...(addMark === undefined ? {} : { addMark }),
 		...(mirrorStanding === undefined ? {} : { mirrorStanding }),
-		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
+		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues }),
+		...(tracker.owner === undefined ? {} : { owner: tracker.owner })
 	};
 }
-
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // What building the adapters needs from this machine, shared by every kind.
 interface Machine {
 	readonly config: Config;
 	readonly context: Omit<AdapterContext, 'options'>;
-	readonly gh: GhRunner;
+	// the gh every call about GitHub repo `repo` runs through: as the Nightjar App, with that repo's token, when one is set up
+	readonly ghFor: (repo: string) => GhRunner;
+	// the Nightjar App's bot login, for the GitHub Adapters to read in place of `user`; undefined without an App
+	readonly actingLogin: () => (() => Promise<string>) | undefined;
+	// the person the Nightjar App acts for, config.json's assignee, whose own Status notes from before the App are still the Features' (docs/adr/0051); undefined without an App, or with no assignee, which doctor refuses
+	readonly owner: () => string | undefined;
+	// the Nightjar App's token for GitHub repo `repo`, which the push carries as a header; undefined without an App, when git pushes with its own credentials
+	readonly pushToken: (repo: string) => (() => Promise<string>) | undefined;
+	// how a failed gh call is said with its fix: with an App, not with `gh auth login`
+	readonly ghFix: () => Fix;
 	readonly env: Env;
 	readonly fromOrigin: (field: string) => Promise<string>;
 	// origin's URL, or null when the checkout has no origin
@@ -262,12 +309,16 @@ const TRACKERS: {
 	github: async (spec, m) => {
 		const named = spec.repo ?? (await m.fromOrigin('tracker.repo'));
 		const reach = spec.reach ?? DEFAULT_REACH;
+		const gh = m.ghFor(named);
+		const acting = m.actingLogin();
 		const tracker = new GitHubTracker(
 			named,
-			m.gh,
+			gh,
 			m.config.signals,
 			m.config.trusted,
 			m.config.mark,
+			acting,
+			m.owner(),
 			reach
 		);
 		return {
@@ -277,16 +328,19 @@ const TRACKERS: {
 				await tracker.issueStatuses();
 				return `${named} has the issue statuses Todo, In progress and In review`;
 			},
-			checked: (person) => `gh as ${person} on ${named}`,
-			fix: ghFix,
+			checked: (person) =>
+				acting === undefined
+					? `gh as ${person} on ${named}`
+					: `the Nightjar App as ${person} on ${named}`,
+			fix: m.ghFix(),
 			prepareSignals: (like) =>
 				createSignalLabels(
-					m.gh,
+					gh,
 					named,
 					like?.signals ?? m.config.signals,
 					like?.mark ?? m.config.mark
 				),
-			committedFile: (repo, path) => committedFile(m.gh, repo, path),
+			committedFile: (repo, path) => committedFile(gh, repo, path),
 			cannotCreate: null,
 			// a Sweep's Features are made in the repos it lists, which only a run for the owner reaches (docs/adr/0026)
 			cannotSweep:
@@ -300,12 +354,12 @@ const TRACKERS: {
 						livesIn: (id: ItemId) => tracker.livesIn(id),
 						sweepChecks: {
 							repoFaults: (repos: readonly string[]) =>
-								sweepRepoFaults(m.gh, named, m.config.signals, CONFIG_FILE, repos),
+								sweepRepoFaults(gh, named, m.config.signals, CONFIG_FILE, repos),
 							subIssuesMax: GITHUB_SUB_ISSUES_MAX
 						},
 						auditSignals: async () =>
 							auditSignalLabels(
-								m.gh,
+								gh,
 								named.split('/')[0] ?? named,
 								await tracker.me(),
 								m.config.signals,
@@ -329,7 +383,13 @@ function namedFrom(tracker: Tracker, issuesRepo: string, repo: string): Tracker 
 
 type HostBundle = Pick<
 	Adapters,
-	'codeHost' | 'repo' | 'repoName' | 'reachCodeHost' | 'codeHostFix' | 'sibling'
+	| 'codeHost'
+	| 'repo'
+	| 'repoName'
+	| 'reachCodeHost'
+	| 'codeHostFix'
+	| 'sibling'
+	| 'requiresSignedCommits'
 > & {
 	// what the preflight line adds after the Tracker
 	readonly checkedTail: string;
@@ -358,19 +418,28 @@ const CODE_HOSTS: {
 	}),
 	github: async (spec, m, t) => {
 		const repo = spec.repo ?? (await m.fromOrigin('codeHost.repo'));
-		// trustedChecks is each repo's own; trusted agrees across them, as the Tracker they share reads it (docs/adr/0026)
-		const hostOf = (name: string, trustedChecks: readonly string[] | undefined) =>
-			new GitHubCodeHost(
+		const acting = m.actingLogin();
+		const owner = m.owner();
+		// trustedChecks is each repo's own; trusted agrees across them, as the Tracker they share reads it (docs/adr/0026); each repo's calls and push carry its own App token, where there is an App
+		const hostOf = (name: string, trustedChecks: readonly string[] | undefined) => {
+			const pushToken = m.pushToken(name);
+			return new GitHubCodeHost(
 				name,
-				m.gh,
-				(args, cwd, input) => run('git', args, cwd, m.env, input === undefined ? {} : { input }),
+				m.ghFor(name),
+				(args, cwd, input, env) =>
+					run('git', args, cwd, { ...m.env, ...env }, input === undefined ? {} : { input }),
 				{
 					trusted: m.config.trusted,
 					trustedChecks,
 					branchPrefixes: branchPrefixesOf(m.config.branchPrefix),
-					mark: m.config.mark
+					mark: m.config.mark,
+					...(acting === undefined ? {} : { actingLogin: acting }),
+					...(owner === undefined ? {} : { owner }),
+					...(pushToken === undefined ? {} : { pushToken })
 				}
 			);
+		};
+		const gh = m.ghFor(repo);
 		const { ownerReach, issuesRepo } = t;
 		// with `tracker.reach` "owner", every other repo of the owner (docs/adr/0026)
 		const sibling =
@@ -402,11 +471,14 @@ const CODE_HOSTS: {
 			repo,
 			repoName: repo,
 			...(sibling === undefined ? {} : { sibling }),
-			// the branch is pushed and the pull request opened as the person gh is signed in as
+			requiresSignedCommits: (branch) => requiresSignedCommits(repo, gh, branch),
+			// the pull request is opened as the person gh is signed in as, or as the Nightjar App, whose token reads the repo but not `user`
 			reachCodeHost: async () => {
-				await new GitHubApi(repo, m.gh).call('read the signed-in user', ['user']);
+				const api = new GitHubApi(repo, gh);
+				if (acting === undefined) await api.call('read the signed-in user', ['user']);
+				else await api.call(`read ${repo}`, [`repos/${repo}`]);
 			},
-			codeHostFix: ghFix,
+			codeHostFix: m.ghFix(),
 			checkedTail: '',
 			fit: null
 		};
@@ -481,10 +553,37 @@ function codeHostFor<K extends HostKind>(kind: K, spec: HostSpec<K>, m: Machine,
 	return make(spec, m, t);
 }
 
-// What reaches outside this process: `request` answers every Azure DevOps call and `gh` every GitHub call.
+// A gh failure said with its fix under a Nightjar App: how to install gh when it is missing, else as said, as no `gh auth login` would mend it.
+const appFix: Fix = (message) =>
+	message.includes('is not on the PATH') ? ghFix(message) : message;
+
+// One token source per Nightjar App and seam in this process, so `nightjar ui`, which makes its Adapters again, keeps the installations and tokens it has.
+const SHARED_TOKENS = new WeakMap<AppRequest, Map<string, AppTokens>>();
+
+function sharedTokens(
+	setting: AppSetting,
+	request: AppRequest,
+	now: (() => number) | undefined
+): AppTokens {
+	const key = `${String(setting.id)}\n${setting.keyFile}`;
+	let kept = SHARED_TOKENS.get(request);
+	if (kept === undefined) {
+		kept = new Map();
+		SHARED_TOKENS.set(request, kept);
+	}
+	const known = kept.get(key);
+	if (known !== undefined) return known;
+	const made = new AppTokens(setting, request, now);
+	kept.set(key, made);
+	return made;
+}
+
+// What reaches outside this process: `request` answers every Azure DevOps call and the Nightjar App's token exchange, and `gh` every other GitHub call.
 export interface Seams {
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's own by default
+	readonly appClock?: () => number;
 }
 
 export async function makeAdapters(
@@ -494,6 +593,18 @@ export async function makeAdapters(
 	seams: Seams = {}
 ): Promise<Adapters> {
 	const request = seams.request ?? fetchRequest;
+	const gh = seams.gh ?? conditionalGh(ghRunner(root, env));
+	// the Nightjar App, read when the first GitHub Adapter needs it, so an Azure DevOps run never reads it; null without one
+	let tokens: AppTokens | null | undefined;
+	const appTokens = (): AppTokens | null => {
+		if (tokens === undefined) {
+			const setting = appSetting(env);
+			tokens = setting === null ? null : sharedTokens(setting, request, seams.appClock);
+		}
+		return tokens;
+	};
+	// the GitHub repos the Adapters reach, each through its own installation of the App
+	const githubRepos = new Set<string>();
 	let url: string | null | undefined;
 	const originUrl = async () => {
 		if (url === undefined) {
@@ -507,7 +618,21 @@ export async function makeAdapters(
 	const machine: Machine = {
 		config,
 		env,
-		gh: seams.gh ?? conditionalGh(ghRunner(root, env)),
+		ghFor: (repo) => {
+			githubRepos.add(repo);
+			const app = appTokens();
+			return app === null ? gh : appGh(gh, app, repo);
+		},
+		actingLogin: () => {
+			const app = appTokens();
+			return app === null ? undefined : () => app.login();
+		},
+		owner: () => (appTokens() === null ? undefined : loadPersonConfig(env).assignee),
+		pushToken: (repo) => {
+			const app = appTokens();
+			return app === null ? undefined : tokenFor(app, repo);
+		},
+		ghFix: () => (appTokens() === null ? ghFix : appFix),
 		context: {
 			root,
 			signals: config.signals,
@@ -543,7 +668,14 @@ export async function makeAdapters(
 			: (t.cannotSweep ??
 				(canSweep(writer) ? writer : `${CONFIG_FILE}: tracker: this Tracker reads no Sweeps`));
 	const host = await codeHostFor(config.codeHost.type, config.codeHost, machine, t);
+	// read already when a GitHub Adapter was made, and never read for a run with none
+	const appTokensMade = githubRepos.size === 0 ? null : appTokens();
+	const app =
+		appTokensMade === null
+			? undefined
+			: { setting: appTokensMade.setting, tokens: appTokensMade, repos: [...githubRepos] };
 	return {
+		...(app === undefined ? {} : { app }),
 		tracker: host.fit === null ? t.tracker : referencing(t.tracker, host.fit),
 		codeHost: host.codeHost,
 		repo: host.repo,
@@ -561,6 +693,9 @@ export async function makeAdapters(
 		...(host.sibling === undefined ? {} : { sibling: host.sibling }),
 		...(t.ownerReach === undefined ? {} : { ownerReach: t.ownerReach }),
 		...(t.livesIn === undefined ? {} : { livesIn: t.livesIn }),
-		...(t.sweepChecks === undefined ? {} : { sweepChecks: t.sweepChecks })
+		...(t.sweepChecks === undefined ? {} : { sweepChecks: t.sweepChecks }),
+		...(host.requiresSignedCommits === undefined
+			? {}
+			: { requiresSignedCommits: host.requiresSignedCommits })
 	};
 }

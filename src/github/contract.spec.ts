@@ -72,7 +72,16 @@ const gitHubTracker =
 			for (const person of world.trusted) github.grant(person, 'write');
 		}
 		return Promise.resolve({
-			tracker: new GitHubTracker('o/r', github.gh, names, list, undefined, reach),
+			tracker: new GitHubTracker(
+				'o/r',
+				github.gh,
+				names,
+				list,
+				undefined,
+				undefined,
+				undefined,
+				reach
+			),
 			id: (key: string) => String(id(key))
 		});
 	};

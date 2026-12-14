@@ -146,6 +146,23 @@ export interface OpenIssue {
 	readonly line?: number;
 	// who should fix it: a Session (`agent`, which a Review round or a new build can clear) or a person, who must settle it
 	readonly fix: 'agent' | 'person';
+	// the Choices the Review offered on a person's issue, lettered from A with the recommended one first; left out where it offered none, and of a file from before Nightjar recorded them
+	readonly choices?: readonly OpenChoice[];
+	// where a person replies to settle it, as the Code host read it back when the build handed the Feature over: its Review thread, or the Decision comment that asks it; left out where the Code host gave none
+	readonly replyUrl?: string;
+	// a Decision's number, for a person's issue with no line: it is picked by commenting the number and the letter (`1A`) on the pull request
+	readonly decision?: number;
+	// the id the Code host names the issue's question by (`ChoiceQuestion.id`), which `nightjar ui` posts a person's pick to
+	readonly question?: string;
+}
+
+// One Choice of a person's Open issue, as the build recorded it (GLOSSARY.md, Choice)
+export interface OpenChoice {
+	readonly letter: string;
+	readonly label: string;
+	// one sentence on what follows from it
+	readonly consequence: string;
+	readonly recommended: boolean;
 }
 
 // The Review rounds a build ran, of the `review.fixRounds` it may run.
@@ -159,6 +176,8 @@ export interface HandedReview {
 	// the Open issues, in the Review's order
 	readonly open?: readonly OpenIssue[];
 	readonly rounds?: ReviewRounds;
+	// the automatic Feedback rounds the pull request has had and how many it may (`limits.feedbackRounds`): at the limit, picks start no round, and only a Go acts on them
+	readonly feedback?: ReviewRounds;
 	// the draft's head commit when the Feature was handed back
 	readonly head?: string;
 	// what this run's Review and Review rounds cost

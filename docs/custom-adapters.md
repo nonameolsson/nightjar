@@ -153,6 +153,8 @@ To let Nightjar keep one Status note on each Feature ([ADR 0012](adr/0012-one-st
 		statusNote: todo('statusNote'),
 ```
 
+A Tracker that acts as a login other than its person, as GitHub's does through a [Nightjar App](articles/nightjar-app.md), names that person as its `owner` field. Nightjar then reads the owner's own note, marker and footer both, as the Feature's until it has written one as `me`, and carries its Earlier runs into that new note. `statusNote` still edits only `me`'s note. A Tracker whose `me` is its person leaves `owner` out.
+
 To let Nightjar close a Feature it made as done, such as the one that reports a red base ([ADR 0029](adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)), give the Tracker one more optional method. A Tracker without it builds as before, and a Feature Nightjar would have closed stays open: Nightjar rewrites it to say what changed, and a person closes it.
 
 ```js
@@ -271,6 +273,9 @@ A Pull-check fix reads each failed check's `logTail`, cut from the middle to the
 		// on the branch that its base lacks, oldest first, each with its whole message, listed only
 		// when called with { commits: true }. Publish reads these three, and asks for the commits; a
 		// Code host that leaves them out never has its drafts published.
+		// You may give `author` too, the login that opened the pull request: with `requestReview`
+		// (below), Publish asks no review of a draft the Tracker's `owner` opened, which your host
+		// would refuse. Without it, Publish asks of every draft it publishes.
 		nightjarDrafts: todo('nightjarDrafts'),
 ```
 
@@ -335,7 +340,7 @@ To let a trusted request for changes start a Feedback round under `--watch` with
 
 Nightjar compares the times: a trusted request later than the last commit with a `Factory-Feedback` trailer starts a round. A commit's time and a review's must be on one clock, so that a request made before a commit is earlier than it and one made after its push is later.
 
-A Code host that also has `questions(pull)` (each person's issue with Choices of the last Review, with its latest trusted pick as `pick` and every trusted pick, oldest first, as `picks`) starts a round on picks too: once every issue it returns has a pick, and one pick no round answered has an `at` later than the last commit with a `Factory-Feedback` trailer, the Queue takes the Feature with no Go, and the round's `Factory-Feedback-Asked` trailer names the last pick's id. Once a round's trailer names a pick on an issue, a later reply in its place is new Feedback, not a pick, even when it starts with a letter: Nightjar tells this from the trailers and `picks`, so return every pick, not only the latest. A Code host that gives no `picks` is read by its `pick` alone. Without `questions`, only a request for changes starts a round.
+A Code host that also has `questions(pull)` (each person's issue with Choices of the last Review, with its latest trusted pick as `pick` and every trusted pick, oldest first, as `picks`) starts a round on picks too: once every issue it returns has a pick, and one pick no round answered has an `at` later than the last commit with a `Factory-Feedback` trailer, the Queue takes the Feature with no Go, and the round's `Factory-Feedback-Asked` trailer names the last pick's id. Once a round's trailer names a pick on an issue, a later reply in its place is new Feedback, not a pick, even when it starts with a letter: Nightjar tells this from the trailers and `picks`, so return every pick, not only the latest. A Code host that gives no `picks` is read by its `pick` alone. Without `questions`, only a request for changes starts a round. Give each question its `url`, where a person replies in a browser (its thread, or the Decision comment that asks it), and, for a Decision, its `decision` number: the Logbook page links each person's issue there and says what to write. Both are optional; without them the page links the pull request. Add `answer(pull, question, body)` too, and `nightjar ui` can post a person's pick from the Feature page (docs/adr/0054): post `body` exactly as given, with no footer, as the signed-in account, in the Review thread of the question `questions` names by `question`, or, for a Decision, as a comment on the pull request. The signed-in account must be the person's own, since that is whose pick it is. Without `answer`, the page only links where to reply.
 
 To let Nightjar publish its own draft pull request (`publish: true` in `factory.json`, [ADR 0006](adr/0006-nightjar-may-publish-its-own-pull-request.md)), give a Code host that has `nightjarDrafts` one more optional method. Without it, or without `nightjarDrafts`, every pull request stays a draft and `nightjar doctor` warns.
 
@@ -503,6 +508,21 @@ To show the Nightjar mark on each draft pull request Nightjar opens (the label a
 		// Nightjar writes the refusal to the Feature's Logbook and the build goes on.
 		markPull: todo('markPull'),
 ```
+
+To have your Code host notify the owner when Nightjar acts as another login (GitHub's does through a [Nightjar App](articles/nightjar-app.md)), give it one more optional method. A Code host without it loads and builds as before, and requests nothing.
+
+```js
+		// asks the person `reviewer`, a login, to review the pull request `pull`, so the Code host
+		// notifies them. Nightjar calls it for its own draft with the Tracker's `owner`, when the draft
+		// opens and again when Publish takes it out of draft, and only when the Tracker names an `owner`:
+		// a Tracker whose `me` is its person leaves `owner` out, and a Code host refuses a request to a
+		// pull request's author. Asking one already asked is no fault. It never approves, merges or
+		// changes the pull request. Throw when the Code host refuses: Nightjar says so, writes the
+		// refusal to the Feature's Logbook, and the build goes on.
+		requestReview: todo('requestReview'),
+```
+
+The same `owner` is @mentioned at the start of the comment Nightjar posts when a Feature waits on a person. The Status note never mentions anyone.
 
 ## Test the module
 

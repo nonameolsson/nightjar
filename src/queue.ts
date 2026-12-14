@@ -1,6 +1,7 @@
 // --once, --watch, nightjar <id> and doctor: which Feature to build next, which conflicting or red draft pull request the revisit passes fix first, and what happens to a Feature whose build fails on a fault.
 import {
 	askAPerson,
+	askForReview,
 	conflictsHandedOver,
 	featureOfBody,
 	handedEnd,
@@ -250,20 +251,30 @@ export interface PublishPass {
 	readonly conflicts?: boolean;
 	// how long a draft's head commit with no Pull checks waits before it counts as green; NO_CHECKS_WAIT_MS when left out
 	readonly noChecksMs?: number;
+	// asks the owner a Nightjar App acts for to review a draft just published, so the Code host notifies them (docs/adr/0051); left out where Nightjar acts as the owner or the Code host cannot ask
+	readonly review?: {
+		readonly reviewer: string;
+		readonly request: (draft: NightjarDraft) => Promise<void>;
+	};
 }
 
-// The pass, or null when factory.json leaves `publish` off or the Code host cannot publish or list Nightjar's drafts; `conflicts` is factory.json's conflicts block.
+// The pass, or null when factory.json leaves `publish` off or the Code host cannot publish or list Nightjar's drafts; `conflicts` is factory.json's conflicts block. `owner` is `Tracker.owner`: the owner a Nightjar App acts for, whom each published draft asks for a review when the Code host can.
 export function publishPass(
 	publish: Config['publish'],
 	codeHost: CodeHost,
-	conflicts?: { readonly enabled?: boolean | undefined }
+	conflicts?: { readonly enabled?: boolean | undefined },
+	owner?: string
 ): PublishPass | null {
 	const list = codeHost.nightjarDrafts?.bind(codeHost);
 	const take = codeHost.publish?.bind(codeHost);
 	if (!publishOn(publish) || list === undefined || take === undefined) return null;
+	const ask = codeHost.requestReview?.bind(codeHost);
 	return {
 		conflicts: conflicts?.enabled === true,
 		noChecksMs: noChecksWaitMs(publish),
+		...(owner === undefined || ask === undefined
+			? {}
+			: { review: { reviewer: owner, request: (draft) => ask(draft.pull, owner) } }),
 		// only Publish reads the commits, to see that no person pushed
 		drafts: () => list({ commits: true }),
 		publish: async (draft) => {
@@ -389,6 +400,7 @@ async function publishNext(
 	try {
 		await pass.publish(next);
 		deps.say(`published ${next.pull.url}`);
+		await askOwnerToReview(deps, pass, next);
 		return next;
 	} catch (fault) {
 		// a Rate limit is no failure that keeps the draft off for the run: it is published after the pause
@@ -402,6 +414,26 @@ async function publishNext(
 // Writes a Feature's Logbook entries, or nothing where the run has no Logbook.
 const noteOf = (deps: Pick<QueueDeps, 'logbook' | 'now'>, feature: ItemId): Note | undefined =>
 	deps.logbook === undefined ? undefined : noteFor(deps.logbook, feature, deps.now);
+
+// The owner's review of a draft Publish just took out of draft, when the pass has an owner to ask; a refusal goes to the Feature's Logbook, the Feature being the one the pull request body names. A draft the owner opened, as Nightjar did as them before a Nightjar App, is not asked: the Code host refuses a request to a pull request's author.
+async function askOwnerToReview(
+	deps: Pick<QueueDeps, 'say' | 'logbook' | 'now'>,
+	pass: PublishPass,
+	draft: NightjarDraft
+): Promise<void> {
+	if (pass.review === undefined) return;
+	const { reviewer, request } = pass.review;
+	if (draft.author?.toLowerCase() === reviewer.toLowerCase()) return;
+	const feature = featureOfBody(draft.body);
+	await askForReview(deps, {
+		reviewer,
+		pull: draft.pull,
+		feature,
+		when: 'published',
+		request: () => request(draft),
+		note: feature === undefined ? undefined : noteOf(deps, feature)
+	});
+}
 
 // Hands a Feature back to a person after a fault: the Status note and a new comment naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help, needs info on, and the Go and the claim off, working last. A write the Tracker refuses is owed: the Logbook says so and the run makes it on its next tick. The stack trace is in the Logbook, never here.
 // The Go comes off, so a fault on a Feature that carries it is not built again on every pass.
@@ -438,7 +470,7 @@ export async function handBack(
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(id, 'needsInfo', {
+		handedEnd(deps.tracker, id, 'needsInfo', {
 			ask: faultAsk({
 				fault,
 				place: at?.place ?? null,
@@ -668,7 +700,7 @@ async function noteStateOf(
 	me: string
 ): Promise<NoteState | null> {
 	if (deps.tracker.statusNote === undefined) return null;
-	const found = statusNoteOf(await deps.tracker.comments(id), me);
+	const found = statusNoteOf(await deps.tracker.comments(id), me, deps.tracker.owner);
 	if (found === undefined) return null;
 	return readStatusNote(found.body, deps.now().toISOString()).current?.state ?? null;
 }
@@ -716,7 +748,7 @@ async function takeIn(
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(id, 'needsInfo', {
+		handedEnd(deps.tracker, id, 'needsInfo', {
 			ask: {
 				sentence: strandedSentence(stranded.startedAt),
 				cause: `It stopped before it said how the Feature stands, and the next run found it still taken. The last thing it recorded: ${stranded.reason}. ${left}`,
@@ -1165,7 +1197,9 @@ async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 	const read =
 		deps.tracker.statusNote === undefined
 			? comments
-			: [statusNoteOf(comments, await deps.tracker.me())].filter((c) => c !== undefined);
+			: [statusNoteOf(comments, await deps.tracker.me(), deps.tracker.owner)].filter(
+					(c) => c !== undefined
+				);
 	return read.some((c) => c.body.includes(PICKS_LIMIT) && c.body.includes(a.open.pull.url));
 }
 

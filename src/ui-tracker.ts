@@ -1,5 +1,5 @@
 // `nightjar ui`'s own read of the Tracker (docs/adr/0009): the Queue, Waiting on you and the Shelf, read-only, so all are known while Nightjar is off; and one Feature for its detail panel.
-import { makeAdapters, type Seams } from './adapters.js';
+import { makeAdapters, personOf, type Seams } from './adapters.js';
 import { blockingFeatures } from './blocking-features.js';
 import type { BlockedTicket } from './blocking-words.js';
 import { featureOfBody } from './build.js';
@@ -8,7 +8,6 @@ import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
-import { loadPersonConfig } from './person-config.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { inProject, repoOf, repoOfItem, sameRepo } from './repo-line.js';
 import { why } from './say.js';
@@ -36,7 +35,7 @@ export const TRACKER_EVERY_MS = 60_000;
 // `comments` and `me` are read to find a Waiting on you Feature's Status note; a Tracker without either leaves the note unread. `standing` and `feature` are read for a Feature a run took and left, to tell whether the Tracker still shows it as taken (`taken`); a Tracker without either shows none.
 type Lists = Pick<Tracker, 'assignedFeatures' | 'waitingOn' | 'ticketCounts' | 'shelf'>;
 export type ReadingTracker = Lists &
-	Partial<Pick<Tracker, 'comments' | 'me' | 'standing' | 'feature'>>;
+	Partial<Pick<Tracker, 'comments' | 'me' | 'owner' | 'standing' | 'feature'>>;
 
 // The reads the Feature detail panel makes of one Feature, when it opens.
 export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
@@ -187,7 +186,7 @@ async function takenOf(
 				// working says the run took it; the note only tells a Feature with no Signal
 				let note: NoteState | null = null;
 				if (!stands.signals.includes('working') && comments !== undefined && who !== null) {
-					const mine = statusNoteOf(await comments.call(tracker, id), who);
+					const mine = statusNoteOf(await comments.call(tracker, id), who, tracker.owner);
 					if (mine !== undefined)
 						note = readStatusNote(mine.body, now().toISOString()).current?.state ?? null;
 				}
@@ -341,7 +340,7 @@ async function notesOf(
 	await Promise.all(
 		items.map(async (item) => {
 			try {
-				const note = statusNoteOf(await comments.call(tracker, item.id), who);
+				const note = statusNoteOf(await comments.call(tracker, item.id), who, tracker.owner);
 				const waiting = note === undefined ? null : waitingOfNote(note.body, note.at);
 				if (note !== undefined && waiting !== null) {
 					notes.set(item.id, {
@@ -502,7 +501,8 @@ export async function openPageTracker(
 	const config = loadConfig(root);
 	const adapters = await makeAdapters(config, root, env, seams);
 	const { tracker, codeHost, sweeper, repoName, sibling, writer: maker } = adapters;
-	const person = loadPersonConfig(env).assignee ?? (await tracker.me());
+	// with a Nightjar App and no assignee, a ConfigError the page says, as the run and doctor refuse: the App's bot is no person to show Features for
+	const person = await personOf(adapters, env);
 	const shared = shareOpenPulls(codeHost);
 	// the Home repo's open list is the one the Board reads, shared; its release state is its own
 	const own: SweepCodeHost = {

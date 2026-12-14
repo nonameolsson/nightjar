@@ -253,6 +253,7 @@ export class FakeGitHub {
 	private readonly issues = new Map<number, Issue>();
 	private readonly comments = new Map<number, IssueComment[]>();
 	private readonly permissions = new Map<string, string>();
+	private signedCommits = false;
 	private readonly lineComments: LineComment[] = [];
 	private readonly reviews: Review[] = [];
 	private readonly checkRuns: CheckRun[] = [];
@@ -289,6 +290,10 @@ export class FakeGitHub {
 		string,
 		{ readonly holds: ReadonlySet<string>; readonly commits: PushedCommit[] }
 	>();
+	// the login that opened each pull request the fake's own call opened; the signed-in person for any other
+	private readonly pullAuthors = new Map<number, string>();
+	// the logins asked to review each pull request, in order
+	private readonly reviewers = new Map<number, string[]>();
 	// the diff of each pull request; none until a spec sets one
 	private readonly diffs = new Map<number, readonly DiffedFile[]>();
 	// the line threads resolved, by the id of the comment that started each
@@ -308,12 +313,24 @@ export class FakeGitHub {
 	private planning: readonly PlanningStatus[] | null = DEFAULT_STATUSES;
 	// every call gh was asked, in order
 	readonly calls: GhCall[] = [];
+	// the Nightjar App's bot a call carrying an installation token writes as; null, such a call writes as the person
+	private bot: string | null = null;
 
 	constructor(
 		readonly repo: string,
 		// the login gh is signed in as
 		readonly person: string
 	) {}
+
+	// From now on a call that carries an installation token comments, reviews, replies and edits as `bot`, a Nightjar App's (docs/adr/0051).
+	asApp(bot: string): void {
+		this.bot = bot;
+	}
+
+	// the login call `call` writes as
+	private author(call: Pick<GhCall, 'token'>): string {
+		return call.token !== undefined && this.bot !== null ? this.bot : this.person;
+	}
 
 	// Opens an issue and gives back its number.
 	issue(issue: NewIssue): number {
@@ -491,6 +508,11 @@ export class FakeGitHub {
 		return this.lineComments.find((c) => c.id === id);
 	}
 
+	// Makes the repo's branch rules require signed commits on every branch.
+	requireSignedCommits(): void {
+		this.signedCommits = true;
+	}
+
 	// Makes `login` a collaborator with `permission` (read, write, maintain, admin).
 	grant(login: string, permission: string): void {
 		this.permissions.set(login, permission);
@@ -515,6 +537,11 @@ export class FakeGitHub {
 		const issue = this.issues.get(number);
 		if (issue === undefined) throw new Error(`the fake GitHub has no issue #${String(number)}`);
 		return [...issue.labels];
+	}
+
+	// The logins asked to review pull request `number`, in the order they were asked.
+	reviewersOf(number: number): string[] {
+		return [...(this.reviewers.get(number) ?? [])];
 	}
 
 	// The bodies of the comments on issue or pull request `number`, oldest first.
@@ -747,8 +774,9 @@ export class FakeGitHub {
 		return found;
 	}
 
-	readonly gh: GhRunner = (args) => {
-		const call = readCall(args);
+	readonly gh: GhRunner = (args, env) => {
+		const token = env?.GH_TOKEN;
+		const call = token === undefined ? readCall(args) : { ...readCall(args), token };
 		this.calls.push(call);
 		return Promise.resolve(this.route(call));
 	};
@@ -806,6 +834,10 @@ export class FakeGitHub {
 			return failed('To get started with GitHub CLI, please run:  gh auth login');
 		}
 		if (method === 'GET' && path === 'user') {
+			// an installation token reads no `user` (docs/adr/0051)
+			if (call.token !== undefined) {
+				return failed('gh: Resource not accessible by integration (HTTP 403)');
+			}
 			return ok({ login: this.person, id: this.personId });
 		}
 		if (method === 'GET' && path === repo) {
@@ -818,6 +850,9 @@ export class FakeGitHub {
 					? {}
 					: { security_and_analysis: { secret_scanning_push_protection: { status } } })
 			});
+		}
+		if (method === 'GET' && path.startsWith(`${repo}/rules/branches/`)) {
+			return ok(this.signedCommits ? [{ type: 'required_signatures' }] : []);
 		}
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
 		const account = this.accountRoute(call);
@@ -897,7 +932,7 @@ export class FakeGitHub {
 		if (method === 'POST' && rest === '/comments') {
 			return ok(
 				this.renderComment(
-					this.say(issue.number, this.person, String(call.fields.body)),
+					this.say(issue.number, this.author(call), String(call.fields.body)),
 					issue.number
 				)
 			);
@@ -1070,6 +1105,7 @@ export class FakeGitHub {
 		});
 		const pull = { head, base: field('base'), draft: field('draft') === 'true' };
 		this.change(number, () => ({ pull }));
+		this.pullAuthors.set(number, this.author(call));
 		return ok(this.renderPull(this.get(number)));
 	}
 
@@ -1191,6 +1227,7 @@ export class FakeGitHub {
 			title: issue.title,
 			body: issue.body,
 			state: issue.state,
+			user: { login: this.pullAuthors.get(issue.number) ?? this.person },
 			draft: issue.pull?.draft ?? false,
 			merged: this.merged.has(issue.number),
 			merged_at: this.merged.get(issue.number) ?? null,
@@ -1369,7 +1406,7 @@ export class FakeGitHub {
 		return ok(labels.map((l) => ({ name: l })));
 	}
 
-	// GitHub lets the signed-in person edit their own comment, which keeps when it was made.
+	// GitHub lets the signed-in person, or the App, edit their own comment, which keeps when it was made.
 	private editComment(id: number, call: GhCall): Run {
 		const body = call.fields.body;
 		if (typeof body !== 'string') return INVALID('body is missing');
@@ -1377,7 +1414,7 @@ export class FakeGitHub {
 			const at = listed.findIndex((c) => c.id === id);
 			const found = listed[at];
 			if (found === undefined) continue;
-			if (found.login !== this.person) {
+			if (found.login !== this.author(call)) {
 				return failed('gh: Resource not accessible by integration (HTTP 403)');
 			}
 			const changed = { ...found, body };
@@ -1482,7 +1519,8 @@ export class FakeGitHub {
 	}
 
 	// The routes of a pull request's feedback; undefined for any other call.
-	private feedbackRoute({ method, path, query, fields }: GhCall): Run | undefined {
+	private feedbackRoute(call: GhCall): Run | undefined {
+		const { method, path, query, fields } = call;
 		const repo = `repos/${this.repo}`;
 		if (method === 'GET') {
 			const inPull = new RegExp(`^${repo}/pulls/(\\d+)/(comments|reviews)$`).exec(path);
@@ -1525,7 +1563,7 @@ export class FakeGitHub {
 		if (method === 'POST' && replies !== null) {
 			const answered = this.lineCommentAt(Number(replies[2]));
 			if (answered === undefined || answered.pull !== Number(replies[1])) return NOT_FOUND;
-			const id = this.replyTo(answered.id, this.person, String(fields.body));
+			const id = this.replyTo(answered.id, this.author(call), String(fields.body));
 			const made = this.lineCommentAt(id);
 			return made === undefined ? NOT_FOUND : ok(this.renderLineComment(made));
 		}
@@ -1544,12 +1582,14 @@ export class FakeGitHub {
 			subject_type: 'line',
 			...(c.inReplyTo === undefined ? {} : { in_reply_to_id: c.inReplyTo }),
 			pull_request_review_id: c.review ?? null,
-			pull_request_url: `https://api.github.com/repos/${this.repo}/pulls/${String(c.pull)}`
+			pull_request_url: `https://api.github.com/repos/${this.repo}/pulls/${String(c.pull)}`,
+			html_url: `https://github.com/${this.repo}/pull/${String(c.pull)}#discussion_r${String(c.id)}`
 		};
 	}
 
 	// A pull request's files with their patches, and posting a review on it.
-	private reviewRoute({ method, path, query, input }: GhCall): Run | undefined {
+	private reviewRoute(call: GhCall): Run | undefined {
+		const { method, path, query, input } = call;
 		const repo = `repos/${this.repo}`;
 		const files = new RegExp(`^${repo}/pulls/(\\d+)/files$`).exec(path);
 		if (method === 'GET' && files !== null) {
@@ -1559,12 +1599,30 @@ export class FakeGitHub {
 			return ok(listed.map((f) => ({ filename: f.path, status: 'modified', patch: patchOf(f) })));
 		}
 		const reviews = new RegExp(`^${repo}/pulls/(\\d+)/reviews$`).exec(path);
-		if (method === 'POST' && reviews !== null) return this.submitReview(Number(reviews[1]), input);
+		if (method === 'POST' && reviews !== null) {
+			return this.submitReview(Number(reviews[1]), input, this.author(call));
+		}
+		const asked = new RegExp(`^${repo}/pulls/(\\d+)/requested_reviewers$`).exec(path);
+		if (method === 'POST' && asked !== null) return this.requestReviewers(Number(asked[1]), call);
 		return undefined;
 	}
 
+	// GitHub refuses a request to the pull request's author, and takes one already asked without a word.
+	private requestReviewers(number: number, call: GhCall): Run {
+		if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
+		const asked = call.fields['reviewers[]'];
+		const logins = Array.isArray(asked) ? asked : [];
+		const author = this.pullAuthors.get(number) ?? this.person;
+		if (logins.includes(author)) {
+			return INVALID('Review cannot be requested from pull request author.');
+		}
+		const had = this.reviewers.get(number) ?? [];
+		this.reviewers.set(number, [...had, ...logins.filter((l) => !had.includes(l))]);
+		return ok(this.renderPull(this.get(number)));
+	}
+
 	// GitHub takes a review with its line comments whole or not at all. Every pull request here is the signed-in person's own, which they may not approve or request changes on; a review with no event stays pending, seen by its author alone.
-	private submitReview(number: number, input: unknown): Run {
+	private submitReview(number: number, input: unknown, login: string): Run {
 		if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
 		if (!isRecord(input)) return INVALID('the review is no JSON object');
 		const { event, body, commit_id: commit, comments = [] } = input;
@@ -1604,7 +1662,7 @@ export class FakeGitHub {
 		const review: Review = {
 			id: this.nextId(),
 			pull: number,
-			login: this.person,
+			login,
 			body: text,
 			state: event === undefined ? 'PENDING' : 'COMMENTED',
 			submittedAt: this.stamp()
@@ -1615,7 +1673,7 @@ export class FakeGitHub {
 				...l,
 				id: this.nextId(),
 				pull: number,
-				login: this.person,
+				login,
 				createdAt: this.stamp(),
 				review: review.id
 			});

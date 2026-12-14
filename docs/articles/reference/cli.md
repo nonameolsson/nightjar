@@ -33,6 +33,13 @@ START
       Run that Feature's Preflight now, before its Go: setup, then one
       read-only Session that says buildable, questions or out of reach.
       Exits 1 unless buildable.
+  nightjar app [--org ORG] [--replace] [--port PORT]
+      Make a Nightjar App on GitHub from a page on http://127.0.0.1:4547,
+      so Nightjar acts as its bot, not as you, and save it to your
+      config.json.
+      --org         make it under this organization
+      --replace     make a new one in place of the App config.json names
+      --port        serve the page on this port, 4547 by default
 
 QUEUE
   nightjar create [--dry-run] FILE
@@ -187,6 +194,16 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
   --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names;
   --quick-check is a fast typecheck or lint run before the check; init offers the repo's typecheck and lint scripts
+```
+
+## `nightjar app` Unreleased
+
+```
+usage: nightjar app [--org ORG] [--replace] [--port PORT]
+
+  --org ORG    make the App under the organization ORG, which you administer, as for a company's server
+  --replace    make a new App in place of the one your config.json names; the old one stays on GitHub
+  --port PORT  serve the page on this port, 4547 by default
 ```
 
 ## `nightjar preflight`

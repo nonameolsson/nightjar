@@ -292,6 +292,38 @@ describe('intake', () => {
 		expect(tracker.said(id)).toEqual([]);
 	});
 
+	it(`carries the owner's Status note from before a Nightjar App into the App's own with the "happened again" line, and leaves the owner's as it was (docs/adr/0051)`, async () => {
+		await start();
+		await post(event('k-1'));
+		const id = features()[0]?.id ?? '';
+		await tracker.statusNote(
+			id,
+			statusNoteText({
+				state: 'building',
+				sentence: 'Ticket 1 of 1: Look into it',
+				tickets: [],
+				pull: null,
+				next: null,
+				earlier: [{ at: '2026-10-30T10:00:00.000Z', state: 'stopped', sentence: 'A person.' }],
+				logbook: { feature: id, session: null }
+			})
+		);
+		const owners = tracker.note(id);
+		// the App is set up: Nightjar now acts as its bot, for ann
+		Object.assign(tracker, { person: 'nightjar-ann[bot]' });
+		tracker.actFor('ann');
+		later(1);
+		await post(event('k-1'), signed(event('k-1'), { id: 'msg_2' }));
+		const comments = tracker.items.get(id)?.comments ?? [];
+		expect(comments.map((c) => [c.author, c.body === owners])).toEqual([
+			['ann', true],
+			['nightjar-ann[bot]', false]
+		]);
+		expect(tracker.note(id)).toContain(
+			`- 2026-10-30 · **Stopped**: A person.\n- ${today()} · Happened again, 1 time since 2026-11-03 12:00.`
+		);
+	});
+
 	it('comments "happened again" at most once a day on a Tracker without a Status note', async () => {
 		Object.assign(tracker, { statusNote: undefined });
 		await start();

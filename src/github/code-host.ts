@@ -31,7 +31,7 @@ import type {
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
-import { firstLine, pushFault, type Run } from '../git.js';
+import { firstLine, pushFault, type Env, type Run } from '../git.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
@@ -58,12 +58,46 @@ import { Kept, type KeptRead } from './kept.js';
 import { secretSpots } from './push-protection.js';
 import { GitHubTrust } from './trust.js';
 
-// git in `cwd`, reading `input` on stdin when it is given
-export type GitRunner = (args: readonly string[], cwd: string, input?: string) => Promise<Run>;
+// git in `cwd`, reading `input` on stdin when it is given, with `env` added to its environment when it is given
+export type GitRunner = (
+	args: readonly string[],
+	cwd: string,
+	input?: string,
+	env?: Env
+) => Promise<Run>;
+
+// What a git push says when GitHub refused the token it carried: a token it does not know, or one that may not write the repo.
+const TOKEN_REFUSED =
+	/Authentication failed|Invalid username or token|returned error: 40[13]|Permission to .* denied/i;
 
 // What one git command of the evidence commit gave: its output, trimmed, or why it failed.
 type Plumbed =
 	{ readonly ok: true; readonly out: string } | { readonly ok: false; readonly why: string };
+
+// Where a push goes and what it adds to git's environment, or why it must not go at all.
+type PushTo =
+	| { readonly remote: string; readonly upstream: string[]; readonly env: Env | undefined }
+	| { readonly refused: string };
+
+// The address git pushes to when told to push to `url`, given its config as `git config -z --list` lists it. As git does it: the longest `pushInsteadOf` value `url` starts with, else the longest `insteadOf` one, swapped for its rule's base; else `url` itself.
+export function pushedTo(url: string, rules: string): string {
+	const longest = (name: string) => {
+		let best: { base: string; value: string } | null = null;
+		for (const entry of rules.split('\0')) {
+			const at = entry.indexOf('\n');
+			if (at < 0) continue;
+			const key = entry.slice(0, at);
+			const value = entry.slice(at + 1);
+			// the base may hold dots; the variable's name is after the last
+			const dot = key.lastIndexOf('.');
+			if (!key.startsWith('url.') || key.slice(dot + 1).toLowerCase() !== name) continue;
+			if (!url.startsWith(value) || value.length <= (best?.value.length ?? 0)) continue;
+			best = { base: key.slice('url.'.length, dot), value };
+		}
+		return best === null ? null : best.base + url.slice(best.value.length);
+	};
+	return longest('pushinsteadof') ?? longest('insteadof') ?? url;
+}
 
 export interface GitHubCodeHostOptions {
 	// factory.json's trusted list; when set it replaces the write-access default
@@ -76,6 +110,12 @@ export interface GitHubCodeHostOptions {
 	readonly branchPrefixes?: readonly string[];
 	// the Nightjar mark's name, factory.json's `mark`; `nightjar` when left out
 	readonly mark?: string;
+	// the login Nightjar acts as when it is not the one gh is signed in as: a Nightjar App's bot, whose installation token cannot read `user` (app-token.ts)
+	readonly actingLogin?: () => Promise<string>;
+	// the person a Nightjar App acts for, config.json's assignee (Tracker.owner): what they posted ending with the footer is Nightjar's, as before the App it acted as them; left out without an App
+	readonly owner?: string;
+	// a token of the Nightjar App for this repo, which a push carries as a header (docs/adr/0051); left out without an App, when git pushes with its own credentials
+	readonly pushToken?: () => Promise<string>;
 }
 
 // How long a kept answer about something that changes without touching the pull request lasts, when the glance could not be read: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
@@ -211,6 +251,8 @@ const READY_FOR_REVIEW =
 const ListedPullSchema = PullSchema.extend({
 	title: z.string().nullish(),
 	draft: z.boolean().optional(),
+	// who opened it; null for a deleted account
+	user: z.looseObject({ login: z.string() }).nullish(),
 	created_at: z.string().nullish(),
 	// moves with each push, comment and review, so an answer read at one updated_at holds while it does
 	updated_at: z.string().nullish(),
@@ -252,9 +294,12 @@ const JobSchema = z.looseObject({
 		.optional()
 });
 
-// a review or a comment; a deleted account is null
+// a review or a comment; a deleted account is null, and a review with no words has an empty body
 const AuthoredSchema = z.array(
-	z.looseObject({ user: z.looseObject({ login: z.string() }).nullable() })
+	z.looseObject({
+		user: z.looseObject({ login: z.string() }).nullable(),
+		body: z.string().nullable().optional()
+	})
 );
 
 // the signed-in account
@@ -361,7 +406,9 @@ const ConversationCommentSchema = z.looseObject({
 	body: z.string().nullable(),
 	user: UserSchema,
 	created_at: z.string(),
-	author_association: z.string().optional()
+	author_association: z.string().optional(),
+	// where the comment shows in a browser
+	html_url: z.string().optional()
 });
 
 type ConversationComment = z.infer<typeof ConversationCommentSchema>;
@@ -500,12 +547,19 @@ export class GitHubCodeHost implements CodeHost {
 		options: GitHubCodeHostOptions = {}
 	) {
 		this.api = new GitHubApi(repo, gh);
-		this.trust = new GitHubTrust(this.api, options.trusted);
+		this.trust = new GitHubTrust(this.api, options.trusted, options.actingLogin);
 		this.trustedChecks = (options.trustedChecks ?? []).map((slug) => slug.toLowerCase());
 		this.kept = new Kept(options.now ?? Date.now);
 		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
 		this.mark = options.mark ?? DEFAULT_MARK;
+		this.actingLogin = options.actingLogin;
+		this.owner = options.actingLogin === undefined ? undefined : options.owner;
+		this.pushToken = options.pushToken;
 	}
+
+	private readonly actingLogin: (() => Promise<string>) | undefined;
+	private readonly owner: string | undefined;
+	private readonly pushToken: (() => Promise<string>) | undefined;
 
 	readonly branchPrefixes: readonly string[];
 
@@ -531,14 +585,63 @@ export class GitHubCodeHost implements CodeHost {
 		return this.kept.get(key, `${p.updated_at} ${p.head.sha}`, read, options);
 	}
 
+	// Where a push goes and what it adds to git's environment. Without a Nightjar App it goes to origin with git's own credentials. With one, it goes to the repo's https address, as an origin that is an ssh remote would ignore a header and push as the person, and carries the App's token as a header for github.com alone: never in a URL or a config file, and with no credential helper to ask the person's login once the token is refused.
+	private async pushTo(folder: string): Promise<PushTo> {
+		if (this.pushToken === undefined) return { remote: 'origin', upstream: ['-u'], env: undefined };
+		const remote = `https://github.com/${this.repo}.git`;
+		const rewritten = await this.rewrittenPush(folder, remote);
+		if (rewritten !== null) return { refused: rewritten };
+		const basic = Buffer.from(`x-access-token:${await this.pushToken()}`).toString('base64');
+		return {
+			remote,
+			upstream: [],
+			env: {
+				GIT_TERMINAL_PROMPT: '0',
+				GIT_CONFIG_COUNT: '2',
+				GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+				GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+				GIT_CONFIG_KEY_1: 'credential.helper',
+				GIT_CONFIG_VALUE_1: ''
+			}
+		};
+	}
+
+	// Why git would not push `remote` as itself, or null when it would. git applies the person's `url.<base>.insteadOf` and `pushInsteadOf` rules to an address on the command line too, so a rule that sends github.com to ssh would drop the header and push with the person's key. git has no command that says where a push to an address goes, so the rules are read from its config and applied as git applies them (`pushedTo`).
+	private async rewrittenPush(folder: string, remote: string): Promise<string | null> {
+		const got = await this.plumbing(folder, ['config', '-z', '--list']);
+		if (!got.ok) return `git could not read its url rules: ${firstLine(got.why)}`;
+		if (pushedTo(remote, got.out) === remote) return null;
+		// the address it goes to is not said, as a rule may carry a password in it
+		return `git's url.<base>.insteadOf or pushInsteadOf config sends a push to ${remote} to another address, where the Nightjar App's token would not go and the push could go out as you; Nightjar does not push as you instead, so remove that rule for github.com`;
+	}
+
+	// A refused push said as one: of the App's token, when the push carried it and GitHub did not take it.
+	private pushRefusal(err: string): string {
+		if (this.pushToken !== undefined && TOKEN_REFUSED.test(err)) {
+			return `GitHub refused the Nightjar App's token (${pushFault(err)}); Nightjar does not push as you instead, so check that the App is installed on ${this.repo} with write access to its contents`;
+		}
+		return pushFault(err);
+	}
+
 	async push(folder: string, branch: string): Promise<void> {
-		const got = await this.git(['push', '-q', '-u', 'origin', `HEAD:refs/heads/${branch}`], folder);
+		const to = await this.pushTo(folder);
+		if ('refused' in to) throw new GitHubFailure(`git could not push ${branch}: ${to.refused}`);
+		const got = await this.git(
+			['push', '-q', ...to.upstream, to.remote, `HEAD:refs/heads/${branch}`],
+			folder,
+			undefined,
+			to.env
+		);
 		if (got.missing) throw new GitHubFailure('git is not on the PATH.');
 		if (!got.ok) {
 			// push protection's refusal is read from what GitHub said, here and nowhere else; any other failure is git's to sort
 			const spots = secretSpots(got.err);
 			if (spots !== null) throw new SecretRefused('GitHub', spots);
-			throw new GitHubFailure(`git could not push ${branch}: ${pushFault(got.err)}`);
+			throw new GitHubFailure(`git could not push ${branch}: ${this.pushRefusal(got.err)}`);
+		}
+		// A push to the repo's address, not to origin, moves no remote-tracking ref, so origin's ref for the branch is moved to what was pushed, as a push to origin would: `branchPushed` reads it. The push stands if git cannot, so its failure is not one.
+		if (to.remote !== 'origin') {
+			await this.plumbing(folder, ['update-ref', `refs/remotes/origin/${branch}`, 'HEAD']);
 		}
 	}
 
@@ -563,14 +666,15 @@ export class GitHubCodeHost implements CodeHost {
 		const made = await this.evidenceCommit(folder, branch, each);
 		if (!made.ok)
 			return unattached(`git could not make the commit of ${ref}: ${firstLine(made.why)}`);
-		const pushed = await this.plumbing(folder, [
-			'push',
-			'-q',
-			'--force',
-			'origin',
-			`${made.out}:refs/heads/${ref}`
-		]);
-		if (!pushed.ok) return unattached(`git could not push ${ref}: ${pushFault(pushed.why)}`);
+		const to = await this.pushTo(folder);
+		if ('refused' in to) return unattached(`git could not push ${ref}: ${to.refused}`);
+		const pushed = await this.plumbing(
+			folder,
+			['push', '-q', '--force', to.remote, `${made.out}:refs/heads/${ref}`],
+			undefined,
+			to.env
+		);
+		if (!pushed.ok) return unattached(`git could not push ${ref}: ${this.pushRefusal(pushed.why)}`);
 		return [
 			...each.map(([name, file]) => ({
 				file,
@@ -613,9 +717,10 @@ export class GitHubCodeHost implements CodeHost {
 	private async plumbing(
 		folder: string,
 		args: readonly string[],
-		input?: string
+		input?: string,
+		env?: Env
 	): Promise<Plumbed> {
-		const got = await this.git(args, folder, input).catch((fault: unknown): Run => ({
+		const got = await this.git(args, folder, input, env).catch((fault: unknown): Run => ({
 			ok: false,
 			out: '',
 			err: fault instanceof Error ? fault.message : String(fault),
@@ -888,6 +993,18 @@ export class GitHubCodeHost implements CodeHost {
 		]);
 	}
 
+	// Asks `reviewer` for a review, which notifies them. GitHub refuses a request to the pull request's author (HTTP 422), so the build asks only when a Nightjar App opened it (docs/adr/0051); one already asked stays asked.
+	async requestReview(pull: Pull, reviewer: string): Promise<void> {
+		const n = String(pull.id);
+		await this.api.call(`request a review of pull request #${n} from ${reviewer}`, [
+			'-X',
+			'POST',
+			`repos/${this.repo}/pulls/${n}/requested_reviewers`,
+			'-f',
+			`reviewers[]=${reviewer}`
+		]);
+	}
+
 	// One review on the head commit, its event COMMENT: the pull request's author and its reviewer are the same account, which GitHub lets neither approve nor request changes. GitHub refuses a whole review when one line comment is off the diff, so the issues are sorted by the diff first.
 	async postReview(pull: Pull, review: Review): Promise<PostedReview> {
 		const n = String(pull.id);
@@ -942,7 +1059,7 @@ export class GitHubCodeHost implements CodeHost {
 			(page) => page
 		);
 		const own = raw.filter(
-			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+			(r) => this.nightjars(r, me) && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
 		);
 		return own.at(-1)?.html_url;
 	}
@@ -1051,6 +1168,7 @@ export class GitHubCodeHost implements CodeHost {
 				body: p.body ?? '',
 				checks,
 				personEngaged: await this.ofPull('engaged', p, () => this.personEngaged(pull)),
+				...(p.user == null ? {} : { author: p.user.login }),
 				...(p.created_at == null ? {} : { openedAt: p.created_at }),
 				checkCount: count,
 				// GitHub's list leaves `mergeable` out
@@ -1295,8 +1413,9 @@ export class GitHubCodeHost implements CodeHost {
 		}
 	}
 
-	// the login gh is signed in as, which is Nightjar's own
+	// the login gh is signed in as, or the Nightjar App's bot, which is Nightjar's own
 	private login(): Promise<string> {
+		if (this.actingLogin !== undefined) return this.actingLogin();
 		if (this.signedIn === undefined) {
 			const user = this.api.parse('read the signed-in account', ['user'], SignedInSchema);
 			this.signedIn = user.then((u) => u.login);
@@ -1304,7 +1423,17 @@ export class GitHubCodeHost implements CodeHost {
 		return this.signedIn;
 	}
 
-	// A review or comment by any login but the signed-in one; an inline comment is part of a review.
+	// Whether Nightjar wrote `a`: the login it acts as did, or, under a Nightjar App, the owner did and it ends with the footer, as Nightjar's words on a draft opened before the App were posted as the owner (docs/adr/0051).
+	private nightjars(
+		a: { readonly user?: { readonly login: string } | null; readonly body?: string | null },
+		me: string
+	): boolean {
+		const login = a.user?.login;
+		if (login === me) return true;
+		return this.owner !== undefined && login === this.owner && endsWithFooter(a.body ?? '');
+	}
+
+	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0051), save what the owner's login posted ending with the footer, which is Nightjar's (`nightjars`).
 	private async personEngaged(pull: Pull): Promise<boolean> {
 		const me = await this.login();
 		const n = String(pull.id);
@@ -1318,7 +1447,7 @@ export class GitHubCodeHost implements CodeHost {
 			[`repos/${this.repo}/issues/${n}/comments?${PAGE}`],
 			AuthoredSchema
 		);
-		return [...reviews, ...comments].some((a) => a.user?.login !== me);
+		return [...reviews, ...comments].some((a) => !this.nightjars(a, me));
 	}
 
 	async feedback(pull: Pull): Promise<Feedback[]> {
@@ -1381,7 +1510,7 @@ export class GitHubCodeHost implements CodeHost {
 			(page) => page
 		);
 		const mine = reviews.filter(
-			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+			(r) => this.nightjars(r, me) && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
 		);
 		const chosen = scope === 'every' ? mine : mine.slice(-1);
 		if (chosen.length === 0) return [];
@@ -1392,7 +1521,15 @@ export class GitHubCodeHost implements CodeHost {
 			const threads = raw.flatMap((c) => {
 				if (c.pull_request_review_id !== review.id || c.in_reply_to_id != null) return [];
 				const question = readQuestion(c.body ?? '');
-				return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
+				return question === null
+					? []
+					: [
+							{
+								id: `comment:${String(c.id)}`,
+								...question,
+								...(c.html_url === undefined ? {} : { url: c.html_url })
+							}
+						];
 			});
 			const decisions = everyDecision
 				.filter((d) => d.review === review.html_url)
@@ -1417,15 +1554,19 @@ export class GitHubCodeHost implements CodeHost {
 		);
 	}
 
-	// The Decision comments among the conversation comments, oldest first: those the signed-in account wrote.
+	// The Decision comments among the conversation comments, oldest first: those Nightjar wrote (`nightjars`).
 	private async decisionsIn(
 		raw: readonly ConversationComment[]
 	): Promise<(AskedDecision & { readonly id: string })[]> {
 		const found: (AskedDecision & { readonly id: string })[] = [];
 		for (const c of raw) {
 			const asked = readDecision(c.body ?? '');
-			if (asked !== null && c.user?.login === (await this.login())) {
-				found.push({ id: `comment:${String(c.id)}`, ...asked });
+			if (asked !== null && this.nightjars(c, await this.login())) {
+				found.push({
+					id: `comment:${String(c.id)}`,
+					...asked,
+					...(c.html_url === undefined ? {} : { url: c.html_url })
+				});
 			}
 		}
 		return found;
@@ -1442,7 +1583,8 @@ export class GitHubCodeHost implements CodeHost {
 		const above: (AskedDecision & { readonly id: string })[] = [];
 		for (const c of raw) {
 			const asked = readDecision(c.body ?? '');
-			if (asked !== null && c.user?.login === (await this.login())) {
+			// the login is read only once a comment reads as a Decision
+			if (asked !== null && this.nightjars(c, await this.login())) {
 				above.push({ id: `comment:${String(c.id)}`, ...asked });
 			} else if (hasWords(c)) {
 				found.push(pickedInDecision(await this.said('comment', c.id, c, c.created_at), above));
@@ -1511,6 +1653,30 @@ export class GitHubCodeHost implements CodeHost {
 					trusted: slug === ACTIONS || this.trustedChecks.includes(slug)
 				};
 			});
+	}
+
+	// A person's reply to their issue: in the Review thread its first comment starts, else (a Decision) on the conversation, as written and with no footer.
+	async answer(pull: Pull, question: string, body: string): Promise<void> {
+		const n = String(pull.id);
+		const named = /^comment:(\d+)$/.exec(question);
+		if (named === null) throw new GitHubFailure(`${question} is no id of a question.`);
+		const number = named[1] ?? '';
+		const line = await this.api.find(
+			`read comment ${number}`,
+			[`repos/${this.repo}/pulls/comments/${number}`],
+			LineCommentSchema
+		);
+		if (line !== null && (line.pull_request_url ?? '').endsWith(`/pulls/${n}`)) {
+			await this.api.call(`reply to comment ${number}`, [
+				'-X',
+				'POST',
+				`repos/${this.repo}/pulls/${n}/comments/${String(line.in_reply_to_id ?? line.id)}/replies`,
+				'-f',
+				`body=${body}`
+			]);
+			return;
+		}
+		await this.comment(pull, body);
 	}
 
 	async reply(pull: Pull, feedbackId: string, body: string): Promise<void> {

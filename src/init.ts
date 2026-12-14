@@ -1,4 +1,4 @@
-// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour; the tour first offers to copy the nightjar plugin's skills into .claude/skills. --skills only copies the nightjar plugin's skills into .claude/skills.
+// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour; the tour first offers to copy the nightjar plugin's skills into .claude/skills. On GitHub with no Nightjar App, a setup that checks out offers `nightjar app`. --skills only copies the nightjar plugin's skills into .claude/skills.
 import {
 	appendFileSync,
 	cpSync,
@@ -52,6 +52,7 @@ import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
 import { repoFromRemote, type GhRunner } from './github/api.js';
+import { appSetting } from './person-config.js';
 import { heldRun } from './run-lock.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
@@ -1424,6 +1425,20 @@ async function buildFirstFeature(
 	return code;
 }
 
+// What init says once a setup on GitHub checks out and no Nightjar App is set up (docs/adr/0051).
+export const APP_OFFER =
+	'to have Nightjar act on GitHub through a Nightjar App rather than as you, so GitHub notifies you of its drafts and you can approve them, run `nightjar app`';
+
+// Whether init offers `nightjar app`: the repo's Tracker or Code host is GitHub, and neither config.json nor the environment names an App. A malformed App setting is doctor's to say, so it is not offered over it.
+function offersApp(config: Config, env: Env): boolean {
+	if (config.tracker.type !== 'github' && config.codeHost.type !== 'github') return false;
+	try {
+		return appSetting(env) === null;
+	} catch {
+		return false;
+	}
+}
+
 export async function runInit(given: InitOptions): Promise<number> {
 	const file = join(given.root, CONFIG_FILE);
 	const wrote = !existsSync(file);
@@ -1491,7 +1506,9 @@ export async function runInit(given: InitOptions): Promise<number> {
 	// a terminal shows bold itself; elsewhere the output is read as Markdown, as Claude Code does
 	const bold = (words: string) =>
 		terminal === undefined ? `**${words}**` : `\x1b[1m${words}\x1b[22m`;
-	const { signals } = loadConfig(o.root);
+	const config = loadConfig(o.root);
+	const { signals } = config;
+	if (offersApp(config, o.env)) say(APP_OFFER);
 	const recapOf = (pullRequest?: string) =>
 		recap({ go: signals.go, bold, ...(pullRequest === undefined ? {} : { pullRequest }) });
 	// the tour: a person at a terminal, in a repo this run set up

@@ -388,7 +388,7 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		statusNote: NonNullable<Tracker['statusNote']>
 	): Promise<boolean> => {
 		const at = now().toISOString();
-		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me());
+		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me(), tracker.owner);
 		const read = found === undefined ? null : readStatusNote(found.body, at);
 		const earlier = read?.earlier ?? [];
 		const saying = earlier.map(readAgain);
@@ -801,7 +801,8 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 		config = loadConfig(root);
 		const seams = {
 			...(host.request === undefined ? {} : { request: host.request }),
-			...(host.gh === undefined ? {} : { gh: host.gh })
+			...(host.gh === undefined ? {} : { gh: host.gh }),
+			...(host.appClock === undefined ? {} : { appClock: host.appClock })
 		};
 		adapters = await makeAdapters(config, root, env, seams);
 	} catch (fault) {

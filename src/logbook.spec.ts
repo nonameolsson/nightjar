@@ -268,6 +268,24 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([feature, ticket]);
 	});
 
+	it('reads a refused review request, when the draft opened or was published, and skips one at no end of the draft it knows', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const opened: LogbookEntry = {
+			at: at(8),
+			feature: '1',
+			kind: 'reviewRequestFailed',
+			reviewer: 'ann',
+			when: 'opened',
+			why: 'HTTP 422: Review cannot be requested from pull request author.'
+		};
+		const published: LogbookEntry = { ...opened, when: 'published' };
+		logbook.write(opened);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...opened, when: 'merged' })}\n`);
+		logbook.write(published);
+		expect(logbook.read('1')).toEqual([opened, published]);
+	});
+
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {
 		const root = join(dir, 'app');
 		const places: FaultPlace[] = [
