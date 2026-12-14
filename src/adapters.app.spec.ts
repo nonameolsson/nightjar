@@ -39,6 +39,13 @@ const CONFIG: Config = {
 	issueStatus: false
 };
 
+// The one time every clock of these specs reads: the fake GitHub's and the token source's.
+const NOW = Date.UTC(2026, 10, 5, 9, 0);
+const clock = () => NOW;
+
+// The seams of a run acting through `app`.
+const appSeams = (app: FakeGitHubApp) => ({ gh: github.gh, request: app.request, appClock: clock });
+
 const withApp = () => ({
 	HOME: dir,
 	PATH: process.env.PATH,
@@ -63,12 +70,9 @@ async function drive(adapters: Adapters): Promise<void> {
 
 describe('makeAdapters with a Nightjar App', () => {
 	it("runs every gh call with the repo's installation token, and acts as the App's bot", async () => {
-		const app = new FakeGitHubApp(1234, publicKey);
+		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', clock);
 		app.install('o/r', 42);
-		const adapters = await makeAdapters(CONFIG, dir, withApp(), {
-			gh: github.gh,
-			request: app.request
-		});
+		const adapters = await makeAdapters(CONFIG, dir, withApp(), appSeams(app));
 		expect(await adapters.tracker.me()).toBe('nightjar-ann[bot]');
 		await drive(adapters);
 		expect(github.calls.length).toBeGreaterThan(5);
@@ -83,12 +87,9 @@ describe('makeAdapters with a Nightjar App', () => {
 
 	it('makes no call as the person, and throws a passing fault, when a token is refused mid-run', async () => {
 		// tokens that expire within the renewal window, so each call asks for a new one
-		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', () => Date.now() - 55 * 60_000);
+		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', () => NOW - 55 * 60_000);
 		app.install('o/r');
-		const adapters = await makeAdapters(CONFIG, dir, withApp(), {
-			gh: github.gh,
-			request: app.request
-		});
+		const adapters = await makeAdapters(CONFIG, dir, withApp(), appSeams(app));
 		await adapters.tracker.comments('1');
 		const before = github.calls.length;
 		app.refuse(403);
@@ -114,12 +115,21 @@ async function appWorld() {
 	const folder = join(dir, '.config', 'nightjar');
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(join(folder, 'config.json'), JSON.stringify({ assignee: 'ann' }));
-	const app = new FakeGitHubApp(1234, publicKey);
+	const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', clock);
 	app.install('o/r', 42);
 	github.asApp(BOT);
 	github.grant('ann', 'write');
-	return makeAdapters(CONFIG, dir, withApp(), { gh: github.gh, request: app.request });
+	return makeAdapters(CONFIG, dir, withApp(), appSeams(app));
 }
+
+// Adapters acting as the person gh is signed in as, ann, with no Nightjar App.
+const personWorld = () =>
+	makeAdapters(
+		CONFIG,
+		dir,
+		{ HOME: dir, PATH: process.env.PATH },
+		{ gh: github.gh, request: () => Promise.reject(new Error('no App call without an App')) }
+	);
 
 // The App's own draft of Feature #1, opened through the Adapters.
 async function draftOf(adapters: Adapters) {
@@ -194,6 +204,24 @@ describe("Nightjar's words on GitHub under a Nightjar App", () => {
 		expect((await drafted()).personEngaged).toBe(true);
 	});
 
+	it('leaves a draft opened as the owner before the App unengaged by the Review and replies Nightjar posted there as them', async () => {
+		const before = await personWorld();
+		const { pull } = await draftOf(before);
+		await before.codeHost.comment(pull, `Nightjar answered.${FOOTER}`);
+		github.review(pull.id, { login: 'ann', body: `**Nightjar review: approve**${FOOTER}` });
+		const adapters = await appWorld();
+		const drafted = async () => {
+			const draft = (await adapters.codeHost.nightjarDrafts?.())?.find(
+				(d) => d.pull.id === pull.id
+			);
+			if (draft === undefined) throw new Error('the draft is not listed');
+			return draft;
+		};
+		expect((await drafted()).personEngaged).toBe(false);
+		github.say(pull.id, 'ann', 'Why this change?');
+		expect((await drafted()).personEngaged).toBe(true);
+	});
+
 	it("starts a Feedback round on the owner's request for changes, and never on the App's own", async () => {
 		const adapters = await appWorld();
 		const { pull } = await draftOf(adapters);
@@ -212,12 +240,7 @@ describe("Nightjar's words on GitHub under a Nightjar App", () => {
 
 describe('makeAdapters without a Nightjar App', () => {
 	it("keeps the signed-in person's own words theirs: no owner, and their comment engages no draft", async () => {
-		const adapters = await makeAdapters(
-			CONFIG,
-			dir,
-			{ HOME: dir, PATH: process.env.PATH },
-			{ gh: github.gh, request: () => Promise.reject(new Error('no App call without an App')) }
-		);
+		const adapters = await personWorld();
 		expect(adapters.tracker.owner).toBeUndefined();
 		const { pull, drafted } = await draftOf(adapters);
 		github.say(pull.id, 'ann', `Nightjar's words.${FOOTER}`);
@@ -225,15 +248,7 @@ describe('makeAdapters without a Nightjar App', () => {
 	});
 
 	it('runs every gh call as the person gh is signed in as, with no token of its own', async () => {
-		const adapters = await makeAdapters(
-			CONFIG,
-			dir,
-			{ HOME: dir, PATH: process.env.PATH },
-			{
-				gh: github.gh,
-				request: () => Promise.reject(new Error('no App call without an App'))
-			}
-		);
+		const adapters = await personWorld();
 		expect(await adapters.tracker.me()).toBe('ann');
 		await drive(adapters);
 		expect(github.calls.filter((c) => c.token !== undefined)).toEqual([]);

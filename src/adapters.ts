@@ -403,7 +403,11 @@ const appFix: Fix = (message) =>
 // One token source per Nightjar App and seam in this process, so `nightjar ui`, which makes its Adapters again, keeps the installations and tokens it has.
 const SHARED_TOKENS = new WeakMap<AppRequest, Map<string, AppTokens>>();
 
-function sharedTokens(setting: AppSetting, request: AppRequest): AppTokens {
+function sharedTokens(
+	setting: AppSetting,
+	request: AppRequest,
+	now: (() => number) | undefined
+): AppTokens {
 	const key = `${String(setting.id)}\n${setting.keyFile}`;
 	let kept = SHARED_TOKENS.get(request);
 	if (kept === undefined) {
@@ -412,7 +416,7 @@ function sharedTokens(setting: AppSetting, request: AppRequest): AppTokens {
 	}
 	const known = kept.get(key);
 	if (known !== undefined) return known;
-	const made = new AppTokens(setting, request);
+	const made = new AppTokens(setting, request, now);
 	kept.set(key, made);
 	return made;
 }
@@ -421,6 +425,8 @@ function sharedTokens(setting: AppSetting, request: AppRequest): AppTokens {
 export interface Seams {
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's own by default
+	readonly appClock?: () => number;
 }
 
 export async function makeAdapters(
@@ -436,7 +442,7 @@ export async function makeAdapters(
 	const appTokens = (): AppTokens | null => {
 		if (tokens === undefined) {
 			const setting = appSetting(env);
-			tokens = setting === null ? null : sharedTokens(setting, request);
+			tokens = setting === null ? null : sharedTokens(setting, request, seams.appClock);
 		}
 		return tokens;
 	};

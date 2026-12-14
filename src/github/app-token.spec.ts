@@ -76,6 +76,19 @@ describe('AppTokens', () => {
 		expect(await app.installation('o/other')).toBe(7);
 	});
 
+	it('finds the installation again once GitHub refuses a token for the one it kept, as when the App is installed again', async () => {
+		const app = tokens();
+		expect(await app.token('o/app')).toBe('ghs_1');
+		github.install('o/app', 43);
+		now = START + 60 * MINUTE;
+		await expect(app.token('o/app')).rejects.toThrow(/HTTP 404/);
+		expect(await app.token('o/app')).toBe('ghs_2');
+		expect(github.asked.slice(-2)).toEqual([
+			{ method: 'GET', path: '/repos/o/app/installation' },
+			{ method: 'POST', path: '/app/installations/43/access_tokens' }
+		]);
+	});
+
 	it("says GitHub's refusal of the token", async () => {
 		github.refuse(403);
 		await expect(tokens().token('o/app')).rejects.toThrow(
@@ -134,6 +147,41 @@ describe('appGh', () => {
 		expect(passingFault(fault)).toBe(true);
 		expect(String(fault)).toMatch(/the Nightjar App got no token for o\/app/);
 		expect(seen).toEqual([]);
+	});
+
+	// A gh that GitHub answers with Bad credentials for each token in `refused`, and records the token of every call.
+	const refusing =
+		(refused: readonly string[], carried: string[]) => (args: readonly string[], env?: Env) => {
+			const token = env?.GH_TOKEN ?? '';
+			carried.push(token);
+			const bad = refused.includes(token);
+			return Promise.resolve({
+				ok: !bad,
+				out: bad ? '' : args.join(' '),
+				err: bad ? 'gh: Bad credentials (HTTP 401)' : '',
+				missing: false
+			});
+		};
+
+	it('forgets a token GitHub no longer takes, and makes the call once more with a new one', async () => {
+		const carried: string[] = [];
+		const run = appGh(refusing(['ghs_1'], carried), tokens(), 'o/app');
+		expect((await run(['api', 'user'])).ok).toBe(true);
+		expect(carried).toEqual(['ghs_1', 'ghs_2']);
+		expect(github.asked.filter((a) => a.path.endsWith('/installation'))).toHaveLength(2);
+	});
+
+	it('throws a passing fault when GitHub refuses the new token too, never calling gh as the person', async () => {
+		const carried: string[] = [];
+		const app = tokens();
+		const run = appGh(refusing(['ghs_1', 'ghs_2'], carried), app, 'o/app');
+		const fault: unknown = await run(['api', 'user']).catch((f: unknown) => f);
+		expect(fault).toBeInstanceOf(PassingFault);
+		expect(passingFault(fault)).toBe(true);
+		expect(String(fault)).toMatch(/GitHub refused the Nightjar App's token for o\/app.*HTTP 401/);
+		expect(carried).toEqual(['ghs_1', 'ghs_2']);
+		// forgotten, so the run's next try gets a token again
+		expect(await app.token('o/app')).toBe('ghs_3');
 	});
 });
 

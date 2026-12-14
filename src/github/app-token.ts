@@ -3,7 +3,7 @@ import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';
 import type { AzureDevOpsRequest } from '../azure-devops/api.js';
-import type { Env } from '../git.js';
+import { firstLine, type Env } from '../git.js';
 import { PassingFault } from '../passing-fault.js';
 import type { AppSetting } from '../person-config.js';
 import { why } from '../say.js';
@@ -86,6 +86,8 @@ export class AppTokens {
 	private key: KeyObject | undefined;
 	// each repo's installation, found once
 	private readonly installations = new Map<string, Promise<number>>();
+	// each repo's installation once found, to forget it and its token by
+	private readonly found = new Map<string, number>();
 	// each installation's token, until it is due for renewal
 	private readonly tokens = new Map<number, Promise<AppToken>>();
 	private slug: Promise<string> | undefined;
@@ -116,8 +118,22 @@ export class AppTokens {
 		this.tokens.set(installation, asked);
 		asked.catch(() => {
 			if (this.tokens.get(installation) === asked) this.tokens.delete(installation);
+			// the installation may be gone, as when the App was installed again under a new id, so the next call finds it again
+			if (this.found.get(repo) === installation) this.dropInstallation(repo);
 		});
 		return asked;
+	}
+
+	// Forgets `repo`'s installation and its token, as GitHub refused that token before it expired (the App was taken off the repo, or installed again), so the next call finds the installation and gets a token again.
+	forget(repo: string): void {
+		const installation = this.found.get(repo);
+		this.dropInstallation(repo);
+		if (installation !== undefined) this.tokens.delete(installation);
+	}
+
+	private dropInstallation(repo: string): void {
+		this.installations.delete(repo);
+		this.found.delete(repo);
 	}
 
 	// The App's installation on `repo`, found once; a refusal is not kept, so the next call asks again.
@@ -126,9 +142,14 @@ export class AppTokens {
 		if (kept !== undefined) return kept;
 		const found = this.findInstallation(repo);
 		this.installations.set(repo, found);
-		found.catch(() => {
-			if (this.installations.get(repo) === found) this.installations.delete(repo);
-		});
+		found.then(
+			(id) => {
+				if (this.installations.get(repo) === found) this.found.set(repo, id);
+			},
+			() => {
+				if (this.installations.get(repo) === found) this.installations.delete(repo);
+			}
+		);
 		return found;
 	}
 
@@ -269,8 +290,21 @@ export function tokenFor(tokens: AppTokens, repo: string): () => Promise<string>
 	};
 }
 
-// A gh whose every call about `repo` carries that repo's installation token as GH_TOKEN, so it acts as the App and never as the person gh is signed in as.
+// gh's words when GitHub did not take the token a call carried.
+const BAD_TOKEN = /HTTP 401|Bad credentials/;
+
+// A gh whose every call about `repo` carries that repo's installation token as GH_TOKEN, so it acts as the App and never as the person gh is signed in as. A token GitHub no longer takes (the App was taken off the repo, or installed again) is forgotten and the call made once more with a new one; refused again, it is a passing fault (docs/adr/0038).
 export function appGh(gh: GhRunner, tokens: AppTokens, repo: string): GhRunner {
 	const token = tokenFor(tokens, repo);
-	return async (args, env?: Env) => gh(args, { ...env, GH_TOKEN: await token() });
+	return async (args, env?: Env) => {
+		const first = await gh(args, { ...env, GH_TOKEN: await token() });
+		if (first.ok || !BAD_TOKEN.test(first.err)) return first;
+		tokens.forget(repo);
+		const again = await gh(args, { ...env, GH_TOKEN: await token() });
+		if (again.ok || !BAD_TOKEN.test(again.err)) return again;
+		tokens.forget(repo);
+		throw new PassingFault(
+			`GitHub refused the Nightjar App's token for ${repo}, and Nightjar does not call GitHub as you instead: ${firstLine(again.err)}`
+		);
+	};
 }

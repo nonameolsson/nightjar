@@ -232,9 +232,12 @@ const JobSchema = z.looseObject({
 		.optional()
 });
 
-// a review or a comment; a deleted account is null
+// a review or a comment; a deleted account is null, and a review with no words has an empty body
 const AuthoredSchema = z.array(
-	z.looseObject({ user: z.looseObject({ login: z.string() }).nullable() })
+	z.looseObject({
+		user: z.looseObject({ login: z.string() }).nullable(),
+		body: z.string().nullable().optional()
+	})
 );
 
 // the signed-in account
@@ -1224,7 +1227,7 @@ export class GitHubCodeHost implements CodeHost {
 		return this.signedIn;
 	}
 
-	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0050).
+	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0050); what ends with the footer is still Nightjar's, as the Review and replies it posted as the owner on a draft opened before the App.
 	private async personEngaged(pull: Pull): Promise<boolean> {
 		const me = await this.login();
 		const n = String(pull.id);
@@ -1238,7 +1241,9 @@ export class GitHubCodeHost implements CodeHost {
 			[`repos/${this.repo}/issues/${n}/comments?${PAGE}`],
 			AuthoredSchema
 		);
-		return [...reviews, ...comments].some((a) => a.user?.login !== me);
+		const nightjars = (body: string | null | undefined) =>
+			this.actingLogin !== undefined && endsWithFooter(body ?? '');
+		return [...reviews, ...comments].some((a) => a.user?.login !== me && !nightjars(a.body));
 	}
 
 	async feedback(pull: Pull): Promise<Feedback[]> {
