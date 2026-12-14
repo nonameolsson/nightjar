@@ -13,6 +13,7 @@ import {
 	codeHostContract,
 	explorationsContract,
 	commitChecksContract,
+	pushProtectionContract,
 	evidenceContract,
 	featureWriterContract,
 	mergedPullsContract,
@@ -235,6 +236,20 @@ function gitHubReviews(github: FakeGitHub): ReviewBench {
 			if (said.trusted) github.grant(said.author, 'write');
 			const id = github.replyTo(Number(thread), said.author, said.body);
 			return Promise.resolve(`comment:${String(id)}`);
+		},
+		// a Decision is a conversation comment headed `Decision N`, picked by another conversation comment
+		decisions: (pull) =>
+			Promise.resolve(
+				github
+					.said(pull.id)
+					.filter((body) => body.startsWith('**Decision '))
+					.map((body) => ({ body }))
+			),
+		decide: (pull, number, said) => {
+			if (said.trusted) github.grant(said.author, 'write');
+			const note = said.note === '' ? '' : ` ${said.note}`;
+			const id = github.say(pull.id, said.author, `${String(number)}${said.letter}${note}`).id;
+			return Promise.resolve(`comment:${String(id)}`);
 		}
 	};
 }
@@ -404,6 +419,10 @@ describe('GitHubCodeHost meets the reviewThreads contract', () => {
 
 describe('GitHubCodeHost meets the commitChecks contract', () => {
 	for (const c of commitChecksContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the pushProtection contract', () => {
+	for (const c of pushProtectionContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
 describe('GitHubCodeHost meets the attachEvidence contract', () => {

@@ -33,6 +33,14 @@ import {
 } from './fault.js';
 import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
+import {
+	shownOnBranch,
+	tripwireLine,
+	tripwires,
+	tripwiresSection,
+	withTripwires,
+	type Tripwire
+} from './tripwires.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
 import {
@@ -61,6 +69,7 @@ import {
 	feedbackRounds,
 	feedbackSection,
 	replyText,
+	settledOf,
 	thrownAwayAsk,
 	type FeedbackRoundEnd,
 	type Unanswered
@@ -93,6 +102,7 @@ import {
 } from './conflicts-section.js';
 import { asClause, endedLine, shortCommit, withEndedLine } from './ended-line.js';
 import { RateLimit } from './rate-limit.js';
+import { SecretRefused, spotText, type SecretSpot } from './secret-refused.js';
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
@@ -106,6 +116,7 @@ import {
 	type AxisReview,
 	quickSection,
 	type Declined,
+	type Settled,
 	type Page,
 	type PreflightAnswer,
 	type Question,
@@ -154,11 +165,14 @@ import {
 	pullChecksStep,
 	pushRejectedStep,
 	reviewStep,
+	secretFoundStep,
 	stoppedStep,
 	ticketStep,
+	tripwireStep,
 	type NextStep,
 	type TicketHandBack
 } from './next-step.js';
+import { reviewRuleFiles } from './base-rules.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
 import {
@@ -412,6 +426,8 @@ export interface Setup extends WorkflowSettings {
 	readonly rules?: string;
 	// the files the Review reads from the base branch, besides CLAUDE.md and AGENTS.md: factory.json's review.standards and rules
 	readonly reviewFiles?: { readonly standards?: string; readonly rules?: string };
+	// factory.json's tripwires: the repo's own guarded globs, which add to Nightjar's list and never remove from it
+	readonly tripwires?: readonly string[];
 	// factory.json's setup: run once in each new worktree, before the first session
 	readonly setupCommand?: string;
 	// factory.json's tests: the test files and how to run them, which a Ticket's Proof run reads; none, no Proof run
@@ -1714,6 +1730,8 @@ class FeatureRun {
 	private answered: Extract<FeedbackRoundEnd, { kind: 'answered' }> | null = null;
 	// the feedback the run's Feedback round left unanswered, which the pull request lists
 	private unanswered: readonly Unanswered[] = [];
+	// the person's issues a person settled by picking a Choice, read from the pull request before the run's first Review: every Review is told them, and the pull request's Review section lists them
+	private settled: readonly Settled[] = [];
 	// the Feature's Workflow, which runs its own Steps
 	private steps: WorkflowRun | null = null;
 	// what the status file shows now, so a Ticket built can change its Tickets alone
@@ -2150,13 +2168,13 @@ class FeatureRun {
 		return ended;
 	}
 
-	// Each piece of feedback the round answered gets a reply naming its commit, once the commit is pushed.
+	// Each piece of feedback the round answered gets a reply naming its commit, and a pick the Choice it acted on, once the commit is pushed.
 	private async replyToFeedback(pull: Pull): Promise<void> {
 		const { codeHost } = this.deps;
 		const round = this.answered;
 		if (round === null || codeHost.reply === undefined) return;
-		for (const { feedback, note } of round.answered) {
-			await codeHost.reply(pull, feedback.id, replyText(round.commit, note));
+		for (const { feedback, note, choice } of round.answered) {
+			await codeHost.reply(pull, feedback.id, replyText(round.commit, note, choice));
 		}
 	}
 
@@ -3522,6 +3540,10 @@ class FeatureRun {
 		if (this.held?.work === 'reviewRound' && paused === null) {
 			await this.dropHeld('the Feature no longer goes on to its Review rounds');
 		}
+		// the decisions people made on the pull request, which every Review of the run is told and the body lists
+		if (cutRound !== null || this.setup.review?.enabled !== false) {
+			this.settled = await this.readSettled();
+		}
 		if (cutRound !== null) {
 			const rounds = await this.reviewRounds(null, done, cutRound);
 			review = rounds.review;
@@ -3567,13 +3589,23 @@ class FeatureRun {
 		const of = { feature: id, note: this.note };
 		const pushed = await pushBranch(this.deps, this.tree, of, carries);
 		if (pushed.kind === 'diverged') {
-			branchMovedHappened(this.deps, id, this.tree.at.branch, pushed.side, this.setup.signals);
-			// the Feature is now with a person, with no Go even when the run paused; the Status note stays as it was
-			await this.letGo({
-				signal: 'human',
-				note: null,
-				comment: branchMovedComment(this.setup.signals, this.tree.at.branch, pushed.side)
-			});
+			const { side, secret } = pushed;
+			const branch = this.tree.at.branch;
+			branchMovedHappened(this.deps, id, branch, side, this.setup.signals, secret);
+			// the Feature is now with a person, with no Go even when the run paused; the Status note stays as it was, but for a secret the Code host found, which says so in the note and the comment
+			await this.letGo(
+				secret === undefined
+					? {
+							signal: 'human',
+							note: null,
+							comment: branchMovedComment(this.setup.signals, branch, side)
+						}
+					: this.askEnd(
+							'human',
+							secretFoundAsk(this.setup.signals, branch, side, secret, this.pullUrl ?? undefined),
+							'secretFound'
+						)
+			);
 			// no kept Session goes on in a branch that is now a person's
 			await this.tree.writeCutNote(null);
 			return { kind: 'diverged', side: pushed.side };
@@ -3614,25 +3646,32 @@ class FeatureRun {
 				tense
 			);
 		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
+		// what the pushed branch changes that no Ticket asked for, found by this code and never by a Session (docs/adr/0050); it runs whether the Review or Publish is on or off
+		const tripped = await this.tripwires(done);
+		// a paused run gets the Go back and checks again at its next push, so only a run that lets the Feature go hands it back for them; a stop on a red check or waiting Tickets keeps its own Cause, so its Tripwires are not shown to a person and fire again at the next Go
+		const handsTripwire = tripped.length > 0 && paused === null && !stops;
 		const handedIn = (tense: Tense) =>
 			stops
 				? stoppedIn(tense)
-				: handsReview && open !== null
-					? reviewSentence(open, tense)
-					: noteName !== null
-						? noteSentence(noteName, tense)
-						: null;
+				: handsTripwire
+					? tripwireSentence(tripped.length, tense)
+					: handsReview && open !== null
+						? reviewSentence(open, tense)
+						: noteName !== null
+							? noteSentence(noteName, tense)
+							: null;
 		// the branch was pushed, so its head is the draft's
 		const head = await this.tree.head();
 		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
 		const assumptions = await this.tree.assumptions();
-		const unasked = unaskedChanges(await this.tree.branchFiles(), await this.tree.branchEdits(), [
+		const unasked = unaskedChanges(await this.tree.branchEdits(), [
 			this.feature.body,
 			...done.map((t) => t.body)
 		]);
 		const body = pullBody({
 			assumptions,
 			unasked,
+			tripwires: tripped,
 			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
 			tracker,
 			feature: this.feature,
@@ -3647,6 +3686,7 @@ class FeatureRun {
 			onBase,
 			reviewSessions,
 			declined,
+			settled: this.settled,
 			spent: this.costs.reduce((n, c) => n + c.usd, 0),
 			costs: this.costs,
 			titleOf: (id) => this.tickets.find((t) => t.id === id)?.title,
@@ -3677,8 +3717,8 @@ class FeatureRun {
 			const posted = await postReview(codeHost, pull, review);
 			// the body was written before the review was posted, so it links the review now
 			if (posted !== null && reviewSessions !== 'off') {
-				const plain = reviewSection(reviewSessions, declined);
-				const section = reviewSection(reviewSessions, declined, posted.url);
+				const plain = reviewSection(reviewSessions, declined, undefined, this.settled);
+				const section = reviewSection(reviewSessions, declined, posted.url, this.settled);
 				const linkedBody = standing.replace(plain, () => section);
 				if (linkedBody !== standing) await codeHost.editBody(pull, linkedBody);
 			}
@@ -3695,6 +3735,8 @@ class FeatureRun {
 				total: this.tickets.length
 			}
 		});
+		// each Tripwire the draft now shows a person, so the Case file and the Retro can tell what held the Feature
+		if (handsTripwire) this.noteTripwires(tripped);
 		// what hands the Feature to a person, with its own Next step: one new comment, and the Status note says it
 		let ask: HandsTo | null = null;
 		if (stopped !== null) {
@@ -3767,6 +3809,8 @@ class FeatureRun {
 					next
 				}
 			};
+		} else if (handsTripwire) {
+			ask = { signal: 'human', cause: 'tripwire', ask: this.handTripwire(pull, tripped) };
 		} else if (open !== null && review !== null && review !== 'off') {
 			ask = { signal: 'human', cause: 'review', ask: this.handReview(pull, open, review, head) };
 		} else if (noteName !== null) {
@@ -3934,6 +3978,22 @@ class FeatureRun {
 		};
 	}
 
+	// The person's issues of every Review on the pull request that a person settled by picking a Choice and a Feedback round answered (`settledOf`): read from every Review, as each build posts a new one that no longer holds what was settled. Nothing is settled before the pull request opens, on a Code host that reads no questions, or when the read fails: the Review then runs as it would without them.
+	private async readSettled(): Promise<readonly Settled[]> {
+		const { codeHost, say } = this.deps;
+		if (codeHost.questions === undefined) return [];
+		try {
+			const pull = await codeHost.openPull(this.tree.at.branch);
+			if (pull === null) return [];
+			return settledOf(await codeHost.questions(pull, 'every'), await this.tree.feedbackCommits());
+		} catch (fault) {
+			say(
+				`${hash(this.feature.id)}: could not read the settled Choices of the pull request: ${why(fault)}`
+			);
+			return [];
+		}
+	}
+
 	private async review(
 		done: readonly Ticket[],
 		declined: readonly Declined[] = [],
@@ -3949,6 +4009,7 @@ class FeatureRun {
 			this.feature,
 			done,
 			declined,
+			this.settled,
 			progress(this.tickets, this.built, null),
 			this.show,
 			(e) => this.log(e),
@@ -4138,6 +4199,41 @@ class FeatureRun {
 			cause: reviewOpenCause(open, review),
 			// the pull request body holds the issues the Review found
 			pull: { url: pull.url, section: 'Review' },
+			next
+		};
+	}
+
+	// The Tripwires of the branch as it was pushed (docs/adr/0050): its whole diff with its base, read against the texts of the Feature and the Tickets built.
+	private tripwires(done: readonly Ticket[]): Promise<Tripwire[]> {
+		return branchTripwires(this.setup, this.deps.logbook, this.feature, this.tree, [
+			this.feature.body,
+			...done.map((t) => t.body)
+		]);
+	}
+
+	// One Logbook entry for each Tripwire shown on the draft.
+	private noteTripwires(found: readonly Tripwire[]): void {
+		noteTripwires(this.note, found);
+	}
+
+	// A Tripwire holds the Feature for a person: the draft is open with its Review and lists each one, and the run's end gives it needs a person. Publish leaves the draft, as the body's mark says a Tripwire holds.
+	private handTripwire(pull: Pull, found: readonly Tripwire[]): Ask {
+		const next = tripwireStep(this.setup.signals);
+		const why = `its branch trips ${plural(found.length, 'Tripwire')}`;
+		const cause: Cause = 'tripwire';
+		this.deps.status.happened({
+			kind: 'needs-info',
+			feature: this.feature.id,
+			ticket: null,
+			why,
+			next,
+			cause
+		});
+		this.note({ kind: 'handed', to: 'human', why, cause });
+		return {
+			sentence: tripwireSentence(found.length),
+			cause: found.map(tripwireLine).join('\n'),
+			pull: { url: pull.url, section: 'Tripwires' },
 			next
 		};
 	}
@@ -4835,12 +4931,13 @@ type RevisitOutcome<Pushed extends object, GaveUp extends object> =
 	  } & GaveUp)
 	// the pull request has had its `rounds` fixes: no Session, and the Feature is handed to a person
 	| { readonly kind: 'atLimit'; readonly pull: Pull; readonly rounds: number }
-	// a green fix whose push was rejected because a person pushed to the branch: it waits on `side`, and the Feature is handed to a person
+	// a green fix whose push was rejected because a person pushed to the branch: it waits on `side`, and the Feature is handed to a person; with `secret`, the Code host refused it for a secret at those places, and the branch keeps its commits
 	| {
 			readonly kind: 'diverged';
 			readonly pull: Pull;
 			readonly round: number;
 			readonly side: string;
+			readonly secret?: readonly SecretSpot[];
 			readonly usd: number;
 	  }
 	// a green fix whose push failed on a fault: the queue hands the Feature back with needs info
@@ -4991,31 +5088,53 @@ async function fixRedDraft(
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		await deps.codeHost.editBody(
-			pull,
-			ran({ outcome: 'pushed', summary: got.summary, usd: got.usd })
-		);
-		await markDraft(deps, pull, feature.id, note);
+		const pushed = ran({ outcome: 'pushed', summary: got.summary, usd: got.usd });
+		// the push may have added what no Ticket asked for: a Tripwire holds the Feature for a person, here as in a build (docs/adr/0050)
+		const { found, built } = await revisitTripwires(deps, setup, feature, tree);
+		if (found.length === 0) {
+			await deps.codeHost.editBody(pull, pushed);
+			await markDraft(deps, pull, feature.id, note);
+		} else {
+			await markDraft(deps, pull, feature.id, note);
+			await holdOnTripwires(
+				deps,
+				setup,
+				{ feature, note, built, session: last, head: await tree.head() },
+				pull,
+				found,
+				pushed
+			);
+			return got;
+		}
 	}
 	if (got.kind === 'diverged')
-		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
-	await letGo(deps, feature, revisitLetGo(setup, tree, got), note);
+		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals, got.secret);
+	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
 	return got;
 }
 
-// What a revisit pass's fix ends its Feature on when no hand-back did: needs a person and the comment saying so when a person pushed to the branch first, else working off alone. The Status note stays as it was.
-function revisitLetGo(
+// What a revisit pass's fix ends its Feature on when no hand-back did: needs a person and the comment saying so when a person pushed to the branch first, else working off alone; the Status note stays as it was. A push the Code host refused for a secret is the one that writes the Status note too, with its Cause.
+async function revisitLetGo(
+	deps: Pick<Deps, 'tracker'>,
 	setup: Pick<Setup, 'signals'>,
-	tree: Pick<Worktree, 'at'>,
+	feature: Feature,
+	tree: Pick<Worktree, 'at' | 'built'>,
 	got: RoundEnd<RevisitOutcome<object, object>>
-): FeatureEnd {
-	return got.kind === 'diverged'
-		? {
-				signal: 'human',
-				note: null,
-				comment: branchMovedComment(setup.signals, tree.at.branch, got.side)
-			}
-		: { signal: null, note: null };
+): Promise<FeatureEnd> {
+	if (got.kind !== 'diverged') return { signal: null, note: null };
+	if (got.secret !== undefined) {
+		return handedEnd(deps.tracker, feature.id, 'human', {
+			ask: secretFoundAsk(setup.signals, tree.at.branch, got.side, got.secret, got.pull.url),
+			cause: 'secretFound',
+			tickets: noteTickets(feature, await deps.tracker.tickets(feature.id), await tree.built()),
+			session: null
+		});
+	}
+	return {
+		signal: 'human',
+		note: null,
+		comment: branchMovedComment(setup.signals, tree.at.branch, got.side)
+	};
 }
 
 // How a revisit pass's fix that ran ended, as its Logbook entry says, with why for one that stopped short of a push.
@@ -5032,7 +5151,10 @@ function revisitEnd(got: RoundEnd<RevisitOutcome<object, object>>) {
 		case 'diverged':
 			return {
 				end: 'diverged' as const,
-				why: `a person pushed to the branch first; the fix is kept on ${got.side}`
+				why:
+					got.secret === undefined
+						? `a person pushed to the branch first; the fix is kept on ${got.side}`
+						: `the Code host refused the push for a secret; the fix is kept on ${got.side}`
 			};
 		case 'faulted':
 			return { end: 'faulted' as const, why: why(got.fault) };
@@ -5083,6 +5205,8 @@ interface HandOverAsk {
 	readonly detail: string;
 	readonly section?: string;
 	readonly next: NextStep;
+	// the clause the body's first line says it in, in the past tense; the sentence with "Nightjar" as "it" when left out
+	readonly ended?: string;
 }
 
 // The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment saying why and naming the pull request.
@@ -5101,7 +5225,7 @@ async function handOver(
 	const tickets = await deps.tracker.tickets(feature.id);
 	await deps.codeHost.editBody(
 		pull,
-		withEndedLine(withoutConflictsNotice(body), endedLine(of.head, asClause(sentence)))
+		withEndedLine(withoutConflictsNotice(body), endedLine(of.head, ask.ended ?? asClause(sentence)))
 	);
 	const asking: Asking = {
 		ask: {
@@ -5182,6 +5306,78 @@ function handOverConflicts(
 			next: conflictsStep(setup.signals, of.base)
 		},
 		markConflictsHandedOver(body)
+	);
+}
+
+// The Tripwires of a Feature's branch as it stands (docs/adr/0050): its whole diff with its base, read against `texts`, the Feature's and its built Tickets', and against the Tripwires the Feature's Logbook says a person was shown on this branch, which do not fire again while their file's content is the same. Every push of the branch is followed by this, whichever round made it.
+async function branchTripwires(
+	setup: Pick<Setup, 'reviewFiles' | 'tripwires'>,
+	logbook: Pick<Logbook, 'read'>,
+	feature: Pick<Feature, 'id'>,
+	tree: Worktree,
+	texts: readonly string[]
+): Promise<Tripwire[]> {
+	const { changed, added } = await tree.branchChanges();
+	return tripwires({
+		changed,
+		added,
+		texts,
+		rules: reviewRuleFiles(setup.reviewFiles),
+		globs: setup.tripwires ?? [],
+		shown: shownOnBranch(logbook.read(feature.id) ?? [], tree.at.branch)
+	});
+}
+
+// One Logbook entry for each Tripwire a draft shows a person.
+function noteTripwires(note: Note, found: readonly Tripwire[]): void {
+	for (const t of found) {
+		note({
+			kind: 'tripwire',
+			file: t.file,
+			content: t.content,
+			tripped: t.kind,
+			...(t.kind === 'path' ? { guard: t.guard } : { line: t.line, pattern: t.pattern })
+		});
+	}
+}
+
+// The Tripwires a revisit pass's pushed fix leaves on its branch, and the Tickets the branch built.
+async function revisitTripwires(deps: Deps, setup: Setup, feature: Feature, tree: Worktree) {
+	const built = await tree.built();
+	const tickets = await deps.tracker.tickets(feature.id);
+	const done = tickets.filter((t) => built.has(t.id));
+	const found = await branchTripwires(setup, deps.logbook, feature, tree, [
+		feature.body,
+		...done.map((t) => t.body)
+	]);
+	return { found, built };
+}
+
+// A revisit pass's fix pushed and left Tripwires on the branch: the draft's body gets them, with the Publish mark saying one holds, and the Feature goes to a person with the Cause tripwire, as a build's does.
+async function holdOnTripwires(
+	deps: Deps,
+	setup: Setup,
+	of: HandingOver,
+	pull: Pull,
+	found: readonly Tripwire[],
+	// the pull request body as the fix wrote it
+	body: string
+): Promise<void> {
+	noteTripwires(of.note, found);
+	await handOver(
+		deps,
+		of,
+		pull,
+		{
+			why: `its branch trips ${plural(found.length, 'Tripwire')}`,
+			cause: 'tripwire',
+			sentence: tripwireSentence(found.length),
+			ended: tripwireSentence(found.length, 'then'),
+			detail: found.map(tripwireLine).join('\n'),
+			section: 'Tripwires',
+			next: tripwireStep(setup.signals)
+		},
+		withTripwires(body, found)
 	);
 }
 
@@ -5432,7 +5628,14 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 				throw fault;
 			}
 			if (pushed.kind === 'diverged') {
-				return { kind: 'diverged' as const, pull, round, side: pushed.side, usd };
+				return {
+					kind: 'diverged' as const,
+					pull,
+					round,
+					side: pushed.side,
+					...(pushed.secret === undefined ? {} : { secret: pushed.secret }),
+					usd
+				};
 			}
 			if (pushed.kind === 'fault') {
 				const { fault } = pushed;
@@ -5631,15 +5834,28 @@ async function resolveConflicting(
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		await deps.codeHost.editBody(
-			pull,
-			ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd })
-		);
-		await markDraft(deps, pull, feature.id, note);
+		const fixed = ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd });
+		// the merge and the resolution may have added what no Ticket asked for: a Tripwire holds the Feature for a person, here as in a build (docs/adr/0050)
+		const { found, built } = await revisitTripwires(deps, setup, feature, tree);
+		if (found.length === 0) {
+			await deps.codeHost.editBody(pull, fixed);
+			await markDraft(deps, pull, feature.id, note);
+		} else {
+			await markDraft(deps, pull, feature.id, note);
+			await holdOnTripwires(
+				deps,
+				setup,
+				{ feature, note, built, session: last, head: await tree.head() },
+				pull,
+				found,
+				fixed
+			);
+			return got;
+		}
 	}
 	if (got.kind === 'diverged')
-		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals);
-	await letGo(deps, feature, revisitLetGo(setup, tree, got), note);
+		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals, got.secret);
+	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
 	return got;
 }
 
@@ -5805,10 +6021,10 @@ async function withMarkers(tree: Worktree, files: readonly string[]): Promise<st
 	return marked.sort();
 }
 
-// How a push ended: on the Code host; set aside on `side` because a person pushed first; or failed on a fault.
+// How a push ended: on the Code host; set aside on `side` because a person pushed first, or, with `secret`, because the Code host refused it for a secret at those places (the work is on `side`, and the branch keeps its commits for a person to take the secret out of); or failed on a fault.
 export type PushEnd =
 	| { readonly kind: 'pushed' }
-	| { readonly kind: 'diverged'; readonly side: string }
+	| { readonly kind: 'diverged'; readonly side: string; readonly secret?: readonly SecretSpot[] }
 	| { readonly kind: 'fault'; readonly fault: unknown };
 
 // What a push carries: on a fault a Pull-check fix or a Conflict fix is set aside, and a Feedback round's commit too unless an unpushed Ticket's commit lies under it.
@@ -5829,6 +6045,16 @@ async function pushBranch(
 	} catch (fault) {
 		// the commits stay on the branch, unpushed, and go out when the build runs again after the pause
 		if (fault instanceof RateLimit) throw fault;
+		// the Code host's push protection found a secret: the one failure sorted by what the Code host said, which its adapter reads (docs/adr/0050)
+		if (fault instanceof SecretRefused) {
+			const side = await tree.setAsideSecret();
+			const where = fault.spots.map(spotText).join(', ');
+			const found = `the Code host refused the push: it found a secret${where === '' ? '' : ` in ${where}`}`;
+			note({ kind: 'thrownAway', branch: side, why: found });
+			note({ kind: 'handed', to: 'human', why: found, cause: 'secretFound' });
+			deps.say(`${hash(feature)}: handed to a person, ${found}; the work is kept on ${side}`);
+			return { kind: 'diverged', side, secret: fault.spots };
+		}
 		const outcome = await tree.pushOutcome();
 		if (outcome === 'pushed') {
 			deps.say(
@@ -5876,6 +6102,7 @@ async function reviewFeature(
 	feature: Feature,
 	built: readonly Ticket[],
 	declined: readonly Declined[],
+	settled: readonly Settled[],
 	tickets: TicketProgress[],
 	show: ShowBuilding,
 	log: (entry: LogEntry) => void,
@@ -5895,6 +6122,7 @@ async function reviewFeature(
 			built,
 			// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
 			declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
+			settled,
 			tickets,
 			show,
 			log,
@@ -5907,7 +6135,8 @@ async function reviewFeature(
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
 	if (standards.kind === 'paused') return { paused: standards.pause };
 	if (spec.kind === 'paused') return { paused: spec.pause };
-	return joinAxes({ standards, spec });
+	// the Proof results and the declines take part in the join: an unverified criterion is an issue a round may decline
+	return joinAxes({ standards, spec }, proofs, declined);
 }
 
 // One axis of the Review: its Session, through the Session runner, logged with its axis.
@@ -5919,6 +6148,8 @@ async function reviewAxis(o: {
 	readonly feature: Feature;
 	readonly built: readonly Ticket[];
 	readonly declined: readonly Declined[];
+	// the issues a person settled by picking a Choice, which the axis is told not to raise again
+	readonly settled: readonly Settled[];
 	readonly tickets: TicketProgress[];
 	readonly show: ShowBuilding;
 	readonly log: (entry: LogEntry) => void;
@@ -5928,7 +6159,20 @@ async function reviewAxis(o: {
 	readonly proofs: readonly ProofResult[];
 	readonly evidence?: ReviewEvidence;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
-	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
+	const {
+		deps,
+		setup,
+		tree,
+		before,
+		feature,
+		built,
+		declined,
+		settled,
+		tickets,
+		show,
+		note,
+		axis
+	} = o;
 	const name = AXIS_NAMES[axis];
 	// each issue the axis found, tagged with the axis
 	const issuesOf = (review: Review) => review.issues.map((i) => ({ ...i, axis }));
@@ -5965,6 +6209,7 @@ async function reviewAxis(o: {
 				feature,
 				tickets: built,
 				declined,
+				...(settled.length === 0 ? {} : { settled }),
 				...(axis === 'spec' && o.proofs.length > 0 ? { proofs: o.proofs } : {}),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
 				...(minutes === undefined ? {} : { minutes }),
@@ -6091,6 +6336,12 @@ function reviewSentence(open: ReviewLeftOpen, tense: Tense = 'now'): string {
 	}
 }
 
+// Why Tripwires hold the Feature: its branch changes what judges it, and no Ticket names the file.
+const tripwireSentence = (n: number, tense: Tense = 'now'): string =>
+	tense === 'now'
+		? `${plural(n, 'Tripwire')} ${n === 1 ? 'holds' : 'hold'} it for a person: its branch changes a guarded file or adds a guarded line that neither the Feature nor its Tickets name.`
+		: `${plural(n, 'Tripwire')} held it for a person, as its branch changes what no Ticket names.`;
+
 // Which Workflow wrote the note, and where it is.
 const noteSentence = (workflow: string, tense: Tense = 'now'): string =>
 	tense === 'now'
@@ -6168,8 +6419,10 @@ function assumptionsSection(
 function pullBody(p: {
 	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
 	assumptions: readonly TicketAssumptions[];
-	// the tests and check files the branch changed that no Ticket names
+	// the tests the branch edited or deleted that no Ticket names
 	unasked: readonly Unasked[];
+	// the Tripwires of the pushed branch: listed after the Review, and the publish mark says one holds
+	tripwires: readonly Tripwire[];
 	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
 	ended: string;
 	tracker: Tracker;
@@ -6194,6 +6447,8 @@ function pullBody(p: {
 	reviewSessions: readonly ReviewSession[] | 'off';
 	// the issues the Review rounds declined, with their reasons
 	declined: readonly Declined[];
+	// the person's issues a person settled by picking a Choice, with the commit that acted on each
+	settled: readonly Settled[];
 	spent: number;
 	costs: readonly Cost[];
 	titleOf: (id: ItemId) => string | undefined;
@@ -6271,14 +6526,17 @@ function pullBody(p: {
 	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);
 	if (p.feedback !== null) parts.push(p.feedback);
-	if (p.reviewSessions !== 'off') parts.push(reviewSection(p.reviewSessions, p.declined));
+	if (p.reviewSessions !== 'off')
+		parts.push(reviewSection(p.reviewSessions, p.declined, undefined, p.settled));
+	const tripped = tripwiresSection(p.tripwires);
+	if (tripped !== null) parts.push(tripped);
 	parts.push(costSection(p.spent, p.costs, ref, p.titleOf));
 	parts.push(featureMarker(p.feature.id));
 	// the last Review of the build, whatever a round did after it
 	const last =
 		p.reviewSessions === 'off' ? undefined : p.reviewSessions.findLast((r) => r.kind === 'review');
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
-	parts.push(publishMark({ complete: p.complete, approved }));
+	parts.push(publishMark({ complete: p.complete, approved, tripwire: p.tripwires.length > 0 }));
 	return `${parts.join('\n\n')}${FOOTER}`;
 }
 
@@ -6408,22 +6666,49 @@ function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
 		: `${cause}:\n\n${review.summary}`;
 }
 
-// A branch that moved on the Code host, in status.json as every hand-back is, so the page shows its Cause and not an older one; the Logbook's note is pushBranch's.
+// A branch that moved on the Code host, or whose push the Code host refused for a secret at `secret`, in status.json as every hand-back is, so the page shows its Cause and not an older one; the Logbook's note is pushBranch's.
 function branchMovedHappened(
 	deps: Pick<Deps, 'status'>,
 	feature: ItemId,
 	branch: string,
 	side: string,
-	signals: SignalNames
+	signals: SignalNames,
+	secret?: readonly SecretSpot[]
 ): void {
 	deps.status.happened({
 		kind: 'needs-info',
 		feature,
 		ticket: null,
-		why: `${branch} moved on the Code host`,
-		next: pushRejectedStep(signals, side),
-		cause: 'conflict'
+		why:
+			secret === undefined
+				? `${branch} moved on the Code host`
+				: `the Code host refused the push of ${branch}: it found a secret${secretIn(secret)}`,
+		next:
+			secret === undefined
+				? pushRejectedStep(signals, side)
+				: secretFoundStep(signals, branch, side),
+		cause: secret === undefined ? 'conflict' : 'secretFound'
 	});
+}
+
+// Where the Code host found a secret, as a phrase after "a secret": " in `src/a.ts:3`, `b.ts`", or nothing when it named no place. Only the file and line, never the value.
+const secretIn = (spots: readonly SecretSpot[]): string =>
+	spots.length === 0 ? '' : ` in ${spots.map((s) => `\`${spotText(s)}\``).join(', ')}`;
+
+// What a Feature is told when a push of its branch is refused because it holds a secret (docs/adr/0050): the file and line the Code host gave, the side branch that keeps the work, and what to do. `pull` is the Feature's draft when it has one.
+export function secretFoundAsk(
+	n: SignalNames,
+	branch: string,
+	side: string,
+	spots: readonly SecretSpot[],
+	pull?: string
+): Ask {
+	return {
+		sentence: `Nightjar could not push \`${branch}\`: the Code host's push protection found a secret${secretIn(spots)}.`,
+		cause: `Nothing was pushed. Nightjar names the file and line the Code host gave and never the secret itself. It kept a copy of its work on the local branch \`${side}\`, and \`${branch}\` still holds its commits, with the secret in them, unpushed.`,
+		...(pull === undefined ? {} : { pull: { url: pull } }),
+		next: secretFoundStep(n, branch, side)
+	};
 }
 
 // What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.

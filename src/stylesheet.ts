@@ -14,6 +14,9 @@ class Stylesheet {
 }
 export type { Stylesheet };
 
+// `nightjar ui`'s own stylesheet, the CSS files it ships in src/styles/ (src/ui-style.ts), which every page of it inlines.
+export const PAGE_STYLESHEET = new Stylesheet(STYLE);
+
 // A `:root` block of `nightjar ui`'s stylesheet, whole: the light scheme's or the dark one's.
 function tokens(scheme: 'light' | 'dark'): string {
 	const block = new RegExp(`^:root \\{ color-scheme: ${scheme};.*$`, 'm').exec(STYLE)?.[0];

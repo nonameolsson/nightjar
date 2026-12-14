@@ -454,6 +454,25 @@ describe('nightjar FEATURE with factory.json settings', () => {
 		expect(calls).toContain('Name every variable after a bird.');
 	});
 
+	// the stand-in Session writes built.txt, a file no Ticket names: only the `tripwires` key makes it guarded
+	it("guards the files factory.json's tripwires names, and hands the Feature back for one a Session changed", () => {
+		const { root, nightjar, calls } = world(true, { tripwires: ['built.txt'] });
+		const run = nightjar(['1']);
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(0);
+		const pull = calls().slice(calls().indexOf('-X POST repos/o/r/pulls '));
+		expect(pull).toContain('## Tripwires');
+		expect(pull).toContain('built.txt');
+		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8');
+		expect(logbook).toContain('"kind":"tripwire"');
+	});
+
+	it('guards no such file when factory.json has no tripwires key', () => {
+		const { nightjar, calls } = world();
+		expect(nightjar(['1']).status).toBe(0);
+		expect(calls()).not.toContain('## Tripwires');
+	});
+
 	it('refuses to start when the rules file named cannot be read', () => {
 		const { nightjar } = world(true, { rules: 'missing.md' });
 		const run = nightjar(['doctor']);

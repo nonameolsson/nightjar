@@ -2,9 +2,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CodeHost, NightjarDraft, Pull } from '../code-host.js';
+import type { CodeHost, NightjarDraft, Pull, Review } from '../code-host.js';
 import { withFooter } from '../footer.js';
 import { run, type Env, type Run } from '../git.js';
+import { threadText } from '../review-threads.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
 import {
 	AzureReposCodeHost,
@@ -150,6 +151,17 @@ describe('AzureReposCodeHost', () => {
 		);
 	});
 
+	it('reads the name Azure Repos spells a repo with, whatever case it was asked by, and none for a repo the project lacks', async () => {
+		const ado = world();
+		ado.repository('Other-App');
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const named = (repo: string) =>
+			new AzureReposCodeHost(api, { project: 'Fabrikam', repo, referencesAs: 'text' }, noGit);
+		expect(await named('other-app').spelledName()).toBe('Other-App');
+		expect(await named('OTHER-APP').spelledName()).toBe('Other-App');
+		expect(await named('missing-app').spelledName()).toBeNull();
+	});
+
 	it('cuts a body to what Azure Repos keeps, and never cuts the references', async () => {
 		const ado = world();
 		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
@@ -177,6 +189,33 @@ describe('AzureReposCodeHost', () => {
 		expect(body.endsWith(`${REFERENCES_MARK}\n- [issue 7](https://github.com/o/r/issues/7)`)).toBe(
 			true
 		);
+	});
+
+	it('keeps one references block when the body it is given holds blocks already, and keeps the marks', async () => {
+		const ado = world();
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const host = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'text' },
+			noGit
+		);
+		const pull = await host.createDraft({
+			title: 'A',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'First'
+		});
+		await host.placeReferences(pull, [{ id: '7', text: '#7' }]);
+		const block = `${REFERENCES_MARK}\n- #7`;
+		await host.editBody(
+			pull,
+			`Built.\n\n${block}\n\n<!-- nightjar-published -->\n\n${block}\n\n<!-- nightjar-conflicts: handed to a person -->`
+		);
+		const body = ado.pullRequestAt(pull.id).description;
+		expect(body.split(REFERENCES_MARK)).toHaveLength(2);
+		expect(body).toContain('<!-- nightjar-published -->');
+		expect(body).toContain('<!-- nightjar-conflicts: handed to a person -->');
+		expect(body.endsWith(block)).toBe(true);
 	});
 
 	it('links work items without naming them in the body, and gives the pull request page', async () => {
@@ -619,6 +658,105 @@ describe('AzureReposCodeHost.postReview', () => {
 	});
 });
 
+describe('AzureReposCodeHost.questions', () => {
+	const choices = [
+		{ letter: 'A', label: 'Accept', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Write it', consequence: 'The Queue writes it.', recommended: false }
+	];
+	const issue = {
+		file: 'src/a.ts',
+		line: 3,
+		problem: 'Accept or write?',
+		fix: 'person',
+		choices
+	} as const;
+
+	it("lists the Review threads the signed-in identity started after its last review's own thread, and never one a person started with the same words", async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 9 }] }]);
+		expect(await host.questions(pull)).toEqual([]);
+		await host.postReview(pull, { verdict: 'changes', summary: 'One call.', issues: [issue] });
+		ado.join('bea@contoso.com', { contributor: true });
+		ado.sayOnPull(pull.id, 'bea@contoso.com', threadText(issue), {
+			on: { path: 'src/a.ts', line: 5 },
+			status: 'active'
+		});
+		const [, asked] = ado.pullThreads(pull.id);
+		if (asked === undefined) throw new Error('the review started no thread');
+		const reply = ado.replyOnPull(pull.id, asked.id, 'bea@contoso.com', 'a.');
+
+		const listed = await host.questions(pull);
+		const id = `comment:${String(asked.id)}.1`;
+		expect(listed.map((q) => [q.id, q.problem, q.choices])).toEqual([
+			[id, 'Accept or write?', choices]
+		]);
+		expect(listed[0]?.pick).toMatchObject({
+			id: `comment:${String(asked.id)}.${String(reply)}`,
+			trusted: true,
+			pick: { question: id, letter: 'A', note: '' }
+		});
+	});
+
+	describe('for an issue with no line on the diff', () => {
+		const { line: _line, ...noLine } = { ...issue, file: 'README.md' };
+		const review: Review = { verdict: 'changes', summary: 'One call.', issues: [noLine] };
+
+		it('opens a thread with no file worded as a Review thread, which the review text points to, and lists it as a question', async () => {
+			const { ado, host, open } = drafting();
+			const pull = await open('factory/1-a');
+			ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 9 }] }]);
+			await host.postReview(pull, review);
+			const [top, thread, ...more] = ado.pullThreads(pull.id);
+			expect(more).toEqual([]);
+			expect(top?.comments[0]?.content).toContain(
+				"`README.md`: Accept or write? (a person's to settle) Answer it in its own thread."
+			);
+			expect(thread?.on).toBeNull();
+			expect(thread?.comments).toEqual([{ author: ado.person, content: threadText(noLine) }]);
+			const [asked] = await host.questions(pull);
+			expect(asked).toMatchObject({
+				id: `comment:${String(thread?.id)}.1`,
+				problem: 'Accept or write?',
+				choices
+			});
+		});
+
+		it('reads a trusted reply that starts with a letter as a pick, and answers it in the thread without quoting', async () => {
+			const { ado, host, open } = drafting();
+			const pull = await open('factory/1-a');
+			await host.postReview(pull, review);
+			const thread = ado.pullThreads(pull.id)[1];
+			if (thread === undefined) throw new Error('the review started no thread');
+			ado.join('bea@contoso.com', { contributor: true });
+			const comment = ado.replyOnPull(pull.id, thread.id, 'bea@contoso.com', 'B: write it later');
+			const id = `comment:${String(thread.id)}.${String(comment)}`;
+			const [pick] = await host.feedback(pull);
+			expect(pick).toMatchObject({
+				id,
+				pick: { question: `comment:${String(thread.id)}.1`, letter: 'B', note: 'write it later' }
+			});
+			await host.reply(pull, id, 'Wrote it in abc1234.');
+			expect(ado.repliesIn(pull.id, thread.id)).toEqual([
+				'B: write it later',
+				withFooter('Wrote it in abc1234.')
+			]);
+		});
+
+		it("closes an earlier thread with no file that no person replied in, but never a review's own thread", async () => {
+			const { ado, host, open } = drafting();
+			const pull = await open('factory/1-a');
+			await host.postReview(pull, review);
+			await host.postReview(pull, { verdict: 'approve', summary: 'Reads well.', issues: [] });
+			expect(ado.pullThreads(pull.id).map((t) => t.status)).toEqual([
+				'unknown',
+				'closed',
+				'unknown'
+			]);
+		});
+	});
+});
+
 describe('AzureReposCodeHost.releaseState', () => {
 	const MERGE = 'c0ffee'.padEnd(40, '0');
 	const OTHER = 'f00d'.padEnd(40, '0');
@@ -721,6 +859,18 @@ describe('AzureReposCodeHost.releaseState', () => {
 		const pull = await open('factory/1-a');
 		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
 		expect(await host.releaseState(pull)).toBe('not yet');
+	});
+});
+
+describe('AzureReposCodeHost.pushProtection', () => {
+	it('says unknown, as Nightjar reads no Advanced Security setting', async () => {
+		const api = new AzureDevOpsApi('contoso', tokens(), world().request);
+		const host: CodeHost = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'work items' },
+			noGit
+		);
+		expect(await host.pushProtection?.()).toBe('unknown');
 	});
 });
 

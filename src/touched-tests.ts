@@ -1,4 +1,4 @@
-// The tests and check files a Feature changed that no Ticket asked it to change (#463, decided in #374): flagged in the draft, never refused.
+// The tests a Feature edited or deleted that no Ticket asked it to change (#463, decided in #374): flagged in the draft, never refused. A check file no Ticket asked to change is a Tripwire now (`tripwires.ts`, docs/adr/0050).
 import { basename } from 'node:path';
 
 // A test file by the names the common runners give one: `a.spec.ts`, `a.test.js`, `a_test.go`, `test_a.py`, or any file under a `__tests__`, `test`, `tests` or `spec` folder.
@@ -30,7 +30,7 @@ export function isCheckFile(path: string): boolean {
 }
 
 // Whether a Ticket's text names the file: its path, or its name standing on its own, as `build.spec.ts` in a sentence.
-function names(text: string, path: string): boolean {
+export function namesFile(text: string, path: string): boolean {
 	if (text.includes(path)) return true;
 	const name = basename(path).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	return new RegExp(`(^|[^\\w./-])${name}($|[^\\w/-])`).test(text);
@@ -38,31 +38,19 @@ function names(text: string, path: string): boolean {
 
 export interface Unasked {
 	readonly file: string;
-	readonly kind: 'test' | 'check';
 }
 
-// The files to flag, sorted: a test the branch changed or deleted that was on its base (a test the branch only adds weakens none), and a check file the branch changed in any way, added ones too; each unless a Ticket's text names it.
-export function unaskedChanges(
-	changed: readonly string[],
-	edited: readonly string[],
-	texts: readonly string[]
-): Unasked[] {
-	const before = new Set(edited);
-	const asked = (file: string) => texts.some((t) => names(t, file));
-	const found: Unasked[] = [];
-	for (const file of [...new Set([...changed, ...edited])].sort()) {
-		if (asked(file)) continue;
-		if (isCheckFile(file)) found.push({ file, kind: 'check' });
-		else if (before.has(file) && isTestFile(file)) found.push({ file, kind: 'test' });
-	}
-	return found;
+// The tests to flag, sorted: a test the branch changed or deleted that was on its base (a test the branch only adds weakens none), unless a Ticket's text names it.
+export function unaskedChanges(edited: readonly string[], texts: readonly string[]): Unasked[] {
+	return [...new Set(edited)]
+		.sort()
+		.filter((file) => isTestFile(file) && !texts.some((t) => namesFile(t, file)))
+		.map((file) => ({ file }));
 }
 
 // The draft's section for them; null when there are none.
 export function unaskedSection(found: readonly Unasked[]): string | null {
 	if (found.length === 0) return null;
-	const lines = found.map(
-		(u) => `- \`${u.file}\` (${u.kind === 'test' ? 'a test' : 'a file the check reads'})`
-	);
-	return `## Tests and check files no Ticket asked to change\n\nThe branch changes these, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n${lines.join('\n')}`;
+	const lines = found.map((u) => `- \`${u.file}\``);
+	return `## Tests no Ticket asked to change\n\nThe branch edits or deletes these tests, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n${lines.join('\n')}`;
 }

@@ -1,0 +1,142 @@
+/* the Handbook's sidebar: its head (the mark, the way back, the Handbook, Search) stays put and its Contents scroll under it, the theme switch held at their foot; three steps of the Contents: a group's label as the app sidebar's (.side-h), its Articles in Ink, and the open Article's sections stepped in on a Hairline guide, the one being read on the accent; the current page carries an accent dot as well as its fill */
+.hb-side { overflow: hidden; padding-bottom: 0; }
+.hb-head { display: flex; flex: none; flex-direction: column; gap: var(--space-2_5); }
+.hb-head .side-in { flex: none; }
+/* a link reached by Tab stops clear of the theme switch held at the Contents' foot (56px, its height) */
+.hb-toc { display: block; flex: 1 1 auto; margin: 0 calc(-1 * var(--space-2_5)); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-2_5); scroll-padding-block-end: 56px; }
+.hb-toc > summary { display: none; }
+/* shut in the markup, so a narrow window without the script is not covered by them; a wide one shows them all the same */
+@media (min-width: 1100px) {
+	.hb-toc::details-content { content-visibility: visible; }
+}
+.hb-sheet { display: flex; flex: 1 0 auto; flex-direction: column; }
+.hb-groups { flex: 1 0 auto; padding-bottom: var(--space-4); }
+.hb-foot { --hb-foot-bg: var(--canvas); background: var(--hb-foot-bg); bottom: 0; margin: 0 calc(-1 * var(--space-2_5)); padding: var(--space-2_5); position: sticky; }
+/* the list fades into the foot where it runs on under it, so a row is never cut on a hard line */
+.hb-foot::before { background: linear-gradient(to bottom, transparent, var(--hb-foot-bg)); bottom: 100%; content: ""; height: 16px; left: 0; pointer-events: none; position: absolute; right: 0; }
+.hb-search-open { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; color: var(--muted); cursor: pointer; display: flex; font: inherit; gap: var(--space-2); height: 30px; padding: 0 var(--space-1_5) 0 var(--space-2); text-align: left; }
+.hb-search-open[hidden] { display: none; }
+.hb-search-open:hover { color: var(--ink); }
+.hb-search-open::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='7' cy='7' r='4.25'/%3E%3Cpath d='m10.25 10.25 3.25 3.25'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+.hb-search-open kbd, .hb-search kbd { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 4px; color: var(--muted); font: var(--text-2xs) var(--mono); line-height: 16px; padding: 0 var(--space-1); }
+.hb-search-open kbd { margin-left: auto; }
+.hb-side a { height: auto; min-height: 28px; padding: 5px var(--space-2); white-space: normal; }
+.side a.hb-back { color: var(--muted); font-size: var(--text-base); }
+.side a.hb-back:hover { color: var(--ink); }
+.hb-back::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 8H3M7 4 3 8l4 4'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+.hb-home { font-weight: 500; }
+/* the Handbook's index is a link like the way back, so it carries a drawn mark as that does: an open book */
+.hb-home::before { background: currentColor; content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4.25C6.75 3.25 4.75 3 2.5 3.25v9c2.25-.25 4.25 0 5.5 1 1.25-1 3.25-1.25 5.5-1v-9C11.25 3 9.25 3.25 8 4.25Zm0 0v9'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+/* the open Article's situation, under its name, stepped in to its words */
+.hb-when { color: var(--muted); display: block; font-size: var(--text-xs); line-height: 1.4; padding: 0 var(--space-2) var(--space-1); }
+/* another Article's situation, said under its name while the keyboard is on it (the pointer has its title) */
+.hb-when.hb-later { display: none; }
+.hb-groups a:focus-visible + .hb-when.hb-later { display: block; }
+/* the keyboard's way past the other Articles to the open one's sections, seen once it has focus */
+.hb-groups .hb-skip:focus { border-radius: 6px; display: block; margin: var(--space-2) 0 0; position: static; }
+/* the Contents scrolled down from their top fade there, as they fade into the foot */
+.hb-sheet { --hb-bg: var(--canvas); }
+.hb-groups::before { background: linear-gradient(to bottom, var(--hb-bg), transparent); content: ""; display: block; height: 16px; margin-bottom: calc(-1 * var(--space-4)); opacity: 0; pointer-events: none; position: sticky; top: 0; transition: opacity 120ms ease-out; z-index: 1; }
+.hb-toc.hb-up .hb-groups::before { opacity: 1; }
+/* the section being read, after the open Article in the Contents button: the › drawn here, as a screen reader need not read it */
+.hb-toc-in:not(:empty)::before { content: " › "; content: " › " / ""; }
+.hb-group { color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: var(--space-4) var(--space-2) var(--space-1); }
+.hb-groups ul { list-style: none; margin: 0; padding: 0; }
+.hb-side a[aria-current="page"]::after { background: var(--accent); border-radius: 50%; content: ""; flex: none; height: 6px; margin-left: auto; width: 6px; }
+.hb-side code { background: none; border: 0; font-family: var(--mono); font-size: var(--text-xs); padding: 0; }
+.hb-groups .hb-sections { margin: var(--space-1) 0 var(--space-2) var(--space-4); }
+.hb-sections li { border-left: 1px solid var(--line-strong); }
+.hb-sections li:has(> a[aria-current]) { border-left-color: var(--accent); }
+.side .hb-sections a { border-radius: 0 6px 6px 0; color: var(--muted); font-size: var(--text-sm); min-height: 24px; padding: 3px var(--space-2) 3px var(--space-2_5); }
+.side .hb-sections a:hover, .side .hb-sections a[aria-current] { color: var(--ink); }
+.side .hb-sections a[aria-current] { font-weight: 500; }
+.hb-sections li.hb-more { border-left-style: dashed; }
+.hb-more button { background: none; border: 0; border-radius: 0 6px 6px 0; color: var(--muted); cursor: pointer; font: inherit; font-size: var(--text-sm); min-height: 24px; padding: 3px var(--space-2) 3px var(--space-2_5); text-align: left; width: 100%; }
+.hb-more button:hover { background: var(--side-hover); color: var(--ink); }
+/* Search: the docs site's dialog, on Paper over a faint veil, its results a list the arrow keys move through */
+.hb-search { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); color: var(--ink); margin: 12vh auto auto; max-height: min(32rem, 76dvh); padding: 0; width: min(36rem, calc(100vw - 24px)); }
+.hb-search[open] { display: flex; flex-direction: column; }
+.hb-search::backdrop { background: var(--scrim); }
+.hb-search-head { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex: none; gap: var(--space-1); padding-right: var(--space-2); }
+.hb-search-head:has(input:focus-visible) { border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.hb-search input { appearance: none; background: none; border: 0; border-radius: 12px 0 0 0; color: var(--ink); flex: 1 1 auto; font: inherit; font-size: var(--text-xl); height: 48px; min-width: 0; outline: none; padding: 0 var(--space-2) 0 var(--space-4); }
+/* the field's own clear button would sit beside Close; Escape clears it */
+.hb-search input::-webkit-search-cancel-button { appearance: none; display: none; }
+.hb-search-close { background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; flex: none; height: 32px; position: relative; width: 32px; }
+.hb-search-close::before { background: currentColor; content: ""; inset: 0; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='m4 4 8 8M12 4l-8 8'/%3E%3C/svg%3E") center / 16px 16px no-repeat; position: absolute; }
+.hb-search-close:hover { background: var(--side-hover); color: var(--ink); }
+.hb-search-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hb-search input::placeholder { color: var(--muted); }
+.hb-search ul { flex: 1 1 auto; list-style: none; margin: 0; min-height: 0; overflow-y: auto; padding: var(--space-1_5); }
+.hb-search ul:empty { display: none; }
+/* a result: a link, so a modified click opens it in a tab of its own, holding a drawn mark of its kind (a page for an Article, a hash for a section), its words with the ones typed in the accent and its code in mono, then one Muted line of its Article or situation and the key term it was found by; the one Enter opens carries the sidebar's fill and an accent ring, as the fill alone is too faint to tell */
+.hb-search li[role="option"] { border-radius: 6px; cursor: pointer; }
+.hb-search li[role="option"] > a { color: inherit; column-gap: var(--space-2_5); display: grid; grid-template-columns: 16px minmax(0, 1fr); padding: var(--space-2) var(--space-2_5); row-gap: 1px; text-decoration: none; }
+.hb-search li[role="option"] > a > * { grid-column: 2; }
+.hb-search li[role="option"] > a::before { background: var(--muted); content: ""; grid-column: 1; grid-row: 1; height: 16px; margin-top: var(--space-0_5); mask: var(--hb-kind) center / 16px 16px no-repeat; width: 16px; }
+.hb-search li[data-kind="title"] { --hb-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5L12 5v8.5H4z'/%3E%3Cpath d='M9.5 2.5V5H12'/%3E%3C/svg%3E"); }
+.hb-search li[data-kind="heading"] { --hb-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M6.5 3 5.5 13M10.5 3l-1 10M3.5 6h9.5M3 10h9.5'/%3E%3C/svg%3E"); }
+.hb-search li[aria-selected="true"] { background: var(--side-on); outline: 1px solid var(--accent); outline-offset: -1px; }
+.hb-search li[aria-selected="true"] > a::before { background: var(--accent); }
+.hb-search mark { background: none; color: var(--accent); font-weight: 600; }
+.hb-search li code { background: none; border: 0; font-family: var(--mono); font-size: var(--text-sm); padding: 0; }
+.hb-search li small { color: var(--muted); font-size: var(--text-xs); }
+.hb-search li small code { font-size: var(--text-xs); }
+/* a bold term is a word the section defines, in Ink; a code span stays code */
+.hb-search li small b { color: var(--ink); font-weight: 500; }
+/* what the dialog says of a search, above its results: the words it searched for, nothing found, the words put right */
+.hb-lead { color: var(--muted); flex: none; font-size: var(--text-base); margin: 0; padding: var(--space-3) var(--space-4) var(--space-0_5); }
+.hb-lead[hidden] { display: none; }
+.hb-lead a { color: var(--accent); }
+.hb-suggest { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.hb-suggest:focus-visible { border-radius: 2px; outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the results in groups, each under a Muted label of its own: every word, then the closest to the rest; where nothing is typed, Help and the open Article's sections */
+.hb-search ul ul { flex: none; overflow: visible; padding: 0; }
+.hb-search .note { color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: 0; padding: var(--space-2_5) var(--space-2_5) var(--space-1); }
+/* on a touch screen, where nothing is chosen, the result the keyboard's Go opens: a faint fill and a drawn return mark */
+.hb-search li[data-enter] { background: var(--side-hover); }
+.hb-search li[data-enter] > a { grid-template-columns: 16px minmax(0, 1fr) 16px; }
+.hb-search li[data-enter] > a::after { background: var(--muted); content: ""; grid-column: 3; grid-row: 1; height: 16px; margin-top: var(--space-0_5); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.5 3.5v4.25a1.75 1.75 0 0 1-1.75 1.75H3.5M6.5 6.5l-3 3 3 3'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+/* the missing Article's page: what Search finds for the name asked for, and a button for Search with it */
+.prose .hb-found { list-style: none; padding-left: 0; }
+.prose .hb-found li { margin: 0 0 var(--space-1_5); }
+.prose .hb-found small { color: var(--muted); font-size: var(--text-sm); }
+.prose .hb-find { background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; color: var(--accent); cursor: pointer; font: inherit; font-size: var(--text-base); font-weight: 500; min-height: 32px; padding: 0 var(--space-3); }
+.prose .hb-find[hidden] { display: none; }
+.prose .hb-find:hover { background: var(--side-hover); }
+.prose .hb-find:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hb-search-foot { align-items: center; border-top: 1px solid var(--line); color: var(--muted); display: flex; flex: none; font-size: var(--text-xs); gap: var(--space-3); margin: 0; padding: var(--space-2) var(--space-4); }
+.hb-count { margin-left: auto; }
+.hb-search-keys kbd { margin-right: var(--space-0_5); }
+/* code and tables may take the column's 46rem; the words keep to a 60ch measure, about 80 characters of this sans */
+.prose { font-size: var(--text-lg); line-height: 1.65; max-width: 46rem; padding: var(--space-8) 0 64px; }
+.prose :is(p, ul, ol, blockquote) { max-width: 60ch; }
+.prose :is(p, li) { text-wrap: pretty; }
+.prose h1 { font-size: var(--text-3xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 var(--space-4); }
+.prose h2 { border-top: 1px solid var(--line); font-size: var(--text-2xl); font-weight: 600; line-height: 1.3; margin: var(--space-10) 0 var(--space-3); padding-top: var(--space-6); scroll-margin-top: 16px; }
+.prose h3 { font-size: var(--text-xl); font-weight: 600; margin: 28px 0 var(--space-2); scroll-margin-top: 16px; }
+.prose :is(h2, h3) .anchor { color: var(--muted); margin-left: var(--space-2); opacity: 0; text-decoration: none; }
+.prose :is(h2, h3):hover .anchor, .prose .anchor:focus-visible { opacity: 1; }
+.prose :is(h2, h3):target { animation: hb-target 1.6s ease-out; background-clip: content-box; }
+/* a heading a link opened shows itself with a wash of the accent that fades, not the accent's text, which reads as a link */
+@keyframes hb-target { from { background-color: color-mix(in srgb, var(--accent) 16%, transparent); } to { background-color: transparent; } }
+.prose p, .prose ul, .prose ol, .prose pre, .prose table, .prose blockquote { margin: 0 0 var(--space-3_5); }
+.prose ul, .prose ol { padding-left: 22px; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li + li { margin-top: var(--space-1); }
+.prose li.task { list-style: none; margin-left: -22px; }
+.prose a { color: var(--accent); text-underline-offset: 3px; }
+.prose code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: var(--text-sm); padding: 1px var(--space-1); }
+/* an Article's code shows whole, in Ink, one line a line: none of the page's capped, Muted log box */
+.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: var(--text-sm)/1.55 var(--mono); max-height: none; overflow-x: auto; padding: var(--space-3) var(--space-3_5); white-space: pre; }
+.prose pre code { background: none; border: 0; font-size: inherit; padding: 0; }
+/* code in a heading takes the heading's size, so a title such as nightjar ui reads as the title */
+.prose :is(h1, h2, h3) code { font-size: inherit; padding: 0 5px; }
+.prose table { border-collapse: collapse; display: block; font-size: var(--text-base); overflow-x: auto; }
+/* an Article's table wraps its words, in Ink: none of the view tables' one-line cells or Muted first column */
+.prose :is(th, td) { border-bottom: 1px solid var(--line); overflow-wrap: break-word; padding: var(--space-1_5) var(--space-3) var(--space-1_5) 0; text-align: left; vertical-align: top; white-space: normal; }
+.prose :is(th, td):last-child { padding-right: 0; }
+.prose td:first-child { color: inherit; }
+.prose th { color: var(--muted); font-weight: 500; }
+.prose blockquote { border-left: 2px solid var(--line-strong); color: var(--muted); padding-left: var(--space-3_5); }

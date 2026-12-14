@@ -32,14 +32,16 @@ const REPO = 'Fiber App';
 // The references a person sees: the lines Nightjar placed in the body, and the linked work items.
 function referencesShown(body: string, linked: readonly number[]): string[] {
 	const at = body.indexOf(REFERENCES_MARK);
+	// only the bullets placeReferences writes count; a mark of Nightjar's below the block is no reference
 	const lines =
 		at < 0
 			? []
 			: body
 					.slice(at + REFERENCES_MARK.length)
 					.split('\n')
-					.map((l) => l.trim().replace(/^- /, ''))
-					.filter((l) => l !== '');
+					.map((l) => l.trim())
+					.filter((l) => l.startsWith('- '))
+					.map((l) => l.slice(2));
 	return [...lines, ...linked.map((id) => `#${String(id)}`)];
 }
 
@@ -87,6 +89,17 @@ const threadOf = (id: string) => Number(/^comment:(\d+)\./.exec(id)?.[1]);
 
 // A pull request's diff, reviews and line threads as Azure Repos shows them. A review is a thread with no file that the signed-in identity started with the review's heading; a line thread is resolved once its status is neither active nor pending. A person who replies trusted is a Contributor.
 function azureReposReviews(ado: FakeAzureDevOps): ReviewBench {
+	// a Decision is a thread with no file that Nightjar started to ask Choices: not a review's top text, which holds the verdict
+	const decisionThreads = (pull: Pull) =>
+		ado.pullThreads(pull.id).filter((t) => {
+			const [first] = t.comments;
+			return (
+				t.on === null &&
+				first?.author === ado.person &&
+				!first.content.startsWith('**Nightjar review: ') &&
+				first.content.includes('**A**')
+			);
+		});
 	return {
 		diff: (pull, files) => {
 			ado.diff(pull.id, files);
@@ -126,6 +139,18 @@ function azureReposReviews(ado: FakeAzureDevOps): ReviewBench {
 			person(ado, said.author, said.trusted);
 			const comment = ado.replyOnPull(pull.id, Number(thread), said.author, said.body);
 			return Promise.resolve(`comment:${thread}.${String(comment)}`);
+		},
+		decisions: (pull) =>
+			Promise.resolve(decisionThreads(pull).map((t) => ({ body: t.comments[0]?.content ?? '' }))),
+		decide: (pull, number, said) => {
+			const thread = decisionThreads(pull)[number - 1];
+			if (thread === undefined) {
+				return Promise.reject(new Error(`the pull request has no Decision ${String(number)}`));
+			}
+			person(ado, said.author, said.trusted);
+			const note = said.note === '' ? '' : ` ${said.note}`;
+			const comment = ado.replyOnPull(pull.id, thread.id, said.author, `${said.letter}${note}`);
+			return Promise.resolve(`comment:${String(thread.id)}.${String(comment)}`);
 		}
 	};
 }

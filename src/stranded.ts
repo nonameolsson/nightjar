@@ -72,7 +72,7 @@ export function unendedBuildOf(
 // The Signals a run hands a Feature to a person with: a Feature that carries one was let go.
 const HANDED_BACK: readonly Signal[] = ['needsInfo', 'human'];
 
-// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its latest local Build was taken and never let go, the process that ran it is not alive, and the Tracker shows it with working, or with no Signal and a Building or Paused note or none. A Feature with no such Build, a live run, a Signal that hands it back, the Go without working, or a note a run's end wrote, is not.
+// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its latest local Build was taken and never let go, the process that ran it is not alive, and the Tracker shows it with working (the Go beside it counts: a Pause that died between putting the Go back and taking working off), or with no Signal and a Building or Paused note or none. A Feature with no such Build, a live run, a Signal that hands it back, the Go without working, or a note a run's end wrote, is not.
 export function strandedOf(o: {
 	readonly lastBuild: LastBuild | null;
 	readonly alive: (pid: number) => boolean;

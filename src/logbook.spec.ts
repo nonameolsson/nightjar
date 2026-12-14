@@ -196,6 +196,36 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([started, red]);
 	});
 
+	it('reads a Tripwire entry of either kind with its content id, a deleted file’s null included, and skips one with a guard or kind it does not know', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const path: LogbookEntry = {
+			at: at(8),
+			feature: '1',
+			kind: 'tripwire',
+			file: 'package.json',
+			content: 'a1b2c3d',
+			tripped: 'path',
+			guard: 'check'
+		};
+		const pattern: LogbookEntry = {
+			at: at(8),
+			feature: '1',
+			kind: 'tripwire',
+			file: 'src/a.spec.ts',
+			content: 'e4f5a6b',
+			tripped: 'pattern',
+			line: 12,
+			pattern: '.skip('
+		};
+		const deleted: LogbookEntry = { ...path, file: '.github/workflows/ci.yml', content: null };
+		for (const entry of [path, pattern, deleted]) logbook.write(entry);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...path, guard: 'other' })}\n`);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...path, tripped: 'line' })}\n`);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...path, content: undefined })}\n`);
+		expect(logbook.read('1')).toEqual([path, pattern, deleted]);
+	});
+
 	it("reads a refused status write, the Feature's or a Ticket's, and skips one with no Standing it writes", () => {
 		const root = join(dir, 'app');
 		const logbook = fileLogbook(root);

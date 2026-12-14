@@ -60,6 +60,10 @@ _Avoid_: lane, worker, runner, thread
 A named list of Steps that a repo adds to Nightjar's fixed build loop, chosen per Feature. It may also add a prompt to each Ticket's Session, set the model and effort the Feature builds on in place of the repo's defaults, and make the Feature's output a note under `docs/research/` in place of code (`output: "note"`); it never loosens the deny rules.
 _Avoid_: Flow, pipeline, process
 
+**Workflow template**:
+A Workflow Nightjar ships in `templates/workflows/`, which a repo copies into `factory.json` under `workflows`. A copy, never a reference, so a Nightjar upgrade never changes a repo's Sessions unseen; the Workflows page of `nightjar ui` lists them with a Copy JSON button.
+_Avoid_: role, bot, preset, persona
+
 **Step**:
 One instruction in a Workflow, given to the Coding agent at a fixed point in a build: after each Ticket, or after all Tickets.
 _Avoid_: Stage, phase, hook, task
@@ -107,11 +111,11 @@ The state of a Feature whose pull request, one carrying Nightjar's `nightjar-fea
 _Avoid_: done, landed, shipped, completed
 
 **Stranded**:
-A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working, a Building or Paused Status note, or no Signal. A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
+A Feature whose latest Build on this machine was taken and never let go (its run put working on and never took it off), that no live process holds, while the Tracker still shows it working (the Go beside working counts: a Pause that died between putting the Go back and taking working off), a Building or Paused Status note, or no Signal (the Go without working is not: the run takes it in as work). A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline and groups Today's Your move by it, in the order of this list, unknown last. A pull request in Your move takes its Cause from the Code host's facts: merge conflict, else Pull checks red, else changes requested; one whose Feature carries needs info or needs a person takes its hand-back's Cause. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service; a build's only once its Retries ran out), Stranded, tripwire (a Tripwire held the Feature), secret found (the Code host refused the push for a secret it found), and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
+Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline and groups Today's Your move into families of Cause by the kind of move (answer or decide; fix the code; fix the machine; held for safety; unknown last), `CAUSE_FAMILIES` in `src/cause.ts`. A pull request in Your move takes its Cause from the Code host's facts: merge conflict, else Pull checks red, else changes requested; one whose Feature carries needs info or needs a person takes its hand-back's Cause. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service; a build's only once its Retries ran out), Stranded, tripwire (a Tripwire held the Feature), secret found (the Code host refused the push for a secret it found), and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
 _Avoid_: reason (the recorded text), category, kind
 
 ### Limits
@@ -162,7 +166,7 @@ One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Build
 _Avoid_: column, swimlane
 
 **Today**:
-The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a group for each Cause, one row a Feature: its title, the Cause's one-sentence move and its action), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and its action), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
 _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 
 **Egg**:
@@ -236,7 +240,7 @@ The one Feature per repo that tells a person the base is red: made by Nightjar t
 _Avoid_: alert, base-red issue, base report
 
 **Proof run**:
-The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run, and the draft's Proof section shows beside it the acceptance criterion the Ticket's Session says it shows, when it named one that is the Ticket's (kept as a `Factory-Test` trailer on the Ticket's commit). It needs `tests` in `factory.json`, and is advisory: it changes no Signal, verdict or Publish.
+The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run, and the draft's Proof section shows beside it the acceptance criterion the Ticket's Session says it shows, when it named one that is the Ticket's (kept as a `Factory-Test` trailer on the Ticket's commit). It needs `tests` in `factory.json`, and it stops no build: it changes no Signal and no Publish. It reaches the Review in one way: an acceptance criterion the Spec axis calls met, where every file the Proof run shows beside it is not proven, counts as unverified, as one the axis calls unverified does. Either becomes an `agent` issue that holds the verdict and goes to a Review round, and a decline reaches the person like any declined issue.
 _Avoid_: baseline test, mutation test, test validation
 
 **Proof round**:
@@ -300,7 +304,7 @@ A thread on a line of the draft pull request that Nightjar starts for one issue 
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation
 
 **Choice**:
-One of the 2 to 4 ways a Review offers to settle a person's issue, each a label and what follows from it, lettered **A** onward with the one the Review recommends always **A**. A person picks one by replying with its letter first (in the Review thread, or `N` and the letter for a `Decision N` comment on an issue with no line), the rest of the reply a note; a pick is Feedback, and the latest trusted pick on an issue wins until a Feedback round answers it. Once every person's issue of the last Review has a pick, a Feedback round starts with no Go; a round of picks alone may change no file. Every later Review is told each settled issue and its pick, and does not raise it again (ADR 0020).
+One of the 2 to 4 ways a Review offers to settle a person's issue, each a label and what follows from it, lettered **A** onward with the one the Review recommends always **A**. A person picks one by replying with its letter first (in the Review thread, or `N` and the letter for a `Decision N` comment on an issue with no line), the rest of the reply a note; a pick is Feedback, and the latest trusted pick on an issue wins until a Feedback round answers it. Once every person's issue of the last Review has a pick, a Feedback round starts with no Go; a round of picks alone may change no file. An issue whose pick a Feedback round answered is settled: every later Review, of any later build, is told it with the Choice picked and the note, and does not raise it again, and the pull request body lists it under Settled with the Choice, who picked it and the commit that acted on it, not under Still open (ADR 0020).
 _Avoid_: option, answer, vote, pick (as a noun)
 
 **Review round**:
@@ -316,7 +320,7 @@ A change that no Ticket or the Feature asked for to a guarded file or pattern, s
 _Avoid_: guard, unasked change, red flag, safety check
 
 **Publish**:
-Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.
+Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, no Tripwire holds it, its Pull checks are green and no person has engaged. A Tripwire is lifted by the Feature or a Ticket naming its file; while one holds, the hidden mark the build writes in the body says so and Publish leaves the draft. Nightjar never turns a pull request back into a draft, and never merges one.
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
 
 **Evidence**:
@@ -400,7 +404,7 @@ A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on t
 _Avoid_: guide page, doc page, post
 
 **Handbook**:
-The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, and the open Article's sections (ADR 0045).
+The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, the open Article's sections, and Search, the docs site's own (ADR 0045). Its index page is titled Handbook there, one name for the place its sidebar link opens.
 _Avoid_: help center, docs page, manual
 
 **How this works**:

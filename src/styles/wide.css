@@ -1,0 +1,52 @@
+@container board (min-width: 1080px) {
+	.mats { align-items: flex-start; flex-direction: row; gap: var(--space-3); }
+	.mat { flex: 1 1 0; margin-bottom: 0; min-width: 0; }
+	.mat[data-state] { order: 0; }
+	.mat[data-folded="true"] { flex: none; margin-bottom: 0; width: 44px; }
+	.mat[data-folded="true"] .tab { flex-direction: column; padding: var(--space-1_5) 0; }
+	.mat[data-folded="true"] button.fold { order: -1; }
+	.mat[data-folded="true"] .tab h2 { writing-mode: vertical-rl; }
+	.lines, .mat[data-state="waiting"] .lines { grid-template-columns: minmax(0, 1fr); }
+	.clock { text-align: left; }
+	/* a column is too narrow for a row's clock beside its title: it stands under the row's line, a waiting row's action after its reason */
+	.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { grid-template-areas: "who" "now" "clock" "under" "eggs"; grid-template-columns: minmax(0, 1fr); padding: var(--space-2) var(--space-2_5) var(--space-2) var(--space-3); }
+	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under), .mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
+	/* a Mat with nothing in it takes half a column, so the Mats that hold Features get the room */
+	.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }
+	/* a Shelf row's who moves next stands at the end of its date and Go */
+	.mat[data-state="shelf"] .entry { grid-template-areas: "who who" "clock now" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; }
+	.mat .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+	.mat .clock a.act { margin-left: 0; }
+	.stepsbar { flex-wrap: wrap; }
+	/* a column is too narrow for Pull request's tally beside its name: it takes a line of its own under the head */
+	.mat .tab:has(.facts-tally) { flex-wrap: wrap; padding-bottom: var(--space-0_5); }
+	.mat .facts-tally { order: 1; width: 100%; }
+}
+@media (min-width: 1100px) {
+	.wf-body { align-items: start; grid-template-columns: minmax(0, 1fr) clamp(20rem, 22vw, 28rem); }
+	header > .wf-nav { flex-basis: auto; margin: 0 0 0 auto; }
+	.wf-plan { grid-template-columns: minmax(0, 1fr); }
+	.wf-plan .wf-side { border-top: 1px solid var(--line); gap: 0 var(--space-8); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.wf-plan .wf-side > .wf-card { border-top: 0; }
+}
+@media (min-width: 1800px) {
+	body { --gut: 32px; }
+}
+@media (min-width: 900px) {
+	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
+	.wf-row + .wf-row .wf-sum dt { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }
+	.tx-timeline { padding-inline-end: var(--space-4); }
+	/* the pane starts at the Transcript's rule, its heading on the Transcript heading's line, rather than 20px above both */
+	.tx-pane { border-inline-start: 1px solid var(--line); border-top: 0; margin-top: var(--space-5); max-height: calc(100dvh - 72px); overflow: auto; padding-block: var(--space-2_5) var(--space-2); padding-inline: var(--space-4) 0; position: sticky; top: 0; }
+	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.mwin { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+	.mwin > .lead:has(+ .first) { grid-column: 1; }
+	.mwin > .lead + .first { align-self: stretch; grid-column: 2; margin-top: var(--space-4); }
+}
+@media (min-width: 761px) and (max-width: 1179px) {
+	.figure:nth-child(3n + 1) { padding-left: 0; }
+}
+@media (min-width: 1180px) {
+	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
+}

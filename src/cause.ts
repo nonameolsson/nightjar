@@ -70,6 +70,16 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 		move: 'See what the last run left, then give the Go again.',
 		acts: ['feature', 'go']
 	},
+	tripwire: {
+		label: 'Tripwire',
+		move: 'Read the Tripwires on the pull request: undo a change you do not want, or name its file in the Feature, then give the Go again.',
+		acts: ['pull', 'go']
+	},
+	secretFound: {
+		label: 'Secret found',
+		move: "Remove the secret from the branch's history, then give the Go again.",
+		acts: ['go', 'feature']
+	},
 	unknown: {
 		label: 'Cause unknown',
 		move: 'Read the reason and the Next step, then do what they ask.',
@@ -90,6 +100,8 @@ export const CAUSES = [
 	'machine',
 	'passing',
 	'stranded',
+	'tripwire',
+	'secretFound',
 	'unknown'
 ] as const satisfies readonly Cause[];
 
@@ -99,6 +111,26 @@ const _everyCauseListed: [Exclude<Cause, (typeof CAUSES)[number]>] extends [neve
 
 // A Cause's label and move.
 export const causeWords = (cause: Cause): CauseWords => WORDS[cause];
+
+// A Cause family: the Causes whose moves are of one kind, so Today's Your move can group a long list into a few heads a person reads at a glance. Each family names the move its Causes share; each Cause keeps its own label on its row.
+export type CauseFamily = 'decide' | 'code' | 'machine' | 'held' | 'unknown';
+
+// Each family's name and its Causes, in the order Your move lists them: what only the person can decide, then code to fix, then the machine, then what was held for safety, then what nothing recorded. Every Cause is in exactly one, which a spec holds.
+export const CAUSE_FAMILIES: readonly {
+	readonly family: CauseFamily;
+	readonly name: string;
+	readonly causes: readonly Cause[];
+}[] = [
+	{
+		family: 'decide',
+		name: 'Answer or decide',
+		causes: ['question', 'outOfReach', 'review', 'changes', 'note']
+	},
+	{ family: 'code', name: 'Fix the code', causes: ['check', 'pullChecks', 'conflict'] },
+	{ family: 'machine', name: 'Fix the machine', causes: ['machine', 'passing', 'stranded'] },
+	{ family: 'held', name: 'Held for safety', causes: ['tripwire', 'secretFound'] },
+	{ family: 'unknown', name: 'Cause unknown', causes: ['unknown'] }
+];
 
 // Whether a value read from a file is a Cause this code knows.
 export const isCause = (value: unknown): value is Cause => CAUSES.some((cause) => cause === value);

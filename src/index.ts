@@ -46,10 +46,13 @@ export { pullStateContract } from './contract/pull-state.js';
 export { mergedPullsContract } from './contract/merged-pulls.js';
 export { reviewThreadsContract } from './contract/review-threads.js';
 export { commitChecksContract } from './contract/commit-checks.js';
+export { pushProtectionContract } from './contract/push-protection.js';
 export { evidenceContract } from './contract/evidence.js';
 export type {
 	BotPull,
 	ChangeRequest,
+	Choice,
+	ChoicePick,
 	CodeHost,
 	CommitCheckState,
 	ConflictState,
@@ -66,17 +69,32 @@ export type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ChoiceQuestion,
+	PushProtection,
 	ReleaseState,
 	Review,
 	ReviewIssue
 } from './code-host.js';
 export {
+	decisionPointer,
+	decisionReply,
+	decisionText,
 	isReviewThread,
 	personReplied,
+	pickedIn,
+	pickedInDecision,
 	placeIssues,
+	questionsWith,
+	readDecision,
+	readPick,
+	readQuestion,
 	resolvedByLaterReview,
 	reviewText,
 	threadText,
+	type ApartIssue,
+	type AskedDecision,
+	type AskedQuestion,
+	type DecisionIssue,
 	type LineIssue,
 	type ThreadComment
 } from './review-threads.js';
@@ -124,6 +142,7 @@ export {
 	type Given,
 	type PullView,
 	type ReviewBench,
+	type ShownDecision,
 	type ShownReview,
 	type ShownThread
 } from './contract/code-host.js';

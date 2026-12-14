@@ -1036,12 +1036,12 @@ export function measuresTab(view: MeasuresView | undefined): Html {
 	const periods = empty
 		? html``
 		: html`<div class="windows" role="group" aria-label="Period">${switcher}</div>`;
-	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is
+	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is. The run header names the view, so the heading's word is for a screen reader alone
 	const read =
 		view.readAt === null
 			? html``
 			: html` <small>merges read ${escape(clock(view.readAt))}, once an hour</small>`;
-	return html`<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="mtools">${periods}</div></div>${empty ? FIRST_RUN : html`${joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}${retrosHtml(view.retros)}`}</div>`;
+	return html`<div class="measures"><div class="mhead"><h2><span class="sr">Measures</span>${read}</h2><div class="mtools">${periods}</div></div>${empty ? FIRST_RUN : html`${joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}${retrosHtml(view.retros)}`}</div>`;
 }
 
 // The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost or reworked first, with its share of that month's spend, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.

@@ -8,6 +8,7 @@ import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { causeOf, causeWords } from './cause.js';
 import { escape } from './html.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLoginPauses, loginPausePath } from './login-pause.js';
@@ -135,27 +136,30 @@ const bandOf = (html: string, band: string) =>
 	todayOf(html).split(`<section class="band" data-band="${band}"`)[1]?.split('</section>')[0] ?? '';
 const ids = (part: string, attr = 'data-id') =>
 	[...part.matchAll(new RegExp(`<article[^>]* ${attr}="([^"]+)"`, 'g'))].map((m) => m[1]);
-// Your move's groups: each Cause's key, heading text and count, and the Features in its rows. A lone row's group has no head: its label leads the row's move, and its count is 1.
-const groupsOf = (part: string) =>
-	part
-		.split(/<div class="cgroup(?: lone)?"/)
-		.slice(1)
-		.map((g) => {
-			const words = (h: string) => h.replace(/<svg[^]*?<\/svg>|<[^>]+>/g, '');
-			const head = /<h3[^>]*>([^]*?)<\/h3>/.exec(g)?.[1];
-			const lone = /<b class="clabel">([^]*?)<\/b>/.exec(g)?.[1];
-			return {
-				cause: /data-cause="(\w+)"/.exec(g)?.[1],
-				// its words, past a pull request Cause's mark and chip
-				heading:
-					head === undefined
-						? lone === undefined
-							? undefined
-							: [words(lone), '1']
-						: /^(.+) (\d+)$/.exec(words(head))?.slice(1),
-				ids: ids(g)
-			};
-		});
+// Your move's rows, by Cause in the order they are listed: each Cause's key, its label and how many rows it has, and the Features in those rows. Rows are grouped into families on the page; a run of rows of one Cause reads here as one group.
+const groupsOf = (part: string) => {
+	const rows = [...part.matchAll(/<article class="yrow" data-id="([^"]+)" data-cause="(\w+)"/g)];
+	const groups: { cause: string; heading: [string, string]; ids: string[] }[] = [];
+	for (const [, id = '', cause = ''] of rows) {
+		const last = groups.at(-1);
+		if (last?.cause === cause) {
+			last.ids.push(id);
+			last.heading[1] = String(last.ids.length);
+		} else groups.push({ cause, heading: [causeWords(causeOf(cause)).label, '1'], ids: [id] });
+	}
+	return groups;
+};
+// Your move's families: each family's key, its name and count, and the Causes of its rows
+const familiesOf = (part: string) =>
+	[
+		...part.matchAll(
+			/<div class="cfam" data-family="(\w+)"[^>]*><h3[^>]*>([^]*?)<\/h3>([^]*?)<\/div><\/div>/g
+		)
+	].map((m) => ({
+		family: m[1],
+		heading: /^(.+) (\d+)$/.exec((m[2] ?? '').replace(/<[^>]+>/g, ''))?.slice(1),
+		causes: [...(m[3] ?? '').matchAll(/data-cause="(\w+)"/g)].map((c) => c[1])
+	}));
 
 describe('Today', () => {
 	it('opens on three bands in the order a person comes back to them: Your move, Done, Running', async () => {
@@ -183,7 +187,7 @@ describe('Today', () => {
 		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
 	});
 
-	describe('Your move, grouped by Cause', () => {
+	describe('Your move, grouped by Cause family', () => {
 		const GITHUB: Links = {
 			...NO_LINKS,
 			tracker: 'GitHub',
@@ -195,37 +199,49 @@ describe('Today', () => {
 		};
 		const GREEN = { pending: false, failed: [] };
 
-		it("draws a pull request Cause with its fact's mark, as the Table and the Board do, and leaves the other Causes plain; a lone row's move leads with its Cause in place of a head", async () => {
+		it('heads each family with its icon, name and count, and leads each row with its Cause’s icon and label', async () => {
 			const html = await page();
 			const yours = bandOf(html, 'yours');
-			expect(yours).toMatch(
-				/<div class="cgroup lone" data-cause="conflict"><article[^>]*>[^]*?<p class="move" title="[^"]+"><b class="clabel"><span class="pf cf"><svg class="fm"[^]*?<\/svg>Merge conflict<\/span><\/b><\/p>/
+			expect(yours).toContain(
+				'<div class="cfam" data-family="code" role="group" aria-labelledby="family-code"><h3 id="family-code"><i class="fico" aria-hidden="true"></i>Fix the code <i class="tally">1</i></h3>'
 			);
-			expect(yours).toContain('<p class="move"><b class="clabel">Cause unknown</b> ');
-			expect(yours).not.toContain('<h3');
+			expect(yours).toMatch(
+				/<article class="yrow" data-id="2" data-cause="conflict"><i class="cico" aria-hidden="true"><\/i><p class="who">[^]*?<p class="move" title="[^"]+"><b class="clabel">Merge conflict<\/b><\/p>/
+			);
+			// a Cause unknown row says no label, as its family's head is that label
+			expect(yours).toContain(
+				'<h3 id="family-unknown"><i class="fico" aria-hidden="true"></i>Cause unknown <i class="tally">1</i></h3>'
+			);
+			expect(yours).not.toContain('<b class="clabel">Cause unknown</b>');
 		});
 
-		it('gives a Cause with two rows or more a head with its label and count, and its rows no label', async () => {
+		it('groups the Causes into families, each with its name and count, every row keeping its own label', async () => {
 			const t = tracker();
-			t.add({ id: '7', title: 'Imports', assignees: ['ann'], signals: ['needsInfo'] }).add({
-				id: '8',
-				title: 'Webhooks',
-				assignees: ['ann'],
-				signals: ['needsInfo']
-			});
+			t.add({ id: '7', title: 'Imports', assignees: ['ann'], signals: ['needsInfo'] })
+				.add({ id: '8', title: 'Webhooks', assignees: ['ann'], signals: ['needsInfo'] })
+				.add({ id: '9', title: 'Billing', assignees: ['ann'], signals: ['human'] });
 			const s = status();
 			for (const feature of ['7', '8'])
 				s.happened({ kind: 'needs-info', feature, ticket: null, why: 'asks', cause: 'question' });
-			const html = await page(undefined, t, ['1', '2', '3', '4', '5', '7', '8']);
-			const group =
-				bandOf(html, 'yours').split('<div class="cgroup" data-cause="question"')[1] ?? '';
-			expect(group).toContain(
-				'<h3 id="cause-question">Question to answer <i class="tally">2</i></h3>'
-			);
-			expect(group.split('</div></div>')[0]).not.toContain('class="clabel"');
+			s.happened({
+				kind: 'needs-info',
+				feature: '9',
+				ticket: null,
+				why: 'key',
+				cause: 'secretFound'
+			});
+			const html = await page(undefined, t, ['1', '2', '3', '4', '5', '7', '8', '9']);
+			const yours = bandOf(html, 'yours');
+			expect(familiesOf(yours)).toEqual([
+				{ family: 'decide', heading: ['Answer or decide', '2'], causes: ['question', 'question'] },
+				{ family: 'code', heading: ['Fix the code', '1'], causes: ['conflict'] },
+				{ family: 'held', heading: ['Held for safety', '1'], causes: ['secretFound'] },
+				{ family: 'unknown', heading: ['Cause unknown', '1'], causes: ['unknown'] }
+			]);
+			expect(yours.match(/<b class="clabel">Question to answer<\/b>/g)).toHaveLength(2);
 		});
 
-		it('shows one group per Cause present, each with its label and count, in the order of the Cause list and unknown last', async () => {
+		it('shows the rows of each Cause present together, with its label and count, in the order of the families and unknown last', async () => {
 			const t = tracker();
 			t.add({ id: '6', title: 'Billing', assignees: ['ann'], signals: ['human'] })
 				.add({ id: '7', title: 'Imports', assignees: ['ann'], signals: ['needsInfo'] })
@@ -277,7 +293,7 @@ describe('Today', () => {
 			const html = await page(undefined, tracker(), undefined, GITHUB);
 			const row =
 				bandOf(html, 'yours')
-					.split('<article class="yrow" data-id="4">')[1]
+					.split('<article class="yrow" data-id="4" ')[1]
 					?.split('</article>')[0] ?? '';
 			expect(row).toContain('>#4</a></b>');
 			expect(row).toContain('<button type="button" class="open" data-feature="4"');
@@ -318,10 +334,11 @@ describe('Today', () => {
 			h.setChecks(plain, GREEN);
 			const html = await page(h, t, ['11', '12', '13', '14'], GITHUB);
 			const yours = bandOf(html, 'yours');
+			// a request for changes is the person's to answer or decide; red Pull checks and a conflict are code to fix
 			expect(groupsOf(yours).map((g) => [g.cause, g.heading, g.ids])).toEqual([
+				['changes', ['Changes requested', '1'], ['13']],
 				['pullChecks', ['Pull checks red', '1'], ['12']],
-				['conflict', ['Merge conflict', '1'], ['11']],
-				['changes', ['Changes requested', '1'], ['13']]
+				['conflict', ['Merge conflict', '1'], ['11']]
 			]);
 			expect(yours).toContain('>Open pull request</a>');
 			expect(yours).not.toContain('data-id="14"');
@@ -347,7 +364,7 @@ describe('Today', () => {
 			expect(groupsOf(yours)).toEqual([
 				{ cause: 'review', heading: ['Review not satisfied', '1'], ids: ['15'] }
 			]);
-			const row = yours.split('<article class="yrow" data-id="15">')[1] ?? '';
+			const row = yours.split('<article class="yrow" data-id="15" ')[1] ?? '';
 			expect(row.indexOf('>Open pull request</a>')).toBeGreaterThan(-1);
 			// a Review not satisfied is settled on the pull request: nothing to answer on the Tracker
 			expect(row.split('</article>')[0]).not.toContain('>Answer</a>');
@@ -381,7 +398,7 @@ describe('Today', () => {
 			const actsOf = (id: string) =>
 				[
 					...(
-						yours.split(`<article class="yrow" data-id="${id}">`)[1]?.split('</article>')[0] ?? ''
+						yours.split(`<article class="yrow" data-id="${id}" `)[1]?.split('</article>')[0] ?? ''
 					).matchAll(/<(?:a|button)[^>]* class="act[^"]*"[^>]*>([^<]+)<\/(?:a|button)>/g)
 				].map((m) => m[1]);
 			expect(actsOf('21')).toEqual(['Answer']);
@@ -417,9 +434,7 @@ describe('Today', () => {
 			const html = await page(new FakeCodeHost(), t, ['27'], GITHUB);
 			const yours = bandOf(html, 'yours');
 			expect(groupsOf(yours).map((g) => g.cause)).toEqual(['unknown']);
-			expect(yours).toContain(
-				'<p class="move"><b class="clabel">Cause unknown</b> Ticket #9 asks which locale comes first</p>'
-			);
+			expect(yours).toContain('<p class="move">Ticket #9 asks which locale comes first</p>');
 			expect(yours).not.toContain('Read the reason and the Next step');
 		});
 
@@ -434,7 +449,7 @@ describe('Today', () => {
 			const yours = bandOf(html, 'yours');
 			expect(groupsOf(yours).map((g) => [g.cause, g.ids])).toEqual([['conflict', ['28']]]);
 			// a Merge conflict's move ends with the Go, and its pull request is linked
-			const row = yours.split('<article class="yrow" data-id="28">')[1] ?? '';
+			const row = yours.split('<article class="yrow" data-id="28" ')[1] ?? '';
 			expect(row.indexOf('>Give the Go</a>')).toBeGreaterThan(-1);
 			expect(row.indexOf('>Give the Go</a>')).toBeLessThan(row.indexOf('>Open pull request</a>'));
 		});

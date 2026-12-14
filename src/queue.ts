@@ -23,13 +23,13 @@ import {
 import { RateLimit } from './rate-limit.js';
 import {
 	nightjarPulls,
-	type ChangeRequest,
+	type ChoiceQuestion,
 	type CodeHost,
 	type NightjarDraft,
 	type OpenPull
 } from './code-host.js';
 import type { ExploreEnd } from './explore.js';
-import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
+import { AUTOMATIC_ROUNDS, feedbackHistory, newPicks, newRequest } from './feedback-round.js';
 import {
 	BuildFault,
 	faultAsk,
@@ -105,6 +105,12 @@ export type Say = (line: string) => void;
 // The variables that hand a piece of work its block of ports.
 export type PortEnv = Readonly<Record<string, string>>;
 
+// Where a piece of work runs, so its Slot claims the block of ports of that repo: a build or Feedback round in the repo the Feature's `**Repo:**` line names, a Pull-check fix or Conflict fix in the repo its draft is on, and an Exploration in the Home repo.
+export type WorkPlace =
+	| { readonly kind: 'feature'; readonly feature: ItemId }
+	| { readonly kind: 'draft'; readonly draft: NightjarDraft }
+	| { readonly kind: 'home' };
+
 // What tells a --watch run to look for work now (docs/adr/0021): the page's Give the Go, through a wake request the run finds. `on` registers a listener for as long as the Queue sleeps, and returns the call that removes it; a wake that came while none listened is heard at once. `clear` forgets such a wake, as each poll does at its start, since that poll reads the Go.
 export interface Wake {
 	readonly on: (listener: () => void) => () => void;
@@ -146,8 +152,8 @@ export interface QueueDeps {
 	readonly logbook?: Logbook;
 	// `say` is the Slot's own, which marks each line with the Feature's id when the run holds several Slots; `portEnv` is the block of ports the Slot claimed for this work, when the repo reserves ports
 	readonly build: (feature: Named, say: Say, portEnv?: PortEnv) => Promise<FeatureOutcome>;
-	// Claims a block of ports for a Slot's work, or null when none is free; left out when the repo reserves none. The queue releases the lease when the work ends.
-	readonly claimPorts?: () => Promise<PortLease | null>;
+	// Claims the block of ports of the repo a Slot's work runs in, as that repo's factory.json reserves it: `none` when that repo reserves none, null when no block is free. Left out, no work claims one. The queue releases the lease when the work ends.
+	readonly claimPorts?: (place: WorkPlace) => Promise<PortLease | 'none' | null>;
 	readonly status: StatusReport;
 	readonly now: () => Date;
 	readonly say: Say;
@@ -290,6 +296,17 @@ export interface FeedbackPass {
 	) => Promise<FeatureOutcome>;
 	// how many automatic Feedback rounds `open` may get, from its repo's factory.json (limits.feedbackRounds); AUTOMATIC_ROUNDS when left out
 	readonly rounds?: (open: OpenPull) => number;
+	// the person's issues with Choices of `open`'s last Review and their picks; left out when its Code host reads none, and then only a request for changes starts a round
+	readonly questions?: QuestionsOf;
+}
+
+// Reads the person's issues with Choices of an open pull request's last Review.
+type QuestionsOf = (open: OpenPull) => Promise<ChoiceQuestion[]>;
+
+// How the Code host reads the Choices on an open pull request, or undefined when it reads none.
+function questionsOf(codeHost: CodeHost): QuestionsOf | undefined {
+	const read = codeHost.questions?.bind(codeHost);
+	return read === undefined ? undefined : (open) => read(open.pull);
 }
 
 // Nightjar's open pull requests, or null when the Code host cannot list them or cannot answer their feedback.
@@ -308,7 +325,9 @@ export function feedbackPass(
 	rounds: number = AUTOMATIC_ROUNDS
 ): FeedbackPass | null {
 	const pulls = openPullsOf(codeHost);
-	return pulls === null ? null : { pulls, answer, rounds: () => rounds };
+	if (pulls === null) return null;
+	const questions = questionsOf(codeHost);
+	return { pulls, answer, rounds: () => rounds, ...(questions === undefined ? {} : { questions }) };
 }
 
 // A revisit pass: the Code host's open drafts on Nightjar's branches, and one fix of a draft it takes.
@@ -1078,30 +1097,60 @@ export async function fixNamed(
 	return didWork(got) ? got : null;
 }
 
-// A Feature with no Go whose open pull request a trusted reviewer asked changes of since its last Feedback round.
+// What starts a Feedback round with no Go: a trusted request for changes, or the picks of the Choices of the last Review.
+interface RoundStart {
+	// the id its commit's `Factory-Feedback-Asked` trailer names: the request's review, or the last pick
+	readonly id: string;
+	readonly author: string;
+	// whether picks started it, rather than a request for changes
+	readonly picks: boolean;
+}
+
+// A Feature with no Go whose open pull request a trusted reviewer asked changes of, or whose Review's person's issues with Choices all have a pick, since its last Feedback round.
 interface AskedFeature {
 	readonly feature: Named;
 	readonly open: OpenPull;
-	// the newest such request
-	readonly request: ChangeRequest;
+	// the newest request, or the last pick
+	readonly start: RoundStart;
 	readonly signals: readonly Signal[];
-	// the Feedback rounds a request for changes started on the pull request, counted from its branch's trailers
+	// the Feedback rounds a request or the picks started on the pull request, counted from its branch's trailers
 	readonly rounds: number;
 	// the most it may get, from its repo's factory.json
 	readonly limit: number;
 }
 
-// The Features a trusted request for changes may start a Feedback round on, oldest pull request first: each assigned to the person, with no Go, not being worked on and not waiting on needs info, and on the branch its title names.
+// What starts a round on `open`: a trusted request for changes since its last Feedback round, else the picks on every person's issue of its last Review when some is since then; null for neither. A fault in reading the Choices is said, and a request still starts one.
+async function startOf(
+	deps: Pick<QueueDeps, 'say'>,
+	open: OpenPull,
+	questions: QuestionsOf | undefined
+): Promise<RoundStart | null> {
+	const request = newRequest(open);
+	if (request !== null) return { id: request.id, author: request.author, picks: false };
+	if (questions === undefined) return null;
+	try {
+		const pick = newPicks(await questions(open), open.commits);
+		return pick === null ? null : { id: pick.id, author: pick.author, picks: true };
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		deps.say(`could not read the Choices on ${open.pull.url}: ${why(fault)}`);
+		return null;
+	}
+}
+
+// The Features a trusted request for changes, or the picks of every Choice of the last Review, may start a Feedback round on, oldest pull request first: each assigned to the person, with no Go, not being worked on and not waiting on needs info, and on the branch its title names.
 async function askedFeatures(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'feedback' | 'branchPrefixes'>,
-	pulls: readonly OpenPull[]
+	pulls: readonly OpenPull[],
+	questions: QuestionsOf | undefined = deps.feedback?.questions
 ): Promise<AskedFeature[]> {
 	const limitOf = deps.feedback?.rounds ?? (() => AUTOMATIC_ROUNDS);
 	const found: AskedFeature[] = [];
 	for (const open of [...pulls].sort((a, b) => a.pull.id - b.pull.id)) {
-		const request = newRequest(open);
 		const id = featureOfBody(open.body);
-		if (request === null || id === undefined) continue;
+		if (id === undefined) continue;
+		const start = await startOf(deps, open, questions);
+		if (start === null) continue;
 		try {
 			const { assignees, signals } = await deps.tracker.standing(id);
 			if (!assignees.some((a) => samePerson(a, deps.person))) continue;
@@ -1112,7 +1161,7 @@ async function askedFeatures(
 			if (!isFeatureBranch(open.branch, id, title, deps.branchPrefixes ?? [BRANCH_PREFIX]))
 				continue;
 			const rounds = feedbackHistory(open.commits).automatic;
-			found.push({ feature: { id, title }, open, request, signals, rounds, limit: limitOf(open) });
+			found.push({ feature: { id, title }, open, start, signals, rounds, limit: limitOf(open) });
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${id} of ${open.pull.url}: ${why(fault)}`);
@@ -1123,19 +1172,46 @@ async function askedFeatures(
 
 const atLimit = (a: AskedFeature) => a.rounds >= a.limit;
 
-const askedKey = (a: AskedFeature) => `${String(a.open.pull.id)} ${a.request.id}`;
+const askedKey = (a: AskedFeature) => `${String(a.open.pull.id)} ${a.start.id}`;
+
+// what the run says as it starts the round, and what the Feature's comment says at the limit
+const startedBy = (a: AskedFeature) =>
+	a.start.picks
+		? `${a.start.author} picked a Choice on every person's issue of the Review on ${a.open.pull.url}`
+		: `${a.start.author} asked for changes on ${a.open.pull.url}`;
+
+// the words that open the limit's sentence for picks, which `limitSaid` finds it by
+const PICKS_LIMIT = 'Nightjar did not act on the Choices';
 
 const limitWhy = (a: AskedFeature) =>
 	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
 
-// A request for changes past the limit starts no round: the Feature gets needs a person and a comment saying why, once; a Feature that carries needs a person already is left alone.
+// Whether the Feature was told already that its pull request is at the limit. Needs a person says so for a request for changes. Picks wait on a Review that left a person's issue, which gives the Feature needs a person before any limit, so for them only the limit's words say so: in its Status note, which the next build rewrites, or in any comment on a Tracker that keeps no note.
+async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
+	if (!a.signals.includes('human')) return false;
+	if (!a.start.picks) return true;
+	const comments = await deps.tracker.comments(a.feature.id);
+	const read =
+		deps.tracker.statusNote === undefined
+			? comments
+			: [statusNoteOf(comments, await deps.tracker.me())].filter((c) => c !== undefined);
+	return read.some((c) => c.body.includes(PICKS_LIMIT) && c.body.includes(a.open.pull.url));
+}
+
+// A request for changes, or a set of picks on every person's issue, past the limit starts no round: the Feature gets needs a person and a comment saying why, once (`limitSaid`).
 async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	const { id } = a.feature;
-	const { author } = a.request;
+	const { author } = a.start;
 	const { url } = a.open.pull;
-	if (a.signals.includes('human')) return;
+	try {
+		if (await limitSaid(deps, a)) return;
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		deps.say(`could not read #${id}'s comments: ${why(fault)}`);
+		return;
+	}
 	const because = limitWhy(a);
-	deps.say(`#${id}: ${author} asked for changes on ${url}, and ${because}; handed to a person`);
+	deps.say(`#${id}: ${startedBy(a)}, and ${because}; handed to a person`);
 	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
 	try {
 		await deps.tracker.addSignal(id, 'human');
@@ -1146,7 +1222,9 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 			feature,
 			{
 				ask: {
-					sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
+					sentence: a.start.picks
+						? `${PICKS_LIMIT} ${author} picked on its pull request.`
+						: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
 					cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
 					pull: { url },
 					next
@@ -1236,9 +1314,10 @@ interface Ended {
 	readonly explored?: true;
 }
 
-// A piece of work a free Slot takes: the Feature (or, for an Exploration, the issue) it holds the Slot for, and the work, which runs on the block of ports its Slot claimed. `untake` puts the work back, for a Slot that could not claim a block.
+// A piece of work a free Slot takes: the Feature (or, for an Exploration, the issue) it holds the Slot for, where it runs, and the work, which runs on the block of ports its Slot claimed there. `untake` puts the work back, for a Slot that could not claim a block.
 interface Work {
 	readonly feature: ItemId;
+	readonly place: WorkPlace;
 	readonly run: (say: Say, portEnv?: PortEnv) => Promise<Ended>;
 	readonly untake?: () => void;
 }
@@ -1373,6 +1452,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			if (found !== null) {
 				return {
 					feature: found.feature,
+					place: { kind: 'draft', draft: found.draft },
 					run: async (say, portEnv) =>
 						revisitEnd(await fixDraft(deps, conflicts, tried, found, 'conflictFix', say, portEnv))
 				};
@@ -1384,6 +1464,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			if (red !== null) {
 				return {
 					feature: red.feature,
+					place: { kind: 'draft', draft: red.draft },
 					run: async (say, portEnv) => {
 						const got = await fixDraft(deps, pass, tried, red, 'pullFix', say, portEnv);
 						// a Rate limit's pause says itself, with its end time, as the run waits it out
@@ -1422,6 +1503,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			const { id } = exploring;
 			return {
 				feature: id,
+				place: { kind: 'home' },
 				run: async (say, portEnv) => {
 					let end: ExploreEnd;
 					try {
@@ -1453,6 +1535,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			const feature = named(next);
 			return {
 				feature: feature.id,
+				place: { kind: 'feature', feature: feature.id },
 				run: async (say, portEnv) =>
 					builtEnd(
 						feature,
@@ -1466,11 +1549,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (feedback === undefined || a === null) return null;
 		return {
 			feature: a.feature.id,
+			place: { kind: 'feature', feature: a.feature.id },
 			// the request is taken once per run, so a Slot that finds no ports puts it back
 			untake: () => asked.delete(askedKey(a)),
 			run: async (say, portEnv) => {
-				say(`#${a.feature.id}: ${a.request.author} asked for changes on ${a.open.pull.url}`);
-				const answer = (f: Named) => feedback.answer(f, a.request.id, say, portEnv);
+				say(`#${a.feature.id}: ${startedBy(a)}`);
+				const answer = (f: Named) => feedback.answer(f, a.start.id, say, portEnv);
 				return builtEnd(a.feature, await buildOne({ ...deps, say }, a.feature, answer));
 			}
 		};
@@ -1660,19 +1744,19 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		running.set(work.feature, ended);
 	};
 
-	// The block of ports for the work a Slot is about to take: null with no claim when the repo reserves none, and `false` with the work put back and a line saying why when no block is free.
+	// The block of ports for the work a Slot is about to take, in the repo it runs in: null with no claim when that repo reserves none, and `false` with the work put back and a line saying why when no block is free.
 	const claim = async (work: Work): Promise<PortLease | null | false> => {
 		if (deps.claimPorts === undefined) return null;
-		let lease: PortLease | null;
+		let lease: PortLease | 'none' | null;
 		try {
-			lease = await deps.claimPorts();
+			lease = await deps.claimPorts(work.place);
 		} catch (error) {
 			work.untake?.();
 			throw error;
 		}
 		if (lease !== null) {
 			portless.delete(work.feature);
-			return lease;
+			return lease === 'none' ? null : lease;
 		}
 		work.untake?.();
 		blocked.ports = true;
@@ -1833,7 +1917,10 @@ export async function dryRun(
 		return other === null ? '' : ` in ${other}`;
 	};
 	const pulls = deps.codeHost === undefined ? null : openPullsOf(deps.codeHost);
-	const asked = pulls === null ? [] : await askedFeatures(deps, await pulls());
+	const asked =
+		pulls === null || deps.codeHost === undefined
+			? []
+			: await askedFeatures(deps, await pulls(), questionsOf(deps.codeHost));
 	const resolving = deps.conflicts === undefined ? [] : await resolvable(deps, deps.conflicts);
 	const publishing = deps.publish === undefined ? [] : await publishable(deps, deps.publish);
 	if (

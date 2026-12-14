@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import type { Feedback } from './code-host.js';
 import { gateReport } from './gate.js';
 import {
+	bareLabel,
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
 	PROOF_SCHEMA,
@@ -34,10 +36,13 @@ import {
 	specPrompt,
 	standardsPrompt,
 	stepPrompt,
+	agentIssues,
 	type AxisReview,
 	type ReviewIssue
 } from './prompt.js';
+import type { ProofResult } from './proof.js';
 import { waitingCommentText } from './status-note.js';
+import { readQuestion, threadText } from './review-threads.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
 
@@ -342,6 +347,72 @@ describe('readReview', () => {
 		expect(review?.issues).toEqual([{ file: 'a.ts', problem: 'p', fix: 'agent' }]);
 	});
 
+	describe('Choices', () => {
+		const option = (label: string, recommended = false) => ({
+			label,
+			consequence: `${label} follows.`,
+			recommended
+		});
+		const read = (fix: string, choices: unknown) =>
+			readReview({ summary: 's', issues: [{ file: 'a.ts', problem: 'p', fix, choices }] })?.issues;
+
+		it("letters a person's Choices from A, the recommended one first", () => {
+			const issues = read('person', [option('x'), option('y', true), option('z')]);
+			expect(issues).toEqual([
+				{
+					file: 'a.ts',
+					problem: 'p',
+					fix: 'person',
+					choices: [
+						{ letter: 'A', label: 'y', consequence: 'y follows.', recommended: true },
+						{ letter: 'B', label: 'x', consequence: 'x follows.', recommended: false },
+						{ letter: 'C', label: 'z', consequence: 'z follows.', recommended: false }
+					]
+				}
+			]);
+		});
+
+		it('puts a Choice that spans lines on one, so a reply to its thread can pick it', () => {
+			const issues = read('person', [
+				{ label: 'Write\nthe entry', consequence: 'The Queue\n\nwrites it.', recommended: true },
+				option('Leave it')
+			]);
+			expect(issues?.[0]?.choices?.[0]).toMatchObject({
+				label: 'Write the entry',
+				consequence: 'The Queue writes it.'
+			});
+			const [issue] = issues ?? [];
+			if (issue === undefined) throw new Error('no issue');
+			expect(readQuestion(threadText({ ...issue, line: 3, axis: 'spec' }))?.choices).toEqual(
+				issue.choices
+			);
+		});
+
+		it('drops the Choices of an agent issue and keeps the issue', () => {
+			expect(read('agent', [option('x', true), option('y')])).toEqual([
+				{ file: 'a.ts', problem: 'p', fix: 'agent' }
+			]);
+		});
+
+		it.each([
+			['fewer than 2', [option('x', true)]],
+			['more than 4', [option('a', true), option('b'), option('c'), option('d'), option('e')]],
+			['none recommended', [option('x'), option('y')]],
+			['two recommended', [option('x', true), option('y', true)]],
+			['an entry with no sentence', [option('x', true), { label: 'y', recommended: false }]],
+			['not a list', 'A or B']
+		])('drops a set of %s whole and keeps the issue as a person’s with none', (_why, choices) => {
+			expect(read('person', choices)).toEqual([{ file: 'a.ts', problem: 'p', fix: 'person' }]);
+		});
+
+		it('asks for Choices on an issue in the schema, and says when to offer them', () => {
+			const { properties } = REVIEW_SCHEMA.properties.issues.items;
+			expect(properties.choices.items.required).toEqual(['label', 'consequence', 'recommended']);
+			expect(REVIEW_SCHEMA.properties.issues.items.required).not.toContain('choices');
+			expect(standardsPrompt('main', 'Tabs.')).toContain('offer 2 to 4 of them in "choices"');
+		});
+	});
+
 	it('decides the verdict itself: approve exactly when there is no issue, whatever the answer says', () => {
 		expect(readReview({ verdict: 'changes', summary: 's', issues: [] })?.verdict).toBe('approve');
 		const listed = [{ file: 'a.ts', problem: 'p', fix: 'person' }];
@@ -384,9 +455,79 @@ describe('joinAxes criteria', () => {
 		expect(review?.criteria).toEqual([unmet]);
 	});
 
-	it('approves when every criterion is met or unverified', () => {
-		const spec = { ...clean, criteria: [{ ...unmet, status: 'unverified' }] } as const;
+	const met = { ...unmet, status: 'met' } as const;
+	const unverified = { ...unmet, status: 'unverified' } as const;
+	const proof = (verdict: ProofResult['verdict'], file = 'a.spec.ts'): ProofResult => ({
+		ticket: '1',
+		file,
+		verdict,
+		criterion: '- [ ] c'
+	});
+
+	it('approves when every criterion is met', () => {
+		const spec = { ...clean, criteria: [met] } as const;
 		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
+	});
+
+	it('asks for changes on an unverified criterion, as an agent issue of the Spec axis', () => {
+		const spec = { ...clean, criteria: [unverified] } as const;
+		const review = joinAxes({ standards: clean, spec });
+		expect(review?.verdict).toBe('changes');
+		expect(review?.issues).toHaveLength(1);
+		expect(review?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec', file: '#1' });
+		expect(review?.issues[0]?.problem).toContain('"c"');
+		expect(agentIssues(review?.issues ?? [])).toHaveLength(1);
+	});
+
+	it('counts a met criterion whose only Proof files are not proven as unverified', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		const review = joinAxes({ standards: clean, spec }, [
+			proof('not proven'),
+			proof('not proven', 'b.spec.ts')
+		]);
+		expect(review?.verdict).toBe('changes');
+		expect(review?.issues).toHaveLength(1);
+		expect(review?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec', file: 'a.spec.ts' });
+		expect(review?.issues[0]?.problem).toContain('a.spec.ts, b.spec.ts');
+	});
+
+	it('adds no issue to a met criterion with a proven file among its Proof results', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		expect(
+			joinAxes({ standards: clean, spec }, [proof('not proven'), proof('proven', 'b.spec.ts')])
+				?.verdict
+		).toBe('approve');
+	});
+
+	it('adds no issue to a met criterion with no Proof result that names it', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
+		const other = { ...proof('not proven'), criterion: 'another' };
+		expect(joinAxes({ standards: clean, spec }, [other])?.verdict).toBe('approve');
+		expect(
+			joinAxes({ standards: clean, spec }, [{ ...proof('not proven'), ticket: '2' }])?.verdict
+		).toBe('approve');
+	});
+
+	it('leaves a not met criterion to the issue the axis lists, adding none', () => {
+		const spec = { ...clean, criteria: [unmet] } as const;
+		expect(joinAxes({ standards: clean, spec })?.issues).toEqual([]);
+	});
+
+	it('does not raise again an unverified criterion a Review round declined', () => {
+		const spec = { ...clean, criteria: [unverified] } as const;
+		const [issue] = joinAxes({ standards: clean, spec })?.issues ?? [];
+		if (issue === undefined) throw new Error('no issue');
+		const review = joinAxes({ standards: clean, spec }, [], [{ ...issue, reason: 'it is shown' }]);
+		expect(review?.verdict).toBe('approve');
+		expect(review?.issues).toEqual([]);
+	});
+
+	it('leaves a Feature with no criteria as it was', () => {
+		expect(joinAxes({ standards: clean, spec: clean }, [proof('not proven')])).toMatchObject({
+			verdict: 'approve',
+			issues: []
+		});
 	});
 });
 
@@ -451,6 +592,63 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
 			'The commands you may run in Bash: none, and git status'
 		);
+	});
+});
+
+describe('feedbackPrompt with a picked Choice', () => {
+	const diff = { text: '', truncated: false };
+	const shared = { feature, base: 'main', diff, allowed: [], check: 'make check' };
+	const question = {
+		id: 'comment:7',
+		problem: 'Accept the gap, or write the entry?',
+		choices: [
+			{ letter: 'A', label: 'Accept the gap', consequence: 'It stays.', recommended: true },
+			{
+				letter: 'B',
+				label: 'Write the entry',
+				consequence: 'The Queue writes it.',
+				recommended: false
+			}
+		]
+	};
+	const pick = (note: string): Feedback => ({
+		id: 'comment:9',
+		kind: 'comment',
+		author: 'bea',
+		body: `B ${note}`,
+		at: '2026-10-31T00:09:00.000Z',
+		trusted: true,
+		path: 'src/a.ts',
+		line: 3,
+		pick: { question: 'comment:7', letter: 'B', note }
+	});
+
+	it('shows the issue, every Choice with the picked one marked, and the note, and says to carry out the pick and nothing beyond it', () => {
+		const prompt = feedbackPrompt({
+			...shared,
+			feedback: [pick('keep the log line')],
+			questions: [question]
+		});
+		expect(prompt).toContain('## `comment:9`: a pick by bea, on `src/a.ts:3`');
+		expect(prompt).toContain(
+			'The issue the Review left a person: Accept the gap, or write the entry?'
+		);
+		expect(prompt).toContain('- **A** (recommended): Accept the gap. It stays.\n');
+		expect(prompt).toContain('- **B**: Write the entry. The Queue writes it. **(picked)**');
+		expect(prompt).toContain('They picked **B**. Their note:\n\nkeep the log line');
+		expect(prompt).toContain(
+			'carry out the Choice they picked, with their note, and nothing beyond it'
+		);
+		expect(prompt).toContain('or why nothing needed to change');
+	});
+
+	it('says there is no note when the reply was the letter alone, and reads a pick of an issue it was not given as any feedback', () => {
+		expect(feedbackPrompt({ ...shared, feedback: [pick('')], questions: [question] })).toContain(
+			'They picked **B**. They added no note.'
+		);
+		const plain = feedbackPrompt({ ...shared, feedback: [pick('now')] });
+		expect(plain).toContain('## `comment:9`: comment by bea, on `src/a.ts:3`\n\nB now');
+		expect(plain).not.toContain('a pick');
 	});
 });
 
@@ -571,10 +769,55 @@ describe('standardsPrompt', () => {
 		);
 		expect(standardsPrompt('main', rules)).not.toContain('Issues declined earlier');
 	});
+
+	it('names the issues a person settled, with the Choice picked, who picked it, the commit and the note, and not to raise them again', () => {
+		const settled = [
+			{
+				problem: 'Accept the gap, or write the entry?',
+				choice: {
+					letter: 'B',
+					label: 'Write the entry.',
+					consequence: 'The Queue writes it.',
+					recommended: false
+				},
+				note: 'keep the log line',
+				by: 'bea',
+				commit: 'abc1234'
+			}
+		];
+		const prompt = standardsPrompt('main', rules, [], settled);
+		expect(prompt).toContain('# Issues a person settled');
+		expect(prompt).toContain('Do not raise one again');
+		expect(prompt).toContain(
+			'- Accept the gap, or write the entry?\n  Picked B: Write the entry (by bea, in abc1234)\n  Note: keep the log line'
+		);
+		expect(standardsPrompt('main', rules)).not.toContain('Issues a person settled');
+	});
 });
 
 describe('specPrompt', () => {
 	const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
+
+	it('names the issues a person settled, and leaves the section out when none is', () => {
+		const settled = [
+			{
+				problem: 'Resume at once, or back off?',
+				choice: { letter: 'A', label: 'Resume', consequence: 'At once.', recommended: true },
+				note: '',
+				by: 'bea',
+				commit: 'abc1234'
+			}
+		];
+		const prompt = specPrompt(feature, 'main', tickets, [], undefined, [], settled);
+		expect(prompt).toContain(
+			'# Issues a person settled\n\nA person settled these issues of an earlier Review by picking a Choice'
+		);
+		expect(prompt).toContain(
+			'- Resume at once, or back off?\n  Picked A: Resume (by bea, in abc1234)'
+		);
+		expect(prompt).not.toContain('Note:');
+		expect(specPrompt(feature, 'main', tickets)).not.toContain('Issues a person settled');
+	});
 
 	it('holds the diff to the Feature and its Tickets: what they ask, done correctly, nothing ruled out, and tested', () => {
 		const prompt = specPrompt(feature, 'main', tickets);
@@ -1267,5 +1510,19 @@ describe('plain-language comments', () => {
 				check: 'c'
 			})
 		).toContain(marker);
+	});
+});
+
+describe('a Choice label', () => {
+	it('drops the periods it ends with, and only those', () => {
+		expect(bareLabel('Write the entry.')).toBe('Write the entry');
+		expect(bareLabel('Wait...')).toBe('Wait');
+		expect(bareLabel('Use v1.2 as is')).toBe('Use v1.2 as is');
+		expect(bareLabel('...')).toBe('');
+	});
+
+	it('reads a label of many periods quickly', () => {
+		const label = `${'.'.repeat(100_000)}x`;
+		expect(bareLabel(label)).toBe(label);
 	});
 });

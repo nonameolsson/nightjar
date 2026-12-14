@@ -1,7 +1,7 @@
 // The `nightjar` command.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, uptime } from 'node:os';
 import { INTAKE_USAGE, parseArgs, platformProblem, usageFor, USAGE, type Args } from './args.js';
 import {
 	buildFeature,
@@ -29,9 +29,9 @@ import { CREATE_USAGE, runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
 import { MCP_USAGE, runMcpCommand } from './mcp-command.js';
 import { runSweepCommand, SWEEP_USAGE } from './sweep.js';
-import { ConfigError, serveReadyMs } from './config.js';
+import { ConfigError, serveReadyMs, type Config } from './config.js';
 import type { Env } from './git.js';
-import type { MergedNightjarPull, OpenPull } from './code-host.js';
+import type { MergedNightjarPull, NightjarDraft, OpenPull } from './code-host.js';
 import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, noteFor } from './logbook.js';
@@ -60,12 +60,14 @@ import {
 	type PortEnv,
 	type PublishPass,
 	type QueueDeps,
-	type Say
+	type Say,
+	type WorkPlace
 } from './queue.js';
 import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
+import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
 import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
@@ -166,8 +168,12 @@ export interface Host {
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
 	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
 	readonly now?: () => Date;
-	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
+	// whether a pid is alive, for `nightjar logbook --follow` and the run lock (whether its holder still runs); the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
+	// the pid the run lock records for this run; this process's own unless a spec passes one, so a spec does not hang on the pid its worker happens to have
+	readonly pid?: number;
+	// when the machine last started (epoch ms), for the run lock; the machine's own unless a spec passes one
+	readonly bootedAt?: number;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
 	readonly followPoll?: () => Promise<void>;
 }
@@ -303,13 +309,43 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
+	// the HOME the command is given, as the Claude login and config.json are read under it
+	const homeDir = env.HOME ?? homedir();
+	const homeName = ready.adapters.repoName ?? ready.adapters.repo;
+	// one building run per person (docs/adr/0022): taken before anything is claimed, given back when the run ends, whatever ends it
+	const now = (host.now ?? (() => new Date()))();
+	const lock = takeRunLock(
+		homeDir,
+		{ pid: host.pid ?? process.pid, repo: homeName, startedAt: now.toISOString() },
+		host.alive ?? pidAlive,
+		host.bootedAt ?? Date.now() - uptime() * 1000
+	);
+	if (lock.kind === 'held') {
+		console.error(`nightjar: ${lockRefusal(lock.holder, args.feature, runLockPath(homeDir))}`);
+		return ended(2);
+	}
+	process.once('exit', lock.release);
+	try {
+		return await runBuild(args, host, env, ready, homeDir, homeName);
+	} finally {
+		lock.release();
+		process.removeListener('exit', lock.release);
+	}
+}
+
+// What a run does once it holds the lock: every repo it builds in, from the first claim to the end.
+async function runBuild(
+	args: Args,
+	host: Host,
+	env: Env,
+	ready: Ready,
+	homeDir: string,
+	homeName: string
+): Promise<Built> {
 	const { root, config, adapters } = ready;
 	const clock = host.now ?? (() => new Date());
 	const wait = host.sleep ?? sleep;
-	// the HOME the command is given, as the Claude login and config.json are read under it
-	const homeDir = env.HOME ?? homedir();
 	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0022)
-	const homeName = adapters.repoName ?? adapters.repo;
 	recordRepo(homeDir, { name: homeName, root });
 
 	// each repo the run builds in, by the name its ledger lines carry, for the one spend across them
@@ -337,25 +373,21 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				...(trackerAccount === undefined ? {} : { trackerAccount })
 			})
 	);
-	// Each Slot claims its own block of ports when it takes work and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
+	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
 	const held = new Set<PortLease>();
-	const reserved = config.ports;
-	const claimBlock =
-		reserved === undefined
-			? undefined
-			: async (): Promise<PortLease | null> => {
-					const lease = await leasePorts({ count: reserved.count, names: reserved.env });
-					if (lease === null) return null;
-					const own: PortLease = {
-						...lease,
-						release: () => {
-							held.delete(own);
-							lease.release();
-						}
-					};
-					held.add(own);
-					return own;
-				};
+	const claimBlock = async (reserved: NonNullable<Config['ports']>): Promise<PortLease | null> => {
+		const lease = await leasePorts({ count: reserved.count, names: reserved.env });
+		if (lease === null) return null;
+		const own: PortLease = {
+			...lease,
+			release: () => {
+				held.delete(own);
+				lease.release();
+			}
+		};
+		held.add(own);
+		return own;
+	};
 	process.once('exit', () => {
 		for (const lease of [...held]) lease.release();
 	});
@@ -427,6 +459,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				...(own.rules === undefined ? {} : { rules: own.rules })
 			},
 			...(own.plugins === undefined ? {} : { plugins: own.plugins }),
+			...(own.tripwires === undefined ? {} : { tripwires: own.tripwires }),
 			defaults: { model: own.model, effort: own.effort },
 			review: own.review,
 			preflight: own.preflight,
@@ -547,6 +580,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		}
 		return got;
 	};
+	// the repo of each draft a revisit pass over many repos listed, whose block of ports its fix claims; a draft of no such pass is the Home repo's
+	const draftRepos = new WeakMap<NightjarDraft, RepoWork>();
 	// A revisit pass over every repo the run builds in, each draft fixed in its own repo; with one repo, that repo's pass alone.
 	const revisitPass = <O>(
 		passOf: (work: RepoWork) => DraftsPass<O> | null
@@ -554,7 +589,11 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		if (!spans) return passOf(repos.home);
 		const across = acrossRepos(repos, passOf);
 		return {
-			drafts: across.drafts,
+			drafts: async () => {
+				const listed = await across.drafts();
+				for (const draft of listed) draftRepos.set(draft, across.repo(draft));
+				return listed;
+			},
 			fix: (taken, say, portEnv) => across.owner(taken.draft).fix(taken, say, portEnv)
 		};
 	};
@@ -599,13 +638,40 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 						})
 			}
 		: publishOf(repos.home);
+	// The repo a Feature builds in, as its `**Repo:**` line names it: the Tracker's Feature read and the repo fetched. A fault in either is thrown.
+	const featureRepo = async (id: ItemId): Promise<RepoWork> =>
+		spans ? repos.forFeature((await adapters.tracker.feature(id)).body) : repos.home;
+	// the repo each Feature's claim of ports found, which its build then runs in, so one read and one fetch serve both; a fault the claim met is the build's to meet
+	const placed = new Map<ItemId, Promise<RepoWork>>();
+	const repoOfPlace = (place: WorkPlace): Promise<RepoWork> => {
+		if (place.kind === 'home') return Promise.resolve(repos.home);
+		if (place.kind === 'draft') return Promise.resolve(draftRepos.get(place.draft) ?? repos.home);
+		const found = featureRepo(place.feature);
+		placed.set(place.feature, found);
+		return found;
+	};
+	// The block of ports of the repo a piece of work runs in, as that repo's own factory.json reserves it (docs/adr/0022): `none` when it reserves none, and when the repo cannot be read or built, as the build then hands the Feature back; null when no block is free.
+	const claimPorts = async (place: WorkPlace): Promise<PortLease | 'none' | null> => {
+		let work: RepoWork;
+		try {
+			work = await repoOfPlace(place);
+		} catch {
+			return 'none';
+		}
+		const reserved = work.setup.refused === undefined ? work.config.ports : undefined;
+		if (reserved === undefined) return 'none';
+		const lease = await claimBlock(reserved);
+		// the Feature waits for a block, and its repo is read afresh when it gets one
+		if (lease === null && place.kind === 'feature') placed.delete(place.feature);
+		return lease;
+	};
 	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go
 	const build = async (feature: Named, say: Say, portEnv?: PortEnv, started?: Asked) => {
 		building.add(feature);
 		try {
-			const work = spans
-				? await repos.forFeature((await adapters.tracker.feature(feature.id)).body)
-				: repos.home;
+			const claimed = placed.get(feature.id);
+			placed.delete(feature.id);
+			const work = await (claimed ?? featureRepo(feature.id));
 			status.place(feature.id, work.root);
 			if (work !== repos.home && work.setup.refused === undefined) {
 				say(`#${feature.id} builds in ${work.name}`);
@@ -631,6 +697,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	);
 	// with many repos, the open pull requests of each one whose Code host answers feedback, each with its own repo's limit on Feedback rounds
 	const roundsOf = new WeakMap<OpenPull, number>();
+	// each pull request's own repo's Code host reads the Choices on it
+	const questionsOf = new WeakMap<OpenPull, NonNullable<FeedbackPass['questions']>>();
 	const feedback: FeedbackPass | null = spans
 		? {
 				pulls: async () => {
@@ -640,13 +708,15 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 						if (pass === null) continue;
 						for (const open of await pass.pulls()) {
 							roundsOf.set(open, work.setup.limits.feedbackRounds);
+							if (pass.questions !== undefined) questionsOf.set(open, pass.questions);
 							all.push(open);
 						}
 					}
 					return all;
 				},
 				answer,
-				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds
+				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds,
+				questions: async (open) => (await questionsOf.get(open)?.(open)) ?? []
 			}
 		: homeFeedback;
 	// the merged pull requests that end their Features' wait (docs/adr/0048): with many repos, those of each repo whose Code host lists them, newest first; when the run last looked is kept in the Home repo's .factory/
@@ -673,7 +743,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
 		logbook: repos.home.deps.logbook,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
-		...(claimBlock === undefined ? {} : { claimPorts: claimBlock }),
+		claimPorts,
 		...(feedback === null ? {} : { feedback }),
 		status,
 		now: clock,
@@ -739,18 +809,17 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const unwatchStops = watchStops(() => roots.values(), stopSlot, undefined, wakes.fire);
 	try {
 		if (args.mode === 'feature' && args.feature !== undefined) {
-			// the one Feature holds one block of ports, as a Slot's work does
-			const lease = (await claimBlock?.()) ?? null;
-			if (reserved !== undefined) {
-				if (lease === null) {
-					live?.stop();
-					console.error(
-						`nightjar: no ${String(reserved.count)} free, unclaimed ports to reserve; stop another run or lower ports.count in factory.json.`
-					);
-					return ended(2);
-				}
-				runSay(`ports ${lease.ports}`);
+			// the one Feature holds one block of ports of the repo it builds in, as a Slot's work does
+			const claimed = await claimPorts({ kind: 'feature', feature: args.feature });
+			if (claimed === null) {
+				live?.stop();
+				console.error(
+					`nightjar: no free, unclaimed block of ports to reserve; stop another run or lower ports.count in the factory.json of the repo #${args.feature} builds in.`
+				);
+				return ended(2);
 			}
+			const lease = claimed === 'none' ? null : claimed;
+			if (lease !== null) runSay(`ports ${lease.ports}`);
 			try {
 				// a login that is paused starts no Session: the run says so and ends, as --once does
 				const held = loginHold(login, new Date());

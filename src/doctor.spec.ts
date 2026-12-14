@@ -23,8 +23,10 @@ import {
 	leftWorkingCheck,
 	publishCheck,
 	pullChecksCheck,
+	pushProtectionCheck,
 	type CheckOptions
 } from './checks.js';
+import type { PushProtection } from './code-host.js';
 import type { PersonConfig } from './person-config.js';
 import { loadConfig, type Config } from './config.js';
 import { dryRunReady, failures, printLines } from './doctor.js';
@@ -435,6 +437,49 @@ describe('nightjar doctor over a working Signal left on a Ticket', () => {
 	it('still exits 0 in the real command, and lists nothing on a clean Tracker', async () => {
 		expect(await doctor()).toBe(0);
 		expect(out.join('\n')).not.toContain('working Signal');
+	});
+});
+
+describe('nightjar doctor over push protection', () => {
+	const read = (pushProtection?: () => Promise<PushProtection>) =>
+		pushProtectionCheck.run(
+			{ adapters: fromPartial<Adapters>({ repo: 'o/app', codeHost: { pushProtection } }) },
+			fromPartial<CheckOptions>({})
+		);
+
+	it('warns, naming the setting and not failing, for a GitHub repo with push protection off', async () => {
+		github.setPushProtection('no');
+		expect(await doctor()).toBe(0);
+		expect(err).toEqual([]);
+		const line = out.find((l) => l.includes('push protection'));
+		expect(line).toMatch(/^ {2}warn {2}push protection: push protection is off on o\/r,/);
+		expect(line).toContain('Push protection');
+	});
+
+	it('says nothing for a GitHub repo with it on, or one whose settings it cannot read', async () => {
+		github.setPushProtection('yes');
+		expect(await doctor()).toBe(0);
+		expect(out.join('\n')).not.toContain('push protection');
+		out = [];
+		github.setPushProtection('unknown');
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).not.toContain('push protection');
+	});
+
+	it('says nothing when the Code host answers unknown, as Azure Repos does, or has no such read', async () => {
+		m = machine();
+		expect((await read(() => Promise.resolve('unknown'))).lines ?? []).toEqual([]);
+		expect((await read()).lines ?? []).toEqual([]);
+	});
+
+	it('counts a read that fails as unknown, and warns only on no', async () => {
+		m = machine();
+		expect((await read(() => Promise.reject(new Error('gh: HTTP 403')))).lines ?? []).toEqual([]);
+		expect((await read(() => Promise.resolve('yes'))).lines ?? []).toEqual([]);
+		const lines = (await read(() => Promise.resolve('no'))).lines ?? [];
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.status).toBe('warn');
+		expect(failures(lines)).toBe(0);
 	});
 });
 
@@ -913,6 +958,22 @@ describe('nightjar doctor over Workflows', () => {
 		expect(out).toContain('  ok    factory.json: read');
 	});
 
+	it.each([
+		['model', 'a model is empty'],
+		['effort', 'an effort is empty']
+	])(
+		'refuses a Workflow whose %s is empty, naming the Workflow, before any build',
+		async (key, said) => {
+			m = machine();
+			m.writeConfig({ ...GITHUB, workflows: { sec: { prompt: 'p', [key]: ' ' } } });
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				new RegExp(`FAIL {2}factory\\.json: workflows\\.sec\\.${key}: ${said}`)
+			);
+			expect(out.join('\n')).toContain('  skip  Tracker: needs a usable factory.json');
+		}
+	);
+
 	it('does not stop a build: only a Feature that picks the broken Workflow is refused', async () => {
 		const env = withWorkflows('tdd');
 		const checked = await checkMachine({
@@ -1038,6 +1099,7 @@ describe('nightjar doctor over Workflows', () => {
 				'performance',
 				'accessibility',
 				'security',
+				'qa',
 				'deps',
 				'code-review',
 				'changelog',
@@ -1056,12 +1118,13 @@ describe('nightjar doctor over Workflows', () => {
 		expect(out).toContain('  ok    Workflow performance: 2 Steps');
 		expect(out).toContain('  ok    Workflow accessibility: 2 Steps');
 		expect(out).toContain('  ok    Workflow security: 2 Steps');
+		expect(out).toContain('  ok    Workflow qa: 1 Step');
 		expect(out).toContain('  ok    Workflow deps: 2 Steps');
 		expect(out).toContain('  ok    Workflow code-review: 2 Steps');
 		expect(out).toContain('  ok    Workflow migrate: 2 Steps');
 		expect(out).toContain('  ok    Workflow refactor: 1 Step');
 		expect(err.join('\n')).not.toMatch(
-			/Workflow (tests|simplify|performance|accessibility|security|deps|code-review|changelog|migrate|refactor)/
+			/Workflow (tests|simplify|performance|accessibility|security|qa|deps|code-review|changelog|migrate|refactor)/
 		);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
@@ -1364,7 +1427,7 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		tracker.add({ id: '20', title: 'Done 20', assignees: ['ann'] });
 		const host = new FakeCodeHost();
 		await host.push('/work/20', 'factory/20-done');
-		const body = `Nightjar built all of it.\n\n${featureMarker('20')}\n${publishMark({ complete: true, approved: true })}`;
+		const body = `Nightjar built all of it.\n\n${featureMarker('20')}\n${publishMark({ complete: true, approved: true, tripwire: false })}`;
 		const pull = await host.createDraft({
 			title: 'Done',
 			head: 'factory/20-done',

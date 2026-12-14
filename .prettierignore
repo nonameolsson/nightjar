@@ -7,4 +7,6 @@ site-dist/
 package-lock.json
 skills-lock.json
 schema/
+# the page's stylesheet keeps one rule a line, as the specs read it (src/ui-style.ts)
+src/styles/
 docs/articles/reference/released.json

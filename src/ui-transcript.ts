@@ -33,12 +33,24 @@ export const cameOut = (call: ToolCall) =>
 // The tools whose call changes a file in the worktree, as the Logbook's summary marks them.
 const CHANGING_KINDS = new Set(['edit', 'write']);
 
-// How a Passage is marked in the timeline's gutter, as the Logbook's summary marks one (src/ui.ts): failed where one of its Tool calls failed, changed where one changed a file, else plain. The newest Passage of a running Session gets Building's half ring from the stylesheet.
+// How a Passage is marked in the timeline's gutter, as the Logbook's summary marks one (src/ui.ts): failed where one of its Tool calls failed (Fault Red's ring with a cross), changed where one changed a file (a Muted square), else plain (a grey dot). The newest Passage of a running Session gets Building's half ring from the stylesheet.
 export function passageMark(passage: Passage): '' | ' failed' | ' changed' {
 	if (passage.calls.some((c) => c.failed)) return ' failed';
 	if (passage.calls.some((c) => CHANGING_KINDS.has(c.kind))) return ' changed';
 	return '';
 }
+
+// What a Passage's mark says, for a screen reader, which hears it after the words of the Passage's line; nothing for the plain dot.
+const MARK_WORDS = {
+	' failed': 'a Tool call failed',
+	' changed': 'changed a file',
+	'': ''
+} as const satisfies Readonly<Record<ReturnType<typeof passageMark>, string>>;
+
+const markWords = (passage: Passage): Html => {
+	const said = MARK_WORDS[passageMark(passage)];
+	return said === '' ? html`` : html`<span class="sr">, ${said}</span>`;
+};
 
 // The loops each Tool call is in, by their number on the page (1 for the first loop in the bar).
 export type InLoops = ReadonlyMap<number, readonly number[]>;
@@ -89,7 +101,7 @@ export function callSummary(call: ToolCall, mine: readonly number[]): Html {
 // What a Passage's words line says: its number, the words as plain sentences (no Markdown markers) cut to three lines, and what its message spent, which sits on the words as the first block of that message.
 // The Coding agent may answer in a right-to-left language: its words take their own direction.
 export function wordsSummary(passage: Passage): Html {
-	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(plainText(passage.words))}</span>${spentMark(spent(passage))}`;
+	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(plainText(passage.words))}</span>${markWords(passage)}${spentMark(spent(passage))}`;
 }
 
 // One Tool call's line in the timeline.
@@ -217,7 +229,7 @@ function timeline(found: SessionPassages, runs: SessionView['runs']): Html {
 				: html`<ol class="tx-list" aria-labelledby="resume-${resume.n}">${passages.map((p) => passageItem(p, folds, first, loops))}</ol>`;
 		return html`<div class="tx-part">${resumeHeading(resume.n, runs[resume.n - 1], passages.length)}${list}</div>`;
 	});
-	return html`<section class="tx-timeline" aria-labelledby="transcript-h"><h2 class="part" id="transcript-h">Transcript <small>${escape(passagesText(found.passages.length))} · ${escape(callsText(found.calls.length))}</small></h2>${loopBar(found)}<p class="tx-keys"><small>Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</small></p>${parts}</section>`;
+	return html`<section class="tx-timeline" aria-labelledby="transcript-h"><h2 class="part" id="transcript-h">Transcript <small>${escape(passagesText(found.passages.length))} · ${escape(callsText(found.calls.length))}</small></h2>${loopBar(found)}<p class="tx-keys sr">Up and Down move through the Transcript, Enter opens a line, Escape comes back from it.</p>${parts}</section>`;
 }
 
 const linesText = (text: string) => count(text.split('\n').length, 'line', 'lines');
@@ -406,31 +418,58 @@ function aboutOf(resume: number, session: string, runs: SessionView['runs']): Ab
 	return { session, feature: run?.feature ?? null, ticket: run?.ticket ?? null };
 }
 
+// Every line's pane detail, in the Transcript's order, each with its address; `first` is the one shown before any is chosen.
+function details(
+	found: SessionPassages,
+	runs: SessionView['runs'],
+	session: string,
+	first: string
+): { readonly at: string; readonly html: Html }[] {
+	const loops = inLoops(found.loops);
+	return found.passages.flatMap((p) => {
+		const about = aboutOf(p.resume, session, runs);
+		const words = `passage-${String(p.n)}`;
+		return [
+			...(p.words === '' ? [] : [{ at: words, html: wordsDetail(p, first === words, about) }]),
+			...p.calls.map((c) => {
+				const at = `call-${String(c.n)}`;
+				return {
+					at,
+					html: callDetail(c, first === at, about, loopsNote(loops.get(c.n) ?? [], found))
+				};
+			})
+		];
+	});
+}
+
+// How the pane is drawn: `all` holds every line's detail, hidden but the first; `chosen` holds only the first, and the page's script asks `lines` (`/sessions/<id>/lines/`) for a line's detail when it is selected, so a Transcript of hundreds of Tool calls is not drawn, nor sent again on each push of a running Session, in full.
+export type PaneDetails =
+	{ readonly kind: 'all' } | { readonly kind: 'chosen'; readonly lines: string };
+
 // The timeline and the pane, or a plain line when the Transcript has nothing to show yet.
 export function transcriptView(
 	found: SessionPassages,
 	runs: SessionView['runs'],
-	session: string
+	session: string,
+	pane: PaneDetails = { kind: 'all' }
 ): Html {
 	if (found.passages.length === 0)
 		return html`<h2 class="part">Transcript</h2><p class="empty">The Transcript has nothing to show yet.</p>`;
-	const loops = inLoops(found.loops);
-	const first = firstLine(found);
-	const details = found.passages.flatMap((p) => {
-		const about = aboutOf(p.resume, session, runs);
-		return [
-			...(p.words === '' ? [] : [wordsDetail(p, first === `passage-${String(p.n)}`, about)]),
-			...p.calls.map((c) =>
-				callDetail(
-					c,
-					first === `call-${String(c.n)}`,
-					about,
-					loopsNote(loops.get(c.n) ?? [], found)
-				)
-			)
-		];
-	});
-	return html`<div class="tx-view">${timeline(found, runs)}<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0">${details}</section></div>`;
+	const first = String(firstLine(found));
+	const all = details(found, runs, session, first);
+	const shown = pane.kind === 'all' ? all : all.filter((d) => d.at === first);
+	const lines = pane.kind === 'all' ? '' : html` data-lines="${escape(pane.lines)}"`;
+	return html`<div class="tx-view">${timeline(found, runs)}<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0"${lines}>${joinHtml(shown.map((d) => d.html))}</section></div>`;
+}
+
+// One line's pane detail, shown, as `/sessions/<id>/lines/<passage-n|call-n>` serves it to the page's script; null for an address the Transcript has no line at.
+export function transcriptDetail(
+	found: SessionPassages,
+	runs: SessionView['runs'],
+	session: string,
+	at: string
+): Html | null {
+	return details(found, runs, session, at).find((d) => d.at === at)?.html ?? null;
 }
 
 // The Transcript's own script, src/browser/transcript.ts: it selects a line, answers the keys and copies a line as text.

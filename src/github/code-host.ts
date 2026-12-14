@@ -24,19 +24,37 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ChoiceQuestion,
+	QuestionScope,
+	PushProtection,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { firstLine, pushFault, type Env, type Run } from '../git.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
-import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
+import { REFERENCES_MARK, splitReferences, unionLines } from '../references-block.js';
+import {
+	decisionText,
+	pickedIn,
+	pickedInDecision,
+	placeIssues,
+	questionsWith,
+	readDecision,
+	readQuestion,
+	resolvedByLaterReview,
+	reviewText,
+	threadText,
+	type AskedDecision
+} from '../review-threads.js';
+import { SecretRefused } from '../secret-refused.js';
 import { DEFAULT_MARK } from '../signals.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
 import { newSideLines } from './diff.js';
 import { Kept, type KeptRead } from './kept.js';
+import { secretSpots } from './push-protection.js';
 import { GitHubTrust } from './trust.js';
 
 // git in `cwd`, reading `input` on stdin when it is given, with `env` added to its environment when it is given
@@ -288,6 +306,7 @@ const PostedReviewSchema = z.looseObject({ html_url: z.string() });
 
 // A review as the list of a pull request's reviews gives it, with its link.
 const ListedReviewSchema = z.looseObject({
+	id: z.int(),
 	html_url: z.string(),
 	body: z.string().nullable(),
 	// a deleted account is null
@@ -373,6 +392,8 @@ const ConversationCommentSchema = z.looseObject({
 	author_association: z.string().optional()
 });
 
+type ConversationComment = z.infer<typeof ConversationCommentSchema>;
+
 const LineCommentSchema = z.looseObject({
 	...ConversationCommentSchema.shape,
 	path: z.string(),
@@ -380,8 +401,12 @@ const LineCommentSchema = z.looseObject({
 	line: z.int().nullable().optional(),
 	subject_type: z.string().optional(),
 	in_reply_to_id: z.int().nullable().optional(),
+	// the review it came in, which names the Review a Review thread's first comment belongs to
+	pull_request_review_id: z.int().nullable().optional(),
 	pull_request_url: z.string().optional()
 });
+
+type LineComment = z.infer<typeof LineCommentSchema>;
 
 const ReviewSchema = z.looseObject({
 	id: z.int(),
@@ -421,6 +446,15 @@ type CheckRun = z.infer<typeof CheckRunSchema>;
 
 const CheckRunsSchema = z.looseObject({ check_runs: z.array(CheckRunSchema) });
 
+// The repo's security settings, which GitHub shows only to a token that may administer the repo: `security_and_analysis` is left out of the answer for any other.
+const RepoSecuritySchema = z.looseObject({
+	security_and_analysis: z
+		.looseObject({
+			secret_scanning_push_protection: z.looseObject({ status: z.string() }).nullish()
+		})
+		.nullish()
+});
+
 // What a check ends in when it is feedback; a pass, a skip and a neutral one say nothing to answer.
 const FAILED = ['failure', 'timed_out'];
 
@@ -451,24 +485,15 @@ const ConversationBodySchema = z.looseObject({
 const gone = (feedbackId: string, n: string) =>
 	new GitHubFailure(`GitHub has no ${feedbackId} on pull request #${n}.`);
 
-// Everything after it in a body is the references Nightjar placed.
-const REFERENCES_MARK = '<!-- nightjar:references -->';
-
 // A GitHub issue, #N, gets `Closes` so GitHub closes it on merge; any other Tracker's reference, such as AB#N, stays as written.
 const placed = (r: TicketReference) => (/^#\d+$/.test(r.text) ? `Closes ${r.text}` : r.text);
 
+// A line `placed` writes: `Closes #N`, or a Tracker's reference, one word that is no hidden mark.
+const isReference = (line: string) => /^(?:Closes\s+)?[^\s<]\S*$/.test(line);
+
 const toPull = (raw: z.infer<typeof PullSchema>): Pull => ({ id: raw.number, url: raw.html_url });
 
-function split(body: string): { text: string; lines: string[] } {
-	const at = body.indexOf(REFERENCES_MARK);
-	if (at < 0) return { text: body.trimEnd(), lines: [] };
-	const lines = body
-		.slice(at + REFERENCES_MARK.length)
-		.split('\n')
-		.map((l) => l.trim())
-		.filter((l) => l !== '');
-	return { text: body.slice(0, at).trimEnd(), lines };
-}
+const split = (body: string) => splitReferences(body, isReference);
 
 const join = (text: string, lines: readonly string[]) =>
 	lines.length === 0 ? text : `${text}\n\n${REFERENCES_MARK}\n${lines.join('\n')}`;
@@ -565,8 +590,12 @@ export class GitHubCodeHost implements CodeHost {
 			to.env
 		);
 		if (got.missing) throw new GitHubFailure('git is not on the PATH.');
-		if (!got.ok)
+		if (!got.ok) {
+			// push protection's refusal is read from what GitHub said, here and nowhere else; any other failure is git's to sort
+			const spots = secretSpots(got.err);
+			if (spots !== null) throw new SecretRefused('GitHub', spots);
 			throw new GitHubFailure(`git could not push ${branch}: ${this.pushRefusal(got.err)}`);
+		}
 	}
 
 	// GitHub has no API to put an image in a pull request's body, so the screenshots go on a branch of their own (docs/adr/0025): one commit with no parent, holding only them, force-pushed to EVIDENCE_PREFIX and the branch's name. It is made with git's plumbing, which writes objects and nothing else, so the Feature's branch, index and working tree are never touched. Each link names the commit, so a later build's push leaves an earlier draft's images where they were.
@@ -737,6 +766,18 @@ export class GitHubCodeHost implements CodeHost {
 		return pending ? 'pending' : 'passed';
 	}
 
+	// Secret scanning's push protection, as the repo's settings say: `enabled` is yes, `disabled` is no, and a token that cannot see the settings, or a status GitHub gives that is neither, is unknown.
+	async pushProtection(): Promise<PushProtection> {
+		const repo = await this.api.parse(
+			'read the repo settings',
+			[`repos/${this.repo}`],
+			RepoSecuritySchema
+		);
+		const status = repo.security_and_analysis?.secret_scanning_push_protection?.status;
+		if (status === 'enabled') return 'yes';
+		return status === 'disabled' ? 'no' : 'unknown';
+	}
+
 	async createDraft(request: DraftRequest): Promise<Pull> {
 		const made = await this.api.parse(
 			`open a pull request for ${request.head}`,
@@ -782,8 +823,10 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	async editBody(pull: Pull, body: string): Promise<void> {
+		// `body` may hold references blocks already, as a body read back does: the one block is made from both
+		const given = split(body);
 		const { lines } = split(await this.body(pull));
-		await this.setBody(pull, join(body.trimEnd(), lines));
+		await this.setBody(pull, join(given.text, unionLines(lines, given.lines)));
 	}
 
 	async conflicts(pull: Pull): Promise<ConflictState> {
@@ -869,7 +912,7 @@ export class GitHubCodeHost implements CodeHost {
 		);
 		const lines = new Map(files.map((f) => [f.filename, newSideLines(f.patch)]));
 		const onDiff = (file: string, line: number) => lines.get(file)?.has(line) === true;
-		const { threads, apart } = placeIssues(review.issues, onDiff);
+		const { threads, apart, decisions } = placeIssues(review.issues, onDiff);
 		// the new review replaces the earlier one, which stays as it was: its threads no person replied in are resolved first, with no reply in them
 		const earlier = await this.earlierReview(pull);
 		await this.resolveEarlierThreads(pull);
@@ -891,6 +934,8 @@ export class GitHubCodeHost implements CodeHost {
 				PostedReviewSchema
 			)
 		);
+		// each person's issue with Choices that has no line on the diff gets a Decision comment, which names the review it is from
+		for (const issue of decisions) await this.comment(pull, decisionText(issue, posted.html_url));
 		return { url: posted.html_url };
 	}
 
@@ -1300,38 +1345,120 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	private async lineComments(pull: Pull): Promise<Feedback[]> {
+		return this.lineFeedback(await this.listLineComments(pull));
+	}
+
+	private listLineComments(pull: Pull): Promise<LineComment[]> {
 		const n = String(pull.id);
-		const raw = await this.api.everyPage(
+		return this.api.everyPage(
 			`list the line comments on pull request #${n}`,
 			`repos/${this.repo}/pulls/${n}/comments`,
 			z.array(LineCommentSchema),
 			(page) => page
 		);
+	}
+
+	// Each line comment a person wrote; a trusted reply in a Review thread with Choices that picks one carries its pick.
+	private async lineFeedback(raw: readonly LineComment[]): Promise<Feedback[]> {
+		const byId = new Map(raw.map((c) => [c.id, c]));
 		const found: Feedback[] = [];
 		for (const c of raw.filter(hasWords)) {
 			// a comment on a whole file has no line and is no older version
 			const gone = c.line == null && c.subject_type !== 'file';
-			found.push({
+			const said: Feedback = {
 				...(await this.said('comment', c.id, c, c.created_at)),
 				path: c.path,
 				...(c.line == null ? {} : { line: c.line }),
 				...(gone ? { outdated: true as const } : {})
-			});
+			};
+			const first = c.in_reply_to_id == null ? undefined : byId.get(c.in_reply_to_id);
+			const asked = first === undefined ? null : readQuestion(first.body ?? '');
+			found.push(
+				first === undefined || asked === null
+					? said
+					: pickedIn(said, { id: `comment:${String(first.id)}`, choices: asked.choices })
+			);
 		}
 		return found;
 	}
 
-	private async conversation(pull: Pull): Promise<Feedback[]> {
+	// The person's issues with Choices of the last review postReview posted (of every one, for `every`, oldest first): the Review threads that review holds, each the line comment that starts it, in the Review's order, then the Decision comments it was posted with, by their numbers.
+	async questions(pull: Pull, scope: QuestionScope = 'last'): Promise<ChoiceQuestion[]> {
+		const me = await this.login();
 		const n = String(pull.id);
-		const raw = await this.api.everyPage(
+		const reviews = await this.api.everyPage(
+			`list the reviews of pull request #${n}`,
+			`repos/${this.repo}/pulls/${n}/reviews`,
+			z.array(ListedReviewSchema),
+			(page) => page
+		);
+		const mine = reviews.filter(
+			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+		);
+		const chosen = scope === 'every' ? mine : mine.slice(-1);
+		if (chosen.length === 0) return [];
+		const raw = await this.listLineComments(pull);
+		const conversation = await this.listConversation(pull);
+		const everyDecision = await this.decisionsIn(conversation);
+		const asked = chosen.flatMap((review) => {
+			const threads = raw.flatMap((c) => {
+				if (c.pull_request_review_id !== review.id || c.in_reply_to_id != null) return [];
+				const question = readQuestion(c.body ?? '');
+				return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
+			});
+			const decisions = everyDecision
+				.filter((d) => d.review === review.html_url)
+				.sort((a, b) => a.number - b.number);
+			return [...threads, ...decisions];
+		});
+		if (asked.length === 0) return [];
+		const feedback = [
+			...(await this.lineFeedback(raw)),
+			...(await this.conversationFeedback(conversation))
+		];
+		return questionsWith(asked, feedback);
+	}
+
+	private listConversation(pull: Pull): Promise<ConversationComment[]> {
+		const n = String(pull.id);
+		return this.api.everyPage(
 			`list the comments on pull request #${n}`,
 			`repos/${this.repo}/issues/${n}/comments`,
 			z.array(ConversationCommentSchema),
 			(page) => page
 		);
+	}
+
+	// The Decision comments among the conversation comments, oldest first: those the signed-in account wrote.
+	private async decisionsIn(
+		raw: readonly ConversationComment[]
+	): Promise<(AskedDecision & { readonly id: string })[]> {
+		const found: (AskedDecision & { readonly id: string })[] = [];
+		for (const c of raw) {
+			const asked = readDecision(c.body ?? '');
+			if (asked !== null && c.user?.login === (await this.login())) {
+				found.push({ id: `comment:${String(c.id)}`, ...asked });
+			}
+		}
+		return found;
+	}
+
+	private async conversation(pull: Pull): Promise<Feedback[]> {
+		return this.conversationFeedback(await this.listConversation(pull));
+	}
+
+	// Each conversation comment a person wrote; a trusted one that picks a Choice of a Decision above it carries its pick.
+	private async conversationFeedback(raw: readonly ConversationComment[]): Promise<Feedback[]> {
 		const found: Feedback[] = [];
-		for (const c of raw.filter(hasWords)) {
-			found.push(await this.said('comment', c.id, c, c.created_at));
+		// GitHub lists a pull request's comments oldest first; a comment picks only among the Decisions above it
+		const above: (AskedDecision & { readonly id: string })[] = [];
+		for (const c of raw) {
+			const asked = readDecision(c.body ?? '');
+			if (asked !== null && c.user?.login === (await this.login())) {
+				above.push({ id: `comment:${String(c.id)}`, ...asked });
+			} else if (hasWords(c)) {
+				found.push(pickedInDecision(await this.said('comment', c.id, c, c.created_at), above));
+			}
 		}
 		return found;
 	}

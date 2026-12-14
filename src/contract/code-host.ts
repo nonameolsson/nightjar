@@ -1,6 +1,7 @@
 // The Code host contract (docs/adr/0001): what every Code host Adapter must do, fake, built in or a repo's own.
 import assert from 'node:assert/strict';
-import type { CodeHost, CommitCheckState, Pull, PullChecks } from '../code-host.js';
+import type { CodeHost, CommitCheckState, Pull, PullChecks, PushProtection } from '../code-host.js';
+import { REFERENCES_MARK } from '../references-block.js';
 import type { ContractCase } from './case.js';
 
 // A pull request as the host shows it to a person.
@@ -77,6 +78,12 @@ export interface ShownThread {
 	readonly resolved: boolean;
 }
 
+// Where a person's issue with Choices and no line on the diff is answered, as a person sees it: a `Decision N` comment on GitHub, a thread with no file on Azure Repos.
+export interface ShownDecision {
+	// the comment that asks it, as Nightjar wrote it
+	readonly body: string;
+}
+
 // What a harness adds for a Code host that has `postReview`.
 export interface ReviewBench {
 	// the pull request's diff becomes `files`, as the host shows it
@@ -90,6 +97,19 @@ export interface ReviewBench {
 		pull: Pull,
 		thread: string,
 		said: { readonly author: string; readonly body: string; readonly trusted: boolean }
+	) => Promise<string>;
+	// Optional, both or neither, so a harness written before them still loads and the cases that need them are left out. `decisions` is the places the pull request has for an issue with Choices and no line on the diff, oldest first, so the Review's order; none of Nightjar's other comments is one.
+	readonly decisions?: (pull: Pull) => Promise<readonly ShownDecision[]>;
+	// `said.author`, a person other than the one the Adapter is signed in as, picks Choice `letter`, in either case, of the `number`th of `decisions`, counting from 1, then writes `note` when it is not empty, in the words the Code host takes it in: a conversation comment `2B note` on GitHub, a reply `B note` in the thread on Azure Repos. Resolves to the id the Code host's feedback reads the reply back by.
+	readonly decide?: (
+		pull: Pull,
+		number: number,
+		said: {
+			readonly author: string;
+			readonly letter: string;
+			readonly note: string;
+			readonly trusted: boolean;
+		}
 	) => Promise<string>;
 }
 
@@ -142,6 +162,8 @@ export interface DraftsWorld {
 	readonly merge?: (pull: Pull) => Promise<void>;
 	// the Code host's own checks on a commit reach `state`, as `commitChecks` reads them; the commitChecks suite needs it
 	readonly commitChecks?: (commit: string, state: CommitCheckState) => Promise<void>;
+	// the repo's push protection reaches `state` (`unknown`: the Code host does not show the setting); the pushProtection suite needs it
+	readonly pushProtection?: (state: PushProtection) => Promise<void>;
 }
 
 // Makes a Code host with an empty repo that has only its base branch.
@@ -162,6 +184,23 @@ function codeHostCase(
 			}
 		}
 	};
+}
+
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+// A body holds at most one references block (a host that keeps its references apart from the body holds none), and nothing of Nightjar's hidden marks below it.
+function assertOneBlock(body: string): void {
+	assert.ok(
+		count(body, REFERENCES_MARK) <= 1,
+		`at most one references block in the body:\n${body}`
+	);
+	const at = body.indexOf(REFERENCES_MARK);
+	if (at >= 0) {
+		assert.ok(
+			!body.slice(at + REFERENCES_MARK.length).includes('<!--'),
+			`the block is the end of the body:\n${body}`
+		);
+	}
 }
 
 export const codeHostContract: readonly ContractCase<CodeHostHarness>[] = [
@@ -258,6 +297,79 @@ export const codeHostContract: readonly ContractCase<CodeHostHarness>[] = [
 			await codeHost.placeReferences(opened, []);
 			assert.deepEqual(await sorted(), ['#1', '#2', '#3']);
 			assert.ok((await pull(opened)).body.includes('Second body'));
+		}
+	),
+
+	codeHostCase(
+		'keeps one references block when the body is edited with the body read back, and keeps the marks added',
+		async ({ codeHost, commit, base, pull }) => {
+			await codeHost.push((await commit()).folder, 'factory/1-a');
+			const opened = await codeHost.createDraft({
+				title: 'A',
+				head: 'factory/1-a',
+				base,
+				body: 'First body'
+			});
+			await codeHost.placeReferences(opened, [
+				{ id: '1', text: '#1' },
+				{ id: '2', text: '#2' }
+			]);
+			const marks = [
+				'<!-- nightjar-published -->',
+				'<!-- nightjar-conflicts: handed to a person -->',
+				'<!-- nightjar-publish -->'
+			];
+			for (const mark of marks) {
+				const { body } = await pull(opened);
+				await codeHost.editBody(opened, `${body}\n\n${mark}`);
+			}
+			const { body, references } = await pull(opened);
+			assertOneBlock(body);
+			assert.deepEqual([...references].sort(), ['#1', '#2']);
+			for (const mark of marks) {
+				assert.equal(count(body, mark), 1, `${mark} stays once in the body:\n${body}`);
+			}
+			assert.equal(count(body, 'First body'), 1, `the text stays once:\n${body}`);
+		}
+	),
+
+	codeHostCase(
+		'cleans a body that holds several references blocks, with marks between them, down to one',
+		async ({ codeHost, commit, base, pull }) => {
+			await codeHost.push((await commit()).folder, 'factory/1-a');
+			const opened = await codeHost.createDraft({
+				title: 'A',
+				head: 'factory/1-a',
+				base,
+				body: 'First body'
+			});
+			await codeHost.placeReferences(opened, [
+				{ id: '1', text: '#1' },
+				{ id: '2', text: '#2' }
+			]);
+			// the block as the host writes it, else (a host that keeps references apart from the body) as lines
+			const read = (await pull(opened)).body;
+			const at = read.indexOf(REFERENCES_MARK);
+			const block = at < 0 ? `${REFERENCES_MARK}\n#1\n#2` : read.slice(at);
+			const piled = [
+				'Built it.',
+				block,
+				'<!-- nightjar-published -->',
+				block,
+				'<!-- nightjar-conflicts: handed to a person -->',
+				block
+			].join('\n\n');
+			await codeHost.editBody(opened, piled);
+			const { body, references } = await pull(opened);
+			assertOneBlock(body);
+			assert.deepEqual([...references].sort(), ['#1', '#2']);
+			assert.equal(count(body, 'Built it.'), 1, `the text stays once:\n${body}`);
+			assert.equal(count(body, '<!-- nightjar-published -->'), 1, `the mark stays:\n${body}`);
+			assert.equal(
+				count(body, '<!-- nightjar-conflicts: handed to a person -->'),
+				1,
+				`the mark stays:\n${body}`
+			);
 		}
 	),
 

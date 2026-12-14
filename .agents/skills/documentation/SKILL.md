@@ -1,357 +1,62 @@
 ---
 name: documentation
-description: Guide for writing technical documentation. Use when creating README files, API documentation, guides, or inline code documentation.
+description: Write or revise an Article in docs/articles/, or any user-facing doc in this repo. Use when a change needs its docs, or when a page reads as dense or noisy.
 ---
 
-# Technical Documentation Writing
+# Writing an Article
 
-This skill activates when writing or improving technical documentation, including README files, API documentation, user guides, and inline code documentation.
+An Article is read by a person who wants to get something done. They skim the headings, read the first sentence under the one they need, and stop when they have it. Write for that reader.
 
-## Anti-fabrication
+## Before you write
 
-This skill follows `core:anti-fabrication`. Most of it is house convention — README
-structure, ADR templates, changelog format, comment style — not claims that can go stale
-against an upstream. The one real claim area is the "Documentation Tools" section's
-generator commands (`mix docs` for ExDoc, `cargo doc` for rustdoc, Sphinx, MkDocs, JSDoc,
-TypeDoc): verify the invocation against the tool's current docs before asserting it,
-rather than repeating it from memory — these are stable but not immune to CLI changes.
+1. **Name the reader's task.** One line: "The reader wants to ...". If the change does not help that task, it does not go in this Article.
+2. **Pick the kind of page** and keep to it:
+   - _How-to_ (`run.md`, `the-go.md`): the steps for one task, and what the reader sees.
+   - _Reference_ (`docs/articles/reference/`): every key, flag and Signal. It is generated (`npm run reference`); do not repeat it by hand.
+   - _Troubleshooting_ (`troubleshooting.md`): a symptom, its cause, the fix.
+   - _Explanation_ (an ADR): why it works this way.
 
-## README Files
+   An edge case belongs in Reference or Troubleshooting, with a link from the how-to. A how-to describes the common path.
+3. **Find the section that already covers it.** Rewrite that section so it still reads as one piece. Do not add a sentence to the end of a paragraph that was already long enough.
 
-### Essential README Structure
+## How to write it
 
-Every README should cover: overview, features, installation, quick start, usage, configuration, API reference, development setup, contributing, license, acknowledgments, and support. A complete worked template with all these sections: [references/templates.md](references/templates.md).
+- **Open each section with what the reader does or gets**, in one short sentence. Rules and exceptions come after, if at all.
+- **One idea per sentence. Aim for 20 words; split anything over 30.** A sentence with a semicolon, two colons or more than one "unless", "except" or "when" is two or three sentences.
+- **Paragraphs of at most four sentences. List items of at most two.** A list item that needs a paragraph is a section.
+- **Say "you", use verbs, and name the thing.** "Comment on the draft, then give the Go again", not "Feedback on that draft pull request is answered in a Feedback round".
+- **Show before you explain.** A command, its output or a picture first, then one line on what it means.
+- **Leave out what the reader cannot act on.** Internal field names, how Nightjar counts a resumed Session's cost, what a ledger written by an older version holds: link to Reference, a Troubleshooting entry or the ADR instead.
+- **Use `GLOSSARY.md`'s terms exactly**, and no more of them than the sentence needs. Link a term the first time a page uses it if the reader may not know it.
+- **Write each fact once** (`CODING_STANDARDS.md`). Link to the Article that holds it; do not restate it.
 
-### README Best Practices
+## Phrases that make a page read as machine-written
 
-- **Start with a clear one-liner**: Immediately tell readers what the project does
-- **Include badges**: Build status, coverage, version, license
-- **Show, don't tell**: Use code examples liberally
-- **Keep it scannable**: Use headers, lists, and code blocks
-- **Make examples runnable**: Readers should be able to copy-paste and run
-- **Include visual aids**: Screenshots, diagrams, GIFs when appropriate
-- **Update regularly**: Keep documentation in sync with code
-- **Think about newcomers**: Write for someone seeing the project for the first time
+Cut or rewrite these when you see them:
 
-## API Documentation
+- Chains of qualifiers: "..., or ..., and ..., whether ... or ..., and whether ...".
+- Parentheses inside parentheses, or more than one aside per sentence.
+- "the same way", "as above", "as before", "in either case", "that holds while ... too": say the thing, or link.
+- A sentence that lists every place a rule applies ("whether the build, a Feedback round, a Review round, a Pull-check fix or a Conflict fix pushes"). Say the rule once: "every push".
+- Two sections that describe the same thing for different readers. Keep one; link from the other.
 
-Document functions with language-native doc comments (Elixir `@doc`/`@spec`, JSDoc, Python docstrings, Rust doc comments), document modules/classes with their purpose and public API, and document REST endpoints with method, auth, request/response bodies, and error responses. Worked examples for all three: [references/api-documentation.md](references/api-documentation.md).
+## Example
 
-## User Guides and Tutorials
+Before (the start of one list item in `run.md`):
 
-### Tutorial Structure
+> **Answers to feedback** on that draft pull request. When the Feature gets the Go again, Nightjar runs one **Feedback round** before the review. It runs if the pull request is still open and has trusted feedback that no commit has answered. Feedback is a review comment (on a line or in the conversation), a review with a body, or a failed check on the head commit. Trust follows the Tracker's rule: ...
 
-```markdown
-# Tutorial: Building Your First [Feature]
+After:
 
-## What You'll Build
+> Comment on the draft as you would for a colleague, then give the Feature the Go again. Nightjar answers your comments in one commit and replies to each one.
+>
+> It only reads comments from trusted people (see [`trusted`](configure.md#every-key)). If it cannot answer a comment, it says so on the Feature.
 
-Brief description of the end result.
+The rest (failed checks, the side branch, the trailers) goes in Reference or Troubleshooting.
 
-## Prerequisites
+## Check before you finish
 
-- Knowledge requirement 1
-- Installed tool 1
-- Account/access requirement
-
-## Step 1: [First Major Step]
-
-Explanation of what we're doing and why.
-
-```language
-// Code for this step
-```
-
-**What's happening here:**
-- Explanation of key line 1
-- Explanation of key line 2
-
-## Step 2: [Next Step]
-
-Continue with incremental steps...
-
-## Testing
-
-How to verify it works.
-
-## Next Steps
-
-- Related tutorial 1
-- Advanced topic 1
-- Further reading
-```
-
-### Tutorial Best Practices
-
-- **Show working code first**: Let readers see the goal before diving into details
-- **Explain the 'why'**: Don't just show what to do, explain reasoning
-- **Incremental steps**: Each step should build on the previous
-- **Include checkpoints**: Ways to verify progress
-- **Provide complete code**: Include a repository or final code snippet
-- **Anticipate problems**: Address common mistakes
-- **Link to references**: Point to relevant API docs and resources
-
-## Inline Code Documentation
-
-### When to Write Comments
-
-**DO write comments for:**
-- Complex algorithms or business logic
-- Non-obvious decisions ("why" not "what")
-- Workarounds for bugs or limitations
-- Public APIs and exported functions
-- Configuration and constants
-
-**DON'T write comments for:**
-- Obvious code
-- What the code does (prefer clear naming)
-- Outdated information
-- Commented-out code (use version control)
-
-### Good Comment Examples
-
-```elixir
-# Good: Explains WHY
-# Use exponential backoff to avoid overwhelming the API after rate limit errors
-defp retry_with_backoff(attempt) do
-  :timer.sleep(:math.pow(2, attempt) * 1000)
-end
-
-# Bad: Explains WHAT (obvious from code)
-# Multiply 2 to the power of attempt and multiply by 1000
-defp retry_with_backoff(attempt) do
-  :timer.sleep(:math.pow(2, attempt) * 1000)
-end
-
-# Good: Documents workaround
-# NOTE: Using String.to_existing_atom because the Erlang VM limits atoms to ~1M.
-# All valid status atoms are pre-defined in this module.
-def parse_status(status_string) do
-  String.to_existing_atom(status_string)
-end
-
-# Good: Explains business rule
-# Users must be at least 13 years old per COPPA regulations
-@minimum_age 13
-```
-
-## Architecture Documentation
-
-### Architecture Decision Records (ADR)
-
-Document significant architectural decisions:
-
-```markdown
-# ADR 001: Use PostgreSQL for Primary Database
-
-## Status
-
-Accepted
-
-## Context
-
-We need to choose a database for our application that supports:
-- ACID transactions
-- Complex queries with joins
-- JSON data storage
-- Full-text search
-- Horizontal scalability (future requirement)
-
-## Decision
-
-We will use PostgreSQL as our primary database.
-
-## Consequences
-
-### Positive
-
-- Mature, stable, well-documented
-- Excellent JSON support with JSONB
-- Built-in full-text search
-- Strong consistency guarantees
-- Large ecosystem of tools and extensions
-- Can scale with read replicas and partitioning
-
-### Negative
-
-- More complex to operate than simpler databases
-- Vertical scaling has limits (though sufficient for our needs)
-- Requires more server resources than lighter alternatives
-
-### Neutral
-
-- Team needs to learn PostgreSQL-specific features
-- May need to hire PostgreSQL expertise as we scale
-
-## Alternatives Considered
-
-- **MySQL**: Weaker JSON support, less feature-rich
-- **MongoDB**: No ACID guarantees, eventual consistency issues
-- **SQLite**: Not suitable for multi-user web applications
-```
-
-## Changelog Documentation
-
-Follow Keep a Changelog format:
-
-```markdown
-# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
-
-### Added
-- New feature in development
-
-## [1.2.0] - 2024-01-15
-
-### Added
-- User profile pictures
-- Email notification preferences
-- Dark mode support
-
-### Changed
-- Improved search performance by 40%
-- Updated UI to match new brand guidelines
-
-### Fixed
-- Login redirect loop on Safari
-- Memory leak in background sync process
-
-### Deprecated
-- Old `/v1/users` endpoint (use `/v2/users` instead)
-
-## [1.1.0] - 2024-01-01
-
-### Added
-- Two-factor authentication
-- Export user data to JSON
-
-### Security
-- Fixed XSS vulnerability in comment rendering
-
-## [1.0.0] - 2023-12-15
-
-### Added
-- Initial release
-- User registration and authentication
-- Basic user profiles
-```
-
-## Documentation Tools
-
-### Documentation Generators
-
-- **Elixir**: ExDoc - `mix docs`
-- **JavaScript**: JSDoc, TypeDoc
-- **Python**: Sphinx, MkDocs
-- **Rust**: rustdoc - `cargo doc`
-- **Static sites**: VitePress, Docusaurus, GitBook
-
-### Prose Linting
-
-- **Vale**: `mise run test:prose` — checks banned words, clutter, sentence length, and hedged directives. See `/vale:vale` for the tool and `/core:technical-english` for the register rules it enforces.
-
-### Diagram Tools
-
-- **Mermaid**: Diagrams in Markdown
-  ```markdown
-  ```mermaid
-  graph TD
-      A[User] -->|Requests| B[Load Balancer]
-      B --> C[Web Server 1]
-      B --> D[Web Server 2]
-      C --> E[Database]
-      D --> E
-  ```
-  ```
-
-- **PlantUML**: UML diagrams as code
-- **Excalidraw**: Hand-drawn style diagrams
-- **Draw.io**: Flowcharts and diagrams
-
-## Documentation Style Guide
-
-### Writing Style
-
-- **Use active voice**: "The function returns" not "The value is returned"
-- **Be concise**: Remove unnecessary words
-- **Use present tense**: "Returns" not "Will return"
-- **Be specific**: "Timeout in milliseconds" not "Timeout value"
-- **Avoid jargon**: Or explain it when necessary
-- **Use examples**: Show, don't just tell
-
-### Formatting Conventions
-
-- **Code**: Use `backticks` for inline code
-- **Commands**: Show with `$` prefix or in code blocks
-- **File paths**: Use `code formatting`
-- **Emphasis**: Use **bold** for important points, *italic* for slight emphasis
-- **Lists**: Use bullets for unordered, numbers for sequential steps
-- **Headers**: Use sentence case, not title case
-
-### Code Examples
-
-- **Complete**: Include all necessary imports and setup
-- **Runnable**: Readers should be able to copy and run
-- **Realistic**: Use meaningful variable names and realistic data
-- **Commented**: Explain non-obvious parts
-- **Tested**: Ensure examples actually work
-- **Current**: Keep in sync with latest API
-
-## Documentation Maintenance
-
-### Keeping Docs Updated
-
-- Update documentation in the same PR as code changes
-- Review docs during code review
-- Set up doc linting (broken links, outdated examples)
-- Schedule regular documentation audits
-- Use version tags in examples when API changes
-- Mark deprecated features clearly
-
-### Documentation Testing
-
-```elixir
-# Elixir doctests - examples in docs are actual tests
-defmodule Math do
-  @doc """
-  Adds two numbers.
-
-  ## Examples
-
-      iex> Math.add(2, 3)
-      5
-
-  """
-  def add(a, b), do: a + b
-end
-```
-
-```rust
-/// Adds two numbers.
-///
-/// # Examples
-///
-/// ```
-/// assert_eq!(add(2, 3), 5);
-/// ```
-pub fn add(a: i32, b: i32) -> i32 {
-    a + b
-}
-```
-
-## Key Principles
-
-- **Write for your audience**: Tailor complexity to reader's experience level
-- **Show examples**: Code examples are worth a thousand words
-- **Keep it current**: Outdated docs are worse than no docs
-- **Make it scannable**: Use headers, lists, code blocks, and white space
-- **Explain the 'why'**: Help readers understand reasoning, not just steps
-- **Start simple**: Begin with quickstart, then go deeper
-- **Test documentation**: Ensure examples run and links work
-- **Iterate based on feedback**: Improve based on user questions and confusion
+1. Read only the headings and each section's first sentence. Do they tell the reader what the page does?
+2. Count the long sentences: no sentence over 35 words, and few over 25.
+3. `npm run site` builds, and `npx vitest run scripts/` passes (links, pictures, the default values the guide quotes).
+4. Grep the docs for the old name or behaviour and update every hit (`CLAUDE.md`, "Keeping docs current").

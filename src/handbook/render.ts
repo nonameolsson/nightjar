@@ -44,7 +44,8 @@ const cellStyle = (align: 'left' | 'center' | 'right' | null) =>
 function blockHtml(b: Block, r: Render): Html {
 	switch (b.kind) {
 		case 'heading':
-			return html`<h${b.level} id="${escape(b.anchor)}">${inlineHtml(b.text, r)}<a class="anchor" href="#${escape(b.anchor)}" aria-label="Link to ${escape(plain(b.text))}">#</a></h${b.level}>`;
+			// the heading is named by its words alone, so a screen reader's list of headings does not say each twice; its link keeps a name of its own
+			return html`<h${b.level} id="${escape(b.anchor)}" aria-label="${escape(plain(b.text))}">${inlineHtml(b.text, r)}<a class="anchor" href="#${escape(b.anchor)}" aria-label="Link to ${escape(plain(b.text))}">#</a></h${b.level}>`;
 		case 'paragraph':
 			return html`<p>${inlineHtml(b.text, r)}</p>`;
 		case 'code':

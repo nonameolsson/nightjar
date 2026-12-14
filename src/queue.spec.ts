@@ -1262,7 +1262,10 @@ describe('queue --watch with the Conflict fix pass', () => {
 		await c.conflicting('24');
 		const ready = await c.open('26', { pending: false, failed: [] });
 		const body = c.host.pulls.find((p) => p.id === ready.id)?.body ?? '';
-		await c.host.editBody(ready, `${body}\n${publishMark({ complete: true, approved: true })}`);
+		await c.host.editBody(
+			ready,
+			`${body}\n${publishMark({ complete: true, approved: true, tripwire: false })}`
+		);
 		const pass = publishPass(true, c.host);
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		w.deps = {
@@ -1292,7 +1295,10 @@ describe('queue --watch with the Conflict fix pass', () => {
 		c.done('20');
 		const pull = await c.conflicting('20');
 		const body = c.host.pulls.find((p) => p.id === pull.id)?.body ?? '';
-		await c.host.editBody(pull, `${body}\n${publishMark({ complete: true, approved: true })}`);
+		await c.host.editBody(
+			pull,
+			`${body}\n${publishMark({ complete: true, approved: true, tripwire: false })}`
+		);
 		const pass = publishPass(true, c.host, { enabled: true });
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		const published: string[] = [];
@@ -2721,6 +2727,83 @@ describe('queue with reserved ports', () => {
 		expect(w.lines.some((l) => l.startsWith('#2 waits: no block of reserved ports'))).toBe(true);
 	});
 
+	it('claims the block of the repo each piece of work runs in, and none where that repo reserves none', async () => {
+		const w = world();
+		const d = withDrafts(w);
+		d.done('20');
+		await d.open('20');
+		const seen = new Map<string, PortEnv | undefined>();
+		const inner = w.deps.build;
+		w.deps = {
+			...w.deps,
+			slots: 3,
+			// the repo Feature 4 builds in reserves no ports; every other repo does
+			claimPorts: (place) => {
+				if (place.kind === 'feature' && place.feature === '4') return Promise.resolve('none');
+				return Promise.resolve({
+					env: { WEB_PORT: '4500' },
+					ports: '4500 to 4500',
+					release: () => undefined
+				});
+			},
+			build: (feature, say, portEnv) => {
+				seen.set(feature.id, portEnv);
+				return inner(feature, say, portEnv);
+			}
+		};
+		await queue(w.deps, true);
+		expect(d.fixed).toEqual(['20']);
+		expect(seen.get('2')).toEqual({ WEB_PORT: '4500' });
+		expect([...seen.keys()]).toContain('4');
+		expect(seen.get('4')).toBeUndefined();
+		expect(w.lines).toContain('#2: ports 4500 to 4500');
+		expect(w.lines.some((l) => l.startsWith('#4: ports'))).toBe(false);
+		expect(w.lines.some((l) => l.includes('waits'))).toBe(false);
+	});
+
+	it('runs a Conflict fix on a draft with its repo block, and gives the block back', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('22');
+		await c.conflicting('22');
+		const pass = w.deps.conflicts;
+		if (pass === undefined) throw new Error('no Conflict fix pass');
+		const given: (PortEnv | undefined)[] = [];
+		let held = 0;
+		w.deps = {
+			...w.deps,
+			claimPorts: () => {
+				held += 1;
+				return Promise.resolve({
+					env: { WEB_PORT: '4500' },
+					ports: '4500 to 4500',
+					release: () => void (held -= 1)
+				});
+			},
+			conflicts: {
+				...pass,
+				fix: (conflicting, say, portEnv) => {
+					given.push(portEnv);
+					return pass.fix(conflicting, say, portEnv);
+				}
+			}
+		};
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22']);
+		expect(given).toEqual([{ WEB_PORT: '4500' }]);
+		expect(held).toBe(0);
+	});
+
+	it('leaves a conflicting draft unresolved while no block is free for its repo', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('22');
+		await c.conflicting('22');
+		w.deps = { ...w.deps, claimPorts: () => Promise.resolve(null) };
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
+	});
+
 	it('claims none when the repo reserves no ports, as before', async () => {
 		const w = world();
 		const seen: (PortEnv | undefined)[] = [];
@@ -3135,6 +3218,100 @@ describe('dryRun', () => {
 	});
 });
 
+describe('--once with picks on every person’s issue', () => {
+	const pick = (id: string, at: string) => ({
+		id,
+		kind: 'comment' as const,
+		author: 'bea',
+		body: 'A',
+		at,
+		trusted: true
+	});
+	const choices = [
+		{ letter: 'A', label: 'Accept', consequence: 'It stays.', recommended: true },
+		{ letter: 'B', label: 'Write', consequence: 'It is written.', recommended: false }
+	];
+
+	// Feature 30 with an open pull request holding one question per entry of `picks` (null: no pick yet) and `commits`
+	let w = world();
+	async function run(
+		picks: readonly ({ id: string; at: string } | null)[],
+		commits: OpenPull['commits'] = [],
+		human = false
+	) {
+		w = world();
+		await w.tracker.removeSignal('2', 'go');
+		await w.tracker.removeSignal('4', 'go');
+		w.tracker.add({ id: '30', title: 'Asked', assignees: ['ann'], children: ['31'] });
+		w.tracker.add({ id: '31', title: 'Ticket 31' });
+		// a Review that leaves a person's issue gives the Feature needs a person
+		if (human) await w.tracker.addSignal('30', 'human');
+		const asked: { id: string; asked: string }[] = [];
+		const open: OpenPull = {
+			pull: { id: 30, url: 'https://example.test/o/app/pull/30' },
+			branch: branchFor('30', 'Asked'),
+			body: `Nightjar built it.\n\n${featureMarker('30')}`,
+			commits,
+			changesRequested: []
+		};
+		w.deps = {
+			...w.deps,
+			feedback: {
+				pulls: () => Promise.resolve([open]),
+				answer: ({ id }, by) => {
+					asked.push({ id, asked: by });
+					return Promise.resolve({ kind: 'nothing', waiting: [] });
+				},
+				questions: () =>
+					Promise.resolve(
+						picks.map((p, n) => ({
+							id: `comment:${String(n)}`,
+							problem: 'Which?',
+							choices,
+							...(p === null ? {} : { pick: pick(p.id, p.at) })
+						}))
+					)
+			}
+		};
+		await queue(w.deps, true);
+		return asked;
+	}
+
+	const early = '2026-10-30T08:00:00Z';
+	const late = '2026-10-30T09:00:00Z';
+
+	it('starts a round once every question has a pick, naming the last pick', async () => {
+		const asked = await run([
+			{ id: 'comment:7', at: early },
+			{ id: 'comment:8', at: late }
+		]);
+		expect(asked).toEqual([{ id: '30', asked: 'comment:8' }]);
+	});
+
+	it('starts nothing while a question has no pick', async () => {
+		expect(await run([{ id: 'comment:7', at: early }, null])).toEqual([]);
+	});
+
+	it('starts nothing on picks a Feedback commit is later than', async () => {
+		const commits = [{ message: 'Answer\n\nFactory-Feedback: comment:7', at: late }];
+		expect(await run([{ id: 'comment:7', at: early }], commits)).toEqual([]);
+	});
+
+	it('at the limit, says so once on a Feature its Review gave needs a person', async () => {
+		const commits = [1, 2, 3, 4, 5].map((n) => ({
+			message: `Answer\n\nFactory-Feedback: comment:${String(n)}\nFactory-Feedback-Asked: comment:${String(n)}`,
+			at: early
+		}));
+		const limit = () => w.tracker.said('30').filter((c) => c.includes('5 automatic Feedback'));
+		expect(await run([{ id: 'comment:7', at: late }], commits, true)).toEqual([]);
+		expect(limit()).toHaveLength(1);
+		expect(limit()[0]).toContain('Nightjar did not act on the Choices bea picked');
+
+		await queue(w.deps, true);
+		expect(limit()).toHaveLength(1);
+	});
+});
+
 describe('dryRun with Publish', () => {
 	it('lists a draft it would publish as it lists feedback it would answer, and publishes nothing', async () => {
 		const w = world();
@@ -3193,7 +3370,7 @@ describe('dryRun with the Conflict fix', () => {
 		const pass = publishPass(true, c.host);
 		if (pass === null) throw new Error('the fake Code host cannot publish');
 		w.deps = { ...w.deps, publish: pass };
-		const body = `Nightjar built all of it.\n\n${featureMarker('22')}\n${publishMark({ complete: true, approved: true })}`;
+		const body = `Nightjar built all of it.\n\n${featureMarker('22')}\n${publishMark({ complete: true, approved: true, tripwire: false })}`;
 		const ready = await c.host.createDraft({
 			title: 'Done',
 			head: 'factory/22-done',
@@ -3850,7 +4027,7 @@ function withPublish(w: ReturnType<typeof world>, owner?: string) {
 	const open = async (
 		feature: string,
 		{
-			mark = { complete: true, approved: true },
+			mark = { complete: true, approved: true, tripwire: false },
 			checks = { pending: false, failed: [] },
 			ran = true
 		}: {
@@ -3988,8 +4165,12 @@ describe('queue --watch with Publish', () => {
 	});
 
 	it.each([
-		['a partial Feature', { mark: { complete: false, approved: true } }],
-		['a last Review that said changes', { mark: { complete: true, approved: false } }],
+		['a partial Feature', { mark: { complete: false, approved: true, tripwire: false } }],
+		[
+			'a last Review that said changes',
+			{ mark: { complete: true, approved: false, tripwire: false } }
+		],
+		['a Tripwire that holds', { mark: { complete: true, approved: true, tripwire: true } }],
 		['a body with no mark', { mark: null }],
 		['Pull checks still running', { checks: { pending: true, failed: [] } }],
 		['Pull checks that finished red', { checks: { pending: false, failed: [FAILURE] } }]

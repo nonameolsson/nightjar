@@ -1,8 +1,8 @@
 // The Code host seam (docs/adr/0001): the build loop calls nothing else there.
-import type { Review } from './prompt.js';
+import type { Choice, Review } from './prompt.js';
 import type { TicketReference } from './tracker.js';
 
-export type { Review, ReviewIssue } from './prompt.js';
+export type { Choice, Review, ReviewIssue } from './prompt.js';
 
 // A Review a Code host posted as a code review.
 export interface PostedReview {
@@ -45,6 +45,9 @@ export interface PullChecks {
 
 // What the Code host's own checks say of one commit, whatever pull request it is on: `passed` when every check finished green, a skip or a neutral result, `failed` when one finished red (even while others still run), `pending` when none is red and one has not finished, and `none` when the Code host has no check on it.
 export type CommitCheckState = 'passed' | 'failed' | 'pending' | 'none';
+
+// Whether the repo's push protection, the Code host's own refusal of a push that holds a secret (docs/adr/0050), is on: `yes`, `no`, or `unknown` when the Code host cannot tell (a token that may not read the settings, a Code host with no such setting).
+export type PushProtection = 'yes' | 'no' | 'unknown';
 
 // An open pull request on one of Nightjar's branches, as the revisit pass reads it: a draft, or one Nightjar published itself (docs/adr/0006).
 export interface NightjarDraft {
@@ -94,7 +97,36 @@ export interface Feedback {
 	readonly line?: number;
 	// a line comment on a line the head commit no longer has; it comes with `path` and no `line`
 	readonly outdated?: true;
+	// set on a trusted reply that picks one of the Choices of the person's issue it answers (GLOSSARY.md, Choice); left out of anything else
+	readonly pick?: ChoicePick;
 }
+
+// A reply that picks a Choice: the person's issue it answers, the Choice's letter, and the rest of the reply.
+export interface ChoicePick {
+	// the person's issue's id on the Code host, as `ChoiceQuestion.id` gives it
+	readonly question: string;
+	// the Choice's letter, `A` onward, in upper case whatever the reply wrote
+	readonly letter: string;
+	// the rest of the reply, empty when there is none
+	readonly note: string;
+}
+
+// A person's issue with Choices on the last Review Nightjar posted, as the Code host reads it back.
+export interface ChoiceQuestion {
+	// the id of the comment that asks it, as a Feedback id is written (`comment:123`); a pick's `question` names it
+	readonly id: string;
+	// the issue's problem, without its axis or the mark that it is a person's to settle
+	readonly problem: string;
+	// lettered from A, the recommended one first
+	readonly choices: readonly Choice[];
+	// the latest trusted Feedback that picks one of its Choices; left out while none does
+	readonly pick?: Feedback;
+	// every trusted Feedback that picks one of its Choices, oldest first, `pick` last: once a Feedback round answered one, a later reply in its thread is new Feedback and not a pick, which only the branch's trailers tell (`standingPick` in src/feedback-round.ts). Optional, so a Code host module written before it still loads; without it `pick` is read alone
+	readonly picks?: readonly Feedback[];
+}
+
+// Which Reviews' person's issues `questions` lists: those of the last Review posted, or of every one.
+export type QuestionScope = 'last' | 'every';
 
 // A commit on a pull request's branch, as the Code host shows it.
 export interface PullCommit {
@@ -179,12 +211,12 @@ export type EvidenceLink =
 	{ readonly file: string; readonly url: string } | { readonly file: string; readonly why: string };
 
 export interface CodeHost {
-	// pushes the worktree's HEAD in `folder` to `branch` on the host
+	// pushes the worktree's HEAD in `folder` to `branch` on the host; a push the host refuses because it holds a secret is thrown as a SecretRefused (src/secret-refused.ts), as a Rate limit is a RateLimit; any other failure is an Error
 	push(folder: string, branch: string): Promise<void>;
 	// the open pull request whose head is `branch`, else null
 	openPull(branch: string): Promise<Pull | null>;
 	createDraft(request: DraftRequest): Promise<Pull>;
-	// replaces the body; the references placed before stay
+	// replaces the body; the references placed before stay, in one references block at its end, whatever body it is given: one that holds the block already, as a body read back does, or several, gives the one
 	editBody(pull: Pull, body: string): Promise<void>;
 	// links each Ticket not linked yet; never closes one or sets its state
 	placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void>;
@@ -209,14 +241,18 @@ export interface CodeHost {
 	pullState?(pull: Pull): Promise<PullState>;
 	// optional, so a Code host module written before it still loads: whether the merged pull request's commits are on the repo's newest `release/` branch, read now; the Fleet's Sweep grid shows it, and a Code host without it leaves the release cell blank. Read-only: it never moves a change into a release branch.
 	releaseState?(pull: Pull): Promise<ReleaseState>;
-	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict, then the Standards and Spec axes side by side, each with its summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment names the issue's axis, then its problem ending with the footer (`threadText`, which marks an issue whose `fix` is `person` as a person's to settle); every other issue goes in the top text as `file:line`, under its axis (`placeIssues`). The verdict is Nightjar's, approve exactly when both axes finished and found no issue, and changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
+	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict, then the Standards and Spec axes side by side, each with its summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment names the issue's axis, then its problem ending with the footer (`threadText`, which marks an issue whose `fix` is `person` as a person's to settle); every other issue goes in the top text as `file:line`, under its axis (`placeIssues`); one of them that is a person's with Choices also gets a place to be answered, which the top text points to: a top-level pull request comment headed `Decision N` (`decisionText`) on GitHub, a thread with no file on Azure Repos. The verdict is Nightjar's, approve exactly when both axes finished and found no issue, and changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
 	postReview?(pull: Pull, review: Review): Promise<PostedReview>;
+	// optional, so a Code host module written before it still loads: each person's issue with Choices on the last Review `postReview` posted on the pull request, in the Review's order, with its latest trusted pick (`ChoiceQuestion`). The Review threads on a line come first, then the Decisions by their numbers. The Code host reads a pick from a trusted reply in the issue's Review thread (or its thread with no file) whose first word is one of its letters, in either case, optionally followed by `.`, `)`, `:` or `,` (`readPick`), and from a trusted conversation comment whose first word is a Decision's number and one of its letters (`2B`, `2 b`; `pickedInDecision`), and sets it on that reply's Feedback too. A Code host without it reads no picks, and its Feedback rounds answer a reply with a letter as any other Feedback. `scope` is `last` by default; with `every` it lists the person's issues of every Review Nightjar posted on the pull request, oldest Review first, each Review's in the order above, which is how a settled issue (`Settled`) is read after later Reviews replaced it as the last.
+	questions?(pull: Pull, scope?: QuestionScope): Promise<ChoiceQuestion[]>;
 	// optional, so a Code host module written before it still loads: the merged pull requests whose head is `branch`, newest first; a Code host without it leaves a branch whose pull request merged as it is, and the next build goes on from its old commits
 	mergedPulls?(branch: string): Promise<MergedPull[]>;
 	// optional, so a Code host module written before it still loads: the pull requests of this repo's own branches under Nightjar's branch prefixes (`branchPrefixes`) that merged at or after `since`, an ISO time, newest first, each with its whole body; one closed without merging, or from a fork, is left out. Read from the Code host's list of closed pull requests, most recently changed first, stopping at `since`, so a run that looks each poll costs one read of that list, not one per Feature. Read-only. A Code host without it leaves a merged Feature's Status note and Signals as they were (docs/adr/0048).
 	mergedNightjarPulls?(since: string): Promise<MergedNightjarPull[]>;
 	// optional, so a Code host module written before it still loads: what the Code host's own checks say of `commit`, read now (`CommitCheckState`), as the report of a red base asks it to tell a failure only this machine has from one the base has everywhere. Read-only. A caller treats a Code host without it, and a read that rejects, as "can't tell".
 	commitChecks?(commit: string): Promise<CommitCheckState>;
+	// optional, so a Code host module written before it still loads: whether the repo's push protection is on (`PushProtection`), read now, which `nightjar doctor` warns on when it is `no`. Read-only. A Code host without it, and a read that rejects, count as `unknown`, and doctor then says nothing.
+	pushProtection?(): Promise<PushProtection>;
 	// optional, so a Code host module written before it still loads: puts the Nightjar mark on Nightjar's own draft pull request, under the name factory.json's `mark` gave when the Code host was built (GLOSSARY.md). Adding it to a pull request that has it is no fault. Nightjar calls it each time the run opens or updates its draft, never on a bot's pull request or a person's. The mark is no Signal: Nightjar never reads it, never takes it off, and finds its drafts by their branch prefix, so a Code host has no method for either. Left out, the Code host never marks.
 	markPull?(pull: Pull): Promise<void>;
 	// optional, so a Code host module written before it still loads: asks the person `reviewer`, a login, to review the pull request, so the Code host notifies them (docs/adr/0051). The build calls it for Nightjar's own draft with the owner, when the draft opens and when Publish takes it out of draft, and only when a Nightjar App acts for that owner: a Code host refuses a request to a pull request's author. A refusal it throws is said and written to the Logbook, never a fault. Asking one already asked is no fault. It never approves, merges or changes the pull request. Left out, the Code host requests nothing.

@@ -13,6 +13,7 @@ import { apiKeyProblem } from './args.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
+import type { PushProtection } from './code-host.js';
 import { checkReviewStandards, loadConfig, loadRules, publishOn, type Config } from './config.js';
 import { installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
@@ -499,6 +500,34 @@ export const publishCheck = check({
 	}
 });
 
+// a warning only, and only when the Code host says push protection is off: Nightjar leaves secrets to it (docs/adr/0050), so with it off nothing refuses a push that holds one. A Code host that cannot tell, has no such read, or whose read fails says nothing.
+export const pushProtectionCheck = check({
+	name: 'push protection',
+	needs: ['adapters'],
+	unmet: null,
+	run: async ({ adapters }) => {
+		const { codeHost } = adapters;
+		if (typeof codeHost.pushProtection !== 'function') return {};
+		let state: PushProtection;
+		try {
+			state = await codeHost.pushProtection();
+		} catch {
+			return {};
+		}
+		if (state !== 'no') return {};
+		return {
+			lines: [
+				{
+					name: 'push protection',
+					status: 'warn',
+					detail: `push protection is off on ${adapters.repo}, so nothing refuses a push that holds a secret before it reaches the Code host. Turn on "Push protection" under Secret Protection in the repo's Settings, Advanced Security.`,
+					summary: null
+				}
+			]
+		};
+	}
+});
+
 // a warning per Workflow with capture: with no browser each screenshot is listed as not taken, but every build still runs
 export const captureCheck = check({
 	name: 'capture',
@@ -862,6 +891,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	pullChecksCheck,
 	conflictsCheck,
 	publishCheck,
+	pushProtectionCheck,
 	captureCheck,
 	installsCheck,
 	testsCheck,

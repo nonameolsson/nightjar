@@ -11,6 +11,7 @@ import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
 import { PICK_RULES, TAKE_OUTCOMES } from './takes.js';
 import type { ItemId } from './tracker.js';
+import { GUARDS } from './tripwires.js';
 
 // `fix` is left out of the entries logged before issues said who fixes them, and `axis` of those logged before the Review had axes
 const Issue = z.object({
@@ -310,6 +311,16 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		cause: CauseField,
 		...handedReviewShape,
 		...handedBlockedShape
+	}),
+	// a Tripwire (docs/adr/0050) the build found on the branch it pushed, and showed a person as it handed the Feature back: its file, the file's content id at that commit (git's blob id; null for a file the branch deleted), whether a guarded path or an added line `tripped` it, and why the path is guarded or which pattern the added line, `line`, holds
+	z.object({
+		kind: z.literal('tripwire'),
+		file: z.string(),
+		content: z.string().nullable(),
+		tripped: z.enum(['path', 'pattern']),
+		guard: z.enum(GUARDS).optional(),
+		line: z.number().optional(),
+		pattern: z.string().optional()
 	}),
 	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),

@@ -16,7 +16,7 @@ The page is one panel on a warm neutral canvas, with the views down a sidebar at
 
 Building, spend and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from the Tracker `factory.json` names, read as a run reads it, for the person a run builds for, when the page opens and once a minute, so all three show while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures** and the **Survey**, then the pages of their own, such as **Workflows**. The page explains none of its marks in place: the **?** button at the top of every view and page opens **How this works**, which says what that page is for, links to each part of this guide that covers it, and opens the whole of it with **Read more** (see [The Handbook](#the-handbook)).
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures** and the **Survey**, then the pages of their own, such as **Workflows**. Each place has an icon and a colour of its own, and keeps them wherever the page names it: in the sidebar, at the head of the open view, at the start of a page's way back, in its **How this works**, and on a link that opens it (a pull request's in rose, the Tracker's in teal). The colours only help you find a place; a Feature's state is told by its filled marks and their words. The page explains none of its marks in place: the **?** button at the top of every view and page opens **How this works**, which says what that page is for, links to each part of the Handbook that covers it, and opens the whole of it with **Read more** (see [The Handbook](#the-handbook)).
 
 A Feature's title on Waiting on you, the Queue or the Shelf opens its detail panel (Escape or Close shuts it), read from the Tracker as it opens: the spec, then its Tickets in Build order, each open or closed with its Signals, what blocks it, and its acceptance criteria folded until opened. A Ticket that waits on a Ticket of another Feature says which Feature in a Muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520`, with the pull request linked and where the Blocking Feature stands in words (the states are listed in [A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)); the Ticket contract tally's fault names the same, as `nightjar doctor` does. With a Tracker module that cannot find a Ticket's Feature, the line says only that the blocker is of another Feature. A Lone issue's body is both its spec and its one Ticket. Tracker text shows as Markdown with its HTML stripped, so a body cannot run anything on the page; a failed read says why in the panel, with a link to the Feature on the Tracker. The page reads the Tracker and never assigns, comments or moves a Tracker state (ADR 0009, ADR 0002).
 
@@ -26,7 +26,17 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 
 ### Your move
 
-**Your move** lists the Features that wait on you, grouped by their Cause with the mark the Table gives it. A row is the Feature and its Cause, and nothing more: what to do lives in the drawer its title opens, and in the Cause's tooltip. A Cause with two Features or more gets a heading with its count; a Cause with one Feature gets no heading, and its row says the Cause's name instead. A row's buttons show when you point at it or tab to it (always, on a touch screen):
+**Your move** lists the Features that wait on you in a few families of Cause, each under a heading with its icon, its colour and its count:
+
+| Family | Colour | Causes |
+|---|---|---|
+| Answer or decide | amber | Question to answer, Out of reach, Review not satisfied, Changes requested, Note to read |
+| Fix the code | red | Check failed, Pull checks red, Merge conflict |
+| Fix the machine | blue | Machine problem, Passing fault, Stranded |
+| Held for safety | purple | Tripwire, Secret found |
+| Cause unknown | grey | a hand-back with no Cause recorded |
+
+A row is the Feature and its Cause, and nothing more: an icon of its own for the Cause in its family's colour, the Feature's id and title, and the Cause's name in that colour. What to do lives in the drawer its title opens, and in the Cause's tooltip. A row whose Feature has a sentence of its own says it in place of the Cause's name: a Feature that waits on a Blocking Feature, and a Cause unknown row, which says the first line of its recorded reason. A row's buttons show when you point at it or tab to it (always, on a touch screen):
 
 | Cause | Buttons |
 |---|---|
@@ -37,6 +47,8 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 | Check failed, Merge conflict | Give the Go, then Open pull request when there is one |
 | Machine problem, Passing fault | Give the Go |
 | Stranded | Give the Go |
+| Tripwire | Open pull request, Give the Go |
+| Secret found | Give the Go |
 | Cause unknown | Answer, where `needs-info` or `ready-for-human` asks you |
 
 A Feature that waits for other Features to merge first gives Give the Go, whatever its Cause, and its row says which Features it waits on. A pull request's row always links it. A Cause unknown row shows the first line of the recorded reason. A pull request handed back with no Cause recorded goes in the group of its Code host facts, as one not handed back does. The drawer starts with the Cause's move, one sentence of what to do, then the whole reason and the Next step.
@@ -51,7 +63,7 @@ A Feature that waits for other Features to merge first gives Give the Go, whatev
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when the Tracker and the Code host were last read, and today's spend, Features built and Features that wait on you; spend past the Daily limit is marked with its amber cross.
+The header over every view names the open view, with its icon, before the repo, and says whether Nightjar is watching, when the Tracker and the Code host were last read, and today's spend, Features built and Features that wait on you; spend past the Daily limit is marked with its amber cross.
 
 ## The Board
 
@@ -108,7 +120,7 @@ The first three sit on a tinted chip, as each one stands in the way. Rows to fix
 The same marks appear elsewhere:
 
 - The Board's Pull request Mat draws them on its cards, lists those to fix first, and counts each fact beside its name.
-- On Today, Your move's Pull checks red, Merge conflict and Changes requested groups wear the mark and chip on their name, and a pull request in Done shows its facts by their marks.
+- On Today, a pull request in Done shows its facts by their marks. (Your move draws every Cause, these three among them, with its family's icons, as [Your move](#your-move) says.)
 - The Overview's Pull request section does as the Table does: rows to fix first, each fact by its mark at the row's end, and a count of each fact beside its name.
 - On the Fleet, a Feature in Pull request that is still in play there (its Build handed back or failed after its draft opened) shows the marks after its Standing, worst first. A Sweep grid's Pull request column draws them too: its Pull checks, and a conflict with its base or a trusted request for changes beside them, worst first.
 
@@ -135,8 +147,25 @@ The **Survey** tab (`/#survey`) shows the newest Survey that `nightjar survey` w
 The **Workflows** page (`/workflows`) draws each Workflow of `factory.json` as a map of the build loop, with the Workflow's Steps at their points. It reads `factory.json` on every request and shows no live state. The page lists each Workflow in a line, and a Workflow's own page (`/workflows/<name>`) holds its map and what it adds to the loop. They show:
 
 - The Workflow's `description`, one line under its name on both, when it has one ([A Workflow's description](workflows.md#a-workflows-description)).
+- **Runs on**, on both: the `model` and `effort` the Workflow sets, such as `opus` at `high`, or "the repo's model and effort" when it sets neither, and "the repo's model, at `low`" when it sets an effort alone ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - On each box of the map that starts a Session, its budget, time limit, model and effort, when the box is opened. The boxes that run on the build's defaults (Build each Ticket, the Feedback round, the Conflict fix and the Pull-check fix) show the Workflow's `model` and `effort` where it sets them, else the top-level ones; the Review, the Review rounds and the Preflight show their own, never the Workflow's ([A Workflow's model and effort](workflows.md#a-workflows-model-and-effort)).
 - For a Step, its own `description` when its box is opened.
+- The **default** mark on the `defaultWorkflow`, which a Feature with no `**Workflow:**` line gets as well as one that names it.
+- The line under the map gives the check's fix rounds once: every box whose Session runs the check (each Ticket, each Step, the Feedback round, the Review rounds, the Conflict fix and the Pull-check fix) gets up to that many when the check goes red, within that box's own budget. A box's detail lists only the rounds it has on top of that.
+- The table gives a stage once, at its first box, and **Who** only for a box the Coding agent does not do (the draft pull request and Publish are Nightjar's own). On a phone the page opens on the table; **Map** brings the drawing back.
+- **Where a person comes in**: the Go, or a standing Go from a Source with `"go": true`, starts a build before its first stage; a trusted request for changes on the draft pull request comes in at the Feedback round. **Where it hands the Feature back** lists what leads to needs info and to needs a person.
+
+The page leaves out what holds for every Workflow alike. No Workflow can loosen the sandbox's deny rules ([What no setting changes](limits.md#what-no-setting-changes)). A build that runs out of the day's budget or minutes pauses: that is no hand-back, and the run goes on by itself when it can.
+
+### Templates
+
+Under the list, **Templates** lists the [Workflows Nightjar ships](workflows.md#use-a-shipped-workflow), read from the Nightjar you run, not from the repo, so it matches your version. Each one your `factory.json` lacks comes first, as a line of its name, its one-line description and a **Copy JSON** button; what it adds (its Steps, **Runs on**, its output and what it adds to the sandbox) is on its own page, so each line stays short to scan. The button copies the template's entry keyed by its name, such as `"qa": { … }`, ready to paste as one entry of `workflows` in `factory.json`. A template that serves the app, such as `design-review`, also says the `ports` it needs beside it, as `factory.json` refuses a `serve` without them, and asks you to check that its `serve` command runs your app.
+
+A template's name opens its own page (`/workflows/templates/<name>`), with what it adds and its map drawn as a Workflow's is, on your `factory.json`'s budgets, models and stages, so it shows what a build on it would do in this repo. Under the map, its entry is shown in full beside its own Copy JSON button. A name Nightjar ships no template by answers 404.
+
+A template whose name your `factory.json` already uses is listed after the others, marked **added**. Its name opens your own Workflow's page, as your copy may differ from the template now.
+
+The page never writes `factory.json`: you paste the entry and change it through the repo's own pull request, then pick it in a Feature with a `**Workflow:**` line. Everything but the Copy JSON button works with JavaScript off: the links are plain links, and a template's page shows its entry to select and copy by hand. Where the browser refuses the copy (a page opened over an address that is not this machine's), the button on a template's page selects the entry beside it, and the one in the list opens that page at the entry.
 
 ## A Feature's page: Copy Case file
 
@@ -148,9 +177,9 @@ The Feature's Logbook, and each Session's page, are in [The Logbook](logbook.md)
 
 ## The Handbook
 
-The **?** button at the top of every view and page opens **How this works**: a short box with what the page is for, read from its part of this guide, a link to each section under that part, and **Read more**. Escape, the button again, or a click outside it closes it.
+The **?** button at the top of every view and page opens **How this works**: a short box with what the page is for, read from its part of the Handbook, a link to each section under that part, and **Read more**. Escape, the button again, or a click outside it closes it.
 
-Read more, and each link, opens the Handbook (`/handbook`), these Articles served by `nightjar ui` itself from the copy installed with Nightjar, so they match the version you run and need no network. Its sidebar starts with the way back to the page you came from, then lists every Article in the groups of [the docs' index](README.md), with the open Article's sections under it. A link to another Article stays in the Handbook; a link to any other file opens it on GitHub, and a picture of the page opens the docs site's copy.
+Read more, and each link, opens the Handbook (`/handbook`), these Articles served by `nightjar ui` itself from the copy installed with Nightjar, so they match the version you run and need no network. Its sidebar starts with the way back to the page you came from (a Feature's page by its number, such as **Back to Feature #42**), then lists every Article in the groups of [the docs' index](README.md), with the open Article's sections under it: the section you are reading is marked as you scroll, and the open Article is brought into view when it opens. An Article with many sections shows its first eight and an **All n sections** button. The open Article shows when to read it under its name; another shows its while you hover it or move to it with the keyboard, and **Skip to this Article's sections**, the list's first stop for the keyboard, leads past the other Articles. **Search** (press `/`, or Cmd/Ctrl+K) is the docs site's own: it finds every Article and every heading whose words start with the ones you type, the situation each Article is for, and the key terms (the bold words and code spans) of each section, so the name of a tool finds the sections that name it; a term nearly every section names finds them by their titles and headings alone. Quotes around your words are ignored. A title or heading that holds your words ranks above one found by its terms or situation, your words as one phrase rank first, a whole word above one it only starts, and a term a section defines in bold above one it only mentions as code. Each result marks your words in it, shows a page for an Article or a hash for a section, and names the term it was found by. The words a question carries (why, did, my) are dropped, the dialog says what it searched for, and the Help Articles come first. Where few results hold every word, those whose own words hold some of them follow under a note, which names any word nothing holds, and then those that hold every word only through their Article, situation or terms. A word nothing holds, where one letter put right would find it, is offered as **Did you mean**. The count stands at the dialog's foot, such as **30 of 39** where it shows the first 30. Opened with nothing typed, Search lists the Help Articles (Diagnose a stuck Feature first when you came from a Feature or a Session) and the open Article's sections. The arrow keys move through the results (on a touch screen the first arrow chooses the first, and the result Enter opens carries a return mark), Enter opens one, a result is a link (Cmd/Ctrl-click opens it in a new tab), and Escape clears the field, then closes, as does the **×** button. An address the Handbook lacks lists the Articles closest to its words and offers Search for them. The theme switch stays at the foot of the sidebar. In a window narrower than 1100px the list is under the **Contents** button at the end of the top bar, which names the open Article and the section you are reading while there is room; on a phone the list rises from the bottom of the screen over a veil; a click outside, Escape, or moving focus out of it closes it, and on a phone the bar stays at the top of the screen as you read. A link to another Article stays in the Handbook; a link to any other file opens it on GitHub, and a picture of the page opens the docs site's copy.
 
 ## The page in a window of its own
 
