@@ -1,6 +1,6 @@
 // One run building in many repos of a GitHub owner (docs/adr/0026), through runNightjar over a fake GitHub with a repo for each and the machine of stand-ins. Each repo is a bare git repo the machine's git reaches at its GitHub address.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGitHub } from './github/fake-github.js';
@@ -120,6 +120,8 @@ const run = (argv: string[], more: Partial<Host> = {}) =>
 		cwd: m.root,
 		env,
 		gh: github.gh,
+		// the machine started before any run lock a spec leaves, so the lock is read, not the machine's uptime
+		bootedAt: 0,
 		...more
 	});
 // a fixed moment for a spec that counts the day's spend, so no run crosses midnight
@@ -352,12 +354,16 @@ describe('a run with tracker.reach "owner"', () => {
 	});
 
 	it('holds one usage-limit pause across every repo of the owner: the limit met in another repo’s Session keeps every Slot from taking a Home repo Feature until it resets', async () => {
-		// the Home repo's check runs a while, so its Build is still in its Slot when the other repo's Session meets the limit
+		// the Home repo's check waits while the spec holds it, so its Build is still in its Slot when the other repo's Session meets the limit, however slow the machine
 		world(
 			undefined,
 			{ parallel: 2 },
-			homeConfig({ check: 'echo r >> "$HOME/checks.txt"\nsleep 2' })
+			homeConfig({
+				check: 'echo r >> "$HOME/checks.txt"\nwhile [ -e "$HOME/hold" ]; do sleep 0.05; done'
+			})
 		);
+		const hold = join(home(), 'hold');
+		writeFileSync(hold, '');
 		const resetsAt = NOON.getTime() / 1000 + 3600;
 		env = { ...env, FAKE_CLAUDE_LIMITED_IN: '/other-', FAKE_CLAUDE_RESETS_AT: String(resetsAt) };
 		const other = github.other(OTHER);
@@ -385,6 +391,8 @@ describe('a run with tracker.reach "owner"', () => {
 			},
 			{ timeout: 50_000, interval: 50 }
 		);
+		// the pause began while the Home repo's Build held its Slot: let that Build end, and its Slot, now free, takes nothing
+		rmSync(hold);
 		await vi.waitFor(
 			() => {
 				expect(draftsOn(HOME_REPO)).toHaveLength(1);
@@ -392,12 +400,13 @@ describe('a run with tracker.reach "owner"', () => {
 			{ timeout: 50_000, interval: 50 }
 		);
 		const before = sessions().length;
-		await new Promise((done) => setTimeout(done, 300));
-		expect(sessions()).toHaveLength(before);
-		expect(github.labelsOf(later)).toEqual(['factory-go']);
+		// the pause lasts until the spec ends the run, so every Slot's chance to take a Home repo Feature has come and gone by the time the run returns
 		stopRun.abort();
 		await running;
 
+		expect(sessions()).toHaveLength(before);
+		expect(github.labelsOf(later)).toEqual(['factory-go']);
+		expect(pushed('r', `factory/${String(later)}-three-escapes`)).toBe(false);
 		expect(pushed('r', `factory/${String(first)}-two-escapes`)).toBe(true);
 		expect(draftsOn(OTHER)).toHaveLength(0);
 		expect(other.labelsOf(limited)).toContain('factory-go');
