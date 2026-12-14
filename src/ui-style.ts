@@ -4,30 +4,31 @@
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
 // A line glyph is a 10px SVG the stylesheet uses as a mask over a fill of the mark's hue, so one drawing serves every place a mark is drawn and `currentColor` is only the opaque stroke the mask reads.
-const glyph = (body: string): string =>
-	`mask: url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>${body}</svg>`)}") center / 100% 100% no-repeat;`;
+// Each drawing is written out, its tags' brackets as %3C and %3E, and joined `as const`, so STYLE keeps a literal type and joins the page as markup this program wrote, without `trusted`.
+const glyph = <B extends string>(body: B) =>
+	`mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E${body}%3C/svg%3E") center / 100% 100% no-repeat;` as const;
 const LINE_GLYPHS = {
 	// three dots in a row
 	queued: glyph(
-		"<g fill='currentColor' stroke='none'><circle cx='1.5' cy='5' r='1.2'/><circle cx='5' cy='5' r='1.2'/><circle cx='8.5' cy='5' r='1.2'/></g>"
+		"%3Cg fill='currentColor' stroke='none'%3E%3Ccircle cx='1.5' cy='5' r='1.2'/%3E%3Ccircle cx='5' cy='5' r='1.2'/%3E%3Ccircle cx='8.5' cy='5' r='1.2'/%3E%3C/g%3E"
 	),
 	// a ring with a quarter gap
-	building: glyph("<path d='M5 1.2A3.8 3.8 0 1 1 1.2 5'/>"),
+	building: glyph("%3Cpath d='M5 1.2A3.8 3.8 0 1 1 1.2 5'/%3E"),
 	// a return arrow
-	handedBack: glyph("<path d='M3.5 1 1.5 3 3.5 5M1.5 3H6A2.5 2.5 0 0 1 6 8H3'/>"),
+	handedBack: glyph("%3Cpath d='M3.5 1 1.5 3 3.5 5M1.5 3H6A2.5 2.5 0 0 1 6 8H3'/%3E"),
 	// an arrow up out of a line
-	draftOpened: glyph("<path d='M5 7V1.5M2.5 4 5 1.5 7.5 4M1.5 9H8.5'/>"),
+	draftOpened: glyph("%3Cpath d='M5 7V1.5M2.5 4 5 1.5 7.5 4M1.5 9H8.5'/%3E"),
 	// a bare cross
-	failed: glyph("<path d='M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5'/>"),
+	failed: glyph("%3Cpath d='M1.5 1.5 8.5 8.5M8.5 1.5 1.5 8.5'/%3E"),
 	// a short thick bar: one stroke, centred, well short of Costly's wide outlined bar
-	stopped: glyph("<path stroke-width='2.5' d='M3.2 5H6.8'/>"),
+	stopped: glyph("%3Cpath stroke-width='2.5' d='M3.2 5H6.8'/%3E"),
 	// an hourglass: two triangles meeting at a point, in an outline
-	paused: glyph("<path d='M1.5 1H8.5L5 5 8.5 9H1.5L5 5Z'/>"),
+	paused: glyph("%3Cpath d='M1.5 1H8.5L5 5 8.5 9H1.5L5 5Z'/%3E"),
 	// Merged's Standing mark, a bare check (a Standing mark is filled, but a check has no inside)
-	check: glyph("<path stroke-width='1.8' d='M1 5.5 4 8.5 9 1.5'/>")
+	check: glyph("%3Cpath stroke-width='1.8' d='M1 5.5 4 8.5 9 1.5'/%3E")
 } as const;
 // Merged's mark on a pseudo-element that was a disc: a check in the element's own hue
-const CHECK = `background: var(--h); border-radius: 0; ${LINE_GLYPHS.check}`;
+const CHECK = `background: var(--h); border-radius: 0; ${LINE_GLYPHS.check}` as const;
 export const STYLE = `
 :root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
@@ -1217,4 +1218,4 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 }
 /* last, so it outranks every rule that moves */
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
-`;
+` as const;

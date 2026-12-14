@@ -36,7 +36,11 @@ export const BUILD_LEADS: Readonly<Record<BuildState, readonly Lead[]>> = {
 	failed: [
 		{ standing: 'waiting', when: 'while it has no Go' },
 		{ standing: 'queue', when: GO },
-		{ standing: 'pull', when: DRAFT },
+		// a listed Feature with no Signal whose last Build failed waits on the person first, so only one the Tracker lists nowhere reaches Pull request
+		{
+			standing: 'pull',
+			when: 'while its pull request is open, though its issue is closed or not yours'
+		},
 		{ standing: 'merged', when: MERGES }
 	],
 	paused: [

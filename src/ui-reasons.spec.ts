@@ -159,7 +159,7 @@ describe('the Standing cell of a Fleet line', () => {
 		expect(looked('failed', on('pull', 'pullOpen'))).toBe(true);
 		expect(looked('failed', on('queue', 'go'))).toBe(false);
 		expect(looked('failed', on('building', 'held'))).toBe(false);
-		// in Pull request or off the Board, Handed back and Stopped speak for the person, as main's need you counts them
+		// in Pull request with its pull request not read, or off the Board, a Handed back or Stopped latest Build speaks for the person
 		expect(looked('handedBack', on('pull', 'draftOpen'))).toBe(true);
 		expect(looked('stopped', off({ because: 'unlisted' }))).toBe(true);
 		expect(looked('draftOpened', on('pull', 'draftOpen'))).toBe(false);

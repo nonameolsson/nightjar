@@ -111,7 +111,6 @@ const lineOf = (html: string, feature: string): string =>
 		.slice(1)
 		.map((row) => row.split('</tr>')[0] ?? '')
 		.find((row) => row.includes(`data-feature="${feature}"`)) ?? '';
-// the words of a Feature's Standing cell on its line, as a person reads them
 // a line's Standing cell in words, each moment as its machine-readable `datetime` in braces, so no spec reads the host's locale
 const standingText = (html: string, feature: string): string =>
 	(/<td class="col-state"[^>]*>(.*?)<\/td>/.exec(lineOf(html, feature))?.[1] ?? '')
@@ -346,7 +345,7 @@ describe('the Fleet', () => {
 		);
 	});
 
-	it('counts as to look at what main’s need you counts, and its title says so', async () => {
+	it('counts as to look at each Feature whose latest Build Failed, Handed back or Stopped while no Tracker is read, and its title says what it counts', async () => {
 		world();
 		await open();
 		const page = await get();
