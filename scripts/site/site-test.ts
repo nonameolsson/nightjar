@@ -249,6 +249,56 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: "a term's definition shows on pointing, focus and a first tap, and Escape hides it",
+		run: async (site) => {
+			const page = await newPage(site);
+			await page.goto(site.url(''));
+			const term = page.locator('main.article a.term').first();
+			const tip = page.locator('.term-tip');
+			const id = (await term.getAttribute('aria-describedby')) ?? '';
+			const definition = squash((await page.locator(`[id="${id}"]`).textContent()) ?? '');
+			assert.ok(definition !== '', `the home page's first term has no definition #${id}`);
+			await term.hover();
+			await tip.waitFor({ state: 'visible' });
+			assert.equal(squash((await tip.textContent()) ?? ''), definition);
+			// it stays while the pointer moves onto it (WCAG 1.4.13)
+			await tip.hover();
+			await page.waitForTimeout(400);
+			assert.equal(await tip.isVisible(), true, 'the definition hid as the pointer moved onto it');
+			await page.keyboard.press('Escape');
+			await tip.waitFor({ state: 'hidden' });
+			await term.focus();
+			await tip.waitFor({ state: 'visible' });
+			await page.keyboard.press('Escape');
+			await tip.waitFor({ state: 'hidden' });
+			// a click goes to the definition on the dictionary's page
+			const href = (await term.getAttribute('href')) ?? '';
+			await term.click();
+			await page.waitForURL(new URL(href, site.url('')).href);
+			const anchor = new URL(page.url()).hash.slice(1);
+			assert.equal(await page.locator(`li[id="${anchor}"]`).count(), 1, `no definition #${anchor}`);
+
+			const touch = await newPage(site, {
+				hasTouch: true,
+				isMobile: true,
+				viewport: { width: 390, height: 844 }
+			});
+			await touch.goto(site.url(''));
+			const tapped = touch.locator('main.article a.term').first();
+			await tapped.tap();
+			await touch.locator('.term-tip').waitFor({ state: 'visible' });
+			assert.equal(touch.url(), site.url(''), 'the first tap left the page');
+			await tapped.tap();
+			await touch.waitForURL(new URL(href, site.url('')).href);
+
+			const off = await newPage(site, { javaScriptEnabled: false });
+			await off.goto(site.url(''));
+			assert.equal(await off.locator('.term-defs').isVisible(), false, 'the definitions show');
+			await off.locator('main.article a.term').first().click();
+			await off.waitForURL(new URL(href, site.url('')).href);
+		}
+	},
+	{
 		name: 'an unknown path serves 404.html',
 		run: async (site) => {
 			const page = await newPage(site);
@@ -297,6 +347,17 @@ const CHECKS: readonly Check[] = [
 				await page.locator('dialog.search-dialog li[role="option"]').first().waitFor();
 				const samples = Samples.parse(await page.evaluate(SAMPLE));
 				found.push(...shortfalls(samples).map((s) => `${scheme} search: ${s}`));
+				// a term's definition, shown
+				await page.goto(site.url(''));
+				await page.locator('main.article a.term').first().focus();
+				await page.locator('.term-tip').waitFor({ state: 'visible' });
+				const shown = Samples.parse(await page.evaluate(SAMPLE));
+				found.push(...shortfalls(shown).map((s) => `${scheme} term: ${s}`));
+				// a definition the dictionary's page was opened at
+				const words = await page.locator('main.article a.term').first().getAttribute('href');
+				await page.goto(new URL(words ?? '', site.url('')).href);
+				const target = Samples.parse(await page.evaluate(SAMPLE));
+				found.push(...shortfalls(target).map((s) => `${scheme} definition: ${s}`));
 			}
 			assert.deepEqual(found, [], `text under WCAG AA:\n${found.join('\n')}`);
 		}

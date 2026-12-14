@@ -247,13 +247,58 @@ describe('the layout', () => {
 
 	it('loads nothing from another origin', () => {
 		for (const p of pages) {
-			// the one script is the site's own search.js, from the same folder tree
+			// the scripts are the site's own search.js and terms.js, from the same folder tree
 			expect(
-				p.html.replace(/<script src="(?:\.\.\/)?search\.js" defer><\/script>/, '')
+				p.html.replace(/<script src="(?:\.\.\/)?(?:search|terms)\.js" defer><\/script>/g, '')
 			).not.toMatch(/<script/i);
 			expect(p.html).not.toMatch(/<link/i);
 			expect(p.html).not.toMatch(/\ssrc="(?:https?:)?\/\//);
 		}
+	});
+});
+
+describe('terms', () => {
+	const INDEXED =
+		'# The guide\n\nA Feature is work.\n\n## Get started\n\n- [Words](words.md)\n- [Run it](run.md)\n';
+	const files = {
+		'docs/articles/README.md': INDEXED,
+		'docs/articles/words.md':
+			'# Words\n\n## The work\n\n- **Feature**: one piece of work. See [Run it](run.md).\n- **Go**: the Signal that says "build this".\n',
+		'docs/articles/run.md':
+			'# Run it\n\nGive the Feature the Go.\n\n## Again\n\nThe Go once more.\n'
+	};
+	const pages = buildSite(repo(files));
+	const run = pageAt(pages, 'run/index.html');
+
+	it("links a term's first use in each section to its definition, described by it", () => {
+		expect(run).toContain(
+			'Give the <a href="../words/#term-feature" class="term" aria-describedby="def-term-feature">Feature</a> the <a href="../words/#term-go" class="term" aria-describedby="def-term-go">Go</a>.'
+		);
+		expect(run).toContain(
+			'The <a href="../words/#term-go" class="term" aria-describedby="def-term-go">Go</a> once more.'
+		);
+		expect(pageAt(pages, 'index.html')).toContain('href="words/#term-feature"');
+	});
+
+	it('holds the definitions of the terms it links, hidden, and loads terms.js', () => {
+		expect(run).toContain(
+			'<div class="term-defs" hidden><p id="def-term-feature"><strong>Feature</strong>: one piece of work.</p><p id="def-term-go"><strong>Go</strong>: the Signal that says &#34;build this&#34;.</p></div>'
+		);
+		expect(run).toContain('<script src="../terms.js" defer></script>');
+		expect(pages.map((p) => p.path)).toContain('terms.js');
+	});
+
+	it("gives each definition its anchor on the dictionary's page, which links no term", () => {
+		const words = pageAt(pages, 'words/index.html');
+		expect(words).toContain('<li id="term-feature"><strong>Feature</strong>: one piece');
+		expect(words).not.toContain('class="term"');
+		expect(words).not.toContain('terms.js');
+	});
+
+	it('links nothing, and ships no terms.js, when the index lists no dictionary', () => {
+		const plain = buildSite(repo(docs('# Run it\n\n## The page\n\nGive the Feature the Go.\n')));
+		expect(pageAt(plain, 'run/index.html')).not.toContain('class="term"');
+		expect(plain.map((p) => p.path)).not.toContain('terms.js');
 	});
 });
 
@@ -287,7 +332,8 @@ describe('docs/articles', () => {
 			readFileSync('docs/articles/README.md', 'utf8')
 		);
 		const listed = index.groups.flatMap((g) => g.articles).length;
-		expect(pages).toHaveLength(listed + 4);
+		// the 404 page, search.json, search.js and terms.js
+		expect(pages).toHaveLength(listed + 5);
 		expect(pages.map((p) => p.path)).toEqual(
 			expect.arrayContaining([
 				'index.html',

@@ -80,6 +80,11 @@ kbd { font: inherit; font-size: 12px; }
 .search-dialog li[role='group'] { display: block; padding: 0; cursor: default; }
 .search-dialog li[role='group'] .note { padding: 8px 10px 2px; }
 .search-dialog ul ul { max-height: none; overflow: visible; padding: 0; }
+.term { color: inherit; text-decoration: underline dotted; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.term:hover { text-decoration-style: solid; text-decoration-color: currentColor; }
+.term-tip { position: absolute; z-index: 10; max-width: min(360px, calc(100vw - 16px)); margin: 0; padding: 8px 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 16px color-mix(in oklab, var(--ink) 14%, transparent); font-size: 14px; line-height: 1.5; }
+li[id^='term-'] { scroll-margin-top: 16px; border-radius: var(--radius); }
+li[id^='term-']:target { background: var(--surface-2); outline: 4px solid var(--surface-2); }
 .search-suggest { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; cursor: pointer; }
 @media (min-width: ${WIDE}) {
 .main { grid-template-columns: minmax(0, 760px) 200px; }

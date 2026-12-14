@@ -1,6 +1,6 @@
 // An Article's blocks as HTML, for the docs site (scripts/site/build.ts) and the Handbook in `nightjar ui` (src/ui-handbook.ts) alike. Where each link goes and how a `nightjar ui` picture shows are the page's to say: the site serves its own copy of a picture, the Handbook links to the site's.
 import { escape, html, joinHtml, type Html } from '../html.js';
-import { plain, type Block, type Inline } from './reader.js';
+import { plain, type Block, type Inline, type ListItem } from './reader.js';
 
 // Turns a link's target into the address the page links to, or fails with the line it is on.
 export type Resolve = (href: string, line: number) => string;
@@ -13,6 +13,8 @@ export interface Render {
 	readonly picture: (b: PictureBlock) => Html;
 	// what a link adds after its address, such as opening another site in a tab of its own; nothing unless given
 	readonly linkAttrs?: (href: string) => Html;
+	// what a list item adds to its tag, such as the id the site gives a term's definition; nothing unless given
+	readonly itemAttrs?: (item: ListItem) => Html;
 }
 
 export function inlineHtml(items: readonly Inline[], r: Render): Html {
@@ -69,9 +71,11 @@ function blockHtml(b: Block, r: Render): Html {
 					item.blocks.length === 1 && only?.kind === 'paragraph'
 						? inlineHtml(only.text, r)
 						: blocksHtml(item.blocks, r);
-				if (item.task === null) return html`<li>${body}</li>`;
+				const more = r.itemAttrs?.(item) ?? '';
+				const attrs = more === '' ? '' : html` ${more}`;
+				if (item.task === null) return html`<li${attrs}>${body}</li>`;
 				const box = item.task === 'done' ? ' checked' : '';
-				return html`<li class="task"><input type="checkbox" disabled${box}> ${body}</li>`;
+				return html`<li class="task"${attrs}><input type="checkbox" disabled${box}> ${body}</li>`;
 			});
 			return b.ordered
 				? html`<ol${b.start === 1 ? '' : html` start="${b.start}"`}>${items}</ol>`

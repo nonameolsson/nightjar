@@ -1,4 +1,4 @@
-// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths.
+// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths. A term "Words you'll meet" defines links to its definition the first time a section uses it, with the definition beside it (src/handbook/terms.ts, ADR 0053).
 import {
 	existsSync,
 	mkdirSync,
@@ -13,6 +13,7 @@ import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
+import { termScript } from './term-popover.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import { HELP_GROUP, articleEntries, withoutCommonTerms } from '../../src/handbook/handbook.js';
 import {
@@ -21,11 +22,18 @@ import {
 	plain,
 	readArticle,
 	readIndex,
-	type Article,
-	type Block,
-	type Inline
+	type Article
 } from '../../src/handbook/reader.js';
 import { blocksHtml, inlineHtml, type Render, type Resolve } from '../../src/handbook/render.js';
+import {
+	TERM_HREF,
+	WORDS,
+	itemTerm,
+	linkedTerms,
+	markTerms,
+	readTerms,
+	type Term
+} from '../../src/handbook/terms.js';
 
 export const ARTICLES = 'docs/articles';
 export const INDEX = `${ARTICLES}/README.md`;
@@ -87,13 +95,18 @@ export function buildSite(
 		})
 	}));
 	const layout: Layout = { groups, order: groups.flatMap((g) => g.items) };
+	// the dictionary, when the index lists it: every other page links its terms to it
+	const words = entries.get(WORDS);
+	const dictionary: Dictionary | null =
+		words === undefined ? null : { folder: words.folder, terms: readTerms(words.article) };
 	const pages = [...entries.values()].map((entry) => ({
 		path: entry.folder === '' ? 'index.html' : `${entry.folder}/index.html`,
 		html: page(
 			entry,
 			layout,
 			updated(entry.article.file),
-			resolver(root, entry.article, entry.folder, entries)
+			resolver(root, entry.article, entry.folder, entries, dictionary),
+			dictionary
 		)
 	}));
 	// each Article's situation, as the index gives it after its link
@@ -125,19 +138,29 @@ export function buildSite(
 		...pages,
 		{ path: '404.html', html: notFound() },
 		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
-		{ path: 'search.js', html: searchScript() }
+		{ path: 'search.js', html: searchScript() },
+		...(dictionary === null ? [] : [{ path: 'terms.js', html: termScript() }])
 	];
 }
 
-// How one page's links resolve: to an Article's page, relative to this one; to a file of the repo on GitHub; or as written, for an address with a scheme.
+// The dictionary's page and the terms it defines.
+interface Dictionary {
+	readonly folder: string;
+	readonly terms: readonly Term[];
+}
+
+// How one page's links resolve: to an Article's page, relative to this one; to a file of the repo on GitHub; a term to its definition on the dictionary's page; or as written, for an address with a scheme.
 function resolver(
 	root: string,
 	article: Article,
 	folder: string,
-	entries: ReadonlyMap<string, Entry>
+	entries: ReadonlyMap<string, Entry>,
+	dictionary: Dictionary | null
 ): Resolve {
 	const home = folder === '' ? '' : '../';
 	return (href, line) => {
+		if (dictionary !== null && href.startsWith(TERM_HREF))
+			return `${pagePath(folder, dictionary.folder)}#${href.slice(TERM_HREF.length)}`;
 		// a `nightjar ui` picture is served from this deploy (the reader checked its name)
 		if (href.startsWith(PICTURES_URL)) return `${home}pictures/${href.slice(PICTURES_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
@@ -177,8 +200,9 @@ function resolver(
 }
 
 // The address of the page of `to`, written on the page of `from`: both are folders, '' for the index.
-const pageHref = (from: string, to: string): Html =>
-	escape(to === '' ? (from === '' ? './' : '../') : `${from === '' ? '' : '../'}${to}/`);
+const pagePath = (from: string, to: string): string =>
+	to === '' ? (from === '' ? './' : '../') : `${from === '' ? '' : '../'}${to}/`;
+const pageHref = (from: string, to: string): Html => escape(pagePath(from, to));
 
 // The sidebar's groups and the pages in reading order.
 interface Layout {
@@ -232,8 +256,20 @@ function onThisPage(article: Article): Html {
 const SITE = '/nightjar/';
 
 // A page: the sidebar, the Article, and its foot. Every page carries its stylesheet, and loads nothing from another origin.
-function page(entry: Entry, layout: Layout, updated: string | null, resolve: Resolve): string {
+function page(
+	entry: Entry,
+	layout: Layout,
+	updated: string | null,
+	resolve: Resolve,
+	dictionary: Dictionary | null
+): string {
 	const { article, folder } = entry;
+	const own = dictionary !== null && dictionary.folder === folder;
+	// the dictionary's page defines its terms rather than linking them
+	const body =
+		dictionary === null || own ? article.blocks : markTerms(article.blocks, dictionary.terms);
+	const linked = dictionary === null ? [] : linkedTerms(body);
+	const render = siteRender(resolve, own);
 	const title = plain(article.title);
 	const [anchor = ''] = article.anchors;
 	const at = layout.order.findIndex((l) => l.folder === folder);
@@ -252,6 +288,7 @@ function page(entry: Entry, layout: Layout, updated: string | null, resolve: Res
 <title>${escape(folder === '' ? title : `${title} · Nightjar`)}</title>
 ${styleElement(SITE_STYLE)}
 <script src="${folder === '' ? '' : '../'}search.js" defer></script>
+${linked.length === 0 ? '' : html`<script src="${folder === '' ? '' : '../'}terms.js" defer></script>`}
 </head>
 <body>
 <div class="layout">
@@ -260,8 +297,8 @@ ${styleElement(SITE_STYLE)}
 <details class="contents"><summary>Contents</summary>${side}</details>
 <div class="main">
 <main class="article">
-<h1 id="${escape(anchor)}">${inline(article.title, resolve)}</h1>
-${blocks(article.blocks, resolve)}
+<h1 id="${escape(anchor)}">${inlineHtml(article.title, render)}</h1>
+${blocksHtml(body, render)}
 <footer class="foot">
 <div class="pager">${pager(prev, 'prev')}${pager(next, 'next')}</div>
 <p class="meta"><a href="${GITHUB}/blob/main/${escape(article.file)}">Edit on GitHub</a>${updated === null ? '' : html`<span>Updated <time datetime="${escape(updated)}">${escape(updated)}</time></span>`}</p>
@@ -271,6 +308,7 @@ ${onThisPage(article)}
 </div>
 </div>
 </div>
+${dictionary === null ? '' : definitions(linked, dictionary.terms)}
 </body>
 </html>
 `;
@@ -312,9 +350,40 @@ export function gitDate(root: string): (file: string) => string | null {
 	};
 }
 
-// The site's way to show an Article: its links resolved for this page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.
-const siteRender = (resolve: Resolve): Render => ({
+// The definitions of the terms a page links to, hidden: each term's link names its own as its description, so a screen reader says what it means, and the page's popover (scripts/site/term-popover.ts) shows it.
+function definitions(anchors: readonly string[], terms: readonly Term[]): Html {
+	if (anchors.length === 0) return joinHtml([]);
+	const defs = anchors.flatMap((a) => {
+		const term = terms.find((t) => t.anchor === a);
+		return term === undefined
+			? []
+			: [
+					html`<p id="def-${escape(a)}"><strong>${escape(term.name)}</strong>: ${escape(term.definition)}</p>`
+				];
+	});
+	return html`<div class="term-defs" hidden>${defs}</div>`;
+}
+
+// A term's link, as the resolver wrote it: the dictionary's page, then `#term-`.
+const TERM_LINK = /#(term-[^#/]+)$/;
+
+// The site's way to show an Article: its links resolved for this page, a term's link marked with its definition, a term's definition given its anchor on the dictionary's own page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.
+const siteRender = (resolve: Resolve, dictionary = false): Render => ({
 	resolve,
+	linkAttrs: (href) => {
+		const anchor = TERM_LINK.exec(href)?.[1];
+		return anchor === undefined
+			? joinHtml([])
+			: html`class="term" aria-describedby="def-${escape(anchor)}"`;
+	},
+	...(dictionary
+		? {
+				itemAttrs: (item) => {
+					const anchor = itemTerm(item.blocks);
+					return anchor === null ? joinHtml([]) : html`id="${escape(anchor)}"`;
+				}
+			}
+		: {}),
 	picture: (b) => {
 		const files = pictureFiles(b.picture.name);
 		const { width, height } = b.picture.viewport ?? VIEWPORT;
@@ -322,12 +391,6 @@ const siteRender = (resolve: Resolve): Render => ({
 		return html`<p><picture><source srcset="${escape(dark)}" media="(prefers-color-scheme: dark)"><img src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}" width="${width}" height="${height}"></picture></p>`;
 	}
 });
-
-const inline = (items: readonly Inline[], resolve: Resolve): Html =>
-	inlineHtml(items, siteRender(resolve));
-
-const blocks = (list: readonly Block[], resolve: Resolve): Html =>
-	blocksHtml(list, siteRender(resolve));
 
 // the folder under site-dist/ that `npm run pictures` shoots into before the site is built, which the build keeps
 export const PICTURES_DIR = 'pictures';
