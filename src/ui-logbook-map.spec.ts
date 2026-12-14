@@ -1117,6 +1117,9 @@ describe('the run card', () => {
 					sent: sent('comment:2')
 				});
 				expect(some).toContain('1 of 3 sent.');
+				// the headline counts down as picks are sent
+				expect(shown).toContain('<strong class="lb-task">Pick a Choice for 3 Open issues</strong>');
+				expect(some).toContain('<strong class="lb-task">Pick a Choice for 2 Open issues</strong>');
 				// the first one still to pick is the open one, the sent one is not
 				expect(some).toContain('data-key="lb-yours-1" open>');
 				expect(some).toContain(
@@ -1132,6 +1135,9 @@ describe('the run card', () => {
 						['comment:1', { said: 'A', letter: 'A', note: '', at: '2026-01-01T00:00:00Z' }]
 					])
 				});
+				expect(allSent).toContain(
+					'<strong class="lb-task">Settle 1 Open issue in its Review thread</strong>'
+				);
 				expect(allSent).toContain(
 					'<li data-state="words"><details name="lb-yours" data-key="lb-yours-2" open>'
 				);

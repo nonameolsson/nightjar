@@ -766,14 +766,16 @@ function reviewTask(
 				? 'Replies sent: the next build acts on them'
 				: 'Replies sent: give the Go';
 	if (person.length > 0) {
-		const picks = person.filter(hasChoices).length;
-		if (picks === person.length) return `Pick a Choice for ${count(person.length)}`;
+		// the headline counts down: an issue whose pick the page sent is no longer the person's to do
+		const left = person.filter((i) => !sentFrom(i, go));
+		const picks = left.filter(hasChoices).length;
+		if (picks === left.length) return `Pick a Choice for ${count(left.length)}`;
 		if (picks === 0)
-			return person.length === 1
+			return left.length === 1
 				? 'Settle 1 Open issue in its Review thread'
-				: `Settle ${count(person.length)} in their Review threads`;
+				: `Settle ${count(left.length)} in their Review threads`;
 		// some to pick and some to answer in words: the headline counts each, so neither kind hides behind the other
-		return `Settle ${count(person.length)}: ${String(picks)} to pick, ${String(person.length - picks)} to answer`;
+		return `Settle ${count(left.length)}: ${String(picks)} to pick, ${String(left.length - picks)} to answer`;
 	}
 	if (open.length === 0) return null;
 	return go.on === true
@@ -796,8 +798,11 @@ const atFeedbackLimit = (feedback?: ReviewRounds) =>
 	feedback !== undefined && feedback.used >= feedback.limit;
 
 // Each of the person's Open issues has a reply the page posted
+// Whether the page sent the pick on this issue already
+const sentFrom = (issue: OpenIssue, go: GoAction) =>
+	go.post !== undefined && postable(issue) && go.sent?.has(issue.question) === true;
 const allSent = (person: readonly OpenIssue[], go: GoAction) =>
-	go.post !== undefined && person.every((i) => postable(i) && go.sent?.has(i.question) === true);
+	person.every((i) => sentFrom(i, go));
 // The pull request of the Feature merged, as the Code host's read says (the Board's Merged Standing)
 export interface MergedPull {
 	readonly url: string;
