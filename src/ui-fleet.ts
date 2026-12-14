@@ -77,6 +77,8 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// where each of its Features is, as every view reads it: its Standing and the rule that put it there, or why it is on no Mat
 	readonly standingOf: (feature: string) => Placement;
+	// whether a Feature in Pull request has a pull request that asks the person for more than a review, as Your move counts it; undefined where the page has not read its pull request, or has no such rule
+	readonly pullAsksOf?: (feature: string) => boolean | undefined;
 }
 
 // The person's two limits (their own config, beside `parallel`): how long a Building Build may write nothing before it is Stuck, and what share of its cap its running work may pass before it is Costly.
@@ -464,14 +466,15 @@ const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => Html>> = 
 // The latest Build states that leave a Feature with the person, where its Standing does not say whether it waits on them
 const WAITS_ON_YOU: readonly BuildState[] = ['failed', 'handedBack', 'stopped'];
 
-// A Feature whose latest Build should be looked at now, as main's need you counts it: it is Stuck or Costly, it Failed and is not back in the Queue or building, or it is in Waiting on you. In Pull request, or off the Board, the page cannot tell whether its pull request asks more than a review, so its Build's state speaks: Failed, Handed back or Stopped. Its line is washed. Not "your move", which the run header counts by Standing alone
+// A Feature whose latest Build should be looked at now: it is Stuck or Costly, it Failed and is not back in the Queue or building, or it is in Your move (Waiting on you, or in Pull request with a pull request that asks more than a review, by Your move's own rule). Where the page has not read a Pull request Feature's pull request, and for a Feature on no Mat, its Build's state speaks: Failed, Handed back or Stopped. Its line is washed.
 const toLookAt = (l: Line): boolean => {
 	if (l.troubles.length > 0) return true;
-	const { state } = l.build;
-	const standing = placedStanding(l.repo.standingOf(l.build.feature));
+	const { feature, state } = l.build;
+	const standing = placedStanding(l.repo.standingOf(feature));
 	if (state === 'failed' && standing !== 'queue' && standing !== 'building') return true;
 	if (standing === 'waiting') return true;
-	return (standing === 'pull' || standing === null) && WAITS_ON_YOU.includes(state);
+	if (standing === 'pull') return l.repo.pullAsksOf?.(feature) ?? WAITS_ON_YOU.includes(state);
+	return standing === null && WAITS_ON_YOU.includes(state);
 };
 
 const TO_LOOK_AT_TITLE =

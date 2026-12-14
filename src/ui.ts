@@ -2192,6 +2192,15 @@ const asksOfYou = (c: PullCard) =>
 	c.answer?.next === 'you' &&
 	(c.open?.changes === true || c.open?.conflict === true || c.open?.checks === 'red');
 
+// For the Fleet: whether a Feature's Pull request card asks more than a review, by Your move's rule; undefined where the card has no read of its open pull request (or the Feature is not in Pull request), so the Fleet goes by its latest Build
+const pullAsksIn = (all: Features) => {
+	const cards = new Map(all.pull.map((c) => [c.id, c]));
+	return (feature: string): boolean | undefined => {
+		const c = cards.get(feature);
+		return c?.open === undefined ? undefined : asksOfYou(c);
+	};
+};
+
 // The most Today's Done shows at once; the page script hides the rest and links the Table
 const DONE_SHOWN = 8;
 
@@ -2580,6 +2589,7 @@ function fleetRepos(
 		unfetched.set(key, { name: full, queue: [...(unfetched.get(key)?.queue ?? []), q] });
 	}
 	const standingOf = placementIn(all);
+	const pullAsksOf = pullAsksIn(all);
 	const queueOnly = (
 		name: string,
 		at: string | null,
@@ -2593,7 +2603,8 @@ function fleetRepos(
 		compare: () => null,
 		builds: queuedOnly(queue),
 		spentTodayUsd: 0,
-		standingOf
+		standingOf,
+		pullAsksOf
 	});
 	const repos = known.map((k, i): FleetRepo => {
 		const queue = queues[i] ?? [];
@@ -2606,7 +2617,8 @@ function fleetRepos(
 				compare: links.compare,
 				builds: withQueued(homeBuilds, view, queue),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf
+				standingOf,
+				pullAsksOf
 			};
 		}
 		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
@@ -2633,7 +2645,8 @@ function fleetRepos(
 					capOf: capsOf(k.root)
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf: placementIn(placed)
+				standingOf: placementIn(placed),
+				pullAsksOf: pullAsksIn(placed)
 			};
 		} catch {
 			return queueOnly(k.name, k.root, 'unreadable', queue);

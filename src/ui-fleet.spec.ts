@@ -359,6 +359,45 @@ describe('the Fleet', () => {
 		for (const f of ['1', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-look');
 	});
 
+	it('counts a Feature in Pull request as to look at by Your move’s rule once its pull request is read, not by its Build', async () => {
+		const host = new FakeCodeHost();
+		const draft = (feature: string) =>
+			host.createDraft({
+				title: `Feature ${feature}`,
+				head: `factory/${feature}-x`,
+				base: 'main',
+				body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+			});
+		// 17: its draft has a conflict, so it is in Your move, though its Build only opened the draft
+		const conflicted = await draft('17');
+		host.setConflict(conflicted, 'yes');
+		started('17', 0);
+		log('17', 20, { kind: 'pullOpened', url: conflicted.url, created: true });
+		// 18: its latest Build handed back, the Signal since taken off, and its draft asks only a review
+		const clean = await draft('18');
+		started('18', 0);
+		log('18', 20, { kind: 'pullOpened', url: clean.url, created: true });
+		started('18', 30);
+		log('18', 35, { kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' });
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '17', title: 'Seventeen', assignees: ['ann'] });
+		mine.add({ id: '18', title: 'Eighteen', assignees: ['ann'] });
+		await open({
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		await vi.waitFor(async () => {
+			const page = await get();
+			expect(lineOf(page, '17')).toContain('data-standing="pull"');
+			expect(lineOf(page, '17')).toContain(' data-look ');
+		});
+		const page = await get();
+		expect(lineOf(page, '17')).toContain('data-lstate="draftOpened"');
+		expect(lineOf(page, '18')).toContain('data-lstate="handedBack"');
+		expect(lineOf(page, '18')).toContain('data-standing="pull"');
+		expect(lineOf(page, '18')).not.toContain(' data-look');
+	});
+
 	it('makes the strip’s Building, Queued and to look at counts into switches that show only those Features', async () => {
 		world();
 		await open();

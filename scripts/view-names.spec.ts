@@ -1,4 +1,4 @@
-// The user's docs call each view of `nightjar ui` by the one word the page uses (#827): Today's Building band and the Overview's Building section, the Table's outcomes Draft opened, Failed and Handed back, and the Fleet's to look at.
+// The user's docs call each view of `nightjar ui` by the one word the page uses:Today's Building band and the Overview's Building section, the Table's outcomes Draft opened, Failed and Handed back, and the Fleet's to look at.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

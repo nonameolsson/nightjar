@@ -31,7 +31,7 @@ const mergedOn = (date: Html | null) =>
 		? html`its pull request merged, on a day the page cannot read`
 		: html`its pull request merged on ${date}`;
 
-// Each reason's phrase, as the Feature's spec (#821) words them
+// One phrase for each `StandingBecause` and each `OffBoardBecause`
 export const REASON_WORDS = {
 	held: () => html`a Slot holds it`,
 	stranded: () => html`the run that took it ended without an outcome`,
