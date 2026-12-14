@@ -4,9 +4,10 @@ Systematic errors in thinking shape how people perceive and decide: anchoring, f
 
 ## Apply
 
-- Use defaults, framing and order in the person's interest: the default should be what most people would choose if they thought about it.
-- Present choices neutrally where the person's interest and the business's differ (consent, subscriptions, upgrades).
-- Make opting out as easy as opting in.
+- Use defaults, framing and order in the person's interest: the default is what most people would choose if they thought about it. Leave consent and add-ons unticked.
+- Present choices neutrally where the person's interest and the business's differ (consent, subscriptions, upgrades): accept and decline get equal weight and neutral words.
+- Make opting out and cancelling as easy as opting in and signing up.
+- Show honest figures, with their base ("3 of 40", not only "7.5%").
 - Check your own assumptions with real people; do not design only for yourself (false-consensus bias).
 
 ## Look for
@@ -24,11 +25,6 @@ Systematic errors in thinking shape how people perceive and decide: anchoring, f
 - **Medium**: asymmetric or loaded framing on a meaningful choice; misleading anchors.
 - **Low**: a default that could better fit most people.
 
-## Fix
-
-- Uncheck consent and add-ons by default; give accept and decline equal weight and neutral words.
-- Make cancel as easy as sign-up; show honest figures with their base.
-
 ## Not a violation
 
 - A recommended option marked as such, when the recommendation is in the person's interest and the alternatives stay easy to pick.
@@ -36,3 +32,4 @@ Systematic errors in thinking shape how people perceive and decide: anchoring, f
 ## Further reading
 
 - [Cognitive Bias on Laws of UX](https://lawsofux.com/cognitive-bias/): the law, its origin, and the research behind it.
+- [Decision Frames: How Cognitive Biases Affect UX Practitioners](https://www.nngroup.com/articles/decision-framing-cognitive-bias-ux-pros/), Nielsen Norman Group

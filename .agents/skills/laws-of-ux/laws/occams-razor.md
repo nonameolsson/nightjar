@@ -4,9 +4,9 @@ Among solutions that work equally well, prefer the one with the fewest assumptio
 
 ## Apply
 
-- For each element, ask what breaks if it is removed. If nothing does, remove it.
+- For each element, ask what breaks if it is removed. If nothing does, remove it. Consider a screen finished only when nothing more can go.
 - Offer one clear way to do each task, not three overlapping ones.
-- Prefer plain controls and plain words to clever ones.
+- Prefer plain controls and plain words to clever ones: native controls unless a custom one adds something people need, and no copy that restates the label.
 - Add an element only when a task needs it, not because space is free.
 
 ## Look for
@@ -24,11 +24,6 @@ Among solutions that work equally well, prefer the one with the fewest assumptio
 - **Medium**: duplicate actions or repeated information that make a screen noticeably busier.
 - **Low**: a decorative element or a redundant line of copy.
 
-## Fix
-
-- Remove the element; merge duplicate paths; cut copy that restates the label.
-- Replace custom controls with native ones unless the custom one adds something people need.
-
 ## Not a violation
 
 - Redundancy that serves a different context: a keyboard shortcut and a button for the same action, or a primary action repeated at the end of a long page.
@@ -37,3 +32,4 @@ Among solutions that work equally well, prefer the one with the fewest assumptio
 ## Further reading
 
 - [Occam's Razor on Laws of UX](https://lawsofux.com/occams-razor/): the law, its origin, and the research behind it.
+- [Occam's Razor: The Simplest Solution is Always the Best](https://www.interaction-design.org/literature/article/occam-s-razor-the-simplest-solution-is-always-the-best), Interaction Design Foundation

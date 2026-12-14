@@ -4,10 +4,10 @@ Flow is a state of full, energised focus on a task. A UI supports it by matching
 
 ## Apply
 
-- Remove interruptions from focused work: avoid modals, needless confirmations, and anything that steals focus.
+- Remove interruptions from focused work: replace confirmations of safe actions with undo, use inline UI instead of modals, and let nothing steal focus.
 - Give immediate feedback on each action (see Doherty Threshold).
 - Offer a fast path for repeat work: keyboard shortcuts, bulk actions, remembered settings.
-- Keep the person's place: scroll position, selection, open panels, and input survive navigation and refresh.
+- Keep the person's place: scroll position, selection, filters, open panels and input survive navigation and refresh (keep them in the URL or in storage).
 - Offer help to beginners without slowing experts down.
 
 ## Look for
@@ -24,12 +24,6 @@ Flow is a state of full, energised focus on a task. A UI supports it by matching
 - **Medium**: needless modals and confirmations on frequent actions; lost scroll or filters.
 - **Low**: missing shortcuts or bulk actions for repeat work.
 
-## Fix
-
-- Replace confirmations with undo; use inline UI instead of modals.
-- Persist scroll, selection and filters (in the URL or storage).
-- Add keyboard shortcuts and bulk actions.
-
 ## Not a violation
 
 - A confirmation for an irreversible, destructive action.
@@ -37,3 +31,4 @@ Flow is a state of full, energised focus on a task. A UI supports it by matching
 ## Further reading
 
 - [Flow on Laws of UX](https://lawsofux.com/flow/): the law, its origin, and the research behind it.
+- [Designing For Flow](https://alistapart.com/article/designingforflow/), A List Apart

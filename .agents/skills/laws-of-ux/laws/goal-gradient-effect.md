@@ -4,10 +4,10 @@ People speed up as they get closer to a goal. Showing progress, and how close th
 
 ## Apply
 
-- Show progress in multi-step tasks: the current step, the total, and what is done.
-- Count work already done toward the goal (prefilled steps, a step the person finished elsewhere), so the start feels closer.
-- Keep the remaining steps few and visible; avoid surprise steps near the end.
-- Make progress truthful: the bar moves with real work.
+- Show progress in multi-step tasks: a stepper with the current step, the total, and what is done.
+- Give a head start that counts something real: a step done elsewhere, a default already chosen, details already known. An honest head start motivates; progress invented to pressure people is a Cognitive Bias finding.
+- Keep the remaining steps few and visible; remove or announce steps that would surprise people near the end.
+- Make the bar move with real work.
 
 ## Look for
 
@@ -22,11 +22,6 @@ People speed up as they get closer to a goal. Showing progress, and how close th
 - **Medium**: no progress indication in a long flow; surprise steps.
 - **Low**: progress could show work already done.
 
-## Fix
-
-- Add a stepper with the total; show completed steps.
-- Remove or announce late steps; make progress track real work.
-
 ## Not a violation
 
 - Short flows of one or two steps.
@@ -34,3 +29,4 @@ People speed up as they get closer to a goal. Showing progress, and how close th
 ## Further reading
 
 - [Goal-Gradient Effect on Laws of UX](https://lawsofux.com/goal-gradient-effect/): the law, its origin, and the research behind it.
+- [The Goal-Gradient Hypothesis Resurrected](http://home.uchicago.edu/ourminsky/Goal-Gradient_Illusionary_Goal_Progress.pdf), Kivetz, Urminsky and Zheng, 2006

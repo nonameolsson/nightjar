@@ -4,9 +4,10 @@ People skip manuals and start using software at once, to get their task done. Th
 
 ## Apply
 
-- Put help where the person is: inline hints, sensible placeholders, empty states that say what to do first.
+- Put help where the person is: inline hints, sensible placeholders, and empty states that name the next step with a button for it.
 - Make the first task possible without a tour or a manual.
 - Teach a feature at the moment it becomes relevant, in one line, with a link to more.
+- Make every error say what to do next.
 - Make tours skippable and short; never block the product behind one.
 
 ## Look for
@@ -23,12 +24,6 @@ People skip manuals and start using software at once, to get their task done. Th
 - **Medium**: empty states with no next step; errors with no fix; an unskippable tour.
 - **Low**: a hint or tooltip that would help discovery.
 
-## Fix
-
-- Write empty states that name the next step, with a button for it.
-- Add inline hints and contextual links to docs; make tours optional.
-- Make errors say what to do.
-
 ## Not a violation
 
 - Expert tools where documentation is expected and linked from the UI, as long as the common path is still discoverable.
@@ -36,3 +31,4 @@ People skip manuals and start using software at once, to get their task done. Th
 ## Further reading
 
 - [Paradox of the Active User on Laws of UX](https://lawsofux.com/paradox-of-the-active-user/): the law, its origin, and the research behind it.
+- [Paradox of the Active User](https://www.nngroup.com/articles/paradox-of-the-active-user/), Nielsen Norman Group

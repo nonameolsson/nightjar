@@ -5,9 +5,10 @@ When several similar things are present, the one that differs is the one noticed
 ## Apply
 
 - Make the one thing that must be noticed visually different: the primary action, the critical warning, the selected item.
-- Keep the distinction rare. If several things are emphasised, none is.
+- Keep the distinction rare: one primary per screen. If several things are emphasised, none is.
+- Keep emphasis looking like part of the product; an item made too loud can be mistaken for an ad and ignored.
 - Differ in more than colour: shape, weight, icon or words too, for colour-blind people and for WCAG 1.4.1.
-- Use motion for emphasis sparingly and respect `prefers-reduced-motion`.
+- Use motion for emphasis sparingly, inside `@media (prefers-reduced-motion: no-preference)`.
 
 ## Look for
 
@@ -17,18 +18,13 @@ When several similar things are present, the one that differs is the one noticed
 - State told by colour alone (red and green dots with no text, icon or shape difference).
 - Animation used to draw attention with no reduced-motion handling.
 - Ads or promotions styled to be the most distinct thing, above the person's task.
+- An emphasised item styled like a promotion (a bright banner, a badge, an image-like card), so people skip it as an ad (see Selective Attention).
 
 ## Severity
 
 - **High**: the emphasised element is the wrong one (a destructive action stands out over the safe one); state told by colour alone where misreading it matters.
 - **Medium**: no element stands out, or several do, so the main action is not clear.
 - **Low**: emphasis that could be stronger or calmer.
-
-## Fix
-
-- One primary per screen; demote the others.
-- Add text, icon or shape to colour-coded state.
-- Wrap emphasis animation in `@media (prefers-reduced-motion: no-preference)`.
 
 ## Not a violation
 
@@ -38,3 +34,4 @@ When several similar things are present, the one that differs is the one noticed
 
 - [Von Restorff Effect on Laws of UX](https://lawsofux.com/von-restorff-effect/): the law, its origin, and the research behind it.
 - [Understanding WCAG 2.2: Use of Color](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html)
+- [Von Restorff effect](https://en.wikipedia.org/wiki/Von_Restorff_effect), Wikipedia

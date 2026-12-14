@@ -4,9 +4,11 @@ People see attractive designs as easier to use, and forgive their small problems
 
 ## Apply
 
-- Finish the visual details: consistent alignment, spacing, type scale and colour; no broken or clipped elements.
+- Finish the visual details: consistent alignment, spacing scale, type scale and colour; no broken or clipped elements.
+- Fix overflow with wrapping, or with truncation plus the full text on hover and focus.
+- Check each theme and viewport, and use one icon set and one button style.
 - Treat polish as part of usability, not a coat added at the end.
-- In testing, watch what people do, not what they say: a pretty prototype gets praise its usability may not earn.
+- In testing, watch what people do, not what they say: a pretty prototype gets praise its usability may not earn. Base usability findings on task success and errors, not ratings.
 
 ## Look for
 
@@ -21,12 +23,6 @@ People see attractive designs as easier to use, and forgive their small problems
 - **Medium**: visible inconsistencies that make the product look unfinished or untrustworthy, especially near payment, security or data loss.
 - **Low**: minor alignment or spacing slips.
 
-## Fix
-
-- Align to the grid and spacing scale; fix overflow with wrapping or truncation plus a full-text tooltip.
-- Check each theme and viewport; unify icon and button styles.
-- Base usability findings on task success and errors, not ratings.
-
 ## Not a violation
 
 - Content cut at the edge of a scroll container that fades or shadows that edge to show there is more.
@@ -35,3 +31,4 @@ People see attractive designs as easier to use, and forgive their small problems
 ## Further reading
 
 - [Aesthetic-Usability Effect on Laws of UX](https://lawsofux.com/aesthetic-usability-effect/): the law, its origin, and the research behind it.
+- [The Aesthetic-Usability Effect](https://www.nngroup.com/articles/aesthetic-usability-effect/), Nielsen Norman Group

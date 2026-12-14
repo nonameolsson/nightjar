@@ -5,8 +5,8 @@ People read ambiguous or complex images in their simplest form, because that tak
 ## Apply
 
 - Use simple, recognisable shapes for icons and marks.
-- Build layouts from a few clear shapes and alignments (a grid), not many irregular ones.
-- Give each icon one clear meaning; label icons whose meaning is not universal.
+- Build layouts from a few clear shapes and alignments on a grid, not many irregular ones.
+- Give each icon one clear meaning; label icons whose meaning is not universal (a visible label, or at least an accessible name and a tooltip).
 
 ## Look for
 
@@ -21,11 +21,6 @@ People read ambiguous or complex images in their simplest form, because that tak
 - **Medium**: an icon-only control whose meaning people must guess; a layout whose structure does not read.
 - **Low**: icons or charts more detailed than needed.
 
-## Fix
-
-- Simplify icons; add text labels (visible, or at least an accessible name and a tooltip).
-- Align to a grid; reduce the number of shapes and alignments.
-
 ## Not a violation
 
 - Illustration or brand art where richness is the point and no action depends on reading it.
@@ -33,3 +28,4 @@ People read ambiguous or complex images in their simplest form, because that tak
 ## Further reading
 
 - [Law of Prägnanz on Laws of UX](https://lawsofux.com/law-of-pr%C3%A4gnanz/): the law, its origin, and the research behind it.
+- [The Laws of Figure/Ground, Prägnanz, Closure, and Common Fate](https://www.interaction-design.org/literature/article/the-laws-of-figure-ground-praegnanz-closure-and-common-fate-gestalt-principles-3), Interaction Design Foundation

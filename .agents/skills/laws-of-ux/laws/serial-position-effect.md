@@ -22,10 +22,6 @@ People remember the first and last items in a series best, and the middle worst.
 - **Medium**: important navigation or content sits in the middle position.
 - **Low**: ordering that could better use the start and end.
 
-## Fix
-
-- Reorder: most important first, next action last.
-
 ## Not a violation
 
 - Sequences with a fixed natural order (chronology, steps of a process, alphabetical lists people search by name).
@@ -33,3 +29,4 @@ People remember the first and last items in a series best, and the middle worst.
 ## Further reading
 
 - [Serial Position Effect on Laws of UX](https://lawsofux.com/serial-position-effect/): the law, its origin, and the research behind it.
+- [Serial Position Effect: How to Create Better User Interfaces](https://www.interaction-design.org/literature/article/serial-position-effect-how-to-create-better-user-interfaces), Interaction Design Foundation

@@ -4,9 +4,9 @@ People spend most of their time in other products, so they expect yours to work 
 
 ## Apply
 
-- Use the conventions of the platform and the genre: the logo top-left links home, search looks like search, a gear means settings, × closes.
-- Keep standard keyboard behaviour: Tab moves focus, Enter submits, Esc closes a dialog or menu, arrow keys move within lists and menus, Cmd/Ctrl+K or `/` opens search where the genre uses it.
-- Use native controls (links navigate, buttons act, checkboxes toggle) with their native behaviour.
+- Use the conventions of the platform and the genre: the logo top-left links home, search looks like search, a gear means settings, × closes. Use conventional icons only for their conventional meanings.
+- Keep standard keyboard behaviour: Tab moves focus, Enter submits, Esc closes a dialog or menu, arrow keys move within lists and menus, Cmd/Ctrl+K or `/` opens search where the genre uses it. Dialogs trap focus and return it when they close; browser shortcuts keep working.
+- Use native controls with their native behaviour: `a href` navigates, `button` acts, checkboxes toggle.
 - When you change a convention, do it for a clear gain, and keep the old path working for a while.
 
 ## Look for
@@ -24,12 +24,6 @@ People spend most of their time in other products, so they expect yours to work 
 - **Medium**: familiar icons or controls behave unexpectedly; links and buttons swapped.
 - **Low**: placements that differ from the convention but are easy to find.
 
-## Fix
-
-- Use `a href` for navigation and `button` for actions.
-- Support Esc, focus trap and focus return in dialogs; arrow keys in menus.
-- Use conventional icons for conventional meanings; restore browser shortcuts.
-
 ## Not a violation
 
 - A product-specific pattern that is consistent within the product and taught where it first appears, when no convention exists for the task.
@@ -37,3 +31,4 @@ People spend most of their time in other products, so they expect yours to work 
 ## Further reading
 
 - [Jakob's Law on Laws of UX](https://lawsofux.com/jakobs-law/): the law, its origin, and the research behind it.
+- [Jakob's Law of Internet User Experience](https://www.nngroup.com/videos/jakobs-law-internet-ux/), Nielsen Norman Group

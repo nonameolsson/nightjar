@@ -4,11 +4,12 @@ People focus on what serves their goal and filter out the rest. Anything that lo
 
 ## Apply
 
-- Put critical information where the person is already looking: next to the action it affects, in the flow of the task.
+- Put critical information where the person is already looking: next to the action it affects, inline beside the field or item, with focus moved to it.
 - Make important notices look like content, not like ads or decorative banners (banner blindness).
-- Signal a change of state where it happens and in words, not only with a distant toast or a colour change (change blindness).
+- Signal a change of state where it happens and in words, not only with a distant toast or a colour change (change blindness). Keep toasts for confirmations, give them time to be read, or keep a persistent log.
+- Let one important change happen at a time; two changes at the same moment hide each other.
 - Keep alerts rare, so the ones that appear are read.
-- Move focus to a new error or dialog, and announce live changes to assistive technology (`aria-live`).
+- Announce live changes to assistive technology (`aria-live`).
 
 ## Look for
 
@@ -18,18 +19,13 @@ People focus on what serves their goal and filter out the rest. Anything that lo
 - Errors listed at the top of a long form, out of view of the field.
 - Many alerts and badges at once, so none stands out.
 - Dynamic updates with no `aria-live` region.
+- Two or more changes on screen at the same moment (a list reorders while a banner appears), so the important one is missed.
 
 ## Severity
 
 - **High**: the person misses information that changes what they should do (an error, a failed save, a stopped process).
 - **Medium**: an important notice is easy to miss; a state change is visible only by colour.
 - **Low**: alert fatigue from minor notices.
-
-## Fix
-
-- Show errors and warnings inline, beside the field or item; move focus to them.
-- Add words to state changes; keep toasts for confirmations and give them enough time (or a persistent log).
-- Reduce the number of alerts; style notices as content.
 
 ## Not a violation
 
@@ -39,3 +35,4 @@ People focus on what serves their goal and filter out the rest. Anything that lo
 ## Further reading
 
 - [Selective Attention on Laws of UX](https://lawsofux.com/selective-attention/): the law, its origin, and the research behind it.
+- [Change Blindness in UX: Definition](https://www.nngroup.com/articles/change-blindness-definition/) and [Banner Blindness Revisited](https://www.nngroup.com/articles/banner-blindness-old-and-new-findings/), Nielsen Norman Group

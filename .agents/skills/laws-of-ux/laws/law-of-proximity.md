@@ -4,10 +4,11 @@ Things that are near each other are seen as belonging together. Spacing is group
 
 ## Apply
 
-- Put less space inside a group than between groups: a label closer to its field than to the field above.
-- Place an action next to the thing it acts on.
+- Put less space inside a group than between groups: a label closer to its field than to the field above (for example 4–8 px label to field, 24 px or more between groups of fields).
+- Place an action next to the thing it acts on, and error text directly under its field.
 - Use a spacing scale with clear steps, so "inside a group" and "between groups" are visibly different.
 - Keep a heading closer to the content below it than to the content above.
+- Where a border or background also groups the same elements, Common Region wins over spacing; file a conflict between the two once, under Common Region.
 
 ## Look for
 
@@ -24,11 +25,6 @@ Things that are near each other are seen as belonging together. Spacing is group
 - **Medium**: groups are unclear because spacing is uniform; headings float.
 - **Low**: spacing inconsistent with the scale but readable.
 
-## Fix
-
-- Reduce the space within a group and increase it between groups (for example 4–8 px label-to-field, 24 px or more between fields groups).
-- Move actions beside their targets; put error text directly under its field.
-
 ## Not a violation
 
 - Dense tables where rows rely on alignment and rules rather than spacing.
@@ -36,3 +32,4 @@ Things that are near each other are seen as belonging together. Spacing is group
 ## Further reading
 
 - [Law of Proximity on Laws of UX](https://lawsofux.com/law-of-proximity/): the law, its origin, and the research behind it.
+- [Proximity Principle in Visual Design](https://www.nngroup.com/articles/gestalt-proximity/), Nielsen Norman Group

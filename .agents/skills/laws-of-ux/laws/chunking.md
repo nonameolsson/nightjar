@@ -6,7 +6,7 @@ Breaking information into small, meaningful groups makes it easier to scan, unde
 
 - Split long text with headings, short paragraphs and lists.
 - Split long forms into labelled sections or steps of related fields (contact, address, payment).
-- Format numbers and codes in groups (a card number in fours, a phone number by its local pattern).
+- Format numbers and codes in groups for display (a card number in fours, a phone number by its local pattern), and keep the raw value for copying.
 - Group a dashboard's data by the question each group answers.
 - Make each chunk visibly one unit: spacing, a heading, or a shared region.
 
@@ -24,11 +24,6 @@ Breaking information into small, meaningful groups makes it easier to scan, unde
 - **Medium**: dense unstructured text or flat long forms that slow the task.
 - **Low**: lists or data that would read faster grouped.
 
-## Fix
-
-- Add headings, sections, steps; group numbers and codes for display (keep the raw value for copy).
-- Add spacing or a region around each group.
-
 ## Not a violation
 
 - Values that must be copied exactly, where grouping with spaces would break the copy. Group visually with CSS (letter spacing, `<span>` gaps) and keep the copied text raw.
@@ -36,3 +31,4 @@ Breaking information into small, meaningful groups makes it easier to scan, unde
 ## Further reading
 
 - [Chunking on Laws of UX](https://lawsofux.com/chunking/): the law, its origin, and the research behind it.
+- [How Chunking Helps Content Processing](https://www.nngroup.com/articles/chunking/), Nielsen Norman Group

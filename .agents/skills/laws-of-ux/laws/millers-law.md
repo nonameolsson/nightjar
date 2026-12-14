@@ -1,12 +1,13 @@
 # Miller's Law
 
-People hold only a handful of items (classically 7 ± 2, likely fewer) in working memory at once. Organise content so they need not hold more.
+People hold only a few items in working memory at once. Miller's 1956 figure was 7 ± 2; later work puts it nearer 4 ± 1 chunks (Cowan). Organise content so people need not hold more.
 
 ## Apply
 
 - Group long sets into chunks of a few items, with a heading for each.
-- Break long strings (numbers, codes, keys) into short groups.
-- Do not use "seven" as a hard limit on menus or lists. People scan a visible menu; they do not memorise it. The limit is about what must be held in mind, not what can be shown.
+- Break long strings (numbers, codes, keys) into groups of 3–4.
+- Keep facts people need on screen rather than in their heads (see Working Memory).
+- Leave "seven" out of menu and list limits. People scan a visible menu; they do not memorise it. The limit is about what must be held in mind, not what can be shown.
 
 ## Look for
 
@@ -21,11 +22,6 @@ People hold only a handful of items (classically 7 ± 2, likely fewer) in workin
 - **Medium**: long ungrouped lists people must compare.
 - **Low**: a list that would scan faster with groups.
 
-## Fix
-
-- Add groups and headings; split long strings into groups of 3–4.
-- Keep needed facts on screen (see Working Memory).
-
 ## Not a violation
 
 - A long list that is scanned, searched or sorted rather than memorised, such as a well-labelled table or a searchable menu.
@@ -33,3 +29,4 @@ People hold only a handful of items (classically 7 ± 2, likely fewer) in workin
 ## Further reading
 
 - [Miller's Law on Laws of UX](https://lawsofux.com/millers-law/): the law, its origin, and the research behind it.
+- [The Magical Mystery Four: How is Working Memory Capacity Limited, and Why?](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC2864034/), Nelson Cowan

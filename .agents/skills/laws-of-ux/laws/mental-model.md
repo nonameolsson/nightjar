@@ -4,10 +4,10 @@ People carry a simplified picture of how a system works and act on it. A UI that
 
 ## Apply
 
-- Use the person's own words for things and actions, not the system's internal names.
-- Make each control's effect predictable from how it looks: a toggle applies at once; a form waits for Save. Do not mix the two in one form.
-- Show the state the system is really in, so the person's picture stays right.
-- Keep metaphors honest: a trash can can be emptied and restored from; an archive is not deleted.
+- Use the person's own words for things and actions, one name per concept, not the system's internal names.
+- Make each control's effect predictable from how it looks: a toggle applies at once; a form waits for Save. Use one save model per form, and say it ("Changes save automatically").
+- Show the state the system is really in, truthful and current, so the person's picture stays right.
+- Keep labels and metaphors honest: a trash can can be emptied and restored from; an archive is not deleted.
 - Learn the model from people (interviews, support questions) rather than assuming yours is theirs.
 
 ## Look for
@@ -25,12 +25,6 @@ People carry a simplified picture of how a system works and act on it. A UI that
 - **Medium**: internal jargon or inconsistent names make people translate as they go; mixed save models in one form.
 - **Low**: names that could match the person's words more closely.
 
-## Fix
-
-- Rename to the person's words, one name per concept.
-- Use one save model per form, and say it ("Changes save automatically").
-- Make labels match effects; make state truthful and current.
-
 ## Not a violation
 
 - A deliberate new model, taught where it first appears, when the old model would mislead (for example, explaining that a "draft" pull request is not yet reviewed).
@@ -38,3 +32,4 @@ People carry a simplified picture of how a system works and act on it. A UI that
 ## Further reading
 
 - [Mental Model on Laws of UX](https://lawsofux.com/mental-model/): the law, its origin, and the research behind it.
+- [Mental Models in User Experience Design](https://www.nngroup.com/articles/mental-models/), Nielsen Norman Group

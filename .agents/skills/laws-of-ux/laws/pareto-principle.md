@@ -4,8 +4,8 @@ Roughly 80 per cent of effects come from 20 per cent of causes. In a UI, a few f
 
 ## Apply
 
-- Find the few tasks most people come for, and give them the most prominent, fastest path.
-- Give rare features a place, but a quieter one: a menu, a settings page, a secondary tab.
+- Name the few tasks most people come for, and give them the most prominent, fastest path.
+- Order navigation and actions by use; give rare features a place, but a quieter one: a menu, a settings page, a secondary tab.
 - When fixing UX, fix the problems that affect the most people or the most frequent task first.
 - Use real usage data when there is any; say when you are guessing.
 
@@ -22,12 +22,6 @@ Roughly 80 per cent of effects come from 20 per cent of causes. In a UI, a few f
 - **Medium**: a frequent task takes more steps than a rare one; prominence does not follow use.
 - **Low**: ordering that could better follow use.
 
-## Fix
-
-- Name the top tasks of the screen; promote them, demote the rest.
-- Reorder navigation and actions by frequency.
-- Prioritise fixes by reach and frequency.
-
 ## Not a violation
 
 - A rare but critical action (recovery, export before deletion) that is prominent where it is needed. Rarity is not the only measure; consequence counts too.
@@ -35,3 +29,4 @@ Roughly 80 per cent of effects come from 20 per cent of causes. In a UI, a few f
 ## Further reading
 
 - [Pareto Principle on Laws of UX](https://lawsofux.com/pareto-principle/): the law, its origin, and the research behind it.
+- [Prioritize Quantitative Data with the Pareto Principle](https://www.nngroup.com/articles/pareto-principle/), Nielsen Norman Group

@@ -5,9 +5,10 @@ Elements joined by a visual connection (a line, an arrow, a shared frame) are se
 ## Apply
 
 - Connect the steps of a sequence with a line (a stepper, a timeline).
-- Join related controls into one connected unit (a segmented control, a button group).
+- Join related controls into one connected shape (a segmented control, a button group).
 - Draw connectors between related items in diagrams and flows; let the connection carry the relation, not just placement.
 - Connect a tooltip or popover to its anchor with a pointer.
+- Remove decorative lines that cross groups and suggest relations that are not there.
 
 ## Look for
 
@@ -22,11 +23,6 @@ Elements joined by a visual connection (a line, an arrow, a shared frame) are se
 - **Medium**: sequence or dependency is unclear without connection.
 - **Low**: grouping that a connection would make clearer.
 
-## Fix
-
-- Add connectors for sequences and dependencies; remove decorative lines that cross groups.
-- Join grouped controls into one connected shape.
-
 ## Not a violation
 
 - Items whose relation is already clear from proximity or region, where a connector would add noise.
@@ -34,3 +30,4 @@ Elements joined by a visual connection (a line, an arrow, a shared frame) are se
 ## Further reading
 
 - [Law of Uniform Connectedness on Laws of UX](https://lawsofux.com/law-of-uniform-connectedness/): the law, its origin, and the research behind it.
+- [Laws of Proximity, Uniform Connectedness, and Continuation](https://www.interaction-design.org/literature/article/laws-of-proximity-uniform-connectedness-and-continuation-gestalt-principles-2), Interaction Design Foundation
