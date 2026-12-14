@@ -30,7 +30,7 @@ function onTracker(id: ItemId, links: Links): Html {
 	const href = links.issue(id);
 	if (href === null) return html``;
 	const where = links.tracker ?? 'the Tracker';
-	return html`<p><a class="act ext" href="${escape(href)}" ${EXTERNAL}>Open ${escape(idText(id))} on ${escape(where)}</a></p>`;
+	return html`<p><a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="tracker">Open ${escape(idText(id))} on ${escape(where)}</a></p>`;
 }
 
 const title = (id: ItemId, text: string, links: Links) =>

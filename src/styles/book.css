@@ -1,0 +1,23 @@
+.book { margin: var(--space-3) 0 0; }
+.book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: var(--space-2) 0 var(--space-2) var(--space-6); position: relative; }
+.book > li:first-child { border-top: 0; }
+.book > li::before { background: var(--gray); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; left: 4px; position: absolute; top: 14px; width: 6px; }
+.book > li.review::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
+.book > li.session::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
+.book > li.handed::before { background: linear-gradient(var(--on-fill), var(--on-fill)) 6px 3px / 2px 5px no-repeat, linear-gradient(var(--on-fill), var(--on-fill)) 6px 9px / 2px 2px no-repeat, var(--ask); height: 14px; left: 0; top: 10px; width: 14px; }
+.book > li.live::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); box-shadow: inset 0 0 0 1.5px var(--bg); height: 14px; left: 0; top: 13px; width: 14px; }
+.book > li > p { font-size: var(--text-sm); margin: 0; }
+.book time { color: var(--muted); font-size: var(--text-xs); margin-right: var(--space-2); }
+.book .when { margin: 0 0 var(--space-1_5); }
+.book .run { border: 0; border-radius: 0; margin: 0; padding: 0; }
+#feature .book .run { border-top: 0; margin-top: 0; padding-top: 0; }
+.book .axes, .book .axis-sessions { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.book .axes > li { border-top: 1px solid var(--line); margin: var(--space-2) 0 0; padding: var(--space-2) 0 0 var(--space-3); }
+.book .axes > li > p { font-size: var(--text-sm); margin: 0; }
+.book .axes small { color: var(--muted); font-size: var(--text-xs); margin-left: var(--space-1); }
+.book .axis-summary { color: var(--muted); margin-top: var(--space-0_5); }
+.book .axis-sessions > li { padding: var(--space-1_5) 0 0; }
+.book .label { color: var(--blue-ink); font-weight: 600; margin-right: var(--space-1_5); }
+.book summary { color: var(--muted); cursor: pointer; font-size: var(--text-xs); min-height: 24px; padding: var(--space-1) 0 var(--space-0_5); }
+.book summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.book pre { max-height: 24rem; }

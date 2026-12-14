@@ -1,0 +1,72 @@
+/* a Mat is a column on a quiet field of Surface 2, its Standing told by the mark and name at its head; its cards sit on Paper */
+/* a Mat's field takes a breath of its Standing's hue over Surface 2, so the eye finds a column by colour as well as by its mark and name */
+.mat { background: color-mix(in oklab, var(--h) 5%, var(--surface-2)); border: 1px solid transparent; border-radius: 10px; padding: var(--space-1_5) var(--space-1_5) var(--space-2); }
+/* a count is a small pill in its Standing's hue: the wash under it, the figure in the hue drawn toward Ink so it keeps 4.5:1 in both schemes */
+.tally, .gn { background: color-mix(in oklab, var(--h) 14%, var(--bg)); border-radius: 6px; color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 600; line-height: 18px; min-width: 20px; padding: 0 var(--space-1_5); text-align: center; }
+.mat .sentence { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+.mat button.fold { background: none; border-color: transparent; }
+.mat button.fold:hover { background: var(--surface-3); border-color: transparent; color: var(--ink); }
+.mat .tab { padding: 0 var(--space-1) 0 var(--space-1_5); }
+:is(.mat, .band) .entry { border-color: var(--line); }
+:is(.mat, .band) .entry:hover { border-color: var(--line-strong); }
+/* On a Today card the next mover, its mark and its word, sits in the card's top right corner, so it never falls onto a line of its own; the card's clock gives it room. A Board row says it at the end of its second line instead */
+.band .entry { position: relative; }
+.band .entry .now .mover { gap: 5px; margin: 0; position: absolute; right: 14px; top: 13px; }
+.band .entry .now:has(> .mover:only-child) { height: 0; margin-top: calc(-1 * var(--space-2)); }
+.band .entry:has(.now > .mover.you) .clock { padding-right: var(--space-10); }
+.band .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }
+/* A Shelf row's clock holds its date and the Go, and a Pull request row's its Open pull request and the run's time and cost: the two 12px apart, the second wrapping under the first where the row is narrow */
+.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); text-align: left; }
+.mat:is([data-state="shelf"], [data-state="pull"]) .clock a.act, .band .entry.pull .clock a.act { margin-left: 0; }
+.entry.pull .clock > span { white-space: nowrap; }
+/* a Merged card's link and when it merged sit 12px apart, as a Pull request card's do */
+.now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+/* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
+.mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
+/* The Board: each Mat's Features as one ledger on Paper inside the Mat's wash, not a card each. One row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's words and the next mover on a second line, its clock and action at the row's end, its Tickets' marks and count in one strip under it. The ledger's edge takes the Mat's hue, so the Standing still owns its region; a row draws no coloured edge of its own. A Mat with nothing in it says none on its wash, with no ledger. The first row's Hairline is clipped by the ledger's edge */
+.mat .lines { display: grid; gap: var(--space-1_5); grid-template-columns: minmax(0, 1fr); margin-top: var(--space-1); padding: 0; }
+.mat .lines:not(:has(.entry)) { background: none; border: 0; margin-top: 0; }
+.mat .lines > :not(.entry) { margin: 0; padding: var(--space-1_5) var(--space-3); }
+.mat .lines:not(:has(.entry)) > .empty { padding: var(--space-1) var(--space-0_5); }
+.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { align-items: baseline; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-card); gap: var(--space-1) var(--space-4); grid-template-areas: "who clock" "now clock" "under under" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; margin: 0; padding: var(--space-2_5) var(--space-3); transition: border-color 120ms ease-out; }
+.mat[data-state] .entry:hover { background: var(--bg); border-color: var(--line-strong); }
+.mat .entry > .who { column-gap: var(--space-1_5); font-size: var(--text-md); }
+.mat .entry > .who > b { display: inline; flex-basis: auto; font-size: var(--text-xs); margin: 0; }
+.mat .now { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-2_5); }
+.mat .now p { margin: 0; }
+.mat .now .mover { order: 9; }
+.mat .now p.ticket-title, .mat .now p.ticket-now { flex-basis: 100%; }
+.mat .entry.building .now .label:has(.ring) ~ :is(p.ticket-title, p.ticket-now) { padding-left: var(--space-5); }
+.mat .clock { align-self: start; }
+/* a Shelf row's only words are who moves next: they stand before its date and Go */
+.mat[data-state="shelf"] .entry { grid-template-areas: "who now clock" "eggs eggs eggs"; grid-template-columns: minmax(0, 1fr) auto auto; }
+/* a Feature handed back in Pull request reads its Cause before its Answer, as a Waiting on you row does */
+.mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock"; grid-template-columns: minmax(0, 1fr); }
+.mat[data-state="shelf"] .now { align-self: start; }
+.mat .under > p { color: var(--muted); }
+.mat .under > :is(.causelabel, .cause) { color: var(--ink); }
+/* its Tickets, their count and the Steps bar in one strip; the Steps bar's names, the Workflow's Steps and the cost split are in the drawer and the Logbook, and each segment keeps its words for a screen reader and its title */
+.mat .entry .eggcell { align-items: center; border-top: 0; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-2); padding-top: var(--space-0_5); }
+.mat .eggcell .meta { color: var(--muted); margin: 0; }
+.mat .eggcell .stepsbar.named { gap: var(--space-0_5); margin: 0; }
+.mat .eggcell .stepsbar.named .segname { display: none; }
+.mat .eggcell .stepsbar.named .seg { width: 18px; }
+.mat .eggcell .wfsteps { display: none; }
+.mat .entry > details.cost { grid-column: 1 / -1; }
+/* a Waiting on you row keeps its reason, Cause and Next step under its line in full: they are the person's move. Its what to do sits beside its reason, and a Cause's name leads its words on one line */
+.mat .now button.why span { flex-basis: auto; padding: var(--space-0_5) 0 0 var(--space-1_5); }
+.mat .under > :is(.causelabel, .cause) { display: inline; }
+.mat .under > .causelabel { margin-right: var(--space-1_5); }
+.mat .under > .nexts { margin: var(--space-0_5) 0 0; }
+/* a Pull request row is two lines: its title, then draft or published, the one worst fact and how long ago it opened, set apart by space alone, so no separator is left at a line's start or end; its one action under them. Its runs, time and cost, Tickets and Steps bar are in the drawer */
+.facts.status { gap: var(--space-0_5) var(--space-3); }
+.facts.status .unsure { color: var(--muted); }
+/* a Feature handed back with its pull request open (docs/adr/0042) leads with its Cause beside Waiting on you's diamond, its why under it in Muted, then Answer before the pull request */
+.ask-mark { background: var(--ask); border-radius: 1px; display: inline-block; flex: none; height: 8px; margin: 0 var(--space-2) 1px 1px; transform: rotate(45deg); vertical-align: middle; width: 8px; }
+.mat .entry.pull .under > p { font-size: var(--text-xs); }
+.mat .entry.pull .under > .causelabel { display: block; font-weight: 600; margin: 0; }
+.mat .entry.pull .under > .cause { color: var(--muted); display: block; font-weight: 400; padding-left: 17px; }
+.mat .lines > p.also { color: var(--ink); font-size: var(--text-xs); font-weight: 500; }
+.mat .lines:not(:has(.entry)) > p.also { padding: var(--space-1) var(--space-0_5) 0; }
+/* inside the Pull request and Merged Mats a row needs no Standing word of its own: the Mat's head says it, and its facts lead the line */
+.mat:is([data-state="pull"], [data-state="merged"]) .now > .label { display: none; }

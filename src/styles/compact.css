@@ -1,0 +1,60 @@
+@media (max-width: 1099px) {
+	body { background-color: var(--bg); grid-template-areas: "side" "top" "main"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+	/* the panel fills the window: no inset, no radius, no shadow; the bar and the head are ruled off by Hairlines */
+	#top, .pagebar, #scroll, .side + #scroll { border: 0; border-radius: 0; box-shadow: none; grid-row: auto; margin: 0; }
+	#top, .pagebar { border-bottom: 1px solid var(--line); }
+	.side { align-items: center; border-bottom: 1px solid var(--line); flex-direction: row; gap: var(--space-4); min-height: 44px; overflow: visible; padding: var(--space-1_5) var(--gut); }
+	.side :is(a[data-view], .side-pages a, a.away, .side-repos a)::before { content: none; }
+	.theme { margin: 0; }
+	.mark { flex: none; padding: 0; }
+	/* one row that scrolls sideways where it does not fit, never a second line; its padding keeps the focus ring inside the scroll, and it holds what is placed in it (a link's words for a screen reader), so nothing in it widens the page */
+	.side-in { align-items: center; flex-direction: row; gap: var(--space-0_5); margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px var(--space-0_5); position: relative; scrollbar-width: thin; }
+	.side-in .side-h { display: none; }
+	.side ul, .side-foot { align-items: center; display: flex; flex-direction: row; }
+	/* the repos are one select in the row, so a bare name is never taken for a view and Workflows and the links elsewhere stay in the row's reach */
+	.side-repos { display: none; }
+	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: none; font: inherit; font-size: var(--text-sm); height: 28px; max-width: 12rem; padding: 0 var(--space-1_5); }
+	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.side a { flex: none; }
+	.side-pages { margin-left: auto; }
+	.side .side-pages { margin-top: 0; }
+	.side-foot { flex-direction: row; gap: var(--space-2); margin-top: 0; padding-top: 0; }
+	/* a row that runs on past an edge fades there, so the cut-off entry reads as more to scroll to: a mask, not a shadow or a hue */
+	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
+	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
+	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
+}
+/* the Handbook's sidebar in the top bar: the head's links join its row, then Search and the Contents, a button naming the open Article that opens them as a sheet under it */
+@media (max-width: 1099px) {
+	.side a.hb-back, .side a.hb-home { flex: none; }
+	.hb-side { overflow: visible; position: relative; }
+	.hb-head { display: contents; }
+	/* where the bar runs short the Contents button's Article name gives way first, then the row of links, which scrolls */
+	.hb-head .side-in { flex: 0 1 auto; }
+	.hb-search-open { flex: none; margin-left: auto; }
+	.hb-toc { display: block; flex: 0 1000 auto; margin: 0; min-width: 0; overflow: visible; padding: 0; }
+	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: var(--space-2); height: 30px; list-style: none; max-width: 22rem; min-width: 0; overflow: hidden; padding: 0 var(--space-2_5) 0 var(--space-2); user-select: none; white-space: nowrap; }
+	.hb-toc-word { flex: none; }
+	.hb-toc > summary::-webkit-details-marker { display: none; }
+	.hb-toc > summary::before { background: currentColor; color: var(--muted); content: ""; flex: none; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h7.5M6 8h7.5M6 12h7.5'/%3E%3Ccircle cx='3' cy='4' r='.75' fill='black'/%3E%3Ccircle cx='3' cy='8' r='.75' fill='black'/%3E%3Ccircle cx='3' cy='12' r='.75' fill='black'/%3E%3C/svg%3E") center / 16px 16px no-repeat; width: 16px; }
+	/* the open Article's name gives way before the section being read, each ending on an ellipsis where it runs short */
+	.hb-toc-at { color: var(--muted); display: flex; font-weight: 400; min-width: 0; }
+	.hb-toc-name { flex: 0 1000 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis; }
+	.hb-toc-in { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+	.hb-toc-in:empty { display: none; }
+	.hb-toc > summary:hover { background: var(--side-hover); }
+	.hb-toc[open] > summary { background: var(--side-on); }
+	.hb-toc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.hb-sheet { --hb-bg: var(--surface-2); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); display: block; max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-2_5); position: absolute; right: var(--gut); scroll-padding-block-end: 56px; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); z-index: 20; }
+	.hb-foot { --hb-foot-bg: var(--surface-2); }
+	/* the bar lays its lists out as a row; the sheet's stay a column */
+	.side .hb-sheet ul { display: block; }
+	.side .hb-sheet a { flex: none; }
+}
+/* between a phone and a wide window the Contents button gives its word's room to the Article and the section it names; its drawn list says what it is, and a screen reader still hears Contents */
+@media (761px <= width < 1100px) {
+	.hb-toc > summary:has(.hb-toc-at) .hb-toc-word { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+	.hb-toc-sep { display: none; }
+	.hb-toc > summary { max-width: 26rem; }
+	.hb-toc-name { min-width: 7em; }
+}

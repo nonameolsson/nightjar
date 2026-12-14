@@ -56,6 +56,14 @@ describe('designMoves', () => {
 		expect(verdict.message).toContain('DESIGN.md');
 	});
 
+	it('fails a change to a CSS file of the stylesheet alone, naming it', () => {
+		const root = repo();
+		commit(root, { 'src/styles/board.css': '.mat { gap: 0; }\n' });
+		const verdict = designMoves(root, 'main');
+		expect(verdict.ok).toBe(false);
+		expect(verdict.message).toContain('src/styles/board.css');
+	});
+
 	it('passes a change to both', () => {
 		const root = repo();
 		commit(root, {

@@ -1,13 +1,29 @@
 // The Handbook in `nightjar ui` (GLOSSARY.md): the Articles shipped with Nightjar, shown at /handbook with a sidebar of their own, and How this works, the box a page's ? button opens, read from them (src/handbook/handbook.ts). The page explains none of its marks in place; this is where it says what they mean.
 import { posix } from 'node:path';
 import { escape, html, joinHtml, type Html } from './html.js';
-import { HANDBOOK_PATH, handbookHref, sectionOf, type Handbook } from './handbook/handbook.js';
+import {
+	HANDBOOK_PATH,
+	handbookHref,
+	handbookEntries,
+	sectionOf,
+	type Handbook
+} from './handbook/handbook.js';
+import { searchFor, segmentsOf, type SearchEntry } from './handbook/search.js';
 import { PICTURES_URL, pictureFiles } from './handbook/pictures.js';
-import { plain, type Article } from './handbook/reader.js';
+import { plain, type Article, type Inline } from './handbook/reader.js';
 import { blocksHtml, inlineHtml, type Render } from './handbook/render.js';
 import { EXTERNAL } from './ui-links.js';
 
 const GITHUB = 'https://github.com/nonameolsson/nightjar';
+
+// what Search's field asks for, by the things a reader comes with
+const SEARCH_PLACEHOLDER = 'Search for a command, key, Signal or question';
+
+// the most results the missing page shows for the name asked for
+const FOUND_ON_MISSING = 5;
+
+/** An Article's situation as the sidebar says it: the index's words ("you are setting up your machine") after "When". */
+export const whenSaid = (when: string): string => `When ${when}`;
 
 // every place a ? button stands: each view of the page, and each page of its own
 export const HOW_VIEWS = [
@@ -54,15 +70,19 @@ export function backOf(from: string | null): string {
 	return from;
 }
 
-// The way back's words, named by the page it leads to.
-function backWords(from: string): string {
+// The place the way back leads to, as its words name it after "Back to".
+function backPlace(from: string): string {
 	const view = /^\/(?:\?[^#]*)?#([a-z]+)/.exec(from)?.[1];
 	const named = HOW_VIEWS.find((v) => v === view);
-	if (named !== undefined) return `Back to ${HOW_AT[named].said.replace(/^the /, '')}`;
-	if (from.startsWith('/workflows')) return 'Back to Workflows';
-	if (from.startsWith('/features/')) return 'Back to the Logbook';
-	if (from.startsWith('/sessions/')) return 'Back to the Session';
-	return 'Back to the page';
+	if (named !== undefined) return HOW_AT[named].said.replace(/^the /, '');
+	if (from.startsWith('/workflows')) return 'Workflows';
+	const feature = /^\/features\/(\d+)/.exec(from)?.[1];
+	if (feature !== undefined) return `Feature #${feature}`;
+	if (from.startsWith('/features/')) return 'the Logbook';
+	if (from.startsWith('/sessions/')) return 'the Session';
+	// the page opens on Today where no view is named
+	if (/^\/(?:\?[^#]*)?$/.test(from)) return 'Today';
+	return 'the page';
 }
 
 const withFrom = (href: string, from: string): string => {
@@ -102,6 +122,10 @@ export const howButton = (place: HowPlace, view = false): Html =>
 export const articleName = (title: string): string =>
 	/^the /i.test(title) ? `the ${title.slice(4)} Article` : `the ${title} Article`;
 
+// A place with an icon and a hue of its own: a view, or the Workflows page
+const placed = (place: HowPlace): boolean =>
+	place !== 'logbook' && place !== 'session' && place !== 'compare';
+
 export function howBox(handbook: Handbook | null, place: HowPlace, from: string): Html {
 	const at = HOW_AT[place];
 	const article = handbook?.articles.get(at.slug);
@@ -114,19 +138,48 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 		(h) => html`<li><a href="${escape(href(h.anchor))}">${escape(h.text)}</a></li>`
 	);
 	const title = howTitle(place);
-	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title">${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
+	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
 }
 
 export interface HandbookPage {
 	readonly status: 200 | 404;
 	readonly title: string;
-	// the sidebar in place of the page's own: the way back, then every Article by group, the open one's sections under it; where the sidebar is a top bar (below 1100px) the groups are a popover its Contents button opens, which on a phone also holds the Handbook's own link, as the bar has no room for it
+	// the sidebar in place of the page's own: the way back, the Handbook and Search, then the Contents (every Article by group, the open one's sections under it), which a narrow window opens from a button, and the theme switch
 	readonly side: Html;
 	readonly main: Html;
+	// the Search dialog the sidebar's button opens: after the content, outside the sidebar, so the sidebar's narrow layout never reaches it
+	readonly dialog: Html;
+	// what Search looks through (src/handbook/search.ts): every Article and its headings, each address keeping the way back
+	readonly search: readonly SearchEntry[];
 }
 
-/** The Handbook's page of an Article ('' for its index), its way back leading to `from`. */
-export function handbookPage(handbook: Handbook | null, slug: string, from: string): HandbookPage {
+// a group's label id in the sidebar, from its name
+const groupId = (name: string): string =>
+	`hb-g-${name
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-|-$/g, '')}`;
+
+// A title or a heading as the sidebar shows it: its code spans kept (`nightjar ui` is a command, not a name), every other mark and link its words alone, as it sits inside a link of its own.
+function codeOnly(text: readonly Inline[]): Html {
+	return joinHtml(
+		text.map((i) =>
+			i.kind === 'text'
+				? escape(i.text)
+				: i.kind === 'code'
+					? html`<code>${escape(i.text)}</code>`
+					: codeOnly(i.children)
+		)
+	);
+}
+
+/** The Handbook's page of an Article ('' for its index), its way back leading to `from`; `foot` is what stands at the sidebar's foot, the page's theme switch. */
+export function handbookPage(
+	handbook: Handbook | null,
+	slug: string,
+	from: string,
+	foot: Html = html``
+): HandbookPage {
 	const back = backOf(from);
 	const article = handbook?.articles.get(slug);
 	const current = (s: string) => (s === slug ? html` aria-current="page"` : '');
@@ -134,7 +187,7 @@ export function handbookPage(handbook: Handbook | null, slug: string, from: stri
 		joinHtml(
 			a.blocks.flatMap((b) =>
 				b.kind === 'heading' && b.level === 2
-					? [html`<li><a href="#${escape(b.anchor)}">${escape(plain(b.text))}</a></li>`]
+					? [html`<li><a href="#${escape(b.anchor)}"><span>${codeOnly(b.text)}</span></a></li>`]
 					: []
 			)
 		);
@@ -142,30 +195,93 @@ export function handbookPage(handbook: Handbook | null, slug: string, from: stri
 		handbook === null
 			? html``
 			: joinHtml(
-					handbook.groups.map(
-						(g) =>
-							html`<p class="hb-group">${escape(g.name)}</p><ul>${joinHtml(
-								g.items.map((i) => {
-									const open = i.slug === slug ? handbook.articles.get(i.slug) : undefined;
-									return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${current(i.slug)}>${escape(i.title)}</a>${open === undefined ? '' : html`<ul class="hb-sections">${sections(open)}</ul>`}</li>`;
-								})
-							)}</ul>`
-					)
+					handbook.groups.map((g) => {
+						const id = groupId(g.name);
+						return html`<p class="hb-group" id="${escape(id)}">${escape(g.name)}</p><ul aria-labelledby="${escape(id)}">${joinHtml(
+							g.items.map((i) => {
+								const open = i.slug === slug ? handbook.articles.get(i.slug) : undefined;
+								const nest = open === undefined ? '' : sections(open);
+								// its situation: the open Article's under its name, every other's under its name while it has the keyboard's focus or the pointer, and each its link's description
+								const said = i.when === '' ? '' : whenSaid(i.when);
+								const when =
+									said === ''
+										? ''
+										: html`<span class="${i.slug === slug ? 'hb-when' : 'hb-when hb-later'}" id="hb-w-${escape(i.slug)}">${escape(said)}</span>`;
+								return html`<li><a href="${escape(withFrom(handbookHref(i.slug), back))}"${said === '' ? '' : html` title="${escape(said)}" aria-describedby="hb-w-${escape(i.slug)}"`}${current(i.slug)}><span>${codeOnly(i.name)}</span></a>${when}${nest === '' ? '' : html`<ul class="hb-sections" id="hb-on-page" aria-label="On this page">${nest}</ul>`}</li>`;
+							})
+						)}</ul>`;
+					})
 				);
-	const side = html`<nav class="side hb-side" aria-label="Handbook"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}">${escape(backWords(back))}</a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a><button type="button" class="hb-contents" popovertarget="hb-groups">Contents</button><div class="hb-groups" id="hb-groups" popover><a class="hb-index" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a>${groups}</div></div></nav>`;
-	if (handbook === null || article === undefined)
+	const named = article === undefined || slug === '' ? '' : plain(article.title);
+	// a keyboard's way past the other Articles to the open one's sections
+	const skip =
+		article === undefined || !article.blocks.some((b) => b.kind === 'heading' && b.level === 2)
+			? ''
+			: html`<a class="hb-skip skip" href="#hb-on-page">Skip to this Article's sections</a>`;
+	// The Contents: shut in the markup, shown where the window is wide by the stylesheet (and the script), a button that opens them as a sheet where it is not (src/browser/handbook.ts); the button names the open Article
+	const contents =
+		handbook === null
+			? html``
+			: html`<details class="hb-toc"><summary><span class="hb-toc-word">Contents</span>${named === '' ? '' : html`<span class="hb-toc-at"><span class="hb-toc-sep"> · </span><span class="hb-toc-name">${escape(named)}</span><span class="hb-toc-in"></span></span>`}</summary><div class="hb-sheet"><div class="hb-groups">${skip}${groups}</div>${foot === '' ? '' : html`<div class="side-foot hb-foot">${foot}</div>`}</div></details>`;
+	// Search, the docs site's own (src/handbook/search.ts): a button the script shows, as it does nothing without it, and the dialog it opens
+	const search =
+		handbook === null
+			? html``
+			: html`<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the Handbook" hidden><span class="hb-search-word">Search</span><kbd>/</kbd></button>`;
+	const dialog =
+		handbook === null
+			? html``
+			: html`<dialog class="hb-search" aria-label="Search the Handbook"><div class="hb-search-head"><input type="search" placeholder="${SEARCH_PLACEHOLDER}" aria-label="Search the Handbook" role="combobox" aria-expanded="false" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><p class="hb-lead" hidden></p><ul id="hb-results" role="listbox" aria-label="Results" tabindex="-1"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-foot"><span class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to <span class="hb-esc">close</span></span><span class="hb-count" aria-hidden="true"></span></p></dialog>`;
+	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}"><span><span class="hb-back-to">Back to </span>${escape(backPlace(back))}</span></a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}</nav>`;
+	const found =
+		handbook === null
+			? []
+			: handbookEntries(handbook).map((e) => {
+					const hash = e.url.indexOf('#');
+					return {
+						...e,
+						url:
+							withFrom(hash < 0 ? e.url : e.url.slice(0, hash), back) +
+							(hash < 0 ? '' : e.url.slice(hash))
+					};
+				});
+	// the words of an Article's name nobody wrote: the missing page shows what Search finds for them, and offers Search for more
+	const asked = slug.replace(/[-_/.]+/g, ' ').trim();
+	if (handbook === null || article === undefined) {
+		const got =
+			handbook === null || asked === '' ? null : searchFor(found, asked, FOUND_ON_MISSING);
+		const hits =
+			got === null || got.total === 0
+				? ''
+				: html`<p>Closest to “${escape(asked)}”:</p><ul class="hb-found">${joinHtml(
+						got.hits.map(
+							(h) =>
+								html`<li><a href="${escape(h.entry.url)}">${joinHtml(
+									segmentsOf(h.entry.text, [], h.entry.code ?? []).map((run) =>
+										run.code ? html`<code>${escape(run.text)}</code>` : escape(run.text)
+									)
+								)}</a>${h.entry.kind === 'heading' ? html`<small> · ${escape(h.entry.article)}</small>` : ''}</li>`
+						)
+					)}</ul>`;
 		return {
 			status: 404,
 			title: 'nightjar: Not in the Handbook',
 			side,
-			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p></article>`
+			dialog,
+			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p>${hits}${got === null ? '' : html`<p><button type="button" class="hb-find" data-find="${escape(asked)}" hidden>${got.total > got.hits.length ? 'See every result' : 'Search the Handbook'} for “${escape(asked)}”</button></p>`}</article>`,
+			search: found
 		};
+	}
 	const r = handbookRender(handbook, article, back);
 	const [anchor = ''] = article.anchors;
+	// the index is the Handbook itself, by the name its sidebar link and GLOSSARY.md give it, whatever the docs site calls its front page
+	const heading = slug === '' ? html`Handbook` : inlineHtml(article.title, r);
 	return {
 		status: 200,
-		title: `nightjar: ${plain(article.title)}`,
+		title: `nightjar: ${slug === '' ? 'Handbook' : plain(article.title)}`,
 		side,
-		main: html`<article class="prose"><h1 id="${escape(anchor)}">${inlineHtml(article.title, r)}</h1>${blocksHtml(article.blocks, r)}</article>`
+		dialog,
+		main: html`<article class="prose"><h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(article.blocks, r)}</article>`,
+		search: found
 	};
 }

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckResult } from './check.js';
-import type { ChangeRequest, CodeHost, Feedback, Pull, PullCommit } from './code-host.js';
+import type {
+	ChangeRequest,
+	ChoiceQuestion,
+	CodeHost,
+	Feedback,
+	Pull,
+	PullCommit
+} from './code-host.js';
 import type { FeedbackOutcome, FeedbackRequest } from './coding-agent.js';
 import type { CutState } from './cut.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -17,6 +24,7 @@ import {
 	feedbackRounds,
 	feedbackSection,
 	newRequest,
+	settledOf,
 	replyText,
 	thrownAwayAsk,
 	type FeedbackRoundEnd,
@@ -774,5 +782,105 @@ describe('feedbackRound', () => {
 				{ kind: 'feedbackRound', end: 'stopped', why: 'stopped by a person' }
 			]);
 		});
+	});
+});
+
+const CHOICES = [
+	{ letter: 'A', label: 'Accept the gap', consequence: 'It stays.', recommended: true },
+	{
+		letter: 'B',
+		label: 'Write the entry.',
+		consequence: 'The Queue writes it.',
+		recommended: false
+	}
+];
+
+const pickOn = (question: string, id: string, letter: string, note = ''): Feedback => ({
+	id,
+	kind: 'comment',
+	author: 'bea',
+	body: `${letter} ${note}`,
+	at: '2026-01-01T00:00:00Z',
+	trusted: true,
+	pick: { question, letter, note }
+});
+
+const asked = (id: string, problem: string, pick?: Feedback): ChoiceQuestion => ({
+	id,
+	problem,
+	choices: CHOICES,
+	...(pick === undefined ? {} : { pick })
+});
+
+describe('the issues a person settled', () => {
+	it('are those whose latest pick a commit answered, with the Choice, the note, who picked it and the commit', () => {
+		const settled = settledOf(
+			[asked('comment:1', 'Gap?', pickOn('comment:1', 'comment:5', 'B', 'keep the log line'))],
+			new Map([['comment:5', 'abc1234']])
+		);
+		expect(settled).toEqual([
+			{
+				problem: 'Gap?',
+				choice: CHOICES[1],
+				note: 'keep the log line',
+				by: 'bea',
+				commit: 'abc1234'
+			}
+		]);
+	});
+
+	it('leave out an issue with no pick, and one whose pick no commit answered yet', () => {
+		const settled = settledOf(
+			[
+				asked('comment:1', 'No pick?'),
+				asked('comment:2', 'Not answered?', pickOn('comment:2', 'comment:6', 'A'))
+			],
+			new Map([['comment:5', 'abc1234']])
+		);
+		expect(settled).toEqual([]);
+	});
+
+	it('keep the pick the first round answered when a later reply in its thread reads as another pick, answered by a later round or not', () => {
+		const answered = pickOn('comment:1', 'comment:5', 'B', 'keep the log line');
+		const later = {
+			...pickOn('comment:1', 'comment:7', 'A', 'quick question'),
+			at: '2026-01-02T00:00:00Z'
+		};
+		const question = { ...asked('comment:1', 'Gap?', later), picks: [answered, later] };
+		for (const answeredBy of [
+			new Map([['comment:5', 'abc1234']]),
+			new Map([
+				['comment:5', 'abc1234'],
+				['comment:7', 'def5678']
+			])
+		]) {
+			expect(
+				settledOf([question], answeredBy).map((s) => [s.choice.letter, s.note, s.commit])
+			).toEqual([['B', 'keep the log line', 'abc1234']]);
+		}
+	});
+
+	it('leave out an issue whose pick names a letter it has no Choice for', () => {
+		const settled = settledOf(
+			[asked('comment:1', 'Gap?', pickOn('comment:1', 'comment:5', 'D'))],
+			new Map([['comment:5', 'abc1234']])
+		);
+		expect(settled).toEqual([]);
+	});
+
+	it('list an issue two Reviews both raised once, as the later settled it', () => {
+		const settled = settledOf(
+			[
+				asked('comment:1', 'Gap?', pickOn('comment:1', 'comment:5', 'A')),
+				asked('comment:9', 'Gap?', pickOn('comment:9', 'comment:12', 'B'))
+			],
+			new Map([
+				['comment:5', 'abc1234'],
+				['comment:12', 'def5678']
+			])
+		);
+		expect(settled.map((s) => [s.problem, s.choice.letter, s.commit])).toEqual([
+			['Gap?', 'B', 'def5678']
+		]);
 	});
 });

@@ -1,7 +1,7 @@
 // The `nightjar` command.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, uptime } from 'node:os';
 import { INTAKE_USAGE, parseArgs, platformProblem, usageFor, USAGE, type Args } from './args.js';
 import {
 	buildFeature,
@@ -68,6 +68,7 @@ import { oneRepo } from './repo-line.js';
 import { ownerLockRefusal, takeOwnerLock } from './owner-lock.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
+import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
 import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
@@ -168,10 +169,12 @@ export interface Host {
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
 	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
 	readonly now?: () => Date;
-	// whether a pid is alive, for `nightjar logbook --follow` and an owner-wide run's lock; the machine's own answer unless a spec passes one
+	// whether a pid is alive, for `nightjar logbook --follow`, the run lock and an owner-wide run's lock (whether its holder still runs); the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
-	// the pid an owner-wide run's lock names; the process's own unless a spec passes one
+	// the pid the run lock and an owner-wide run's lock record for this run; this process's own unless a spec passes one, so a spec does not hang on the pid its worker happens to have
 	readonly pid?: number;
+	// when the machine last started (epoch ms), for the run lock; the machine's own unless a spec passes one
+	readonly bootedAt?: number;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
 	readonly followPoll?: () => Promise<void>;
 }
@@ -305,13 +308,45 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
-	// An owner-wide run (docs/adr/0026) holds its owner for its whole life, so no second one on this machine races it to a Feature. A lock a dead run left is taken over; a refusal names the run that holds the owner.
+	// the HOME the command is given, as the Claude login and config.json are read under it
+	const homeDir = env.HOME ?? homedir();
+	const homeName = ready.adapters.repoName ?? ready.adapters.repo;
+	// one building run per person (docs/adr/0022): taken before anything is claimed, given back when the run ends, whatever ends it
+	const now = (host.now ?? (() => new Date()))();
+	const lock = takeRunLock(
+		homeDir,
+		{ pid: host.pid ?? process.pid, repo: homeName, startedAt: now.toISOString() },
+		host.alive ?? pidAlive,
+		host.bootedAt ?? Date.now() - uptime() * 1000
+	);
+	if (lock.kind === 'held') {
+		console.error(`nightjar: ${lockRefusal(lock.holder, args.feature, runLockPath(homeDir))}`);
+		return ended(2);
+	}
+	process.once('exit', lock.release);
+	try {
+		return await ownerWide(args, host, env, ready, homeDir, homeName);
+	} finally {
+		lock.release();
+		process.removeListener('exit', lock.release);
+	}
+}
+
+// An owner-wide run (docs/adr/0026) holds its owner for its whole life too, so no second one on this machine races it to a Feature. A lock a dead run left is taken over; a refusal names the run that holds the owner.
+async function ownerWide(
+	args: Args,
+	host: Host,
+	env: Env,
+	ready: Ready,
+	homeDir: string,
+	homeName: string
+): Promise<Built> {
 	const { ownerReach } = ready.adapters;
-	if (ownerReach === undefined) return runReady(args, host, env, ready);
+	if (ownerReach === undefined) return runBuild(args, host, env, ready, homeDir, homeName);
 	const lock = takeOwnerLock({
-		home: env.HOME ?? homedir(),
+		home: homeDir,
 		owner: ownerReach,
-		repo: ready.adapters.repoName ?? ready.adapters.repo,
+		repo: homeName,
 		pid: host.pid ?? process.pid,
 		alive: host.alive ?? pidAlive
 	});
@@ -320,21 +355,25 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	try {
-		return await runReady(args, host, env, ready);
+		return await runBuild(args, host, env, ready, homeDir, homeName);
 	} finally {
 		lock.release();
 	}
 }
 
-// What a --once, --watch or `nightjar <id>` run does once the machine's checks passed and it holds what it must.
-async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise<Built> {
+// What a run does once it holds the lock: every repo it builds in, from the first claim to the end.
+async function runBuild(
+	args: Args,
+	host: Host,
+	env: Env,
+	ready: Ready,
+	homeDir: string,
+	homeName: string
+): Promise<Built> {
 	const { root, config, adapters } = ready;
 	const clock = host.now ?? (() => new Date());
 	const wait = host.sleep ?? sleep;
-	// the HOME the command is given, as the Claude login and config.json are read under it
-	const homeDir = env.HOME ?? homedir();
 	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0022)
-	const homeName = adapters.repoName ?? adapters.repo;
 	recordRepo(homeDir, { name: homeName, root });
 
 	// each repo the run builds in, by the name its ledger lines carry, for the one spend across them
@@ -679,6 +718,8 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 	);
 	// with many repos, the open pull requests of each one whose Code host answers feedback, each with its own repo's limit on Feedback rounds
 	const roundsOf = new WeakMap<OpenPull, number>();
+	// each pull request's own repo's Code host reads the Choices on it
+	const questionsOf = new WeakMap<OpenPull, NonNullable<FeedbackPass['questions']>>();
 	const feedback: FeedbackPass | null = spans
 		? {
 				pulls: async () => {
@@ -688,13 +729,15 @@ async function runReady(args: Args, host: Host, env: Env, ready: Ready): Promise
 						if (pass === null) continue;
 						for (const open of await pass.pulls()) {
 							roundsOf.set(open, work.setup.limits.feedbackRounds);
+							if (pass.questions !== undefined) questionsOf.set(open, pass.questions);
 							all.push(open);
 						}
 					}
 					return all;
 				},
 				answer,
-				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds
+				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds,
+				questions: async (open) => (await questionsOf.get(open)?.(open)) ?? []
 			}
 		: homeFeedback;
 	// the merged pull requests that end their Features' wait (docs/adr/0048): with many repos, those of each repo whose Code host lists them, newest first; when the run last looked is kept in the Home repo's .factory/

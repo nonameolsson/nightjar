@@ -596,6 +596,8 @@ export interface IndexEntry {
 	readonly href: string;
 	readonly line: number;
 	readonly title: readonly Inline[];
+	// what the item says after its link, the reader's situation it is for ("you are setting up your machine"), without the colon that leads it
+	readonly when: readonly Inline[];
 }
 
 export interface Group {
@@ -634,13 +636,26 @@ export function readIndex(file: string, source: string): Index {
 			const link = lead?.kind === 'paragraph' ? lead.text[0] : undefined;
 			if (link?.kind !== 'link' || item.task !== null)
 				throw fail(ctx, item.line, `an item of ${group.name} that does not start with a link`);
-			group.articles.push({ href: link.href, line: link.line, title: link.children });
+			group.articles.push({
+				href: link.href,
+				line: link.line,
+				title: link.children,
+				when: whenOf(lead?.kind === 'paragraph' ? lead.text.slice(1) : [])
+			});
 		}
 	}
 	if (groups.length === 0) throw fail(ctx, 1, 'an index with no ## group');
 	const empty = groups.find((g) => g.articles.length === 0);
 	if (empty !== undefined) throw fail(ctx, empty.line, `the group ${empty.name} lists no Article`);
 	return { article, groups };
+}
+
+// An index item's words after its link, the colon and space that lead them left off.
+function whenOf(rest: readonly Inline[]): readonly Inline[] {
+	const [first, ...others] = rest;
+	if (first?.kind !== 'text') return rest;
+	const text = first.text.replace(/^:\s*/, '');
+	return text === '' ? others : [{ ...first, text }, ...others];
 }
 
 // Every link and image of an Article, with its line, for the link check.

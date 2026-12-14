@@ -1,0 +1,239 @@
+/* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost or reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. A hue on this tab is always a state: money lost or reworked in Fault Red (the lead's wash, its dollars, Lost or reworked's bars and the rework bars), what to change first in Waiting on you's amber, as the Your move band is, the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape; every other bar is one ink */
+/* the tab's type: a 14px body at 1.45, secondary lines one step down at 13px, labels 13px 500 Muted, section heads 16px, the title, the figures and the Flow's counts 20px, the lead's dollars 32px; prose at 1.5 to about 70 characters */
+.measures { font-size: var(--text-lg); line-height: 1.45; max-width: 76rem; }
+.measures small { font-size: var(--text-base); }
+.measures code { font-size: var(--text-base); }
+.mhead { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); justify-content: space-between; margin: 0 0 var(--space-0_5); }
+.mhead h2 { align-items: baseline; color: var(--ink); display: flex; flex-wrap: wrap; font-size: var(--text-2xl); font-weight: 600; gap: var(--space-0_5) var(--space-3); letter-spacing: -0.01em; }
+.mhead h2 small { font-weight: 400; letter-spacing: 0; }
+.mtools { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+/* the period keys, shown where a keyboard is likely: each a small key cap in the mono that marks what is typed */
+.mtools kbd { background: var(--surface-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; color: var(--ink); display: inline-block; font: var(--text-xs)/1.4 var(--mono); min-width: 1.6em; padding: 0 var(--space-1); text-align: center; }
+.windows { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; display: inline-flex; gap: var(--space-0_5); padding: var(--space-0_5); }
+.windows button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 var(--space-2_5); }
+.windows button:hover { color: var(--ink); }
+/* the picked period as the Table's chips show a pressed one, on Surface 3, with a Muted edge at least 3:1 on both fills in both schemes; no outline of its own, so the page focus ring shows on it */
+.windows button[aria-pressed="true"] { background: var(--surface-3); border-color: var(--muted); color: var(--ink); font-weight: 500; }
+.mwin { display: none; }
+#panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: grid; }
+/* a window is one column of sections; from 900px the lead and Change first share a row, each its own washed region, the lead the wider */
+.mwin { column-gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.mwin > * { grid-column: 1 / -1; min-width: 0; }
+.mwin .compared { margin: 0 0 var(--space-2_5); }
+/* the window's weightiest line, a region washed in Fault Red as a Mat is in its Standing's hue: what it lost or reworked as the page's one 32px figure in Fault Red, the sentence going on under it at 16px, so the figures below read as its context. A window that lost nothing sits on Paper Wash, its figure in Ink */
+.lead { background: color-mix(in oklab, var(--fault) var(--wash-strong), var(--bg)); border: 1px solid color-mix(in oklab, var(--fault) var(--edge), var(--bg)); border-radius: 8px; margin: var(--space-4) 0; padding: var(--space-4) var(--space-5) 18px; }
+.lead p { margin: 0; text-wrap: pretty; }
+.lead > p:first-child { font-size: var(--text-xl); }
+.lead b { font-weight: 600; }
+.lead > p:first-child > b:first-child { color: var(--fault); display: block; font-size: var(--text-3xl); font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: var(--space-1); }
+/* a window that spent and lost nothing ran clean: Built Green's wash and edge, its Nothing in Built Green; one that spent nothing sits on Paper Wash */
+.lead[data-lost="clean"] { background: color-mix(in oklab, var(--built) var(--wash-strong), var(--bg)); border-color: color-mix(in oklab, var(--built) var(--edge), var(--bg)); }
+.lead[data-lost="clean"] > p:first-child > b:first-child { color: var(--built); }
+.lead[data-lost="idle"] { background: var(--surface-2); border-color: var(--line); }
+.lead .since { margin-top: var(--space-1_5); }
+.lead .delta { color: var(--ink); font-size: var(--text-base); }
+.lead .since small { color: var(--ink); font-size: var(--text-base); }
+/* six figures, or three where the Code host cannot say what merged: three to a row, all on one row on a wide window, so no row is left with an empty, Hairline-filled cell. Each figure's name, value, change and definition sit on rows it shares with the figures beside it, so a name that wraps to two lines leaves every value on one line */
+.headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.figure { background: var(--bg); display: grid; grid-row: span 4; grid-template-rows: subgrid; padding: var(--space-3) var(--space-4) var(--space-3_5) 0; row-gap: var(--space-1); }
+.figure + .figure { padding-left: var(--space-4); }
+.figure dt { align-self: end; color: var(--muted); font-size: var(--text-base); font-weight: 500; }
+.figure dd { margin: 0; }
+.figure dd b { display: block; font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.figure dd small { display: block; margin-top: var(--space-0_5); text-wrap: pretty; }
+/* a figure's definition: its name with a dotted underline, as the Cost fold's dollars have, opening a line under it; its reach, 24px to a pointer and 44px to a finger, is a box around it, so the figure does not move and the focus ring keeps to the name */
+.define > summary { cursor: pointer; display: inline-block; list-style: none; position: relative; text-decoration: underline dotted; text-underline-offset: 3px; }
+.define > summary::after { content: ""; inset: -4px 0; position: absolute; }
+.define > summary::-webkit-details-marker { display: none; }
+.define > summary:hover, .define[open] > summary { color: var(--ink); }
+.define > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the definition opens under the figure's change, so its value stays where it was; a screen reader hears it in the fold, where it opens */
+.figure > .def { color: var(--ink); display: none; font-size: var(--text-base); margin: var(--space-1) 0 var(--space-0_5); max-width: 40ch; text-wrap: pretty; }
+.figure:has(.define[open]) > .def { display: block; }
+.delta { align-items: baseline; color: var(--muted); display: inline-flex; font-size: var(--text-base); gap: 5px; text-wrap: pretty; }
+.arrow { align-self: center; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; height: 7px; width: 8px; }
+.arrow[data-way="down"] { transform: rotate(180deg); }
+.measures h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: var(--text-xl); font-weight: 600; gap: var(--space-0_5) var(--space-2_5); letter-spacing: -0.005em; margin: 36px 0 var(--space-2); text-wrap: balance; }
+.measures h3 small { font-weight: 400; }
+.measures h4 { color: var(--muted); font-size: var(--text-base); font-weight: 500; margin: var(--space-3) 0 var(--space-1_5); }
+.measures h4 small { font-weight: 400; }
+.measures .lede { color: var(--muted); font-size: var(--text-base); line-height: 1.5; margin: 0 0 var(--space-2_5); max-width: 70ch; text-wrap: pretty; }
+/* the lede's one sentence, then how each Session is counted, folded on the same line as a figure's definition is */
+.measures .lede > p, .measures .lede > .define { display: inline; margin: 0; }
+.lost { border-top: 1px solid var(--line); }
+.lost:last-child { border-bottom: 1px solid var(--line); }
+.lost > summary { align-items: center; cursor: pointer; display: grid; gap: var(--space-0_5) var(--space-4); grid-template-columns: 12px minmax(0, 25rem) 6rem 9.5rem 6.5rem minmax(9rem, 1fr); list-style: none; min-height: 36px; padding: var(--space-1_5) var(--space-2) var(--space-1_5) 0; }
+.lost > summary::-webkit-details-marker { display: none; }
+.lost > summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; justify-self: center; transform: rotate(-45deg); width: 5px; }
+.lost[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost > summary:hover { background: var(--surface-2); }
+.lost > summary:hover::before { border-color: var(--ink); }
+.lost > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lost .what { font-weight: 500; }
+.lost .amount { text-align: right; white-space: nowrap; }
+.lost .amount b { font-weight: 600; }
+.lost .share { color: var(--muted); font-size: var(--text-base); text-align: right; white-space: nowrap; }
+.lost summary .delta { justify-self: start; }
+.lost .what .fm { color: var(--fault); margin-right: var(--space-1_5); vertical-align: -2px; }
+/* what of a row's dollars no change to the repo prevents, on a line under the row that ends where its dollars do */
+.lost .notyours { color: var(--muted); font-size: var(--text-base); grid-column: 2 / 5; grid-row: 2; text-align: right; }
+/* as long as the row's share of the window's spend, in Fault Red as the lead's dollars are; the other bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
+/* in a column of its own between the name and the dollars, so a row is one line; the name, the dollars, the share and the change fall in the columns around it */
+.lostbar { align-self: center; display: block; grid-column: 3; grid-row: 1; height: 6px; }
+.lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
+.lostbar i, .ranked li[data-rework] .meter i { background: var(--fault); }
+/* the key in the heading of the bars by kind of work: a short Fault Red bar, then its words */
+.rework-key { background: var(--fault); border-radius: 2px; display: inline-block; height: 8px; margin-right: var(--space-1_5); vertical-align: 0; width: 14px; }
+.lost .body { padding: 0 var(--space-2) var(--space-3) 28px; }
+.lost .fix { font-size: var(--text-lg); line-height: 1.5; margin: var(--space-0_5) 0 var(--space-2); max-width: 70ch; text-wrap: pretty; }
+.lost .fix code { white-space: nowrap; }
+/* the commands to copy into allowedCommands, which may run long, wrap where they must */
+.measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
+/* why the other refused calls cannot be added starts a line of its own, so the copy button ends the list it copies rather than sitting mid-sentence */
+.lost .fix .denied { display: block; margin-top: var(--space-1); }
+/* an item's dollars end where the row's amount does: under a capped name, its 25rem, the bar's 6rem and two 16px gaps past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
+.lost .items { margin: 0; }
+.lost .body > .items, .lost .rest { max-width: min(calc(40.5rem + 32px), calc(100% - 15.5rem - 32px)); }
+.lost .items li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 var(--space-2_5); min-height: 28px; padding: var(--space-0_5) 0; }
+.lost .items li > b { font-weight: 500; margin-left: auto; }
+.lost .items .said { color: var(--muted); font-size: var(--text-base); min-width: 0; overflow-wrap: anywhere; }
+.lost .items code { overflow-wrap: anywhere; }
+.lost .items .reason { align-items: baseline; padding: var(--space-1) 0; }
+.lost .items .why { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.lost .items .why .said { margin-left: var(--space-1_5); white-space: nowrap; }
+.lost .items .builds { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 0 0 0 var(--space-3_5); }
+.lost .items .builds li { border-top: 0; gap: 0 var(--space-1_5); min-height: 24px; padding: 0; }
+.lost .items .builds small { color: var(--muted); }
+.lost .rest > summary { align-items: center; border-top: 1px solid var(--line); color: var(--muted); cursor: pointer; display: flex; font-size: var(--text-base); gap: var(--space-2); list-style: none; min-height: 28px; }
+.lost .rest > summary::-webkit-details-marker { display: none; }
+.lost .rest > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.lost .rest[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost .rest > summary:hover { color: var(--ink); }
+.lost .rest > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* by kind of work, then by model under it, so each list has the width for its bars and its notes */
+.mspend { display: grid; gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }
+.ranked li { align-items: center; display: grid; gap: var(--space-0_5) var(--space-3); grid-template-columns: minmax(7rem, 10rem) minmax(4rem, 1fr) minmax(5rem, auto); min-height: 26px; }
+.ranked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ranked .name code { background: none; padding: 0; }
+.meter { display: block; height: 8px; }
+.ranked .val { text-align: right; white-space: nowrap; }
+.ranked .val b { font-weight: 500; }
+@media (min-width: 761px) {
+	/* each row one line: the name, the bar in what width is left, the dollars in tabular figures down one edge, then its note in Muted, left-aligned in a column of its own, so a long note neither squeezes the bar nor pushes the dollars about */
+	.ranked ul { column-gap: var(--space-3); display: grid; grid-template-columns: minmax(7rem, 10rem) minmax(3rem, 1fr) auto minmax(0, 22rem); }
+	.ranked li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+	.ranked .val { display: contents; }
+	.ranked .val b { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+	.ranked .val small { color: var(--muted); text-align: left; white-space: normal; }
+}
+.daily { margin-top: var(--space-3_5); }
+/* every day's dollars as a table, in a fold under the chart, so a keyboard and a finger read a day the columns only show */
+.days > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: var(--text-base); gap: var(--space-2); list-style: none; margin-top: var(--space-1_5); min-height: 28px; }
+.days > summary::-webkit-details-marker { display: none; }
+.days > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.days[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.days > summary:hover { color: var(--ink); }
+.days > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.days table { font-size: var(--text-base); width: auto; }
+.days tbody tr { height: 26px; }
+.days th { color: var(--muted); font-weight: 400; padding: var(--space-0_5) var(--space-8) var(--space-0_5) 0; }
+.days td { padding: var(--space-0_5) 0; text-align: right; }
+/* the daily chart: its scale on the left (the costliest day and the Daily limit, each at its height), the columns, and a date every so often under them */
+.chart { column-gap: var(--space-2); display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: var(--space-3_5); }
+.scale { block-size: 96px; color: var(--muted); display: grid; font-size: var(--text-xs); grid-template-rows: minmax(0, 1fr); justify-items: end; }
+.scale span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
+.scale span[data-place="above"] { transform: none; }
+.scale span[data-place="below"] { transform: translateY(100%); }
+.columns { block-size: 96px; border-bottom: 1px solid var(--bar); position: relative; }
+.columns ol { align-items: stretch; display: flex; gap: clamp(1px, 0.25%, var(--space-0_5)); height: 100%; margin: 0; }
+.columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
+.columns li i { background: var(--bar); border-radius: 2px 2px 0 0; display: block; position: relative; width: 100%; }
+.columns li:hover i { background: var(--ink); }
+/* a day over the Daily limit: Waiting on you's amber, and the run header's plus mark above it */
+.columns li[data-over] i { background: var(--ask); }
+.columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
+.dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
+.ticks { block-size: 18px; color: var(--muted); font-size: var(--text-xs); grid-column: 2; position: relative; }
+.ticks span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks span[data-end] { right: 0; transform: none; }
+.stages { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3_5); margin: var(--space-1_5) 0; }
+.stage { align-items: baseline; display: inline-flex; gap: var(--space-1_5); }
+.stage b { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.stages.off { color: var(--muted); font-size: var(--text-base); }
+.stages.off .stage b { color: var(--ink); font-size: var(--text-xl); font-weight: 600; line-height: 1.2; }
+/* the chevron leads the stage it points at, 14px from the stage before it as the gap is */
+.then { align-self: center; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; flex: none; height: 6px; margin-right: var(--space-2); transform: rotate(-45deg); width: 6px; }
+.shape { align-self: center; background: var(--h); flex: none; height: 10px; width: 10px; }
+.stage[data-shape="began"] { --h: var(--purple); }
+.stage[data-shape="began"] .shape { border-radius: 2px; }
+.stage[data-shape="building"] { --h: var(--blue); }
+.stage[data-shape="building"] .shape { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="pull"] { --h: var(--built); }
+.stage[data-shape="pull"] .shape { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.stage[data-shape="merged"] { --h: var(--ink); }
+.stage[data-shape="merged"] .shape { border-radius: 50%; }
+.stage[data-shape="waiting"] { --h: var(--ask); }
+/* turned, the 8px diamond spans 11.3px: its margin keeps its points inside the column */
+.stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 8px; }
+.stage[data-shape="failed"] { --h: var(--fault); }
+.stage[data-shape="failed"] .shape { background: linear-gradient(45deg, transparent 42%, var(--h) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--h) 42% 58%, transparent 58%); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="stopped"] { --h: var(--gray); }
+.stage[data-shape="stopped"] .shape { background: none; border: 1.5px solid var(--h); border-radius: 2px; }
+.lostlist .quiet { font-size: var(--text-base); margin: var(--space-2) 0 0; text-wrap: pretty; }
+.flow .sessions { margin: var(--space-2_5) 0 0; }
+/* beside the lead from 900px, under it below: what to change first, the person's move, so a region in Waiting on you's amber wash and edge with its diamond, as the Your move band is; a line a row, its name linked to the row and its dollars 8px after it (the space and 4px), the dollars kept on the link's last line where it wraps on a phone; each line 24px tall, so the links stand a finger apart; what to change is in the row the link opens */
+.measures .first { background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); border: 1px solid color-mix(in oklab, var(--ask) var(--edge), var(--bg)); border-radius: 8px; margin: 0 0 var(--space-4); padding: var(--space-3_5) 18px var(--space-4); }
+.measures .first h3 { align-items: center; color: var(--ink); font-size: var(--text-lg); font-weight: 600; gap: var(--space-2); margin: 0 0 var(--space-1_5); }
+.measures .first h3::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 8px; }
+.measures .first ol { list-style: none; margin: 0; padding: 0; }
+.measures .first li { padding-block: 3px; text-wrap: pretty; }
+.measures .first li > a { display: inline; font-weight: 500; }
+.measures .first li > b { font-weight: 600; margin-left: var(--space-1); white-space: nowrap; }
+.measures .first li > b small { color: var(--ink); font-weight: 400; }
+/* the Code host could not be read: in Ink over the figures it leaves stale, led by Waiting on you's amber diamond, as a fault the person acts on */
+.mwin .fault { align-items: baseline; display: flex; font-size: var(--text-lg); gap: var(--space-2); margin: 0 0 var(--space-3); max-width: 75ch; text-wrap: pretty; }
+.mwin .fault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 8px; }
+.mwin .fault code { white-space: nowrap; }
+/* Lost or reworked's heading, with Open all at its right, a text button whose words follow the rows */
+.losthead { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); justify-content: space-between; margin: 28px 0 var(--space-1); }
+.measures .losthead h3 { margin: 0; }
+.openall { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; font-size: var(--text-base); margin-right: calc(-1 * var(--space-2)); min-height: 24px; padding: 0 var(--space-2); }
+.openall:hover { color: var(--ink); }
+.lost .back { font-size: var(--text-base); margin-top: var(--space-1_5); }
+/* a row a Change first link opened: its summary in Focus Blue's wash for a moment, so the eye finds it, then back to Paper */
+.lost > summary[data-flash] { animation: flash 1800ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes flash { 0%, 25% { background: var(--accent-bg); } }
+/* a period picked draws its bars from nothing: a ledger bar grows from its left end, a day's column from the baseline, 560ms on the one curve; a live swap redraws none */
+.mwin[data-drawn] :is(.lostbar i, .meter i) { animation: grow-across 560ms cubic-bezier(0.16, 1, 0.3, 1) backwards; transform-origin: left center; }
+.mwin[data-drawn] .columns li i { animation: grow-up 560ms cubic-bezier(0.16, 1, 0.3, 1) backwards; transform-origin: center bottom; }
+@keyframes grow-across { from { transform: scaleX(0); } }
+@keyframes grow-up { from { transform: scaleY(0); } }
+.measures .meta b { color: var(--ink); font-weight: 500; }
+.measures .firstrun { line-height: 1.5; max-width: 70ch; text-wrap: pretty; }
+/* a lower number is not always the Retro's doing, so the change is shown in Ink and Muted alone, with no colour */
+.measures .retros { border-top: 1px solid var(--line); margin-top: 36px; }
+.measures .retros > h3 { margin-top: var(--space-3); }
+.retros > .meta { font-size: var(--text-base); margin: 0 0 var(--space-1); max-width: 70ch; text-wrap: pretty; }
+.measures .retros h4 { align-items: baseline; color: var(--ink); display: flex; flex-wrap: wrap; font-size: var(--text-lg); gap: var(--space-0_5) var(--space-2); margin: 18px 0 var(--space-1); }
+.retros h4 small { color: var(--muted); font-size: var(--text-base); font-weight: 400; }
+.retros table { font-size: var(--text-base); width: auto; }
+.retros tbody tr { border-top: 1px solid var(--line); height: auto; }
+.retros :is(th, td) { padding: 5px 0 5px var(--space-6); vertical-align: top; }
+.retros :is(th, td):first-child { padding-left: 0; }
+.retros thead :is(th, td) { padding-bottom: var(--space-1_5); }
+.retros thead th { font-weight: 500; text-align: right; }
+.retros thead th small, .retros td small { color: var(--muted); display: block; font-weight: 400; }
+.retros tbody th { color: var(--muted); font-weight: 400; min-width: 12rem; text-align: left; white-space: normal; }
+.retros td { font-variant-numeric: tabular-nums; text-align: right; }
+.retros td b { font-weight: 600; }
+.retros td.change { text-align: left; }
+.retros thead th:last-child { text-align: left; }
+.retros .unlinked { color: var(--muted); font-size: var(--text-base); margin: 18px 0 0; max-width: 75ch; }
+.retros .unlinked p { margin: 0; text-wrap: pretty; }
+.retros .unlinked ul { list-style: none; margin: var(--space-1) 0; padding: 0; }
+.retros .unlinked li { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-2); padding-block: var(--space-0_5); }
+.retros .unlinked code.paste { overflow-wrap: anywhere; white-space: normal; }
+@media (min-width: 761px) {
+	/* a Retro's side on one line: the counts it rests on in Muted at the cell's start, its figure at the end, so the figures line up down the column and a row is one line, not two */
+	.retros td small { float: left; margin-right: var(--space-3); }
+}

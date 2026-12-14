@@ -7,7 +7,7 @@ related_targets: ["src/ui-session-head.ts", "src/ui-session-context.ts", "src/ui
 
 # Surface brief: a Session's page
 
-Scope: a Session's page of `nightjar ui` (`/sessions/<id>`, a page of its own, not a tab; the Transcript in src/ui-transcript.ts, the header and where the Session sits in src/ui-session-head.ts, the Context and check results in src/ui-session-context.ts, the actions in src/ui-session-actions.ts; styles in the `STYLE` const of src/ui-style.ts). Mode: Operate. Visitor: a developer reading what the Coding agent did in one Session, or watching it live. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it. `npm run ui:dev -- long-session` shows a running Session and a finished one.
+Scope: a Session's page of `nightjar ui` (`/sessions/<id>`, a page of its own, not a tab; the Transcript in src/ui-transcript.ts, the header and where the Session sits in src/ui-session-head.ts, the Context and check results in src/ui-session-context.ts, the actions in src/ui-session-actions.ts; styles in src/styles/session.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a developer reading what the Coding agent did in one Session, or watching it live. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it. `npm run ui:dev -- long-session` shows a running Session and a finished one.
 
 Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md).
 

@@ -74,8 +74,13 @@ kbd { font: inherit; font-size: 12px; }
 .search-dialog ul { list-style: none; margin: 0; padding: 4px; max-height: 50vh; overflow-y: auto; }
 .search-dialog li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: var(--radius); cursor: pointer; }
 .search-dialog li small { color: var(--muted); }
-.search-dialog li[aria-selected='true'] { background: var(--surface-3); }
-.search-dialog li.note { color: var(--muted); cursor: default; }
+.search-dialog mark { background: none; color: var(--accent); font-weight: 600; }
+.search-dialog li[aria-selected='true'] { background: var(--surface-3); outline: 1px solid var(--accent); outline-offset: -1px; }
+.search-dialog .note { color: var(--muted); font-size: 0.875rem; margin: 0; padding: 8px 14px 2px; }
+.search-dialog li[role='group'] { display: block; padding: 0; cursor: default; }
+.search-dialog li[role='group'] .note { padding: 8px 10px 2px; }
+.search-dialog ul ul { max-height: none; overflow: visible; padding: 0; }
+.search-suggest { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; cursor: pointer; }
 @media (min-width: ${WIDE}) {
 .main { grid-template-columns: minmax(0, 760px) 200px; }
 .toc { display: block; }

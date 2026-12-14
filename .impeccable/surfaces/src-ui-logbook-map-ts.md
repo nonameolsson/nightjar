@@ -7,7 +7,7 @@ related_targets: ["src/ui-feature.ts", "src/ui-trail.ts"]
 
 # Surface brief: a Feature's Logbook
 
-Scope: a Feature's Logbook page of `nightjar ui` (`/features/<id>`, a page of its own, not a tab; the run map in src/ui-logbook-map.ts, the Feature's drawer panel in src/ui-feature.ts, the trail back to the view you came from in src/ui-trail.ts; styles in the `STYLE` const of src/ui-style.ts). Mode: Operate. Visitor: a developer reading how one Feature's build went, part by part. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
+Scope: a Feature's Logbook page of `nightjar ui` (`/features/<id>`, a page of its own, not a tab; the run map in src/ui-logbook-map.ts, the Feature's drawer panel in src/ui-feature.ts, the trail back to the view you came from in src/ui-trail.ts; styles in src/styles/logbook.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a developer reading how one Feature's build went, part by part. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
 
 Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md).
 
