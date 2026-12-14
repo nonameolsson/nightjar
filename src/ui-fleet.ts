@@ -3,6 +3,7 @@ import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import { causeWords, type Cause } from './cause.js';
 import type { ReleaseState } from './code-host.js';
+import type { EndedIn } from './ended-in.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
@@ -22,7 +23,7 @@ import {
 	type FleetAction,
 	type RowContext
 } from './ui-fleet-actions.js';
-import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
+import { EXTERNAL, endedInHtml, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
 import { factChip, factMark, marksOf, type PullMark } from './ui-pull-facts.js';
 import { dollars, elapsed, idText, ordinal, took } from './view-text.js';
@@ -84,6 +85,8 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
+	// where a Failed or Handed back Build of this repo ended: the Session that ended it and that Session's last unrecovered failure, read from its Transcript on drawing; null for a Build with none to name. Left out, the Fleet names none.
+	readonly endedIn?: (build: Build) => EndedIn | null;
 	// the facts of a Feature's open pull request, worst first, as the other views draw them; none where the page knows none
 	readonly pullFactsOf?: (feature: string) => readonly PullMark[];
 	// whether a Feature's open pull request asks of the person more than a review, as Today's Your move counts it; left out, a Feature in Pull request needs the person when its latest Build Failed or was Handed back
@@ -376,6 +379,9 @@ function buildRow(
 		time = html`<time data-since="${escape(b.startedAt)}"></time>`;
 	else if (b.durationMs !== null)
 		time = html`<time class="took" title="${escape(elapsed(b.durationMs))}">${escape(took(b.durationMs))}</time>`;
+	// where it went wrong, beside the reason it gives: only a Build that Failed or was Handed back
+	const ended =
+		b.state === 'failed' || b.state === 'handedBack' ? (repo.endedIn?.(b) ?? null) : null;
 	const out: Html[] = [];
 	if (book !== null)
 		out.push(
@@ -401,7 +407,7 @@ function buildRow(
 					? NOT_KNOWN_YET
 					: escape(dollars(b.costUsd))
 		}</td>`,
-		html`<td class="col-outcome"><div class="cell">${saidHtml(b, sameAs)}</div></td>`,
+		html`<td class="col-outcome"><div class="cell${ended === null ? '' : ' ended'}">${saidHtml(b, sameAs)}${ended === null ? html`` : endedInHtml(ended, 'fleet')}</div></td>`,
 		html`<td class="col-links"><div class="cell">${joinHtml(out, html` `)}</div></td>`,
 		html`</tr>`
 	]);

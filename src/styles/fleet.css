@@ -169,6 +169,10 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet table.builds tr[data-last] td.col-bstate .bmark { outline: 1.5px solid var(--ink); outline-offset: 2px; }
 .fleet table.builds tr[data-last] td.col-bstate .bmark[data-bstate="handedBack"] { outline-offset: 1px; }
 .fleet .same { color: var(--muted); font-style: normal; }
+.fleet table.builds td.col-outcome .cell.ended { align-items: flex-start; flex-direction: column; gap: var(--space-0_5); padding-block: 3px; }
+/* where a Failed or Handed back Build ended, beside its reason; book.css scopes the Logbook's copy */
+.fleet .endat { color: inherit; display: block; font-size: var(--text-xs); max-width: 100%; overflow: hidden; text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-overflow: ellipsis; text-underline-offset: 3px; white-space: nowrap; }
+.fleet .endat:hover { color: var(--ink); text-decoration-color: currentColor; }
 .tmark { --th: var(--ask); background: var(--th); display: inline-block; flex: none; height: 10px; margin-right: 5px; vertical-align: -1px; width: 10px; }
 /* Stuck is an hourglass, a shape no Build state has (Paused is two upright bars) */
 .tmark[data-trouble="stuck"] { clip-path: polygon(0 0, 100% 0, 58% 50%, 100% 100%, 0 100%, 42% 50%); height: 11px; width: 9px; }

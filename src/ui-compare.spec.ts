@@ -188,6 +188,32 @@ describe('comparing Sessions on their page', () => {
 		expect(timeline).not.toContain('try"<1');
 	});
 
+	it('marks a failed Tool call the Session recovered from quietly, and keeps the failed mark for one it did not', () => {
+		const result = (id: string, content: string, failed: boolean) => ({
+			type: 'user',
+			message: {
+				content: [
+					{ type: 'tool_result', tool_use_id: id, content, ...(failed ? { is_error: true } : {}) }
+				]
+			}
+		});
+		const lines = [
+			assistant({ type: 'text', text: 'Testing' }),
+			call('a', 'Bash', { command: 'npm test' }),
+			result('a', 'Error: listen EPERM: operation not permitted 127.0.0.1:4000', true),
+			call('b', 'Bash', { command: 'git status' }),
+			result('b', 'clean', false),
+			assistant({ type: 'text', text: 'Testing again' }),
+			call('c', 'Bash', { command: 'npm test' }),
+			result('c', 'Exit code 1', true)
+		].map((l) => JSON.stringify(l));
+		const timeline = String(
+			compareTimeline(sessionPassages(lines, { env: {}, check: [] }), [], 'try-1')
+		);
+		expect(timeline).toContain('<li class="tx-call" data-kind="command" data-recovered="true">');
+		expect(timeline).toContain('<li class="tx-call" data-kind="command" data-failed="true">');
+	});
+
 	it('says what both tries share once, and on each side only what is its own', () => {
 		const where = (attempt: number): SessionWhere => ({
 			feature: '261',
