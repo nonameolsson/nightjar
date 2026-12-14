@@ -111,8 +111,8 @@ Run this when the person asks for screenshots, pictures, before and after, or a 
 
    ```json
    {
-     "target": "Board page",
-     "url": "http://127.0.0.1:4000/#board",
+     "target": "Settings page",
+     "url": "http://localhost:3000/settings",
      "viewport": "1280x800",
      "colorScheme": "light",
      "findings": [
@@ -132,11 +132,11 @@ Run this when the person asks for screenshots, pictures, before and after, or a 
    }
    ```
 
-   `lawUrl` is the law's page, from its law file's Further reading; the page links the law's name to it. `url`, `viewport` and `colorScheme` can be set per finding too. `selector` names the element to crop to and outline; leave it out for a whole-viewport picture. `setup` is a JavaScript expression run before the picture (open a menu, fill a field).
+   `lawUrl` is the law's page, from its law file's Further reading; the page links the law's name to it. `url`, `viewport` and `colorScheme` can be set per finding too. `selector` names the element to crop to and outline; leave it out for a whole-viewport picture. `setup` is a JavaScript expression run before the picture (open a menu, fill a field). The script crops to the first visible match, so hidden copies of an element are skipped, and it waits at most 3 s for the network to go quiet, so a page that keeps a stream open still gets shot.
 
-2. **Write each preview.** `preview.css` and `preview.js` are injected into the live page to show the expected result, without touching the source. Keep each preview to the fix the finding proposes. When a fix cannot be shown in a picture (a timing, parsing or keyboard fix), leave `preview` out and set `noPreviewReason`, in a few words.
+2. **Write each preview.** `preview.css` and `preview.js` are injected into the live page to show the expected result, without touching the source. Keep each preview to the fix the finding proposes. When a fix cannot be shown in a picture (a timing, parsing or keyboard fix), leave `preview` out and set `noPreviewReason`, in a few words. Every finding gets a picture or a stated reason: when a shot fails, the page says why in place of the picture.
 3. **Shoot and build the page:** `node <this skill's folder>/scripts/visual-report.mjs <findings.json> --out <folder>`. Set `PLAYWRIGHT_CHROMIUM` to a Chromium binary when Playwright's own browser is not installed. It writes `<id>-before.png` and `<id>-after.png` for each finding and `report.html`, one self-contained page with the pictures inlined. Look at every pair yourself before you hand the page over. If a crop misses the problem, or the after picture does not show the fix, change `selector`, `pad` or the preview and run it again. If the before picture shows the problem is not there, drop the finding.
-4. **Hand over the page.** Give the person `report.html` (publish it or attach it where your environment can, so they can open it). On it they tick findings (High ones start ticked) and press "Copy my choice", which copies a line like "Apply Laws of UX findings 1, 3, 4" to paste back to you.
+4. **Hand over the page.** Give the person `report.html` (publish it or attach it where your environment can, so they can open it). On it they tick the findings they want (none start ticked) and press "Copy my choice", which copies a line like "Apply Laws of UX findings 1, 3, 4" to paste back to you.
 5. **Apply only what they chose**, then shoot the chosen findings again against the changed code, with no preview, to show the real result.
 
 ## Apply

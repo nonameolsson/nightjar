@@ -28,7 +28,7 @@ The short-term store that holds and works on information during a task. It is sm
 
 ## Fix
 
-- Name the item in every confirmation ("Delete Feature #264?").
+- Name the item in every confirmation ("Delete invoice 1042?").
 - Put compared items side by side; keep reference info visible next to the input that needs it.
 - Add copy buttons and autofill; add a summary of earlier steps.
 

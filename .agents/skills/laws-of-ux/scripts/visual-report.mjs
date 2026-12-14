@@ -14,14 +14,28 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const args = process.argv.slice(2);
-const input = args.find((a) => !a.startsWith('--'));
-const outFlag = args.indexOf('--out');
+const USAGE = 'Usage: node visual-report.mjs <findings.json> [--out <dir>]';
+let input;
+let outArg;
+for (const args = process.argv.slice(2); args.length > 0; ) {
+	const arg = args.shift();
+	if (arg === '--out') {
+		outArg = args.shift();
+		if (!outArg) {
+			console.error(`--out needs a folder. ${USAGE}`);
+			process.exit(2);
+		}
+	} else if (!input && !arg.startsWith('--')) input = arg;
+	else {
+		console.error(`Unknown argument ${arg}. ${USAGE}`);
+		process.exit(2);
+	}
+}
 if (!input) {
-	console.error('Usage: node visual-report.mjs <findings.json> [--out <dir>]');
+	console.error(USAGE);
 	process.exit(2);
 }
-const out = resolve(outFlag >= 0 ? args[outFlag + 1] : join(dirname(resolve(input)), 'laws-of-ux-report'));
+const out = resolve(outArg ?? join(dirname(resolve(input)), 'laws-of-ux-report'));
 
 function loadPlaywright() {
 	for (const base of [process.cwd(), import.meta.dirname]) {
@@ -44,44 +58,52 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { execut
 
 const HIGHLIGHT = 'outline: 3px solid #e5484d !important; outline-offset: 2px !important;';
 
-async function shoot(finding, which) {
+// a finding's own url, viewport and colour scheme, else the audit's
+function pageSettings(finding) {
 	const [width, height] = (finding.viewport ?? audit.viewport ?? '1280x800').split('x').map(Number);
-	const context = await browser.newContext({
-		viewport: { width, height },
-		deviceScaleFactor: 2,
-		colorScheme: finding.colorScheme ?? audit.colorScheme ?? 'light'
-	});
+	return { url: finding.url ?? audit.url, width, height, colorScheme: finding.colorScheme ?? audit.colorScheme ?? 'light' };
+}
+
+// the crop around a target's box, inside the viewport; null when nothing of it is on screen
+function cropAround(box, pad, width, height) {
+	if (!box) return null;
+	const x = Math.max(0, box.x - pad);
+	const y = Math.max(0, box.y - pad);
+	const w = Math.min(width, box.x + box.width + pad) - x;
+	const h = Math.min(height, box.y + box.height + pad) - y;
+	return w >= 1 && h >= 1 ? { x, y, width: w, height: h } : null;
+}
+
+// shoots one picture of a finding; returns { file } or { problem } saying why there is none
+async function shoot(finding, which) {
+	const { url, width, height, colorScheme } = pageSettings(finding);
+	if (!url) return { problem: 'the finding names no url' };
+	const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme });
 	const page = await context.newPage();
 	try {
-		await page.goto(finding.url ?? audit.url, { waitUntil: 'networkidle' });
+		await page.goto(url, { waitUntil: 'load' });
+		// a page that keeps a stream open (server-sent events, polling) never goes network-idle, so wait a little at most
+		await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
 		if (finding.setup) await page.evaluate(finding.setup);
 		if (which === 'after') {
 			if (finding.preview?.css) await page.addStyleTag({ content: finding.preview.css });
 			if (finding.preview?.js) await page.evaluate(finding.preview.js);
 		}
-		const target = finding.selector ? page.locator(finding.selector).first() : null;
+		// the first visible match: a page can hold hidden copies of the same element
+		const target = finding.selector ? page.locator(`${finding.selector} >> visible=true`).first() : null;
 		if (target) {
-			await target.scrollIntoViewIfNeeded();
+			if ((await target.count()) === 0) return { problem: `no visible element matches ${finding.selector}` };
+			await target.scrollIntoViewIfNeeded({ timeout: 5000 });
 			await target.evaluate((el, style) => el.setAttribute('style', `${el.getAttribute('style') ?? ''};${style}`), HIGHLIGHT);
 		}
 		await page.waitForTimeout(250);
 		const file = join(out, `${finding.id}-${which}.png`);
-		const box = target ? await target.boundingBox() : null;
-		if (box) {
-			const pad = finding.pad ?? 48;
-			const x = Math.max(0, box.x - pad);
-			const y = Math.max(0, box.y - pad);
-			await page.screenshot({
-				path: file,
-				clip: { x, y, width: Math.min(width - x, box.width + 2 * pad), height: Math.min(height - y, box.height + 2 * pad) }
-			});
-		} else {
-			await page.screenshot({ path: file });
-		}
-		return file;
+		const clip = target ? cropAround(await target.boundingBox(), finding.pad ?? 48, width, height) : null;
+		await page.screenshot(clip ? { path: file, clip } : { path: file });
+		return { file };
 	} catch (error) {
 		console.error(`Finding ${finding.id}, ${which}: ${error.message}`);
-		return null;
+		return { problem: error.message.split('\n')[0] };
 	} finally {
 		await context.close();
 	}
@@ -89,28 +111,34 @@ async function shoot(finding, which) {
 
 const shots = [];
 for (const finding of findings) {
-	const before = finding.url || audit.url ? await shoot(finding, 'before') : null;
+	const before = await shoot(finding, 'before');
 	const hasPreview = Boolean(finding.preview?.css || finding.preview?.js);
-	const after = hasPreview ? await shoot(finding, 'after') : null;
+	const after = hasPreview ? await shoot(finding, 'after') : { problem: finding.noPreviewReason ?? 'the finding gives no preview of its fix' };
 	shots.push({ finding, before, after });
-	console.log(`Finding ${finding.id}: ${before ? 'before' : 'no before'}, ${after ? 'after' : 'no after'}`);
+	console.log(`Finding ${finding.id}: before ${before.file ? 'shot' : `missing (${before.problem})`}, after ${after.file ? 'shot' : `missing (${after.problem})`}`);
 }
 await browser.close();
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const img = async (file, alt) =>
-	file ? `<img alt="${esc(alt)}" src="data:image/png;base64,${(await readFile(file)).toString('base64')}">` : '';
+
+// a picture as an inlined <img>, with its width-to-height ratio read from the PNG header
+async function picture(shot, alt) {
+	if (!shot.file) return { html: '', ratio: 0 };
+	const png = await readFile(shot.file);
+	return { html: `<img alt="${esc(alt)}" src="data:image/png;base64,${png.toString('base64')}">`, ratio: png.readUInt32BE(16) / png.readUInt32BE(20) };
+}
 
 const cards = [];
 for (const { finding: f, before, after } of shots) {
-	const beforeImg = await img(before, `Before: ${f.title}`);
-	const afterImg = await img(after, `After: ${f.title}`);
+	const beforePic = await picture(before, `Before: ${f.title}`);
+	const afterPic = await picture(after, `After: ${f.title}`);
+	const beforeCell = beforePic.html || `<p class="none">No before picture: ${esc(before.problem)}.</p>`;
+	const afterCell = afterPic.html || `<p class="none">No after picture: ${esc(after.problem)}.</p>`;
 	// a wide crop (a table row) is unreadable at half width, so its pair stacks
-	const wide = before ? (await readFile(before)).readUInt32BE(16) / (await readFile(before)).readUInt32BE(20) > 4 : false;
-	const afterCell = afterImg || `<p class="none">No preview picture: ${esc(f.noPreviewReason ?? 'this fix changes behaviour, not looks')}.</p>`;
+	const wide = Math.max(beforePic.ratio, afterPic.ratio) > 4;
 	cards.push(`<article class="card sev-${esc((f.severity ?? '').toLowerCase())}">
   <header>
-    <label><input type="checkbox" value="${esc(f.id)}" ${f.severity === 'High' ? 'checked' : ''}> Apply</label>
+    <label><input type="checkbox" value="${esc(f.id)}"> Apply</label>
     <span class="sev">${esc(f.severity)}</span>
     <h2>${esc(f.id)}. ${esc(f.title)}</h2>
     <p class="meta">${f.lawUrl ? `<a href="${esc(f.lawUrl)}" target="_blank" rel="noopener">${esc(f.law)}</a>` : esc(f.law)} · <code>${esc(f.where)}</code></p>
@@ -119,7 +147,7 @@ for (const { finding: f, before, after } of shots) {
     <dt>What is wrong</dt><dd>${esc(f.wrong)}</dd>
     <dt>Expected</dt><dd>${esc(f.expected)}</dd>
   </dl>
-  ${beforeImg || afterImg ? `<div class="pair${wide ? ' stack' : ''}"><figure><figcaption>Before</figcaption>${beforeImg}</figure><figure><figcaption>After (preview)</figcaption>${afterCell}</figure></div>` : ''}
+  <div class="pair${wide ? ' stack' : ''}"><figure><figcaption>Before</figcaption>${beforeCell}</figure><figure><figcaption>After (preview)</figcaption>${afterCell}</figure></div>
 </article>`);
 }
 
@@ -165,16 +193,16 @@ const html = `<!DOCTYPE html>
   <p class="lede">${esc(findings.length)} findings (${esc(counts)}). Tick the ones to apply, then copy your choice and paste it back to Claude. After pictures are previews made in the browser; the real fix goes into the code.</p>
   ${cards.join('\n  ')}
 </main>
-<div class="bar"><output id="sel"></output><button id="copy" type="button">Copy my choice</button></div>
+<div class="bar"><output id="chosen"></output><button id="copy" type="button">Copy my choice</button></div>
 <script>
   const boxes = [...document.querySelectorAll('input[type=checkbox]')];
-  const sel = document.getElementById('sel');
+  const chosen = document.getElementById('chosen');
   const choice = () => boxes.filter((b) => b.checked).map((b) => b.value);
   const text = () => choice().length ? 'Apply Laws of UX findings ' + choice().join(', ') : 'Apply none of the Laws of UX findings';
-  const show = () => { sel.textContent = choice().length + ' of ' + boxes.length + ' chosen'; };
+  const show = () => { chosen.textContent = choice().length + ' of ' + boxes.length + ' chosen'; };
   boxes.forEach((b) => b.addEventListener('change', show)); show();
   document.getElementById('copy').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(text()); sel.textContent = 'Copied: ' + text(); }
+    try { await navigator.clipboard.writeText(text()); chosen.textContent = 'Copied: ' + text(); }
     catch { prompt('Copy this and paste it back to Claude:', text()); }
   });
 </script>
