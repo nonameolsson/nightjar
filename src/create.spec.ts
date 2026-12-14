@@ -158,10 +158,10 @@ describe('runCreateCommand --dry-run', () => {
 		vi.restoreAllMocks();
 		rmSync(dir, { recursive: true, force: true });
 	});
+	// run in `dir`, not in this checkout, so no factory.json is read unless a spec writes one there
 	const dryRun = (text: string) => {
-		const file = join(dir, 'plan.md');
-		writeFileSync(file, text);
-		return runCreateCommand(['--dry-run', file]);
+		writeFileSync(join(dir, 'plan.md'), text);
+		return runCreateCommand(['--dry-run', 'plan.md'], dir);
 	};
 
 	it('names each Ticket’s Takes, as a count or as the models in order', async () => {
@@ -169,9 +169,7 @@ describe('runCreateCommand --dry-run', () => {
 			'**Blocked by:** 1\n',
 			'**Blocked by:** 1\n\nTakes: Opus, sonnet\n'
 		);
-		// run in `dir`, which has no factory.json, so this repo's own defaultWorkflow is not named
-		writeFileSync(join(dir, 'plan.md'), text);
-		expect(await runCreateCommand(['--dry-run', 'plan.md'], dir)).toBe(0);
+		expect(await dryRun(text)).toBe(0);
 		expect(out).toEqual([
 			'nightjar: would make the Feature Share one HTML escape',
 			'nightjar: would make Ticket 1 Move the escape into one module, on opus at high, 3 takes, ready',
@@ -219,14 +217,9 @@ describe('runCreateCommand --dry-run', () => {
 				})
 			);
 		};
-		const dryIn = (text: string) => {
-			writeFileSync(join(dir, 'plan.md'), text);
-			return runCreateCommand(['--dry-run', 'plan.md'], dir);
-		};
-
 		it('names the Workflow its line picks, by factory.json’s own name', async () => {
 			checkout();
-			expect(await dryIn(withLine('Bug'))).toBe(0);
+			expect(await dryRun(withLine('Bug'))).toBe(0);
 			expect(out[0]).toBe(
 				'nightjar: would make the Feature Share one HTML escape, on the Workflow bug'
 			);
@@ -234,7 +227,7 @@ describe('runCreateCommand --dry-run', () => {
 
 		it('names the repo’s defaultWorkflow for a Feature with no line', async () => {
 			checkout({ defaultWorkflow: 'docs' });
-			expect(await dryIn(FILE)).toBe(0);
+			expect(await dryRun(FILE)).toBe(0);
 			expect(out[0]).toBe(
 				'nightjar: would make the Feature Share one HTML escape, on the default Workflow docs'
 			);
@@ -252,7 +245,7 @@ describe('runCreateCommand --dry-run', () => {
 			});
 			const first = async (name: string) => {
 				out.length = 0;
-				expect(await dryIn(withLine(name))).toBe(0);
+				expect(await dryRun(withLine(name))).toBe(0);
 				return out[0];
 			};
 			const title = 'nightjar: would make the Feature Share one HTML escape';
@@ -267,7 +260,7 @@ describe('runCreateCommand --dry-run', () => {
 				workflows: { docs: { steps: [], prompt: 'Build it.', model: 'sonnet' } },
 				defaultWorkflow: 'docs'
 			});
-			expect(await dryIn(FILE)).toBe(0);
+			expect(await dryRun(FILE)).toBe(0);
 			expect(out[0]).toBe(
 				'nightjar: would make the Feature Share one HTML escape, on the default Workflow docs, on sonnet'
 			);
@@ -275,7 +268,7 @@ describe('runCreateCommand --dry-run', () => {
 
 		it('refuses a line naming a Workflow factory.json does not have, listing those it has', async () => {
 			checkout();
-			expect(await dryIn(withLine('design'))).toBe(2);
+			expect(await dryRun(withLine('design'))).toBe(2);
 			expect(err.join('\n')).toBe(
 				"nightjar: plan.md: the Feature's `**Workflow:**` line names `design`, which is no Workflow. The Workflows known: `bug`, `docs`."
 			);
@@ -283,7 +276,7 @@ describe('runCreateCommand --dry-run', () => {
 		});
 
 		it('names a line as written, unchecked, where no factory.json is read', async () => {
-			expect(await dryIn(withLine('design'))).toBe(0);
+			expect(await dryRun(withLine('design'))).toBe(0);
 			expect(out[0]).toBe(
 				'nightjar: would make the Feature Share one HTML escape, on the Workflow design, unchecked with no factory.json'
 			);
