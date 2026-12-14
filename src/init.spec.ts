@@ -15,7 +15,7 @@ import type { GhCall } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { GitHubTracker } from './github/tracker.js';
 import { runNightjar, type Host } from './main.js';
-import { ownerLockPath } from './owner-lock.js';
+import { runLockPath } from './run-lock.js';
 import type { Prompter } from './prompter.js';
 import { recap } from './recap.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -338,7 +338,7 @@ describe('nightjar init on GitHub', () => {
 	});
 });
 
-// Another repo of the owner of a Home repo that runs owner-wide (docs/adr/0026): the repo o/r, the Home repo o/app, whose run holds the owner by a lock file under ~/.nightjar/locks/.
+// Another repo of the owner of a Home repo that runs owner-wide (docs/adr/0026): the repo o/r, the Home repo o/app, whose run holds the run lock, ~/.nightjar/run.lock.
 describe('nightjar init in another repo of an owner-wide Home repo', () => {
 	const HOME_CONFIG = {
 		tracker: { type: 'github', reach: 'owner' },
@@ -349,7 +349,7 @@ describe('nightjar init in another repo of an owner-wide Home repo', () => {
 		mark: 'by-nightjar'
 	};
 	const lock = (pid: number, repo = 'o/app') => {
-		const file = ownerLockPath(m.env.HOME ?? '', 'o');
+		const file = runLockPath(m.env.HOME ?? '');
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, JSON.stringify({ pid, repo }));
 	};
@@ -403,6 +403,24 @@ describe('nightjar init in another repo of an owner-wide Home repo', () => {
 		expect(github.repoLabelNames()).toContain('factory-go');
 	});
 
+	it("makes the repo's own names when the running run's Home repo does not build owner-wide", async () => {
+		github
+			.other('o/app')
+			.commitFile('factory.json', JSON.stringify({ ...HOME_CONFIG, tracker: { type: 'github' } }));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('holds o with');
+	});
+
+	it("makes the repo's own names when the running run is of another owner", async () => {
+		github.other('p/app').commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242, 'p/app');
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('holds');
+	});
+
 	it('makes the labels as they are when init runs in the Home repo itself', async () => {
 		github.commitFile('factory.json', JSON.stringify(HOME_CONFIG));
 		lock(4242, 'o/r');
@@ -416,7 +434,7 @@ describe('nightjar init in another repo of an owner-wide Home repo', () => {
 		lock(4242);
 		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
 		expect(out.join('\n')).toContain(
-			'o/app holds o with an owner-wide run, but its Signal names could not be read (o/app has no committed factory.json); creating the labels under the names of factory.json here'
+			'a run of o/app is building, but its Signal names could not be read (o/app has no committed factory.json); creating the labels under the names of factory.json here'
 		);
 		expect(github.repoLabelNames()).toContain('factory-go');
 	});

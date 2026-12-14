@@ -52,9 +52,7 @@ describe('the reach check', () => {
 
 	it('says one run for the Home repo by default, and for the owner under reach "owner"', async () => {
 		expect((await run('github')).lines[0]?.detail).toBe('repo, one run for o/app');
-		expect((await run('github', 'o')).lines[0]?.detail).toBe(
-			'owner, one run for the repos of o, under a lock on o'
-		);
+		expect((await run('github', 'o')).lines[0]?.detail).toBe('owner, one run for the repos of o');
 	});
 
 	it('says nothing for a Tracker with no reach', async () => {

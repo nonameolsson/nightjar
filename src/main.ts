@@ -65,7 +65,6 @@ import {
 } from './queue.js';
 import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
-import { ownerLockRefusal, takeOwnerLock } from './owner-lock.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
 import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
@@ -169,9 +168,9 @@ export interface Host {
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
 	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
 	readonly now?: () => Date;
-	// whether a pid is alive, for `nightjar logbook --follow`, the run lock and an owner-wide run's lock (whether its holder still runs); the machine's own answer unless a spec passes one
+	// whether a pid is alive, for `nightjar logbook --follow` and the run lock (whether its holder still runs); the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
-	// the pid the run lock and an owner-wide run's lock record for this run; this process's own unless a spec passes one, so a spec does not hang on the pid its worker happens to have
+	// the pid the run lock records for this run; this process's own unless a spec passes one, so a spec does not hang on the pid its worker happens to have
 	readonly pid?: number;
 	// when the machine last started (epoch ms), for the run lock; the machine's own unless a spec passes one
 	readonly bootedAt?: number;
@@ -325,39 +324,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	}
 	process.once('exit', lock.release);
 	try {
-		return await ownerWide(args, host, env, ready, homeDir, homeName);
-	} finally {
-		lock.release();
-		process.removeListener('exit', lock.release);
-	}
-}
-
-// An owner-wide run (docs/adr/0026) holds its owner for its whole life too, so no second one on this machine races it to a Feature. A lock a dead run left is taken over; a refusal names the run that holds the owner.
-async function ownerWide(
-	args: Args,
-	host: Host,
-	env: Env,
-	ready: Ready,
-	homeDir: string,
-	homeName: string
-): Promise<Built> {
-	const { ownerReach } = ready.adapters;
-	if (ownerReach === undefined) return runBuild(args, host, env, ready, homeDir, homeName);
-	const lock = takeOwnerLock({
-		home: homeDir,
-		owner: ownerReach,
-		repo: homeName,
-		pid: host.pid ?? process.pid,
-		alive: host.alive ?? pidAlive
-	});
-	if (lock.kind === 'held') {
-		console.error(`nightjar: ${ownerLockRefusal(ownerReach, lock.by)}`);
-		return ended(2);
-	}
-	try {
 		return await runBuild(args, host, env, ready, homeDir, homeName);
 	} finally {
 		lock.release();
+		process.removeListener('exit', lock.release);
 	}
 }
 

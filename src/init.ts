@@ -8,7 +8,7 @@ import {
 	readFileSync,
 	writeFileSync
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, uptime } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
@@ -52,7 +52,7 @@ import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
 import { repoFromRemote, type GhRunner } from './github/api.js';
-import { heldOwner } from './owner-lock.js';
+import { heldRun } from './run-lock.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { pidAlive } from './status-reader.js';
@@ -87,8 +87,10 @@ export interface InitOptions extends Answering {
 	readonly profile?: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
-	// whether a pid is alive, which tells a live owner-wide run's lock from a dead one's; the machine's own answer unless a spec passes one
+	// whether a pid is alive, which tells a live run's lock from a dead one's; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
+	// when the machine last started (epoch ms): a run lock taken before it is a dead run's; the machine's own unless a spec passes one
+	readonly bootedAt?: number;
 	// what an Azure DevOps origin names, the default of each Azure DevOps question
 	readonly azure?: AzureRepo;
 	// set when that origin sets up Boards and Azure Repos: the Tracker project's types, null where its process names none
@@ -1299,14 +1301,20 @@ function waitStop(given: AbortSignal | undefined): { signal: AbortSignal; end: (
 const NEXT_STEP = '**Next step**';
 const SIGNATURE = FOOTER.trim();
 
-// The names this repo's Signals are made under where another run holds its owner, owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The lock names the Home repo only while its run lives. Null where no run holds the owner, this repo is the Home repo, or the Home repo's factory.json cannot be read, which is said.
+// The names this repo's Signals are made under where a live run of the same owner builds owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The run lock (docs/adr/0022) names the Home repo only while its run lives. Null where no run holds the lock, it is this repo's own, another owner's or not owner-wide, or the Home repo's factory.json cannot be read, which is said.
 async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<SignalSetup | null> {
 	const { committedFile, repoName } = adapters;
 	if (committedFile === undefined || repoName === null) return null;
+	const ownerOf = (repo: string) => (repo.split('/')[0] ?? repo).toLowerCase();
 	const owner = repoName.split('/')[0] ?? repoName;
-	const holder = heldOwner(o.env.HOME ?? homedir(), owner, o.alive ?? pidAlive);
-	if (holder === null || holder.repo.toLowerCase() === repoName.toLowerCase()) return null;
-	let home: Pick<Config, 'signals' | 'mark'>;
+	const holder = heldRun(
+		o.env.HOME ?? homedir(),
+		o.alive ?? pidAlive,
+		o.bootedAt ?? Date.now() - uptime() * 1000
+	);
+	if (holder === null || ownerOf(holder.repo) !== ownerOf(repoName)) return null;
+	if (holder.repo.toLowerCase() === repoName.toLowerCase()) return null;
+	let home: Pick<Config, 'signals' | 'mark' | 'tracker'>;
 	try {
 		const text = await committedFile(holder.repo, CONFIG_FILE);
 		if (text === null) throw new Error(`${holder.repo} has no committed ${CONFIG_FILE}`);
@@ -1315,10 +1323,11 @@ async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<Sign
 		home = parsed.data;
 	} catch (fault) {
 		say(
-			`${holder.repo} holds ${owner} with an owner-wide run, but its Signal names could not be read (${why(fault)}); creating the labels under the names of ${CONFIG_FILE} here`
+			`a run of ${holder.repo} is building, but its Signal names could not be read (${why(fault)}); creating the labels under the names of ${CONFIG_FILE} here`
 		);
 		return null;
 	}
+	if (home.tracker.type !== 'github' || home.tracker.reach !== 'owner') return null;
 	say(
 		`${holder.repo} holds ${owner} with an owner-wide run (pid ${String(holder.pid)}): creating the labels under its Signal names`
 	);
@@ -1520,6 +1529,7 @@ export interface InitHost {
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
 	readonly alive?: (pid: number) => boolean;
+	readonly bootedAt?: number;
 	readonly ask?: Ask;
 	readonly prompter?: Prompter;
 	readonly build?: TourBuild;
@@ -1674,6 +1684,7 @@ export async function runInitCommand(argv: readonly string[], host: InitHost): P
 			...(host.request === undefined ? {} : { request: host.request }),
 			...(host.gh === undefined ? {} : { gh: host.gh }),
 			...(host.alive === undefined ? {} : { alive: host.alive }),
+			...(host.bootedAt === undefined ? {} : { bootedAt: host.bootedAt }),
 			...(host.build === undefined ? {} : { build: host.build }),
 			...(host.tourPoll === undefined ? {} : { tourPoll: host.tourPoll }),
 			...(host.stop === undefined ? {} : { stop: host.stop })

@@ -99,7 +99,7 @@ describe('nightjar doctor', () => {
 		m = machine();
 		m.writeConfig({ ...GITHUB, tracker: { type: 'github', reach: 'owner' } });
 		expect(await start()).toBe(0);
-		expect(out).toContain('  ok    reach: owner, one run for the repos of o, under a lock on o');
+		expect(out).toContain('  ok    reach: owner, one run for the repos of o');
 	});
 
 	it('lists the Features of every repo of the owner with reach "owner", and would skip one that names a repo of another owner', async () => {

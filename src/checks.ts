@@ -305,7 +305,7 @@ export const reachCheck = check({
 		const detail =
 			adapters.ownerReach === undefined
 				? `repo, one run for ${adapters.repo}`
-				: `owner, one run for the repos of ${adapters.ownerReach}, under a lock on ${adapters.ownerReach}`;
+				: `owner, one run for the repos of ${adapters.ownerReach}`;
 		return { detail, summary: null };
 	}
 });
