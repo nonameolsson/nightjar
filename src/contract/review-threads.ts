@@ -566,6 +566,50 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 	),
 
 	reviewCase(
+		'leaves out each reply in a Review thread a person resolved, but a trusted reply that picks a Choice, and reads the replies again once the thread is reopened',
+		async ({ subject, host, bench, pull }) => {
+			const resolve = subject.bench?.resolve;
+			const reopen = subject.bench?.reopen;
+			if (host.feedback === undefined || host.questions === undefined) return;
+			if (resolve === undefined || reopen === undefined) return;
+			await host.postReview(pull, TWO_CALLS);
+			const threads = await bench.threads(pull);
+			const choices = at(threads, 'src/b.ts:4');
+			const open = at(threads, 'src/a.ts:5');
+			const say = (thread: ShownThread, body: string) =>
+				bench.reply(pull, thread.id, { author: PERSON, body, trusted: true });
+			const picked = await say(choices, 'B: keep the log line');
+			const plain = await say(choices, 'Fixed in abc1234.');
+			const elsewhere = await say(open, 'Settled, see the Choice.');
+			const kept = await say(open, 'Still wrong.');
+			const feedback = host.feedback.bind(host);
+			const ids = async () => (await feedback(pull)).map((f) => f.id).sort();
+			assert.deepEqual(await ids(), [picked, plain, elsewhere, kept].sort(), 'open threads');
+
+			await resolve(pull, plain);
+			await resolve(pull, elsewhere);
+			const got = await host.feedback(pull);
+			assert.deepEqual(
+				got.map((f) => f.id),
+				[picked],
+				'only the pick is left, the other replies of both resolved threads gone'
+			);
+			assert.equal(got[0]?.pick?.letter, 'B', 'the pick is still a pick');
+			const [question] = await host.questions(pull);
+			assert.equal(question?.pick?.id, picked, 'and the Choice stays picked');
+
+			await reopen(pull, plain);
+			assert.deepEqual(await ids(), [picked, plain].sort(), 'the reopened thread counts again');
+			await reopen(pull, kept);
+			assert.deepEqual(
+				await ids(),
+				[picked, plain, elsewhere, kept].sort(),
+				'and so does the other'
+			);
+		}
+	),
+
+	reviewCase(
 		"lists each person's issue with Choices of the last posted Review in its order, with its latest trusted pick",
 		async ({ host, bench, pull }) => {
 			if (host.feedback === undefined || host.questions === undefined) return;

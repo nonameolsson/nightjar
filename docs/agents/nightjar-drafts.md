@@ -6,7 +6,8 @@ A draft pull request that Nightjar opened is still Nightjar's build. Its run rea
 
 The Review posts its comments under the person's login, signed "Built by Nightjar". Items tagged "(a person's to settle)" block the draft. The body's Still open lists them.
 
-- **Don't post plain reply comments.** A comment without the "Built by Nightjar" footer counts as Feedback. On the next Go it starts a Feedback round with nothing to do. Settle an item by replying with its Choice letter, or resolve the thread without a reply. Delete a stray reply before the Go.
+- **Resolve the thread once an item is settled.** A reply in a resolved Review thread is not Feedback, so a note such as "fixed in abc123" there costs no round. Settle an item by replying with its Choice letter (a pick counts even in a resolved thread), or by resolving the thread. Resolve the thread before the Go, not after: a thread you leave open keeps its replies as Feedback.
+- **A plain reply in an open thread, or in the conversation, still counts as Feedback.** A comment without the "Built by Nightjar" footer starts a Feedback round on the next Go, and a round that changes nothing fails. Resolve the thread, or delete the stray reply before the Go. (Nightjar does not yet tell a thank-you from a request: #1202.)
 - Show the person every reply you draft before you post it.
 - Before you act on a finding that something is "new", read main's copy with `git show origin/main:<path>`. The Review can compare against an old base: on PR 1065 it called a `NO_SPEC_CHANGE` entry new when main already had it.
 

@@ -271,14 +271,14 @@ const ListedReviewSchema = z.looseObject({
 	state: z.string()
 });
 
-// The line threads of a pull request, which only GitHub's GraphQL API says are resolved, a hundred at a time; `viewer` is the signed-in account as GraphQL names it.
+// The line threads of a pull request, which only GitHub's GraphQL API says are resolved, a hundred at a time; `viewer` is the signed-in account as GraphQL names it, and a comment's `databaseId` is the id REST gives it.
 const REVIEW_THREADS = `query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved comments(first: 100) { totalCount nodes { author { login } body } } }
+        nodes { id isResolved comments(first: 100) { totalCount nodes { databaseId author { login } body } } }
       }
     }
   }
@@ -304,6 +304,7 @@ const ThreadsSchema = z.looseObject({
 										totalCount: z.int(),
 										nodes: z.array(
 											z.looseObject({
+												databaseId: z.int().nullish(),
 												// a deleted account is null
 												author: z.looseObject({ login: z.string() }).nullable(),
 												body: z.string()
@@ -848,30 +849,59 @@ export class GitHubCodeHost implements CodeHost {
 		return own.at(-1)?.html_url;
 	}
 
+	// One page of the pull request's line threads, through GraphQL, from `cursor` on (null for the first page).
+	private readThreads(n: string, cursor: string | null): Promise<z.infer<typeof ThreadsSchema>> {
+		const [owner = '', name = ''] = this.repo.split('/');
+		return this.api.parse(
+			`list the line threads of pull request #${n}`,
+			[
+				'-X',
+				'POST',
+				'graphql',
+				'-f',
+				`query=${REVIEW_THREADS}`,
+				'-f',
+				`owner=${owner}`,
+				'-f',
+				`name=${name}`,
+				'-F',
+				`number=${n}`,
+				...(cursor === null ? [] : ['-f', `cursor=${cursor}`])
+			],
+			ThreadsSchema
+		);
+	}
+
+	// The ids, as REST numbers them, of the line comments in a Review thread a person resolved: the comment that starts it and every reply. Comments past the first hundred of a thread are left out, as GraphQL lists no more of them here, so they count as open.
+	private async resolvedLineComments(pull: Pull): Promise<ReadonlySet<number>> {
+		const n = String(pull.id);
+		const resolved = new Set<number>();
+		let cursor: string | null = null;
+		for (let page = 1; page <= MAX_THREAD_PAGES; page += 1) {
+			const got: z.infer<typeof ThreadsSchema> = await this.readThreads(n, cursor);
+			const listed = got.data.repository?.pullRequest?.reviewThreads;
+			if (listed === undefined) throw new GitHubFailure(`GitHub has no pull request #${n}.`);
+			for (const thread of listed.nodes) {
+				if (!thread.isResolved) continue;
+				for (const c of thread.comments.nodes) {
+					if (c.databaseId != null) resolved.add(c.databaseId);
+				}
+			}
+			const next = listed.pageInfo.endCursor;
+			if (!listed.pageInfo.hasNextPage || next == null) return resolved;
+			cursor = next;
+		}
+		throw new GitHubFailure(
+			`gh could not list the line threads of pull request #${n}: more than ${String(MAX_THREAD_PAGES)} pages.`
+		);
+	}
+
 	// Resolves each unresolved Review thread on the pull request that no person replied in, through GraphQL, as only it can.
 	private async resolveEarlierThreads(pull: Pull): Promise<void> {
 		const n = String(pull.id);
-		const [owner = '', name = ''] = this.repo.split('/');
 		let cursor: string | null = null;
 		for (let page = 1; page <= MAX_THREAD_PAGES; page += 1) {
-			const got: z.infer<typeof ThreadsSchema> = await this.api.parse(
-				`list the line threads of pull request #${n}`,
-				[
-					'-X',
-					'POST',
-					'graphql',
-					'-f',
-					`query=${REVIEW_THREADS}`,
-					'-f',
-					`owner=${owner}`,
-					'-f',
-					`name=${name}`,
-					'-F',
-					`number=${n}`,
-					...(cursor === null ? [] : ['-f', `cursor=${cursor}`])
-				],
-				ThreadsSchema
-			);
+			const got: z.infer<typeof ThreadsSchema> = await this.readThreads(n, cursor);
 			const me = got.data.viewer.login;
 			const listed = got.data.repository?.pullRequest?.reviewThreads;
 			if (listed === undefined) throw new GitHubFailure(`GitHub has no pull request #${n}.`);
@@ -1233,8 +1263,15 @@ export class GitHubCodeHost implements CodeHost {
 		return found.sort((a, b) => a.at.localeCompare(b.at));
 	}
 
+	// Each line comment a person wrote, but those in a resolved Review thread (GLOSSARY.md, Feedback): a reply that picks a Choice stays, as a person is told to reply with the letter or resolve the thread, and may do both. Only GraphQL says a thread is resolved, so it is read when there is a line comment to judge, and a failed read fails this one.
 	private async lineComments(pull: Pull): Promise<Feedback[]> {
-		return this.lineFeedback(await this.listLineComments(pull));
+		const found = await this.lineFeedback(await this.listLineComments(pull));
+		if (found.length === 0) return found;
+		const resolved = await this.resolvedLineComments(pull);
+		// a line comment's id is `comment:` and the number REST gives it
+		return found.filter(
+			(f) => f.pick !== undefined || !resolved.has(Number(f.id.slice('comment:'.length)))
+		);
 	}
 
 	private listLineComments(pull: Pull): Promise<LineComment[]> {

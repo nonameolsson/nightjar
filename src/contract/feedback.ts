@@ -268,6 +268,50 @@ export const feedbackContract: readonly ContractCase<CodeHostHarness>[] = [
 		}
 	),
 
+	feedbackCase(
+		'leaves out a line comment in a Review thread a person resolved, reads it again once the thread is reopened, and leaves the conversation, reviews and checks as they are',
+		async ({ host, bench, pull }) => {
+			const { resolve, reopen } = bench;
+			if (resolve === undefined || reopen === undefined) return;
+			const line = (n: number) =>
+				bench.give(pull, {
+					kind: 'comment',
+					author: 'ann',
+					body: `Line ${String(n)}.`,
+					trusted: true,
+					on: { path: 'src/a.ts', line: n }
+				});
+			const settled = await line(3);
+			const open = await line(5);
+			const talk = await bench.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				body: 'Why a loop?',
+				trusted: true
+			});
+			const review = await bench.give(pull, {
+				kind: 'review',
+				author: 'bob',
+				body: 'Needs a test.',
+				trusted: true
+			});
+			const check = await bench.give(pull, failing());
+			assert.deepEqual(
+				idsOf(await host.feedback(pull)),
+				sorted([settled, open, talk, review, check])
+			);
+
+			await resolve(pull, settled);
+			assert.deepEqual(idsOf(await host.feedback(pull)), sorted([open, talk, review, check]));
+
+			await reopen(pull, settled);
+			assert.deepEqual(
+				idsOf(await host.feedback(pull)),
+				sorted([settled, open, talk, review, check])
+			);
+		}
+	),
+
 	feedbackCase("cuts a failed check's output to its last 4 KB", async ({ host, bench, pull }) => {
 		const output = `HEAD-OF-OUTPUT\n${'x'.repeat(10_000)}\nTAIL-OF-OUTPUT`;
 		const id = await bench.give(pull, failing(output));

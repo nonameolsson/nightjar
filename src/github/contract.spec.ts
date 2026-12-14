@@ -181,7 +181,15 @@ async function gitHubCodeHost() {
 		},
 		bench: {
 			give: (pull: Pull, given: Given) => Promise.resolve(giveOnGitHub(github, pull, given)),
-			thread: (_pull: Pull, id: string) => Promise.resolve(github.thread(numberOf(id)))
+			thread: (_pull: Pull, id: string) => Promise.resolve(github.thread(numberOf(id))),
+			resolve: (_pull: Pull, id: string) => {
+				github.resolve(numberOf(id));
+				return Promise.resolve();
+			},
+			reopen: (_pull: Pull, id: string) => {
+				github.reopen(numberOf(id));
+				return Promise.resolve();
+			}
 		},
 		reviews: gitHubReviews(github),
 		evidence: {

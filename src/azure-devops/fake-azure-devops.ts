@@ -570,6 +570,20 @@ export class FakeAzureDevOps {
 		});
 	}
 
+	// A person sets thread `thread`'s status, as the status menu on the pull request does: `fixed` unless `status` says another, `wontFix`, `closed` or `byDesign`. Nightjar's own closing of a thread is not this, and goes through the API.
+	resolveThread(
+		id: number,
+		thread: number,
+		status: 'fixed' | 'wontFix' | 'closed' | 'byDesign' = 'fixed'
+	): void {
+		this.threadAt(id, thread).status = status;
+	}
+
+	// A person sets thread `thread` back to active.
+	reopenThread(id: number, thread: number): void {
+		this.threadAt(id, thread).status = 'active';
+	}
+
 	// The link that opens the pull request at one of its threads.
 	threadUrl(id: number, thread: number): string {
 		const pull = this.pullRequestAt(id);

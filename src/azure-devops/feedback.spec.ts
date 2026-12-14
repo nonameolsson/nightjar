@@ -56,6 +56,59 @@ describe('AzureReposCodeHost feedback', () => {
 		for (const f of got) expect([f.path, f.line, f.outdated]).toEqual(['src/a.ts', 3, undefined]);
 	});
 
+	describe('in a resolved Review thread', () => {
+		const on = { path: 'src/a.ts', line: 3 };
+
+		it.each(['fixed', 'wontFix', 'closed', 'byDesign'] as const)(
+			'leaves out the comment that starts a thread with status %s, and each reply in it',
+			async (status) => {
+				const { ado, host, pull } = await world();
+				const line = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Rename it.', { on });
+				ado.replyOnPull(pull.id, line.thread, 'bea@contoso.com', 'Fixed in abc1234.');
+				expect(await host.feedback(pull)).toHaveLength(2);
+				ado.resolveThread(pull.id, line.thread, status);
+				expect(await host.feedback(pull)).toEqual([]);
+			}
+		);
+
+		it('reads a thread of no status, an unknown one, active and pending as open', async () => {
+			const { ado, host, pull } = await world();
+			const open = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Active.', { on });
+			const pending = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Pending.', {
+				on,
+				status: 'pending'
+			});
+			const none = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Talk.');
+			expect(idsOf(await host.feedback(pull))).toEqual(
+				[open, pending, none].map((s) => `comment:${String(s.thread)}.1`).sort()
+			);
+		});
+
+		it('leaves a comment in a conversation thread with a resolved status as it is: it is no Review thread', async () => {
+			const { ado, host, pull } = await world();
+			const talk = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Why a loop?', { status: 'closed' });
+			expect(idsOf(await host.feedback(pull))).toEqual([`comment:${String(talk.thread)}.1`]);
+		});
+
+		it('reads the comments of a reopened thread again', async () => {
+			const { ado, host, pull } = await world();
+			const line = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Rename it.', { on });
+			ado.resolveThread(pull.id, line.thread);
+			expect(await host.feedback(pull)).toEqual([]);
+			ado.reopenThread(pull.id, line.thread);
+			expect((await host.feedback(pull)).map((f) => f.body)).toEqual(['Rename it.']);
+		});
+
+		it('still answers a comment in a thread resolved since it was read', async () => {
+			const { ado, host, pull } = await world();
+			const line = ado.sayOnPull(pull.id, 'bea@contoso.com', 'Rename it.', { on });
+			const [said] = await host.feedback(pull);
+			ado.resolveThread(pull.id, line.thread);
+			await host.reply(pull, said?.id ?? '', 'Renamed in abc1234.');
+			expect(ado.repliesIn(pull.id, line.thread)).toEqual([`Renamed in abc1234.${FOOTER}`]);
+		});
+	});
+
 	it('reads a vote of waiting for author or rejected as a review, by the thread Azure Repos noted it in', async () => {
 		const { ado, host, pull } = await world();
 		const waiting = ado.vote(pull.id, 'bea@contoso.com', -5);

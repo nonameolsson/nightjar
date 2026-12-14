@@ -276,7 +276,7 @@ The merge of the base into a Feature's branch that a build run makes before its 
 _Avoid_: sync, update branch, catch-up (the merge of a merged pull request's base, docs/adr/0017), rebase
 
 **Feedback**:
-What a person or a check said on a Feature's draft pull request that Nightjar may answer: a review comment, on a line or in the conversation, a review with a body, or a failed check on the head commit. Its id carries its kind (`comment:123`, `review:45`, `check:678`). Feedback from an author Nightjar does not trust never reaches the Coding agent, and Nightjar's own words, which end with its footer, are never feedback. It is answered once a `Factory-Feedback` trailer on the branch names it.
+What a person or a check said on a Feature's draft pull request that Nightjar may answer: a review comment, on a line or in the conversation, a review with a body, or a failed check on the head commit. Its id carries its kind (`comment:123`, `review:45`, `check:678`). Feedback from an author Nightjar does not trust never reaches the Coding agent, and Nightjar's own words, which end with its footer, are never feedback. A comment in a resolved Review thread is not Feedback, the one that starts the thread and every reply in it, unless it is a trusted reply that picks a Choice; reopen the thread and its unanswered comments are Feedback again. It is answered once a `Factory-Feedback` trailer on the branch names it.
 _Avoid_: review notes, PR comments, change requests
 
 **Feedback round**:

@@ -11,6 +11,10 @@ import type {
 import type { FeedbackOutcome, FeedbackRequest } from './coding-agent.js';
 import type { CutState } from './cut.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { FOOTER } from './footer.js';
+import { failed } from './github/fake-gh.js';
+import { GitHubCodeHost } from './github/code-host.js';
+import { FakeGitHub } from './github/fake-github.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { RoundWork, Tried } from './session-runner.js';
 import type { Entry } from './spend.js';
@@ -423,6 +427,33 @@ describe('feedbackRound', () => {
 			h.give();
 			expect(await h.run()).toEqual({ kind: 'none' });
 			expect(h.notes).toEqual([]);
+		});
+
+		// a plain reply in a Review thread, on a pull request of the fake GitHub: no footer, from a trusted person
+		it('ends none when the only unanswered comment is a plain reply in a Review thread a person resolved, and starts a round once the thread is reopened', async () => {
+			const h = await harness();
+			const github = new FakeGitHub('o/app', 'ann');
+			github.grant('bea', 'write');
+			const host = new GitHubCodeHost('o/app', github.gh, () =>
+				Promise.resolve(failed('no git here'))
+			);
+			const pull = await host.createDraft({ title: 'Specs', head: BRANCH, base: 'main', body: '' });
+			const asked = github.lineComment(pull.id, {
+				login: 'ann',
+				body: `Which one?${FOOTER}`,
+				path: 'src/a.ts',
+				line: 3
+			});
+			const reply = github.replyTo(asked, 'bea', 'Settled, see the Choice.');
+			github.resolve(asked);
+
+			expect(await h.run({ codeHost: host })).toEqual({ kind: 'none' });
+			expect(h.commits).toEqual([]);
+			expect(h.notes).toEqual([]);
+
+			github.reopen(asked);
+			expect((await h.run({ codeHost: host })).kind).toBe('answered');
+			expect(h.commits.map((c) => c.ids)).toEqual([[`comment:${String(reply)}`]]);
 		});
 
 		it('never gives feedback from an author Nightjar does not trust to the Coding agent', async () => {

@@ -386,6 +386,17 @@ type Enum = string | number | null | undefined;
 const unresolved = (status: Enum) =>
 	status === 'active' || status === 'pending' || status === 1 || status === 6;
 
+// A thread a person resolved: fixed (2), wontFix (3), closed (4) or byDesign (5). One with no status, or an unknown one, is not.
+const resolved = (status: Enum) =>
+	status === 'fixed' ||
+	status === 'wontFix' ||
+	status === 'closed' ||
+	status === 'byDesign' ||
+	status === 2 ||
+	status === 3 ||
+	status === 4 ||
+	status === 5;
+
 // A file the push deleted has no new side to put a thread on; Azure Repos flags a delete with 16.
 const deleted = (type: Enum) =>
 	typeof type === 'number' ? (type & 16) !== 0 : typeof type === 'string' && /delete/i.test(type);
@@ -429,6 +440,8 @@ interface Located {
 	readonly comment?: number;
 	// set for a comment in a thread Nightjar started to ask a person's issue with Choices, with a file or none: its answer goes in that thread as a reply to a Review thread's does, not quoting it
 	readonly asked?: true;
+	// set for a comment in a resolved Review thread (a thread on a file) that picks no Choice: it is no feedback (GLOSSARY.md, Feedback), though a reply may still find it
+	readonly settled?: true;
 }
 
 // A vote Azure Repos noted in a thread of its own.
@@ -1268,7 +1281,9 @@ export class AzureReposCodeHost implements CodeHost {
 	}
 
 	async feedback(pull: Pull): Promise<Feedback[]> {
-		const found = (await this.located(pull)).map((l) => l.feedback);
+		const found = (await this.located(pull))
+			.filter((l) => l.settled !== true)
+			.map((l) => l.feedback);
 		// stable, so what one moment shares stays in the order of the lists read
 		return found.sort(byTime);
 	}
@@ -1289,6 +1304,7 @@ export class AzureReposCodeHost implements CodeHost {
 		for (const t of threads) {
 			const where = placeOf(t);
 			const asked = askedIn(t);
+			const resolvedLine = t.threadContext?.filePath != null && resolved(t.status);
 			for (const c of t.comments ?? []) {
 				if (c.isDeleted === true || !typed(c.commentType) || !hasWords(c.content)) continue;
 				const { name, trusted } = await this.trust.person(c.author);
@@ -1301,11 +1317,13 @@ export class AzureReposCodeHost implements CodeHost {
 					trusted,
 					...where
 				};
+				const feedback = asked === null ? said : pickedIn(said, asked);
 				found.push({
-					feedback: asked === null ? said : pickedIn(said, asked),
+					feedback,
 					thread: t.id,
 					comment: c.id,
-					...(asked === null ? {} : { asked: true as const })
+					...(asked === null ? {} : { asked: true as const }),
+					...(resolvedLine && feedback.pick === undefined ? { settled: true as const } : {})
 				});
 			}
 		}
