@@ -14,6 +14,7 @@ import type { GhRunner } from './github/api.js';
 import type { GhCall } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { GitHubTracker } from './github/tracker.js';
+import { APP_OFFER } from './init.js';
 import { runNightjar, type Host } from './main.js';
 import type { Prompter } from './prompter.js';
 import { recap } from './recap.js';
@@ -834,6 +835,12 @@ describe('nightjar init ends with the recap', () => {
 		expect(out).toContain(
 			'nightjar: add `.factory/` to .gitignore: Nightjar keeps its status and logs there'
 		);
+	});
+
+	it('offers nightjar app just before it on a GitHub repo with no Nightjar App', async () => {
+		expect(await init(answers)).toBe(0);
+		expect(out.indexOf(`nightjar: ${APP_OFFER}`)).toBe(out.length - 2);
+		expect(out.at(-1)).toBe(markdownRecap());
 	});
 
 	it('prints it over a factory.json that is there, with the name that file gives the Go', async () => {
@@ -2024,6 +2031,8 @@ describe('nightjar init on a terminal', () => {
 			]);
 			expect(ado.tagsOf(1)).toEqual([]);
 			expect(ado.tagsOf(2)).toEqual(['ready-for-agent']);
+			// the Nightjar App is GitHub's alone
+			expect(out).not.toContain(`nightjar: ${APP_OFFER}`);
 
 			out.length = 0;
 			expect(await doctor(ado)).toBe(0);

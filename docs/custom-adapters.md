@@ -153,6 +153,8 @@ To let Nightjar keep one Status note on each Feature ([ADR 0012](adr/0012-one-st
 		statusNote: todo('statusNote'),
 ```
 
+A Tracker that acts as a login other than its person, as GitHub's does through a [Nightjar App](articles/nightjar-app.md), names that person as its `owner` field. Nightjar then reads the owner's own note, marker and footer both, as the Feature's until it has written one as `me`, and carries its Earlier runs into that new note. `statusNote` still edits only `me`'s note. A Tracker whose `me` is its person leaves `owner` out.
+
 To let Nightjar close a Feature it made as done, such as the one that reports a red base ([ADR 0029](adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)), give the Tracker one more optional method. A Tracker without it builds as before, and a Feature Nightjar would have closed stays open: Nightjar rewrites it to say what changed, and a person closes it.
 
 ```js
@@ -271,6 +273,9 @@ A Pull-check fix reads each failed check's `logTail`, cut from the middle to the
 		// on the branch that its base lacks, oldest first, each with its whole message, listed only
 		// when called with { commits: true }. Publish reads these three, and asks for the commits; a
 		// Code host that leaves them out never has its drafts published.
+		// You may give `author` too, the login that opened the pull request: with `requestReview`
+		// (below), Publish asks no review of a draft the Tracker's `owner` opened, which your host
+		// would refuse. Without it, Publish asks of every draft it publishes.
 		nightjarDrafts: todo('nightjarDrafts'),
 ```
 
@@ -501,6 +506,21 @@ To show the Nightjar mark on each draft pull request Nightjar opens (the label a
 		// Nightjar writes the refusal to the Feature's Logbook and the build goes on.
 		markPull: todo('markPull'),
 ```
+
+To have your Code host notify the owner when Nightjar acts as another login (GitHub's does through a [Nightjar App](articles/nightjar-app.md)), give it one more optional method. A Code host without it loads and builds as before, and requests nothing.
+
+```js
+		// asks the person `reviewer`, a login, to review the pull request `pull`, so the Code host
+		// notifies them. Nightjar calls it for its own draft with the Tracker's `owner`, when the draft
+		// opens and again when Publish takes it out of draft, and only when the Tracker names an `owner`:
+		// a Tracker whose `me` is its person leaves `owner` out, and a Code host refuses a request to a
+		// pull request's author. Asking one already asked is no fault. It never approves, merges or
+		// changes the pull request. Throw when the Code host refuses: Nightjar says so, writes the
+		// refusal to the Feature's Logbook, and the build goes on.
+		requestReview: todo('requestReview'),
+```
+
+The same `owner` is @mentioned at the start of the comment Nightjar posts when a Feature waits on a person. The Status note never mentions anyone.
 
 ## Test the module
 

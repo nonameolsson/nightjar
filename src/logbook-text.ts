@@ -279,6 +279,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 						? `The Code host refused the Nightjar mark on the draft pull request${why(entry.why)}`
 						: `The Tracker refused the Nightjar mark${why(entry.why)}`
 			};
+		case 'reviewRequestFailed':
+			return {
+				line: `The Code host refused to ask ${entry.reviewer} for a review when the pull request was ${entry.when}${why(entry.why)}`
+			};
 		case 'mirrorFailed':
 			return {
 				line: `The Tracker refused to write ${STATE_WORDS[entry.standing]} to its status${why(entry.why)}`

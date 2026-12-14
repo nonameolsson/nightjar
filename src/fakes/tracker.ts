@@ -124,6 +124,15 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	me = () => Promise.resolve(this.person);
 
+	// the person a Nightjar App acts for, once `actFor` named one; `person` is then the App's bot (docs/adr/0051)
+	owner?: string;
+
+	// From now on the signed-in `person` is a Nightjar App's bot acting for `owner`, whose Status notes from before the App are still the Features'.
+	actFor(owner: string): this {
+		this.owner = owner;
+		return this;
+	}
+
 	// the item that has this one as a Ticket
 	private parentOf(id: ItemId): ItemId | undefined {
 		return [...this.items.values()].find((i) => i.children.includes(id))?.id;
@@ -394,7 +403,8 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	};
 
 	// the Feature's Status note as it reads now, if it has one
-	note = (id: ItemId): string | undefined => statusNoteOf(this.get(id).comments, this.person)?.body;
+	note = (id: ItemId): string | undefined =>
+		statusNoteOf(this.get(id).comments, this.person, this.owner)?.body;
 
 	reference = (id: ItemId): TicketReference => ({ id, text: `#${id}` });
 

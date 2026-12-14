@@ -24,6 +24,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
 import { BuildFault } from './fault.js';
+import { FOOTER } from './footer.js';
 import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
 import { mergesPass, type MergesPass } from './merges.js';
 import { faultStep, nextStepText, pausedStep, strandedStep } from './next-step.js';
@@ -52,10 +53,13 @@ import { RateLimit } from './rate-limit.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
 import { statusNoteText, untilText } from './status-note.js';
+import { STATUS_MARKER } from './tracker.js';
 import { branchFor, GitFailure } from './worktree.js';
 
-function world() {
-	const tracker = new FakeTracker('ann');
+// `app`: Nightjar acts through a Nightjar App's bot for ann (docs/adr/0051)
+function world(o: { readonly app?: true } = {}) {
+	const tracker =
+		o.app === true ? new FakeTracker('nightjar-ann[bot]').actFor('ann') : new FakeTracker('ann');
 	tracker.add({ id: '4', title: 'Later', assignees: ['ann'], signals: ['go'], children: ['5'] });
 	tracker.add({ id: '2', title: 'Older', assignees: ['ann'], signals: ['go'], children: ['3'] });
 	tracker.add({ id: '6', title: 'Not mine', assignees: ['bob'], signals: ['go'], children: ['7'] });
@@ -3230,18 +3234,21 @@ describe('--once with picks on every person’s issue', () => {
 		{ letter: 'B', label: 'Write', consequence: 'It is written.', recommended: false }
 	];
 
-	// Feature 30 with an open pull request holding one question per entry of `picks` (null: no pick yet) and `commits`
+	// Feature 30 with an open pull request holding one question per entry of `picks` (null: no pick yet) and `commits`; with `ownersNote`, Nightjar acts through a Nightjar App, and ann's Status note from before it says that
 	let w = world();
 	async function run(
 		picks: readonly ({ id: string; at: string } | null)[],
 		commits: OpenPull['commits'] = [],
-		human = false
+		human = false,
+		ownersNote?: string
 	) {
-		w = world();
+		w = ownersNote === undefined ? world() : world({ app: true });
 		await w.tracker.removeSignal('2', 'go');
 		await w.tracker.removeSignal('4', 'go');
 		w.tracker.add({ id: '30', title: 'Asked', assignees: ['ann'], children: ['31'] });
 		w.tracker.add({ id: '31', title: 'Ticket 31' });
+		if (ownersNote !== undefined)
+			w.tracker.say('30', { author: 'ann', body: ownersNote, trusted: true });
 		// a Review that leaves a person's issue gives the Feature needs a person
 		if (human) await w.tracker.addSignal('30', 'human');
 		const asked: { id: string; asked: string }[] = [];
@@ -3307,6 +3314,16 @@ describe('--once with picks on every person’s issue', () => {
 
 		await queue(w.deps, true);
 		expect(limit()).toHaveLength(1);
+	});
+
+	it("at the limit, under a Nightjar App, reads the owner's Status note from before the App as saying so already", async () => {
+		const commits = [1, 2, 3, 4, 5].map((n) => ({
+			message: `Answer\n\nFactory-Feedback: comment:${String(n)}\nFactory-Feedback-Asked: comment:${String(n)}`,
+			at: early
+		}));
+		const ownersNote = `${STATUS_MARKER}\nNightjar did not act on the Choices bea picked on https://example.test/o/app/pull/30, as its pull request has had its 5 automatic Feedback rounds.${FOOTER}`;
+		expect(await run([{ id: 'comment:7', at: late }], commits, true, ownersNote)).toEqual([]);
+		expect(w.tracker.said('30')).toEqual([ownersNote]);
 	});
 });
 
@@ -3998,9 +4015,10 @@ describe('queue on a Rate limit in a revisit pass, Publish or a read of its own'
 });
 
 // Draft pull requests on a fake Code host whose Pull checks, Review mark and people a spec plays, with the Publish pass over it.
-function withPublish(w: ReturnType<typeof world>) {
+// `owner`: the owner a Nightjar App acts for, as `Tracker.owner` names them
+function withPublish(w: ReturnType<typeof world>, owner?: string) {
 	const host = new FakeCodeHost();
-	const pass = publishPass(true, host);
+	const pass = publishPass(true, host, undefined, owner);
 	if (pass === null) throw new Error('the fake Code host cannot publish');
 	const published: string[] = [];
 	// minutes after the newest pull request opened; the fake has its own clock
@@ -4053,6 +4071,74 @@ function withPublish(w: ReturnType<typeof world>) {
 		}
 	};
 }
+
+describe("queue --watch with Publish under a Nightjar App: the owner's review (docs/adr/0051)", () => {
+	it('asks the owner for a review of the draft it published', async () => {
+		const w = world({ app: true });
+		const p = withPublish(w, 'ann');
+		const pull = await p.open('20');
+		await queue(w.deps, false);
+		expect(p.draftOf(pull)).toBe(false);
+		expect(p.host.reviewRequests).toEqual([{ pull: pull.id, reviewer: 'ann' }]);
+	});
+
+	it('asks nobody of a draft the owner opened before the App, as GitHub refuses a request to its author, and asks of the one the App opened', async () => {
+		const w = world({ app: true });
+		const logbook = memoryLogbook();
+		w.deps = { ...w.deps, logbook };
+		const p = withPublish(w, 'ann');
+		const before = await p.open('20');
+		p.host.openedBy(before, 'Ann');
+		const after = await p.open('30');
+		p.host.openedBy(after, 'nightjar-ann[bot]');
+		await queue(w.deps, false);
+		expect([p.draftOf(before), p.draftOf(after)]).toEqual([false, false]);
+		expect(p.host.reviewRequests).toEqual([{ pull: after.id, reviewer: 'ann' }]);
+		expect(w.lines.filter((l) => l.includes('could not ask'))).toEqual([]);
+		expect(logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toEqual([]);
+	});
+
+	it('asks nobody without an App', async () => {
+		const w = world();
+		const p = withPublish(w);
+		const pull = await p.open('20');
+		await queue(w.deps, false);
+		expect(p.draftOf(pull)).toBe(false);
+		expect(p.host.reviewRequests).toEqual([]);
+	});
+
+	it('has no review to ask on a Code host that cannot ask, or with no owner', () => {
+		const host = new FakeCodeHost();
+		const { requestReview: _gone, ...older } = host;
+		expect(publishPass(true, older, undefined, 'ann')?.review).toBeUndefined();
+		expect(publishPass(true, host, undefined, 'ann')?.review).toBeDefined();
+		expect(publishPass(true, host)?.review).toBeUndefined();
+	});
+
+	it('says a refusal and writes it to the Feature’s Logbook, and the draft stays published', async () => {
+		const w = world({ app: true });
+		const logbook = memoryLogbook();
+		w.deps = { ...w.deps, logbook };
+		const p = withPublish(w, 'ann');
+		p.host.refuseReviews = 'Review cannot be requested from pull request author';
+		const pull = await p.open('20');
+		await queue(w.deps, false);
+		expect(p.draftOf(pull)).toBe(false);
+		expect(w.lines).toContain(
+			`#20: could not ask ann to review ${pull.url}: Review cannot be requested from pull request author`
+		);
+		expect(logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toMatchObject([
+			{
+				feature: '20',
+				reviewer: 'ann',
+				when: 'published',
+				why: 'Review cannot be requested from pull request author'
+			}
+		]);
+		// no fault: the Features are built after it
+		expect(w.built).toEqual(['2', '4']);
+	});
+});
 
 describe('queue --watch with Publish', () => {
 	it('publishes a draft whose Feature was complete, whose last Review approved and whose Pull checks finished green, before it takes the next Feature', async () => {
@@ -4322,9 +4408,11 @@ describe('the Stranded Features', () => {
 			readonly assignees?: readonly string[];
 			// the entries the run logged; the run's own by default
 			readonly entries?: readonly Decision[];
+			// a Nightjar App acts for ann, who wrote the note as herself before the App (docs/adr/0051)
+			readonly app?: true;
 		} = {}
 	) {
-		const w = world();
+		const w = world(o.app === true ? { app: true } : {});
 		w.tracker.add({
 			id: '10',
 			title: 'Dropped',
@@ -4334,18 +4422,17 @@ describe('the Stranded Features', () => {
 		});
 		w.tracker.add({ id: '11', title: 'Ticket 11' });
 		if (o.note !== undefined) {
-			await w.tracker.statusNote(
-				'10',
-				statusNoteText({
-					state: o.note,
-					sentence: 'Nightjar is building this Feature again, for a request for changes.',
-					tickets: [],
-					pull: null,
-					next: null,
-					earlier: [],
-					logbook: { feature: '10', session: null }
-				})
-			);
+			const body = statusNoteText({
+				state: o.note,
+				sentence: 'Nightjar is building this Feature again, for a request for changes.',
+				tickets: [],
+				pull: null,
+				next: null,
+				earlier: [],
+				logbook: { feature: '10', session: null }
+			});
+			if (o.app === true) w.tracker.say('10', { author: 'ann', body, trusted: true });
+			else await w.tracker.statusNote('10', body);
 		}
 		const logbook = memoryLogbook();
 		const entries = o.entries ?? [
@@ -4446,6 +4533,18 @@ describe('the Stranded Features', () => {
 		expect(w.atBuild).toEqual([['needsInfo']]);
 		expect(w.tracker.note('10')).toContain(HEADLINE);
 		expect(w.tracker.said('10')[0]?.startsWith(HEADLINE)).toBe(true);
+	});
+
+	it("takes in a Feature with no Signal whose Building note the owner wrote before a Nightjar App, writing the App's own note beside it", async () => {
+		const w = await strandedWorld([], { note: 'building', app: true });
+		await takeInStranded(w.deps);
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		expect(w.stranded()).toHaveLength(1);
+		expect(w.tracker.note('10')).toContain(HEADLINE);
+		const notes = (w.tracker.items.get('10')?.comments ?? []).filter((c) =>
+			c.body.startsWith('<!-- nightjar:status -->')
+		);
+		expect(notes.map((c) => c.author)).toEqual(['ann', 'nightjar-ann[bot]']);
 	});
 
 	it('takes it in under --watch, before the first pick', async () => {

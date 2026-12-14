@@ -92,6 +92,8 @@ export interface FakePull extends Pull, DraftRequest {
 	readonly checks: PullChecks;
 	// whether a person other than Nightjar reviewed or commented on it
 	readonly personEngaged: boolean;
+	// the login that opened it, which the fake's drafts list; a spec sets it through `openedBy`, and it is left out until then, as from a Code host module that does not say
+	readonly author?: string;
 	// when it opened
 	readonly openedAt: string;
 	// how many Pull checks its head commit has; none until the Code host registers some
@@ -230,6 +232,25 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve();
 	};
 
+	// the reviews asked for, in order, each as the pull request's id and the login asked
+	readonly reviewRequests: { readonly pull: number; readonly reviewer: string }[] = [];
+	// why the host refuses every review request from now on, as one to a pull request's author is refused; null takes them
+	refuseReviews: string | null = null;
+
+	// says the pull request was opened by `login`, as one Nightjar opened as its owner before a Nightjar App
+	openedBy(pull: Pull, login: string): void {
+		this.change(pull.id, () => ({ author: login }));
+	}
+
+	requestReview = (pull: Pull, reviewer: string): Promise<void> => {
+		if (this.refuseReviews !== null) return Promise.reject(new Error(this.refuseReviews));
+		if (!this.pulls.some((p) => p.id === pull.id)) {
+			return Promise.reject(new Error(`the fake Code host has no pull request ${String(pull.id)}`));
+		}
+		this.reviewRequests.push({ pull: pull.id, reviewer });
+		return Promise.resolve();
+	};
+
 	// how many times each pull request's conflict state was asked
 	readonly conflictReads = new Map<number, number>();
 
@@ -313,6 +334,7 @@ export class FakeCodeHost implements CodeHost {
 			body: p.body,
 			checks: p.checks,
 			personEngaged: p.personEngaged,
+			...(p.author === undefined ? {} : { author: p.author }),
 			openedAt: p.openedAt,
 			checkCount: p.checkCount,
 			conflicts: p.conflict,

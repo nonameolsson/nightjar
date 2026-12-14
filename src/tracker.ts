@@ -1,4 +1,5 @@
 // The Tracker seam (docs/adr/0001): the build loop calls nothing else there.
+import { endsWithFooter } from './footer.js';
 import type { Signal } from './signals.js';
 import { readMarker } from './template.js';
 
@@ -104,7 +105,9 @@ export interface Account {
 export interface Tracker {
 	// true when the Tracker can tell whether an issue has sub-issues, so an issue with none and no parent is a lone issue, a Feature of one Ticket; left out, it lists no such issue and builds nothing for one
 	readonly loneIssues?: boolean;
-	// the signed-in person
+	// the person Nightjar acts for when `me` is another login: config.json's `assignee` under a Nightjar App, whose bot `me` gives (docs/adr/0051). A Status note this person wrote, marker and footer both, is the Feature's until Nightjar writes its own (`statusNoteOf`). The comment that says a Feature waits on a person opens with an @mention of this person, and the Code host is asked to request their review of each draft (`CodeHost.requestReview`), as the acts of `me` never notify them. Left out where `me` is the person.
+	readonly owner?: string;
+	// the login Nightjar acts as: the signed-in person, or a Nightjar App's bot
 	me(): Promise<string>;
 	// optional, so a Tracker module written before it still loads: the signed-in account, with the name `me` gives and the Tracker's own id for it; left out, the run records `me`'s name with no id
 	account?(): Promise<Account>;
@@ -190,13 +193,21 @@ export const STATUS_MARKER = '<!-- nightjar:status -->';
 // Whether a comment's body is a Status note: it opens with the marker.
 export const isStatusNote = (body: string): boolean => body.trimStart().startsWith(STATUS_MARKER);
 
-// The Feature's Status note among its comments, oldest first: the first one the signed-in person wrote, as the Adapter edits that one.
+// The Feature's Status note among its comments, oldest first: the first one `me`, the login Nightjar acts as, wrote, as the Adapter edits that one. Without one, the first that `owner` wrote with the marker and the footer: the note Nightjar wrote as its person before a Nightjar App acted for them (docs/adr/0051), which the App's next note carries over and never edits. Pass `tracker.owner`; left out, only `me`'s note counts.
 export function statusNoteOf<C extends Pick<Comment, 'author' | 'body'>>(
 	comments: readonly C[],
-	me: string
+	me: string,
+	owner?: string
 ): C | undefined {
-	return comments.find((c) => c.author === me && isStatusNote(c.body));
+	const own = comments.find((c) => c.author === me && isStatusNote(c.body));
+	if (own !== undefined || owner === undefined || sameLogin(owner, me)) return own;
+	return comments.find(
+		(c) => sameLogin(c.author, owner) && isStatusNote(c.body) && endsWithFooter(c.body)
+	);
 }
+
+// logins on GitHub are case-insensitive, and `assignee` is typed by hand
+const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // The most Features the page asks a Shelf for; the rest are a link to the Tracker.
 export const SHELF_MAX = 50;

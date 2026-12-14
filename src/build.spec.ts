@@ -30,7 +30,8 @@ import {
 	pullFixLimits,
 	type Deps,
 	type NoteWrite,
-	type Setup
+	type Setup,
+	writeMergedNote
 } from './build.js';
 import {
 	buildOne,
@@ -88,7 +89,7 @@ import {
 	ticketStep
 } from './next-step.js';
 import { pauseWords } from './limit.js';
-import { STATE_WORDS, untilText } from './status-note.js';
+import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
@@ -1897,6 +1898,113 @@ describe('buildFeature', () => {
 			expect(world.host.pulls).toEqual(plain.host.pulls);
 			expect([...world.host.marked]).toEqual([]);
 			expect(world.logbook.all().filter((e) => e.kind === 'markFailed')).toEqual([]);
+		});
+	});
+
+	describe("the owner's review of Nightjar's draft pull request (docs/adr/0051)", () => {
+		// the signed-in `ann` is the App's bot here, acting for `maya`
+		const underApp = (world: World): World => {
+			world.tracker.actFor('maya');
+			return world;
+		};
+
+		it('asks the owner for a review when the draft opens, and not again when a later build updates it', async () => {
+			const world = underApp(makeWorld());
+			await buildFeature(deps(world), setup(world), '1');
+			const [pull] = world.host.pulls;
+			expect(world.host.reviewRequests).toEqual([{ pull: pull?.id, reviewer: 'maya' }]);
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.host.pulls).toHaveLength(1);
+			expect(world.host.reviewRequests).toHaveLength(1);
+		});
+
+		it('asks nobody without an App, where the signed-in person is the owner', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.host.pulls).toHaveLength(1);
+			expect(world.host.reviewRequests).toEqual([]);
+		});
+
+		it('writes a refusal to the Logbook and says it, and the build ends as it would have without the request', async () => {
+			const plain = underApp(makeWorld());
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = underApp(makeWorld());
+			const said: string[] = [];
+			world.host.refuseReviews = 'Review cannot be requested from pull request author';
+			const got = await buildFeature(
+				{ ...deps(world), say: (line) => said.push(line) },
+				setup(world),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: expected.kind });
+			expect(world.host.pulls.map((p) => p.body)).toEqual(plain.host.pulls.map((p) => p.body));
+			expect(world.tracker.signalsOf('1')).toEqual(plain.tracker.signalsOf('1'));
+			expect(world.logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toMatchObject([
+				{
+					feature: '1',
+					reviewer: 'maya',
+					when: 'opened',
+					why: 'Review cannot be requested from pull request author'
+				}
+			]);
+			expect(said).toContain(
+				`#1: could not ask maya to review ${world.host.pulls[0]?.url ?? ''}: Review cannot be requested from pull request author`
+			);
+			expect(world.logbook.all().filter((e) => e.kind === 'owed')).toEqual([]);
+		});
+
+		it('pauses the run on a Rate limit, as any other write does, and writes no refusal', async () => {
+			const world = underApp(makeWorld());
+			world.host.requestReview = () => Promise.reject(new RateLimit("GitHub's rate limit"));
+			const got = await buildFeature(deps(world), setup(world), '1');
+			expect(got.kind).toBe('paused');
+			expect(world.logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toEqual([]);
+		});
+
+		it('builds exactly as before on a Code host that has no requestReview', async () => {
+			const plain = makeWorld();
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = underApp(makeWorld());
+			const { requestReview: _gone, ...older } = world.host;
+			const got = await buildFeature({ ...deps(world), codeHost: older }, setup(world), '1');
+			expect(got).toMatchObject({ kind: expected.kind });
+			expect(world.host.pulls).toEqual(plain.host.pulls);
+			expect(world.host.reviewRequests).toEqual([]);
+			expect(world.logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toEqual([]);
+		});
+
+		describe('the comment that says a Feature waits on its owner', () => {
+			it('opens with an @mention of the owner under an App, and the Status note mentions no one', async () => {
+				const world = underApp(makeWorld());
+				world.acts['3'] = 'ask';
+				await buildFeature(deps(world), setup(world), '1');
+				const comment = world.tracker.said('1')[0] ?? '';
+				expect(comment.startsWith('@maya **Waiting on you**: ')).toBe(true);
+				expect(world.tracker.note('1')).toContain('**Waiting on you**');
+				expect(world.tracker.note('1')).not.toContain('@');
+			});
+
+			it('mentions the owner in a Ticket’s question too', async () => {
+				const world = underApp(makeWorld());
+				world.acts['3'] = 'ask';
+				await buildFeature(deps(world), setup(world), '1');
+				expect(world.tracker.said('3')[0]).toMatch(
+					/^(<!-- [^\n]* -->\n)?@maya \*\*Waiting on you\*\*/
+				);
+			});
+
+			it('mentions no one without an App', async () => {
+				const world = makeWorld();
+				world.acts['3'] = 'ask';
+				await buildFeature(deps(world), setup(world), '1');
+				expect(world.tracker.said('1')[0]).toContain('**Waiting on you**');
+				expect(world.tracker.said('1').join('\n')).not.toContain('@');
+				expect(world.tracker.said('3').join('\n')).not.toContain('@');
+			});
 		});
 	});
 
@@ -12897,6 +13005,33 @@ describe('the Status note', () => {
 		expect(note.split('\n')[1]).toMatch(/^\*\*Pull request\*\*: /);
 		expect(note).toMatch(/\*\*Earlier runs\*\*\n\n- \d{4}-\d\d-\d\d · \*\*Waiting on you\*\*/);
 		expect(note).toContain(` · ${firstHeadline ?? ''}\n\nLogbook:`);
+	});
+
+	it("carries the owner's note from before a Nightjar App into the App's own, its headline under Earlier runs, and leaves the owner's as it was (docs/adr/0051)", async () => {
+		const bot = 'nightjar-ann[bot]';
+		const tracker = new FakeTracker(bot)
+			.actFor('ann')
+			.add({ id: '1', title: 'One escape', assignees: ['ann'], children: ['2'] });
+		const owners = statusNoteText({
+			state: 'waiting',
+			sentence: 'Stopped with 1 Ticket waiting: #2.',
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [{ at: '2026-10-01T09:00:00.000Z', state: 'building', sentence: 'Ticket 1 of 1.' }],
+			logbook: { feature: '1', session: null },
+			at: '2026-10-02T09:00:00.000Z'
+		});
+		tracker.say('1', { author: 'ann', body: owners, trusted: true });
+		const deps = { tracker, now: () => new Date('2026-11-05T09:00:00Z') };
+		const merged = { url: 'https://github.com/o/app/pull/4', mergedAt: '2026-11-04T09:00:00Z' };
+		expect(await writeMergedNote(deps, { id: '1' }, { ...merged, tickets: [] })).toBeNull();
+		const comments = tracker.items.get('1')?.comments ?? [];
+		expect(comments.map((c) => c.author)).toEqual(['ann', bot]);
+		expect(comments[0]?.body).toBe(owners);
+		const read = readStatusNote(tracker.note('1') ?? '', '');
+		expect(read.current?.state).toBe('merged');
+		expect(read.earlier.map((r) => r.state)).toEqual(['building', 'waiting']);
 	});
 
 	it('dates an earlier run by when its note was written', async () => {

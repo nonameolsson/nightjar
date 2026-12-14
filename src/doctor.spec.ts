@@ -1,6 +1,14 @@
 // `nightjar doctor` by its output, over a machine of stand-ins for gh, az and claude.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +34,7 @@ import { featureMarker } from './build.js';
 import { publishMark } from './publish.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import type { FakeGitHub } from './github/fake-github.js';
+import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import { runNightjar } from './main.js';
 import type { Os } from './sandbox.js';
 
@@ -91,6 +100,36 @@ describe('nightjar doctor', () => {
 			])
 		);
 		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+	});
+
+	describe('signed commits', () => {
+		const setToSign = () =>
+			writeFileSync(m.env.GIT_CONFIG_GLOBAL ?? '', '[commit]\n\tgpgsign = true\n');
+
+		it('fails where the repo requires signed commits and git cannot sign here', async () => {
+			github.requireSignedCommits();
+			m = machine();
+			m.writeConfig(GITHUB);
+			setToSign();
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				/FAIL {2}git signing: the repo requires signed commits, and git cannot sign a commit here/
+			);
+		});
+
+		it('fails where the repo requires signed commits and git is not set to sign', async () => {
+			github.requireSignedCommits();
+			expect(await doctor()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				/FAIL {2}git signing: the repo requires signed commits, but git here does not sign/
+			);
+		});
+
+		it('gives a repo that does not require them no failing line', async () => {
+			expect(await doctor()).toBe(0);
+			expect(out).toContain('  ok    git signing: commits unsigned');
+			expect(err).toEqual([]);
+		});
 	});
 
 	it('is what --dry-run does', async () => {
@@ -1454,5 +1493,111 @@ describe('nightjar doctor and Explorations', () => {
 	it('says nothing of Explorations for a Tracker that finds none', async () => {
 		await dryRunReady(ready(new FakeTracker('ann')));
 		expect(out.join('\n')).not.toContain('explore');
+	});
+});
+
+describe('nightjar doctor with a Nightjar App', () => {
+	let app: FakeGitHubApp;
+	let keyFile: string;
+
+	// the one time the fake GitHub and the run's token source both read: 09:00 local, so a token GitHub gives lasts until 10:00
+	const appClock = () => new Date(2026, 10, 5, 9, 0).getTime();
+
+	// a machine whose environment names the App, and whose config.json builds for `person`
+	function withApp(person: Record<string, unknown> = { assignee: 'ann' }, installed = true) {
+		m = machine();
+		m.writeConfig(GITHUB);
+		const folder = join(m.env.HOME ?? '', '.config', 'nightjar');
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(join(folder, 'config.json'), JSON.stringify(person));
+		const key = appKey(folder);
+		keyFile = key.keyFile;
+		app = new FakeGitHubApp(1234, key.publicKey, 'nightjar-ann', appClock);
+		if (installed) app.install('o/r', 42);
+	}
+
+	const run = (argv = ['doctor']) =>
+		runNightjar(argv, {
+			os: LINUX,
+			cwd: m.root,
+			env: { ...m.env, NIGHTJAR_APP_ID: '1234', NIGHTJAR_APP_KEY_FILE: keyFile },
+			gh: github.gh,
+			request: app.request,
+			appClock
+		});
+
+	it('says where the App was set, its key, its login, its installation and its token, and reaches GitHub only through it', async () => {
+		withApp();
+		expect(await run()).toBe(0);
+		expect(err).toEqual([]);
+		expect(out).toEqual(
+			expect.arrayContaining([
+				'  ok    Nightjar App: App 1234, set by NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE',
+				`  ok    App key: ${keyFile}, readable only by you`,
+				'  ok    App login: acts as nightjar-ann[bot], building for ann',
+				'  ok    App installation: o/r, installation 42',
+				'  ok    App token: one for o/r, good until 10:00; renewed before it expires',
+				'  ok    Tracker: the Nightjar App as nightjar-ann[bot] on o/r',
+				'nightjar: would build #1 One escape'
+			])
+		);
+		expect(github.calls.length).toBeGreaterThan(0);
+		expect(github.calls.filter((c) => c.token !== 'ghs_1')).toEqual([]);
+	});
+
+	it('says nothing of an App when none is set up', async () => {
+		await doctor();
+		expect(out.join('\n')).not.toMatch(/App/);
+		expect(github.calls.filter((c) => c.token !== undefined)).toEqual([]);
+	});
+
+	it('fails a repo the App is not installed on, with where to install it, and builds nothing', async () => {
+		withApp({ assignee: 'ann' }, false);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toContain(
+			'FAIL  App installation: the Nightjar App 1234 is not installed on o/r: install it at https://github.com/apps/nightjar-ann/installations/new'
+		);
+		expect(out.join('\n')).not.toContain('would build');
+		// never through the person's login instead
+		expect(github.calls.filter((c) => c.token === undefined)).toEqual([]);
+	});
+
+	it('fails a key others can read', async () => {
+		withApp();
+		chmodSync(keyFile, 0o644);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(/FAIL {2}App key: .*can be read by others \(mode 644\)/);
+	});
+
+	it('fails a missing key file', async () => {
+		withApp();
+		rmSync(keyFile);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(/FAIL {2}App key: .*app\.pem is missing/);
+	});
+
+	it('fails without an assignee, as the App is no person whose Features to build', async () => {
+		withApp({});
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(
+			/FAIL {2}App login: Nightjar acts on GitHub as nightjar-ann\[bot\], which is no person.*set "assignee"/
+		);
+	});
+
+	it("fails GitHub's refusal of a token", async () => {
+		withApp();
+		app.refuse(403);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(
+			/FAIL {2}App token: GitHub refused to get an installation token for the Nightjar App 1234: HTTP 403/
+		);
+	});
+
+	it('refuses to start a build when no token can be had, and says why', async () => {
+		withApp();
+		app.refuse(401);
+		expect(await run(['--once'])).not.toBe(0);
+		expect(err.join('\n')).toMatch(/GitHub refused to get an installation token/);
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 	});
 });
