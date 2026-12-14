@@ -36,7 +36,7 @@ jobs:
       - run: npm run pictures -- --out site-dist/pictures
       - run: npm run site
       - run: npm run site:test
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site-dist
 
