@@ -181,9 +181,33 @@ describe('readRun', () => {
 		]);
 	});
 
-	it("exports BuildState with 'paused', a Build state of its own beside 'stopped'", () => {
-		const states: BuildState[] = ['stopped', 'paused'];
-		expect(new Set(states).size).toBe(2);
+	it('reads a Build a limit paused as Paused, with its reason, where one a person stopped reads Stopped', () => {
+		const root = fixture('format-2-with-builds');
+		const book = (lines: readonly object[]) =>
+			writeFileSync(
+				join(root, '.factory', 'logbook', '9.jsonl'),
+				lines.map((l) => `${JSON.stringify(l)}\n`).join('')
+			);
+		const began = {
+			at: '2026-11-30T11:00:00.000Z',
+			feature: '9',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/9-export-to-csv',
+			base: 'main',
+			workflow: null
+		};
+		const ended = { at: '2026-11-30T11:12:00.000Z', feature: '9' };
+		const firstOf9 = () =>
+			supported(readRun(root, { alive: live, now })).builds.find(
+				(b) => b.feature.id === '9' && b.nth === 1
+			);
+		book([began, { ...ended, kind: 'paused', why: "today's spend reached the daily limit" }]);
+		const paused: BuildState | undefined = firstOf9()?.state;
+		expect(paused).toBe('paused');
+		expect(firstOf9()?.reason).toBe("paused: today's spend reached the daily limit");
+		book([began, { ...ended, kind: 'stopped' }]);
+		expect(firstOf9()?.state).toBe('stopped');
 	});
 
 	it('reads a Build in a Slot as Building, with no duration that the clock would change, so watchRun settles', () => {

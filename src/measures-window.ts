@@ -405,12 +405,21 @@ const REWORK: Partial<Record<Entry['step'], LostKind>> = {
 // Whether a kind of work is rework, with a row of its own in Lost or reworked when its Build landed.
 export const isRework = (step: Entry['step']) => REWORK[step] !== undefined;
 
-const LOST_STATES: ReadonlySet<Build['state']> = new Set([
-	'failed',
-	'handedBack',
-	'stopped',
-	'paused'
-]);
+// How a Build that did not land ended, as Lost or reworked groups it; null for one that landed or is still going. A Paused Build counts as Stopped: neither is the repo's to fix.
+function lostStateOf(state: Build['state']): 'failed' | 'handedBack' | 'stopped' | null {
+	switch (state) {
+		case 'failed':
+		case 'handedBack':
+		case 'stopped':
+			return state;
+		case 'paused':
+			return 'stopped';
+		case 'queued':
+		case 'building':
+		case 'draftOpened':
+			return null;
+	}
+}
 
 // The Build each Session belongs to: its Feature's latest Build that began at or before it, as `readBuilds` splits the ledger between them.
 function buildOf(builds: ReadonlyMap<ItemId, readonly Build[]>, e: Entry): Build | null {
@@ -506,7 +515,8 @@ function lostIn(
 			);
 		}
 		const build = e.feature === '' ? null : buildOf(builds, e);
-		if (build !== null && LOST_STATES.has(build.state)) {
+		const lost = build === null ? null : lostStateOf(build.state);
+		if (build !== null && lost !== null) {
 			const key = `${build.feature}\n${String(build.nth)}`;
 			// count the Build once, by its Sessions in the window
 			tally('unlanded').add(
@@ -516,16 +526,14 @@ function lostIn(
 					feature: build.feature,
 					title: nameOf(build.feature, build.title),
 					session: e.session,
-					// a Paused Build is a Stopped one in the Measures: neither is the repo's to fix
-					state: (build.state === 'paused' ? 'stopped' : build.state) as
-						'failed' | 'handedBack' | 'stopped'
+					state: lost
 				},
 				e.costUsd,
 				t,
 				unlanded.has(key) ? 0 : 1,
-				build.state === 'stopped' || build.state === 'paused'
+				lost === 'stopped'
 					? 'stopped'
-					: build.state === 'failed' && build.passingFault === true
+					: lost === 'failed' && build.passingFault === true
 						? 'passing'
 						: null
 			);
@@ -629,7 +637,7 @@ function money(
 		s.usd += e.costUsd;
 		s.sessions += 1;
 		const build = e.feature === '' ? null : buildOf(builds, e);
-		if (build !== null && LOST_STATES.has(build.state)) s.unlandedUsd += e.costUsd;
+		if (build !== null && lostStateOf(build.state) !== null) s.unlandedUsd += e.costUsd;
 		steps.set(e.step, s);
 		const day = dayKey(t);
 		daily.set(day, (daily.get(day) ?? 0) + e.costUsd);

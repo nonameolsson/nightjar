@@ -125,6 +125,29 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
 	});
 
+	it('draws each Build state as a line glyph on every .bmark, never redrawn for one place, so the chips, the state cell, the run of marks and the Build rows show the same mark', () => {
+		const states = [
+			'queued',
+			'building',
+			'handedBack',
+			'draftOpened',
+			'failed',
+			'stopped',
+			'paused'
+		];
+		for (const s of states) {
+			const glyph =
+				STYLE.match(
+					new RegExp(`^\\.bmark\\[data-bstate="${s}"\\]::before \\{(.*)\\}$`, 'm')
+				)?.[1] ?? '';
+			// a mask over the state's hue: strokes, not a filled shape
+			expect(glyph, s).toContain('mask: url("data:image/svg+xml,');
+		}
+		// no rule scoped to a place (.chips, .buildrun, .builds, a cell) draws a .bmark's glyph its own way
+		expect(STYLE).not.toMatch(/\S \.bmark[^{]*::before/);
+		expect(STYLE).not.toMatch(/\.bmark[^{]*\{[^}]*(conic-gradient|clip-path)/);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {

@@ -112,11 +112,11 @@ const lineOf = (html: string, feature: string): string =>
 		.map((row) => row.split('</tr>')[0] ?? '')
 		.find((row) => row.includes(`data-feature="${feature}"`)) ?? '';
 // the words of a Feature's Standing cell on its line, as a person reads them
+// a line's Standing cell in words, each moment as its machine-readable `datetime` in braces, so no spec reads the host's locale
 const standingText = (html: string, feature: string): string =>
-	(/<td class="col-state"[^>]*>(.*?)<\/td>/.exec(lineOf(html, feature))?.[1] ?? '').replace(
-		/<[^>]+>/g,
-		''
-	);
+	(/<td class="col-state"[^>]*>(.*?)<\/td>/.exec(lineOf(html, feature))?.[1] ?? '')
+		.replace(/<time datetime="([^"]*)">.*?<\/time>/g, '{$1}')
+		.replace(/<[^>]+>/g, '');
 
 // a repo with a Build of each state and each kind
 function world() {
@@ -217,6 +217,30 @@ describe('the Fleet', () => {
 		expect(history.startsWith(' id="fleet-builds-')).toBe(true);
 		expect(history).toContain(' hidden>');
 		expect([...history.matchAll(/data-nth="(\d+)"/g)].map((m) => m[1])).toEqual(['2', '1']);
+	});
+
+	it('draws the one Build mark, by its state, in the chips, the line’s state cell, the run of marks and the Build rows, so the four change together', async () => {
+		world();
+		await open();
+		const page = await get();
+		const mark = (state: string) => `class="bmark" data-bstate="${state}" aria-hidden="true">`;
+		// the chip that filters Failed
+		expect(page).toContain(
+			`<button type="button" data-fchip="failed" aria-pressed="false"><i ${mark('failed')}</i>Failed</button>`
+		);
+		// the line of a Feature whose latest Build Failed, in its state cell
+		expect(lineOf(page, '2')).toContain(`<span ${mark('failed')}</span>Failed`);
+		// the run of marks of the Feature with two Builds, the latest ringed by the stylesheet
+		const run = /<span class="buildrun">(.*?)<\/span><\/td>/.exec(lineOf(page, '1'))?.[1] ?? '';
+		expect(run).toContain(`data-last href="/features/1#build-2"`);
+		expect(run).toContain(`<i ${mark('draftOpened')}</i>`);
+		// the Build rows beneath a line
+		expect(rowOf(page, '2', 1)).toContain(`<span ${mark('failed')}</span>Failed`);
+		// one rule draws each state's glyph for every one of them: none is drawn apart for a place
+		expect(page).not.toMatch(/\S \.bmark[^{]*::before/);
+		expect(page).toContain(
+			'.fleet .buildrun [data-last] .bmark { outline: 1.5px solid var(--ink);'
+		);
 	});
 
 	it('says each Build’s kind, which of its Feature’s Builds it is, its state, its base, its start, its time and its cost', async () => {
@@ -322,16 +346,17 @@ describe('the Fleet', () => {
 		);
 	});
 
-	it('counts as to look at each Feature whose line is washed: Failed, Handed back, Stuck or Costly, and its title says so', async () => {
+	it('counts as to look at what main’s need you counts, and its title says so', async () => {
 		world();
 		await open();
 		const page = await get();
+		// no Tracker is read, so no Feature has a Standing: its latest Build speaks, Failed, Handed back or Stopped
 		expect(page).toContain(
-			'title="Features whose latest Build Failed or was Handed back and that are not back in the Queue, or that are Stuck or Costly"><span>to look at</span> <b>2</b>'
+			'title="Features in Your move, or whose latest Build Failed, or that are Stuck or Costly"><span>to look at</span> <b>3</b>'
 		);
 		expect(page).not.toContain('<span>need you</span>');
-		for (const f of ['2', '3']) expect(lineOf(page, f)).toContain(' data-look ');
-		for (const f of ['1', '4', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-look');
+		for (const f of ['2', '3', '4']) expect(lineOf(page, f)).toContain(' data-look ');
+		for (const f of ['1', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-look');
 	});
 
 	it('makes the strip’s Building, Queued and to look at counts into switches that show only those Features', async () => {
@@ -474,11 +499,8 @@ describe('the Fleet', () => {
 		});
 		const row = rowOf(await get(), '12', 1);
 		expect(row).toContain('Draft opened');
-		const day = new Date(at.getTime() - 24 * 60 * 60_000).toLocaleDateString([], {
-			month: 'short',
-			day: 'numeric'
-		});
-		expect(standingText(await get(), '12')).toBe(`Merged · its pull request merged on ${day}`);
+		const day = new Date(at.getTime() - 24 * 60 * 60_000).toISOString();
+		expect(standingText(await get(), '12')).toBe(`Merged · its pull request merged on {${day}}`);
 	});
 
 	it('reads a draft merged more than 7 days ago as off the Board, with the day it merged', async () => {
@@ -499,10 +521,9 @@ describe('the Fleet', () => {
 			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
 			codeHost: () => Promise.resolve(host)
 		});
-		const day = merged.toLocaleDateString([], { month: 'short', day: 'numeric' });
 		await vi.waitFor(async () => {
 			expect(standingText(await get(), '12')).toBe(
-				`Not on the Board · its pull request merged on ${day}`
+				`Not on the Board · its pull request merged on {${merged.toISOString()}}`
 			);
 		});
 	});

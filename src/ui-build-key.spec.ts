@@ -8,7 +8,7 @@ import {
 	type Standing,
 	type StandingInput
 } from './standing.js';
-import { BUILD_LEADS } from './ui-build-key.js';
+import { BUILD_KEY_STATES, BUILD_LEADS } from './ui-build-key.js';
 
 const NOW = '2026-11-10T09:00:00.000Z';
 const day = (days: number) => new Date(Date.parse(NOW) - days * 86_400_000).toISOString();
@@ -80,9 +80,7 @@ function pairsTheRuleGives(): Set<string> {
 
 const pairsTheKeySays = () =>
 	new Set(
-		(Object.keys(BUILD_LEADS) as BuildState[]).flatMap((build) =>
-			BUILD_LEADS[build].map((l) => `${build}>${l.standing}`)
-		)
+		BUILD_KEY_STATES.flatMap((build) => BUILD_LEADS[build].map((l) => `${build}>${l.standing}`))
 	);
 
 describe('the Key that maps Build states to Standings', () => {
@@ -94,6 +92,10 @@ describe('the Key that maps Build states to Standings', () => {
 	it('leaves out no pair of Build state and Standing that standingOf() gives', () => {
 		const said = pairsTheKeySays();
 		expect([...pairsTheRuleGives()].filter((p) => !said.has(p))).toEqual([]);
+	});
+
+	it('lists every Build state once, and only those it maps', () => {
+		expect([...BUILD_KEY_STATES].sort()).toEqual(Object.keys(BUILD_LEADS).sort());
 	});
 
 	it('says each pair once, with a fact', () => {

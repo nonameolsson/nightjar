@@ -9,6 +9,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
+import { NO_HISTORY, standingOf } from './standing.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
@@ -143,6 +144,55 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(known?.open.map((p) => p.url)).toEqual([newer.url, older.url]);
 		const facts = pullFacts(pullsView(root, { reader: 'full', fault: null }, at), new Map());
 		expect(facts.get('1')).toMatchObject({ state: 'open', url: older.url });
+	});
+
+	it('says whether an open pull request is a draft where the Code host says, so the Standing tells an open draft from a published one', () => {
+		const open = (id: number, draft?: boolean) => ({
+			url: `https://code.example/pull/${String(id)}`,
+			id,
+			feature: String(id),
+			mine: true as const,
+			openedAt: '2026-11-09T09:00:00.000Z',
+			...(draft === undefined ? {} : { draft })
+		});
+		const facts = pullFacts(
+			{
+				known: { reader: 'full', fault: null },
+				now: at,
+				cache: {
+					readAt: at.toISOString(),
+					open: [open(1, true), open(2, false), open(3)],
+					unsettled: [],
+					settled: {}
+				}
+			},
+			new Map()
+		);
+		expect(facts.get('1')).toEqual({
+			state: 'open',
+			url: 'https://code.example/pull/1',
+			at: '2026-11-09T09:00:00.000Z',
+			draft: true
+		});
+		expect(facts.get('2')).toMatchObject({ state: 'open', draft: false });
+		// a Code host that does not say leaves it out, rather than guess
+		expect(facts.get('3')).toEqual({
+			state: 'open',
+			url: 'https://code.example/pull/3',
+			at: '2026-11-09T09:00:00.000Z'
+		});
+		const because = (feature: string) =>
+			standingOf({
+				held: null,
+				signal: null,
+				listed: true,
+				history: NO_HISTORY,
+				pause: null,
+				pull: facts.get(feature)
+			})?.because;
+		expect(because('1')).toBe('draftOpen');
+		expect(because('2')).toBe('pullOpen');
+		expect(because('3')).toBe('pullOpen');
 	});
 
 	it("never shows another person's open pull request, though the repo lists everyone's and the Tracker lists are incomplete", async () => {

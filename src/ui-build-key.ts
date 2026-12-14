@@ -56,12 +56,23 @@ export const BUILD_LEADS: Readonly<Record<BuildState, readonly Lead[]>> = {
 	]
 };
 
+// The Build states in the order the Key lists them; the spec holds it to every key of BUILD_LEADS
+export const BUILD_KEY_STATES: readonly BuildState[] = [
+	'queued',
+	'building',
+	'handedBack',
+	'draftOpened',
+	'failed',
+	'paused',
+	'stopped'
+];
+
 // The Key's table: a row for each Build state, its mark and word, and each Standing it can lead to with the fact that decides it
 export function buildKeyHtml(
 	buildWords: Readonly<Record<BuildState, string>>,
 	standingWords: Readonly<Record<Standing, string>>
 ): Html {
-	const rows = (Object.keys(BUILD_LEADS) as BuildState[]).map((s) => {
+	const rows = BUILD_KEY_STATES.map((s) => {
 		const leads = BUILD_LEADS[s].map(
 			(l) => html`<li>→ <b>${escape(standingWords[l.standing])}</b> ${escape(l.when)}</li>`
 		);

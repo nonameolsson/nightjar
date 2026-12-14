@@ -19,11 +19,17 @@ export type Placement =
 // The Standing of a placed Feature; null for one off the Board
 export const placedStanding = (p: Placement): Standing | null => ('on' in p ? p.on.standing : null);
 
-// What a phrase fills in: the day a pull request merged, and the Signal a waiting Feature carries
+// What a phrase fills in: the day a pull request merged (null where the page cannot read it), and the Signal a waiting Feature carries
 interface Said {
-	readonly date: Html;
+	readonly date: Html | null;
 	readonly carries: string;
 }
+
+// "merged on Dec 2", or, where the page cannot read the day, that it is not known: standingOf keeps such a merge in Merged rather than hide it
+const mergedOn = (date: Html | null) =>
+	date === null
+		? html`its pull request merged, on a day the page cannot read`
+		: html`its pull request merged on ${date}`;
 
 // Each reason's phrase, as the Feature's spec (#821) words them
 export const REASON_WORDS = {
@@ -36,10 +42,10 @@ export const REASON_WORDS = {
 	draftOpen: () => html`its draft is open and nothing waits on it`,
 	pullOpen: () => html`its pull request is open and nothing waits on it`,
 	logbookOnly: () => html`its draft's state is not read yet`,
-	merged: (s) => html`its pull request merged on ${s.date}`,
+	merged: (s) => mergedOn(s.date),
 	noSignal: () => html`it has no Signal yet`,
 	pullClosed: () => html`its pull request closed without merging`,
-	mergedLongAgo: (s) => html`its pull request merged on ${s.date}`,
+	mergedLongAgo: (s) => mergedOn(s.date),
 	unlisted: () =>
 		html`the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)`,
 	unknown: () => html`the Tracker is not read yet`
@@ -48,19 +54,18 @@ export const REASON_WORDS = {
 // The word a Feature on no Mat gets where a Standing's word would be
 export const OFF_BOARD_WORD = 'Not on the Board';
 
-// A day, as the phrase of a merge says it
-const dayHtml = (iso: string) => {
+// A day, as the phrase of a merge says it; null for a moment the page cannot read
+const dayHtml = (iso: string): Html | null => {
 	const when = new Date(iso);
-	const text = Number.isNaN(when.getTime())
-		? iso
-		: when.toLocaleDateString([], { month: 'short', day: 'numeric' });
+	if (iso === '' || Number.isNaN(when.getTime())) return null;
+	const text = when.toLocaleDateString([], { month: 'short', day: 'numeric' });
 	return html`<time datetime="${escape(iso)}">${escape(text)}</time>`;
 };
 
 // Why the Feature is where it is, in words
 export function reasonHtml(p: Placement): Html {
 	if ('off' in p) {
-		const date = p.off.because === 'mergedLongAgo' ? dayHtml(p.off.at) : html``;
+		const date = p.off.because === 'mergedLongAgo' ? dayHtml(p.off.at) : null;
 		return REASON_WORDS[p.off.because]({ date, carries: '' });
 	}
 	const { on } = p;

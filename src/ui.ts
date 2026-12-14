@@ -1699,7 +1699,7 @@ const lastBuildOf = (card: FeatureCard, short = false): Html =>
 	card.lastBuild === undefined ? html`` : lastBuildHtml(card.lastBuild, short);
 
 // One Feature as a nest in the ledger: who, its egg row, where it stands, its clock; what sits `under` its title, in
-// the Feature column beside the other cells; and what hangs `beneath` the whole row.
+// the Feature column beside the other cells; what hangs `beneath` the whole row; and its `anchor`, an id a link elsewhere on the page points at.
 function nest(
 	cls: Html,
 	card: FeatureCard,
@@ -1708,10 +1708,12 @@ function nest(
 	now: Html,
 	meta: Html,
 	beneath: Html | '' = '',
-	under: Html | '' = ''
+	under: Html | '' = '',
+	anchor: Html | '' = ''
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}${lastBuildOf(card)}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	const id = anchor === '' ? html`` : html` id="${anchor}"`;
+	return html`<article${id} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}${lastBuildOf(card)}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -1913,8 +1915,8 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 	);
 }
 
-// A Feature whose draft pull request a Logbook shows opened: its link, when it opened, and the run that opened it while the recent events hold it
-function pullRequestCard(card: PullCard, links: Links): Html {
+// A Feature whose draft pull request a Logbook shows opened: its link, when it opened, and the run that opened it while the recent events hold it; `anchor` is its id where a link elsewhere points at it (Done's to Your move)
+function pullRequestCard(card: PullCard, links: Links, anchor: Html | '' = ''): Html {
 	const run = card.done;
 	const runs =
 		card.runs === undefined ? html`` : html`<p class="meta runs">${runsText(card.runs)}</p>`;
@@ -1937,7 +1939,9 @@ function pullRequestCard(card: PullCard, links: Links): Html {
 			pullLinkHtml(card.url, html`Open pull request`),
 			took === '' ? html`` : html`<span>${took}</span>`
 		]),
-		runFold(card.id, run)
+		runFold(card.id, run),
+		'',
+		anchor
 	);
 }
 
@@ -2200,7 +2204,7 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 	const asks = all.pull.filter(asksOfYou);
 	const cards = joinHtml([
 		joinHtml(all.waiting.map((c) => waitingCard(c, links, 'today-'))),
-		joinHtml(asks.map((c) => anchored(pullRequestCard(c, links), c.id)))
+		joinHtml(asks.map((c) => pullRequestCard(c, links, c.id === '' ? '' : yoursAnchor(c.id))))
 	]);
 	let note: Html | '' = '';
 	if (!lists.known) note = lists.empty;
@@ -2221,14 +2225,6 @@ const doneCard = (card: Html, at: string, done: 'opened' | 'merged'): Html =>
 
 // Where a pull request's card sits in Your move, so Done can link to it
 const yoursAnchor = (id: string): Html => escape(`yours-${id.replace(/[^\w-]/g, '-')}`);
-
-// A Your move card with that anchor on it
-const anchored = (card: Html, id: string): Html =>
-	id === ''
-		? card
-		: trusted(
-				card.replace('<article class="entry ', html`<article id="${yoursAnchor(id)}" class="entry `)
-			);
 
 // A pull request in Your move that opened, by when: no card in Done and not in its count, as a Feature shows in one band only, but Done names it by its id, linked to its card there; the page script shows the line while the opening is inside the window
 const doneInYours = (card: PullCard) =>

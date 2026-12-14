@@ -389,6 +389,18 @@ describe('windowMeasures: Lost or reworked', () => {
 		const passing = with3({ reason: 'API Error: 529 overloaded', passingFault: true });
 		expect(rows(passing).get('unlanded')?.notYours).toEqual({ stopped: 0, passing: 4 });
 		expect(passing.now.yoursUsd).toBeCloseTo(1.6);
+		// #3 paused on a limit: counted as a stopped Build, in Lost or reworked and in Flow alike
+		const paused = with3({ state: 'paused', reason: 'Daily limit reached' });
+		expect(rows(paused).get('unlanded')?.notYours).toEqual({ stopped: 4, passing: 0 });
+		expect(
+			rows(paused)
+				.get('unlanded')
+				?.items.map((i) => i.state)
+		).toEqual(['stopped']);
+		expect(paused.now.lostUsd).toBeCloseTo(6.4);
+		expect(paused.now.yoursUsd).toBeCloseTo(1.6);
+		expect(paused.flow.stopped).toBe(1);
+		expect(paused.flow).toEqual(stopped.flow);
 	});
 
 	it('groups the Builds that did not land by how and why they ended, the costliest reason first', () => {
