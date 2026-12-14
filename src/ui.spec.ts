@@ -561,7 +561,8 @@ describe('nightjar ui page', () => {
 		const page = (await get('/')).text;
 		expect(page).toContain('<span class="state">watching</span>');
 		expect(page).toContain('Pull-check fix, round 1 of 2');
-		expect(page).not.toContain('pullChecks');
+		// the Step's key is no word the page says (a Your move row's icon rule names the Cause of that key in the stylesheet)
+		expect(page.replace(/<style>[^]*?<\/style>/, '')).not.toContain('pullChecks');
 		expect(page).toContain('$1.50');
 	});
 
@@ -1888,8 +1889,13 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		// other needs info leaves its Cause's move off its row, under its Cause's head
-		expect(rowOf('Imports').split('</article>')[0]).not.toContain('Answer the questions');
+		// other needs info leaves its Cause's move off its row, saying its Cause's label
+		expect(
+			rowOf('Imports')
+				.split('</article>')[0]
+				?.replace(/ title="[^"]*"/g, '')
+		).not.toContain('Answer the questions');
+		expect(rowOf('Imports')).toContain('<b class="clabel">Question to answer</b>');
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
@@ -2052,15 +2058,18 @@ describe('nightjar ui board', () => {
 		expect(got.status).toBe(200);
 		expect(got.headers.get('content-security-policy')).toContain("default-src 'none'");
 		expect(page).toContain('<title>nightjar: nightjar ui</title>');
-		expect(page).toContain('<a class="hb-back" href="/#board">Back to Board</a>');
+		expect(page).toContain(
+			'<a class="hb-back" href="/#board"><span><span class="hb-back-to">Back to </span>Board</span></a>'
+		);
 		// its sidebar in place of the page's, and no ? of its own
 		expect(page).not.toContain('<nav class="side" aria-label="Views and pages">');
 		expect(page).not.toContain('class="how-open"');
-		expect((await get('/handbook')).text).toContain(
-			'<h1 id="the-nightjar-guide">The Nightjar guide</h1>'
-		);
+		// the index is the Handbook, as its sidebar link names it, whatever the docs site calls its front page
+		const index = (await get('/handbook')).text;
+		expect(index).toContain('<h1 id="the-nightjar-guide">Handbook</h1>');
+		expect(index).toContain('<title>nightjar: Handbook</title>');
 		expect((await get('/handbook/ui?from=https://evil.example')).text).toContain(
-			'<a class="hb-back" href="/">Back to the page</a>'
+			'<a class="hb-back" href="/"><span><span class="hb-back-to">Back to </span>Today</span></a>'
 		);
 		expect((await get('/handbook/gone')).status).toBe(404);
 		expect((await get('/handbook/..%2Fpackage')).status).toBe(404);
@@ -3387,10 +3396,25 @@ describe('nightjar ui audit fixes', () => {
 
 	it('keeps every font size on the 11.5px to 16px ramp and its two display sizes, 20px and 32px', async () => {
 		const { style } = await css();
-		const sizes = [...style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)px/g)].map((m) => m[1]);
-		expect(sizes.length).toBeGreaterThan(0);
-		const ramp = ['11.5', '12', '12.5', '13', '13.5', '14', '16', '20', '32'];
-		expect(sizes.filter((s) => !ramp.includes(s ?? ''))).toEqual([]);
+		// the ramp is the --text steps on :root, and every font size names one of them
+		const ramp = Object.fromEntries(
+			[...style.matchAll(/--text-([\w-]+): (\d*\.?\d+)px;/g)].map(([, k = '', v = '']) => [k, v])
+		);
+		expect(Object.values(ramp)).toEqual([
+			'11.5',
+			'12',
+			'12.5',
+			'13',
+			'13.5',
+			'14',
+			'16',
+			'20',
+			'32'
+		]);
+		expect(style).not.toMatch(/font(?:-size)?:[^;}]*?\d*\.?\d+px/);
+		const used = [...style.matchAll(/font(?:-size)?:[^;}]*?var\(--text-([\w-]+)\)/g)];
+		expect(used.length).toBeGreaterThan(0);
+		expect(used.map(([, k]) => k).filter((k) => !(k !== undefined && k in ramp))).toEqual([]);
 	});
 
 	it("lays the Board out as cards, each state's in a grid that fills the Board's width, with no head row", async () => {
@@ -4504,7 +4528,7 @@ describe('nightjar ui Session page', () => {
 		expect(wide).toContain(
 			'.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }'
 		);
-		expect(style).toContain('.tx-view { display: grid; gap: 16px; }');
+		expect(style).toContain('.tx-view { display: grid; gap: var(--space-4); }');
 	});
 
 	it('puts Follow under the Transcript of a running Session, kept in view as the page scrolls, and none under an ended one', () => {
@@ -7329,7 +7353,7 @@ describe('nightjar ui Logbook page', () => {
 			trackerCannotList: false
 		});
 		await open();
-		const answer = 'aria-label="Answer #261 on GitHub">Answer</a>';
+		const answer = 'aria-label="Answer #261 on GitHub" data-place="tracker">Answer</a>';
 		const line = (page: string) => page.split('<p class="lb-standing')[1]?.split('</p>')[0] ?? '';
 		expect((await get('/')).text).toContain(answer);
 		const asks = line((await get('/features/261')).text);

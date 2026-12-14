@@ -7,7 +7,7 @@ related_targets: ["src/ui-map.ts"]
 
 # Surface brief: Workflows
 
-Scope: the Workflows pages of `nightjar ui` (`/workflows` and `/workflows/<name>`; src/ui-workflows.ts, sharing the map and the Map/Table switch of src/ui-map.ts with the Logbook; styles in the `STYLE` const of src/ui-style.ts). Mode: Operate. Visitor: a developer checking which Workflow a Feature gets, what its Steps are, and what it adds to the sandbox. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
+Scope: the Workflows pages of `nightjar ui` (`/workflows` and `/workflows/<name>`; src/ui-workflows.ts, sharing the map and the Map/Table switch of src/ui-map.ts with the Logbook; styles in src/styles/workflows.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a developer checking which Workflow a Feature gets, what its Steps are, and what it adds to the sandbox. Build path: code-led; the shipped CSS is the source of truth. No settled direction beyond what ships: this brief describes it.
 
 Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md). A Workflow only adds Steps; it never loosens the deny rules.
 

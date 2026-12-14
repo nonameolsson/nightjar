@@ -9,6 +9,13 @@ colors:
     surface-3: "#eeede9"
     side-hover: "#ecebe7"
     side-on: "#e6e5e0"
+    nav-orange: "#c2571a"
+    nav-blue: "#2f74b5"
+    nav-teal: "#13807a"
+    nav-purple: "#8a4fc0"
+    nav-green: "#2f8a3e"
+    nav-rose: "#c23d6e"
+    nav-brown: "#8b5e3c"
     ink: "#262522"
     muted: "#66655f"
     line: "#ebe9e5"
@@ -36,6 +43,13 @@ colors:
     surface-3: "#2b2b29"
     side-hover: "#1e1e1d"
     side-on: "#262625"
+    nav-orange: "#f0884a"
+    nav-blue: "#6aa6e8"
+    nav-teal: "#4cc2b6"
+    nav-purple: "#b48af0"
+    nav-green: "#6cc87c"
+    nav-rose: "#f07aa4"
+    nav-brown: "#c9a27f"
     ink: "#e6e5e1"
     muted: "#9e9d97"
     line: "#2b2b29"
@@ -94,12 +108,28 @@ rounded:
   pill: "9999px"
   round: "50%"
 spacing:
-  xs: "4px"
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "24px"
-  gutter: "28px"
+  "0_5": "2px"
+  "1": "4px"
+  "1_5": "6px"
+  "2": "8px"
+  "2_5": "10px"
+  "3": "12px"
+  "3_5": "14px"
+  "4": "16px"
+  "5": "20px"
+  "6": "24px"
+  "8": "32px"
+  "10": "40px"
+type-scale:
+  "2xs": "11.5px"
+  "xs": "12px"
+  "sm": "12.5px"
+  "base": "13px"
+  "md": "13.5px"
+  "lg": "14px"
+  "xl": "16px"
+  "2xl": "20px"
+  "3xl": "32px"
 components:
   panel:
     backgroundColor: "{colors.light.bg}"
@@ -120,7 +150,7 @@ components:
     textColor: "{colors.light.ink}"
   nav-icon:
     size: "16px"
-    textColor: "{colors.light.muted}"
+    textColor: "{colors.light.nav-orange}"
   theme-switch:
     backgroundColor: "{colors.light.surface-3}"
     rounded: "{rounded.lg}"
@@ -191,7 +221,7 @@ A quiet workspace in the register of Linear, Notion and Claude: Linear's frame, 
 
 Colour is wayfinding, not territory. The five state hues and the Indigo accent are the only hues, and they sit on marks, counts and a faint 5% field, so the one region that keeps a full field of its hue is Waiting on you, the person's move. One button is filled, Give the Go; every other action is an outlined button on Paper. Depth is a 1px soft shadow on the panel, a card and a pressed switch; only the drawer is lifted. The page rejects the removed night-shift HUD look (no banner image, glow, corner brackets, grid texture, uppercase tracked labels or coloured left edge), and since December 2026 it also rejects "The Colourful Ledger" it replaced, where each Standing washed the whole region it held.
 
-The same stylesheet (`src/ui-style.ts`) draws every page: Today, the Board, the Table, the Overview, the Fleet, Measures and the Survey, the Feature drawer, the Session page, the Logbook page, the Workflows pages and the Handbook. A person who moves from the Board to a Logbook stays in one tool.
+The same stylesheet (the CSS files in `src/styles/`, joined in `src/ui-style.ts`) draws every page: Today, the Board, the Table, the Overview, the Fleet, Measures and the Survey, the Feature drawer, the Session page, the Logbook page, the Workflows pages and the Handbook. A person who moves from the Board to a Logbook stays in one tool.
 
 **Key Characteristics:**
 
@@ -230,7 +260,8 @@ Each Mat, band and Table group sets its hue once, through `--h`, and its field, 
 - **Paper** (`bg`): the content panel, cards, rows, Today's lists, the drawer and every outlined button.
 - **Surface 2, Paper Wash** (`surface-2`): the Mats' columns, a Table group head's ground, a hovered row, meters, the drawer's move box, code blocks.
 - **Surface 3, Paper Shade** (`surface-3`): the theme switch's track, the run header's state chip, a pressed chip, the `default` pill, inline code.
-- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and the current one.
+- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and a current entry with no hue of its own (a Handbook Article); a view's current entry takes its own hue's wash instead.
+- **Sidebar hues** (`nav-orange`, `nav-blue`, `nav-teal`, `nav-purple`, `nav-green`, `nav-rose`, `nav-brown`): one per place in the sidebar, its icon's colour and, at `--nav-wash`, its current entry's field. Wayfinding only: no state is told by them.
 - **Ink** (`ink`): text, the Merged disc and the person's next-mover disc. **Muted** (`muted`): secondary text, labels, meta, the sidebar's icons.
 - **Hairline** (`line`): every rule and border. **Hairline Strong** (`line-strong`): an outlined button's edge, a card's hover edge and the **?** button's ring. **Pending** (`pending`): the dashed ring of a waiting Ticket, the not-reached and not-needed Steps-bar segments, the dashed edge of a map box the repo turns off.
 - **On Fill** (`on-fill`): the check and bang drawn inside a filled mark.
@@ -279,7 +310,7 @@ The window never scrolls as a whole. From 1100px of window width the body is a t
 
 Content fills the panel's width with no cap. The gutter (`--gut`) is 28px, 32px from 1800px and 12px at 760px and below. The UI is a desktop tool, so wide screens give the Board's Mats, the Workflow map and the Logbook more room instead of empty margins. Prose alone keeps a measure: a Step's prompt and a Workflow's line stop at 75ch, a Transcript's words at 72ch, the Measures' ledes at about 70 characters. On the Workflow and Logbook pages a side column grows with the window from 20rem to 28rem beside the main card from 1100px. No view scrolls sideways on a phone: a wide table scrolls inside its own region, with a 36rem minimum. A visually hidden `role="status"` region announces a rise in waiting or failed Features, and a skip link, "Skip to content", jumps to the panel, whose scrolling region is named for the view it holds.
 
-Spacing steps are 4, 8, 12, 16 and 24px, with the 28px gutter; Today's sections stand 40px apart and a stacked Mat's bottom margin is 20px. Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
+Every padding, margin and gap is a `--space` step, N × 4px as Tailwind counts them (2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32 and 40px), with the 28px gutter, and every font size a `--text` step (11.5 to 16px, then 20 and 32px), both on `:root` (ADR 0052); a Hairline (1px) and a 3px nudge that sets a mark on a line stay literal; Today's sections stand 40px apart and a stacked Mat's bottom margin is 20px. Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
 
 **What waits on the person is said first, in every view.** On Today it is the first section, **Your move**. The run header's numbers end with "your move" and its count, in every view: each Feature in Waiting on you and each pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks), the same set Today's Your move holds, so the header, the section's count and the tab's title never disagree. The stacked Board puts Waiting on you first. The Overview's sections and the Table's groups follow the stacked Board's order: Waiting on you, Building, Pull request, Queue, Shelf, Merged. Only the wide Board keeps the order a Feature moves.
 
@@ -323,7 +354,7 @@ Native and restrained: every control is the platform face on Paper, a text butto
 
 One sidebar on every page, drawn by one function given the page it is on, so a person reading a Logbook can still go to any view. It is one `nav` landmark, after the skip link and before the panel. In source order: the mark (the app icon's crescent cut from an 8px-radius tile in the accent, 20px, beside "nightjar" at 14px, 600); the views under no label (Today, Board, Table, Overview, Fleet, Measures, Survey), each a link to its view's own URL (`/#today` … `/#survey`), so a view can be bookmarked and Back returns to the last one; then, only when the run builds in more than one repo, **Repos** (the one labelled section, 12px, 500 Muted), each repo's name with its need-you count, opening the Fleet filtered to it, a long list scrolling in its own section and a native select below 1100px; then Workflows; and at its foot the Tracker and pull requests, led away by the opens-elsewhere mask and read as "opens in a new tab", over the theme switch. The Handbook (`/handbook`) has its own sidebar on the Canvas: the way back first, then the Articles by group.
 
-An entry is 30px high (44px on touch), 8px side padding (14px on touch), 6px radius, 10px between its icon and its words, in Ink; hover steps to Sidebar Hover in 120ms; the current entry (`aria-current="page"`) is on Sidebar On at 500, its icon in the accent. Each entry carries a 16px line icon on one 1.5 stroke, drawn as a CSS mask in Muted (The Drawn Icon Rule), so the markup stays the entry's words; no emoji or glyph stands in for an icon. The sidebar has no collapse button and no rule of its own; only the window's width changes its shape.
+An entry is 30px high (44px on touch), 8px side padding (14px on touch), 6px radius, 10px between its icon and its words, in Ink; hover steps to Sidebar Hover in 120ms; the current entry (`aria-current="page"`) is on a wash of its own hue at 500, its words in Ink. Each entry carries a 16px line icon on one 1.5 stroke, drawn as a CSS mask in its place's hue (The Drawn Icon Rule); the same icon in the same hue marks the place wherever it is named (the open view's head in the run header, a trail's start, How this works, a link to a pull request or the Tracker), so the markup stays the entry's words; no emoji or glyph stands in for an icon. The sidebar has no collapse button and no rule of its own; only the window's width changes its shape.
 
 **Theme switch.** The sidebar's foot holds one segmented switch (The Theme Switch Rule): a Surface 3 track, 8px radius, 2px padding, 2px gaps, holding System, Light and Dark as 24px icon buttons (14px icons, 6px radius), each with its word for a screen reader; the pressed one is on Paper with the card shadow in Ink. System follows the machine's scheme; the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (`src/browser/theme.ts`) before the body is drawn.
 

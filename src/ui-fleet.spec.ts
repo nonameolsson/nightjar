@@ -1399,6 +1399,10 @@ describe('the Fleet’s lines, as drawn', () => {
 		const history = page.split('<tr class="fbuilds"')[1] ?? '';
 		expect(history.split(`href="${url}"`).length - 1).toBe(1);
 		expect(history.split('data-nth="2"')[1]?.split('</tr>')[0]).toContain(`href="${url}"`);
+		// the link takes Pull requests' icon and hue, as the sidebar's entry does
+		expect(history).toContain(
+			`<a class="act ext" href="${url}" target="_blank" rel="noreferrer noopener" title="Open the draft pull request" data-place="pull">pull request</a>`
+		);
 	});
 });
 

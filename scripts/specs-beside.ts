@@ -24,7 +24,7 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
-		'#1067 added only the optional `FailedCheck.log` type; `nightjarPulls`, the one behaviour its spec holds, is unchanged, and the adapters’ specs and the Pull-check specs in build.spec.ts cover what reads and uses `log`.',
+		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface; `nightjarPulls`, the one behaviour its spec holds, is unchanged by either. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts and the Review threads contract cover what uses them.',
 	'src/prompt.ts':
 		'#878 added the Retro prompt’s failed Tool calls by class; the Retro prompt’s specs sit in coding-agent.spec.ts (the prompt as the Coding agent is handed it) and retro.spec.ts (the counts it is given), with the other Retro prompt specs.',
 	'src/proof.ts':

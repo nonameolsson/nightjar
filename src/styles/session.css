@@ -1,0 +1,239 @@
+/* beside running: how long it has run and when it last wrote, in figures that do not jump as they tick; Stuck, once it is, in the Fleet's hourglass and Ink */
+header .alive time { font-variant-numeric: tabular-nums; }
+header span.stuck { align-items: center; color: var(--ink); display: inline-flex; font-weight: 500; }
+header span.stuck:empty { display: none; }
+.run { border: 1px solid var(--line); border-radius: 6px; margin: var(--space-3) 0; padding: var(--space-2_5) var(--space-3_5); }
+.run dl { display: grid; gap: var(--space-1_5) var(--space-5); grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: 0; }
+.run dt { color: var(--muted); font-size: var(--text-xs); font-weight: 500; }
+.run dd { margin: 0; overflow-wrap: anywhere; }
+.run .more { margin: var(--space-2) 0 0; padding: 0; }
+/* the head's links on read as links, the Code host's as plainly as the Logbook's */
+.run .more a.ext { text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
+.run .more a.ext:hover { text-decoration-color: currentColor; }
+/* the command that opens a copy in Claude Code: its label and copy button on one line, the command under them as a block that wraps anywhere, so a long worktree path never runs off the panel */
+.resume { align-items: center; color: var(--muted); display: grid; font-size: var(--text-xs); gap: var(--space-1) var(--space-2); grid-template-columns: auto auto 1fr; margin: var(--space-2) 0 var(--space-1); max-width: 64rem; }
+.resume button.copy { margin-left: 0; }
+.resume code { color: var(--ink); display: block; grid-column: 1 / -1; line-height: 1.6; overflow-wrap: anywhere; padding: var(--space-1_5) var(--space-2_5); white-space: pre-wrap; }
+/* the Session page's head (and each side of a compare): the ledger's facts and where it sits, each a line of name and value pairs, no box; a Hairline under the last one */
+:is(#panels, #session-head, .cmp-side) > .run { align-items: baseline; border: 0; border-radius: 0; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-4); margin: 0; padding: var(--space-1) 0; }
+:is(#panels, #session-head, .cmp-side) > .run dl { display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-4); }
+:is(#panels, #session-head, .cmp-side) > .run dl > div { align-items: baseline; display: flex; gap: var(--space-1_5); min-width: 0; }
+:is(#panels, #session-head, .cmp-side) > .run dt { flex: none; }
+:is(#panels, #session-head, .cmp-side) > .run dl > div.refused { flex-basis: 100%; }
+:is(#panels, #session-head, .cmp-side) > .run .more { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; }
+:is(#panels, #session-head, .cmp-side) > .run .more a.open { gap: var(--space-1); }
+:is(#panels, #session-head, .cmp-side) > .run + .empty { margin: 0; padding: var(--space-0_5) 0 var(--space-1); }
+.book .run dl { color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-0_5) 0; margin: var(--space-0_5) 0 0; }
+.book .run dl > div + div::before { content: "·"; padding: 0 var(--space-1_5); }
+.book .run dl > div:first-child + div::before { content: none; }
+.book .run dl > div { display: flex; }
+.book .run dt, .book .run dl > div:first-child { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.log { margin: var(--space-1) 0 0; }
+.log li { overflow-wrap: anywhere; }
+.log > li { padding: var(--space-2_5) 0; }
+.log > li + li { border-top: 1px solid var(--line); }
+.log > li.say, .tx-passage { --mk: var(--gray); --mk-bg: var(--bg); padding-inline-start: 22px; position: relative; }
+.log > li.say.changed, .tx-passage.changed { --mk: var(--muted); }
+.log.live > li.say:last-child, .live .tx-part:last-child .tx-passage:last-child { --mk: var(--blue); }
+.log > li.say.failed, .tx-passage.failed { --mk: var(--fault); }
+.log > li.say::before, .tx-passage::before { background: var(--mk); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; inset-inline-start: 7px; position: absolute; top: var(--mk-top, 20px); translate: -50% -50%; width: 6px; }
+[dir="rtl"] .log > li.say::before, [dir="rtl"] .tx-passage::before { translate: 50% -50%; }
+/* a Passage that changed a file is a Muted square, a shape of its own: green is for done alone */
+.log > li.say.changed::before, .tx-passage.changed::before { border-radius: 1.5px; height: 7px; width: 7px; }
+.log.live > li.say:last-child:not(.failed)::before, .live .tx-part:last-child .tx-passage:last-child:not(.failed)::before { background: conic-gradient(var(--mk) 0 50%, transparent 0); border: 1.5px solid var(--mk); box-shadow: inset 0 0 0 1.5px var(--mk-bg); height: 11px; width: 11px; }
+.log > li.say.failed::before, .tx-passage.failed::before { background: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat, linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat; border: 1.5px solid var(--mk); height: 11px; width: 11px; }
+/* in a forced palette the marks keep their shapes in the system's text colour; the fold's words still say which failed or changed a file */
+@media (forced-colors: active) {
+	.log > li.say, .tx-passage, .log > li.say.changed, .tx-passage.changed, .log.live > li.say:last-child, .live .tx-part:last-child .tx-passage:last-child, .log > li.say.failed, .tx-passage.failed { --mk: CanvasText; --mk-bg: Canvas; }
+	.log > li.say::before, .tx-passage::before { forced-color-adjust: none; }
+}
+.log .say > p { line-height: 1.5; margin: 0; max-width: 72ch; text-wrap: pretty; }
+/* words in a right-to-left language read in their own direction but keep to the page's side, by their mark */
+.log [dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }
+.log .calls { margin-top: var(--space-0_5); }
+.log .say.cont > .calls { margin-top: 0; }
+.log summary { align-items: center; color: var(--muted); column-gap: var(--space-1_5); cursor: pointer; display: inline-flex; flex-wrap: wrap; font-size: var(--text-xs); list-style: none; min-height: 24px; }
+.log summary::-webkit-details-marker { display: none; }
+.log summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; flex: none; height: 5px; transform: rotate(-45deg); width: 5px; }
+.log details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.log summary:hover { color: var(--ink); }
+.log summary small { font-size: inherit; }
+.log summary small::before, .log summary em::before, .log .out > span small::before { color: var(--muted); content: "·"; content: "·" / ""; margin-inline-end: var(--space-1_5); }
+.log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
+.run dl > div.refused { grid-column: 1 / -1; }
+/* a Session's end leads its Outcome as a 10px mark in the end's hue, the word beside it: done Built's green disc, failed Fault Red's ring with a cross, questions and gave up the person's amber diamond, stopped and paused a Muted ring */
+.run dd[data-end]::before { border-radius: 50%; content: ""; display: inline-block; flex: none; height: 10px; margin-inline-end: var(--space-1_5); vertical-align: -1px; width: 10px; }
+.run dd[data-end="done"]::before { background: var(--built); }
+.run dd[data-end="failed"]::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
+.run dd:is([data-end="questions"], [data-end="gaveUp"])::before { background: var(--ask); border-radius: 1px; height: 8px; margin-inline: 1px 7px; transform: rotate(45deg); width: 8px; }
+.run dd:is([data-end="stopped"], [data-end="paused"])::before { box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* the head's lead when the check or the Quick command ran red on the Session's work: Failed's ring with a cross and the words in Fault Red, linking down to the result */
+.verdict { margin: 0; padding: var(--space-0_5) 0; }
+.verdict a { align-items: center; color: var(--fault); display: inline-flex; font-weight: 500; gap: var(--space-1_5); min-height: 24px; text-decoration: none; }
+.verdict a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.verdict a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.verdict a::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fault); content: ""; flex: none; height: 10px; width: 10px; }
+.verdict small { color: var(--muted); font-size: var(--text-xs); font-weight: 400; }
+/* in a forced palette the end marks and the lead's ring keep their shapes in the system's text colour, rather than leaving a blank before the words */
+@media (forced-colors: active) {
+	.run dd[data-end]::before, .verdict a::before { --ask: CanvasText; --built: CanvasText; --fault: CanvasText; --muted: CanvasText; forced-color-adjust: none; }
+}
+/* Refused is the timeline's refused tag, the amber wash of a move the person makes (allowing a command), so the head and the timeline name it alike */
+.run .refused dt { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font-size: var(--text-2xs); padding: 0 var(--space-2); }
+.run .refused dd > code { display: block; margin: 0 0 var(--space-0_5); max-width: 100%; overflow-wrap: anywhere; width: fit-content; }
+.run .refused dt { align-self: start; line-height: 20px; }
+.book .run dl > div.refused { flex-basis: 100%; }
+.book .run dl > div.refused::before { content: none; }
+.book .run dl > div.refused dt { clip: auto; clip-path: none; height: auto; margin-inline-end: var(--space-1_5); overflow: visible; position: static; white-space: normal; width: auto; }
+.log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.log .calls > ol { margin: var(--space-0_5) 0 var(--space-1); padding-inline-start: 13px; }
+.log .call { color: var(--muted); font: var(--text-xs)/1.6 var(--mono); padding: var(--space-0_5) 0; }
+.log .call b { color: var(--ink); font-weight: 600; }
+.log .call .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 var(--text-2xs) var(--sans); margin-inline-start: var(--space-1_5); padding: 0 var(--space-2); }
+.log .call > .helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: var(--space-1) 0 var(--space-0_5); padding: var(--space-1) var(--space-2); }
+.log .helper .said p { color: var(--ink); font: var(--text-xs)/1.5 var(--sans); margin: var(--space-0_5) 0; }
+.tx-helper { background: color-mix(in oklab, var(--muted) var(--tint), var(--bg)); border-radius: 6px; list-style: none; margin: 0 0 var(--space-3); padding: var(--space-1_5) var(--space-2_5); }
+.tx-helper li { padding: var(--space-0_5) 0; }
+.tx-helper .said p { margin: var(--space-0_5) 0; }
+.tx-helper .call { color: var(--muted); font: var(--text-xs)/1.6 var(--mono); }
+.tx-helper .out.failed summary { color: var(--fault); }
+.log .out { padding-inline-start: 13px; }
+.log .out > span { align-items: center; display: inline-flex; font-size: var(--text-2xs); gap: var(--space-1_5); min-height: 20px; }
+.log .out > span small { color: var(--muted); font-size: inherit; }
+.log .out.failed > span { color: var(--fault); }
+.log .out summary { font-size: var(--text-2xs); min-height: 20px; }
+.log pre { margin: var(--space-0_5) 0 var(--space-1_5); max-height: 24rem; }
+.log .out.failed summary { color: var(--fault); }
+.log .out.failed pre { background: color-mix(in oklab, var(--fault) var(--tint), var(--bg)); border-color: color-mix(in oklab, var(--fault) var(--edge), var(--bg)); color: var(--ink); }
+.tx-view { display: grid; gap: var(--space-4); }
+.tx-timeline { min-width: 0; }
+.tx-keys { margin: 0 0 var(--space-1); }
+.tx-part h3 { font-size: var(--text-base); font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
+.tx-part h3 small { font-weight: 400; }
+.tx-list { margin: 0; }
+.tx-passage { --mk-top: 18px; overflow-wrap: anywhere; padding-block: var(--space-1_5); }
+.tx-passage + .tx-passage { border-top: 1px solid var(--line); }
+.tx-words { margin: 0; }
+.tx-list .tx-words a { color: var(--ink); line-height: 1.5; }
+.tx-said { flex: 1; min-width: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; max-width: 72ch; overflow: hidden; text-align: match-parent; text-wrap: pretty; }
+.tx-calls { margin: 0; }
+.tx-list a { align-items: baseline; border-radius: 6px; display: flex; gap: var(--space-2); min-height: 24px; padding: var(--space-0_5) var(--space-2); text-decoration: none; }
+.tx-fold summary { align-items: baseline; border-radius: 6px; cursor: pointer; display: flex; gap: var(--space-2); list-style: none; min-height: 24px; padding: var(--space-0_5) var(--space-2); }
+.tx-fold summary::-webkit-details-marker { display: none; }
+.tx-fold summary::after { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; flex: none; height: 5px; transform: translateY(-2px) rotate(-45deg); width: 5px; }
+.tx-fold details[open] > summary::after { transform: translateY(-3px) rotate(45deg); }
+.tx-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-fold summary .tx-target { color: var(--muted); }
+.tx-fold-list { margin: 0 0 0 var(--space-3); }
+.tx-bar { font-size: var(--text-sm); margin: 0 0 var(--space-1); }
+.tx-failures { font-size: var(--text-base); margin: 0 0 var(--space-2); }
+.tx-failures a { text-underline-offset: 2px; }
+.tx-failures .tx-unrecovered { color: var(--ink); font-weight: 500; }
+.tx-jumps { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; }
+.tx-jumps a, .tx-jumps .tx-none { align-items: center; display: inline-flex; gap: var(--space-1_5); min-height: 24px; }
+.tx-jumps small, .tx-none, .tx-loop-calls { color: var(--muted); }
+.tx-loops { margin: var(--space-0_5) 0 var(--space-1_5); }
+.tx-loops-fold summary { align-items: baseline; cursor: pointer; display: inline-flex; gap: var(--space-1_5); list-style: none; min-height: 24px; }
+.tx-loops-fold summary::-webkit-details-marker { display: none; }
+.tx-loops-fold summary::after { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; transform: translateY(-2px) rotate(-45deg); width: 5px; }
+.tx-loops-fold[open] > summary::after { transform: translateY(-3px) rotate(45deg); }
+.tx-loops-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-loops li { padding: var(--space-0_5) 0; }
+.tx-loop-text { font: var(--text-xs)/1.5 var(--mono); overflow-wrap: anywhere; }
+.tx-loop { border: 1px dashed var(--muted); border-radius: 4px; color: var(--ink); flex: none; font-size: var(--text-2xs); font-weight: 500; padding: 0 var(--space-1); white-space: nowrap; }
+.tx-in-loops { font-size: var(--text-xs); margin: var(--space-1_5) 0 0; }
+.tx-in-loops li { padding: 1px 0; }
+.tx-list a:hover, .tx-fold summary:hover { background: var(--surface-2); }
+.tx-list a[aria-current="true"] { background: var(--surface-3); }
+.tx-n, .tx-kind, .tx-came, .tx-spent { color: var(--muted); flex: none; font-size: var(--text-xs); }
+.tx-n { min-width: 3ch; text-align: right; }
+.tx-kind { max-width: 40%; min-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a Tool call with no target (an MCP tool's call) gives its long name the line; the pane's heading says it whole */
+.tx-kind:has(+ .tx-target:empty) { flex: 0 1 auto; max-width: none; }
+.tx-target:empty { flex: 1 0 0; }
+.tx-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-call .tx-target, .tx-fold .tx-target { font: var(--text-xs)/1.5 var(--mono); }
+.tx-dir { color: var(--muted); }
+.tx-came.failed { color: var(--ink); font-weight: 500; }
+.tx-class { color: var(--muted); flex: none; font-size: var(--text-xs); }
+.tx-came.failed + .tx-class { color: var(--ink); }
+.tx-mended { border: 1.5px solid var(--muted); border-radius: 50%; display: inline-block; height: 10px; margin-right: var(--space-1); position: relative; vertical-align: -1px; width: 10px; }
+.tx-mended::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; left: 2.5px; position: absolute; top: 0.5px; transform: rotate(45deg); width: 2px; }
+.tx-refused { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); flex: none; font: 500 var(--text-2xs) var(--sans); padding: 0 var(--space-2); }
+.tx-fail { border: 1.5px solid var(--fault); border-radius: 50%; display: inline-block; height: 10px; margin-right: var(--space-1); position: relative; vertical-align: -1px; width: 10px; }
+.tx-fail::before, .tx-fail::after { background: var(--fault); content: ""; height: 1.5px; left: 1px; position: absolute; top: 2.75px; width: 5px; }
+.tx-fail::before { transform: rotate(45deg); }
+.tx-fail::after { transform: rotate(-45deg); }
+.tx-follow { align-items: center; background: var(--bg); border-top: 1px solid var(--line); bottom: 0; display: flex; gap: var(--space-2); margin: var(--space-3) 0 0; padding: var(--space-1_5) 0; position: sticky; z-index: 1; }
+.tx-follow[hidden] { display: none; }
+.tx-follow button { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; font-size: var(--text-xs); min-height: 24px; padding: 1px var(--space-2_5); }
+.tx-follow button:hover { background: var(--surface-2); }
+.tx-follow button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#follow-said { color: var(--muted); font-size: var(--text-xs); }
+.tx-pane { border-top: 1px solid var(--line); min-width: 0; padding: var(--space-2) 0 0; }
+.tx-pane:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-compare { margin: var(--space-2) 0 0; }
+.tx-compare summary { cursor: pointer; font-size: var(--text-sm); min-height: 24px; padding: var(--space-0_5) 0; }
+.tx-compare summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-compare ul { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.tx-compare li { padding: var(--space-0_5) 0; }
+.cmp { display: grid; gap: var(--space-4); }
+.cmp-side { min-width: 0; }
+/* each side's timeline is flat rows on the page, scrolling with it: no box, and no scroller of its own to catch a thumb on a phone */
+.cmp-tl { border-top: 1px solid var(--line); margin-top: var(--space-2); padding-top: var(--space-1); }
+.cmp-both { margin: var(--space-1) 0 var(--space-3); }
+.tx-detail h2 { font-size: var(--text-lg); font-weight: 600; }
+.tx-detail h2 small { font-weight: 400; }
+.tx-detail h3 { color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: var(--space-3) 0 0; }
+.tx-facts { color: var(--muted); font-size: var(--text-xs); margin: var(--space-0_5) 0 0; }
+.tx-copy { margin: var(--space-1_5) 0 0; }
+.tx-copy button.copy { margin-left: 0; }
+.tx-copied { color: var(--muted); font-size: var(--text-xs); }
+.tx-prose { margin: var(--space-2) 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tx-prose.md { white-space: normal; }
+.tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: var(--text-md); font-weight: 600; margin: var(--space-3_5) 0 var(--space-1); }
+.tx-detail .md pre { color: var(--ink); }
+.tx-detail .md pre code { background: none; padding: 0; }
+.tx-detail pre { max-height: none; overflow-wrap: anywhere; }
+.tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
+.tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
+.tx-jump { font-size: var(--text-xs); margin: var(--space-1) 0 0; }
+.tx-jump a { align-items: center; display: inline-flex; min-height: 24px; }
+.tx-jump small { color: var(--muted); margin-left: var(--space-1_5); }
+.tx-jump a:focus-visible, .tx-pane [id$="-end"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tk-keyword { color: var(--code-keyword); font-weight: 600; }
+.tk-string { color: var(--code-string); }
+.tk-number { color: var(--code-number); font-weight: 500; }
+.tk-comment { color: var(--code-comment); font-style: italic; }
+.tx-detail pre.tx-diff { color: var(--ink); padding: var(--space-2) 0; }
+.tx-diff > span { display: block; padding: 0 var(--space-2_5); white-space: pre-wrap; }
+.tx-diff .tx-add { background: var(--accent-bg); }
+.tx-diff .tx-remove { background: color-mix(in oklab, var(--fault) 16%, transparent); }
+.tx-thinking summary { color: var(--muted); cursor: pointer; font-size: var(--text-xs); margin-top: var(--space-2); min-height: 24px; padding: var(--space-0_5) 0; }
+.tx-thinking summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-thinking .tx-prose { color: var(--muted); }
+.tx-context h3, .tx-results-list h3 { color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: var(--space-3) 0 0; }
+.tx-prompt summary { cursor: pointer; font-size: var(--text-sm); min-height: 24px; padding: var(--space-0_5) 0; }
+.tx-prompt summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-prompt .tx-prose { border: 1px solid var(--line); border-radius: 6px; max-height: 24rem; overflow: auto; padding: var(--space-2) var(--space-2_5); }
+.tx-tools { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-1_5); margin: var(--space-1) 0 0; }
+.tx-tools li { font-size: var(--text-xs); }
+/* the tools sit on their name's line, as the head's facts do */
+.tx-context h3:has(+ .tx-tools, + .empty) { display: inline-block; margin: var(--space-2) var(--space-3) 0 0; }
+.tx-context h3 + :is(.tx-tools, .empty) { display: inline-flex; margin: 0; vertical-align: baseline; }
+.tx-results { margin: var(--space-4) 0 0; }
+.tx-results [role="tablist"] { border-bottom: 1px solid var(--line); display: flex; gap: var(--space-1); }
+.tx-results [role="tab"] { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: var(--text-base); min-height: 28px; padding: var(--space-0_5) var(--space-2_5); }
+.tx-results [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 500; }
+.tx-results [role="tab"]:focus-visible, .tx-results [role="tabpanel"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-results [role="tabpanel"] { max-height: 20rem; overflow: auto; padding: var(--space-1) var(--space-0_5); }
+.tx-results-list { margin: 0; }
+.tx-results-list > li + li { border-top: 1px solid var(--line); margin-top: var(--space-2); padding-top: var(--space-1); }
+.tx-results-list h3 small { font-weight: 400; }
+.tx-results-list > li > h3::before { border-radius: 50%; content: ""; display: inline-block; height: 10px; margin-inline-end: var(--space-1_5); vertical-align: -1px; width: 10px; }
+.tx-results-list > li:is([data-result="check"], [data-result="quick"]) > h3::before { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); box-shadow: inset 0 0 0 1.5px var(--fault); }
+.tx-results-list > li[data-result="flaky"] > h3::before { background: var(--built); }
+.tx-results-list > li > h3 { color: var(--ink); }
+.tx-results-list p { margin: var(--space-1) 0 0; }
+.tx-results-list ul { margin: var(--space-1) 0 0; padding-inline-start: 18px; }
+.tx-results-list pre { max-height: 14rem; }
