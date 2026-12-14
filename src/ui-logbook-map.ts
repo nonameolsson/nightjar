@@ -737,8 +737,8 @@ export function standingLine(
 	if (state !== 'handedBack' || !handedForReview(latest.reason, handed))
 		return html`<p class="lb-standing lb-is-${mark}">${headline}</p>`;
 	const open = handed?.open ?? [];
-	// the banner: the headline, then the Open issues, the Review rounds used and last the choices; a hand-back from before Open issues were recorded has the headline and the choices
-	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${open.length === 0 ? '' : openIssuesHtml(open)}${roundsLine(handed?.rounds)}${conflictLine(draft)}${staleLine(handed?.head, draft)}${choicesHtml(open, handed?.reviewUsd, latest.pullUrl, go)}</div>`;
+	// the banner, in the order the person reads it: the headline; one Muted line of facts (the Review rounds used, the last run's cost, the draft pull request); the Open issues, a person's first and open, a Session's folded; what blocks the draft; and last the person's move. A hand-back from before Open issues were recorded has the headline and the move
+	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${factsLine(handed?.rounds, handed?.reviewUsd, latest.pullUrl)}${issuesHtml(open)}${conflictLine(draft)}${staleLine(handed?.head, draft)}${choicesHtml(open, go)}</div>`;
 }
 
 // The pull request of the Feature merged, as the Code host's read says (the Board's Merged Standing)
@@ -786,28 +786,59 @@ export function mergedLine(
 	return html`<div class="lb-standing lb-merged lb-is-done">${head}<p class="lb-note">Before it merged, its last build ${words}${reason}.</p>${issues}</div>`;
 }
 
-// What the person can do: each choice with the line that says what it starts. Give the Go is the one button, where the page offers it; the others are a line each, with a link to the draft pull request. The cost is the last run's, a fact and no forecast, and nothing where the hand-back recorded none.
-function choicesHtml(
-	open: readonly OpenIssue[],
-	reviewUsd: number | undefined,
-	pullUrl: string | null,
-	{ button = '', result = '' }: GoAction
-): Html {
-	const link =
-		pullUrl !== null && /^https:\/\//.test(pullUrl)
-			? html` <a class="ext" href="${escape(pullUrl)}" target="_blank" rel="noopener noreferrer">Open the pull request</a>`
-			: '';
+// The person's move: the choices up to Give the Go show, each with the line that says what it starts (Give the Go alone when every Open issue is a Session's; the reply, then Give the Go, when any is a person's), and the rest fold under "Other ways to finish it". Give the Go is the one button, where the page offers it.
+function choicesHtml(open: readonly OpenIssue[], { button = '', result = '' }: GoAction): Html {
 	const item = ({ id, label, line }: ReviewChoice) => {
 		// the button is the Give the Go choice's name; any other choice leads with its own label
 		const name =
 			id === 'giveGo' && button !== '' ? button : html`<strong>${escape(label)}</strong>`;
-		return html`<li>${name} <span>${escape(line)}</span>${id === 'giveGo' ? '' : link}</li>`;
+		return html`<li>${name} <span>${escape(line)}</span></li>`;
 	};
-	const cost =
-		reviewUsd === undefined
+	const choices = reviewChoices(open);
+	const cut = choices.findIndex((c) => c.id === 'giveGo') + 1;
+	const rest = choices.slice(cut);
+	const more =
+		rest.length === 0
 			? ''
-			: html`<p class="lb-last">Last run's Review and Review rounds: ${escape(dollars(reviewUsd))}</p>`;
-	return html`<ul class="lb-choices" aria-label="Your choices">${joinHtml(reviewChoices(open).map(item))}</ul>${cost}${result}`;
+			: html`<details class="lb-more"><summary>Other ways to finish it</summary><ul class="lb-choices">${joinHtml(rest.map(item))}</ul></details>`;
+	return html`<div class="lb-move"><p class="lb-label">Your move</p><ul class="lb-choices" aria-label="Your choices">${joinHtml(choices.slice(0, cut).map(item))}</ul>${more}${result}</div>`;
+}
+
+// One Muted line of facts under the headline: "Review rounds used: 2 of 2" (the loop stopped because its rounds ran out, which does not end by itself), the last run's Review cost (a fact and no forecast) and the link to the draft pull request, each left out where the hand-back recorded none.
+function factsLine(
+	rounds: ReviewRounds | undefined,
+	reviewUsd: number | undefined,
+	pullUrl: string | null
+): Html {
+	const facts: Html[] = [];
+	if (rounds !== undefined)
+		facts.push(html`<span>Review rounds used: ${rounds.used} of ${rounds.limit}</span>`);
+	if (reviewUsd !== undefined)
+		facts.push(
+			html`<span>Last run's Review and Review rounds: ${escape(dollars(reviewUsd))}</span>`
+		);
+	if (pullUrl !== null && /^https:\/\//.test(pullUrl))
+		facts.push(
+			html`<a class="ext" href="${escape(pullUrl)}" target="_blank" rel="noopener noreferrer">Open the pull request</a>`
+		);
+	return facts.length === 0 ? html`` : html`<p class="lb-facts">${joinHtml(facts)}</p>`;
+}
+
+// The Open issues by who clears them, each group in the Review's order: a person's first, open, as the person must read them; a Session's folded, as Give the Go hands them to one.
+function issuesHtml(open: readonly OpenIssue[]): Html {
+	const person = open.filter((i) => i.fix === 'person');
+	const agent = open.filter((i) => i.fix === 'agent');
+	const count = (n: number) => `${String(n)} Open ${n === 1 ? 'issue' : 'issues'}`;
+	const yours =
+		person.length === 0
+			? ''
+			: html`<div class="lb-issues"><p class="lb-label">${escape(`${count(person.length)} for you to settle`)}</p>${openIssuesHtml(person)}</div>`;
+	const theirs = person.length === 0 ? count(agent.length) : `${String(agent.length)} more`;
+	const sessions =
+		agent.length === 0
+			? ''
+			: html`<details class="lb-issues lb-more"><summary>${escape(`${theirs} a Session can fix`)}</summary>${openIssuesHtml(agent)}</details>`;
+	return html`${yours}${sessions}`;
 }
 
 // What the Feature page's banner holds of Give the Go: its button where the Fleet offers it now, and where a press's result shows
@@ -816,13 +847,7 @@ export interface GoAction {
 	readonly result?: Html | '';
 }
 
-// The words for who clears an Open issue.
-const FIX_WORDS: Readonly<Record<OpenIssue['fix'], string>> = {
-	agent: 'a Session should fix it',
-	person: 'a person must settle it'
-};
-
-// Each Open issue, in the Review's order: its axis, its text, its file and line where it has them, and who clears it.
+// Each Open issue, in the Review's order: its axis, its text, and its file and line where it has them.
 function openIssuesHtml(open: readonly OpenIssue[]): Html {
 	const item = (issue: OpenIssue) => {
 		const where =
@@ -830,16 +855,10 @@ function openIssuesHtml(open: readonly OpenIssue[]): Html {
 				? ''
 				: html` <code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`;
 		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
-		return html`<li>${axis}${escape(issue.text)}${where} <small>${escape(FIX_WORDS[issue.fix])}</small></li>`;
+		return html`<li>${axis}${escape(issue.text)}${where}</li>`;
 	};
 	return html`<ul class="lb-open" aria-label="Open issues">${joinHtml(open.map(item))}</ul>`;
 }
-
-// "Review rounds used: 2 of 2": the loop stopped because its rounds ran out, which does not end by itself; nothing where the hand-back recorded none.
-const roundsLine = (rounds: ReviewRounds | undefined): Html =>
-	rounds === undefined
-		? html``
-		: html`<p class="lb-rounds">Review rounds used: ${rounds.used} of ${rounds.limit}</p>`;
 
 // What the page's live read of the draft pull request tells the banner. `conflict` is set only where the Code host said the draft conflicts with its base; a Code host that cannot tell leaves it out, as it leaves out `head`.
 export interface DraftRead {

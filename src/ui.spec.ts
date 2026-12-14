@@ -6742,12 +6742,11 @@ describe('nightjar ui Logbook page', () => {
 			expect(shown).toContain(
 				'<strong>Handed back</strong> <span>its Review still asks for changes'
 			);
-			expect(shown).toContain(
-				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
-			);
-			expect(shown).toContain(
-				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
-			);
+			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
+			expect(shown).toContain('<b>Standards</b> Pick a cache size. <code>src/cache.ts</code>');
+			// a person's issue shows under its own words, a Session's waits in a fold
+			expect(shown).toContain('1 Open issue for you to settle');
+			expect(shown).toContain('<summary>1 more a Session can fix</summary>');
 			expect(shown).toContain('Review rounds used: 2 of 2');
 		});
 

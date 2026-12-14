@@ -836,25 +836,39 @@ describe('the run card', () => {
 		};
 		const banner = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
 
-		it('lists each Open issue in the Review’s order, with its axis, text, file and line, and who clears it', () => {
+		it('lists each Open issue by who clears it, in the Review’s order, with its axis, text, file and line', () => {
 			expect(banner).toContain(`<strong>Handed back</strong> <span>${reason}</span>`);
+			// a person's issue leads, open, under the words that say it is theirs
 			expect(banner).toContain(
-				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
+				'<p class="lb-label">1 Open issue for you to settle</p><ul class="lb-open" aria-label="Open issues"><li><b>Standards</b> Pick a cache size. <code>src/cache.ts</code></li></ul>'
 			);
-			// a file with no line is the file alone
+			// a Session's issues wait in a fold, in the Review's order; a file and line read as one
 			expect(banner).toContain(
-				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
+				'<details class="lb-issues lb-more"><summary>2 more a Session can fix</summary>'
+			);
+			expect(banner).toContain(
+				'<li><b>Spec</b> It escapes twice. <code>src/marks.ts:3</code></li>'
 			);
 			// an issue with no axis or file says neither
-			expect(banner).toContain('<li>No file, no axis. <small>');
-			expect(banner.indexOf('It escapes twice.')).toBeLessThan(
-				banner.indexOf('Pick a cache size.')
+			expect(banner).toContain('<li>No file, no axis.</li>');
+			expect(banner.indexOf('Pick a cache size.')).toBeLessThan(
+				banner.indexOf('It escapes twice.')
 			);
+			expect(banner.indexOf('It escapes twice.')).toBeLessThan(banner.indexOf('No file, no axis.'));
 		});
 
-		it('says how many Review rounds ran of the limit, under the list', () => {
-			expect(banner).toContain('<p class="lb-rounds">Review rounds used: 2 of 2</p>');
-			expect(banner.indexOf('</ul>')).toBeLessThan(banner.indexOf('Review rounds used'));
+		it('counts a Session’s issues alone when no issue is a person’s', () => {
+			const all: HandedReview = { open: [{ text: 'It escapes twice.', fix: 'agent' }] };
+			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', all);
+			expect(line).toContain('<summary>1 Open issue a Session can fix</summary>');
+			expect(line).not.toContain('for you to settle');
+		});
+
+		it('says the Review rounds used, the last run’s cost and the pull request on one line under the headline', () => {
+			expect(banner).toContain(
+				'</p><p class="lb-facts"><span>Review rounds used: 2 of 2</span><span>Last run\'s Review and Review rounds: $5.50</span><a class="ext" href="https://example.test/pull/9"'
+			);
+			expect(banner.indexOf('lb-facts')).toBeLessThan(banner.indexOf('lb-open'));
 		});
 
 		describe('the conflict and the stale lines', () => {
@@ -863,10 +877,10 @@ describe('the run card', () => {
 			const conflict = 'The draft conflicts with its base branch';
 			const stale = 'The branch changed after this Review; these may be fixed.';
 
-			it('says the draft conflicts, after the rounds and before the choices', () => {
+			it('says the draft conflicts, after the Open issues and before the choices', () => {
 				const line = shown(handed, { conflict: true, head: 'abc1234' });
 				expect(line).toContain(conflict);
-				expect(line.indexOf('Review rounds used')).toBeLessThan(line.indexOf(conflict));
+				expect(line.indexOf('lb-open')).toBeLessThan(line.indexOf(conflict));
 				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf('lb-choices'));
 				expect(line).not.toContain(stale);
 			});
@@ -952,8 +966,19 @@ describe('the run card', () => {
 					'<span>Push to the branch, then mark the pull request ready.</span>'
 				);
 				expect(shown).toContain('<span>Mark the pull request ready as it is.</span>');
-				// the choices come last in the banner
-				expect(shown).toContain('Review rounds used: 2 of 2</p><ul class="lb-choices"');
+				// the move comes last in the banner, Give the Go shown and the rest folded
+				expect(shown).toMatch(
+					/<div class="lb-move"><p class="lb-label">Your move<\/p><ul class="lb-choices" aria-label="Your choices"><li><strong>Give the Go<\/strong>[^]*?<\/li><\/ul><details class="lb-more"><summary>Other ways to finish it<\/summary>/
+				);
+				expect(shown.endsWith('</details></div></div>')).toBe(true);
+			});
+
+			it('shows the reply and Give the Go, and folds the rest, when any Open issue is a person’s', () => {
+				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
+				const folded = shown.slice(shown.indexOf('Other ways to finish it'));
+				expect(folded).not.toContain(GO + '</strong>');
+				expect(folded).toContain('Fix it by hand');
+				expect(shown.indexOf(REPLY)).toBeLessThan(shown.indexOf('Other ways to finish it'));
 			});
 
 			it('lists the reply first when any Open issue is a person’s', () => {
@@ -972,7 +997,7 @@ describe('the run card', () => {
 					expect(standingLine(parts, latest('handedBack', why), null)).toContain('lb-choices');
 			});
 
-			it('makes Give the Go the one button, in its choice, and gives the others a link to the draft pull request', () => {
+			it('makes Give the Go the one button, in its choice, and links the draft pull request once', () => {
 				const shown = standingLine(
 					parts,
 					latest('handedBack', reason),
@@ -990,8 +1015,8 @@ describe('the run card', () => {
 				expect(labels(shown)).toEqual([GO, REPLY, 'Fix it by hand', 'Accept']);
 				const link =
 					'<a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer">Open the pull request</a>';
-				// the reply, Fix it by hand and Accept link to it; Give the Go is the button
-				expect(shown.split(link)).toHaveLength(4);
+				// the draft pull request is linked once, on the facts line; Give the Go is the button
+				expect(shown.split(link)).toHaveLength(2);
 				expect(shown).toMatch(/<li><div class="sactions">.*<\/div> <span>Starts a new build/);
 				expect(shown).toContain('<p data-sresult hidden></p>');
 			});
@@ -1011,9 +1036,7 @@ describe('the run card', () => {
 
 			it('shows the last run’s Review cost as a fact, and nothing where none was recorded', () => {
 				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
-				expect(shown).toContain(
-					'<p class="lb-last">Last run\'s Review and Review rounds: $5.50</p>'
-				);
+				expect(shown).toContain("<span>Last run's Review and Review rounds: $5.50</span>");
 				expect(shown).not.toMatch(/forecast|will cost|estimate/i);
 				expect(
 					standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions)
