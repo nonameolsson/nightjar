@@ -777,6 +777,15 @@ describe('the Feature page’s Send reply', () => {
 		const answer = await press('{"letter":"b","note":"it fits"}');
 		expect(answer).toEqual({ status: 200, body: '{"ok":true,"said":"B, it fits"}' });
 		expect(posted).toEqual([{ pull: 31, question: 'comment:1', body: 'B, it fits' }]);
+		// the page keeps what it sent, so the form it draws next, a redraw's or a reload's, says so
+		await vi.waitFor(async () => {
+			expect(await get('/features/8')).toContain(
+				'data-said data-ok="true">Sent: B, it fits. Send again to change it.</span>'
+			);
+		});
+		const again = await get('/features/8');
+		expect(again).toContain('<input type="radio" name="pick" value="B" checked>');
+		expect(again).toContain('Your reply is sent');
 	});
 
 	it('posts nothing for a press from another site, or a letter that is no Choice', async () => {

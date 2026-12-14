@@ -44,6 +44,7 @@ const known = z
 export const handedReviewShape = {
 	open: known,
 	rounds: z.object({ used: z.number(), limit: z.number() }).optional().catch(undefined),
+	feedback: z.object({ used: z.number(), limit: z.number() }).optional().catch(undefined),
 	head: z.string().optional().catch(undefined),
 	reviewUsd: z.number().optional().catch(undefined)
 };
@@ -105,6 +106,7 @@ export function replyPlaces(
 export const handedReviewOf = (record: HandedReview): HandedReview => ({
 	...(record.open === undefined ? {} : { open: record.open }),
 	...(record.rounds === undefined ? {} : { rounds: record.rounds }),
+	...(record.feedback === undefined ? {} : { feedback: record.feedback }),
 	...(record.head === undefined ? {} : { head: record.head }),
 	...(record.reviewUsd === undefined ? {} : { reviewUsd: record.reviewUsd })
 });

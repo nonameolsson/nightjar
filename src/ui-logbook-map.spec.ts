@@ -915,7 +915,7 @@ describe('the run card', () => {
 			);
 			// a Session's issues wait in a fold, in the Review's order; a file and line read as one
 			expect(banner).toContain(
-				'<details class="lb-issues lb-more"><summary>And 2 Open issues a Session can fix</summary>'
+				'<details class="lb-issues lb-more" data-key="lb-agent"><summary>And 2 Open issues a Session can fix</summary>'
 			);
 			expect(banner).toContain(
 				'<li><b>Spec</b> It escapes twice. <code>src/marks.ts:3</code></li>'
@@ -1001,6 +1001,93 @@ describe('the run card', () => {
 				expect(line).toContain('Or <a class="ext" href="https://example.test/pull/9"');
 				expect(line).toContain('<strong>Pick a Choice above and send it</strong>');
 				expect(line).not.toContain('class="lb-reply"');
+			});
+
+			const sent = (question: string, said = 'B, sooner') =>
+				new Map([[question, { said, letter: 'B', note: 'sooner', at: '2026-01-01T00:00:00Z' }]]);
+
+			it('draws a reply it sent with its pick checked, its note in, and Sent, and lets it be sent again', () => {
+				const line = standingLine(
+					parts,
+					latest('handedBack', reason),
+					null,
+					'',
+					'',
+					'',
+					choosing({ question: 'comment:12' }),
+					{ post, sent: sent('comment:12') }
+				);
+				expect(line).toContain('data-sent="true"');
+				expect(line).toContain('<input type="radio" name="pick" value="B" checked>');
+				expect(line).not.toContain('value="A" checked');
+				expect(line).toContain('>sooner</textarea>');
+				expect(line).toContain(
+					'<span class="lb-said" role="status" data-said data-ok="true">Sent: B, sooner. Send again to change it.</span>'
+				);
+				expect(line).toContain('<button type="submit" class="fact go">Send again</button>');
+				// the step and the headline say it is sent, and what moves it on now
+				expect(line).toContain(
+					'<li class="lb-sent"><span class="lb-step"><strong>Your reply is sent</strong>'
+				);
+				expect(line).toContain('<strong class="lb-task">Replies sent: give the Go</strong>');
+				expect(line).toContain(
+					'<span class="lb-line">A new build acts on your reply, then runs the Review again.</span>'
+				);
+				expect(line).toContain('Send again to change your pick.');
+				const watched = standingLine(
+					parts,
+					latest('handedBack', reason),
+					null,
+					'',
+					'',
+					'',
+					choosing({ question: 'comment:12' }),
+					{ post, sent: sent('comment:12'), watching: true }
+				);
+				expect(watched).toContain(
+					'<strong class="lb-task">Replies sent: a Feedback round starts next</strong>'
+				);
+				// a reply to a question of an earlier Review is not this one's
+				expect(
+					standingLine(
+						parts,
+						latest('handedBack', reason),
+						null,
+						'',
+						'',
+						'',
+						choosing({ question: 'comment:12' }),
+						{ post, sent: sent('comment:7') }
+					)
+				).not.toContain('Sent:');
+			});
+
+			it('counts what is sent, says the folded ones need a pick too, and where the ones with no form are answered', () => {
+				const issue = (n: number, question?: string): OpenIssue => ({
+					text: `Issue ${String(n)}.`,
+					fix: 'person',
+					choices: [choice('A', true), choice('B', false)],
+					...(question === undefined ? {} : { question })
+				});
+				const three: HandedReview = {
+					open: [issue(1, 'comment:1'), issue(2, 'comment:2'), issue(3, 'comment:3')]
+				};
+				const shown = drawn(three);
+				expect(shown).toContain(
+					'<strong>Pick a Choice on each of the 3 above and send it</strong>'
+				);
+				expect(shown).toContain('Every one needs its pick, the folded ones too.');
+				expect(shown).toContain('data-key="lb-later"');
+				const some = standingLine(parts, latest('handedBack', reason), null, '', '', '', three, {
+					post,
+					sent: sent('comment:2')
+				});
+				expect(some).toContain('1 of 3 sent.');
+				const mixed: HandedReview = { open: [issue(1, 'comment:1'), issue(2)] };
+				const both = drawn(mixed);
+				expect(both).toContain('<strong>Reply to each of your Open issues</strong>');
+				expect(both).toContain('The one with no form: reply where it says.');
+				expect(both).not.toContain('Every one needs its pick');
 			});
 
 			it('says a Decision’s reply goes on the pull request', () => {
@@ -1113,7 +1200,7 @@ describe('the run card', () => {
 		const steps = (shown: string) =>
 			[
 				...shown.matchAll(
-					/<li(?: class="lb-after")?><span class="lb-step">(?:(?:<span class="pf[^]*?<\/span> )?<strong>(.*?)<\/strong>|<a class="ext lb-to"[^>]*>(.*?)<span|<div[^>]*><button[^>]*>(.*?)<\/button>)/g
+					/<li(?: class="lb-(?:after|sent)")?><span class="lb-step">(?:(?:<span class="pf[^]*?<\/span> )?<strong>(.*?)<\/strong>|<a class="ext lb-to"[^>]*>(.*?)<span|<div[^>]*><button[^>]*>(.*?)<\/button>)/g
 				)
 			].map((m) => m[1] ?? m[2] ?? m[3]);
 		const lineOf = (shown: string, name: string) =>
@@ -1187,6 +1274,22 @@ describe('the run card', () => {
 				]);
 				// nor does a watch fix a Session's issues without the Go
 				expect(steps(move(sessions, { watching: true, button }))).toEqual([GO]);
+			});
+
+			it('says only a Go acts on the picks once the pull request has had its automatic Feedback rounds', () => {
+				const spent: HandedReview = { ...choosing(), feedback: { used: 5, limit: 5 } };
+				const shown = move(spent, { watching: true, button });
+				expect(steps(shown)).toEqual(['Reply to your Open issue', GO]);
+				expect(shown).not.toContain('Nightjar takes it from there');
+				expect(lineOf(shown, GO)).toBe(
+					`${AFTER} Its pull request has had its 5 automatic Feedback rounds, so your picks start none by themselves.`
+				);
+				// below the limit the watch still takes it
+				expect(
+					steps(
+						move({ ...choosing(), feedback: { used: 4, limit: 5 } }, { watching: true, button })
+					)
+				).toEqual(['Reply to your Open issue', 'Nightjar takes it from there']);
 			});
 
 			it('shows an older hand-back, which recorded nothing, the Go, with the reply among the other ways', () => {

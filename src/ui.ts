@@ -165,7 +165,16 @@ import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
-import { NOTE_MOST, postReply, pullOf, replyInput, type ReplyPoster } from './ui-reply.js';
+import {
+	NOTE_MOST,
+	postReply,
+	pullOf,
+	recordSent,
+	replyInput,
+	sentReplies,
+	type ReplyPoster,
+	type SentReply
+} from './ui-reply.js';
 import {
 	actionOf,
 	buildActions,
@@ -1897,6 +1906,8 @@ const causeLabelHtml = (card: WaitingCard): Html =>
 interface ActsAt {
 	readonly pull?: string;
 	readonly opens: boolean;
+	// the Open issues the hand-back left: where one of the person's has Choices, a Review's card links to the Feature page, which lists them and takes the pick
+	readonly open?: HandBack['open'];
 }
 
 // The actions a Feature that waits on the person gives, in the order of its Cause's acts (cause.ts), so the button is where its move is made: Answer for a question, the Feature on the Tracker for Out of reach, its pull request for a move made there, Give the Go for one the machine's next run makes, its drawer where the page must show more first. A Feature handed back for its Blocking Features has no question to answer: Give the Go, once they merge. One whose Cause nothing recorded keeps Answer where a Signal asks the person. An act with nowhere to lead (no pull request, a Tracker the page cannot link, no drawer) is left out.
@@ -1935,7 +1946,15 @@ function causeActions(
 					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
 		}
 	};
-	const given = joinHtml(acts.map(one));
+	// a Review that left the person Choices to pick from: the Feature page shows them and where to reply, so the card leads there, before its pull request
+	const picks =
+		cause === 'review' &&
+		!blocked &&
+		card.id !== '' &&
+		(at.open ?? []).some((i) => i.fix === 'person' && (i.choices?.length ?? 0) > 0)
+			? html`<a class="act" href="${featureHref(card.id, undefined, links.from)}">Pick a Choice</a>`
+			: html``;
+	const given = joinHtml([picks, ...acts.map(one)]);
 	// a move made where the page has no link (a Review with no draft yet) still opens the drawer, which holds what the page knows
 	return given === '' && !acts.includes('feature') ? one('feature') : given;
 }
@@ -1947,6 +1966,7 @@ function waitingAction(
 	links: Links,
 	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
 ): Html {
+	at = { ...at, ...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }) };
 	return causeActions(card, cardCause(card), u, blockedSentence(card) !== null, links, at);
 }
 
@@ -2842,7 +2862,11 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const u = back === undefined ? null : unblock(back, links);
 		const blocked = back !== undefined && blockedSentence(back) !== null;
 		// its pull request is linked on every row, after the acts of a Cause whose move is made elsewhere
-		const acts = causeActions(c, cause, u, blocked, links, { opens: false, pull: c.url });
+		const acts = causeActions(c, cause, u, blocked, links, {
+			opens: false,
+			pull: c.url,
+			...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open })
+		});
 		const linked = !blocked && causeWords(cause).acts.includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
 		const move = moveOf(cause, back);
@@ -4495,7 +4519,9 @@ export function logbookMain(
 	// the Feature has the Go, as the Fleet's last read of the Tracker says: the banner then offers no Give the Go and says the next run builds it
 	goOn = false,
 	// the page posts a person's pick on their Open issues as their reply (docs/adr/0053): the banner draws each one's Choices as a form
-	canReply = false
+	canReply = false,
+	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
+	sent: ReadonlyMap<string, SentReply> = new Map()
 ): Html {
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
@@ -4601,7 +4627,11 @@ export function logbookMain(
 												// a Go before the person's reply only raises their issue again, so its second press asks whether they replied
 												view.latest
 													?.get(book.feature)
-													?.handed?.open?.some((i) => i.fix === 'person') === true
+													?.handed?.open?.some(
+														(i) =>
+															i.fix === 'person' &&
+															(i.question === undefined || !sent.has(i.question))
+													) === true
 													? GO_BEFORE_REPLY
 													: undefined
 											)
@@ -4610,7 +4640,7 @@ export function logbookMain(
 								// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
 								watching: ['idle', 'watching'].includes(runState(view)),
 								...(canReply
-									? { post: `/features/${encodeURIComponent(book.feature)}/reply` }
+									? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
 									: {}),
 								result: SESSION_ACTION_RESULT
 							},
@@ -4718,7 +4748,9 @@ export function logbookPage(
 	// the Feature has the Go (`logbookMain`)
 	goOn = false,
 	// the page posts a person's pick on their Open issues (`logbookMain`)
-	canReply = false
+	canReply = false,
+	// the replies it posted there (`logbookMain`)
+	sent: ReadonlyMap<string, SentReply> = new Map()
 ): Html {
 	// the events bring the page's content again, whose links to a Session name the same view as the page's own
 	const events = escape(
@@ -4729,7 +4761,7 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn, canReply),
+		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn, canReply, sent),
 		links,
 		{
 			events,
@@ -5103,7 +5135,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			featureActions(o.root, feature),
 			pullsNow(),
 			featureGo(feature),
-			canPost
+			canPost,
+			sentReplies(o.root, feature)
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
@@ -5430,6 +5463,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					(answer) => {
 						if (answer.status === 200) {
 							try {
+								recordSent(o.root, id, question, {
+									said: answer.body.said ?? '',
+									letter: input.letter,
+									note: input.note.trim(),
+									at: new Date().toISOString()
+								});
+							} catch {
+								// the reply is on the pull request all the same; only a page drawn again forgets it was sent
+							}
+							try {
 								requestWake(o.root);
 							} catch {
 								// the run finds the reply on its next poll all the same
@@ -5673,7 +5716,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					pullsNow(),
 					sideNow(),
 					featureGo(id),
-					canPost
+					canPost,
+					sentReplies(o.root, id)
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}

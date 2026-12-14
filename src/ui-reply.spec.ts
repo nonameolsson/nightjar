@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { ChoiceQuestion, Pull } from './code-host.js';
-import { NOTE_MOST, postReply, pullOf, replyInput, type ReplyPoster } from './ui-reply.js';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+	NOTE_MOST,
+	postReply,
+	pullOf,
+	recordSent,
+	replyInput,
+	repliesPath,
+	sentReplies,
+	type ReplyPoster
+} from './ui-reply.js';
 
 const pull: Pull = { id: 9, url: 'https://example.test/pull/9' };
 const choices = [
@@ -72,5 +84,38 @@ describe('a person’s pick, posted from the page', () => {
 		});
 		expect(pullOf(null)).toBeNull();
 		expect(pullOf('https://example.test/pull/')).toBeNull();
+	});
+
+	it('keeps each reply it sent by Feature and question, a later one on a question replacing the earlier', () => {
+		const root = mkdtempSync(join(tmpdir(), 'replies-'));
+		expect(sentReplies(root, '9')).toEqual(new Map());
+		const at = '2026-01-01T00:00:00Z';
+		recordSent(root, '9', 'comment:1', { said: 'A', letter: 'A', note: '', at });
+		recordSent(root, '9', 'comment:2', { said: 'B, x', letter: 'B', note: 'x', at });
+		recordSent(root, '9', 'comment:1', { said: 'B', letter: 'B', note: '', at });
+		recordSent(root, '10', 'comment:3', { said: 'A', letter: 'A', note: '', at });
+		expect(sentReplies(root, '9')).toEqual(
+			new Map([
+				['comment:1', { said: 'B', letter: 'B', note: '', at }],
+				['comment:2', { said: 'B, x', letter: 'B', note: 'x', at }]
+			])
+		);
+	});
+
+	it('reads none from a file that does not read, and leaves out an entry that does not', () => {
+		const root = mkdtempSync(join(tmpdir(), 'replies-'));
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(repliesPath(root), 'not json');
+		expect(sentReplies(root, '9')).toEqual(new Map());
+		writeFileSync(
+			repliesPath(root),
+			JSON.stringify({
+				9: {
+					'comment:1': { said: 'A' },
+					'comment:2': { said: 'B', letter: 'B', note: '', at: 'x' }
+				}
+			})
+		);
+		expect([...sentReplies(root, '9').keys()]).toEqual(['comment:2']);
 	});
 });

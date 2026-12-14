@@ -124,6 +124,9 @@ describe('handedReviewOf', () => {
 			'head',
 			'reviewUsd'
 		]);
+		expect(handedReviewOf({ feedback: { used: 5, limit: 5 } })).toEqual({
+			feedback: { used: 5, limit: 5 }
+		});
 	});
 });
 
@@ -132,6 +135,7 @@ describe('the record as a file reads it', () => {
 		const written = {
 			open: [{ axis: 'standards', text: 'Split it.', path: 'a.ts', line: 1, fix: 'agent' }],
 			rounds: { used: 1, limit: 2 },
+			feedback: { used: 5, limit: 5 },
 			head: 'abc1234',
 			reviewUsd: 1.5
 		};
@@ -146,11 +150,13 @@ describe('the record as a file reads it', () => {
 		const read = Record.parse({
 			open: [{ text: 'fine', fix: 'person' }, { text: 'no fixer' }, 'not an issue'],
 			rounds: 'two',
+			feedback: { used: 'five' },
 			head: 7,
 			reviewUsd: 'much'
 		});
 		expect(read.open).toEqual([{ text: 'fine', fix: 'person' }]);
 		expect(read.rounds).toBeUndefined();
+		expect(read.feedback).toBeUndefined();
 		expect(read.head).toBeUndefined();
 		expect(read.reviewUsd).toBeUndefined();
 	});

@@ -4149,6 +4149,10 @@ class FeatureRun {
 				used: open.kind === 'failed' ? open.round : open.rounds,
 				limit: this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS
 			},
+			feedback: {
+				used: await this.tree.feedbackAsked(),
+				limit: this.setup.limits.feedbackRounds
+			},
 			head,
 			reviewUsd: this.costs
 				.filter((c) => c.work === 'review' || c.work === 'reviewRound')

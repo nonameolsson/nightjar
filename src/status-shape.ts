@@ -176,6 +176,8 @@ export interface HandedReview {
 	// the Open issues, in the Review's order
 	readonly open?: readonly OpenIssue[];
 	readonly rounds?: ReviewRounds;
+	// the automatic Feedback rounds the pull request has had and how many it may (`limits.feedbackRounds`): at the limit, picks start no round, and only a Go acts on them
+	readonly feedback?: ReviewRounds;
 	// the draft's head commit when the Feature was handed back
 	readonly head?: string;
 	// what this run's Review and Review rounds cost

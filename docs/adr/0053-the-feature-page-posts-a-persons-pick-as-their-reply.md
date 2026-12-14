@@ -22,4 +22,5 @@ This supersedes ADR 0009's rule that the page never comments, for this one write
 
 - `CodeHost` has an optional `answer(pull, question, body)`. GitHub posts it as a reply in the thread, or as a comment on the conversation for a Decision; Azure DevOps posts it in the thread.
 - A hand-back records each person's issue's `question` id next to `replyUrl` and `decision`, so the page knows where to post without reading the Code host to draw.
-- After Send reply the form says what it posted. The page does not yet read picks back from the Code host when it draws, so a page opened again shows the form again; the pick is on the pull request all the same.
+- After Send reply the form says what it posted. The page keeps each reply it posted in `.factory/replies.json`, by Feature and question, so a page drawn again by a push, or opened again, shows the pick checked and "Sent", and sending again posts a new reply, whose pick the Code host reads instead. It does not read picks back from the Code host when it draws, so a pick typed on the Code host does not show as sent; each Review asks new questions, so a reply to an earlier Review never shows on a later one.
+- While the person picks or types, a push that draws the banner again puts back what they had not sent yet (`src/browser/reply.ts`), so a live page never takes a half-made reply away.

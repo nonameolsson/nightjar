@@ -52,7 +52,8 @@
 .lb-send button:disabled { opacity: 0.6; }
 .lb-said { color: var(--muted); font-size: var(--text-xs); }
 .lb-said[data-ok="false"] { color: var(--fault); }
-.lb-answer[data-sent="true"] .lb-send button { display: none; }
+/* sent: Send again stays, outlined, so the Go is the filled button the move leads to */
+.lb-answer[data-sent="true"] .lb-send button.fact.go { background: var(--bg); border-color: color-mix(in oklab, var(--accent) 75%, var(--line)); color: var(--accent); }
 .lb-answer[data-sent="true"] .lb-said { color: var(--ink); font-weight: 600; }
 .lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)) { opacity: 0.55; }
 .lb-via { color: var(--muted); font-size: var(--text-xs); margin: 0; }
@@ -79,6 +80,9 @@
 .lb-steps > li { counter-increment: lb-step; display: flex; flex-direction: column; gap: var(--space-1); padding-left: calc(1.25rem + var(--space-2_5)); position: relative; }
 .lb-steps:not(.lb-one) > li::before { align-items: center; border: 1px solid var(--line-strong); border-radius: 9999px; color: var(--muted); content: counter(lb-step); display: inline-flex; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; font-weight: 600; height: 1.25rem; justify-content: center; left: 0; position: absolute; top: 0.1rem; width: 1.25rem; }
 .lb-steps.lb-one > li { padding-left: 0; }
+/* a step done from the page (every reply sent): its number turns to a check in the Built hue */
+.lb-steps:not(.lb-one) > li.lb-sent::before { border-color: var(--built); color: var(--built); content: "\2713"; }
+.lb-steps > li.lb-sent .lb-step { color: var(--muted); }
 .lb-step { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 .lb-step .pf { vertical-align: 1px; }
 .lb-line { color: var(--muted); font-size: var(--text-xs); line-height: 1.6; max-width: 72ch; }

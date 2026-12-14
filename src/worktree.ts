@@ -411,6 +411,8 @@ export interface Worktree {
 	answeredFeedback(): Promise<Set<string>>;
 	// The branch's own commit that answered each piece of feedback: its id, as a Factory-Feedback trailer names it, to the commit's short id, as `commitFeedback` gives it.
 	feedbackCommits(): Promise<ReadonlyMap<string, string>>;
+	// How many of the branch's own Feedback rounds a request for changes or a person's picks started, rather than a Go, from their Factory-Feedback-Asked trailers: what `limits.feedbackRounds` counts.
+	feedbackAsked(): Promise<number>;
 	// One commit of what a Feedback round left, naming the feedback it answered and, for a round with no Go, the request for changes that started it; its short id, or null when it changed no file. With `empty`, as a round whose every piece is a picked Choice is, a round that changed no file still makes the commit, with no change in it.
 	commitFeedback(
 		answered: readonly string[],
@@ -988,6 +990,15 @@ export class GitWorktree implements Worktree {
 			for (const id of feedbackIds(ids)) found.set(id, commit);
 		}
 		return found;
+	}
+
+	async feedbackAsked(): Promise<number> {
+		const out = await this.git([
+			'log',
+			`--format=%x00%(trailers:key=${FEEDBACK_ASKED_TRAILER},valueonly,unfold)`,
+			`${this.at.base}..HEAD`
+		]);
+		return out.split('\0').filter((commit) => commit.trim() !== '').length;
 	}
 
 	async commitFeedback(

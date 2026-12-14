@@ -925,6 +925,47 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).not.toContain('<p class="cause">The Review still asks for changes.</p>');
 		});
 
+		it('leads a Review’s card to the Feature page, where a person has Choices to pick from, before its pull request', async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote(
+				'4',
+				statusNoteText({
+					state: 'waiting',
+					sentence: sentences.waiting,
+					cause: 'review',
+					tickets: [],
+					pull: null,
+					next: ['Settle it.'],
+					earlier: [],
+					logbook: { feature: '4', session: null }
+				})
+			);
+			const choices = [
+				{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
+			];
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [{ text: 'Pick a cache size', fix: 'person', choices }]
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('<a class="act" href="/features/4?from=board">Pick a Choice</a>');
+			// an issue with no Choices has nothing to pick on the page
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [{ text: 'Pick a cache size', fix: 'person' }]
+			});
+			expect(cardOf(await read())).not.toContain('Pick a Choice');
+		});
+
 		it("keeps the note's reason when the run recorded no Open issues", async () => {
 			const tracker = fakeTracker();
 			await tracker.statusNote('4', waitingNote());

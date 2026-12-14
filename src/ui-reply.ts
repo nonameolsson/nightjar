@@ -1,4 +1,8 @@
 // The Feature page's one write to the Code host (docs/adr/0053): a person picks a Choice on one of their Open issues, adds a note if they like, and the page posts it as their reply, in the issue's Review thread or, for a Decision, on the pull request. The words are those `readPick` and `pickedInDecision` read back as the person's pick (`pickText`), so the reply counts exactly as one typed on the Code host. The question and the letter are checked against what the Code host lists now, so a press on a page drawn before the next Review asks nothing of an issue that is gone.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { z } from 'zod';
 import type { CodeHost, Pull } from './code-host.js';
 import { pickText } from './review-threads.js';
 
@@ -57,4 +61,60 @@ export async function postReply(
 	const said = pickText(input.letter, input.note, asked.decision);
 	await host.answer(pull, question, said);
 	return { status: 200, body: { ok: true, said } };
+}
+
+// Where the page keeps the replies it posted, so a Feature page drawn again, or opened again, says what was sent rather than offering the form blank (`.factory/replies.json`). Each Review posts its questions afresh, so a question's id names one Review's issue and an older reply never shows on a newer one.
+export const repliesPath = (root: string) => join(root, '.factory', 'replies.json');
+
+// A reply the page posted: the words, the Choice's letter and the note, and when
+export interface SentReply {
+	readonly said: string;
+	readonly letter: string;
+	readonly note: string;
+	readonly at: string;
+}
+
+const SentSchema = z.object({
+	said: z.string(),
+	letter: z.string(),
+	note: z.string(),
+	at: z.string()
+});
+
+// every Feature's sent replies by question; an entry that does not read is left out, so one bad one costs only itself
+const RepliesSchema = z.record(z.string(), z.record(z.string(), z.unknown())).catch({});
+
+function readAll(root: string): Record<string, Record<string, SentReply>> {
+	let raw: unknown;
+	try {
+		raw = JSON.parse(readFileSync(repliesPath(root), 'utf8'));
+	} catch {
+		return {};
+	}
+	const out: Record<string, Record<string, SentReply>> = {};
+	for (const [feature, questions] of Object.entries(RepliesSchema.parse(raw))) {
+		const kept: Record<string, SentReply> = {};
+		for (const [question, value] of Object.entries(questions)) {
+			const read = SentSchema.safeParse(value);
+			if (read.success) kept[question] = read.data;
+		}
+		out[feature] = kept;
+	}
+	return out;
+}
+
+// The replies the page posted on `feature`'s Open issues, by question; none where it posted none or the file does not read
+export function sentReplies(root: string, feature: string): ReadonlyMap<string, SentReply> {
+	return new Map(Object.entries(readAll(root)[feature] ?? {}));
+}
+
+// Keep the reply the page just posted on `question` of `feature`, replacing an earlier one there, as the Code host reads the later pick. The file is written whole, so a page drawing it meanwhile never reads half of it.
+export function recordSent(root: string, feature: string, question: string, sent: SentReply): void {
+	const all = readAll(root);
+	all[feature] = { ...all[feature], [question]: sent };
+	const path = repliesPath(root);
+	mkdirSync(join(path, '..'), { recursive: true });
+	const part = `${path}.${randomUUID()}.part`;
+	writeFileSync(part, `${JSON.stringify(all, null, 2)}\n`);
+	renameSync(part, path);
 }

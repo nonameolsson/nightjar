@@ -11685,6 +11685,8 @@ describe('a Review round', () => {
 					{ text: 'Pick a cache size.', path: 'src/cache.ts', line: 1, fix: 'person' }
 				],
 				rounds: { used: 3, limit: 3 },
+				// the automatic Feedback rounds its pull request has had, of those it may: at the limit, picks start none
+				feedback: { used: 0, limit: 5 },
 				reviewUsd: 8
 			};
 			const event = world.happened.find((e) => e.kind === 'needs-info');
