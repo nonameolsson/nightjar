@@ -64,7 +64,7 @@ An organization makes one App for its server, so the whole company reads as one 
 
 ### The server's commits
 
-Commits keep the git identity and signing key the server is given, not the App's. A Nightjar App makes no commits of its own: Nightjar commits as whoever `git config user.name` and `user.email` name on the server, and signs with the key `user.signingkey` names. For an identity that reads as the App, give the server the App's noreply address, `<ID>+<slug>[bot]@users.noreply.github.com`, as `user.email`.
+Commits keep the git identity and signing key the server is given, not the App's. A Nightjar App makes no commits of its own: Nightjar commits as whoever `git config user.name` and `user.email` name on the server, and signs with the key `user.signingkey` names. For commits that GitHub ties to the App's bot, set `user.email` to the bot's noreply address, `<bot-id>+<slug>[bot]@users.noreply.github.com`. The `<bot-id>` is the bot user's own id, not the App ID. Read it with `gh api '/users/<slug>[bot]' --jq .id`.
 
 If the repo's branch rules (a ruleset, or classic branch protection) require signed commits, set `commit.gpgsign` to `true` on the server, with a key GitHub knows, such as a GPG or SSH key added to the account whose address the commits carry. `nightjar doctor` reads those rules from GitHub, and when they require signing it fails the `git signing` line if git here is not set to sign or cannot sign (a locked or missing key), so a build does not stop at its first commit. A repo that does not require signed commits gets no failing line, whatever git does. A rule that GitHub does not show the App's token is counted as none.
 
@@ -103,6 +103,6 @@ The `Tracker` line then says `the Nightjar App as nightjar-ann[bot] on acme/widg
 
 Nightjar never falls back to your `gh` login while the App is set up. At the start, a run refuses and says why: the key is missing or unreadable, the App is not installed on the repo, or GitHub refused. In the middle of a run, a token GitHub refuses stops the build as a passing fault: the Go goes back on, and the run tries the Feature again later, by which time the App may work again ([Troubleshooting](troubleshooting.md)).
 
-Each token lasts an hour, and Nightjar renews it ten minutes before it expires, so a long build never uses an old one.
+Each token lasts an hour, and Nightjar renews it 10 minutes before it expires, so a long build never uses an old one.
 
 Next: [Workflows](workflows.md)

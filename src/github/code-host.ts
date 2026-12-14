@@ -596,6 +596,10 @@ export class GitHubCodeHost implements CodeHost {
 			if (spots !== null) throw new SecretRefused('GitHub', spots);
 			throw new GitHubFailure(`git could not push ${branch}: ${this.pushRefusal(got.err)}`);
 		}
+		// A push to the repo's address, not to origin, moves no remote-tracking ref, so origin's ref for the branch is moved to what was pushed, as a push to origin would: `branchPushed` reads it. The push stands if git cannot, so its failure is not one.
+		if (to.remote !== 'origin') {
+			await this.plumbing(folder, ['update-ref', `refs/remotes/origin/${branch}`, 'HEAD']);
+		}
 	}
 
 	// GitHub has no API to put an image in a pull request's body, so the screenshots go on a branch of their own (docs/adr/0025): one commit with no parent, holding only them, force-pushed to EVIDENCE_PREFIX and the branch's name. It is made with git's plumbing, which writes objects and nothing else, so the Feature's branch, index and working tree are never touched. Each link names the commit, so a later build's push leaves an earlier draft's images where they were.

@@ -7,7 +7,7 @@ import { FOOTER } from '../footer.js';
 import { run, type Env, type Run } from '../git.js';
 import { PassingFault } from '../passing-fault.js';
 import { SecretRefused } from '../secret-refused.js';
-import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
+import { BRANCH_PREFIX, branchPushed, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure, type GhRunner } from './api.js';
 import { GitHubCodeHost, pushedTo, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
@@ -110,7 +110,9 @@ describe('GitHubCodeHost', () => {
 						GIT_CONFIG_KEY_1: 'credential.helper',
 						GIT_CONFIG_VALUE_1: ''
 					}
-				}
+				},
+				// then origin's ref for the branch, with no token
+				{ args: ['update-ref', 'refs/remotes/origin/factory/1-a', 'HEAD'], env: undefined }
 			]);
 			// no argument holds the token
 			expect(JSON.stringify(ran[0]?.args)).not.toContain('ghs_1');
@@ -232,6 +234,20 @@ describe('GitHubCodeHost', () => {
 					expect(await readFile(file, 'utf8')).not.toMatch(secret);
 				}
 				expect(await git(['remote'], folder)).toBe('');
+			} finally {
+				await rm(base, { recursive: true, force: true });
+			}
+		});
+
+		it("moves origin's ref for the branch to what it pushed, as a push to origin would, with real git", async () => {
+			const base = await mkdtemp(join(tmpdir(), 'nightjar-github-push-'));
+			try {
+				const { folder, git, host } = await realGit(base);
+				await host.push(folder, 'factory/1-a');
+				expect(await git(['rev-parse', 'refs/remotes/origin/factory/1-a'], folder)).toBe(
+					await git(['rev-parse', 'HEAD'], folder)
+				);
+				expect(await branchPushed(folder, 'factory/1-a', process.env)).toBe(true);
 			} finally {
 				await rm(base, { recursive: true, force: true });
 			}

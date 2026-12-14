@@ -5,6 +5,7 @@ import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
 import { DEFAULT_PREFLIGHT } from '../src/config.js';
+import { RENEW_MS } from '../src/github/app-token.js';
 import {
 	DEFAULT_DAILY_USD,
 	DEFAULT_PARALLEL,
@@ -83,6 +84,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'nightjar-app.md',
 		'APP_PORT',
 		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`), then open \`http://127.0.0.1:${String(APP_PORT)}\``
+	],
+	[
+		'nightjar-app.md',
+		'RENEW_MS',
+		`renews it ${String(RENEW_MS / 60_000)} minutes before it expires`
 	],
 	[
 		'preflight.md',
