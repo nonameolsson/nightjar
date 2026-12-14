@@ -662,6 +662,19 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve({ url });
 	};
 
+	// the person's replies `nightjar ui` posted, in order
+	readonly answers: { pull: number; question: string; body: string }[] = [];
+
+	// A person's reply to their issue, posted by the signed-in account: in the issue's thread, else on the conversation, trusted and with no footer.
+	answer = (pull: Pull, question: string, body: string): Promise<void> => {
+		this.answers.push({ pull: pull.id, question, body });
+		const thread = this.threadOf(pull, question);
+		if (thread !== undefined)
+			this.replyInThread(pull, thread, { author: SIGNED_IN, body, trusted: true });
+		else this.record(pull, { kind: 'comment', author: SIGNED_IN, body, trusted: true });
+		return Promise.resolve();
+	};
+
 	// A person replies in a thread on a line, which engages them in the pull request; gives the reply's feedback id.
 	replyInThread(
 		pull: Pull,

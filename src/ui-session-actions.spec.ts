@@ -193,7 +193,8 @@ const offered = (page: string) =>
 const send = (
 	method: string,
 	path: string,
-	headers: Record<string, string> = {}
+	headers: Record<string, string> = {},
+	payload?: string
 ): Promise<{ status: number; body: string }> =>
 	new Promise((done, fail) => {
 		const req = request(
@@ -206,7 +207,7 @@ const send = (
 			}
 		);
 		req.on('error', fail);
-		req.end();
+		req.end(payload);
 	});
 
 describe('the Session page’s actions', () => {
@@ -720,6 +721,86 @@ describe('the Feature page’s Give the Go', () => {
 		expect(banner).not.toContain('<button');
 		expect(banner).not.toContain('data-sresult');
 		expect(page).not.toContain('function sactClick');
+	});
+});
+
+// a person's pick on their Open issue, posted from the Feature's page as their reply on the pull request (docs/adr/0053)
+describe('the Feature page’s Send reply', () => {
+	const choices = [
+		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Halve it', consequence: 'It fits.', recommended: false }
+	];
+	const handedWithQuestion = (pulled = true) => {
+		world();
+		started('8', 0);
+		session('s-8', '8', 4);
+		if (pulled)
+			log('8', 4, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/31', created: true });
+		log('8', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			open: [{ text: 'Pick a cache size.', fix: 'person', choices, question: 'comment:1' }]
+		});
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['needsInfo', 'human'] });
+		return mine;
+	};
+	// a Code host that lists the one question and keeps what it is asked to post
+	const posted: { pull: number; question: string; body: string }[] = [];
+	const replies = () =>
+		Promise.resolve({
+			questions: () =>
+				Promise.resolve([{ id: 'comment:1', problem: 'Pick a cache size.', choices }]),
+			answer: (pull: { id: number }, question: string, body: string) => {
+				posted.push({ pull: pull.id, question, body });
+				return Promise.resolve();
+			}
+		});
+	const press = (body: string, headers: Record<string, string> = {}) =>
+		send(
+			'POST',
+			'/features/8/reply?question=comment%3A1',
+			{ 'content-type': 'application/json', ...headers },
+			body
+		);
+
+	it('draws the Choices as a form, and posts the pick as the person’s reply on the draft pull request', async () => {
+		posted.length = 0;
+		await open(handedWithQuestion(), undefined, { replies });
+		await vi.waitFor(async () => {
+			expect(await get('/features/8')).toContain(
+				'<form class="lb-answer" data-reply="/features/8/reply?question=comment%3A1">'
+			);
+		});
+		expect(await get('/features/8')).toContain('function replySend');
+		const answer = await press('{"letter":"b","note":"it fits"}');
+		expect(answer).toEqual({ status: 200, body: '{"ok":true,"said":"B, it fits"}' });
+		expect(posted).toEqual([{ pull: 31, question: 'comment:1', body: 'B, it fits' }]);
+	});
+
+	it('posts nothing for a press from another site, or a letter that is no Choice', async () => {
+		posted.length = 0;
+		await open(handedWithQuestion(), undefined, { replies });
+		expect((await press('{"letter":"A"}', { origin: 'https://evil.example' })).status).toBe(403);
+		expect((await press('{"letter":"C"}')).status).toBe(400);
+		expect((await press('not json')).status).toBe(400);
+		expect(posted).toEqual([]);
+	});
+
+	it('posts nothing for a Feature with no draft pull request', async () => {
+		posted.length = 0;
+		await open(handedWithQuestion(false), undefined, { replies });
+		expect((await press('{"letter":"A"}')).status).toBe(409);
+		expect(posted).toEqual([]);
+	});
+
+	it('draws no form, and posts nothing, where the page has no Code host to post with', async () => {
+		await open(handedWithQuestion());
+		const page = await get('/features/8');
+		expect(page).not.toContain('<form class="lb-answer');
+		expect(page).toContain('Reply in its Review thread');
+		expect((await press('{"letter":"A"}')).status).toBe(404);
 	});
 });
 

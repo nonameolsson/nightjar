@@ -23,7 +23,8 @@ const OpenIssueSchema = z.object({
 		.optional()
 		.catch(undefined),
 	replyUrl: z.string().optional().catch(undefined),
-	decision: z.number().optional().catch(undefined)
+	decision: z.number().optional().catch(undefined),
+	question: z.string().optional().catch(undefined)
 });
 
 // a list of which an issue that does not read is left out, so one bad issue costs only itself
@@ -65,19 +66,22 @@ export const openIssueOf = (issue: ReviewIssue, place?: ReplyPlace): OpenIssue =
 				}))
 			}),
 	...(place?.url === undefined ? {} : { replyUrl: place.url }),
-	...(place?.decision === undefined ? {} : { decision: place.decision })
+	...(place?.decision === undefined ? {} : { decision: place.decision }),
+	...(place?.question === undefined ? {} : { question: place.question })
 });
 
 // Where a person replies to a person's issue: its thread, or its Decision's number and comment.
 export interface ReplyPlace {
 	readonly url?: string;
 	readonly decision?: number;
+	readonly question?: string;
 }
 
 // Each person's issue of `issues` that has Choices, matched by its problem to a question the Code host read back from the Review it posted, with where to reply to it; a question matches once.
 export function replyPlaces(
 	issues: readonly ReviewIssue[],
 	questions: readonly {
+		readonly id?: string;
 		readonly problem: string;
 		readonly url?: string;
 		readonly decision?: number;
@@ -91,7 +95,8 @@ export function replyPlaces(
 		const [q] = left.splice(at, 1);
 		return {
 			...(q?.url === undefined ? {} : { url: q.url }),
-			...(q?.decision === undefined ? {} : { decision: q.decision })
+			...(q?.decision === undefined ? {} : { decision: q.decision }),
+			...(q?.id === undefined ? {} : { question: q.id })
 		};
 	});
 }

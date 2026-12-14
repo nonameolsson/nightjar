@@ -1428,6 +1428,30 @@ export class GitHubCodeHost implements CodeHost {
 			});
 	}
 
+	// A person's reply to their issue: in the Review thread its first comment starts, else (a Decision) on the conversation, as written and with no footer.
+	async answer(pull: Pull, question: string, body: string): Promise<void> {
+		const n = String(pull.id);
+		const named = /^comment:(\d+)$/.exec(question);
+		if (named === null) throw new GitHubFailure(`${question} is no id of a question.`);
+		const number = named[1] ?? '';
+		const line = await this.api.find(
+			`read comment ${number}`,
+			[`repos/${this.repo}/pulls/comments/${number}`],
+			LineCommentSchema
+		);
+		if (line !== null && (line.pull_request_url ?? '').endsWith(`/pulls/${n}`)) {
+			await this.api.call(`reply to comment ${number}`, [
+				'-X',
+				'POST',
+				`repos/${this.repo}/pulls/${n}/comments/${String(line.in_reply_to_id ?? line.id)}/replies`,
+				'-f',
+				`body=${body}`
+			]);
+			return;
+		}
+		await this.comment(pull, body);
+	}
+
 	async reply(pull: Pull, feedbackId: string, body: string): Promise<void> {
 		const n = String(pull.id);
 		const named = FEEDBACK_ID.exec(feedbackId);

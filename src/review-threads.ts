@@ -271,6 +271,13 @@ export function readPick(
 	return { letter, note: (said[2] ?? '').trim() };
 }
 
+// The words of a person's reply that picks `letter`, as `readPick` reads them back in a Review thread and `pickedInDecision` on the conversation: the letter (`B`), or for a Decision its number and the letter (`2B`), then the note, if any, after a comma or a space. What `nightjar ui` posts for a person who picks on the page (`CodeHost.answer`).
+export function pickText(letter: string, note: string, decision?: number): string {
+	const said = note.trim();
+	if (decision !== undefined) return `${String(decision)}${letter}${said === '' ? '' : ` ${said}`}`;
+	return `${letter}${said === '' ? '' : `, ${said}`}`;
+}
+
 // A reply in the thread of `question`, with its pick set when it is trusted and picks one of the question's Choices; else as it was. An untrusted author's reply never picks.
 export function pickedIn(
 	reply: Feedback,

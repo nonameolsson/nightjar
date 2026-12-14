@@ -32,6 +32,31 @@
 .lb-reply code { font-size: var(--text-xs); }
 .lb-facts a, .lb-reply a.ext { align-items: center; display: inline-flex; }
 .lb-reply button.copy { margin-left: var(--space-1); }
+/* a person's issue's Choices as a form the page posts: each Choice a row the whole of which picks it, a note, and Send reply with what it said; the way to write it on the Code host by hand muted under it */
+.lb-answer { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.lb-answer fieldset { border: 0; margin: 0; min-width: 0; padding: 0; }
+.lb-answer .lb-picks { gap: var(--space-0_5); margin: 0; }
+.lb-answer .lb-picks label { align-items: baseline; border: 1px solid transparent; border-radius: 6px; cursor: pointer; display: flex; flex-wrap: wrap; gap: 0 var(--space-1_5); margin-inline: calc(var(--space-2) * -1); min-height: 32px; padding: var(--space-1) var(--space-2); }
+.lb-answer .lb-picks label:hover { background: color-mix(in oklab, var(--ink) 4%, transparent); }
+.lb-answer .lb-picks label:has(input:checked) { background: var(--bg); border-color: color-mix(in oklab, var(--accent) 60%, var(--line)); }
+.lb-answer .lb-picks label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lb-answer .lb-picks input { accent-color: var(--accent); margin: 0; transform: translateY(1px); }
+.lb-answer .lb-picks label > span:last-child { flex-basis: 100%; padding-left: calc(var(--space-3) + var(--space-2)); }
+.lb-note-field { display: flex; flex-direction: column; gap: var(--space-1); max-width: 60ch; }
+.lb-note-field > span { color: var(--muted); font-size: var(--text-xs); }
+.lb-note-field textarea { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font: inherit; font-size: var(--text-sm); min-height: 2.6rem; padding: var(--space-1_5) var(--space-2); resize: vertical; }
+.lb-note-field textarea:focus-visible { border-color: var(--accent); outline: 2px solid color-mix(in oklab, var(--accent) 35%, transparent); }
+.lb-send { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.lb-send button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.lb-send button:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
+.lb-send button:disabled { opacity: 0.6; }
+.lb-said { color: var(--muted); font-size: var(--text-xs); }
+.lb-said[data-ok="false"] { color: var(--fault); }
+.lb-answer[data-sent="true"] .lb-send button { display: none; }
+.lb-answer[data-sent="true"] .lb-said { color: var(--ink); font-weight: 600; }
+.lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)) { opacity: 0.55; }
+.lb-via { color: var(--muted); font-size: var(--text-xs); margin: 0; }
+.lb-via a.ext { color: var(--muted); }
 .lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 .lb-note .pf { margin-right: var(--space-1); }
 .lb-has-open .lb-note { line-height: 1.6; max-width: 72ch; }

@@ -152,6 +152,8 @@ export interface OpenIssue {
 	readonly replyUrl?: string;
 	// a Decision's number, for a person's issue with no line: it is picked by commenting the number and the letter (`1A`) on the pull request
 	readonly decision?: number;
+	// the id the Code host names the issue's question by (`ChoiceQuestion.id`), which `nightjar ui` posts a person's pick to
+	readonly question?: string;
 }
 
 // One Choice of a person's Open issue, as the build recorded it (GLOSSARY.md, Choice)

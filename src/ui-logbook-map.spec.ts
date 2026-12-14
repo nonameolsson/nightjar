@@ -842,7 +842,9 @@ describe('the run card', () => {
 			recommended
 		});
 		// one person's issue with two Choices, and where to reply to it where the hand-back recorded that
-		const choosing = (place: Pick<OpenIssue, 'replyUrl' | 'decision'> = {}): HandedReview => ({
+		const choosing = (
+			place: Pick<OpenIssue, 'replyUrl' | 'decision' | 'question'> = {}
+		): HandedReview => ({
 			open: [
 				{
 					text: 'Pick a session length.',
@@ -976,6 +978,51 @@ describe('the run card', () => {
 				expect(reply(handed)).toContain(
 					'Reply in its Review thread<span class="sr"> (opens in a new tab)</span></a>, in your own words'
 				);
+			});
+		});
+
+		describe('the form a page that posts draws', () => {
+			const post = '/features/9/reply';
+			const drawn = (h: HandedReview) =>
+				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, { post });
+
+			it('draws each Choice as a radio, none picked, with a note and Send reply, posting to the issue’s question', () => {
+				const line = drawn(choosing({ question: 'comment:12' }));
+				expect(line).toContain(
+					'<form class="lb-answer" data-reply="/features/9/reply?question=comment%3A12"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks"><li><label><input type="radio" name="pick" value="A"> <b>A</b>'
+				);
+				expect(line).not.toContain('checked');
+				expect(line).toContain('<textarea name="note" rows="2" maxlength="2000"></textarea>');
+				expect(line).toContain('<button type="submit" class="fact go">Send reply</button>');
+				// the way to write it by hand stays, under it
+				expect(line).toContain(
+					'Nightjar posts it in its Review thread as the account it signs in with.'
+				);
+				expect(line).toContain('Or <a class="ext" href="https://example.test/pull/9"');
+				expect(line).toContain('<strong>Pick a Choice above and send it</strong>');
+				expect(line).not.toContain('class="lb-reply"');
+			});
+
+			it('says a Decision’s reply goes on the pull request', () => {
+				expect(drawn(choosing({ question: 'comment:3', decision: 1 }))).toContain(
+					'Nightjar posts it on the pull request as the account it signs in with.'
+				);
+			});
+
+			it('draws no form for an issue with no Choices or no recorded question, nor on a page that posts none', () => {
+				expect(drawn(choosing())).not.toContain('<form');
+				expect(drawn(handed)).not.toContain('<form');
+				expect(
+					standingLine(
+						parts,
+						latest('handedBack', reason),
+						null,
+						'',
+						'',
+						'',
+						choosing({ question: 'comment:12' })
+					)
+				).not.toContain('<form');
 			});
 		});
 

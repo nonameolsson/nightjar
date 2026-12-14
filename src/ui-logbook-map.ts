@@ -746,7 +746,7 @@ export function standingLine(
 			? html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}`
 			: html`${stateIcon(mark)}<span class="lb-state">${escape(BUILD_STATE_WORDS[state])}</span> <strong class="lb-task">${escape(task)}</strong>`;
 	// the banner, in the order the person reads it: the headline, which says what the person must do; one Muted line of facts; the Open issues, a person's first and open, each with its Choices and where to reply, a Session's folded, and whether the branch moved since; and last the person's move, as numbered steps. A hand-back from before Open issues were recorded has the headline and the move
-	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, latest.pullUrl)}${issuesHtml(open, latest.pullUrl)}${open.length === 0 ? '' : staleLine(handed?.head, draft)}${moveHtml(open, latest.pullUrl, go, draft)}</div>`;
+	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, latest.pullUrl)}${issuesHtml(open, latest.pullUrl, go.post)}${open.length === 0 ? '' : staleLine(handed?.head, draft)}${moveHtml(open, latest.pullUrl, go, draft)}</div>`;
 }
 
 // What a hand-back for its Review asks of the person, as the headline's bold clause says it: pick a Choice on (or settle) the Open issues that are theirs; else, every one a Session's, give the Go so one fixes them, or that the next build does where the Go is on; null with no Open issue recorded, so the headline keeps the Build's reason.
@@ -831,18 +831,22 @@ function moveHtml(
 		html`<li${cls === '' ? html`` : html` class="${escape(cls)}"`}><span class="lb-step">${name}</span>${line === '' ? '' : html`<span class="lb-line">${line}</span>`}</li>`;
 	const steps: Html[] = [];
 	if (person.length > 0) {
-		const placed = person.every((i) => i.replyUrl !== undefined || i.decision !== undefined);
+		const posted = go.post !== undefined && person.every(postable);
+		const placed =
+			posted || person.every((i) => i.replyUrl !== undefined || i.decision !== undefined);
 		const name = escape(
 			person.length === 1 ? 'Reply to your Open issue' : 'Reply to each of your Open issues'
 		);
 		steps.push(
 			placed || pull === null
 				? step(
-						html`<strong>${name}</strong>`,
+						html`<strong>${posted ? escape(person.length === 1 ? 'Pick a Choice above and send it' : 'Pick a Choice on each one above and send it') : name}</strong>`,
 						escape(
-							placed
-								? 'Each one above says where to reply and what to write.'
-								: 'Reply in its Review thread on the pull request.'
+							posted
+								? 'Send reply posts it on the pull request as your reply.'
+								: placed
+									? 'Each one above says where to reply and what to write.'
+									: 'Reply in its Review thread on the pull request.'
 						)
 					)
 				: step(
@@ -944,7 +948,7 @@ function factsLine(
 const PERSON_SHOWN = 2;
 
 // The Open issues by who clears them, each group in the Review's order: a person's first, under their heading, each with its Choices and where to reply, the first two open and the rest folded; a Session's folded, as Give the Go hands them to one.
-function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null): Html {
+function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null, post?: string): Html {
 	const person = open.filter((i) => i.fix === 'person');
 	const agent = open.filter((i) => i.fix === 'agent');
 	const label = 'Open issues for you to settle';
@@ -953,11 +957,11 @@ function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null): Html {
 	const folded =
 		later.length === 0
 			? ''
-			: html`<details class="lb-more"><summary>${escape(`${String(later.length)} more for you to settle`)}</summary>${openIssuesHtml(later, label, pullUrl)}</details>`;
+			: html`<details class="lb-more"><summary>${escape(`${String(later.length)} more for you to settle`)}</summary>${openIssuesHtml(later, label, pullUrl, post)}</details>`;
 	const yours =
 		person.length === 0
 			? ''
-			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3>${openIssuesHtml(shown, label, pullUrl)}${folded}</section>`;
+			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3>${openIssuesHtml(shown, label, pullUrl, post)}${folded}</section>`;
 	const count = `${String(agent.length)} ${agent.length === 1 ? 'Open issue' : 'Open issues'}`;
 	const sessions =
 		agent.length === 0
@@ -974,6 +978,8 @@ export interface GoAction {
 	readonly on?: boolean;
 	// a `--watch` run is on, so a Feedback round starts by itself once each person's issue has its pick
 	readonly watching?: boolean;
+	// where the page posts a person's pick on one of their Open issues (`/features/<id>/reply`, docs/adr/0053); left out, the page posts none and each issue links where to reply
+	readonly post?: string;
 	// the Feature on the Tracker, where a page that cannot write to it says to give the Go
 	readonly tracker?: { readonly url: string; readonly name: string };
 }
@@ -990,7 +996,9 @@ function openIssuesHtml(
 	// the list's name; the banner's groups name who clears their issues, so only the merged fold, which keeps them in one list, says it of each
 	label = 'Open issues',
 	// the draft pull request, where a person's issue whose thread the hand-back did not record is replied to
-	pullUrl: string | null = null
+	pullUrl: string | null = null,
+	// where the page posts a person's pick (`GoAction.post`)
+	post?: string
 ): Html {
 	const grouped = label !== 'Open issues';
 	const item = (issue: OpenIssue) => {
@@ -1000,6 +1008,8 @@ function openIssuesHtml(
 				: html` <code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`;
 		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
 		const who = grouped ? '' : html` <small>${escape(FIX_WORDS[issue.fix])}</small>`;
+		if (grouped && post !== undefined && postable(issue))
+			return html`<li>${axis}${escape(issue.text)}${where}${answerForm(issue, pullUrl, post)}</li>`;
 		const picks = grouped ? choicesOf(issue.choices) : '';
 		const reply = grouped && issue.fix === 'person' ? replyLine(issue, pullUrl) : '';
 		return html`<li>${axis}${escape(issue.text)}${where}${who}${picks}${reply}</li>`;
@@ -1015,8 +1025,24 @@ function choicesOf(choices: readonly OpenChoice[] | undefined): Html | '' {
 	return html`<ol class="lb-picks" aria-label="Choices">${joinHtml(choices.map(item))}</ol>`;
 }
 
+// A person's issue the page can post a pick on: it has Choices, and the hand-back recorded the question the Code host names it by
+const postable = (issue: OpenIssue): issue is OpenIssue & { readonly question: string } =>
+	issue.fix === 'person' && hasChoices(issue) && issue.question !== undefined;
+
+// A person's issue's Choices as a form the page posts (src/browser/reply.ts): one radio for each Choice, none picked, so the pick is the person's; a note, if they want one; and Send reply, which posts it as their reply where `replyLine` says to write it. The link to write it on the Code host stays under it.
+function answerForm(
+	issue: OpenIssue & { readonly question: string },
+	pullUrl: string | null,
+	post: string
+): Html {
+	const item = (c: OpenChoice) =>
+		html`<li><label><input type="radio" name="pick" value="${escape(c.letter)}"> <b>${escape(c.letter)}</b><span class="sr">:</span> ${escape(c.label.replace(/[\s.]+$/, ''))}${c.recommended ? html` <small class="lb-rec">recommended</small>` : html``}<span class="sr">.</span> <span>${escape(c.consequence)}</span></label></li>`;
+	const where = issue.decision === undefined ? 'in its Review thread' : 'on the pull request';
+	return html`<form class="lb-answer" data-reply="${escape(`${post}?question=${encodeURIComponent(issue.question)}`)}"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks">${joinHtml((issue.choices ?? []).map(item))}</ol></fieldset><label class="lb-note-field"><span>Note, if you want one</span><textarea name="note" rows="2" maxlength="2000"></textarea></label><p class="lb-send"><button type="submit" class="fact go">Send reply</button> <span class="lb-said" role="status" data-said></span></p><p class="lb-via">${escape(`Nightjar posts it ${where} as the account it signs in with.`)} ${replyLine(issue, pullUrl, true)}</p></form>`;
+}
+
 // Where and how a person replies to one of their Open issues: a Decision (an issue with no line) by commenting its number and a Choice's letter on the pull request, with the recommended pick to copy; one in a Review thread by replying there with the letter; one with no Choices in its own words. The link goes to its thread or Decision comment where the hand-back recorded it, else to the pull request.
-function replyLine(issue: OpenIssue, pullUrl: string | null): Html {
+function replyLine(issue: OpenIssue, pullUrl: string | null, inline = false): Html {
 	const url = [issue.replyUrl, pullUrl].find(
 		(u): u is string => u !== undefined && u !== null && /^https:\/\//.test(u)
 	);
@@ -1030,6 +1056,9 @@ function replyLine(issue: OpenIssue, pullUrl: string | null): Html {
 		url === undefined
 			? escape(words)
 			: html`<a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">${escape(words)}<span class="sr"> (opens in a new tab)</span></a>`;
+	// under the page's own form: only where to write it by hand
+	if (inline)
+		return html`<span>Or ${to(issue.decision === undefined ? 'reply in its thread' : 'comment on the pull request')} yourself.</span>`;
 	if (issue.decision !== undefined && choices.length > 0) {
 		const n = String(issue.decision);
 		const pick = `${n}${(choices.find((c) => c.recommended) ?? choices[0])?.letter ?? 'A'}`;

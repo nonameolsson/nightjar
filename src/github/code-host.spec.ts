@@ -884,6 +884,31 @@ describe('GitHubCodeHost.questions', () => {
 		});
 	});
 
+	it("posts a person's answer in the Review thread as written, which reads back as their pick", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await host.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		github.files(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 3 }] }]);
+		await host.postReview(pull, ASKING);
+		const [thread] = github.lineThreads(pull.id);
+		if (thread === undefined) throw new Error('the review started no thread');
+
+		// the person signed in to gh, whose words these are, has write access
+		github.grant('ann', 'write');
+		await host.answer(pull, `comment:${String(thread.id)}`, 'B, write it after all');
+		expect(github.lineThreads(pull.id)[0]?.comments.at(-1)).toEqual({
+			login: 'ann',
+			body: 'B, write it after all'
+		});
+		const [question] = await host.questions(pull);
+		expect(question?.pick?.pick).toMatchObject({ letter: 'B', note: 'write it after all' });
+	});
+
 	describe("for a person's issue with no line on the diff", () => {
 		const APART: Review = {
 			verdict: 'changes',
@@ -930,6 +955,16 @@ describe('GitHubCodeHost.questions', () => {
 					['Wrap it?', 2, true]
 				]
 			);
+		});
+
+		it("posts a person's answer to a Decision on the conversation, as written", async () => {
+			const { github, host, pull } = await reviewed();
+			const [first] = await host.questions(pull);
+			if (first === undefined) throw new Error('no Decision');
+			github.grant('ann', 'write');
+			await host.answer(pull, first.id, '1B');
+			expect(github.said(pull.id).at(-1)).toBe('1B');
+			expect((await host.questions(pull))[0]?.pick?.pick).toMatchObject({ letter: 'B' });
 		});
 
 		it('points to each Decision in the review text, and to none for an issue with no Choices', async () => {

@@ -11710,6 +11710,10 @@ describe('a Review round', () => {
 			// an issue with no line on the diff is asked in Decision 1, a comment on the pull request
 			expect(issue).toMatchObject({ text: 'Pick a cache size.', fix: 'person', decision: 1 });
 			expect(issue?.replyUrl).toMatch(new RegExp(`^${world.host.pulls[0]?.url ?? '-'}#`));
+			// and the id the Code host names its question by, which the page posts a pick to
+			expect(issue?.question).toBe(
+				(await world.host.questions(world.host.pulls[0] ?? { id: 0, url: '' }))[0]?.id
+			);
 		});
 
 		it('records the rounds used up to the one that failed, and the issues it left', async () => {

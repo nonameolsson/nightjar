@@ -165,6 +165,7 @@ import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
+import { NOTE_MOST, postReply, pullOf, replyInput, type ReplyPoster } from './ui-reply.js';
 import {
 	actionOf,
 	buildActions,
@@ -337,6 +338,8 @@ export interface UiOptions {
 	readonly limits?: FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
+	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0053), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
+	readonly replies?: () => Promise<ReplyPoster | string>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
@@ -3774,6 +3777,9 @@ const LOGBOOK_SCRIPT = joinScripts(
 	browserScript('logbook')
 );
 
+// a Feature page that posts a person's pick on their Open issues (docs/adr/0053)
+const REPLY_SCRIPT = browserScript('reply');
+
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
 const SESSION_SCRIPT = joinScripts(
 	serverValues({ two, elapsed, ago, viewPatched }),
@@ -4487,7 +4493,9 @@ export function logbookMain(
 	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
 	code?: PullsView,
 	// the Feature has the Go, as the Fleet's last read of the Tracker says: the banner then offers no Give the Go and says the next run builds it
-	goOn = false
+	goOn = false,
+	// the page posts a person's pick on their Open issues as their reply (docs/adr/0053): the banner draws each one's Choices as a form
+	canReply = false
 ): Html {
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
@@ -4601,6 +4609,9 @@ export function logbookMain(
 								on: goOn,
 								// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
 								watching: ['idle', 'watching'].includes(runState(view)),
+								...(canReply
+									? { post: `/features/${encodeURIComponent(book.feature)}/reply` }
+									: {}),
 								result: SESSION_ACTION_RESULT
 							},
 					draftRead
@@ -4705,7 +4716,9 @@ export function logbookPage(
 	// what the sidebar counts as of the request; the page's events bring no new ones
 	counts: SideCounts = NO_SIDE_COUNTS,
 	// the Feature has the Go (`logbookMain`)
-	goOn = false
+	goOn = false,
+	// the page posts a person's pick on their Open issues (`logbookMain`)
+	canReply = false
 ): Html {
 	// the events bring the page's content again, whose links to a Session name the same view as the page's own
 	const events = escape(
@@ -4716,7 +4729,7 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn),
+		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn, canReply),
 		links,
 		{
 			events,
@@ -4731,7 +4744,15 @@ export function logbookPage(
 			counts,
 			...(actions === undefined
 				? {}
-				: { scripts: [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT, SESSION_ACTIONS_SCRIPT] })
+				: {
+						scripts: [
+							LOGBOOK_SCRIPT,
+							MAP_SCRIPT,
+							MORPH_SCRIPT,
+							SESSION_ACTIONS_SCRIPT,
+							...(canReply ? [REPLY_SCRIPT] : [])
+						]
+					})
 		}
 	);
 }
@@ -4828,6 +4849,9 @@ export async function templatePage(
 	});
 	return { status: 200, page };
 }
+
+// Where a person's pick is posted: `/features/<id>/reply`
+const REPLY_PATH = /^\/features\/([^/]+)\/reply$/;
 
 // A Feature id from a path: decoded, one to 128 characters, none of them a control character; null otherwise
 function featureId(raw: string): string | null {
@@ -5043,6 +5067,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		if (repo === undefined || latest === undefined) return [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
+	// whether the Code host takes a person's reply from the page, known once `replies` opens it at the start: until then, and where it cannot, the banner links where to reply
+	let canPost = false;
+	void o.replies?.().then(
+		(host) => {
+			canPost = typeof host !== 'string';
+		},
+		() => {}
+	);
 	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
 	const featureGo = (feature: string): boolean =>
 		o.signals !== undefined && fleetRead().goes.has(feature);
@@ -5070,7 +5102,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.lists(),
 			featureActions(o.root, feature),
 			pullsNow(),
-			featureGo(feature)
+			featureGo(feature),
+			canPost
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
@@ -5346,6 +5379,69 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		}
 	};
 
+	// The Feature page's write to the Code host (docs/adr/0053), `POST /features/<id>/reply?question=<id>` with `{ letter, note }`: the person's pick on one of their Open issues, posted as their reply on the Feature's draft pull request (src/ui-reply.ts). A request that shows another site is refused before anything is read or written; a run under `--watch` is woken, so a Feedback round that the pick completes starts now.
+	const answerReply = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const say = ({ status, body }: { status: number; body: object }) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			req.resume();
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		const replies = o.replies;
+		if (replies === undefined) {
+			req.resume();
+			say({ status: 404, body: { ok: false, why: 'this page posts nothing to the Code host' } });
+			return;
+		}
+		const id = featureId(REPLY_PATH.exec(pathOf(req.url))?.[1] ?? '');
+		const question = searchOf(req.url).get('question') ?? '';
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= NOTE_MOST * 4 + 256) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const input =
+				size > NOTE_MOST * 4 + 256 ? null : replyInput(Buffer.concat(chunks).toString('utf8'));
+			const pull = id === null ? null : pullOf(factoryNow().latest?.get(id)?.pullUrl ?? null);
+			if (id === null || question === '' || input === null) {
+				say({ status: 400, body: { ok: false, why: 'not a reply to an Open issue' } });
+				return;
+			}
+			if (pull === null) {
+				say({ status: 409, body: { ok: false, why: 'the Feature has no draft pull request' } });
+				return;
+			}
+			void replies()
+				.then((host) =>
+					typeof host === 'string'
+						? { status: 404, body: { ok: false, why: host } }
+						: postReply(host, pull, question, input)
+				)
+				.then(
+					(answer) => {
+						if (answer.status === 200) {
+							try {
+								requestWake(o.root);
+							} catch {
+								// the run finds the reply on its next poll all the same
+							}
+						}
+						say(answer);
+					},
+					(fault: unknown) => say({ status: 502, body: { ok: false, why: why(fault) } })
+				);
+		});
+	};
+
 	// The Survey tab's one write, `POST /survey/make?survey=<name>&rank=<n>`: the person's own press of Make this the Feature, which makes the candidate's Feature and its Tickets on the Tracker with no Signal and records it in the Survey file (src/ui-survey-make.ts). A request that shows another site is refused before anything is read or written; the cards are drawn again with what the press did.
 	const answerMake = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		req.resume();
@@ -5395,6 +5491,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			res.writeHead(403).end();
 		} else if (action !== null) {
 			answerAction(req, res, action, port);
+		} else if (req.method === 'POST' && REPLY_PATH.test(pathOf(req.url))) {
+			answerReply(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -5574,7 +5672,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					featureActions(o.root, id),
 					pullsNow(),
 					sideNow(),
-					featureGo(id)
+					featureGo(id),
+					canPost
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}

@@ -735,7 +735,8 @@ const handedReview = {
 			],
 			// a person's issue with no line is asked in a Decision comment, picked by commenting its number and a letter
 			decision: 1,
-			replyUrl: 'https://github.com/o/app/pull/305#issuecomment-1'
+			replyUrl: 'https://github.com/o/app/pull/305#issuecomment-1',
+			question: 'comment:1'
 		}
 	],
 	rounds: { used: 2, limit: 2 },
@@ -2076,6 +2077,34 @@ const ui = await startUi({
 	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
 	...(scenario === 'fleet' || scenario === 'many-repos' || scenario === 'sweep'
 		? { signals: () => Promise.resolve(tracker) }
+		: {}),
+	// a person's pick on #264's Open issue is posted to a stand-in that says what it would post, so Send reply is drawn and a press shows what went
+	...(scenario === 'review-handed'
+		? {
+				signals: () => Promise.resolve(tracker),
+				replies: () =>
+					Promise.resolve({
+						questions: () =>
+							Promise.resolve(
+								handedReview.open.flatMap((i) =>
+									'question' in i && 'choices' in i
+										? [
+												{
+													id: i.question,
+													problem: i.text,
+													choices: i.choices,
+													decision: i.decision
+												}
+											]
+										: []
+								)
+							),
+						answer: (_pull: unknown, _question: string, body: string) => {
+							console.log(`posted on the pull request: ${body}`);
+							return Promise.resolve();
+						}
+					})
+			}
 		: {}),
 	// the Survey's cards make their Feature on the fake Tracker, so Make this the Feature is drawn and a press links the Feature it made
 	...(scenario === 'survey' ? { features: () => Promise.resolve(tracker) } : {}),
