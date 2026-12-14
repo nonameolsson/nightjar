@@ -619,7 +619,7 @@ function overviewShelf(all: Features, lists: Lists, links: Links): Html {
 }
 
 // What a Pull request card says of its pull request, in plain words: what the Code host said of it, or that the page cannot tell
-function pullSaid(c: PullCard): string {
+function pullSaid(c: FeatureCard): string {
 	if (c.unsure !== undefined) return c.unsure;
 	const words = pullBits(c.open).map((b) => b.text);
 	return words.join(', ');
@@ -749,6 +749,10 @@ interface FeatureCard {
 	readonly answer?: StandingAnswer;
 	// its latest Build that has begun, which the card names beside its Standing; none for a Feature with no Build
 	readonly lastBuild?: Build;
+	// what the Code host says of its open pull request, on a card that shows a pull request line: a Pull request card, a Queue card and a Stranded Feature's Waiting on you card
+	readonly open?: PullLines;
+	// what the page lacks to tell its pull request's state, while it knows it only from a Logbook
+	readonly unsure?: string;
 }
 // how many finished runs a Feature had in status.json's recent events, and the latest of them
 interface Earlier {
@@ -817,16 +821,29 @@ const builtOf = (counts: TicketCounts, pull: FeaturePull | undefined, label: str
 	counts: label
 });
 
-// A link to the Feature's open pull request, which holds what was built so far; nothing without one
+// What a card says of its pull request's state: the facts the Code host read, or that the page cannot tell; nothing when it has neither
+function pullFactsHtml(card: FeatureCard): Html {
+	if (card.unsure !== undefined) return html`<p class="meta">${escape(card.unsure)}</p>`;
+	const bits = pullBits(card.open);
+	return bits.length === 0
+		? html``
+		: html`<p class="meta facts">${joinHtml(
+				bits.map((b) => b.html),
+				html` · `
+			)}</p>`;
+}
+
+// A link to the Feature's open pull request, which holds what was built so far, and what the Code host says of the pull request; nothing without one
 function pullHtml(card: FeatureCard): Html {
 	const pull = card.pull;
-	if (pull === undefined) return html``;
+	const facts = pullFactsHtml(card);
+	if (pull === undefined) return facts;
 	const text = html`pull request #${pull.id}`;
 	const link = safeUrl(pull.url)
 		? html`<a class="ext" href="${escape(pull.url)}" ${EXTERNAL}>${text}</a>`
 		: text;
 	const n = pull.built.length;
-	return html`<p class="meta pull">${n} ${n === 1 ? 'Ticket' : 'Tickets'} built on ${link}</p>`;
+	return html`<p class="meta pull">${n} ${n === 1 ? 'Ticket' : 'Tickets'} built on ${link}</p>${facts}`;
 }
 // the Tickets a failed run's own sessions built
 const BUILT_IN_RUN = 'built in this run';
@@ -852,13 +869,9 @@ interface PullCard extends FeatureCard {
 	readonly url: string;
 	// when it opened; empty when neither the Code host nor a Logbook says
 	readonly since: string;
-	// what the Code host says of it; absent while the page knows it only from a Logbook
-	readonly open?: PullLines;
 	// the run that opened it or last pushed to it, while status.json's recent events hold it, and how many of those runs were the Feature's
 	readonly done?: Completed;
 	readonly runs?: number;
-	// what the page lacks to tell its state, while it knows it only from a Logbook
-	readonly unsure?: string;
 }
 // What a Pull request card says of its open pull request. Each is absent when the Code host cannot say.
 interface PullLines {
@@ -1439,17 +1452,11 @@ function features(
 		progress: null,
 		answer
 	});
-	const pullCard = (id: string, answer: StandingAnswer, pull: PullOf): PullCard => {
-		const run = latest.get(id);
-		const done = run?.done.event.kind === 'pull' ? run.done : undefined;
+	// What the Code host says of a pull request that is open, or that the page cannot tell the state of
+	const pullSaidOf = (pull: PullOf): Pick<FeatureCard, 'open' | 'unsure'> => {
 		const read =
 			pull.state === 'open' ? code?.cache?.open.find((o) => o.url === pull.url) : undefined;
 		return {
-			state: 'pull',
-			id,
-			...own(id),
-			url: pull.url,
-			since: pull.at,
 			...(pull.state === 'open' ? {} : { unsure: pullUnsure(code?.known.reader) }),
 			...(read === undefined
 				? {}
@@ -1460,7 +1467,25 @@ function features(
 							...(read.conflict === true ? { conflict: true } : {}),
 							...(read.changes === true && !answering ? { changes: true } : {})
 						}
-					}),
+					})
+		};
+	};
+	// A Queue or Waiting on you card with the facts of its Feature's open pull request, as a Pull request card shows them; a merged or closed one is not shown
+	const drafted = <C extends FeatureCard>(card: C): C => {
+		const pull = card.answer?.pull;
+		if (pull === undefined || (pull.state !== 'open' && pull.state !== 'unknown')) return card;
+		return { ...card, ...pullSaidOf(pull) };
+	};
+	const pullCard = (id: string, answer: StandingAnswer, pull: PullOf): PullCard => {
+		const run = latest.get(id);
+		const done = run?.done.event.kind === 'pull' ? run.done : undefined;
+		return {
+			state: 'pull',
+			id,
+			...own(id),
+			url: pull.url,
+			since: pull.at,
+			...pullSaidOf(pull),
 			waitingTickets: [],
 			progress: done === undefined ? null : runProgress(done),
 			...(done === undefined || run === undefined ? {} : { done, runs: run.runs }),
@@ -1518,11 +1543,13 @@ function features(
 	const moved = (shelfCards?.length ?? 0) - (shelf?.length ?? 0);
 	return {
 		// each with its place among those that stand in the Queue
-		queue: queue?.filter(standsIn('queue')).map((q, i) => named(placed({ ...q, place: i + 1 }))),
+		queue: queue
+			?.filter(standsIn('queue'))
+			.map((q, i) => named(drafted(placed({ ...q, place: i + 1 })))),
 		building: building.map((b) => named(placed(b))),
 		waiting: [
-			...waiting.filter(standsIn('waiting')).map((w) => named(placed(w))),
-			...failed.sort(newest).map(named)
+			...waiting.filter(standsIn('waiting')).map((w) => named(drafted(placed(w)))),
+			...failed.sort(newest).map((w) => named(drafted(w)))
 		],
 		waitingRead: found !== undefined,
 		trackerCannotList: found?.trackerCannotList ?? false,
@@ -1897,17 +1924,7 @@ function pullRequestCard(card: PullCard, links: Links): Html {
 		card.since === ''
 			? html``
 			: html`<p class="meta"><small>opened ${stampHtml(card.since)}${age === '' ? html`` : html`, ${age} ago`}</small></p>`;
-	const bits = pullBits(card.open);
-	const said =
-		card.unsure !== undefined
-			? html`<p class="meta">${escape(card.unsure)}</p>`
-			: bits.length === 0
-				? html``
-				: html`<p class="meta facts">${joinHtml(
-						bits.map((b) => b.html),
-						html` · `
-					)}</p>`;
-	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${opened}${said}`;
+	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${opened}${pullFactsHtml(card)}`;
 	// the link and the run's time and cost each a flex item, so they sit apart and the time wraps under the link where the card is narrow
 	const took = runClock(run);
 	return nest(
@@ -2387,17 +2404,21 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			progress: null
 		});
 	}
-	for (const card of all.queue ?? [])
+	for (const card of all.queue ?? []) {
+		// what the Code host says of its open pull request, in the same words its card uses
+		const pullWords = pullSaid(card);
+		const said = [...notesOf(card), ...(pullWords === '' ? [] : [pullWords])];
 		rows.push({
 			card,
 			state: 'queue',
 			time: card.estimateMs,
 			timeText: estimateHtml(card.estimateMs),
 			cost: null,
-			outcome: notesOf(card).join(', '),
-			outcomeText: html`${joinHtml(notesOf(card), html`, `)}${earlierHtml(card)}`,
+			outcome: said.join(', '),
+			outcomeText: html`${joinHtml([...notesOf(card), ...(pullWords === '' ? [] : [escape(pullWords)])], html`, `)}${earlierHtml(card)}`,
 			progress: card.progress
 		});
+	}
 	for (const card of all.building) {
 		// its Tickets that wait on the person, as the Waiting rows say why
 		const waits = card.waitingTickets.map((t) => `${idText(t.id)} ${t.title}: ${t.why}`).join('; ');
@@ -2425,7 +2446,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		};
 	};
 	for (const card of all.waiting) {
-		const said = [waitingSaid(card, ': '), ...notesOf(card)].join(', ');
+		const said = [waitingSaid(card, ': '), ...notesOf(card), pullSaid(card)]
+			.filter((s) => s !== '')
+			.join(', ');
 		rows.push({
 			card,
 			state: 'waiting',

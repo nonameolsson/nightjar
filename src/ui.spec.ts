@@ -27,7 +27,7 @@ import { pullsView, watchPulls } from './ui-pulls.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
 import { statusNoteText } from './status-note.js';
-import { readFactory } from './status-reader.js';
+import { readFactory, unendedRuns } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
 import { KEY_SCRIPT } from './ui-map.js';
@@ -3911,6 +3911,124 @@ describe('nightjar ui guidance and links', () => {
 		const plain = await render(h);
 		expect(plain).toContain('<span>your move</span> <b data-moves="2">2</b></div>');
 		expect(plain).not.toContain('data-moves-of');
+	});
+
+	describe("an open pull request's facts on a Queue card and a Stranded Feature's Waiting on you card", () => {
+		const draftOf = async (h: FakeCodeHost, feature: string, conflict: boolean) => {
+			const pull = await h.createDraft({
+				title: `Feature ${feature}`,
+				head: `factory/${feature}-x`,
+				base: 'main',
+				body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+			});
+			h.pulls = h.pulls.map((p) =>
+				p.id === pull.id
+					? { ...p, conflict: conflict ? ('yes' as const) : p.conflict, openedAt: at.toISOString() }
+					: p
+			);
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature,
+				kind: 'pullOpened',
+				url: pull.url,
+				created: true
+			});
+		};
+		// the page's cards, the Code host read when `host` is given, and the runs the Tracker read is told were left unended
+		const board = async (t: FakeTracker, host?: FakeCodeHost) => {
+			let pulls;
+			if (host !== undefined) {
+				const watch = watchPulls({
+					root,
+					codeHost: () => Promise.resolve(host),
+					onLists: () => new Set(['1', '10']),
+					changed: () => {},
+					every: () => () => {},
+					now: () => at
+				});
+				await watch.looking();
+				watch.stop();
+				pulls = pullsView(root, watch.known(), at);
+			}
+			const alive = () => false;
+			const lists = {
+				last: await readUpcoming({ tracker: t, person: 'ann' }, () => at, [
+					...unendedRuns(root, alive).keys()
+				]),
+				fault: null
+			};
+			const view = readFactory(root, { now: () => at, alive });
+			const page = renderPanels(root, view, NO_LINKS, lists, false, undefined, pulls);
+			const mat = (state: string) =>
+				(page.split('<div class="table">')[0] ?? '')
+					.split(`<section class="mat" data-state="${state}"`)[1]
+					?.split('<section')[0] ?? '';
+			const row = (state: string) =>
+				page
+					.split('<div class="table">')[1]
+					?.match(new RegExp(`<tr data-state="${state}".*?</tr>`, 's'))?.[0] ?? '';
+			return { page, mat, row };
+		};
+		const queued = () =>
+			new FakeTracker('ann', () => at).add({
+				id: '1',
+				title: 'Saved filters',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+
+		it('shows a Queue card with an open draft that has a conflict the draft and the conflict, in its Table row too', async () => {
+			const h = new FakeCodeHost();
+			await draftOf(h, '1', true);
+			const { mat, row } = await board(queued(), h);
+			expect(mat('queue')).toContain('Saved filters');
+			expect(mat('queue')).toContain('<span class="kind"><i class="prk draft"></i>draft</span>');
+			expect(mat('queue')).toContain(' · <span class="cf">conflict</span>');
+			expect(row('queue')).toContain('draft, conflict');
+		});
+
+		it("shows a Stranded Feature's Waiting on you card with an open draft its draft facts", async () => {
+			const t = new FakeTracker('ann', () => at).add({
+				id: '10',
+				title: 'Digest',
+				assignees: ['ann'],
+				signals: ['working']
+			});
+			const log = (decision: Decision) =>
+				fileLogbook(root).write({ ...decision, at: at.toISOString(), feature: '10' });
+			log({ kind: 'buildStarted', by: 'go', branch: 'nightjar/10', workflow: null });
+			log({ kind: 'signal', signal: 'working', on: true, pid: 4242 });
+			const h = new FakeCodeHost();
+			await draftOf(h, '10', true);
+			const { mat, row } = await board(t, h);
+			expect(mat('waiting')).toContain('data-id="10"');
+			expect(mat('waiting')).toContain('Stranded');
+			expect(mat('waiting')).toContain('<span class="kind"><i class="prk draft"></i>draft</span>');
+			expect(mat('waiting')).toContain('<span class="cf">conflict</span>');
+			expect(row('waiting')).toContain('draft, conflict');
+		});
+
+		it('says its state is not read yet when the pull request is known only from a Logbook', async () => {
+			// no Code host read: the Logbook alone shows the draft
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '1',
+				kind: 'pullOpened',
+				url: 'https://code.example/pull/1',
+				created: true
+			});
+			const { mat } = await board(queued());
+			expect(mat('queue')).toContain('state unknown');
+			expect(mat('queue')).not.toContain('class="cf"');
+		});
+
+		it('shows no pull request line on a card with no pull request', async () => {
+			const { mat } = await board(queued(), new FakeCodeHost());
+			expect(mat('queue')).toContain('Saved filters');
+			expect(mat('queue')).not.toContain('built on');
+			expect(mat('queue')).not.toContain('class="meta facts"');
+			expect(mat('queue')).not.toContain('state unknown');
+		});
 	});
 
 	it('keeps the run state and the view switcher outside the scrolling content', async () => {
