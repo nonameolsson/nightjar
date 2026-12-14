@@ -3,5 +3,5 @@
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
-	"files": ["logbook-values.d.ts", "shell.ts", "morph.ts", "logbook.ts", "map.ts"]
+	"files": ["logbook-values.d.ts", "shell.ts", "morph.ts", "logbook.ts", "map.ts", "reply.ts"]
 }

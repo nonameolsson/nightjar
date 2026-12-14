@@ -1,6 +1,7 @@
 // A Session's Transcript (the Coding agent's stream-json) as its Passages (GLOSSARY.md): each stretch of the Coding agent's words, then the Tool calls it made before it next spoke, each with what came back. Known secrets are hidden in each line before any Passage is made, so none holds one; the Transcript itself is never changed.
 import { relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
+import { FAILURE_WORDS, sessionFailures, type Failure } from './failures.js';
 import type { Env } from './git.js';
 import { lineDiff, type DiffLine } from './line-diff.js';
 import { refusedIds, renderSession, type SessionLine } from './session-render.js';
@@ -43,6 +44,10 @@ export interface ToolCall {
 	readonly failed: boolean;
 	// a Tool call the Session's settings refused, as the Transcript's closing `result` line lists it in `permission_denials`; absent otherwise, and while the Session runs
 	readonly refused?: true;
+	// a Tool call nothing has answered yet, so it has neither failed nor succeeded; absent once its result came
+	readonly pending?: true;
+	// a failed Tool call's Failure class and the Tool call that recovered it (src/failures.ts); absent on one that did not fail
+	readonly failure?: Failure;
 	readonly durationMs?: number;
 	readonly tokens?: Tokens;
 	// what an Edit, a MultiEdit (one change per edit, in order) or a Write changed, from the call's own text; a Write has only added lines, as what the file held before is not recorded. Absent for any other Tool call, and for an edit whose input has no text to compare.
@@ -101,7 +106,7 @@ export interface Loop {
 	readonly calls: readonly number[];
 }
 
-// Where the page can jump to: the first Tool call that failed, and the first Tool call of the loop that starts earliest; null where the Session has none.
+// Where the page can jump to: the first failed Tool call the Session did not recover from (src/failures.ts), and the first Tool call of the loop that starts earliest; null where the Session has none. A Session whose failures were all recovered has no `failed`, as one that had none.
 export interface Jumps {
 	readonly failed: number | null;
 	readonly loop: number | null;
@@ -520,6 +525,8 @@ interface CallDraft {
 	thinking: string;
 	failed: boolean;
 	refused?: true;
+	pending?: true;
+	failure?: Failure;
 	durationMs?: number;
 	tokens?: Tokens;
 	diff?: readonly CallDiff[];
@@ -635,6 +642,7 @@ export function sessionPassages(
 						result: '',
 						thinking: thought(),
 						failed: false,
+						pending: true,
 						...(diff === undefined ? {} : { diff }),
 						...spent
 					};
@@ -656,6 +664,7 @@ export function sessionPassages(
 				if (at >= 0) unanswered.splice(at, 1);
 				call.result = resultText(got.data.content);
 				call.failed = got.data.is_error === true;
+				delete call.pending;
 				const took = durationOf(line.tool_use_result);
 				if (took !== undefined) call.durationMs = took;
 			}
@@ -665,6 +674,10 @@ export function sessionPassages(
 	for (const id of refusedIds(lines)) {
 		const call = byCall.get(id);
 		if (call !== undefined) call.refused = true;
+	}
+	for (const [n, failure] of sessionFailures(passages)) {
+		const call = calls[n - 1];
+		if (call !== undefined) call.failure = failure;
 	}
 	// a Helper's Moves, from the shared renderer over the lines with their secrets hidden, go to the `Agent` call they name
 	if (lines.some((raw) => raw.includes('"parent_tool_use_id":"'))) {
@@ -693,7 +706,7 @@ export function sessionPassages(
 		folds: foldCalls(calls),
 		loops,
 		jumps: {
-			failed: calls.find((c) => c.failed)?.n ?? null,
+			failed: calls.find((c) => c.failed && (c.failure?.recovered ?? null) === null)?.n ?? null,
 			loop: loops.reduce<number | null>((at, l) => {
 				const first = l.calls[0];
 				return first === undefined || (at !== null && at <= first) ? at : first;
@@ -758,8 +771,15 @@ const part = (name: string, body: string) => `${name}:\n${body === '' ? '(nothin
 // A Tool call as plain text, to paste into an issue or a review where a link to this machine would not open. Its fields are hidden already, so the text holds no secret the page would not show.
 export function callText(call: ToolCall, about: About): string {
 	const what = call.kind === 'other' ? call.tool : `${call.kind} (${call.tool})`;
+	const failure = call.failure;
 	const facts = [
 		call.failed ? 'failed' : 'done',
+		failure === undefined ? '' : FAILURE_WORDS[failure.class],
+		failure === undefined
+			? ''
+			: failure.recovered === null
+				? 'not recovered'
+				: `recovered at Tool call ${String(failure.recovered)}`,
 		call.refused === true ? 'refused' : '',
 		spentText(call)
 	]

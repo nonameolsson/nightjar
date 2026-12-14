@@ -5,7 +5,8 @@ import {
 	handedBlockedShape,
 	handedReviewOf,
 	handedReviewShape,
-	openIssueOf
+	openIssueOf,
+	replyPlaces
 } from './handed-review.js';
 
 const Record = z.object(handedReviewShape);
@@ -36,6 +37,86 @@ describe('openIssueOf', () => {
 	});
 });
 
+describe('the Choices of a person’s issue', () => {
+	const choices = [
+		{ letter: 'A', label: 'Keep 30 days', consequence: 'Nothing changes.', recommended: true },
+		{
+			letter: 'B',
+			label: 'Sign out after 7 days',
+			consequence: 'People sign in weekly.',
+			recommended: false
+		}
+	];
+
+	it('keeps the Choices the Review offered, in its order', () => {
+		const open = openIssueOf({
+			file: '',
+			problem: 'Pick a session length.',
+			fix: 'person',
+			choices
+		});
+		expect(open.choices).toEqual(choices);
+	});
+
+	it('leaves the Choices out where the Review offered none', () => {
+		expect(
+			Object.keys(openIssueOf({ file: '', problem: 'Pick.', fix: 'person', choices: [] }))
+		).toEqual(['text', 'fix']);
+	});
+
+	it('reads an issue whose Choices are spoiled as one without them', () => {
+		const read = Record.parse({
+			open: [{ text: 'Pick.', fix: 'person', choices: [{ letter: 1 }] }]
+		});
+		expect(read.open).toEqual([{ text: 'Pick.', fix: 'person' }]);
+	});
+});
+
+describe('where a person replies to their issue', () => {
+	const person = (problem: string) => ({ file: '', problem, fix: 'person' as const });
+
+	it('matches each person’s issue to the question the Code host read back by its problem, each question once', () => {
+		const issues = [
+			{ file: 'a.ts', problem: 'It escapes twice.', fix: 'agent' as const },
+			person('Pick a size.'),
+			person('Pick a size.'),
+			person('Pick a name.')
+		];
+		expect(
+			replyPlaces(issues, [
+				{ problem: 'Pick a name.', decision: 2, url: 'https://example.test/pull/9#c2' },
+				{ problem: 'Pick a size.', url: 'https://example.test/pull/9#r1' }
+			])
+		).toEqual([
+			undefined,
+			{ url: 'https://example.test/pull/9#r1' },
+			undefined,
+			{ decision: 2, url: 'https://example.test/pull/9#c2' }
+		]);
+	});
+
+	it('records the place on the Open issue, and nothing where there is none', () => {
+		const open = openIssueOf(person('Pick a name.'), {
+			url: 'https://example.test/c',
+			decision: 1
+		});
+		expect(open).toEqual({
+			text: 'Pick a name.',
+			fix: 'person',
+			replyUrl: 'https://example.test/c',
+			decision: 1
+		});
+		expect(Object.keys(openIssueOf(person('Pick.'), {}))).toEqual(['text', 'fix']);
+	});
+
+	it('reads a spoiled place as none, keeping the issue', () => {
+		const read = Record.parse({
+			open: [{ text: 'Pick.', fix: 'person', replyUrl: 3, decision: 'x' }]
+		});
+		expect(read.open).toEqual([{ text: 'Pick.', fix: 'person' }]);
+	});
+});
+
 describe('handedReviewOf', () => {
 	it('keeps the fields that are there, and none that are not', () => {
 		expect(handedReviewOf({})).toEqual({});
@@ -43,6 +124,9 @@ describe('handedReviewOf', () => {
 			'head',
 			'reviewUsd'
 		]);
+		expect(handedReviewOf({ feedback: { used: 5, limit: 5 } })).toEqual({
+			feedback: { used: 5, limit: 5 }
+		});
 	});
 });
 
@@ -51,6 +135,7 @@ describe('the record as a file reads it', () => {
 		const written = {
 			open: [{ axis: 'standards', text: 'Split it.', path: 'a.ts', line: 1, fix: 'agent' }],
 			rounds: { used: 1, limit: 2 },
+			feedback: { used: 5, limit: 5 },
 			head: 'abc1234',
 			reviewUsd: 1.5
 		};
@@ -65,11 +150,13 @@ describe('the record as a file reads it', () => {
 		const read = Record.parse({
 			open: [{ text: 'fine', fix: 'person' }, { text: 'no fixer' }, 'not an issue'],
 			rounds: 'two',
+			feedback: { used: 'five' },
 			head: 7,
 			reviewUsd: 'much'
 		});
 		expect(read.open).toEqual([{ text: 'fine', fix: 'person' }]);
 		expect(read.rounds).toBeUndefined();
+		expect(read.feedback).toBeUndefined();
 		expect(read.head).toBeUndefined();
 		expect(read.reviewUsd).toBeUndefined();
 	});

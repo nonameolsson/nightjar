@@ -106,6 +106,7 @@
 		"tracker.repo",
 		"tracker.ticketType",
 		"tracker.type",
+		"tripwires",
 		"trusted",
 		"workflows",
 		"workflows.<name>",

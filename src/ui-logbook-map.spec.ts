@@ -4,7 +4,7 @@ import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './l
 import type { Decision, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
-import type { HandedReview } from './status-shape.js';
+import type { HandedReview, OpenIssue } from './status-shape.js';
 import { escape, html, joinHtml } from './html.js';
 import {
 	aboutCard,
@@ -835,46 +835,372 @@ describe('the run card', () => {
 			reviewUsd: 5.5
 		};
 		const banner = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
+		const choice = (letter: string, recommended = false) => ({
+			letter,
+			label: letter,
+			consequence: '',
+			recommended
+		});
+		// one person's issue with two Choices, and where to reply to it where the hand-back recorded that
+		const choosing = (
+			place: Pick<OpenIssue, 'replyUrl' | 'decision' | 'question'> = {}
+		): HandedReview => ({
+			open: [
+				{
+					text: 'Pick a session length.',
+					fix: 'person',
+					choices: [
+						{
+							letter: 'A',
+							label: 'Keep 30 days.',
+							consequence: 'Nothing changes.',
+							recommended: true
+						},
+						{
+							letter: 'B',
+							label: 'Seven days',
+							consequence: 'People sign in weekly.',
+							recommended: false
+						}
+					],
+					...place
+				}
+			]
+		});
 
-		it('lists each Open issue in the Review’s order, with its axis, text, file and line, and who clears it', () => {
-			expect(banner).toContain(`<strong>Handed back</strong> <span>${reason}</span>`);
+		it('says in the headline what is the person’s to do: the Open issues that are theirs to settle', () => {
 			expect(banner).toContain(
-				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
+				'<div class="lb-standing lb-has-open lb-is-handed"><h2 class="lb-head"><svg class="wf-mark"'
 			);
-			// a file with no line is the file alone
 			expect(banner).toContain(
-				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
+				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in its Review thread</strong></h2>'
 			);
-			// an issue with no axis or file says neither
-			expect(banner).toContain('<li>No file, no axis. <small>');
-			expect(banner.indexOf('It escapes twice.')).toBeLessThan(
-				banner.indexOf('Pick a cache size.')
+			const two: HandedReview = {
+				open: [
+					{ text: 'a', fix: 'person', choices: [choice('A', true)] },
+					{ text: 'b', fix: 'person', choices: [choice('A', true)] }
+				]
+			};
+			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', two)).toContain(
+				'<strong class="lb-task">Pick a Choice for 2 Open issues</strong>'
+			);
+			// some to pick and some to answer in words: each counted
+			const mixed: HandedReview = {
+				open: [...(two.open ?? []), { text: 'c', fix: 'person' }]
+			};
+			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', mixed)).toContain(
+				'<strong class="lb-task">Settle 3 Open issues: 2 to pick, 1 to answer</strong>'
+			);
+			const words: HandedReview = {
+				open: [
+					{ text: 'c', fix: 'person' },
+					{ text: 'd', fix: 'person' }
+				]
+			};
+			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', words)).toContain(
+				'<strong class="lb-task">Settle 2 Open issues in their Review threads</strong>'
 			);
 		});
 
-		it('says how many Review rounds ran of the limit, under the list', () => {
-			expect(banner).toContain('<p class="lb-rounds">Review rounds used: 2 of 2</p>');
-			expect(banner.indexOf('</ul>')).toBeLessThan(banner.indexOf('Review rounds used'));
+		it('says in the headline that the Go lets a Session fix the rest where every Open issue is a Session’s, whatever ended the rounds', () => {
+			const ran: HandedReview = {
+				open: [{ text: 'It escapes twice.', fix: 'agent' }],
+				rounds: { used: 2, limit: 2 }
+			};
+			for (const why of [reason, 'its Review round 1 was thrown away: the check stayed red'])
+				expect(standingLine(parts, latest('handedBack', why), null, '', '', '', ran)).toContain(
+					'<strong class="lb-task">Give the Go so a Session fixes 1 Open issue</strong>'
+				);
+			expect(
+				standingLine(parts, latest('handedBack', reason), null, '', '', '', ran, { on: true })
+			).toContain(
+				'<strong class="lb-task">The next build takes 1 Open issue: the Go is on</strong>'
+			);
+		});
+
+		it('leaves the Answer link out of a hand-back for its Review, as the move links where to reply', () => {
+			const answer = html`<a class="act" href="https://example.test/issues/9">Answer</a>`;
+			const shown = standingLine(parts, latest('handedBack', reason), null, '', answer, '', handed);
+			expect(shown).not.toContain('>Answer<');
+		});
+
+		it('lists each Open issue by who clears it, in the Review’s order, with its axis, text, file and line', () => {
+			// a person's issues lead, as a numbered checklist under their heading, the first one open, each with its file and where to reply
+			expect(banner).toContain(
+				'<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3><ol class="lb-list" aria-label="Open issues for you to settle"><li data-state="words"><details name="lb-yours" data-key="lb-yours-1" open><summary><span class="lb-ix" aria-hidden="true"><span>1</span>'
+			);
+			expect(banner).toContain(
+				'<span class="lb-q"><b>Standards</b> Pick a cache size.</span><span class="lb-st" data-st>Reply in its thread</span></summary><div class="lb-row"><code>src/cache.ts</code><p class="lb-reply">'
+			);
+			// a Session's issues wait in a fold, in the Review's order; a file and line read as one
+			expect(banner).toContain(
+				'<details class="lb-issues lb-more" data-key="lb-agent"><summary>And 2 Open issues a Session can fix</summary>'
+			);
+			expect(banner).toContain(
+				'<li><b>Spec</b> It escapes twice. <code>src/marks.ts:3</code></li>'
+			);
+			// an issue with no axis or file says neither
+			expect(banner).toContain('<li>No file, no axis.</li>');
+			expect(banner.indexOf('Pick a cache size.')).toBeLessThan(
+				banner.indexOf('It escapes twice.')
+			);
+			expect(banner.indexOf('It escapes twice.')).toBeLessThan(banner.indexOf('No file, no axis.'));
+		});
+
+		it('folds a Session’s issues under what the Review still asks for when no issue is a person’s', () => {
+			const all: HandedReview = { open: [{ text: 'It escapes twice.', fix: 'agent' }] };
+			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', all);
+			expect(line).toContain('<summary>What the Review still asks for: 1 Open issue</summary>');
+			expect(line).not.toContain('For you to settle');
+		});
+
+		it('lists every one of a person’s issues as a numbered row, folding none, with only the first open', () => {
+			const many: HandedReview = {
+				open: ['one', 'two', 'three', 'four'].map((text) => ({ text, fix: 'person' as const }))
+			};
+			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', many);
+			for (const [at, text] of ['one', 'two', 'three', 'four'].entries()) {
+				expect(line).toContain(`<span>${String(at + 1)}</span>`);
+				expect(line).toContain(`<span class="lb-q">${text}</span>`);
+			}
+			// one open at a time: the rows share a name
+			expect(line.match(/<details name="lb-yours"/g)).toHaveLength(4);
+			expect(line.match(/data-key="lb-yours-\d" open>/g)).toEqual(['data-key="lb-yours-1" open>']);
+			expect(line).not.toContain('more for you to settle');
+		});
+
+		it('lists a person’s issue’s Choices under it, its letter, label, the recommended one marked, and what follows', () => {
+			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', choosing());
+			expect(line).toContain(
+				'<span class="lb-q">Pick a session length.</span><span class="lb-st" data-st>Reply with A or B</span></summary><div class="lb-row"><ol class="lb-picks" aria-label="Choices"><li><b>A</b><span class="sr">:</span> Keep 30 days <small class="lb-rec">recommended</small><span class="sr">.</span> <span>Nothing changes.</span></li><li><b>B</b><span class="sr">:</span> Seven days<span class="sr">.</span> <span>People sign in weekly.</span></li></ol>'
+			);
+			// a person's issue the Review offered no Choices on lists none
+			expect(banner).not.toContain('lb-picks');
+		});
+
+		describe('where to reply', () => {
+			const reply = (h: HandedReview) =>
+				/<p class="lb-reply">([^]*?)<\/p>/.exec(
+					standingLine(parts, latest('handedBack', reason), null, '', '', '', h)
+				)?.[1];
+
+			it('says to reply in the issue’s own thread with a Choice’s letter, linked to it', () => {
+				expect(reply(choosing({ replyUrl: 'https://example.test/pull/9#r1' }))).toBe(
+					'<a class="ext" href="https://example.test/pull/9#r1" target="_blank" rel="noopener noreferrer" data-place="pull">Reply in its thread<span class="sr"> (opens in a new tab)</span></a>, starting with <code>A</code> or <code>B</code><span class="sr">.</span>'
+				);
+			});
+
+			it('says to comment a Decision’s number and letter on the pull request, with the recommended one to copy', () => {
+				expect(reply(choosing({ decision: 2, replyUrl: 'https://example.test/pull/9#c2' }))).toBe(
+					'<a class="ext" href="https://example.test/pull/9#c2" target="_blank" rel="noopener noreferrer" data-place="pull">Comment on the pull request<span class="sr"> (opens in a new tab)</span></a> with <code>2A</code> or <code>2B</code><span class="sr">.</span> <button type="button" class="copy" data-copy="2A" data-copy-what="the reply" aria-label="Copy 2A">copy 2A</button>'
+				);
+			});
+
+			it('links the pull request where the hand-back recorded no thread, and asks for own words where the issue has no Choices', () => {
+				expect(reply(choosing())).toContain('href="https://example.test/pull/9"');
+				expect(reply(choosing())).toContain('Reply in its Review thread');
+				expect(reply(handed)).toContain(
+					'Reply in its Review thread<span class="sr"> (opens in a new tab)</span></a>, in your own words'
+				);
+			});
+		});
+
+		describe('the form a page that posts draws', () => {
+			const post = '/features/9/reply';
+			const drawn = (h: HandedReview) =>
+				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, { post });
+
+			it('draws each Choice as a radio, none picked, with a note and one Send for them all, posting to the issue’s question', () => {
+				const line = drawn(choosing({ question: 'comment:12' }));
+				expect(line).toContain(
+					'<form class="lb-answer" data-reply="/features/9/reply?question=comment%3A12"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks"><li><label><input type="radio" name="pick" value="A"> <b>A</b>'
+				);
+				expect(line).not.toContain('checked');
+				expect(line).toContain(
+					'<textarea name="note" rows="2" maxlength="2000" placeholder="Why, or what the next build should know"></textarea>'
+				);
+				// the way to write it by hand sits under the form
+				expect(line).toContain(
+					'<p class="lb-via"><span>Or <a class="ext" href="https://example.test/pull/9"'
+				);
+				expect(line).toContain('<span class="lb-st" data-st>To pick</span>');
+				// one Send under the list posts every pick; the page arms it once a pick is made
+				expect(line).toContain(
+					'<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>Send replies</button> <span class="lb-said" role="status" data-said></span></div>'
+				);
+				expect(line).not.toContain('type="submit"');
+				// the account it posts as is said once, in the move, not under each issue
+				expect(line).toContain('<strong>Pick a Choice above and send it</strong>');
+				expect(line).toContain(
+					'Send posts it as your reply, through the account Nightjar signs in with.'
+				);
+				expect(line).not.toContain('class="lb-reply"');
+			});
+
+			const sent = (question: string, said = 'B, sooner') =>
+				new Map([[question, { said, letter: 'B', note: 'sooner', at: '2026-01-01T00:00:00Z' }]]);
+
+			it('draws a reply it sent with its pick checked, its note in, and its row marked Sent', () => {
+				const line = standingLine(
+					parts,
+					latest('handedBack', reason),
+					null,
+					'',
+					'',
+					'',
+					choosing({ question: 'comment:12' }),
+					{ post, sent: sent('comment:12') }
+				);
+				expect(line).toContain('data-sent="true"');
+				expect(line).toContain('<input type="radio" name="pick" value="B" checked data-was>');
+				// the row itself is marked Sent with what it said, so which are done reads down the list
+				expect(line).toContain(
+					'<li data-state="sent"><details name="lb-yours" data-key="lb-yours-1">'
+				);
+				expect(line).toContain('<span class="lb-st" data-st>Sent: B, sooner</span>');
+				expect(line).not.toContain('value="A" checked');
+				// the note sent is kept, so the page tells a changed one from it
+				expect(line).toContain('data-was="sooner">sooner</textarea>');
+				// the step and the headline say it is sent, and what moves it on now
+				expect(line).toContain(
+					'<li class="lb-sent"><span class="lb-step"><strong>Your reply is sent</strong>'
+				);
+				expect(line).toContain('<strong class="lb-task">Replies sent: give the Go</strong>');
+				expect(line).toContain(
+					'<span class="lb-line">A new build acts on your reply, then runs the Review again.</span>'
+				);
+				expect(line).toContain('Pick again and send to change it.');
+				const watched = standingLine(
+					parts,
+					latest('handedBack', reason),
+					null,
+					'',
+					'',
+					'',
+					choosing({ question: 'comment:12' }),
+					{ post, sent: sent('comment:12'), watching: true }
+				);
+				expect(watched).toContain(
+					'<strong class="lb-task">Replies sent: a Feedback round starts next</strong>'
+				);
+				// a reply to a question of an earlier Review is not this one's
+				expect(
+					standingLine(
+						parts,
+						latest('handedBack', reason),
+						null,
+						'',
+						'',
+						'',
+						choosing({ question: 'comment:12' }),
+						{ post, sent: sent('comment:7') }
+					)
+				).not.toContain('Sent:');
+			});
+
+			it('counts what is sent, and says where the ones with no form are answered', () => {
+				const issue = (n: number, question?: string): OpenIssue => ({
+					text: `Issue ${String(n)}.`,
+					fix: 'person',
+					choices: [choice('A', true), choice('B', false)],
+					...(question === undefined ? {} : { question })
+				});
+				const three: HandedReview = {
+					open: [issue(1, 'comment:1'), issue(2, 'comment:2'), issue(3, 'comment:3')]
+				};
+				const shown = drawn(three);
+				expect(shown).toContain('<strong>Pick a Choice on each of the 3 above, then send</strong>');
+				expect(shown).toContain('Send posts every pick at once as your reply');
+				expect(shown).not.toContain('data-key="lb-later"');
+				const some = standingLine(parts, latest('handedBack', reason), null, '', '', '', three, {
+					post,
+					sent: sent('comment:2')
+				});
+				expect(some).toContain('1 of 3 sent.');
+				// the headline counts down as picks are sent
+				expect(shown).toContain('<strong class="lb-task">Pick a Choice for 3 Open issues</strong>');
+				expect(some).toContain('<strong class="lb-task">Pick a Choice for 2 Open issues</strong>');
+				// the first one still to pick is the open one, the sent one is not
+				expect(some).toContain('data-key="lb-yours-1" open>');
+				expect(some).toContain(
+					'<li data-state="sent"><details name="lb-yours" data-key="lb-yours-2">'
+				);
+				// every one sent: the first one with no Choices opens, else none
+				const words: HandedReview = {
+					open: [issue(1, 'comment:1'), { text: 'Say why.', fix: 'person' }]
+				};
+				const allSent = standingLine(parts, latest('handedBack', reason), null, '', '', '', words, {
+					post,
+					sent: new Map([
+						['comment:1', { said: 'A', letter: 'A', note: '', at: '2026-01-01T00:00:00Z' }]
+					])
+				});
+				expect(allSent).toContain(
+					'<strong class="lb-task">Settle 1 Open issue in its Review thread</strong>'
+				);
+				expect(allSent).toContain(
+					'<li data-state="words"><details name="lb-yours" data-key="lb-yours-2" open>'
+				);
+				const mixed: HandedReview = { open: [issue(1, 'comment:1'), issue(2)] };
+				const both = drawn(mixed);
+				expect(both).toContain('<strong>Settle each of the 2 above</strong>');
+				expect(both).toContain(
+					'Send a pick on the one with Choices, and reply to the other in its thread.'
+				);
+			});
+
+			it('links a Decision’s reply to the pull request, to write it there by hand', () => {
+				expect(drawn(choosing({ question: 'comment:3', decision: 1 }))).toContain(
+					'comment on the pull request<span class="sr"> (opens in a new tab)</span></a> yourself.'
+				);
+			});
+
+			it('draws no form for an issue with no Choices or no recorded question, nor on a page that posts none', () => {
+				expect(drawn(choosing())).not.toContain('<form');
+				expect(drawn(handed)).not.toContain('<form');
+				expect(
+					standingLine(
+						parts,
+						latest('handedBack', reason),
+						null,
+						'',
+						'',
+						'',
+						choosing({ question: 'comment:12' })
+					)
+				).not.toContain('<form');
+			});
+		});
+
+		it('says the pull request, the Review rounds, this run’s Review cost and How this works on one line under the headline', () => {
+			expect(banner).toContain(
+				'</h2><p class="lb-facts"><a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer" data-place="pull">Pull request #9<span class="sr"> (opens in a new tab)</span></a><span>Review rounds: 2 of 2</span><span>Review cost $5.50</span><a href="/handbook/logbook#when-a-build-hands-a-feature-back-and-when-it-merges">How this works</a></p>'
+			);
+			expect(banner.indexOf('lb-facts')).toBeLessThan(banner.indexOf('lb-open'));
+			expect(banner).not.toMatch(/forecast|will cost|estimate/i);
+			const sessions: HandedReview = { open: [{ text: 'a', fix: 'agent' }] };
+			expect(
+				standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions)
+			).not.toContain('Review cost');
 		});
 
 		describe('the conflict and the stale lines', () => {
 			const shown = (h: HandedReview | null, draft: { conflict?: true; head?: string } | null) =>
 				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, {}, draft);
-			const conflict = 'The draft conflicts with its base branch';
-			const stale = 'The branch changed after this Review; these may be fixed.';
+			const conflict = 'Merge the base branch into the branch';
+			const stale =
+				"The branch changed after this Review, so some of these Open issues may be fixed already: the next build's Review says which.";
 
-			it('says the draft conflicts, after the rounds and before the choices', () => {
+			it('makes merging the base in a step of the move, after the reply and before the Go', () => {
 				const line = shown(handed, { conflict: true, head: 'abc1234' });
-				expect(line).toContain(conflict);
-				expect(line.indexOf('Review rounds used')).toBeLessThan(line.indexOf(conflict));
-				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf('lb-choices'));
-				expect(line).not.toContain(stale);
-			});
-
-			it('marks the conflict line with the conflict chip the Table and the Board draw', () => {
-				expect(shown(handed, { conflict: true })).toMatch(
-					/<p class="lb-note"><span class="pf cf"><svg[^]*?<\/svg>conflict<\/span> The draft conflicts/
+				expect(line).toMatch(
+					/<li><span class="lb-step"><span class="pf cf"><svg[^]*?<\/svg>conflict<\/span> <strong>Merge the base branch into the branch<\/strong><\/span><span class="lb-line">The draft conflicts with its base branch, so it cannot merge as it is. Nightjar does not merge it in while the Feature waits on you.<\/span><\/li>/
 				);
+				expect(line.indexOf('Reply to your Open issue')).toBeLessThan(line.indexOf(conflict));
+				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf('Give the Go'));
+				expect(line).not.toContain(stale);
+				// it promises no Conflict fix, which never runs while the Feature waits on the person
+				expect(line).not.toContain('Conflict fix');
 			});
 
 			it('says nothing of a conflict when the draft has none, or the Code host cannot tell', () => {
@@ -882,11 +1208,15 @@ describe('the run card', () => {
 				expect(shown(handed, null)).not.toContain(conflict);
 			});
 
-			it('says the branch changed when its head is not the recorded one, after the conflict line', () => {
+			it('says the branch changed when its head is not the recorded one, under the Open issues it may have fixed', () => {
 				const line = shown(handed, { conflict: true, head: 'def5678' });
 				expect(line).toContain(stale);
-				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf(stale));
-				expect(line.indexOf(stale)).toBeLessThan(line.indexOf('lb-choices'));
+				expect(line.indexOf('lb-open')).toBeLessThan(line.indexOf(stale));
+				expect(line.indexOf(stale)).toBeLessThan(line.indexOf('lb-move'));
+			});
+
+			it('says nothing of a change where no Open issue is listed', () => {
+				expect(shown({ head: 'abc1234' }, { head: 'def5678' })).not.toContain(stale);
 			});
 
 			it('says nothing of a change when the head matches, none is recorded or none is read', () => {
@@ -916,108 +1246,166 @@ describe('the run card', () => {
 			}
 			expect(plain).toContain(`<strong>Handed back</strong> <span>${reason}</span>`);
 			expect(plain).not.toContain('lb-open');
-			expect(plain).not.toContain('Review rounds used');
+			expect(plain).not.toContain('Review rounds:');
 		});
 
 		it('keeps one line for a hand-back that is not for its Review', () => {
 			const asked = standingLine(parts, latest('handedBack', 'asked'), null);
 			expect(asked).toMatch(/^<p class="lb-standing lb-is-handed">/);
-			expect(asked).not.toContain('lb-choices');
+			expect(asked).not.toContain('lb-move');
 		});
 
-		const labels = (shown: string) =>
+		// each step's name: its words, its link or its button
+		const steps = (shown: string) =>
 			[
-				...shown.matchAll(/<li>(?:<strong>(.*?)<\/strong>|<div[^>]*><button[^>]*>(.*?)<\/button>)/g)
-			].map((m) => m[1] ?? m[2]);
+				...shown.matchAll(
+					/<li(?: class="lb-(?:after|sent)")?><span class="lb-step">(?:(?:<span class="pf[^]*?<\/span> )?<strong>(.*?)<\/strong>|<a class="ext lb-to"[^>]*>(.*?)<span|<div[^>]*><button[^>]*>(.*?)<\/button>)/g
+				)
+			].map((m) => m[1] ?? m[2] ?? m[3]);
+		const lineOf = (shown: string, name: string) =>
+			new RegExp(`${name}[^]*?<span class="lb-line">([^]*?)</span></li>`).exec(shown)?.[1];
 		const GO = 'Give the Go';
-		const REPLY = 'Reply in the Review thread, then Give the Go';
+		const GO_LINE =
+			'A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.';
+		const AFTER =
+			'Once you have replied: a new build acts on your reply, then runs the Review again.';
 
-		describe('the choices', () => {
+		describe('the move', () => {
 			const sessions: HandedReview = {
 				open: [{ axis: 'spec', text: 'It escapes twice.', fix: 'agent' }],
 				rounds: { used: 2, limit: 2 }
 			};
 			const button = html`<div class="sactions"><button type="button" data-saction="giveGo">Give the Go</button></div>`;
+			const move = (h: HandedReview | null, go = {}, draft: { conflict?: true } | null = null) =>
+				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, go, draft);
 
-			it('lists Give the Go first when every Open issue is a Session’s, then the reply, Fix it by hand and Accept, each with what it starts', () => {
-				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions);
-				expect(labels(shown)).toEqual([GO, REPLY, 'Fix it by hand', 'Accept']);
-				expect(shown).toContain(
-					'<span>Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.</span>'
+			it('is the one step Give the Go when every Open issue is a Session’s, with the other ways folded', () => {
+				const shown = move(sessions);
+				expect(steps(shown)).toEqual([GO]);
+				expect(lineOf(shown, GO)).toBe(GO_LINE);
+				expect(shown).toMatch(
+					/<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Your move<\/h3><ul class="lb-steps lb-one" aria-label="Your move">/
 				);
-				expect(shown).toContain(
-					'<span>A Feedback round takes your reply first, then the build goes on as Give the Go does.</span>'
+				const folded = shown.slice(shown.indexOf('<summary>Other ways to finish it</summary>'));
+				expect(folded).toContain('<ul class="lb-choices" aria-label="Other ways to finish it">');
+				expect(folded).toContain(
+					'<li><strong>Fix it by hand</strong><span class="sr">: </span> <span>Push your fix to the branch, then mark the pull request ready.</span></li>'
 				);
-				expect(shown).toContain(
-					'<span>Push to the branch, then mark the pull request ready.</span>'
+				expect(folded).toContain(
+					'<span>Mark the pull request ready as it is; its Open issues stay listed on it.</span>'
 				);
-				expect(shown).toContain('<span>Mark the pull request ready as it is.</span>');
-				// the choices come last in the banner
-				expect(shown).toContain('Review rounds used: 2 of 2</p><ul class="lb-choices"');
+				expect(folded).not.toContain('Reply in the Review thread');
+				expect(shown.endsWith('</details></section></div>')).toBe(true);
 			});
 
-			it('lists the reply first when any Open issue is a person’s', () => {
-				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
-				expect(labels(shown)).toEqual([REPLY, GO, 'Fix it by hand', 'Accept']);
+			it('numbers the steps, the reply first, when any Open issue is a person’s', () => {
+				const shown = move(handed);
+				expect(shown).toContain('<ol class="lb-steps" aria-label="Your move, in order">');
+				expect(steps(shown)).toEqual(['Reply to your Open issue', GO]);
+				expect(lineOf(shown, GO)).toBe(AFTER);
 			});
 
-			it('shows an older hand-back, which recorded nothing, the choices too', () => {
+			it('says where each issue’s reply goes once the hand-back recorded each one’s place, and links the pull request where it did not', () => {
+				const placed = move(choosing({ replyUrl: 'https://example.test/pull/9#r1' }));
+				expect(lineOf(placed, 'Reply to your Open issue')).toBe(
+					'Each one above says where to reply and what to write.'
+				);
+				const unplaced = move(choosing());
+				expect(unplaced).toContain(
+					'<li><span class="lb-step"><a class="ext lb-to" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer" data-place="pull">Reply to your Open issue<span class="sr"> (opens the pull request in a new tab)</span></a></span><span class="lb-line">In each Review thread, start your reply with the letter of your Choice.</span></li>'
+				);
+				expect(lineOf(move(handed), 'Reply to your Open issue')).toBe(
+					'Reply in each Review thread, in your own words.'
+				);
+			});
+
+			it('says a running --watch takes it from the reply, with no Go, where every person’s issue has Choices', () => {
+				const shown = move(choosing(), { watching: true, button });
+				expect(steps(shown)).toEqual(['Reply to your Open issue', 'Nightjar takes it from there']);
+				expect(shown).not.toContain('<button');
+				expect(lineOf(shown, 'Nightjar takes it from there')).toBe(
+					'The running <code>--watch</code> starts a Feedback round by itself once each of your Open issues has its pick: no Go needed.'
+				);
+				// an issue with no Choices has no pick to make, so its reply still waits for a Go
+				expect(steps(move(handed, { watching: true, button }))).toEqual([
+					'Reply to your Open issue',
+					GO
+				]);
+				// nor does a watch fix a Session's issues without the Go
+				expect(steps(move(sessions, { watching: true, button }))).toEqual([GO]);
+			});
+
+			it('says only a Go acts on the picks once the pull request has had its automatic Feedback rounds', () => {
+				const spent: HandedReview = { ...choosing(), feedback: { used: 5, limit: 5 } };
+				const shown = move(spent, { watching: true, button });
+				expect(steps(shown)).toEqual(['Reply to your Open issue', GO]);
+				expect(shown).not.toContain('Nightjar takes it from there');
+				expect(lineOf(shown, GO)).toBe(
+					`${AFTER} Its pull request has had its 5 automatic Feedback rounds, so your picks start none by themselves.`
+				);
+				// below the limit the watch still takes it
+				expect(
+					steps(
+						move({ ...choosing(), feedback: { used: 4, limit: 5 } }, { watching: true, button })
+					)
+				).toEqual(['Reply to your Open issue', 'Nightjar takes it from there']);
+			});
+
+			it('shows an older hand-back, which recorded nothing, the Go, with the reply among the other ways', () => {
 				const shown = standingLine(parts, latest('handedBack', reason), null);
-				expect(labels(shown)).toEqual([GO, REPLY, 'Fix it by hand', 'Accept']);
+				expect(steps(shown)).toEqual([GO]);
+				expect(shown.slice(shown.indexOf('Other ways'))).toContain('Reply in the Review thread');
 				// a thrown-away round and a person's issues are Review hand-backs as well
 				for (const why of [
 					'its Review left issues for a person to settle',
 					'its Review round 2 was thrown away: the check stayed red'
 				])
-					expect(standingLine(parts, latest('handedBack', why), null)).toContain('lb-choices');
+					expect(standingLine(parts, latest('handedBack', why), null)).toContain('lb-move');
 			});
 
-			it('makes Give the Go the one button, in its choice, and gives the others a link to the draft pull request', () => {
-				const shown = standingLine(
-					parts,
-					latest('handedBack', reason),
-					null,
-					'',
-					'',
-					'',
-					sessions,
-					{
-						button,
-						result: html`<p data-sresult hidden></p>`
-					}
-				);
+			it('makes Give the Go the one button, in its step', () => {
+				const shown = move(sessions, { button, result: html`<p data-sresult hidden></p>` });
 				expect([...shown.matchAll(/<button/g)]).toHaveLength(1);
-				expect(labels(shown)).toEqual([GO, REPLY, 'Fix it by hand', 'Accept']);
-				const link =
-					'<a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer">Open the pull request</a>';
-				// the reply, Fix it by hand and Accept link to it; Give the Go is the button
-				expect(shown.split(link)).toHaveLength(4);
-				expect(shown).toMatch(/<li><div class="sactions">.*<\/div> <span>Starts a new build/);
+				expect(shown).toContain(
+					`<li><span class="lb-step">${button}</span><span class="lb-line">${GO_LINE}</span></li>`
+				);
 				expect(shown).toContain('<p data-sresult hidden></p>');
 			});
 
-			it('says Give the Go in words, with no button, where the page does not offer it', () => {
-				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions);
+			it('draws the button quiet and says it comes after the reply while a person’s issue waits for it', () => {
+				expect(move(handed, { button })).toContain(
+					`<li class="lb-after"><span class="lb-step">${button}</span><span class="lb-line">${AFTER}</span></li>`
+				);
+			});
+
+			it('says the Go is on already, with no button, where the Feature has it', () => {
+				const shown = move(sessions, { on: true, button });
 				expect(shown).not.toContain('<button');
-				expect(shown).toContain(`<strong>${GO}</strong>`);
+				expect(shown).toContain(
+					`<li><span class="lb-step"><strong>${GO}</strong> <small class="lb-given">on</small></span><span class="lb-line">The Go is on already: the next run builds it again.</span></li>`
+				);
+				expect(lineOf(move(handed, { on: true }), GO)).toBe(
+					'The Go is on already: the next run builds it again and acts on the replies in by then.'
+				);
+			});
+
+			it('links Give the Go to the Feature on the Tracker where the page cannot write to it', () => {
+				const shown = move(sessions, {
+					tracker: { url: 'https://example.test/issues/9', name: 'GitHub' }
+				});
+				expect(shown).toContain(
+					'<a class="ext lb-to" href="https://example.test/issues/9" target="_blank" rel="noopener noreferrer" data-place="tracker">Give the Go on GitHub<span class="sr"> (opens in a new tab)</span></a>'
+				);
+				// with no page for it, the name is words
+				expect(move(sessions)).toContain(`<strong>${GO}</strong>`);
 			});
 
 			it('links nothing where the Build has no draft pull request url', () => {
 				const noUrl = { ...latest('handedBack', reason), pullUrl: null };
-				expect(standingLine(parts, noUrl, null, '', '', '', sessions)).not.toContain(
-					'Open the pull request'
-				);
-			});
-
-			it('shows the last run’s Review cost as a fact, and nothing where none was recorded', () => {
-				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
-				expect(shown).toContain(
-					'<p class="lb-last">Last run\'s Review and Review rounds: $5.50</p>'
-				);
-				expect(shown).not.toMatch(/forecast|will cost|estimate/i);
-				expect(
-					standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions)
-				).not.toContain('Last run');
+				const shown = standingLine(parts, noUrl, null, '', '', '', handed);
+				expect(shown).not.toContain('Pull request #');
+				expect(shown).not.toContain('data-place="pull"');
+				expect(shown).toContain('<strong>Reply to your Open issue</strong>');
 			});
 		});
 

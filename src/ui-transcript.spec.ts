@@ -1,7 +1,12 @@
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { sessionPassages } from './passages.js';
-import { TRANSCRIPT_SCRIPT, transcriptDetail, transcriptView } from './ui-transcript.js';
+import {
+	TRANSCRIPT_SCRIPT,
+	failuresLine,
+	transcriptDetail,
+	transcriptView
+} from './ui-transcript.js';
 
 const assistant = (content: object[], message: object = {}) =>
 	JSON.stringify({ type: 'assistant', message: { ...message, content } });
@@ -443,16 +448,54 @@ describe('transcriptView', () => {
 				'</nav>'
 			)[0] ?? '';
 
-		it('says in the bar that a Session has no failed Tool call and no loop', () => {
+		it('says in the bar that a Session has no failure and no loop', () => {
 			const page = drawn([...call('a', 'Read', { file_path: 'a' })]);
 			expect(barOf(page)).toBe(
-				'<p class="tx-jumps"><span class="tx-none">No Tool call failed.</span> <span class="tx-none">No loop.</span></p>'
+				'<p class="tx-jumps"><span class="tx-none">No failure.</span> <span class="tx-none">No loop.</span></p>'
 			);
 			expect(page).not.toContain('data-loop');
 			expect(page).not.toContain('tx-loop');
 		});
 
-		it('offers a jump to the first failure and to the first loop, and lists each loop with its Tool calls', () => {
+		it('says in the bar that every failure was recovered, and jumps to no Tool call, but still marks a loop of recovered failures', () => {
+			const words = (text: string) => assistant([{ type: 'text', text }]);
+			const page = drawn([
+				words('Trying.'),
+				...call('a', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				words('Again.'),
+				...call('b', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				words('Once more.'),
+				...call('c', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				words('Fixed.'),
+				...call('d', 'Bash', { command: 'npm test' }),
+				words('Done.')
+			]);
+			const bar = barOf(page);
+			expect(bar).toContain(
+				'<p class="tx-jumps"><span class="tx-none">Every failure was recovered.</span> <a href="#call-1" data-jump="call-1">First loop <small>Tool call 1</small></a></p>'
+			);
+			expect(bar).not.toContain('First unrecovered failure');
+			expect(bar).toContain('npm test · failed 3 times with the same output');
+			expect(lineOf(page, 1)).toContain('<span class="tx-loop">loops 1, 2</span>');
+			expect(page).not.toContain('data-failed');
+		});
+
+		it('jumps to the first failure the Session did not recover from, past one it did', () => {
+			const words = (text: string) => assistant([{ type: 'text', text }]);
+			const page = drawn([
+				words('Trying.'),
+				...call('a', 'Bash', { command: 'make' }, 'Exit 2', true),
+				words('Again.'),
+				...call('b', 'Bash', { command: 'make' }),
+				...call('c', 'Bash', { command: 'make lint' }, 'Exit 1', true),
+				words('Done.')
+			]);
+			expect(barOf(page)).toContain(
+				'<a href="#call-3" data-jump="call-3">First unrecovered failure <small>Tool call 3</small></a>'
+			);
+		});
+
+		it('offers a jump to the first unrecovered failure and to the first loop, and lists each loop with its Tool calls', () => {
 			const page = drawn([
 				assistant([{ type: 'text', text: 'Starting.' }]),
 				...call('a', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
@@ -464,7 +507,7 @@ describe('transcriptView', () => {
 			// the bar comes above the timeline's lines
 			expect(page.indexOf('class="tx-bar"')).toBeLessThan(page.indexOf('<li id="call-1"'));
 			expect(bar).toContain(
-				'<p class="tx-jumps"><a href="#call-1" data-jump="call-1">First failure <small>Tool call 1</small></a> <a href="#call-1" data-jump="call-1">First loop <small>Tool call 1</small></a></p>'
+				'<p class="tx-jumps"><a href="#call-1" data-jump="call-1">First unrecovered failure <small>Tool call 1</small></a> <a href="#call-1" data-jump="call-1">First loop <small>Tool call 1</small></a></p>'
 			);
 			expect(bar).toContain(
 				'<li data-loop="1"><span class="tx-loop">loop 1</span> <span class="tx-loop-text">Bash npm test · called 3 times with the same input</span> <span class="tx-loop-calls">Tool calls <a href="#call-1" data-jump="call-1">1</a>, <a href="#call-3" data-jump="call-3">3</a>, <a href="#call-4" data-jump="call-4">4</a></span></li>'
@@ -722,5 +765,137 @@ describe('transcriptView Passages', () => {
 
 	it('selects the words or a Tool call by its address', () => {
 		expect(TRANSCRIPT_SCRIPT.source).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
+	});
+});
+
+describe('transcriptView failure classes', () => {
+	const text = (value: string) => assistant([{ type: 'text', text: value }]);
+	const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+		assistant([tool(id, name, input)]),
+		user([{ ...result(id, out), ...(isError ? { is_error: true } : {}) }])
+	];
+	const missed = '<tool_use_error>String to replace not found in file.\nString: a</tool_use_error>';
+	const edit = (id: string, out = 'The file has been updated.', isError = false) =>
+		call(id, 'Edit', { file_path: 'src/x.ts', old_string: 'a', new_string: 'b' }, out, isError);
+	const RECOVERED =
+		'<span class="tx-came recovered"><i class="tx-mended" aria-hidden="true"></i>recovered</span>';
+	const FAILED = '<span class="tx-came failed"><i class="tx-fail"></i>failed</span>';
+
+	it('marks only an unrecovered failure failed on the timeline; a recovered one gets a quiet mark and its class in words', () => {
+		const page = drawn([
+			text('Working'),
+			...edit('a', missed, true),
+			...edit('b'),
+			...call('c', 'Bash', { command: 'npm test' }, 'Exit code 1\n FAIL  src/x.spec.ts', true),
+			text('Done.')
+		]);
+		expect(page).toContain(
+			'<li id="call-1" class="tx-call" data-kind="edit" data-recovered="true">'
+		);
+		expect(lineOf(page, 1)).toContain(`${RECOVERED}<span class="tx-class">edit missed</span>`);
+		expect(lineOf(page, 1)).not.toContain('tx-fail');
+		expect(page).toContain(
+			'<li id="call-3" class="tx-call" data-kind="command" data-failed="true">'
+		);
+		expect(lineOf(page, 3)).toContain(`${FAILED}<span class="tx-class">command failed</span>`);
+		// a Tool call that did not fail names no class
+		expect(page).toContain('<li id="call-2" class="tx-call" data-kind="edit">');
+		expect(lineOf(page, 2)).not.toContain('tx-class');
+	});
+
+	it('says in the pane the class, and links to the Tool call that recovered it or says Not recovered', () => {
+		const page = drawn([
+			text('Working'),
+			...edit('a', missed, true),
+			...edit('b'),
+			...call('c', 'Bash', { command: 'npm test' }, 'Exit code 1\n FAIL  src/x.spec.ts', true),
+			text('Done.')
+		]);
+		expect(detailOf(page, 1)).toContain(
+			`<p class="tx-facts">${RECOVERED}<span class="tx-class">edit missed</span> · <a href="#call-2" data-jump="call-2">Recovered at Tool call 2</a></p>`
+		);
+		expect(detailOf(page, 3)).toContain(
+			`<p class="tx-facts">${FAILED}<span class="tx-class">command failed</span> · <span class="tx-unrecovered">Not recovered</span></p>`
+		);
+		expect(detailOf(page, 2)).not.toContain('Recovered at');
+		expect(detailOf(page, 2)).not.toContain('Not recovered');
+		// Copy as text says them too
+		expect(detailOf(page, 1)).toContain('failed · edit missed · recovered at Tool call 2');
+		expect(detailOf(page, 3)).toContain('failed · command failed · not recovered');
+	});
+
+	it('marks a Passage failed only where a failure in it was not recovered', () => {
+		const page = drawn([
+			text('Editing'),
+			...edit('a', missed, true),
+			...edit('b'),
+			text('Testing'),
+			...call('c', 'Bash', { command: 'npm test' }, 'Exit code 1\n FAIL  src/x.spec.ts', true),
+			text('Done.')
+		]);
+		expect(page).toContain('<li id="passage-1" class="tx-passage changed">');
+		expect(page).toContain('<li id="passage-2" class="tx-passage failed">');
+	});
+});
+
+describe('failuresLine', () => {
+	const text = (value: string) => assistant([{ type: 'text', text: value }]);
+	const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+		assistant([tool(id, name, input)]),
+		user([{ ...result(id, out), ...(isError ? { is_error: true } : {}) }])
+	];
+	const missed = '<tool_use_error>String to replace not found in file.\nString: a</tool_use_error>';
+	const edit = (id: string, out = 'The file has been updated.', isError = false) =>
+		call(id, 'Edit', { file_path: 'src/x.ts', old_string: 'a', new_string: 'b' }, out, isError);
+	const red = (id: string, command = 'npm test') =>
+		call(id, 'Bash', { command }, 'Exit code 1\n FAIL  src/x.spec.ts', true);
+	const line = (lines: string[]) => failuresLine(sessionPassages(lines, { env: {}, check: [] }));
+	const to = (n: number, words: string) =>
+		`<a href="#call-${String(n)}" data-jump="call-${String(n)}">${words}</a>`;
+
+	it('counts the failed Tool calls by class, recovered and not apart, each class linking to its first Tool call', () => {
+		const page = line([
+			text('Working'),
+			...call(
+				'a',
+				'Bash',
+				{ command: 'npm test' },
+				'Exit code 1\nError: listen EPERM: operation not permitted',
+				true
+			),
+			...call('b', 'Bash', { command: 'npm test -- src/x.spec.ts' }),
+			...edit('c', missed, true),
+			...edit('d'),
+			...red('e'),
+			text('Done.')
+		]);
+		expect(page).toBe(
+			`<p class="tx-failures" aria-label="Failed Tool calls">3 Tool calls failed, 2 recovered: ${to(1, '1 refused by the sandbox')}, ${to(3, '1 edit missed')}. <span class="tx-unrecovered">1 not recovered</span>: ${to(5, 'command failed')}.</p>`
+		);
+	});
+
+	it('names the first Tool call of a class in its group, and leaves the count out where a group holds one class', () => {
+		const page = line([text('Working'), ...red('a'), ...red('b', 'npm run lint'), text('Done.')]);
+		expect(page).toBe(
+			`<p class="tx-failures" aria-label="Failed Tool calls">2 Tool calls failed, none recovered: ${to(1, 'command failed')}.</p>`
+		);
+	});
+
+	it('says all recovered where the Session worked past every failure', () => {
+		const page = line([text('Working'), ...edit('a', missed, true), ...edit('b'), text('Done.')]);
+		expect(page).toBe(
+			`<p class="tx-failures" aria-label="Failed Tool calls">1 Tool call failed, all recovered: ${to(1, 'edit missed')}.</p>`
+		);
+		expect(page).not.toContain('not recovered');
+	});
+
+	it('leaves the line out where no Tool call failed', () => {
+		expect(line([text('Working'), ...edit('a'), text('Done.')])).toBe('');
+		expect(line([text('Hello')])).toBe('');
+	});
+
+	it('counts what a running Session holds so far: a failure with nothing after it is not recovered', () => {
+		const page = line([text('Working'), ...edit('a', missed, true)]);
+		expect(page).toContain('1 Tool call failed, none recovered');
 	});
 });
