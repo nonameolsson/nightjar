@@ -12,11 +12,11 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
 2. **Start Nightjar** from anywhere inside the repo. Pick one:
 
-   | Command           | What it does                                                     |
-   | ----------------- | ---------------------------------------------------------------- |
-   | `nightjar build 42` | Builds Feature 42 now.                                           |
-   | `nightjar --once` | Builds the oldest Feature in your Queue, then stops.             |
-   | `nightjar --watch`| First explores each issue assigned to you that carries the explore Signal ([find a bug's cause](going-further.md#find-a-bugs-cause-nightjar-explore)), then builds your Queue, oldest first, and keeps looking every 2 minutes, or at once when you press Give the Go in `nightjar ui`. Leave it running overnight. |
+   | Command             | What it does |
+   | ------------------- | ------------ |
+   | `nightjar build 42` | Builds Feature 42 now. |
+   | `nightjar --once`   | Builds the oldest Feature in your Queue, then stops. |
+   | `nightjar --watch`  | First explores each issue assigned to you that carries the explore Signal ([find a bug's cause](going-further.md#find-a-bugs-cause-nightjar-explore)), then builds your Queue, oldest first, and keeps looking every 2 minutes, or at once when you press Give the Go in `nightjar ui`. Leave it running overnight. |
 
 3. **Follow along**, if you like:
 
@@ -52,7 +52,7 @@ A Ticket blocked by an open Ticket of another Feature waits for that Feature to 
 
 ## Every command
 
-From anywhere inside the repo:
+Run each as `nightjar <command>` from anywhere inside the repo. Start with:
 
 ```bash
 nightjar doctor
@@ -78,15 +78,15 @@ nightjar doctor
 
 One run builds at a time per person on a machine, so the day's `dailyUsd` holds across them: `--once`, `--watch` and `build <id>` take a lock, `~/.nightjar/run.lock`, once the machine's checks pass, and give it back when they end. A second one is refused with exit 2 and a line naming the live run's Home repo and its pid; for `build <id>` the line says to give that Feature the Go, and the live run builds it. A lock left by a run that died, or taken before the machine last started, is taken over. If the line names a run that is not going, remove `~/.nightjar/run.lock` and start again. `doctor`, `ui`, `sweep`, `retro` and `preflight` build nothing and run beside a live run.
 
-Pick exactly one of `doctor`, `retro`, `survey`, `--once`, `--watch` or `build` with a Feature id. `--use-api-key`, `--profile`, `--model` and `--effort` combine with any of them; `--poll` only with `--watch`, and `--create` only with `retro` or `survey`.
+Pick exactly one of `doctor`, `preflight`, `retro`, `survey`, `explore`, `--once`, `--watch` or `build` with a Feature id. `--use-api-key` and `--profile` combine with any of them, and `--model` and `--effort` with any but `doctor`, which starts no Session; `--poll` goes only with `--watch`, `--parallel` only with `--watch` or `--once`, and `--create` only with `retro` or `survey`.
 
 The other commands:
 
 - `nightjar create [--dry-run] FILE` makes a Feature from a file ([Write a Feature](write-a-feature.md)).
 - `nightjar contract MODULE` checks an Adapter module ([Another Tracker or Code host](another-tracker.md)).
 - `nightjar ui [--port PORT] [--allow-host NAME]` serves a page about the repo's builds on 127.0.0.1 ([`nightjar ui`](ui.md)).
-- `nightjar logbook FEATURE` prints a Feature's Logbook on the terminal, and `nightjar logbook --session ID [--full]` one Session ([The Logbook](logbook.md)).
-- `nightjar diagnose FEATURE [--out FILE]` prints a Feature's Case file, one Markdown document to paste into a conversation when it is stuck ([Diagnose a stuck Feature](diagnose.md)).
+- `nightjar logbook FEATURE [--follow]` prints a Feature's Logbook on the terminal, and `nightjar logbook --session ID [--full] [--follow]` one Session; `--follow` keeps printing until the build or the Session ends ([The Logbook](logbook.md)).
+- `nightjar diagnose FEATURE [--out FILE] [--offline]` prints a Feature's Case file, one Markdown document to paste into a conversation when it is stuck; `--offline` makes no Tracker or Code host call ([Diagnose a stuck Feature](diagnose.md)).
 - `nightjar preflight FEATURE` asks whether a Feature can be built before the Go ([Check a Feature before the Go](preflight.md)).
 - `nightjar intake [--port PORT] [--host HOST]` runs the Sources ([Make Features from Sources](sources.md)).
 - `nightjar sweep ID [--go]` makes a Sweep's Features ([One change for many repos](many-repos.md#one-change-for-many-repos-a-sweep-azure-devops-boards)).
@@ -173,7 +173,7 @@ To hand it back:
 3. Put `ready-for-agent` back on the Ticket.
 4. Give the Feature the Go again.
 
-The next run picks up on the same branch and pull request. Only comments from people with write access reach the agent.
+The next run picks up on the same branch and pull request. Only trusted comments reach the agent: from the logins in `factory.json`'s [`trusted`](configure.md#every-key) list when it is set, else from anyone with write access on GitHub, or the project's Contributors group on Azure DevOps.
 
 In `nightjar ui`, a Feature handed back while its draft pull request is open shows under **Pull request**, not **Waiting on you**: the pull request is where you act. Its card still says why it waits on you, and **Your move** on Today still lists it.
 
