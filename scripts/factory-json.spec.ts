@@ -13,4 +13,17 @@ describe("this repo's factory.json", () => {
 		);
 		expect(passed.lines ?? []).toEqual([]);
 	});
+
+	it('captures the nightjar ui page in the default Workflow and in design-review alike', () => {
+		const config = loadConfig('.');
+		const evidence = config.workflows?.['ui-evidence'];
+		const review = config.workflows?.['design-review'];
+		expect(config.defaultWorkflow).toBe('ui-evidence');
+		expect(evidence?.steps).toEqual([]);
+		expect(evidence?.serve).toBe('npm run ui:dev');
+		expect(review?.serve).toBe('npm run ui:dev');
+		expect(evidence?.capture).toBeDefined();
+		expect(evidence?.capture?.changed).toEqual(['src/ui*.ts', 'scripts/ui-dev*.ts']);
+		expect(review?.capture).toEqual(evidence?.capture);
+	});
 });

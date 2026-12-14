@@ -169,7 +169,9 @@ describe('runCreateCommand --dry-run', () => {
 			'**Blocked by:** 1\n',
 			'**Blocked by:** 1\n\nTakes: Opus, sonnet\n'
 		);
-		expect(await dryRun(text)).toBe(0);
+		// run in `dir`, which has no factory.json, so this repo's own defaultWorkflow is not named
+		writeFileSync(join(dir, 'plan.md'), text);
+		expect(await runCreateCommand(['--dry-run', 'plan.md'], dir)).toBe(0);
 		expect(out).toEqual([
 			'nightjar: would make the Feature Share one HTML escape',
 			'nightjar: would make Ticket 1 Move the escape into one module, on opus at high, 3 takes, ready',
