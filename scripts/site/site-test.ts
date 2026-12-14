@@ -150,8 +150,9 @@ const CHECKS: readonly Check[] = [
 			await until(async () => (await options.count()) > at, `${String(at + 1)} results`);
 			for (let k = 0; k < at; k++) await page.keyboard.press('ArrowDown');
 			const chosen = dialog.locator('li[aria-selected="true"]');
-			assert.equal(await chosen.locator('span').textContent(), target.text);
-			assert.equal(await chosen.locator('small').textContent(), target.article);
+			// the result's own text; its <small> draws the Article's title in a span of its own
+			assert.equal(await chosen.locator(':scope > span').textContent(), target.text);
+			assert.equal(await chosen.locator(':scope > small').textContent(), target.article);
 			await page.keyboard.press('Enter');
 			const landing = new URL(target.url, site.url('')).href;
 			await page.waitForURL(landing);
@@ -183,10 +184,14 @@ const CHECKS: readonly Check[] = [
 			await dialog.waitFor({ state: 'visible' });
 			const typed = 'zzqxj nowhere';
 			await page.keyboard.type(typed);
-			const note = dialog.locator('li.note');
+			const note = dialog.locator('p.note').first();
 			await note.waitFor({ state: 'visible' });
-			assert.equal(await note.textContent(), `Nothing matches “${typed}”`);
+			assert.equal(await note.textContent(), `Nothing matches “${typed}”.`);
 			assert.equal(await dialog.locator('li[role="option"]').count(), 0);
+			// the first Escape clears the field and keeps the dialog open; the next closes it
+			await page.keyboard.press('Escape');
+			assert.equal(await dialog.locator('input').inputValue(), '');
+			assert.equal(await dialog.isVisible(), true, 'the first Escape closed the dialog');
 			await page.keyboard.press('Escape');
 			await dialog.waitFor({ state: 'hidden' });
 			await until(
