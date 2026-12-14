@@ -773,13 +773,15 @@ describe('the Feature page’s Send reply', () => {
 				'<form class="lb-answer" data-reply="/features/8/reply?question=comment%3A1">'
 			);
 		});
-		expect(await get('/features/8')).toContain('function replySend');
+		expect(await get('/features/8')).toContain('function replySendAll');
 		const answer = await press('{"letter":"b","note":"it fits"}');
 		expect(answer).toEqual({ status: 200, body: '{"ok":true,"said":"B, it fits"}' });
 		expect(posted).toEqual([{ pull: 31, question: 'comment:1', body: 'B, it fits' }]);
 		// the page keeps what it sent, so the form it draws next, a redraw's or a reload's, says so
 		await vi.waitFor(async () => {
-			expect(await get('/features/8')).toContain('data-said data-ok="true">Sent: B, it fits.</p>');
+			expect(await get('/features/8')).toContain(
+				'<span class="lb-st" data-st>Sent: B, it fits</span>'
+			);
 		});
 		const again = await get('/features/8');
 		expect(again).toContain('<input type="radio" name="pick" value="B" checked data-was>');

@@ -6784,7 +6784,8 @@ describe('nightjar ui Logbook page', () => {
 				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in its Review thread</strong>'
 			);
 			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
-			expect(shown).toContain('<b>Standards</b> Pick a cache size. <code>src/cache.ts</code>');
+			expect(shown).toContain('<span class="lb-q"><b>Standards</b> Pick a cache size.</span>');
+			expect(shown).toContain('<div class="lb-row"><code>src/cache.ts</code>');
 			// a person's issue shows under its own words, a Session's waits in a fold
 			expect(shown).toContain('>For you to settle</h3>');
 			expect(shown).toContain('<summary>And 1 Open issue a Session can fix</summary>');

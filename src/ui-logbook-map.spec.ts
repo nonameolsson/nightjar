@@ -925,9 +925,12 @@ describe('the run card', () => {
 		});
 
 		it('lists each Open issue by who clears it, in the Review’s order, with its axis, text, file and line', () => {
-			// a person's issues lead, open, under their heading, each with where to reply
+			// a person's issues lead, as a numbered checklist under their heading, the first one open, each with its file and where to reply
 			expect(banner).toContain(
-				'<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3><ul class="lb-open" aria-label="Open issues for you to settle"><li><b>Standards</b> Pick a cache size. <code>src/cache.ts</code><p class="lb-reply">'
+				'<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3><ol class="lb-list" aria-label="Open issues for you to settle"><li data-state="words"><details name="lb-yours" data-key="lb-yours-1" open><summary><span class="lb-ix" aria-hidden="true"><span>1</span>'
+			);
+			expect(banner).toContain(
+				'<span class="lb-q"><b>Standards</b> Pick a cache size.</span><span class="lb-st" data-st>Reply in its thread</span></summary><div class="lb-row"><code>src/cache.ts</code><p class="lb-reply">'
 			);
 			// a Session's issues wait in a fold, in the Review's order; a file and line read as one
 			expect(banner).toContain(
@@ -951,19 +954,25 @@ describe('the run card', () => {
 			expect(line).not.toContain('For you to settle');
 		});
 
-		it('shows every one of a person’s issues, folding none, as each needs its answer', () => {
+		it('lists every one of a person’s issues as a numbered row, folding none, with only the first open', () => {
 			const many: HandedReview = {
 				open: ['one', 'two', 'three', 'four'].map((text) => ({ text, fix: 'person' as const }))
 			};
 			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', many);
-			for (const text of ['one', 'two', 'three', 'four']) expect(line).toContain(`<li>${text}`);
+			for (const [at, text] of ['one', 'two', 'three', 'four'].entries()) {
+				expect(line).toContain(`<span>${String(at + 1)}</span>`);
+				expect(line).toContain(`<span class="lb-q">${text}</span>`);
+			}
+			// one open at a time: the rows share a name
+			expect(line.match(/<details name="lb-yours"/g)).toHaveLength(4);
+			expect(line.match(/data-key="lb-yours-\d" open>/g)).toEqual(['data-key="lb-yours-1" open>']);
 			expect(line).not.toContain('more for you to settle');
 		});
 
 		it('lists a person’s issue’s Choices under it, its letter, label, the recommended one marked, and what follows', () => {
 			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', choosing());
 			expect(line).toContain(
-				'<li>Pick a session length.<ol class="lb-picks" aria-label="Choices"><li><b>A</b><span class="sr">:</span> Keep 30 days <small class="lb-rec">recommended</small><span class="sr">.</span> <span>Nothing changes.</span></li><li><b>B</b><span class="sr">:</span> Seven days<span class="sr">.</span> <span>People sign in weekly.</span></li></ol>'
+				'<span class="lb-q">Pick a session length.</span><span class="lb-st" data-st>Reply with A or B</span></summary><div class="lb-row"><ol class="lb-picks" aria-label="Choices"><li><b>A</b><span class="sr">:</span> Keep 30 days <small class="lb-rec">recommended</small><span class="sr">.</span> <span>Nothing changes.</span></li><li><b>B</b><span class="sr">:</span> Seven days<span class="sr">.</span> <span>People sign in weekly.</span></li></ol>'
 			);
 			// a person's issue the Review offered no Choices on lists none
 			expect(banner).not.toContain('lb-picks');
@@ -1001,7 +1010,7 @@ describe('the run card', () => {
 			const drawn = (h: HandedReview) =>
 				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, { post });
 
-			it('draws each Choice as a radio, none picked, with a note and Send reply, posting to the issue’s question', () => {
+			it('draws each Choice as a radio, none picked, with a note and one Send for them all, posting to the issue’s question', () => {
 				const line = drawn(choosing({ question: 'comment:12' }));
 				expect(line).toContain(
 					'<form class="lb-answer" data-reply="/features/9/reply?question=comment%3A12"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks"><li><label><input type="radio" name="pick" value="A"> <b>A</b>'
@@ -1010,14 +1019,20 @@ describe('the run card', () => {
 				expect(line).toContain(
 					'<textarea name="note" rows="2" maxlength="2000" placeholder="Why, or what the next build should know"></textarea>'
 				);
-				// the way to write it by hand sits beside Send reply
+				// the way to write it by hand sits under the form
 				expect(line).toContain(
-					'<p class="lb-send"><button type="submit" class="fact go">Send reply</button> <span class="lb-via"><span>Or <a class="ext" href="https://example.test/pull/9"'
+					'<p class="lb-via"><span>Or <a class="ext" href="https://example.test/pull/9"'
 				);
+				expect(line).toContain('<span class="lb-st" data-st>To pick</span>');
+				// one Send under the list posts every pick; the page arms it once a pick is made
+				expect(line).toContain(
+					'<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>Send replies</button> <span class="lb-said" role="status" data-said></span></div>'
+				);
+				expect(line).not.toContain('type="submit"');
 				// the account it posts as is said once, in the move, not under each issue
 				expect(line).toContain('<strong>Pick a Choice above and send it</strong>');
 				expect(line).toContain(
-					'Send reply posts it as your reply, through the account Nightjar signs in with.'
+					'Send posts it as your reply, through the account Nightjar signs in with.'
 				);
 				expect(line).not.toContain('class="lb-reply"');
 			});
@@ -1025,7 +1040,7 @@ describe('the run card', () => {
 			const sent = (question: string, said = 'B, sooner') =>
 				new Map([[question, { said, letter: 'B', note: 'sooner', at: '2026-01-01T00:00:00Z' }]]);
 
-			it('draws a reply it sent with its pick checked, its note in, and Sent, and lets it be sent again', () => {
+			it('draws a reply it sent with its pick checked, its note in, and its row marked Sent', () => {
 				const line = standingLine(
 					parts,
 					latest('handedBack', reason),
@@ -1038,16 +1053,14 @@ describe('the run card', () => {
 				);
 				expect(line).toContain('data-sent="true"');
 				expect(line).toContain('<input type="radio" name="pick" value="B" checked data-was>');
-				// the issue itself is marked Sent, so which are done reads down the list
+				// the row itself is marked Sent with what it said, so which are done reads down the list
 				expect(line).toContain(
-					'<li data-sent="true">Pick a session length. <small class="lb-sent-mark">'
+					'<li data-state="sent"><details name="lb-yours" data-key="lb-yours-1">'
 				);
+				expect(line).toContain('<span class="lb-st" data-st>Sent: B, sooner</span>');
 				expect(line).not.toContain('value="A" checked');
-				expect(line).toContain('>sooner</textarea>');
-				expect(line).toContain(
-					'<p class="lb-said" role="status" data-said data-ok="true">Sent: B, sooner.</p>'
-				);
-				expect(line).toContain('<button type="submit" class="fact go">Send again</button>');
+				// the note sent is kept, so the page tells a changed one from it
+				expect(line).toContain('data-was="sooner">sooner</textarea>');
 				// the step and the headline say it is sent, and what moves it on now
 				expect(line).toContain(
 					'<li class="lb-sent"><span class="lb-step"><strong>Your reply is sent</strong>'
@@ -1056,7 +1069,7 @@ describe('the run card', () => {
 				expect(line).toContain(
 					'<span class="lb-line">A new build acts on your reply, then runs the Review again.</span>'
 				);
-				expect(line).toContain('Send again to change your pick.');
+				expect(line).toContain('Pick again and send to change it.');
 				const watched = standingLine(
 					parts,
 					latest('handedBack', reason),
@@ -1096,16 +1109,32 @@ describe('the run card', () => {
 					open: [issue(1, 'comment:1'), issue(2, 'comment:2'), issue(3, 'comment:3')]
 				};
 				const shown = drawn(three);
-				expect(shown).toContain(
-					'<strong>Pick a Choice on each of the 3 above and send it</strong>'
-				);
-				expect(shown).toContain('Send reply posts each pick as your reply');
+				expect(shown).toContain('<strong>Pick a Choice on each of the 3 above, then send</strong>');
+				expect(shown).toContain('Send posts every pick at once as your reply');
 				expect(shown).not.toContain('data-key="lb-later"');
 				const some = standingLine(parts, latest('handedBack', reason), null, '', '', '', three, {
 					post,
 					sent: sent('comment:2')
 				});
 				expect(some).toContain('1 of 3 sent.');
+				// the first one still to pick is the open one, the sent one is not
+				expect(some).toContain('data-key="lb-yours-1" open>');
+				expect(some).toContain(
+					'<li data-state="sent"><details name="lb-yours" data-key="lb-yours-2">'
+				);
+				// every one sent: the first one with no Choices opens, else none
+				const words: HandedReview = {
+					open: [issue(1, 'comment:1'), { text: 'Say why.', fix: 'person' }]
+				};
+				const allSent = standingLine(parts, latest('handedBack', reason), null, '', '', '', words, {
+					post,
+					sent: new Map([
+						['comment:1', { said: 'A', letter: 'A', note: '', at: '2026-01-01T00:00:00Z' }]
+					])
+				});
+				expect(allSent).toContain(
+					'<li data-state="words"><details name="lb-yours" data-key="lb-yours-2" open>'
+				);
 				const mixed: HandedReview = { open: [issue(1, 'comment:1'), issue(2)] };
 				const both = drawn(mixed);
 				expect(both).toContain('<strong>Settle each of the 2 above</strong>');
