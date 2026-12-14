@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { Worker } from 'node:worker_threads';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
 	inProject,
 	manyRepos,
@@ -16,11 +17,24 @@ import {
 // a long run of spaces and tabs, as a pasted line may end in
 const RUN = ' \t'.repeat(50_000);
 
-// what `read` gives, and how many milliseconds it took
-function timed<T>(read: () => T): { value: T; ms: number } {
-	const start = performance.now();
-	const value = read();
-	return { value, ms: performance.now() - start };
+// A pattern in which two parts can take the same spaces tries every split of such a run, quadratic in its length: the pattern before took 24 seconds over it. Each read runs in a worker, so a pattern that is not linear outlasts the runner's time for the spec and fails it, with no clock read here; the worker is ended after each spec.
+const LINEAR_MS = 5_000;
+const workers: Worker[] = [];
+afterEach(async () => {
+	await Promise.all(workers.splice(0).map((w) => w.terminate()));
+});
+function inWorker(read: 'repoOf' | 'reposOf', line: string): Promise<unknown> {
+	const worker = new Worker(
+		`import { workerData, parentPort } from 'node:worker_threads';
+		const m = await import(workerData.url);
+		parentPort.postMessage(m[workerData.read](workerData.line));`,
+		{ eval: true, workerData: { url: new URL('./repo-line.ts', import.meta.url).href, read, line } }
+	);
+	workers.push(worker);
+	return new Promise((resolve, reject) => {
+		worker.once('message', resolve);
+		worker.once('error', reject);
+	});
 }
 
 describe('the **Repo:** line', () => {
@@ -41,23 +55,24 @@ describe('the **Repo:** line', () => {
 		expect(repoOf('**Repos:** o/a, o/b')).toBeNull();
 	});
 
-	// a pattern in which two parts can take the same spaces tries every split of the run, quadratic in its length: the pattern before took 24 seconds over this run
-	it('reads a line with a long run of spaces or tabs in linear time', () => {
-		const lines: [string, unknown][] = [
-			[
-				`**Repo:** o/app${RUN}x`,
-				{ fault: `its \`**Repo:**\` line names \`o/app${RUN}x\`, which is no repo name` }
-			],
-			[`**Repo:** o/app${RUN}\n\nMore.`, { repo: 'o/app' }],
-			[`**Repo:**${RUN}o/app`, { repo: 'o/app' }],
-			[`**Repo:**${RUN}`, { fault: 'its `**Repo:**` line names no repo' }]
-		];
-		for (const [line, read] of lines) {
-			const took = timed(() => repoOf(line));
-			expect(took.value, JSON.stringify(line.slice(0, 20))).toEqual(read);
-			expect(took.ms).toBeLessThan(500);
+	it(
+		'reads a line with a long run of spaces or tabs in linear time',
+		{ timeout: LINEAR_MS },
+		async () => {
+			const lines: [string, unknown][] = [
+				[
+					`**Repo:** o/app${RUN}x`,
+					{ fault: `its \`**Repo:**\` line names \`o/app${RUN}x\`, which is no repo name` }
+				],
+				[`**Repo:** o/app${RUN}\n\nMore.`, { repo: 'o/app' }],
+				[`**Repo:**${RUN}o/app`, { repo: 'o/app' }],
+				[`**Repo:**${RUN}`, { fault: 'its `**Repo:**` line names no repo' }]
+			];
+			for (const [line, read] of lines) {
+				expect(await inWorker('repoOf', line), JSON.stringify(line.slice(0, 20))).toEqual(read);
+			}
 		}
-	});
+	);
 
 	it('is a fault when the line names no repo or something that is no repo name', () => {
 		expect(repoOf('**Repo:**')).toEqual({ fault: 'its `**Repo:**` line names no repo' });
@@ -91,14 +106,22 @@ describe('the **Repos:** line of a Sweep', () => {
 		});
 	});
 
-	it('reads a line with a long run of spaces or tabs in linear time', () => {
-		const lines = [`**Repos:** a${RUN}b`, `**Repos:** a, b${RUN}\n\nMore.`, `**Repos:**${RUN}a, b`];
-		for (const line of lines) {
-			const took = timed(() => reposOf(line));
-			expect(took.value, JSON.stringify(line.slice(0, 20))).toEqual({ repos: ['a', 'b'] });
-			expect(took.ms).toBeLessThan(500);
+	it(
+		'reads a line with a long run of spaces or tabs in linear time',
+		{ timeout: LINEAR_MS },
+		async () => {
+			const lines = [
+				`**Repos:** a${RUN}b`,
+				`**Repos:** a, b${RUN}\n\nMore.`,
+				`**Repos:**${RUN}a, b`
+			];
+			for (const line of lines) {
+				expect(await inWorker('reposOf', line), JSON.stringify(line.slice(0, 20))).toEqual({
+					repos: ['a', 'b']
+				});
+			}
 		}
-	});
+	);
 
 	it('is left out of the spec a Feature carries', () => {
 		expect(withoutReposLine('The spec.\n\n**Repos:** a, b\n\nMore.')).toBe('The spec.\n\nMore.');
