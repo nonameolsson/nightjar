@@ -3242,15 +3242,19 @@ describe('--once with picks on every person’s issue', () => {
 	];
 
 	// Feature 30 with an open pull request holding one question per entry of `picks` (null: no pick yet) and `commits`
+	let w = world();
 	async function run(
 		picks: readonly ({ id: string; at: string } | null)[],
-		commits: OpenPull['commits'] = []
+		commits: OpenPull['commits'] = [],
+		human = false
 	) {
-		const w = world();
+		w = world();
 		await w.tracker.removeSignal('2', 'go');
 		await w.tracker.removeSignal('4', 'go');
 		w.tracker.add({ id: '30', title: 'Asked', assignees: ['ann'], children: ['31'] });
 		w.tracker.add({ id: '31', title: 'Ticket 31' });
+		// a Review that leaves a person's issue gives the Feature needs a person
+		if (human) await w.tracker.addSignal('30', 'human');
 		const asked: { id: string; asked: string }[] = [];
 		const open: OpenPull = {
 			pull: { id: 30, url: 'https://example.test/o/app/pull/30' },
@@ -3300,6 +3304,20 @@ describe('--once with picks on every person’s issue', () => {
 	it('starts nothing on picks a Feedback commit is later than', async () => {
 		const commits = [{ message: 'Answer\n\nFactory-Feedback: comment:7', at: late }];
 		expect(await run([{ id: 'comment:7', at: early }], commits)).toEqual([]);
+	});
+
+	it('at the limit, says so once on a Feature its Review gave needs a person', async () => {
+		const commits = [1, 2, 3, 4, 5].map((n) => ({
+			message: `Answer\n\nFactory-Feedback: comment:${String(n)}\nFactory-Feedback-Asked: comment:${String(n)}`,
+			at: early
+		}));
+		const limit = () => w.tracker.said('30').filter((c) => c.includes('5 automatic Feedback'));
+		expect(await run([{ id: 'comment:7', at: late }], commits, true)).toEqual([]);
+		expect(limit()).toHaveLength(1);
+		expect(limit()[0]).toContain('Nightjar did not act on the Choices bea picked');
+
+		await queue(w.deps, true);
+		expect(limit()).toHaveLength(1);
 	});
 });
 

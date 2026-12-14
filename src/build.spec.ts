@@ -12295,6 +12295,36 @@ describe('a request for changes under --watch', () => {
 			expect(newest(world)).not.toContain('Factory-Feedback-Asked');
 		});
 
+		it('says the limit once when the Feature has needs a person from the Review, as a real build leaves it', async () => {
+			const world = makeWorld();
+			const { pull, run } = await opened(world);
+			const review = async () => {
+				const [thread] = await reviewed(world, pull);
+				if (thread === undefined) throw new Error('the Review started no thread');
+				// a Review that leaves a person's issue gives the Feature needs a person
+				await world.tracker.addSignal('1', 'human');
+				return thread;
+			};
+			for (let n = 1; n <= 5; n += 1) {
+				pick(world, pull, await review(), 'A');
+				expect(await run(true)).toBe(0);
+			}
+			expect(rounds(world)).toHaveLength(5);
+
+			pick(world, pull, await review(), 'B');
+			expect(await run(true)).toBe(0);
+			expect(rounds(world)).toHaveLength(5);
+			const said = () => world.tracker.said('1').filter((c) => c.includes('5 automatic Feedback'));
+			expect(said()).toHaveLength(1);
+			expect(said()[0]).toContain(
+				'**Waiting on you**: Nightjar did not act on the Choices bea picked'
+			);
+
+			await run();
+			await run(true);
+			expect(said()).toHaveLength(1);
+		});
+
 		it('lists in the dry run the Feature as one it would answer feedback on', async () => {
 			const world = makeWorld();
 			const { pull } = await opened(world);
