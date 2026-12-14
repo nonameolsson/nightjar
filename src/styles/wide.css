@@ -1,6 +1,7 @@
 @container board (min-width: 1080px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: var(--space-3); }
-	.mat { flex: 1 1 0; margin-bottom: 0; min-width: 0; }
+	/* a Mat grows to share the row, but stops at a reading width (about 70 characters of a row's words), as a kanban column does: with one or two Mats open on a wide screen they stand at the left at that width and the rest of the panel stays empty, rather than a row's lines running 1300px across */
+	.mat { flex: 1 1 0; margin-bottom: 0; max-width: 32rem; min-width: 0; }
 	.mat[data-state] { order: 0; }
 	.mat[data-folded="true"] { flex: none; margin-bottom: 0; width: 44px; }
 	.mat[data-folded="true"] .tab { flex-direction: column; padding: var(--space-1_5) 0; }
@@ -12,7 +13,7 @@
 	.mat[data-state] .entry, .mat[data-state] .entry:has(> .under) { grid-template-areas: "who" "now" "clock" "under" "eggs"; grid-template-columns: minmax(0, 1fr); padding: var(--space-2) var(--space-2_5) var(--space-2) var(--space-3); }
 	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under), .mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
 	/* a Mat with nothing in it takes half a column, so the Mats that hold Features get the room */
-	.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }
+	.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; max-width: 16rem; }
 	/* a Shelf row's who moves next stands at the end of its date and Go */
 	.mat[data-state="shelf"] .entry { grid-template-areas: "who who" "clock now" "eggs eggs"; grid-template-columns: minmax(0, 1fr) auto; }
 	.mat .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
