@@ -54,6 +54,10 @@ Write the PR body with the `pr` skill.
 
 The skills in `.claude/skills/` change only through a reviewed pull request; Impeccable's update arrives weekly from `.github/workflows/update-impeccable.yml`. When a skill offers to update itself (Impeccable's `UPDATE_AVAILABLE`), tell the person the update comes as that pull request (or from running the workflow in the Actions tab), and go on with the task.
 
+### UI work
+
+Before you write or change the `nightjar ui` page (`src/ui*.ts`, `src/browser/`, `src/styles/`), read the `laws-of-ux` skill and build in its Apply mode, alongside `DESIGN.md`. When a person asks to check a page against the Laws of UX, law by law, use its Audit mode; Impeccable stays the skill for design critique and polish. To audit a page of `nightjar ui`, run it with `npm run ui:dev` as `docs/agents/dev-loop.md` says.
+
 ### Nightjar's drafts
 
 Before you work on a pull request Nightjar opened, or give a Feature the Go, see `docs/agents/nightjar-drafts.md`.
