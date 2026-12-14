@@ -234,6 +234,7 @@ import {
 	withMerge,
 	standingOf as partStandingOf,
 	type DraftRead,
+	type GoAction,
 	type EntriesHtml
 } from './ui-logbook-map.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
@@ -2643,6 +2644,12 @@ export function answerOf(
 	return waitingAction(card, unblock(card, links), links, at);
 }
 
+// The Feature on the Tracker, for the banner's Give the Go where the page writes nothing: nothing where the Tracker has no page for it
+const trackerOf = (feature: string, links: Links): GoAction => {
+	const url = links.issue(feature);
+	return url === null || links.tracker === null ? {} : { tracker: { url, name: links.tracker } };
+};
+
 // The Board's Waiting on you card of a Feature, when it has one
 function waitingCardOf(
 	feature: string,
@@ -4571,11 +4578,14 @@ export function logbookMain(
 					strandedLine(book.feature, view, tracker),
 					view.latest?.get(book.feature)?.handed ?? null,
 					actions === undefined
-						? {}
+						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
+							trackerOf(book.feature, links)
 						: {
 								button: actions.includes('giveGo')
 									? sessionActionsHtml(book.feature, ['giveGo'])
 									: '',
+								// a latest Build handed back and not building is offered no Give the Go only when the Feature has the Go already
+								given: !actions.includes('giveGo'),
 								result: SESSION_ACTION_RESULT
 							},
 					draftRead

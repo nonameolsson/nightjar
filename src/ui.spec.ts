@@ -6739,14 +6739,12 @@ describe('nightjar ui Logbook page', () => {
 				reviewUsd: 5.5
 			});
 			const shown = banner();
-			expect(shown).toContain(
-				'<strong>Handed back</strong> <span>its Review still asks for changes'
-			);
+			expect(shown).toContain('<strong>Handed back</strong> <span>1 Open issue is yours to settle');
 			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
 			expect(shown).toContain('<b>Standards</b> Pick a cache size. <code>src/cache.ts</code>');
 			// a person's issue shows under its own words, a Session's waits in a fold
-			expect(shown).toContain('1 Open issue for you to settle');
-			expect(shown).toContain('<summary>1 more a Session can fix</summary>');
+			expect(shown).toContain('>For you to settle</h2>');
+			expect(shown).toContain('<summary>And 1 Open issue a Session can fix</summary>');
 			expect(shown).toContain('Review rounds used: 2 of 2');
 		});
 
@@ -6776,7 +6774,7 @@ describe('nightjar ui Logbook page', () => {
 			expect(shown.indexOf('Reply in the Review thread, then Give the Go')).toBeLessThan(
 				shown.indexOf('>Give the Go<')
 			);
-			expect(shown).toContain("Last run's Review and Review rounds: $5.50");
+			expect(shown).toContain("This run's Review, rounds included: $5.50");
 			// the page writes nothing to the Tracker here, so no button
 			expect(shown).not.toContain('<button');
 		});
@@ -6871,7 +6869,8 @@ describe('nightjar ui Logbook page', () => {
 
 		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
 			const conflict = 'The draft conflicts with its base branch';
-			const stale = 'The branch changed after this Review; these may be fixed';
+			const stale =
+				'The branch changed after this Review: some of these Open issues may be fixed already';
 			// Feature 261's draft on a fake Code host, its branch at `head`, opened in the Logbook and read once as the page reads it
 			const hostRead = async (head: string, conflicts: boolean) => {
 				const host = new FakeCodeHost();

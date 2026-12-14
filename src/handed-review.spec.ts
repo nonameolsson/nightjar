@@ -36,6 +36,41 @@ describe('openIssueOf', () => {
 	});
 });
 
+describe('the Choices of a person’s issue', () => {
+	const choices = [
+		{ letter: 'A', label: 'Keep 30 days', consequence: 'Nothing changes.', recommended: true },
+		{
+			letter: 'B',
+			label: 'Sign out after 7 days',
+			consequence: 'People sign in weekly.',
+			recommended: false
+		}
+	];
+
+	it('keeps the Choices the Review offered, in its order', () => {
+		const open = openIssueOf({
+			file: '',
+			problem: 'Pick a session length.',
+			fix: 'person',
+			choices
+		});
+		expect(open.choices).toEqual(choices);
+	});
+
+	it('leaves the Choices out where the Review offered none', () => {
+		expect(
+			Object.keys(openIssueOf({ file: '', problem: 'Pick.', fix: 'person', choices: [] }))
+		).toEqual(['text', 'fix']);
+	});
+
+	it('reads an issue whose Choices are spoiled as one without them', () => {
+		const read = Record.parse({
+			open: [{ text: 'Pick.', fix: 'person', choices: [{ letter: 1 }] }]
+		});
+		expect(read.open).toEqual([{ text: 'Pick.', fix: 'person' }]);
+	});
+});
+
 describe('handedReviewOf', () => {
 	it('keeps the fields that are there, and none that are not', () => {
 		expect(handedReviewOf({})).toEqual({});

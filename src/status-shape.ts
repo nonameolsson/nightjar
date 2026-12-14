@@ -146,6 +146,17 @@ export interface OpenIssue {
 	readonly line?: number;
 	// who should fix it: a Session (`agent`, which a Review round or a new build can clear) or a person, who must settle it
 	readonly fix: 'agent' | 'person';
+	// the Choices the Review offered on a person's issue, lettered from A with the recommended one first; left out where it offered none, and of a file from before Nightjar recorded them
+	readonly choices?: readonly OpenChoice[];
+}
+
+// One Choice of a person's Open issue, as the build recorded it (GLOSSARY.md, Choice)
+export interface OpenChoice {
+	readonly letter: string;
+	readonly label: string;
+	// one sentence on what follows from it
+	readonly consequence: string;
+	readonly recommended: boolean;
 }
 
 // The Review rounds a build ran, of the `review.fixRounds` it may run.

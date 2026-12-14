@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as run from './run.js';
-import { firstOpenIssueLine, handedForReview, reviewChoices } from './review-choices.js';
+import {
+	GO_AFTER_REPLY,
+	firstOpenIssueLine,
+	handedForReview,
+	reviewChoices
+} from './review-choices.js';
 
 describe('reviewChoices', () => {
 	const ids = (open: Parameters<typeof reviewChoices>[0]) => reviewChoices(open).map((c) => c.id);
@@ -25,12 +30,16 @@ describe('reviewChoices', () => {
 		const lines = Object.fromEntries(reviewChoices().map((c) => [c.label, c.line]));
 		expect(lines).toEqual({
 			'Give the Go':
-				'Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.',
-			'Reply in the Review thread, then Give the Go':
-				'A Feedback round takes your reply first, then the build goes on as Give the Go does.',
-			'Fix it by hand': 'Push to the branch, then mark the pull request ready.',
-			Accept: 'Mark the pull request ready as it is.'
+				'A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.',
+			'Reply in the Review thread':
+				'Start your reply with the letter of your Choice. Once each of your Open issues has one, a Feedback round acts on them: by itself under `--watch`, else at your next Give the Go.',
+			'Fix it by hand': 'Push your fix to the branch, then mark the pull request ready.',
+			Accept: 'Mark the pull request ready as it is; its Open issues stay listed on it.'
 		});
+	});
+
+	it('says Give the Go comes after the reply while a person’s issue waits for it', () => {
+		expect(GO_AFTER_REPLY).toMatch(/^After you reply/);
 	});
 
 	it('is exported for another UI through the run entry point', () => {

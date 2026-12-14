@@ -836,15 +836,53 @@ describe('the run card', () => {
 		};
 		const banner = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
 
-		it('lists each Open issue by who clears it, in the Review’s order, with its axis, text, file and line', () => {
-			expect(banner).toContain(`<strong>Handed back</strong> <span>${reason}</span>`);
-			// a person's issue leads, open, under the words that say it is theirs
+		it('says in the headline what is the person’s to do: the Open issues that are theirs to settle', () => {
 			expect(banner).toContain(
-				'<p class="lb-label">1 Open issue for you to settle</p><ul class="lb-open" aria-label="Open issues for you to settle"><li><b>Standards</b> Pick a cache size. <code>src/cache.ts</code></li></ul>'
+				'<strong>Handed back</strong> <span>1 Open issue is yours to settle</span></p>'
+			);
+			const two: HandedReview = {
+				open: [
+					{ text: 'a', fix: 'person' },
+					{ text: 'b', fix: 'person' }
+				]
+			};
+			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', two)).toContain(
+				'<span>2 Open issues are yours to settle</span>'
+			);
+		});
+
+		it('says the Review rounds ran out where every Open issue is a Session’s and none is left', () => {
+			const ran: HandedReview = {
+				open: [{ text: 'It escapes twice.', fix: 'agent' }],
+				rounds: { used: 2, limit: 2 }
+			};
+			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', ran)).toContain(
+				'<span>Review rounds ran out with 1 Open issue a Session can fix</span>'
+			);
+			// rounds left, or none recorded: the Build's reason stands
+			for (const rounds of [{ used: 1, limit: 2 }, undefined])
+				expect(
+					standingLine(parts, latest('handedBack', reason), null, '', '', '', {
+						...ran,
+						...(rounds === undefined ? { rounds: undefined } : { rounds })
+					})
+				).toContain(`<span>${reason}</span>`);
+		});
+
+		it('leaves the Answer link out of a hand-back for its Review, as the move links where to reply', () => {
+			const answer = html`<a class="act" href="https://example.test/issues/9">Answer</a>`;
+			const shown = standingLine(parts, latest('handedBack', reason), null, '', answer, '', handed);
+			expect(shown).not.toContain('>Answer<');
+		});
+
+		it('lists each Open issue by who clears it, in the Review’s order, with its axis, text, file and line', () => {
+			// a person's issues lead, open, under their heading
+			expect(banner).toContain(
+				'<section class="lb-issues" aria-labelledby="lb-yours"><h2 class="lb-label" id="lb-yours">For you to settle</h2><ul class="lb-open" aria-label="Open issues for you to settle"><li><b>Standards</b> Pick a cache size. <code>src/cache.ts</code></li></ul></section>'
 			);
 			// a Session's issues wait in a fold, in the Review's order; a file and line read as one
 			expect(banner).toContain(
-				'<details class="lb-issues lb-more"><summary>2 more a Session can fix</summary>'
+				'<details class="lb-issues lb-more"><summary>And 2 Open issues a Session can fix</summary>'
 			);
 			expect(banner).toContain(
 				'<li><b>Spec</b> It escapes twice. <code>src/marks.ts:3</code></li>'
@@ -857,16 +895,57 @@ describe('the run card', () => {
 			expect(banner.indexOf('It escapes twice.')).toBeLessThan(banner.indexOf('No file, no axis.'));
 		});
 
-		it('counts a Session’s issues alone when no issue is a person’s', () => {
+		it('folds a Session’s issues under what the Review still asks for when no issue is a person’s', () => {
 			const all: HandedReview = { open: [{ text: 'It escapes twice.', fix: 'agent' }] };
 			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', all);
-			expect(line).toContain('<summary>1 Open issue a Session can fix</summary>');
-			expect(line).not.toContain('for you to settle');
+			expect(line).toContain('<summary>What the Review still asks for: 1 Open issue</summary>');
+			expect(line).not.toContain('For you to settle');
 		});
 
-		it('says the Review rounds used, the last run’s cost and the pull request on one line under the headline', () => {
+		it('shows a person’s first two issues and folds the rest', () => {
+			const many: HandedReview = {
+				open: ['one', 'two', 'three', 'four'].map((text) => ({ text, fix: 'person' as const }))
+			};
+			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', many);
+			const fold = line.indexOf('<summary>2 more for you to settle</summary>');
+			expect(fold).toBeGreaterThan(line.indexOf('<li>two</li>'));
+			expect(fold).toBeLessThan(line.indexOf('<li>three</li>'));
+		});
+
+		it('lists a person’s issue’s Choices under it, its letter, label, the recommended one marked, and what follows', () => {
+			const choosing: HandedReview = {
+				open: [
+					{
+						text: 'Pick a session length.',
+						fix: 'person',
+						choices: [
+							{
+								letter: 'A',
+								label: 'Keep 30 days.',
+								consequence: 'Nothing changes.',
+								recommended: true
+							},
+							{
+								letter: 'B',
+								label: 'Seven days',
+								consequence: 'People sign in weekly.',
+								recommended: false
+							}
+						]
+					}
+				]
+			};
+			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', choosing);
+			expect(line).toContain(
+				'<li>Pick a session length.<ol class="lb-picks" aria-label="Choices"><li><b>A</b> Keep 30 days <small class="lb-rec">recommended</small> <span>Nothing changes.</span></li><li><b>B</b> Seven days <span>People sign in weekly.</span></li></ol></li>'
+			);
+			// a person's issue the Review offered no Choices on lists none
+			expect(banner).not.toContain('lb-picks');
+		});
+
+		it('says the Review rounds used, this run’s cost and the pull request on one line under the headline', () => {
 			expect(banner).toContain(
-				'</p><p class="lb-facts"><span>Review rounds used: 2 of 2</span><span>Last run\'s Review and Review rounds: $5.50</span><a class="ext" href="https://example.test/pull/9"'
+				'</p><p class="lb-facts"><span>Review rounds used: 2 of 2</span><span>This run\'s Review, rounds included: $5.50</span><a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer" data-place="pull">Open pull request<span class="sr"> (opens in a new tab)</span></a></p>'
 			);
 			expect(banner.indexOf('lb-facts')).toBeLessThan(banner.indexOf('lb-open'));
 		});
@@ -875,7 +954,8 @@ describe('the run card', () => {
 			const shown = (h: HandedReview | null, draft: { conflict?: true; head?: string } | null) =>
 				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, {}, draft);
 			const conflict = 'The draft conflicts with its base branch';
-			const stale = 'The branch changed after this Review; these may be fixed.';
+			const stale =
+				'The branch changed after this Review: some of these Open issues may be fixed already.';
 
 			it('says the draft conflicts, after the Open issues and before the choices', () => {
 				const line = shown(handed, { conflict: true, head: 'abc1234' });
@@ -896,11 +976,21 @@ describe('the run card', () => {
 				expect(shown(handed, null)).not.toContain(conflict);
 			});
 
-			it('says the branch changed when its head is not the recorded one, after the conflict line', () => {
+			it('says the branch changed when its head is not the recorded one, under the Open issues it may have fixed and before the conflict line', () => {
 				const line = shown(handed, { conflict: true, head: 'def5678' });
 				expect(line).toContain(stale);
-				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf(stale));
-				expect(line.indexOf(stale)).toBeLessThan(line.indexOf('lb-choices'));
+				expect(line.indexOf('lb-open')).toBeLessThan(line.indexOf(stale));
+				expect(line.indexOf(stale)).toBeLessThan(line.indexOf(conflict));
+			});
+
+			it('says nothing of a change where no Open issue is listed', () => {
+				expect(shown({ head: 'abc1234' }, { head: 'def5678' })).not.toContain(stale);
+			});
+
+			it('says who resolves the conflict', () => {
+				expect(shown(handed, { conflict: true })).toContain(
+					'Under <code>--watch</code> a Conflict fix resolves it, where the repo turns it on; else merge the base in by hand.'
+				);
 			});
 
 			it('says nothing of a change when the head matches, none is recorded or none is read', () => {
@@ -939,12 +1029,17 @@ describe('the run card', () => {
 			expect(asked).not.toContain('lb-choices');
 		});
 
+		// each choice's name: its label, the reply's link or the button
 		const labels = (shown: string) =>
 			[
-				...shown.matchAll(/<li>(?:<strong>(.*?)<\/strong>|<div[^>]*><button[^>]*>(.*?)<\/button>)/g)
-			].map((m) => m[1] ?? m[2]);
+				...shown.matchAll(
+					/<li(?: class="lb-after")?>(?:<strong>(.*?)<\/strong>|<a class="ext lb-to"[^>]*>(.*?)<span|<div[^>]*><button[^>]*>(.*?)<\/button>)/g
+				)
+			].map((m) => m[1] ?? m[2] ?? m[3]);
 		const GO = 'Give the Go';
-		const REPLY = 'Reply in the Review thread, then Give the Go';
+		const REPLY = 'Reply in the Review thread';
+		const GO_LINE =
+			'A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.';
 
 		describe('the choices', () => {
 			const sessions: HandedReview = {
@@ -956,34 +1051,37 @@ describe('the run card', () => {
 			it('lists Give the Go first when every Open issue is a Session’s, then the reply, Fix it by hand and Accept, each with what it starts', () => {
 				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions);
 				expect(labels(shown)).toEqual([GO, REPLY, 'Fix it by hand', 'Accept']);
+				expect(shown).toContain(`<span>${GO_LINE}</span>`);
 				expect(shown).toContain(
-					'<span>Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.</span>'
+					'<span>Start your reply with the letter of your Choice. Once each of your Open issues has one, a Feedback round acts on them: by itself under <code>--watch</code>, else at your next Give the Go.</span>'
 				);
 				expect(shown).toContain(
-					'<span>A Feedback round takes your reply first, then the build goes on as Give the Go does.</span>'
+					'<span>Push your fix to the branch, then mark the pull request ready.</span>'
 				);
 				expect(shown).toContain(
-					'<span>Push to the branch, then mark the pull request ready.</span>'
+					'<span>Mark the pull request ready as it is; its Open issues stay listed on it.</span>'
 				);
-				expect(shown).toContain('<span>Mark the pull request ready as it is.</span>');
-				// the move comes last in the banner, Give the Go shown and the rest folded
+				// the move comes last, under its heading, Give the Go shown and the rest folded
 				expect(shown).toMatch(
-					/<div class="lb-move"><p class="lb-label">Your move<\/p><ul class="lb-choices" aria-label="Your choices"><li><strong>Give the Go<\/strong>[^]*?<\/li><\/ul><details class="lb-more"><summary>Other ways to finish it<\/summary>/
+					/<section class="lb-move" aria-labelledby="lb-move"><h2 class="lb-label" id="lb-move">Your move<\/h2><ul class="lb-choices" aria-label="Your choices"><li><strong>Give the Go<\/strong>[^]*?<\/li><\/ul><details class="lb-more"><summary>Other ways to finish it<\/summary>/
 				);
-				expect(shown.endsWith('</details></div></div>')).toBe(true);
+				expect(shown.endsWith('</details></section></div>')).toBe(true);
 			});
 
 			it('shows the reply and Give the Go, and folds the rest, when any Open issue is a person’s', () => {
 				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
 				const folded = shown.slice(shown.indexOf('Other ways to finish it'));
-				expect(folded).not.toContain(GO + '</strong>');
+				expect(folded).not.toContain(GO);
 				expect(folded).toContain('Fix it by hand');
 				expect(shown.indexOf(REPLY)).toBeLessThan(shown.indexOf('Other ways to finish it'));
 			});
 
-			it('lists the reply first when any Open issue is a person’s', () => {
+			it('lists the reply first when any Open issue is a person’s, linked to the draft pull request, where its thread is', () => {
 				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
 				expect(labels(shown)).toEqual([REPLY, GO, 'Fix it by hand', 'Accept']);
+				expect(shown).toContain(
+					'<li><a class="ext lb-to" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer" data-place="pull">Reply in the Review thread<span class="sr"> (opens the pull request in a new tab)</span></a>'
+				);
 			});
 
 			it('shows an older hand-back, which recorded nothing, the choices too', () => {
@@ -997,7 +1095,7 @@ describe('the run card', () => {
 					expect(standingLine(parts, latest('handedBack', why), null)).toContain('lb-choices');
 			});
 
-			it('makes Give the Go the one button, in its choice, and links the draft pull request once', () => {
+			it('makes Give the Go the one button, in its choice', () => {
 				const shown = standingLine(
 					parts,
 					latest('handedBack', reason),
@@ -1013,34 +1111,74 @@ describe('the run card', () => {
 				);
 				expect([...shown.matchAll(/<button/g)]).toHaveLength(1);
 				expect(labels(shown)).toEqual([GO, REPLY, 'Fix it by hand', 'Accept']);
-				const link =
-					'<a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer">Open the pull request</a>';
-				// the draft pull request is linked once, on the facts line; Give the Go is the button
-				expect(shown.split(link)).toHaveLength(2);
-				expect(shown).toMatch(/<li><div class="sactions">.*<\/div> <span>Starts a new build/);
+				expect(shown).toContain(`<li>${button} <span>${GO_LINE}</span></li>`);
 				expect(shown).toContain('<p data-sresult hidden></p>');
 			});
 
-			it('says Give the Go in words, with no button, where the page does not offer it', () => {
-				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions);
+			it('draws the button quiet and says it comes after the reply while a person’s issue waits for it', () => {
+				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed, {
+					button
+				});
+				expect(shown).toContain(
+					`<li class="lb-after">${button} <span>After you reply, where no <code>--watch</code> run acts on it: a new build acts on your reply, then runs the Review again.</span></li>`
+				);
+			});
+
+			it('says the Go is on already where the page offers no button for that', () => {
+				const shown = standingLine(
+					parts,
+					latest('handedBack', reason),
+					null,
+					'',
+					'',
+					'',
+					sessions,
+					{
+						given: true
+					}
+				);
 				expect(shown).not.toContain('<button');
-				expect(shown).toContain(`<strong>${GO}</strong>`);
+				expect(shown).toContain(
+					`<li><strong>${GO}</strong> <span>The Go is on already: Nightjar builds it again next.</span></li>`
+				);
+			});
+
+			it('links Give the Go to the Feature on the Tracker where the page cannot write to it', () => {
+				const shown = standingLine(
+					parts,
+					latest('handedBack', reason),
+					null,
+					'',
+					'',
+					'',
+					sessions,
+					{
+						tracker: { url: 'https://example.test/issues/9', name: 'GitHub' }
+					}
+				);
+				expect(shown).toContain(
+					'<a class="ext lb-to" href="https://example.test/issues/9" target="_blank" rel="noopener noreferrer" data-place="tracker">Give the Go on GitHub<span class="sr"> (opens in a new tab)</span></a>'
+				);
+				// with no page for it, the name is words
+				expect(
+					standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions)
+				).toContain(`<strong>${GO}</strong>`);
 			});
 
 			it('links nothing where the Build has no draft pull request url', () => {
 				const noUrl = { ...latest('handedBack', reason), pullUrl: null };
-				expect(standingLine(parts, noUrl, null, '', '', '', sessions)).not.toContain(
-					'Open the pull request'
-				);
+				const shown = standingLine(parts, noUrl, null, '', '', '', handed);
+				expect(shown).not.toContain('Open pull request');
+				expect(shown).toContain(`<strong>${REPLY}</strong>`);
 			});
 
-			it('shows the last run’s Review cost as a fact, and nothing where none was recorded', () => {
+			it('shows this run’s Review cost as a fact, and nothing where none was recorded', () => {
 				const shown = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
-				expect(shown).toContain("<span>Last run's Review and Review rounds: $5.50</span>");
+				expect(shown).toContain("<span>This run's Review, rounds included: $5.50</span>");
 				expect(shown).not.toMatch(/forecast|will cost|estimate/i);
 				expect(
 					standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions)
-				).not.toContain('Last run');
+				).not.toContain('rounds included');
 			});
 		});
 

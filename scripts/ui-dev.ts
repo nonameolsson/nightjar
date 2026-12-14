@@ -704,7 +704,7 @@ entry('264', 45, {
 	session: 's-264-r2'
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
-// What the build recorded when it handed #264 back, in `review-handed`: an Open issue a Session should fix and one a person must settle, the Review rounds used, the draft's head commit and what the Review cost. The other scenarios keep a hand-back from before Nightjar recorded it.
+// What the build recorded when it handed #264 back, in `review-handed`: an Open issue a Session should fix and one a person must settle, with its two Choices, the Review rounds used, the draft's head commit and what the Review cost. The other scenarios keep a hand-back from before Nightjar recorded it.
 const handedReview = {
 	open: [
 		{
@@ -718,12 +718,27 @@ const handedReview = {
 			axis: 'spec',
 			text: 'a session lasts 30 days: keep that, or sign people out sooner?',
 			path: 'src/sso/session.ts',
-			fix: 'person'
+			fix: 'person',
+			choices: [
+				{
+					letter: 'A',
+					label: 'Keep 30 days',
+					consequence: 'People stay signed in for a month, as the Ticket says.',
+					recommended: true
+				},
+				{
+					letter: 'B',
+					label: 'Sign people out after 7 days',
+					consequence: 'People sign in again each week; the Ticket changes to say so.',
+					recommended: false
+				}
+			]
 		}
 	],
 	rounds: { used: 2, limit: 2 },
 	head: 'c0ffee1',
-	reviewUsd: 3.4
+	// the map's Review ($1.20) and its Review rounds ($0.90)
+	reviewUsd: 2.1
 } as const;
 entry('264', 44, {
 	kind: 'handed',

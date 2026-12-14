@@ -460,7 +460,7 @@ describe('the Session page’s header, drawn', () => {
 		const titleOf = (page: string) =>
 			/data-saction="giveGo"[^>]*title="([^"]*)"/.exec(headOf(page))?.[1] ?? null;
 		expect(titleOf(drawn(['giveGo'], { ...place, review: true }))).toBe(
-			'Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.'
+			'A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.'
 		);
 		expect(titleOf(drawn(['giveGo'], place))).toBe(
 			'Put the Go on the Feature so Nightjar builds it again'
@@ -692,7 +692,11 @@ describe('the Feature page’s Give the Go', () => {
 		expect(banner.indexOf('Reply in the Review thread')).toBeLessThan(
 			banner.indexOf('data-saction')
 		);
-		expect(banner).toContain("Last run's Review and Review rounds: $3.25");
+		expect(banner).toContain("This run's Review, rounds included: $3.25");
+		// a person's issue waits for its reply, so the button is drawn quiet and says it comes after
+		expect(banner).toMatch(
+			/<li class="lb-after"><div class="sactions"[^>]*><button[^]*?<\/div> <span>After you reply/
+		);
 		expect(banner).toContain('data-sresult');
 		expect(page).toContain('function sactClick');
 		// the page posts to itself, as the Session page's events do
@@ -703,7 +707,9 @@ describe('the Feature page’s Give the Go', () => {
 		await open(withReview(['go']));
 		const banner = bannerOf(await get('/features/8'));
 		expect(banner).not.toContain('<button');
-		expect(banner).toContain('<strong>Give the Go</strong>');
+		expect(banner).toContain(
+			'<strong>Give the Go</strong> <span>The Go is on already: Nightjar builds it again next.</span>'
+		);
 		expect(banner).toContain('data-sresult');
 	});
 
@@ -721,7 +727,7 @@ describe('the Feature page’s Give the Go', () => {
 // the Session page's Give the Go on a Build handed back for its Review says what it starts, in its title
 describe('the Session page’s Give the Go on a Review hand-back', () => {
 	const starts =
-		'Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.';
+		'A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.';
 	const titleOf = (page: string) =>
 		/data-saction="giveGo"[^>]*title="([^"]*)"/.exec(headOf(page))?.[1] ?? null;
 

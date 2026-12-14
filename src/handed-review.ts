@@ -8,7 +8,20 @@ const OpenIssueSchema = z.object({
 	text: z.string(),
 	path: z.string().optional().catch(undefined),
 	line: z.number().optional().catch(undefined),
-	fix: z.enum(['agent', 'person'])
+	fix: z.enum(['agent', 'person']),
+	// a list that does not read is left out, so the issue still reads without its Choices
+	choices: z
+		.array(
+			z.object({
+				letter: z.string(),
+				label: z.string(),
+				consequence: z.string(),
+				recommended: z.boolean()
+			})
+		)
+		.readonly()
+		.optional()
+		.catch(undefined)
 });
 
 // a list of which an issue that does not read is left out, so one bad issue costs only itself
@@ -32,13 +45,23 @@ export const handedReviewShape = {
 	reviewUsd: z.number().optional().catch(undefined)
 };
 
-// A Review's issue as an Open issue: its problem, and its file where it names one.
+// A Review's issue as an Open issue: its problem, its file where it names one, and the Choices of a person's issue where the Review offered them.
 export const openIssueOf = (issue: ReviewIssue): OpenIssue => ({
 	...(issue.axis === undefined ? {} : { axis: issue.axis }),
 	text: issue.problem,
 	...(issue.file === '' ? {} : { path: issue.file }),
 	...(issue.line === undefined ? {} : { line: issue.line }),
-	fix: issue.fix
+	fix: issue.fix,
+	...(issue.choices === undefined || issue.choices.length === 0
+		? {}
+		: {
+				choices: issue.choices.map(({ letter, label, consequence, recommended }) => ({
+					letter,
+					label,
+					consequence,
+					recommended
+				}))
+			})
 });
 
 // The fields of a record that are there, in the shape a note or event is written with: nothing for a field it lacks.
