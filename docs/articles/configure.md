@@ -65,7 +65,7 @@ Proof changes no Signal and no verdict. The full rules are in [Proof](proof.md).
 
 ### `tripwires`: guard more of your files
 
-Nightjar holds a Feature for you when its branch changes what judges it and no Ticket asked: the check's config, the CI workflows, `factory.json` and the rules files the Review reads ([Tripwires](run.md#tripwires)). List the globs of files that matter in your repo, from the repo root, and a change to one is held the same way:
+Nightjar holds a Feature for you when its branch changes what judges it and no Ticket asked: the check's config, the CI workflows, `factory.json` and the rules files the Review reads ([Tripwires](pull-request.md#tripwires)). List the globs of files that matter in your repo, from the repo root, and a change to one is held the same way:
 
 ```json
 "tripwires": ["migrations/**", "infra/**"]
@@ -303,7 +303,7 @@ Fully on Azure DevOps, with the code on Azure Repos:
 }
 ```
 
-**Feedback rounds work on Azure Repos** as they do on GitHub (see [Feedback on the draft](run.md#feedback-on-the-draft)). What counts as feedback there:
+**Feedback rounds work on Azure Repos** as they do on GitHub (see [Ask for changes](pull-request.md#ask-for-changes)). What counts as feedback there:
 
 - a comment a person typed in a pull request thread, on a line of a file or in the conversation. A system thread (a push, a policy result, a change of reviewers) is not feedback. A line comment on a line the head push no longer has is marked as on an earlier version;
 - a reviewer's vote of **Waiting for author** or **Rejected**, as a review. Only Waiting for author counts as a request for changes that starts a Feedback round under `--watch` with no Go; a Rejected vote reaches the agent when a Go starts a round;
