@@ -21,7 +21,9 @@ const OpenIssueSchema = z.object({
 		)
 		.readonly()
 		.optional()
-		.catch(undefined)
+		.catch(undefined),
+	replyUrl: z.string().optional().catch(undefined),
+	decision: z.number().optional().catch(undefined)
 });
 
 // a list of which an issue that does not read is left out, so one bad issue costs only itself
@@ -45,8 +47,8 @@ export const handedReviewShape = {
 	reviewUsd: z.number().optional().catch(undefined)
 };
 
-// A Review's issue as an Open issue: its problem, its file where it names one, and the Choices of a person's issue where the Review offered them.
-export const openIssueOf = (issue: ReviewIssue): OpenIssue => ({
+// A Review's issue as an Open issue: its problem, its file where it names one, and the Choices of a person's issue where the Review offered them, with where a person replies to it (`place`, from the Code host's `questions`).
+export const openIssueOf = (issue: ReviewIssue, place?: ReplyPlace): OpenIssue => ({
 	...(issue.axis === undefined ? {} : { axis: issue.axis }),
 	text: issue.problem,
 	...(issue.file === '' ? {} : { path: issue.file }),
@@ -61,8 +63,38 @@ export const openIssueOf = (issue: ReviewIssue): OpenIssue => ({
 					consequence,
 					recommended
 				}))
-			})
+			}),
+	...(place?.url === undefined ? {} : { replyUrl: place.url }),
+	...(place?.decision === undefined ? {} : { decision: place.decision })
 });
+
+// Where a person replies to a person's issue: its thread, or its Decision's number and comment.
+export interface ReplyPlace {
+	readonly url?: string;
+	readonly decision?: number;
+}
+
+// Each person's issue of `issues` that has Choices, matched by its problem to a question the Code host read back from the Review it posted, with where to reply to it; a question matches once.
+export function replyPlaces(
+	issues: readonly ReviewIssue[],
+	questions: readonly {
+		readonly problem: string;
+		readonly url?: string;
+		readonly decision?: number;
+	}[]
+): (ReplyPlace | undefined)[] {
+	const left = [...questions];
+	return issues.map((issue) => {
+		if (issue.fix !== 'person') return undefined;
+		const at = left.findIndex((q) => q.problem.trim() === issue.problem.trim());
+		if (at === -1) return undefined;
+		const [q] = left.splice(at, 1);
+		return {
+			...(q?.url === undefined ? {} : { url: q.url }),
+			...(q?.decision === undefined ? {} : { decision: q.decision })
+		};
+	});
+}
 
 // The fields of a record that are there, in the shape a note or event is written with: nothing for a field it lacks.
 export const handedReviewOf = (record: HandedReview): HandedReview => ({

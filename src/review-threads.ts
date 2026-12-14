@@ -307,7 +307,11 @@ export const latestPick = (picks: readonly Feedback[]): Feedback | undefined =>
 
 // Each asked question with its trusted picks among `feedback`, oldest first, and the latest of them by time, the later of two at one moment as `feedback` lists them.
 export function questionsWith(
-	asked: readonly (AskedQuestion & { readonly id: string })[],
+	asked: readonly (AskedQuestion & {
+		readonly id: string;
+		readonly url?: string;
+		readonly number?: number;
+	})[],
 	feedback: readonly Feedback[]
 ): ChoiceQuestion[] {
 	return asked.map((q) => {
@@ -316,7 +320,15 @@ export function questionsWith(
 			.filter((f) => f.trusted && f.pick?.question === q.id)
 			.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 		const latest = latestPick(picks);
-		const { id, problem, choices } = q;
-		return { id, problem, choices, picks, ...(latest === undefined ? {} : { pick: latest }) };
+		const { id, problem, choices, url, number } = q;
+		return {
+			id,
+			problem,
+			choices,
+			...(url === undefined ? {} : { url }),
+			...(number === undefined ? {} : { decision: number }),
+			picks,
+			...(latest === undefined ? {} : { pick: latest })
+		};
 	});
 }

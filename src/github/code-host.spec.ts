@@ -874,6 +874,8 @@ describe('GitHubCodeHost.questions', () => {
 		expect(question).toMatchObject({
 			id: `comment:${String(thread.id)}`,
 			problem: 'Accept or write?',
+			// where a person replies in a browser: the thread's first comment
+			url: `https://github.com/o/r/pull/${String(pull.id)}#discussion_r${String(thread.id)}`,
 			choices: CHOICES,
 			pick: {
 				id: `comment:${String(pick)}`,
@@ -917,6 +919,17 @@ describe('GitHubCodeHost.questions', () => {
 			);
 			expect(second).toMatch(/^\*\*Decision 2\*\*: `src\/a\.ts:90` \(/);
 			expect(second).toContain('Reply with 2 and a letter, or in your own words.');
+		});
+
+		it('lists each Decision with its number and the comment that asks it, after the threads', async () => {
+			const { host, pull } = await reviewed();
+			const listed = await host.questions(pull);
+			expect(listed.map((q) => [q.problem, q.decision, q.url?.includes('#issuecomment-')])).toEqual(
+				[
+					['Keep the flag?', 1, true],
+					['Wrap it?', 2, true]
+				]
+			);
 		});
 
 		it('points to each Decision in the review text, and to none for an issue with no Choices', async () => {

@@ -259,6 +259,7 @@ import {
 } from './session-where.js';
 import { linksHtml, sessionLogbookLink, whereFields, whereHtml } from './ui-session-head.js';
 import {
+	GO_BEFORE_REPLY,
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
 	sessionActionsHtml
@@ -4484,7 +4485,9 @@ export function logbookMain(
 	// the Fleet's actions offered on the Feature's latest Build now: Give the Go is the banner's one button where it is among them; left out, the page writes nothing to the Tracker, and the banner has no button
 	actions?: readonly FleetAction[],
 	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
-	code?: PullsView
+	code?: PullsView,
+	// the Feature has the Go, as the Fleet's last read of the Tracker says: the banner then offers no Give the Go and says the next run builds it
+	goOn = false
 ): Html {
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
@@ -4581,11 +4584,23 @@ export function logbookMain(
 						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
 							trackerOf(book.feature, links)
 						: {
-								button: actions.includes('giveGo')
-									? sessionActionsHtml(book.feature, ['giveGo'])
-									: '',
-								// a latest Build handed back and not building is offered no Give the Go only when the Feature has the Go already
-								given: !actions.includes('giveGo'),
+								button:
+									actions.includes('giveGo') && !goOn
+										? sessionActionsHtml(
+												book.feature,
+												['giveGo'],
+												true,
+												// a Go before the person's reply only raises their issue again, so its second press asks whether they replied
+												view.latest
+													?.get(book.feature)
+													?.handed?.open?.some((i) => i.fix === 'person') === true
+													? GO_BEFORE_REPLY
+													: undefined
+											)
+										: '',
+								on: goOn,
+								// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
+								watching: ['idle', 'watching'].includes(runState(view)),
 								result: SESSION_ACTION_RESULT
 							},
 					draftRead
@@ -4688,7 +4703,9 @@ export function logbookPage(
 	// the Code host's last read (`logbookMain`)
 	code?: PullsView,
 	// what the sidebar counts as of the request; the page's events bring no new ones
-	counts: SideCounts = NO_SIDE_COUNTS
+	counts: SideCounts = NO_SIDE_COUNTS,
+	// the Feature has the Go (`logbookMain`)
+	goOn = false
 ): Html {
 	// the events bring the page's content again, whose links to a Session name the same view as the page's own
 	const events = escape(
@@ -4699,7 +4716,7 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker, actions, code),
+		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn),
 		links,
 		{
 			events,
@@ -5026,6 +5043,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		if (repo === undefined || latest === undefined) return [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
+	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
+	const featureGo = (feature: string): boolean =>
+		o.signals !== undefined && fleetRead().goes.has(feature);
 	const panelsNow = () => drawNow().panels;
 	// what the sidebar of a page that draws no panels counts, as of its request, from the reads the panels are drawn from
 	const sideNow = (): SideCounts =>
@@ -5049,7 +5069,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			undefined,
 			tracker?.lists(),
 			featureActions(o.root, feature),
-			pullsNow()
+			pullsNow(),
+			featureGo(feature)
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
@@ -5059,7 +5080,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fromView(linksOf(at), from),
 			undefined,
 			tracker?.lists(),
-			featureActions(at, feature)
+			featureActions(at, feature),
+			undefined,
+			featureGo(feature)
 		);
 	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
 	const caseFileNow = async (feature: string, at: string | null): Promise<string | null> => {
@@ -5531,7 +5554,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						repo,
 						featureActions(at, id),
 						undefined,
-						sideNow()
+						sideNow(),
+						featureGo(id)
 					);
 					res.end(req.method === 'HEAD' ? undefined : page);
 				}
@@ -5549,7 +5573,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					undefined,
 					featureActions(o.root, id),
 					pullsNow(),
-					sideNow()
+					sideNow(),
+					featureGo(id)
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}

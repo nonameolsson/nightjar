@@ -1324,7 +1324,10 @@ export class AzureReposCodeHost implements CodeHost {
 			.sort((a, b) => a.id - b.id)
 			.flatMap((t) => {
 				const question = askedIn(t);
-				return question === null ? [] : [question];
+				// the pull request's page opens the thread its discussion id names
+				return question === null
+					? []
+					: [{ ...question, url: `${pull.url}?discussionId=${String(t.id)}` }];
 			});
 		if (asked.length === 0) return [];
 		const feedback = (await this.commentsIn(threads)).map((l) => l.feedback);

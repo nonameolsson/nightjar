@@ -686,16 +686,15 @@ describe('the Feature page’s Give the Go', () => {
 		const page = await res.text();
 		const banner = bannerOf(page);
 		expect([...banner.matchAll(/<button/g)]).toHaveLength(1);
+		// its title says what a Go starts on a Review hand-back, and its second press asks whether the person replied, as their issue waits for it
 		expect(banner).toContain(
-			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" aria-label="Give the Go #8" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button>'
+			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" data-sask="Replied? Press again" aria-label="Give the Go #8" title="A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.">Give the Go</button>'
 		);
-		expect(banner.indexOf('Reply in the Review thread')).toBeLessThan(
-			banner.indexOf('data-saction')
-		);
-		expect(banner).toContain("This run's Review, rounds included: $3.25");
+		expect(banner.indexOf('Reply to your Open issue')).toBeLessThan(banner.indexOf('data-saction'));
+		expect(banner).toContain('<span>Review cost $3.25</span>');
 		// a person's issue waits for its reply, so the button is drawn quiet and says it comes after
 		expect(banner).toMatch(
-			/<li class="lb-after"><div class="sactions"[^>]*><button[^]*?<\/div> <span>After you reply/
+			/<li class="lb-after"><span class="lb-step"><div class="sactions"[^>]*><button[^]*?<\/div><\/span><span class="lb-line">Once you have replied/
 		);
 		expect(banner).toContain('data-sresult');
 		expect(page).toContain('function sactClick');
@@ -708,7 +707,7 @@ describe('the Feature page’s Give the Go', () => {
 		const banner = bannerOf(await get('/features/8'));
 		expect(banner).not.toContain('<button');
 		expect(banner).toContain(
-			'<strong>Give the Go</strong> <span>The Go is on already: Nightjar builds it again next.</span>'
+			'<strong>Give the Go</strong> <small class="lb-given">on</small></span><span class="lb-line">The Go is on already: the next run builds it again and acts on the replies in by then.</span>'
 		);
 		expect(banner).toContain('data-sresult');
 	});
@@ -717,7 +716,7 @@ describe('the Feature page’s Give the Go', () => {
 		await open(withReview(['needsInfo', 'human']), null);
 		const page = await get('/features/8');
 		const banner = bannerOf(page);
-		expect(banner).toContain('<ul class="lb-choices"');
+		expect(banner).toContain('<ol class="lb-steps"');
 		expect(banner).not.toContain('<button');
 		expect(banner).not.toContain('data-sresult');
 		expect(page).not.toContain('function sactClick');

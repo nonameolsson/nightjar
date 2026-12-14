@@ -5,7 +5,8 @@ import {
 	handedBlockedShape,
 	handedReviewOf,
 	handedReviewShape,
-	openIssueOf
+	openIssueOf,
+	replyPlaces
 } from './handed-review.js';
 
 const Record = z.object(handedReviewShape);
@@ -66,6 +67,51 @@ describe('the Choices of a person’s issue', () => {
 	it('reads an issue whose Choices are spoiled as one without them', () => {
 		const read = Record.parse({
 			open: [{ text: 'Pick.', fix: 'person', choices: [{ letter: 1 }] }]
+		});
+		expect(read.open).toEqual([{ text: 'Pick.', fix: 'person' }]);
+	});
+});
+
+describe('where a person replies to their issue', () => {
+	const person = (problem: string) => ({ file: '', problem, fix: 'person' as const });
+
+	it('matches each person’s issue to the question the Code host read back by its problem, each question once', () => {
+		const issues = [
+			{ file: 'a.ts', problem: 'It escapes twice.', fix: 'agent' as const },
+			person('Pick a size.'),
+			person('Pick a size.'),
+			person('Pick a name.')
+		];
+		expect(
+			replyPlaces(issues, [
+				{ problem: 'Pick a name.', decision: 2, url: 'https://example.test/pull/9#c2' },
+				{ problem: 'Pick a size.', url: 'https://example.test/pull/9#r1' }
+			])
+		).toEqual([
+			undefined,
+			{ url: 'https://example.test/pull/9#r1' },
+			undefined,
+			{ decision: 2, url: 'https://example.test/pull/9#c2' }
+		]);
+	});
+
+	it('records the place on the Open issue, and nothing where there is none', () => {
+		const open = openIssueOf(person('Pick a name.'), {
+			url: 'https://example.test/c',
+			decision: 1
+		});
+		expect(open).toEqual({
+			text: 'Pick a name.',
+			fix: 'person',
+			replyUrl: 'https://example.test/c',
+			decision: 1
+		});
+		expect(Object.keys(openIssueOf(person('Pick.'), {}))).toEqual(['text', 'fix']);
+	});
+
+	it('reads a spoiled place as none, keeping the issue', () => {
+		const read = Record.parse({
+			open: [{ text: 'Pick.', fix: 'person', replyUrl: 3, decision: 'x' }]
 		});
 		expect(read.open).toEqual([{ text: 'Pick.', fix: 'person' }]);
 	});

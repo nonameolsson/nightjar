@@ -346,7 +346,9 @@ const ConversationCommentSchema = z.looseObject({
 	body: z.string().nullable(),
 	user: UserSchema,
 	created_at: z.string(),
-	author_association: z.string().optional()
+	author_association: z.string().optional(),
+	// where the comment shows in a browser
+	html_url: z.string().optional()
 });
 
 type ConversationComment = z.infer<typeof ConversationCommentSchema>;
@@ -1293,7 +1295,15 @@ export class GitHubCodeHost implements CodeHost {
 			const threads = raw.flatMap((c) => {
 				if (c.pull_request_review_id !== review.id || c.in_reply_to_id != null) return [];
 				const question = readQuestion(c.body ?? '');
-				return question === null ? [] : [{ id: `comment:${String(c.id)}`, ...question }];
+				return question === null
+					? []
+					: [
+							{
+								id: `comment:${String(c.id)}`,
+								...question,
+								...(c.html_url === undefined ? {} : { url: c.html_url })
+							}
+						];
 			});
 			const decisions = everyDecision
 				.filter((d) => d.review === review.html_url)
@@ -1326,7 +1336,11 @@ export class GitHubCodeHost implements CodeHost {
 		for (const c of raw) {
 			const asked = readDecision(c.body ?? '');
 			if (asked !== null && c.user?.login === (await this.login())) {
-				found.push({ id: `comment:${String(c.id)}`, ...asked });
+				found.push({
+					id: `comment:${String(c.id)}`,
+					...asked,
+					...(c.html_url === undefined ? {} : { url: c.html_url })
+				});
 			}
 		}
 		return found;

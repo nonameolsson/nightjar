@@ -6739,13 +6739,15 @@ describe('nightjar ui Logbook page', () => {
 				reviewUsd: 5.5
 			});
 			const shown = banner();
-			expect(shown).toContain('<strong>Handed back</strong> <span>1 Open issue is yours to settle');
+			expect(shown).toContain(
+				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in the Review thread</strong>'
+			);
 			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
 			expect(shown).toContain('<b>Standards</b> Pick a cache size. <code>src/cache.ts</code>');
 			// a person's issue shows under its own words, a Session's waits in a fold
-			expect(shown).toContain('>For you to settle</h2>');
+			expect(shown).toContain('>For you to settle</h3>');
 			expect(shown).toContain('<summary>And 1 Open issue a Session can fix</summary>');
-			expect(shown).toContain('Review rounds used: 2 of 2');
+			expect(shown).toContain('Review rounds: 2 of 2');
 		});
 
 		it('keeps today’s headline for a hand-back recorded without Open issues, and lists the choices', () => {
@@ -6753,11 +6755,11 @@ describe('nightjar ui Logbook page', () => {
 			handed();
 			const shown = banner();
 			expect(shown).toMatch(
-				/^<div class="lb-standing lb-has-open lb-is-handed"><p class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
+				/^<div class="lb-standing lb-has-open lb-is-handed"><h2 class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
 			);
 			expect(shown).not.toContain('class="lb-open"');
-			expect(shown).not.toContain('Review rounds used');
-			expect(shown).toContain('<ul class="lb-choices" aria-label="Your choices">');
+			expect(shown).not.toContain('Review rounds:');
+			expect(shown).toContain('<ul class="lb-steps lb-one" aria-label="Your move">');
 			expect(shown).toContain('<strong>Fix it by hand</strong>');
 			expect(shown).not.toContain('Last run');
 		});
@@ -6770,11 +6772,11 @@ describe('nightjar ui Logbook page', () => {
 				reviewUsd: 5.5
 			});
 			const shown = banner();
-			expect(shown.indexOf('Review rounds used')).toBeLessThan(shown.indexOf('lb-choices'));
-			expect(shown.indexOf('Reply in the Review thread, then Give the Go')).toBeLessThan(
+			expect(shown.indexOf('Review rounds: 2 of 2')).toBeLessThan(shown.indexOf('lb-steps'));
+			expect(shown.indexOf('Reply to your Open issue')).toBeLessThan(
 				shown.indexOf('>Give the Go<')
 			);
-			expect(shown).toContain("This run's Review, rounds included: $5.50");
+			expect(shown).toContain('<span>Review cost $5.50</span>');
 			// the page writes nothing to the Tracker here, so no button
 			expect(shown).not.toContain('<button');
 		});
@@ -6836,7 +6838,7 @@ describe('nightjar ui Logbook page', () => {
 				expect(shown).not.toContain('Handed back');
 				expect(shown).not.toContain('lb-choices');
 				expect(shown).not.toContain('Give the Go');
-				expect(shown).not.toContain('Review rounds used');
+				expect(shown).not.toContain('Review rounds:');
 				expect(shown).not.toContain('Last run');
 			});
 
@@ -6870,7 +6872,7 @@ describe('nightjar ui Logbook page', () => {
 		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
 			const conflict = 'The draft conflicts with its base branch';
 			const stale =
-				'The branch changed after this Review: some of these Open issues may be fixed already';
+				'The branch changed after this Review, so some of these Open issues may be fixed already';
 			// Feature 261's draft on a fake Code host, its branch at `head`, opened in the Logbook and read once as the page reads it
 			const hostRead = async (head: string, conflicts: boolean) => {
 				const host = new FakeCodeHost();
@@ -6949,7 +6951,7 @@ describe('nightjar ui Logbook page', () => {
 				const code = await hostRead('abc1234', false);
 				handed(recorded);
 				const shown = bannerOver(code);
-				expect(shown).toContain('Review rounds used: 2 of 2');
+				expect(shown).toContain('Review rounds: 2 of 2');
 				expect(shown).not.toContain(conflict);
 				expect(shown).not.toContain(stale);
 			});

@@ -117,6 +117,10 @@ export interface ChoiceQuestion {
 	readonly problem: string;
 	// lettered from A, the recommended one first
 	readonly choices: readonly Choice[];
+	// where a person replies to it in a browser: its thread's first comment, or the Decision comment that asks it. Optional, so a Code host module written before it still loads; without it the page links the pull request
+	readonly url?: string;
+	// a Decision's number, for a person's issue with no line, which is asked in a Decision comment and picked by commenting the number and the letter (`1A`); left out for one asked in a Review thread
+	readonly decision?: number;
 	// the latest trusted Feedback that picks one of its Choices; left out while none does
 	readonly pick?: Feedback;
 	// every trusted Feedback that picks one of its Choices, oldest first, `pick` last: once a Feedback round answered one, a later reply in its thread is new Feedback and not a pick, which only the branch's trailers tell (`standingPick` in src/feedback-round.ts). Optional, so a Code host module written before it still loads; without it `pick` is read alone

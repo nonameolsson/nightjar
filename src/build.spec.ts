@@ -11696,6 +11696,22 @@ describe('a Review round', () => {
 			expect(note).toHaveProperty('head', event && 'head' in event ? event.head : undefined);
 		});
 
+		it('records where a person replies to each of their issues with Choices, as the Code host reads it back from the Review it posted', async () => {
+			const world = makeWorld();
+			const choices = [
+				{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+				{ letter: 'B', label: 'Halve it', consequence: 'It fits.', recommended: false }
+			];
+			changesFor(world, 9, [{ ...CALL, file: 'README.md', line: undefined, choices }]);
+
+			await buildFeature(deps(world), setup(world), '1');
+			const event = world.happened.find((e) => e.kind === 'needs-info');
+			const [issue] = event !== undefined && 'open' in event ? (event.open ?? []) : [];
+			// an issue with no line on the diff is asked in Decision 1, a comment on the pull request
+			expect(issue).toMatchObject({ text: 'Pick a cache size.', fix: 'person', decision: 1 });
+			expect(issue?.replyUrl).toMatch(new RegExp(`^${world.host.pulls[0]?.url ?? '-'}#`));
+		});
+
 		it('records the rounds used up to the one that failed, and the issues it left', async () => {
 			const world = makeWorld();
 			changesFor(world, 9);

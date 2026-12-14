@@ -691,6 +691,8 @@ describe('AzureReposCodeHost.questions', () => {
 		expect(listed.map((q) => [q.id, q.problem, q.choices])).toEqual([
 			[id, 'Accept or write?', choices]
 		]);
+		// the pull request's page opens the thread its discussion id names
+		expect(listed[0]?.url).toBe(`${pull.url}?discussionId=${String(asked.id)}`);
 		expect(listed[0]?.pick).toMatchObject({
 			id: `comment:${String(asked.id)}.${String(reply)}`,
 			trusted: true,

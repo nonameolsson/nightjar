@@ -4,13 +4,16 @@
 /* a hand-back for its Review, read top to bottom: the headline, which says what the person must do, a Muted line of facts, the Open issues by who clears them (a person's with their Choices), what blocks the draft, then the person's move under a Hairline; a person's issue is told by its group's words, not its colour */
 .lb-standing.lb-has-open { align-items: stretch; flex-direction: column; gap: var(--space-3); max-width: 52rem; padding: var(--space-3) var(--space-4); }
 .lb-standing .lb-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; }
-.lb-has-open .lb-head { font-size: var(--text-lg); }
+.lb-has-open .lb-head { font-size: var(--text-xl); font-weight: 400; line-height: 1.3; }
+.lb-has-open .lb-head .lb-state { color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
+.lb-has-open .lb-head .lb-task { flex-basis: 100%; font-weight: 600; }
 .lb-has-open .lb-head + .lb-facts { margin-top: calc(var(--space-2) * -1); }
 .lb-facts { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-xs); gap: var(--space-1) var(--space-4); margin: 0; }
 /* the hand-back's links to a place carry that place's drawn mark and hue: the pull request's Rose, the Tracker's Teal */
-:is(.lb-facts, .lb-choices) a[data-place] { align-items: center; color: var(--ink); display: inline-flex; gap: var(--space-1); text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
-:is(.lb-facts, .lb-choices) a[data-place]:hover { text-decoration-color: currentColor; }
-.lb-choices a.lb-to { font-weight: 600; }
+.lb-facts a[data-place] { align-items: center; color: var(--ink); display: inline-flex; gap: var(--space-1); text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
+.lb-facts a[data-place]:hover { text-decoration-color: currentColor; }
+.lb-facts a:not([data-place]) { color: var(--muted); text-decoration: underline 1px color-mix(in oklab, var(--muted) 40%, transparent); text-underline-offset: 3px; }
+.lb-facts a:not([data-place]):hover { color: var(--ink); }
 .lb-label { font-size: var(--text-md); font-weight: 600; line-height: 1.3; margin: 0 0 var(--space-1_5); }
 .lb-open { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
 .lb-open li { line-height: 1.5; max-width: 72ch; overflow-wrap: anywhere; }
@@ -23,11 +26,17 @@
 .lb-picks b { display: inline-block; margin-right: var(--space-1); min-width: 1ch; }
 .lb-picks .lb-rec { border: 1px solid var(--line-strong); border-radius: 9999px; color: var(--muted); font-size: var(--text-2xs); padding: 0 var(--space-1_5); }
 .lb-picks span { color: var(--muted); font-size: var(--text-xs); }
+/* under a person's issue's Choices: where to reply and what to write, its link to the thread and the letters as code */
+.lb-reply { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-1); margin: var(--space-1_5) 0 0; }
+.lb-reply a[data-place] { color: var(--ink); font-weight: 600; text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
+.lb-reply code { font-size: var(--text-xs); }
+.lb-facts a, .lb-reply a.ext { align-items: center; display: inline-flex; }
+.lb-reply button.copy { margin-left: var(--space-1); }
 .lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 .lb-note .pf { margin-right: var(--space-1); }
 .lb-has-open .lb-note { line-height: 1.6; max-width: 72ch; }
 .lb-has-open .lb-note .pf { vertical-align: 1px; }
-.lb-has-open :is(.lb-note, .lb-choices) code { font-size: var(--text-2xs); white-space: nowrap; }
+.lb-has-open .lb-note code { font-size: var(--text-2xs); white-space: nowrap; }
 .lb-has-open .lb-note + .lb-note { margin-top: calc(var(--space-2) * -1); }
 /* a fold: a Session's Open issues, a person's past the first two, and the choices after Give the Go */
 .lb-more > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: var(--text-sm); gap: var(--space-1_5); list-style: none; min-height: 24px; }
@@ -38,15 +47,32 @@
 .lb-more > summary:focus-visible { border-radius: 4px; outline: 2px solid var(--accent); outline-offset: 2px; }
 .lb-more[open] > summary { margin-bottom: var(--space-1_5); }
 .lb-issues .lb-more { margin-top: var(--space-2); }
-/* the person's move, under a Hairline and its heading: the choices up to Give the Go, each its name and the line that says what it starts, and the rest folded; Give the Go is the one button, whose own row (.sactions) sits inline in its item, drawn outlined while a person's issue waits for its reply (.lb-after) */
+/* the person's move, under a Hairline and its heading: numbered steps in the order they are done, each its name over the line that says what it starts, and the other ways folded; Give the Go is the one button, whose own row (.sactions) sits in its step, drawn outlined while a person's issue waits for its reply (.lb-after) */
 .lb-move { border-top: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); }
 .lb-move .lb-label { margin: 0; }
+.lb-steps { counter-reset: lb-step; display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+.lb-steps > li { counter-increment: lb-step; display: flex; flex-direction: column; gap: var(--space-1); padding-left: calc(1.25rem + var(--space-2_5)); position: relative; }
+.lb-steps:not(.lb-one) > li::before { align-items: center; border: 1px solid var(--line-strong); border-radius: 9999px; color: var(--muted); content: counter(lb-step); display: inline-flex; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; font-weight: 600; height: 1.25rem; justify-content: center; left: 0; position: absolute; top: 0.1rem; width: 1.25rem; }
+.lb-steps.lb-one > li { padding-left: 0; }
+.lb-step { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.lb-step .pf { vertical-align: 1px; }
+.lb-line { color: var(--muted); font-size: var(--text-xs); line-height: 1.6; max-width: 72ch; }
+.lb-line code { font-size: var(--text-2xs); white-space: nowrap; }
+.lb-given { border: 1px solid var(--line-strong); border-radius: 9999px; color: var(--muted); font-size: var(--text-2xs); padding: 0 var(--space-1_5); }
+.lb-steps a.lb-to, :is(.lb-steps) a[data-place] { align-items: center; color: var(--ink); display: inline-flex; gap: var(--space-1); text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
 .lb-choices { display: flex; flex-direction: column; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
-.lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
-.lb-choices li > span { color: var(--muted); font-size: var(--text-xs); }
-.lb-choices .sactions { margin: 0; }
-.lb-after .sactions button.fact.go:not([data-armed="true"]) { background: var(--bg); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); color: var(--accent); }
+.lb-choices li { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.lb-choices li > span:not(.sr) { color: var(--muted); font-size: var(--text-xs); }
+.lb-steps .sactions { margin: 0; }
+/* the outlined Go keeps a 3:1 edge on the page (WCAG 1.4.11) */
+.lb-after .sactions button.fact.go:not([data-armed="true"]) { background: var(--bg); border-color: color-mix(in oklab, var(--accent) 75%, var(--line)); color: var(--accent); }
 .lb-after .sactions button.fact.go:not([data-armed="true"]):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
+/* on a phone, a Choice's consequence keeps to three lines until its issue is the one being read */
+@media (max-width: 600px) {
+	.lb-has-open .lb-head { font-size: var(--text-lg); }
+	.lb-picks li > span:not(.sr) { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; overflow: hidden; }
+	.lb-standing.lb-has-open { padding-inline: var(--space-3); }
+}
 .lb-more .lb-choices, .lb-more .lb-open { padding-left: var(--space-3_5); }
 /* a merged Feature: the merge leads, how its last build ended is a muted line under it, and a hand-back's Open issues wait in a fold; no choices */
 .lb-standing.lb-merged { align-items: stretch; flex-direction: column; gap: var(--space-1_5); }

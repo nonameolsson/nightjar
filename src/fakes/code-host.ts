@@ -548,7 +548,9 @@ export class FakeCodeHost implements CodeHost {
 				const first = t.comments[0];
 				if (t.pull !== pull.id || t.review !== review.url || first === undefined) return [];
 				const question = readQuestion(first.body);
-				return question === null ? [] : [{ id: first.id, ...question }];
+				return question === null
+					? []
+					: [{ id: first.id, ...question, url: `${pull.url}#${first.id}` }];
 			});
 			const decisions = (this.given.get(pull.id) ?? [])
 				.flatMap((f) => {
@@ -556,7 +558,7 @@ export class FakeCodeHost implements CodeHost {
 						f.kind === 'comment' && f.author === SIGNED_IN ? readDecision(f.body) : null;
 					return decided === null || decided.review !== review.url
 						? []
-						: [{ id: f.id, ...decided }];
+						: [{ id: f.id, ...decided, url: `${pull.url}#${f.id}` }];
 				})
 				.sort((a, b) => a.number - b.number);
 			return [...threads, ...decisions];

@@ -37,7 +37,7 @@ const CHOICES: Readonly<Record<ReviewChoiceId, ReviewChoice>> = {
 
 // Give the Go's line where a person's issue is open: a Go before the reply runs the Review again, which raises the same issue, as a Review round is never given a person's issues
 export const GO_AFTER_REPLY =
-	'After you reply, where no `--watch` run acts on it: a new build acts on your reply, then runs the Review again.';
+	'Once you have replied: a new build acts on your reply, then runs the Review again.';
 
 // The choices in the order to list them: Give the Go first when every Open issue is a Session's to fix (also when none was recorded), the reply in the Review thread first when any is a person's to settle, so the question is answered before a build is spent.
 export function reviewChoices(

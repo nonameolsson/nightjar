@@ -732,7 +732,10 @@ const handedReview = {
 					consequence: 'People sign in again each week; the Ticket changes to say so.',
 					recommended: false
 				}
-			]
+			],
+			// a person's issue with no line is asked in a Decision comment, picked by commenting its number and a letter
+			decision: 1,
+			replyUrl: 'https://github.com/o/app/pull/305#issuecomment-1'
 		}
 	],
 	rounds: { used: 2, limit: 2 },

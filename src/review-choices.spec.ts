@@ -39,7 +39,7 @@ describe('reviewChoices', () => {
 	});
 
 	it('says Give the Go comes after the reply while a person’s issue waits for it', () => {
-		expect(GO_AFTER_REPLY).toMatch(/^After you reply/);
+		expect(GO_AFTER_REPLY).toMatch(/^Once you have replied/);
 	});
 
 	it('is exported for another UI through the run entry point', () => {

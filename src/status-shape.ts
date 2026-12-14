@@ -148,6 +148,10 @@ export interface OpenIssue {
 	readonly fix: 'agent' | 'person';
 	// the Choices the Review offered on a person's issue, lettered from A with the recommended one first; left out where it offered none, and of a file from before Nightjar recorded them
 	readonly choices?: readonly OpenChoice[];
+	// where a person replies to settle it, as the Code host read it back when the build handed the Feature over: its Review thread, or the Decision comment that asks it; left out where the Code host gave none
+	readonly replyUrl?: string;
+	// a Decision's number, for a person's issue with no line: it is picked by commenting the number and the letter (`1A`) on the pull request
+	readonly decision?: number;
 }
 
 // One Choice of a person's Open issue, as the build recorded it (GLOSSARY.md, Choice)
