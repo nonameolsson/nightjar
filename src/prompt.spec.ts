@@ -1142,6 +1142,10 @@ describe.each([
 			'"person" when fixing it needs a decision or a trade-off that belongs to a person'
 		);
 	});
+
+	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
+		expect(prompt()).toContain('run nothing but git diff, git log, git show and git ls-tree.');
+	});
 });
 
 describe('joinAxes', () => {
