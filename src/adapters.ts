@@ -18,7 +18,12 @@ import { CONFIG_FILE, ConfigError, type Config } from './config.js';
 import { run, type Env } from './git.js';
 import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
 import { appGh, AppTokens, tokenFor, type AppRequest } from './github/app-token.js';
-import { appSetting, loadPersonConfig, type AppSetting } from './person-config.js';
+import {
+	appSetting,
+	loadPersonConfig,
+	personConfigPath,
+	type AppSetting
+} from './person-config.js';
 import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
@@ -71,6 +76,26 @@ export interface AppReach {
 	readonly setting: AppSetting;
 	readonly tokens: AppTokens;
 	readonly repos: readonly string[];
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+// Why a Nightjar App with no `assignee` builds for nobody: its bot, `login`, is no person, and GitHub assigns no issue to it (docs/adr/0051).
+export function noAssigneeText(login: string, env: Env): string {
+	return `Nightjar acts on GitHub as ${login}, which is no person, so it cannot tell whose Features to build: set "assignee" in ${personConfigPath(env)} to your GitHub login.`;
+}
+
+// The person whose Features a run, `nightjar ui` or a Sweep's Go is for: config.json's assignee, else the login the Tracker acts as. A Tracker that acts as the Nightjar App's bot has no person to read, so the assignee alone, and none is a ConfigError; a Tracker that is not GitHub's still acts as its person beside a GitHub Code host's App.
+export async function personOf(
+	adapters: Pick<Adapters, 'tracker' | 'app'>,
+	env: Env
+): Promise<string> {
+	const { assignee } = loadPersonConfig(env);
+	if (assignee !== undefined) return assignee;
+	const me = await adapters.tracker.me();
+	if (adapters.app !== undefined && sameName(me, await adapters.app.tokens.login()))
+		throw new ConfigError(noAssigneeText(me, env));
+	return me;
 }
 
 // Another repo of the Home repo's project on its Code host.
@@ -140,8 +165,6 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(tracker.owner === undefined ? {} : { owner: tracker.owner })
 	};
 }
-
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // What building the adapters needs from this machine, shared by every kind.
 interface Machine {

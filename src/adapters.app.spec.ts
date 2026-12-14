@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { KeyObject } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { makeAdapters, type Adapters } from './adapters.js';
+import { makeAdapters, personOf, type Adapters } from './adapters.js';
 import { writeMergedNote } from './build.js';
-import type { Config } from './config.js';
+import { ConfigError, type Config } from './config.js';
 import { passingFault } from './fault.js';
 import { newRequest } from './feedback-round.js';
 import { oneEscape } from './fakes/github.js';
@@ -238,7 +238,38 @@ describe("Nightjar's words on GitHub under a Nightjar App", () => {
 	});
 });
 
+describe('personOf under a Nightjar App', () => {
+	const appOnly = async () => {
+		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', clock);
+		app.install('o/r', 42);
+		return makeAdapters(CONFIG, dir, withApp(), appSeams(app));
+	};
+
+	it("refuses with no assignee when the Tracker acts as the App's bot, naming config.json", async () => {
+		const adapters = await appOnly();
+		const fault: unknown = await personOf(adapters, withApp()).catch((f: unknown) => f);
+		expect(fault).toBeInstanceOf(ConfigError);
+		expect(String(fault)).toContain(
+			`Nightjar acts on GitHub as ${BOT}, which is no person, so it cannot tell whose Features to build: set "assignee" in ${join(dir, '.config', 'nightjar', 'config.json')}`
+		);
+	});
+
+	it("is config.json's assignee", async () => {
+		expect(await personOf(await appWorld(), withApp())).toBe('ann');
+	});
+
+	it('is the login of a Tracker that acts as its person beside the App, as one that is not GitHub’s does', async () => {
+		const adapters = await appOnly();
+		const tracker = { ...adapters.tracker, me: () => Promise.resolve('bob') };
+		expect(await personOf({ ...adapters, tracker }, withApp())).toBe('bob');
+	});
+});
+
 describe('makeAdapters without a Nightjar App', () => {
+	it('builds for the signed-in person with no assignee', async () => {
+		expect(await personOf(await personWorld(), { HOME: dir })).toBe('ann');
+	});
+
 	it("keeps the signed-in person's own words theirs: no owner, and their comment engages no draft", async () => {
 		const adapters = await personWorld();
 		expect(adapters.tracker.owner).toBeUndefined();

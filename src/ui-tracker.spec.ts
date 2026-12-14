@@ -1,11 +1,13 @@
 // The page's read of the Tracker, and what the page says for it, over a fake Tracker; no server, so it runs where no port may be bound.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { ConfigError } from './config.js';
+import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
@@ -425,6 +427,47 @@ describe('openPageTracker', () => {
 		expect(made).toEqual({ feature: '1', tickets: ['2'] });
 		expect(github.labelsOf(1)).toEqual([]);
 		expect(github.labelsOf(2)).toEqual(['ready-for-agent']);
+	});
+
+	describe('with a Nightjar App', () => {
+		const opened = (assignee?: string) => {
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: { type: 'github', repo: 'o/app' },
+					codeHost: { type: 'github', repo: 'o/app' },
+					check: 'npm test',
+					allowedCommands: ['npm test']
+				})
+			);
+			mkdirSync(join(root, 'nightjar'), { recursive: true });
+			writeFileSync(
+				join(root, 'nightjar', 'config.json'),
+				JSON.stringify(assignee === undefined ? {} : { assignee })
+			);
+			const { keyFile, publicKey } = appKey(root);
+			const app = new FakeGitHubApp(1234, publicKey);
+			app.install('o/app');
+			const github = new FakeGitHub('o/app', 'ann');
+			return openPageTracker(
+				root,
+				{ XDG_CONFIG_HOME: root, NIGHTJAR_APP_ID: '1234', NIGHTJAR_APP_KEY_FILE: keyFile },
+				{ gh: github.gh, request: app.request }
+			);
+		};
+
+		it("refuses with no assignee, as the App's bot is no person to show Features for", async () => {
+			const fault: unknown = await opened().catch((f: unknown) => f);
+			expect(fault).toBeInstanceOf(ConfigError);
+			expect(String(fault)).toContain(
+				'Nightjar acts on GitHub as nightjar-ann[bot], which is no person'
+			);
+			expect(String(fault)).toContain(`set "assignee" in ${join(root, 'nightjar', 'config.json')}`);
+		});
+
+		it("shows config.json's assignee's Features", async () => {
+			expect((await opened('ann')).person).toBe('ann');
+		});
 	});
 });
 

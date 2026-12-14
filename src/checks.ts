@@ -1,7 +1,7 @@
 // `doctor` and `init` run their checks and list each failure; a build stops at the first. Each failure says how to fix it.
 import { userInfo } from 'node:os';
 import { join, posix } from 'node:path';
-import { makeAdapters, type Adapters } from './adapters.js';
+import { makeAdapters, noAssigneeText, type Adapters } from './adapters.js';
 import {
 	accountLine,
 	keychainArgs,
@@ -20,7 +20,7 @@ import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
 import { keyFileFault } from './github/app-token.js';
-import { loadPersonConfig, personConfigPath, type PersonConfig } from './person-config.js';
+import { loadPersonConfig, type PersonConfig } from './person-config.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
 import { goFault } from './intake.js';
@@ -317,9 +317,7 @@ const appLoginCheck = check({
 			throw new Refusal(why(fault));
 		}
 		if (person.assignee === undefined) {
-			throw new Refusal(
-				`Nightjar acts on GitHub as ${login}, which is no person, so it cannot tell whose Features to build: set "assignee" in ${personConfigPath(o.env)} to your GitHub login.`
-			);
+			throw new Refusal(noAssigneeText(login, o.env));
 		}
 		// the Tracker's line names the login in a build's `checked:` line
 		return { detail: `acts as ${login}, building for ${person.assignee}`, summary: null };
