@@ -3803,6 +3803,8 @@ const SESSION_SCRIPT = joinScripts(
 const SHELL_SCRIPT = browserScript('shell');
 // the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
 const HANDBOOK_SCRIPT = browserScript('handbook');
+// a term's definition beside the word, where an Article links one (src/browser/term-popover.ts, ADR 0053)
+const TERM_SCRIPT = browserScript('term-popover');
 
 // A page of its own, in the Board's stylesheet: the sidebar every page has, and what the page shows. `events` is where a live page gets its content again, `scripts` what it runs to take it (each in a tag of its own), and `place` which entry of the sidebar it is.
 function shell(
@@ -4770,7 +4772,8 @@ export function handbookPage(
 				HANDBOOK_SEARCH: got.search,
 				...docsSearch.SEARCH_FUNCTIONS
 			}),
-			HANDBOOK_SCRIPT
+			HANDBOOK_SCRIPT,
+			TERM_SCRIPT
 		]
 	});
 	return { status: got.status, page };

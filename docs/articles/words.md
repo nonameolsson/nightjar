@@ -1,10 +1,10 @@
 # Words you'll meet
 
-Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in `nightjar ui`, so here they are in plain language. The full list is in [GLOSSARY.md](../../GLOSSARY.md).
+Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in `nightjar ui`, so here they are in plain language. On the docs site and in the Handbook of `nightjar ui`, each of these words has a dotted underline the first time a section uses it: point at it, focus it or tap it to see what it means, and follow it to land on its entry here. Your browser's Back button returns you to where you were reading. A word you have looked up before turns quieter, so the new ones stand out. The full list is in [GLOSSARY.md](../../GLOSSARY.md).
 
 ## The story in one paragraph
 
-You write a **Feature**, split into **Tickets**, on your **Tracker**. You give it the **Go**. Nightjar starts a **Session** of the **Coding agent** for each Ticket, runs your **Check**, and opens one draft pull request on the **Code host**. A **Status note** on the Feature tells you what happened and what to do next. If you read nothing else, read this paragraph and the Signals table.
+You write a **Feature**, split into **Tickets**, on your **Tracker**. You give it the **Go**. Nightjar starts a **Session** of the **Coding agent** for each Ticket, runs your **check**, and opens one draft pull request on the **Code host**. A **Status note** on the Feature tells you what happened and what to do next. If you read nothing else, read this paragraph and the Signals table.
 
 ## The work
 
@@ -12,6 +12,7 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 - **Ticket**: one small step of a Feature, written as a sub-issue (a child work item on Azure DevOps). Nightjar builds each Ticket as one commit.
 - **Lone issue**: an issue with no sub-issues. Nightjar builds it as a Feature of one Ticket. Handy for small jobs.
 - **Build order**: the order Nightjar builds a Feature's Tickets in. Tickets that block others come first.
+- **Sweep**: one change meant for many repos, written as an issue one level above a Feature. Nightjar makes one Feature under it for each repo it lists. See [One Feature, many repos](many-repos.md).
 
 ## Where things are
 
@@ -19,11 +20,13 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 - **Code host**: where the branch is pushed and the draft pull request opens: GitHub or Azure Repos. It can differ from the Tracker.
 - **Coding agent**: the program that writes the code. Today that is Claude Code.
 - **Session**: one run of the Coding agent on one piece of work, such as one Ticket.
-- **Check**: your repo's own command, such as `make check` or `npm test`, that says whether the work is good. Nightjar runs it after every Ticket.
+- **check**: your repo's own command, such as `make check` or `npm test`, that says whether the work is good. Nightjar runs it after every Ticket.
 
 ## Steering: Signals
 
-A **Signal** is a mark on a Feature or Ticket. On GitHub it is a label; on Azure DevOps, a tag. You and Nightjar steer a build with them.
+- **Signal**: a mark on a Feature or Ticket. On GitHub it is a label; on Azure DevOps, a tag. You and Nightjar steer a build with them.
+- **Go**: the Signal you put on a Feature to say "build this".
+- **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The Status note names it, with what to do next.
 
 | Signal        | Default name      | Who puts it on | What it means                                  |
 | ------------- | ----------------- | -------------- | ---------------------------------------------- |
@@ -42,18 +45,47 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Shelf**: your Features with no Signal yet: work you could give the Go.
 - **Slot**: one place in a run for one Feature. A run has one Slot unless you ask for more.
 - **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: what it is doing and what you should do next.
-- **Logbook**: everything Nightjar did on a Feature, kept on your machine.
-- **Transcript**: everything the Coding agent said and did in one Session, in order, kept on your machine.
+- **Logbook**: everything Nightjar did on a Feature, kept on your machine. See [The Logbook](logbook.md).
+- **Transcript**: everything the Coding agent said and did in one Session, in order, kept on your machine. See [The Logbook](logbook.md#a-sessions-page).
 - **Tool call**: one thing the Coding agent did in a Session, such as running a command or editing a file, with what came back.
-- **Daily limit**: how much Nightjar may spend in a day in one repo. $60 unless you set another.
-- **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own.
-- **Retry**: a build that stopped because GitHub or the network could not be reached. Nightjar puts the Go back on and tries again on its own, 5 and then 15 minutes later, and tells you on the Feature. After the third such stop in a row it hands the Feature to you with needs info.
+- **Daily limit**: how much Nightjar may spend in a day in one repo. $60 unless you set another. See [Limits](limits.md).
+- **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own. See [Limits](limits.md#when-the-run-pauses).
+- **Fleet**: the view of `nightjar ui` that lists your Features still in play, in every repo, with each one's Builds. See [The Fleet](fleet.md).
+- **Measures**: the view of `nightjar ui` that says how well the factory has worked over the last days, and what to change first. See [Measures](measures.md).
+- **Steps bar**: the row of segments on a Feature's card in `nightjar ui`, one for each stage of its latest build, from the Preflight to the Feedback, each marked passed, failed, running or not reached.
+- **Retry**: Nightjar trying again on its own when a build stopped because GitHub or the network could not be reached. It puts the Go back on and tries again on its own, 5 and then 15 minutes later, and tells you on the Feature. After the third such stop in a row it hands the Feature to you with needs info.
+
+## Building and checking
+
+- **Build**: one attempt at one Feature: the work that starts at the Go, or a fix Nightjar starts on its own draft. Its Sessions are in the Feature's Logbook.
+- **Preflight**: a Session before the first Ticket that reads the Feature and says whether it can be built, changing nothing. Off unless you switch it on. See [Check a Feature before the Go](preflight.md).
+- **fix round**: a Session that goes back to the work while the check is red, with the check's report.
+- **quick round**: like a fix round, but for your quick command, such as a typecheck, which runs before the check.
+- **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own.
+- **Helper**: a named piece of work the Coding agent may hand off inside a Session, with its own instructions. It stays inside that Session's sandbox.
+- **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Proof](proof.md).
+- **Base run**: your check, run once on the code the Feature started from, to tell the Feature's failing tests from ones that already failed. See [When the check is red](red-check.md).
+- **Review**: two Sessions of the Coding agent that read the Feature's whole change after the last Ticket, before the draft opens: one for Standards and one for Spec. What they find goes to a Review round, or to you.
+- **Standards**: the half of the Review that checks the change against your repo's rules, such as `CODING_STANDARDS.md` and `CLAUDE.md`. It never sees the Feature.
+- **Spec**: the half of the Review that checks the change against the Feature and its Tickets: does the code do what they ask, and is it tested?
+- **Review round**: a Session that fixes what the Review found, after which the Review reads again.
+- **Choice**: one of the ways the Review offers to settle a question only you can answer. You pick one by replying with its letter.
+- **Tripwire**: a change no Ticket asked for to a file that judges your branch, such as your test config, CI or lint rules. Nightjar's own code spots it, and the Feature waits for you. See [Tripwires](pull-request.md#tripwires).
+- **Feedback**: what you or a check said on the draft pull request: a review comment, a review, or a failed check.
+- **Feedback round**: a Session that answers the Feedback on the draft when you give the Go again.
+- **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check.
+- **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under `--watch`, where you turn it on.
+- **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under `--watch`, where you turn it on.
 
 ## Extras
 
 - **Workflow**: extra Steps a repo adds to a build, chosen per Feature. See [Workflows](workflows.md).
-- **Step**: one instruction in a Workflow, given to the Coding agent after each Ticket or after all of them.
-- **Source**: something that makes Features with nobody writing them, such as an alert or a schedule. See [Going further](going-further.md).
+- **Step**: one instruction in a Workflow, given to the Coding agent after each Ticket or after all of them. See [Workflows](workflows.md).
+- **Source**: something that makes Features with nobody writing them, such as an alert or a schedule. See [Make Features from Sources](sources.md).
+- **Exploration**: a Session that finds an issue's cause and posts it as one comment, building nothing. The explore Signal starts one.
+- **Retro**: a Session you start that reads the last 30 days of failures and proposes fixes to your repo's guidance. See [Learn from failures](retro.md).
+- **Survey**: a Session you start that ranks up to five refactors of code that is hard to change. See [Find code that is hard to change](survey.md).
+- **Case file**: everything Nightjar knows about one stuck Feature, as one document to paste into a conversation.
 
 ## AI-coding words
 
@@ -61,10 +93,10 @@ These are not Nightjar's own words, but these Articles and `nightjar ui` use the
 
 - **Model**: the AI that the Coding agent runs on, such as `sonnet` or `opus`. You set one for every Session, and a Ticket can pick its own.
 - **Effort**: how hard the model thinks before it answers. More effort costs more and works better on hard Tickets.
-- **Token**: the unit a model reads and writes, roughly a word. What a Session costs is counted in tokens.
+- **token**: the unit a model reads and writes, roughly a word. What a Session costs is counted in tokens.
 - **Context window**: everything the model can see at once. A Ticket's Session starts with an empty one, which is why a Ticket must say all it needs.
-- **Sandbox**: the walled-off place a Session runs in, with no network. The Coding agent can change the Feature's own copy of your repo there, and nothing else.
-- **Skill**: a packaged set of instructions the Coding agent loads when a task needs it. A Workflow Step can name one, such as `/impeccable`.
+- **sandbox**: the walled-off place a Session runs in, with no network. The Coding agent can change the Feature's own copy of your repo there, and nothing else.
+- **skill**: a packaged set of instructions the Coding agent loads when a task needs it. A Workflow Step can name one, such as `/impeccable`.
 - **CLAUDE.md** or **AGENTS.md**: a file in your repo that every Session reads first: your project's standing brief to the Coding agent.
 - **AFK**: away from keyboard. Nightjar's way of working: you give the Go and leave, and it builds unattended.
 
@@ -78,7 +110,7 @@ If you know the AI Coding Dictionary, these are the words Nightjar uses in their
 | ticket            | **Ticket**, built as one commit.                                            |
 | session           | **Session**, always one run on one piece of work.                           |
 | subagent          | **Helper**.                                                                 |
-| automated check   | **Check**.                                                                  |
+| automated check   | **check**.                                                                  |
 | automated review  | **Review**.                                                                 |
 | software factory  | Nightjar itself.                                                            |
 

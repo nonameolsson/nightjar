@@ -217,6 +217,27 @@ describe('a page of the Handbook', () => {
 		expect(none.main).toContain('The Articles installed with Nightjar could not be read.');
 	});
 
+	it('links the first use of a term in each section to its definition in the Handbook, keeping the way back', () => {
+		const got = handbookPage(book, 'pull-request', '/#board');
+		const tripwires = got.main.slice(got.main.indexOf('id="tripwires"'));
+		expect(tripwires).toContain(
+			'<a href="/handbook/words?from=%2F%23board#term-ticket" class="term" aria-describedby="def-term-ticket">Ticket</a>'
+		);
+		expect(got.main).toContain('<div class="term-defs" hidden>');
+		expect(got.main).toContain('<p id="def-term-ticket"><strong>Ticket</strong>:');
+		// the page its definition's See names explains Tripwire in full, so it links none of its uses
+		expect(got.main).not.toContain('#term-tripwire');
+	});
+
+	it("gives each definition its anchor on Words you'll meet, whose entries link the other terms they use on the page itself", () => {
+		const got = handbookPage(book, 'words', '/');
+		expect(got.main).toContain(
+			'<li id="term-tripwire"><strong>Tripwire</strong>: a change no <a href="#term-ticket" class="term">Ticket</a> asked for'
+		);
+		expect(got.main).not.toContain('aria-describedby');
+		expect(got.main).not.toContain('term-defs');
+	});
+
 	it("shows a picture of the page as a link to the docs site's copy, as the page loads no image from elsewhere", () => {
 		const got = handbookPage(book, 'run', '/');
 		expect(got.main).toContain(

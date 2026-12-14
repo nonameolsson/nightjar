@@ -2064,6 +2064,9 @@ describe('nightjar ui board', () => {
 		// its sidebar in place of the page's, and no ? of its own
 		expect(page).not.toContain('<nav class="side" aria-label="Views and pages">');
 		expect(page).not.toContain('class="how-open"');
+		// a term's link, and the script that shows its definition by the word (src/browser/term-popover.ts)
+		expect(page).toContain('class="term" aria-describedby="def-term-');
+		expect(page).toContain("closest('a.term')");
 		// the index is the Handbook, as its sidebar link names it, whatever the docs site calls its front page
 		const index = (await get('/handbook')).text;
 		expect(index).toContain('<h1 id="the-nightjar-guide">Handbook</h1>');

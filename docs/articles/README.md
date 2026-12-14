@@ -14,7 +14,7 @@ How it works:
 
 Nightjar never merges, never closes your issues by hand, and never starts work you did not give the Go.
 
-New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language.
+New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language. A word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
 
 ## Get started
 
