@@ -12,7 +12,7 @@
 .lb-open li { line-height: 1.5; max-width: 72ch; overflow-wrap: anywhere; }
 .lb-open b { font-weight: 600; margin-right: var(--space-1); }
 .lb-open li > code { color: var(--muted); display: block; font-size: var(--text-xs); margin-top: var(--space-0_5); width: fit-content; }
-.lb-rounds, .lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
+.lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 .lb-note .pf { margin-right: var(--space-1); }
 .lb-has-open .lb-note { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .lb-has-open .lb-note + .lb-note { margin-top: calc(var(--space-2) * -1); }
