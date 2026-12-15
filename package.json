@@ -78,6 +78,7 @@
 		"leaks": "tsx scripts/leak-check.ts",
 		"pack:check": "tsx scripts/pack-install.ts",
 		"changelog:check": "tsx scripts/changelog-check.ts",
+		"changelog:release": "tsx scripts/changelog-release.ts",
 		"docs:check": "tsx scripts/docs-check.ts",
 		"specs:check": "tsx scripts/specs-changed.ts",
 		"design:check": "tsx scripts/design-moves.ts",

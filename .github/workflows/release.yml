@@ -41,11 +41,27 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       # Record the released version on main (pushes with the RELEASE_DEPLOY_KEY deploy key, which the Main ruleset lets bypass),
       # with the release's surface in docs/articles/reference/released.json, and the reference Articles marking what it lacks as Unreleased.
+      # The same commit stamps `Version:` into the CHANGELOG.md entries the tag holds with none (a prerelease stamps nothing), and every release's notes open with those entries.
       - name: Bump package.json on main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # The surface is the tag's, which is what was published: main may already hold what merged after the tag.
           npm run reference -- --released
           cp docs/articles/reference/released.json "$RUNNER_TEMP/released.json"
+          # The entries are the tag's too: one merged after the tag is in no release yet and stays Unreleased.
+          npm run --silent changelog:release -- --unreleased > "$RUNNER_TEMP/anchors.json"
+          npm run --silent changelog:release -- --notes --anchors "$RUNNER_TEMP/anchors.json" > "$RUNNER_TEMP/notes.md"
+          # The notes go ahead of the list GitHub generated; with no entry the body stays as it is. A re-run finds its notes already there and adds none.
+          if [ -s "$RUNNER_TEMP/notes.md" ]; then
+            gh api "repos/${{ github.repository }}/releases/${{ github.event.release.id }}" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+            if [ "$(head -c "$(wc -c < "$RUNNER_TEMP/notes.md")" "$RUNNER_TEMP/body.md")" = "$(cat "$RUNNER_TEMP/notes.md")" ]; then
+              echo "the release notes already hold the entries"
+            else
+              { cat "$RUNNER_TEMP/notes.md"; printf '\n'; cat "$RUNNER_TEMP/body.md"; } > "$RUNNER_TEMP/release-body.md"
+              gh api -X PATCH "repos/${{ github.repository }}/releases/${{ github.event.release.id }}" -F body=@"$RUNNER_TEMP/release-body.md"
+            fi
+          fi
           git fetch origin main
           git checkout -f -B main origin/main
           # Only the version and the surface change: copying the tag's other files over main would undo what merged after the tag (a dependency, say).
@@ -54,9 +70,13 @@ jobs:
           npm ci
           cp "$RUNNER_TEMP/released.json" docs/articles/reference/released.json
           npm run reference
+          # Only the anchors read from the tag, and only for a release: a prerelease (v1.2.3-rc.1) stamps nothing, so the release after it lists those entries again.
+          if [[ "$TAG" != *-* ]]; then
+            npm run --silent changelog:release -- --stamp "${TAG#v}" --anchors "$RUNNER_TEMP/anchors.json"
+          fi
           if git diff --quiet; then echo "main already at ${TAG#v}"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/articles/reference/released.json docs/articles/reference/*.md
+          git add CHANGELOG.md docs/articles/reference/released.json docs/articles/reference/*.md
           git commit -am "Release ${TAG#v}"
           git push origin main
