@@ -61,7 +61,6 @@
 .entry[hidden], .band [hidden] { display: none; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: var(--space-1_5); width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.band .entry.merged .now .label::before { border-radius: 50%; }
 /* Your move: flat rows, as Linear lists issues, in a few families of Cause, each a head of its icon on a tile of its hue, its name and its count pill in that hue, over its rows; each row leads with its own Cause's icon in the family's hue and says its Cause's label in that hue, so a long list reads as a few coloured groups before a word is read */
 .causes { display: grid; gap: var(--space-6); padding: var(--space-1_5) 0 0; }
 .causes:has(.yrow) { margin-top: var(--space-3); padding: 0; }

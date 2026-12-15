@@ -3564,7 +3564,7 @@ describe('nightjar ui audit fixes', () => {
 				.split(' {')[1]
 				?.replace(/var\(--[a-z0-9-]+\)/g, 'C')
 		);
-		// the five differ from each other, and from Merged's plain dot
+		// the five differ from each other, and from the plain dot that Merged's check (drawn in fleet.css, held in ui-style.spec.ts) replaces
 		expect(new Set([...forms, rule(sheet, '.tab::before')]).size).toBe(6);
 		for (const f of forms) expect(f).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
 	});

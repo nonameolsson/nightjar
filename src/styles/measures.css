@@ -171,7 +171,6 @@
 .stage[data-shape="pull"] { --h: var(--built); }
 .stage[data-shape="pull"] .shape { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .stage[data-shape="merged"] { --h: var(--ink); }
-.stage[data-shape="merged"] .shape { border-radius: 50%; }
 .stage[data-shape="waiting"] { --h: var(--ask); }
 /* turned, the 8px diamond spans 11.3px: its margin keeps its points inside the column */
 .stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 8px; }

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CAUSE_FAMILIES, CAUSES } from './cause.js';
+import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { VIEWS } from './ui-views.js';
 import { SHEETS, STYLE } from './ui-style.js';
 
@@ -346,6 +347,85 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain(
 			'.now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }'
 		);
+	});
+
+	it('draws a Build’s state as a line glyph and Merged as a bare check, so a filled shape says a Standing and no Standing wears the “you” disc', () => {
+		const rule = (selector: string) =>
+			STYLE.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+		// the glyph is a mask on the mark's ::before, so the box keeps the latest Build's ring
+		expect(rule('.bmark::before')).toContain('mask: var(--glyph) center / 100% 100% no-repeat;');
+		expect(rule('.bmark')).toContain('border-radius: 50%;');
+		const glyphs = Object.keys(BUILD_STATE_WORDS).map((state) => {
+			const line = rule(`.bmark[data-bstate="${state}"]`);
+			// a Standing is told by a gradient, a clip or a turn; a Build's mark by its stroke
+			expect(line, state).not.toMatch(/gradient|clip-path|rotate\(|border/);
+			return /--glyph: (url\("data:image\/svg\+xml,[^"]*"\))/.exec(line)?.[1];
+		});
+		expect(glyphs.every((g) => g !== undefined)).toBe(true);
+		expect(new Set(glyphs).size).toBe(Object.keys(BUILD_STATE_WORDS).length);
+		// the latest Build's ring is a circle round any glyph, with no turned mark to offset it
+		expect(STYLE).not.toMatch(/\.bmark\[data-bstate="handedBack"\] \{ outline-offset/);
+		expect(rule('.fleet .buildrun [data-last] .bmark')).toContain(
+			'outline: 1.5px solid var(--ink)'
+		);
+		// Merged's mark everywhere a Standing is drawn is one check in Ink, not a disc
+		const merged = [
+			'.mat[data-state="merged"] .tab::before',
+			'tr:is([data-group="merged"], [data-state="merged"]) .gm',
+			'.band .entry.merged .now .label::before',
+			'.overview section#merged > h2::before',
+			'.stage[data-shape="merged"] .shape',
+			'.prk.merged'
+		];
+		const check = STYLE.split('\n').find((l) => l.startsWith(`${merged.join(', ')} {`)) ?? '';
+		expect(check).toContain(
+			'background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,'
+		);
+		expect(check).toContain("%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E");
+		expect(check).not.toContain('circle');
+		// it comes after each sheet's own disc, so it outranks them at equal weight
+		for (const disc of [
+			'.tab::before',
+			'.gm',
+			'.band .entry:is(.pull, .merged) .now .label::before',
+			'.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2::before',
+			'.shape',
+			'.prk'
+		]) {
+			const at = STYLE.indexOf(`\n${disc} {`);
+			expect(at, disc).toBeGreaterThanOrEqual(0);
+			expect(STYLE.indexOf(check), disc).toBeGreaterThan(at);
+		}
+		expect(STYLE).not.toMatch(/\.prk\.merged \{[^}]*border-radius: 50%/);
+		expect(rule('.mover.you .mv')).toContain('background: var(--ink); border-radius: 50%;');
+	});
+
+	it('lists every Build state once in DESIGN.md’s Marks table, with a shape that no other mark has, and Merged’s check apart from the “you” disc', () => {
+		const design = readFileSync(new URL('../DESIGN.md', import.meta.url), 'utf8');
+		const rows = design
+			.split('\n')
+			.filter((l) => /^\| .* \|$/.test(l) && !l.startsWith('| ---') && !l.startsWith('| Mark |'))
+			.map((l) =>
+				l
+					.split('|')
+					.slice(1, -1)
+					.map((c) => c.trim())
+			);
+		const shape = (mark: string, kind: string) =>
+			rows.filter(([m, k]) => m === mark && k === kind).map(([, , s]) => s);
+		const others = (kind: string) => rows.filter(([, k]) => k !== kind).map(([, , s]) => s);
+		const builds = Object.values(BUILD_STATE_WORDS).map((word) => shape(word, 'Build'));
+		for (const found of builds) expect(found).toHaveLength(1);
+		const buildShapes = builds.map(([s]) => s);
+		expect(new Set(buildShapes).size).toBe(buildShapes.length);
+		// each Build state's shape differs from every Standing, mover, Ticket, trouble and pull request mark
+		for (const s of buildShapes) expect(others('Build')).not.toContain(s);
+		expect(shape('Merged', 'Standing')).toEqual(['bare check']);
+		expect(shape('you', 'Mover')).toEqual(['filled disc']);
+		expect(shape('Merged', 'Pull request')).toEqual(shape('Merged', 'Standing'));
+		// every Standing has its row
+		for (const word of ['Shelf', 'Queue', 'Building', 'Waiting on you', 'Pull request', 'Merged'])
+			expect(shape(word, 'Standing'), word).toHaveLength(1);
 	});
 
 	it('sets a pull request’s facts that stand in the way on their hue’s wash in Ink, the mark in the hue, and gives each Standing’s head row in the Table its own mark', () => {
