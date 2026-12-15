@@ -1574,6 +1574,64 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 	});
 });
 
+// Azure Repos: the run reaches every repo of its Home repo's project (docs/adr/0022)
+describe('nightjar doctor where the run reaches the other repos of its project', () => {
+	const HOME_REPO = 'contoso/Fabrikam/app';
+	const OTHER = 'contoso/Fabrikam/other-app';
+	// a machine whose ~/.nightjar/repos.json records another repo of the project, as a run that built there leaves it; the process's home is the machine's, where the dry run once read the record
+	function recorded() {
+		m = machine();
+		m.writeConfig(GITHUB);
+		const home = m.env.HOME ?? '';
+		mkdirSync(join(home, '.nightjar'), { recursive: true });
+		writeFileSync(
+			join(home, '.nightjar', 'repos.json'),
+			JSON.stringify({ repos: [{ name: OTHER, root: join(home, 'other-app') }] })
+		);
+		vi.stubEnv('HOME', home);
+		const tracker = new FakeTracker('ann');
+		tracker.add({
+			id: '20',
+			title: 'No line',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: 'Words.'
+		});
+		const adapters = fromPartial<Adapters>({
+			tracker,
+			codeHost: new FakeCodeHost(),
+			repoName: HOME_REPO,
+			sibling: () => fromPartial({})
+		});
+		return { tracker, ready: { adapters, assignee: 'ann', config: loadConfig(m.root) } };
+	}
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('would build a Feature with no Repo line though repos.json records another repo of the project', async () => {
+		const { ready } = recorded();
+		await dryRunReady(ready);
+		expect(out).toEqual(['nightjar: would build #20 No line (a lone issue)']);
+	});
+
+	it('would skip a Feature with no Repo line while a Feature with the Go names another repo of the project', async () => {
+		const { tracker, ready } = recorded();
+		tracker.add({
+			id: '21',
+			title: 'Elsewhere',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: '**Repo:** other-app'
+		});
+		await dryRunReady(ready);
+		expect(out).toEqual([
+			`nightjar: would build #21 Elsewhere (a lone issue) in ${OTHER}`,
+			'nightjar: would skip #20 No line: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+		]);
+	});
+});
+
 describe('nightjar doctor and Explorations', () => {
 	const ready = (tracker: Adapters['tracker']) => {
 		m = machine();

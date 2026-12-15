@@ -26,8 +26,6 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface, and #1146/#1147 only the optional `NightjarDraft.author` field and the optional `requestReview` method; `nightjarPulls`, the one behaviour its spec holds, is unchanged by any of them. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts, the Review threads contract, and the build, queue and GitHub Code host specs of review requests cover what uses them.',
 	'src/doctor-feature.ts':
 		'#612 only dropped the `recorded` field from the RepoReach it builds; the decision moved to manyRepos, which src/repo-line.spec.ts, src/queue.spec.ts and src/many-repos.spec.ts hold.',
-	'src/doctor.ts':
-		'#612 only dropped the `recorded` field (and the env it read for it) from the RepoReach it builds; the decision moved to manyRepos, which src/repo-line.spec.ts, src/queue.spec.ts and src/many-repos.spec.ts hold.',
 	'src/repos.ts':
 		'#612 only dropped the `recorded` field from RunRepos.reach; recordedRepos still serves known() and the ledger read, and the decision moved to manyRepos, held by src/repo-line.spec.ts and src/many-repos.spec.ts.',
 	'src/limit.ts':
