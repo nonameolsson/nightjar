@@ -93,7 +93,7 @@ Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts ag
 claude mcp add nightjar -- nightjar mcp
 ```
 
-With Nightjar as a dev dependency and no global install, add it with `npx --no-install`, which finds `node_modules/.bin` and downloads nothing:
+With Nightjar as a dev dependency and no global install, add it through `npx --no-install` ([In Claude Code](install.md#in-claude-code) says why):
 
 ```bash
 claude mcp add nightjar -- npx --no-install nightjar mcp
