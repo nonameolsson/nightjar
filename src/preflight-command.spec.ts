@@ -110,6 +110,22 @@ describe('nightjar preflight', () => {
 		expect(b.said.join('\n')).toContain('ready-for-agent');
 	});
 
+	it('says what the worktree opening set aside, under the Feature', async () => {
+		const b = bench(answering({ answer: 'buildable' }));
+		const open = b.deps.openWorktree;
+		const deps: PreflightOnlyDeps = {
+			...b.deps,
+			openWorktree: (root, worktrees, branch, baseBranch, env, say) => {
+				say?.('/w/1-documents was no git worktree, so it is set aside as /w/.set-aside/x');
+				return open(root, worktrees, branch, baseBranch, env, say);
+			}
+		};
+		await runPreflightOnly(deps, b.setup, '1');
+		expect(b.said).toContain(
+			'#1: /w/1-documents was no git worktree, so it is set aside as /w/.set-aside/x'
+		);
+	});
+
 	it('changes no Signal and posts no comment, whatever it answers', async () => {
 		const b = bench(answering({ answer: 'out of reach', reason: 'micromark is not installed.' }));
 		await runPreflightOnly(b.deps, b.setup, '1');

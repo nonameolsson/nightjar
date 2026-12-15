@@ -952,7 +952,8 @@ async function startFeature(
 		setup.worktrees,
 		branch,
 		base?.branch ?? setup.baseBranch,
-		setup.env
+		setup.env,
+		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
 	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
 	if ((await tree.cutNote()) === null) await catchUpMerged(deps, tree, id);
@@ -5463,7 +5464,8 @@ async function openRevisit(
 		setup.worktrees,
 		draft.branch,
 		base(feature, setup),
-		setup.env
+		setup.env,
+		(line) => deps.say(`${hash(feature.id)}: ${line}`)
 	);
 	if (!(await tree.toRemote())) {
 		return leftAlone(deps, draft.pull, 'its branch here holds commits the Code host lacks');

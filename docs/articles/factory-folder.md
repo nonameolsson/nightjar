@@ -4,6 +4,8 @@ What Nightjar keeps on disk in each repo, and where its worktrees live.
 
 Add `.factory/` to the repo's `.gitignore`. Nightjar never touches your checkout: it builds in worktrees under `~/.nightjar/worktrees/`, with one base worktree per repo, `.base`, where a [Base run](red-check.md) checks a base commit.
 
+A Feature's folder there that git no longer knows as a worktree (its `.git` file is gone, as when `git worktree remove --force` ran while a Build wrote in it) does not stop the next Build. Nightjar moves the folder whole to `~/.nightjar/worktrees/<repo>-<hash>/.set-aside/<folder>-<time>`, says so in the run's output, and makes the worktree again from the branch. Delete the set-aside folder when you no longer need it.
+
 ## The run
 
 - **`status.json`**: what Nightjar is doing now and what it did last. It is rewritten at every change.

@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1295,6 +1303,61 @@ describe('the git worktree setup', () => {
 	});
 });
 
+describe('a worktree folder that git no longer knows', () => {
+	let n = 0;
+	// a worktree on a branch of its own whose folder then lost its `.git` file, as a `git worktree remove --force` leaves it when a Build writes in the folder again
+	const broken = async () => {
+		const world = { worktrees: join(repo, `lost-worktrees-${String((n += 1))}`) };
+		const branch = `factory/lost-${String(n)}`;
+		const say: string[] = [];
+		const open = () =>
+			openWorktree(join(repo, 'app'), world.worktrees, branch, 'main', env, (l) => say.push(l));
+		const tree = await open();
+		const folder = tree.at.folder;
+		rmSync(join(folder, '.git'));
+		for (const dir of ['.factory', 'node_modules', 'src']) {
+			mkdirSync(join(folder, dir), { recursive: true });
+			writeFileSync(join(folder, dir, 'kept.txt'), `${dir}\n`);
+		}
+		return { open, tree, folder, say, world };
+	};
+
+	it('names the folder in the fault of a git command that fails in it', async () => {
+		const { tree, folder } = await broken();
+		await expect(tree.head()).rejects.toThrow(`git rev-parse failed in ${folder}: `);
+	});
+
+	it('is set aside whole and made a worktree again, so the Build goes on', async () => {
+		const { open, folder, say, world } = await broken();
+
+		const again = await open();
+
+		expect(again.at.folder).toBe(folder);
+		expect(inTree(again, 'rev-parse', '--show-toplevel')).toMatch(/lost-\d+$/);
+		expect(await again.changed()).toEqual([]);
+		expect(existsSync(join(folder, 'src'))).toBe(false);
+		const shelf = join(world.worktrees, '.set-aside');
+		const [moved, ...others] = readdirSync(shelf);
+		expect(others).toEqual([]);
+		expect(moved).toMatch(/^lost-\d+-/);
+		for (const dir of ['.factory', 'node_modules', 'src']) {
+			expect(existsSync(join(shelf, moved ?? '', dir, 'kept.txt'))).toBe(true);
+		}
+		expect(say).toHaveLength(1);
+		expect(say[0]).toContain(folder);
+		expect(say[0]).toContain(join(shelf, moved ?? ''));
+	});
+
+	it('is set aside under a name of its own each time', async () => {
+		const { open, folder, world } = await broken();
+		await open();
+		rmSync(join(folder, '.git'));
+		writeFileSync(join(folder, 'again.txt'), 'x\n');
+		await open();
+		expect(readdirSync(join(world.worktrees, '.set-aside'))).toHaveLength(2);
+	});
+});
+
 describe('the base worktree', () => {
 	const root = () => join(repo, 'app');
 	const folders = () => join(repo, 'base-worktrees');
@@ -1439,7 +1502,7 @@ describe('the git worktree merging its base', () => {
 		const tree = await world.open('/unused', world.worktrees, 'factory/refused', 'main', {});
 		inTree(tree, 'checkout', '-q', '--orphan', 'unrelated');
 		inTree(tree, 'commit', '-q', '--allow-empty', '-m', 'Unrelated');
-		await expect(tree.mergeBase()).rejects.toThrow('git merge failed');
+		await expect(tree.mergeBase()).rejects.toThrow('git merge failed in ');
 	});
 });
 
