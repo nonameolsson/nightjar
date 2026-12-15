@@ -27,6 +27,8 @@
 	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
 	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
 	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
+	/* a Standing's head in the Table folds its rows, a 44px target as the rest of the page's (Laws of UX: Fitts's Law) */
+	.table .gfold { min-height: 44px; }
 }
 @media (max-height: 480px), (max-width: 400px) {
 	body { height: auto; overflow: visible; }

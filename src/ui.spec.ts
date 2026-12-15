@@ -293,8 +293,11 @@ describe('nightjar ui page', () => {
 			expect(cardOf(page, 'Exports')).not.toContain('est.');
 			expect(cardOf(page, 'Reports')).not.toContain('est.');
 			const rows = (page.split('<tbody>')[1] ?? '').split('<tr');
-			expect(rows.find((r) => r.includes('Saved filters'))).toContain('est.');
-			expect(rows.find((r) => r.includes('Exports'))).not.toContain('est.');
+			// the Table's row says it by a "~" and words for a screen reader, so its figure lines up with the run times
+			expect(rows.find((r) => r.includes('Saved filters'))).toContain(
+				'<time class="est" title="estimated"><span aria-hidden="true">~</span>13m 30s</time><span class="sr">, estimated</span>'
+			);
+			expect(rows.find((r) => r.includes('Exports'))).not.toContain('estimated');
 		});
 
 		it('counts only the Tickets not built yet, and gives none when all are', async () => {
@@ -1068,6 +1071,16 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).toContain('<p class="causelabel">Machine problem</p>');
 			expect(card).toContain('<i class="egg need"></i><span>what to do</span></button>');
 			expect(card).not.toContain('last build failed');
+			// the Table's row says it in the same words, not the Signal's name
+			const row =
+				(await read())
+					.split('<div class="table">')[1]
+					?.split('data-id="4"')[1]
+					?.split('</tr>')[0] ?? '';
+			expect(row).toContain(
+				'<span class="clip" title="Machine problem: git commit failed: error: 1Password: agent returned an error">'
+			);
+			expect(row).not.toContain('needs info');
 			expect(card).toContain(
 				'<li>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox).</li>'
 			);
@@ -2882,6 +2895,9 @@ describe('nightjar ui Table', () => {
 		}));
 		// the line under the filters that says how many rows show
 		const shown = { textContent: '' };
+		// the line a filter that matches nothing shows, and the folded filters' count of what is on
+		const none = { hidden: true };
+		const fon = { textContent: '' };
 		let message: ((e: { data: string }) => void) | undefined;
 		const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
 		// the page's URL, whose # names the view
@@ -2893,6 +2909,8 @@ describe('nightjar ui Table', () => {
 			chips,
 			picks,
 			shown,
+			none,
+			fon,
 			focused: () => focused,
 			panels,
 			location,
@@ -2913,7 +2931,11 @@ describe('nightjar ui Table', () => {
 											? picks
 											: sel === '[data-shown]'
 												? [shown]
-												: []
+												: sel === '[data-none]'
+													? [none]
+													: sel === '[data-fon]'
+														? [fon]
+														: []
 					},
 					localStorage: {
 						getItem: (k: string) => store[k] ?? null,
@@ -2932,7 +2954,7 @@ describe('nightjar ui Table', () => {
 			},
 			click: (
 				item: { dataset: Record<string, string> },
-				attr: 'sort' | 'chip' | 'pick' | 'goto' | 'gfold'
+				attr: 'sort' | 'chip' | 'pick' | 'goto' | 'gfold' | 'clear'
 			) =>
 				panels.onclick?.({
 					target: {
@@ -3087,6 +3109,38 @@ describe('nightjar ui Table', () => {
 		again.load();
 		expect(ids(again)).toEqual(['32']);
 		expect(again.picks.map((p) => p.dataset['on'])).toEqual(['false', 'false', 'true', 'false']);
+	});
+
+	it('says when the filters match nothing, clears them from there, and counts what is on for the folded filters', async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		const table = await tableHtml();
+		expect(table).toContain(
+			'<p class="empty" data-none hidden>No Feature matches these filters. <button type="button" class="act" data-clear>Clear filters</button></p>'
+		);
+		expect(table).toContain(
+			'<div class="chips" role="group" aria-label="Standing"><span class="chips-label">Standing</span>'
+		);
+		const store: Record<string, string> = {};
+		const s = sandbox(page, store);
+		s.load();
+		expect(s.none.hidden).toBe(true);
+		expect(s.fon.textContent).toBe('none on');
+		// Merged and Failed together match no row
+		s.click(defined(s.chips[5], 'chip'), 'chip');
+		s.click(defined(s.picks[2], 'outcome button'), 'pick');
+		expect(s.rows().every((r) => r.hidden)).toBe(true);
+		expect(s.none.hidden).toBe(false);
+		expect(s.fon.textContent).toBe('2 on');
+		s.click({ dataset: { clear: '' } }, 'clear');
+		expect(s.rows().some((r) => r.hidden)).toBe(false);
+		expect(s.none.hidden).toBe(true);
+		expect(s.fon.textContent).toBe('none on');
+		expect(JSON.parse(store['nightjar-table'] ?? '{}')).toMatchObject({
+			states: [],
+			outcome: 'any'
+		});
 	});
 
 	it('ignores a stored outcome it does not know, and one stored by an older page', async () => {
@@ -8251,7 +8305,9 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '272')).toContain(
 			'</ol><span class="steprun" aria-hidden="true">Review now</span>'
 		);
-		expect(rowOf(page, '272')).not.toContain('steprun');
+		// the Table's row names it in its Progress words, as the eggs count the Tickets
+		expect(rowOf(page, '272')).toContain('<span class="steprun">Review now</span></p>');
+		expect(rowOf(page, '7')).not.toContain('steprun');
 		// a finished build names none
 		expect(cardOf(page, '7')).toContain('<ol class="stepsbar"');
 		expect(cardOf(page, '7')).not.toContain('segname');
@@ -8482,7 +8538,9 @@ describe('nightjar ui Steps bar', () => {
 		line('7', 'build', 'a', 'built');
 		pulled('7');
 		const page = panels();
-		expect(tableOf(page).startsWith('<div class="filters">')).toBe(true);
+		expect(tableOf(page)).toMatch(
+			/^<button type="button" class="act ffold" data-ffold[^>]*>Filters <span data-fon>none on<\/span><\/button><div class="filters"/
+		);
 		expect(page).not.toContain('stepslegend');
 		const article = readFileSync('docs/articles/ui.md', 'utf8');
 		for (const word of [

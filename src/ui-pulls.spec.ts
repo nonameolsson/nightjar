@@ -410,6 +410,10 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		// a pull request that asks only for a review is the person's as ever, with no Cause
 		expect(cardOf(html, 'pull', 'Search')).toContain('class="entry pull"');
 		expect(mat(html, 'waiting')).toContain('+1 waiting on you, in Pull request</p>');
+		// the Table's Needs a person filter keeps it with Waiting on you's rows, so it shows every move the header counts
+		const table = html.split('<div class="table">')[1] ?? '';
+		expect(table).toMatch(/<tr data-state="pull"[^>]* data-yours="true"[^>]* data-id="3"/);
+		expect(table).not.toMatch(/<tr data-state="pull"[^>]* data-yours="true"[^>]* data-id="4"/);
 	});
 });
 
