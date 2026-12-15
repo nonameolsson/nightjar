@@ -1,4 +1,4 @@
-// Today, the landing view of `nightjar ui`: Your move, Done since you left, Running, over a Code host stand-in.
+// Today, the landing view of `nightjar ui`: Your move, Done since you left, Building, over a Code host stand-in.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,7 +162,7 @@ const familiesOf = (part: string) =>
 	}));
 
 describe('Today', () => {
-	it('opens on three bands in the order a person comes back to them: Your move, Running, Done', async () => {
+	it('opens on three bands in the order a person comes back to them: Your move, Building, Done', async () => {
 		const html = await page();
 		const bands = [...todayOf(html).matchAll(/<section class="band" data-band="(\w+)"/g)];
 		expect(bands.map((m) => m[1])).toEqual(['yours', 'running', 'done']);
@@ -170,8 +170,8 @@ describe('Today', () => {
 		expect(html.indexOf('<div class="today">')).toBeLessThan(html.indexOf('<div class="board">'));
 		expect(html).not.toContain('id="yours"');
 		expect(STYLE).not.toContain('#yours');
-		// nothing builds: Running's sentence says so, and its head shows no 0 pill
-		expect(bandOf(html, 'running')).toContain('<h2 id="band-running">Running</h2></div>');
+		// nothing builds: Building's sentence says so, and its head shows no 0 pill
+		expect(bandOf(html, 'running')).toContain('<h2 id="band-running">Building</h2></div>');
 	});
 
 	it('puts in Your move what waits on the person, and a pull request that asks more of them than a review', async () => {

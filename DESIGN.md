@@ -268,7 +268,7 @@ Marks: one row per mark, its shape and what it means. Hue never tells a state al
 | Built | Ticket | disc with a tick | Built Green | the Ticket is built |
 | Building | Ticket | half-filled ring | Building Blue | the Ticket is being built (the Standing's mark: one idea, one mark) |
 | Needs a person | Ticket | disc with a bang | Needs-Person Amber | the Ticket asks a question |
-| Not reached | Ticket | dashed ring | Pending Grey | the Ticket has not started |
+| Not started | Ticket | dashed ring | Pending Grey | the Ticket has not started |
 | Stuck | Trouble | hourglass | Needs-Person Amber | a Building Build wrote nothing for too long |
 | Costly | Trouble | bordered bar | Needs-Person Amber | a Building Build is near its cap |
 | Draft | Pull request | dashed ring | Shelf Grey | the pull request is a draft |
@@ -283,7 +283,7 @@ Marks: one row per mark, its shape and what it means. Hue never tells a state al
 | Stopped | Build | short bar | Shelf Grey | a person stopped it |
 | Paused | Build | two strokes | Shelf Grey | held by a Pause |
 
-Two pairs of older marks share a silhouette and are told apart by hue, size and word: Queue and a published pull request (a rounded square), and a draft pull request and a Ticket not reached (a dashed ring). A new mark takes a shape no row has.
+Two pairs of older marks share a silhouette and are told apart by hue, size and word: Queue and a published pull request (a rounded square), and a draft pull request and a Ticket not started (a dashed ring). A new mark takes a shape no row has.
 
 Elevation:
 - Panel: --shadow-panel
@@ -291,7 +291,7 @@ Elevation:
 - Drawer: --shadow-pop
 Don't:
 - Don't add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)
-- Don't fill a card with a hue (it stays on Paper), set body text in a light hue, or draw a coloured left edge, on a card or on a list row (a Board, Running or Done row says its Standing by its mark and words).
+- Don't fill a card with a hue (it stays on Paper), set body text in a light hue, or draw a coloured left edge, on a card or on a list row (a Board, Building or Done row says its Standing by its mark and words).
 - Don't use uppercase or tracked labels.
 - Don't give a Mat, a row or a box a shadow, or a card a wide one: depth is a 1px soft shadow at most, and only the drawer is lifted.
 - Don't rely on colour alone for state.

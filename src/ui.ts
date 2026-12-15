@@ -612,12 +612,12 @@ function cards(view: FactoryView, all: Features, lists: Lists): Html {
 	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${view.builtToday}</b></div>${move}</section>`;
 }
 
-// What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
+// What the Table can be filtered to, in the Build words (Draft opened, Failed, Handed back); the page script reads the keys from here. The key `completed` is a Feature whose latest Build opened a draft, `waiting` one handed back to a person.
 const OUTCOMES = [
 	['any', 'Any'],
-	['completed', 'Completed'],
+	['completed', 'Draft opened'],
 	['failed', 'Failed'],
-	['waiting', 'Needs a person']
+	['waiting', 'Handed back']
 ] as const;
 
 // The last seven local days, which the Overview opens with. A count of Features is a link to the Table's outcome filter; the dollars are not, as no Feature is one.
@@ -628,9 +628,19 @@ function week(view: FactoryView): Html {
 		html`<li><a class="count" href="#panels" data-goto="${pick}"><b>${n}</b> ${n === 1 ? 'Feature' : 'Features'} ${what}<span class="sr">, show ${shows} in the Table</span></a></li>`;
 	return joinHtml([
 		html`<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">`,
-		count(w.completed, 'completed', html`completed`, html`every completed Feature`),
-		count(w.failed, 'failed', html`failed`, html`every failed Feature`),
-		count(w.handed, 'waiting', html`handed back`, html`the Features that need a person now`),
+		count(
+			w.completed,
+			'completed',
+			html`opened a draft`,
+			html`every Feature that opened a draft, from any day`
+		),
+		count(w.failed, 'failed', html`failed`, html`every Feature that failed, from any day`),
+		count(
+			w.handed,
+			'waiting',
+			html`handed back`,
+			html`every Feature that was handed back, from any day`
+		),
 		html`<li><b>${escape(dollars(w.spentUsd))}</b> spent</li></ul></section>`
 	]);
 }
@@ -717,7 +727,7 @@ const finishingText = (paused: boolean) => (paused ? 'Finishing: ' : '');
 function ticketState(t: TicketProgress): Html {
 	if (t.state !== 'waiting') return html`${t.state}`;
 	if (needsAPerson(t)) return html`needs a person: ${escape(t.why ?? '')}`;
-	return escape(t.why ?? 'not reached');
+	return escape(t.why ?? 'not started');
 }
 
 // One `<li>` per Ticket, in order, led by the egg the card draws for it, with its state and why.
@@ -752,7 +762,7 @@ function current(view: FactoryView, links: Links): Html {
 		builds.length === 0
 			? html`<p class="empty">nothing is being built</p>`
 			: joinHtml(builds.map(one));
-	return html`<section id="current"><h2>Current build</h2>${body}</section>`;
+	return html`<section id="current"><h2>Building</h2>${body}</section>`;
 }
 
 // A reason, after a comma; nothing without one
@@ -1221,7 +1231,7 @@ const PERSON_FIRST: readonly Standing[] = [
 	'merged'
 ];
 
-// What a Feature waiting for its next try after a passing fault says, in the Board's Queue, the Table and Today's Running alike: its Cause's label, the fault's first line, and the try that comes with when it starts. As a countdown the browser counts when `marked`, else as the time of day.
+// What a Feature waiting for its next try after a passing fault says, in the Board's Queue, the Table and Today's Building alike: its Cause's label, the fault's first line, and the try that comes with when it starts. As a countdown the browser counts when `marked`, else as the time of day.
 function retryHtml(retry: Retrying, marked: boolean): Html {
 	const first = offlineWords(retry.why);
 	const line = first.length > CAUSE_MAX ? `${first.slice(0, CAUSE_MAX - 1).trimEnd()}…` : first;
@@ -1309,13 +1319,13 @@ const progressText = (p: Progress | null) =>
 const runsText = (runs: number) =>
 	runs === 1 ? html`1 recent run` : html`latest of ${runs} recent runs`;
 
-// A Ticket as an egg: built, being built, needs a person, or still waiting its turn
-type Egg = 'built' | 'building' | 'need' | 'waiting';
+// A Ticket as an egg: built, being built, needs a person, or not started
+type Egg = 'built' | 'building' | 'need' | 'notStarted';
 const EGGS_SHOWN = 16;
 
-// a waiting Ticket is marked as needing a person only when it does; one blocked or not reached yet waits its turn
+// a Ticket that is not built or building is marked as needing a person only when it does; one blocked or not reached yet is not started
 const eggOf = (t: TicketProgress): Egg =>
-	t.state === 'waiting' ? (needsAPerson(t) ? 'need' : 'waiting') : t.state;
+	t.state === 'waiting' ? (needsAPerson(t) ? 'need' : 'notStarted') : t.state;
 
 // A build's ring by its own Tickets: those built out of all it holds
 const ticketsRing = (tickets: readonly TicketProgress[]) =>
@@ -1327,7 +1337,7 @@ function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): 
 	const slots: Egg[] =
 		tickets !== undefined && tickets.length > 0
 			? tickets.map(eggOf)
-			: Array.from({ length: p.total }, (_, i): Egg => (i < p.built ? 'built' : 'waiting'));
+			: Array.from({ length: p.total }, (_, i): Egg => (i < p.built ? 'built' : 'notStarted'));
 	const more =
 		slots.length > EGGS_SHOWN ? html`<small>+${slots.length - EGGS_SHOWN}</small>` : html``;
 	const eggs = joinHtml(
@@ -2928,7 +2938,7 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 	};
 	return joinHtml([
 		html`<div class="board"><div class="cols"><div class="left">`,
-		html`<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>State</span><span>Time and cost</span></div>`,
+		html`<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>Standing</span><span>Time and cost</span></div>`,
 		html`<div class="mats">${joinHtml(BOARD_ORDER.map((s) => mats[s]))}</div>`,
 		html`</div></div></div>`
 	]);
@@ -3101,7 +3111,7 @@ function todayDone(all: Features, links: Links): Html {
 	]);
 }
 
-// What the run is doing, in words, where Running has no card to say it: off, stopped, or waiting for its next poll. A Pause is said once, in the banner at the top of Today.
+// What the run is doing, in words, where Building has no card to say it: off, stopped, or waiting for its next poll. A Pause is said once, in the banner at the top of Today.
 function runSaid(view: FactoryView, builds: number): Html {
 	const state = runState(view);
 	// how to start it again is the run header's to say, on every view
@@ -3155,10 +3165,10 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
 	return joinHtml([
 		html`<section class="band" data-band="running" aria-labelledby="band-running">`,
-		// no pill at zero: Running's sentence says nothing builds
+		// no pill at zero: Building's sentence says nothing builds
 		bandHead(
 			html`running`,
-			html`Running`,
+			html`Building`,
 			on && all.building.length > 0 ? all.building.length : null
 		),
 		runSaid(view, all.building.length),
@@ -3185,7 +3195,7 @@ function todayBanners(banners: readonly RunBanner[]): Html {
 	);
 }
 
-// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running). The run's Pause and warnings come first, above Your move.
+// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Building). The run's Pause and warnings come first, above Your move.
 function today(
 	view: FactoryView,
 	all: Features,

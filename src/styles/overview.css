@@ -30,7 +30,7 @@
 .overview :is(#pull, #merged) .end small { font-variant-numeric: tabular-nums; }
 .overview :is(#pull, #merged) .end a.act { border: 0; border-radius: 0; font-size: var(--text-xs); gap: var(--space-1); height: auto; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
 .overview :is(#pull, #merged) .end a.act:hover { background: none; text-decoration-color: currentColor; }
-/* the Current build: each build's line with its clock and cost at its end, the Ticket it is on beneath, its Tickets and the end of its Transcript; a second build starts under a Hairline */
+/* what is Building, each build's line with its clock and cost at its end, the Ticket it is on beneath, its Tickets and the end of its Transcript; a second build starts under a Hairline */
 .overview #current > p { margin: 0; }
 .overview #current > p:has(> small > time) { align-items: center; display: flex; flex-wrap: wrap; gap: 0 var(--space-1_5); min-height: 24px; }
 .overview #current > p:has(> small > time) > small { font-variant-numeric: tabular-nums; margin-left: auto; }

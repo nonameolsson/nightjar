@@ -202,7 +202,9 @@ function applyToday() {
 		const link = more.querySelector('a');
 		if (link)
 			link.textContent =
-				'and ' + String(cards - DONE_SHOWN) + ' more: every completed Feature in the Table';
+				'and ' +
+				String(cards - DONE_SHOWN) +
+				' more: every Feature that opened a draft, in the Table';
 	}
 }
 document.addEventListener('visibilitychange', () => {

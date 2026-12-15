@@ -63,9 +63,9 @@ Each row's buttons, at its right end:
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason.
 
-### Running
+### Building
 
-**Running** lists what builds now, what waits for a Slot, and any Feature waiting to retry after a passing fault.
+**Building** lists what builds now, what waits for a Slot, and any Feature waiting to retry after a passing fault.
 
 ### Done today
 
@@ -113,7 +113,7 @@ The Fleet's lines say the same of each Feature, with the rule that put it where 
 
 ### Its marks
 
-A card's mark says where each Ticket stands: a filled disc is **built**, a turning one is **building**, an amber one **needs a person**, and an empty slot is **waiting**. An arrow beside it says who moves next: **you** or **Nightjar**.
+A card's mark says where each Ticket stands: a filled disc is **built**, a turning one is **building**, an amber one **needs a person**, and an empty slot is **not started**. An arrow beside it says who moves next: **you** or **Nightjar**.
 
 A card that has built shows a **Steps bar**, one segment per part of the build: **passed**, **passed after a retry or a round**, **failed**, **running**, **stopped the build**, **not reached** and **not needed**. Each segment's tooltip names it, and the part running now is named after the bar, such as `Tickets now`.
 
@@ -154,7 +154,7 @@ The same marks show on the Board, in Done today, on the Overview and on the Flee
 
 ## The Overview
 
-The Overview (`/#overview`) is the whole run on one page: the current build, what waits on you, the Queue, the open pull requests, the last seven days, and every Logbook. Click a count of the last seven days to open the Table filtered to it.
+The Overview (`/#overview`) is the whole run on one page: the last seven days and the last 30 days' measures (each under a heading that names its window), what waits on you, what is **Building**, the Queue, the open pull requests, and every Logbook. A count of the last seven days reads **opened a draft**, **failed** or **handed back**, the Build words. Click one to open the Table filtered to that outcome, from any day, not only the week's.
 
 ## The Fleet
 
