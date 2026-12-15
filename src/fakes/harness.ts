@@ -43,6 +43,7 @@ export function fakeCodeHostSubject(codeHost: FakeCodeHost): CodeHostSubject {
 			closePull: (pull) => done(() => codeHost.close(pull)),
 			merge: (pull) => done(() => codeHost.merge(pull)),
 			fork: (pull) => done(() => codeHost.fork(pull)),
+			behind: (pull) => done(() => codeHost.fallBehind(pull)),
 			commitChecks: (commit, state) => done(() => codeHost.setCommitChecks(commit, state)),
 			pushProtection: (state) => done(() => codeHost.setPushProtection(state))
 		},

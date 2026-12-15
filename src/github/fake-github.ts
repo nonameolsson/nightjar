@@ -567,6 +567,14 @@ export class FakeGitHub {
 		}
 	}
 
+	// The head commits the base branch has moved past, which `compare/<base>...<commit>` puts behind; a push moves the branch to a commit that is not.
+	private readonly behindHeads = new Set<string>();
+
+	// The base branch gains a commit pull request `number`'s head lacks.
+	fallBehind(number: number): void {
+		this.behindHeads.add(this.shaOf(number));
+	}
+
 	// The commit pull request `number`'s head branch points at.
 	headOf(number: number): string {
 		return this.heads.get(this.pullAt(number).head) ?? '';
@@ -963,6 +971,12 @@ export class FakeGitHub {
 					query
 				)
 			);
+		}
+		// a pull request's head against its base branch: behind when the base has moved past it
+		const againstBase = new RegExp(`^${repo}/compare/([^.]+)\\.\\.\\.([0-9a-f]{40})$`).exec(path);
+		if (againstBase !== null && !/^[0-9a-f]{40}$/.test(againstBase[1] ?? '')) {
+			const behind = this.behindHeads.has(againstBase[2] ?? '');
+			return ok({ status: behind ? 'diverged' : 'ahead', ahead_by: 1, behind_by: behind ? 1 : 0 });
 		}
 		const compared = new RegExp(`^${repo}/compare/([0-9a-f]+)\\.\\.\\.(.+)$`).exec(path);
 		if (compared !== null) {

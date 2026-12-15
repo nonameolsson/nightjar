@@ -372,7 +372,8 @@ export class FakeCodeHost implements CodeHost {
 			title: p.title,
 			branch: p.head,
 			headCommit: this.heads.get(p.head) ?? '',
-			checks: p.checks
+			checks: p.checks,
+			behind: this.behindHeads.has(this.heads.get(p.head) ?? '')
 		}));
 		return Promise.resolve(listed);
 	};
@@ -480,6 +481,17 @@ export class FakeCodeHost implements CodeHost {
 	// its head branch moves to a fork, as a pull request opened from a fork has it
 	fork(pull: Pull): void {
 		this.change(pull.id, () => ({ fromFork: true }));
+	}
+
+	// the head commits the base branch has moved past; a push to the branch, as a bot's rebase, moves it to a commit that is not
+	private readonly behindHeads = new Set<string>();
+
+	// the base branch gains a commit the pull request's head lacks
+	fallBehind(pull: Pull): void {
+		const p = this.pulls.find((q) => q.id === pull.id);
+		if (p === undefined)
+			throw new Error(`the fake Code host has no pull request ${String(pull.id)}`);
+		this.behindHeads.add(this.heads.get(p.head) ?? '');
 	}
 
 	// the feedback of each pull request, by its id, as people and checks gave it

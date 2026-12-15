@@ -572,6 +572,39 @@ describe('GitHubCodeHost.requestReview', () => {
 	});
 });
 
+describe('GitHubCodeHost.botPulls behind', () => {
+	const opened = async (github: FakeGitHub, host: GitHubCodeHost, head: string) => {
+		github.pushed('dependabot/npm_and_yarn/left-pad-1.1.0', head);
+		const pull = await host.createDraft({
+			title: 'Bump left-pad from 1.0.0 to 1.1.0',
+			head: 'dependabot/npm_and_yarn/left-pad-1.1.0',
+			base: 'main',
+			body: ''
+		});
+		github.markReady(pull.id);
+		return pull;
+	};
+
+	it('says a pull request is behind when the compare API counts base commits its head lacks', async () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await opened(github, host, 'a'.repeat(40));
+		expect((await host.botPulls(['dependabot/']))[0]?.behind).toBe(false);
+		github.fallBehind(pull.id);
+		expect((await host.botPulls(['dependabot/']))[0]?.behind).toBe(true);
+	});
+
+	it('leaves behind out when GitHub cannot compare the head with the base (404)', async () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		// a head the fake's compare does not know
+		await opened(github, host, 'sha-1');
+		const [listed] = await host.botPulls(['dependabot/']);
+		expect(listed).toBeDefined();
+		expect(listed).not.toHaveProperty('behind');
+	});
+});
+
 describe('GitHubCodeHost.conflicts', () => {
 	it("answers from the pull request's mergeable: false is a conflict, null is unknown", async () => {
 		const github = new FakeGitHub('o/r', 'nightjar-bot');

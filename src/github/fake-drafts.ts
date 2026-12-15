@@ -56,6 +56,7 @@ export function gitHubDrafts(github: FakeGitHub): DraftsWorld {
 		closePull: (pull) => done(() => github.close(pull.id)),
 		merge: (pull) => done(() => github.merge(pull.id)),
 		fork: (pull) => done(() => github.fork(pull.id)),
+		behind: (pull) => done(() => github.fallBehind(pull.id)),
 		commitChecks: (commit, state) => done(() => setCommitChecks(github, commit, state)),
 		pushProtection: (state) => done(() => github.setPushProtection(state))
 	};
