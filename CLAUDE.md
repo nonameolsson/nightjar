@@ -44,6 +44,8 @@ A change that alters what a user or contributor sees (a command, a `factory.json
 
 `npm run docs:check` (`scripts/docs-check.ts`), the last step of `npm run check`, holds a branch to this. It diffs the working tree from the merge base of `HEAD` with `origin/main` (or with the branch `DOCS_BASE` names); a branch whose diff changes a reference Article in `docs/articles/reference/` (a key, a command, a flag, a Signal or a `nightjar ui` view changed, and `npm run reference` rewrote it) must also change another Article: a file in `docs/articles/` outside `reference/`, `docs/ticket-contract.md` or `docs/custom-adapters.md`. When no Article needs to change, a commit since the base says why in a trailer, `Docs: none, <why>`, with the reason after the comma. The fault names the reference files that changed and the headings added or removed in them. With no base to compare with (a shallow clone, or `main` itself) it says so and passes; CI's `check` job fetches full history for it.
 
+`npm run changelog:check` (`scripts/changelog-check.ts`), run just before `docs:check`, holds a branch to the Changelog, on the same base (`DOCS_BASE` names it too; the base logic is `scripts/branch-base.ts`). A branch whose diff changes an Article (a file in `docs/articles/`, `docs/ticket-contract.md` or `docs/custom-adapters.md`, the reference included) must also change `CHANGELOG.md`, unless a line of a commit message since the base reads `Changelog: none, <why>`, with the reason after the comma. It also fails a branch that adds or changes an entry with a `Version:` line, or changes or removes an entry that had one at the base: only the release workflow stamps, and a shipped entry is never edited. See `docs/agents/changelog.md`.
+
 ## Agent skills
 
 ### Pull requests

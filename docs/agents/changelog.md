@@ -14,6 +14,14 @@ Changelog: none, <why>
 
 The reason goes after the comma, such as `Changelog: none, a typo in install.md`. Any line of any commit message counts.
 
+`npm run changelog:check` (`scripts/changelog-check.ts`) holds a branch to this. It is a step of `npm run check`, just before `npm run docs:check`, and reads the same base: the merge base of `HEAD` with `origin/main`, or with the branch `DOCS_BASE` names, compared with the working tree. With no base (a shallow clone, or `main` itself) it says so and passes. It fails, naming each fault:
+
+- a branch that changes an Article, the generated reference in `docs/articles/reference/` included, and not `CHANGELOG.md`, with no `Changelog: none, <why>` line in a commit message since the base. A line with no reason after the comma does not count, and the fault says so;
+- an entry the branch adds or changes that has a `Version:` line;
+- an entry that had a `Version:` line at the base and is changed or removed.
+
+It compares entries by anchor, as `readChangelog` in `src/changelog.ts` reads them. A `CHANGELOG.md` out of form fails the check with the reader's file and line.
+
 ## The form
 
 Add the entry at the top, above every other entry, under the file's opening paragraph:
