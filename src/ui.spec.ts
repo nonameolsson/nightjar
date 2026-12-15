@@ -1946,13 +1946,10 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		// other needs info leaves its Cause's move off its row, saying its Cause's label
-		expect(
-			rowOf('Imports')
-				.split('</article>')[0]
-				?.replace(/ title="[^"]*"/g, '')
-		).not.toContain('Answer the questions');
-		expect(rowOf('Imports')).toContain('<b class="clabel">Question to answer</b>');
+		// other needs info says its Cause's label, then its Cause's move after it, so it reads without a tooltip
+		expect(rowOf('Imports')).toContain(
+			'<b class="clabel">Question to answer</b> <span class="cmove">Answer the questions on the Tracker, then give the Go again.</span>'
+		);
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'

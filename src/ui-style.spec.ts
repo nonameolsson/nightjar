@@ -766,11 +766,11 @@ describe('the page stylesheet', () => {
 			);
 	});
 
-	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
-		// opacity, not display, so Tab still reaches a hidden action and shows it
-		expect(STYLE).toContain(
-			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
-		);
+	it("shows a Your move row's actions at rest, says its Cause's move in Muted, and makes the whole row the target", () => {
+		// no button is found only by pointing at its row
+		expect(STYLE).not.toContain('.yrow .act { opacity: 0;');
+		expect(STYLE).toContain('.yrow .move .cmove { color: var(--muted);');
+		expect(STYLE).toContain('.yrow { cursor: pointer; }');
 		// on a phone the icon and title take a line, then the Cause, then its actions under it
 		expect(STYLE).toContain('.yrow { grid-template-areas: "ico who" ". move" ". act";');
 	});

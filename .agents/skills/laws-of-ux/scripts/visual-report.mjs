@@ -184,6 +184,7 @@ const html = `<!DOCTYPE html>
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 12px 24px; display: flex; gap: 16px; align-items: center; justify-content: center; }
   .bar button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 6px; border: 0; background: #5753c6; color: #fff; cursor: pointer; }
   .bar output { color: var(--muted); }
+  .bar input { flex: 1; min-width: 0; font: inherit; padding: 9px 10px; border: 1px solid var(--line, #ccc); border-radius: 6px; background: transparent; color: inherit; }
   @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } dl { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -193,17 +194,22 @@ const html = `<!DOCTYPE html>
   <p class="lede">${esc(findings.length)} findings (${esc(counts)}). Tick the ones to apply, then copy your choice and paste it back to Claude. After pictures are previews made in the browser; the real fix goes into the code.</p>
   ${cards.join('\n  ')}
 </main>
-<div class="bar"><output id="chosen"></output><button id="copy" type="button">Copy my choice</button></div>
+<div class="bar"><output id="chosen"></output><input id="said" readonly aria-label="Your choice, to paste back to Claude"><button id="copy" type="button">Copy my choice</button></div>
 <script>
   const boxes = [...document.querySelectorAll('input[type=checkbox]')];
   const chosen = document.getElementById('chosen');
   const choice = () => boxes.filter((b) => b.checked).map((b) => b.value);
   const text = () => choice().length ? 'Apply Laws of UX findings ' + choice().join(', ') : 'Apply none of the Laws of UX findings';
-  const show = () => { chosen.textContent = choice().length + ' of ' + boxes.length + ' chosen'; };
+  const said = document.getElementById('said');
+  const show = () => { chosen.textContent = choice().length + ' of ' + boxes.length + ' chosen'; said.value = text(); };
   boxes.forEach((b) => b.addEventListener('change', show)); show();
+  // The page often opens in a sandboxed frame, where the Clipboard API is missing or refused and prompt() is blocked,
+  // so the choice always stands in a field to copy by hand, and the button falls back to copying the field's selection.
+  const copied = (how) => { chosen.textContent = how ? 'Copied. Paste it back to Claude.' : 'Select the text in the field and copy it.'; };
   document.getElementById('copy').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(text()); chosen.textContent = 'Copied: ' + text(); }
-    catch { prompt('Copy this and paste it back to Claude:', text()); }
+    said.focus(); said.select();
+    try { await navigator.clipboard.writeText(text()); return copied(true); } catch {}
+    try { return copied(document.execCommand('copy')); } catch { copied(false); }
   });
 </script>
 </body>

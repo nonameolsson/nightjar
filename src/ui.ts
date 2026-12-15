@@ -2459,16 +2459,18 @@ function pullBackHtml(back: WaitingCard): Html {
 }
 
 // A Feature whose pull request is open, as a Board row and a Done row: its title, then one line of the worst fact and how long ago it opened, then its one action. A Feature handed back with it open leads with its Cause, and Answer comes first. Its runs, time and cost, Tickets and Steps bar are in the drawer.
-function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Html {
+function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', done = false): Html {
 	const back = card.back;
-	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${pullStatusHtml(card)}`;
+	// in Done, its link stands where a Merged row's does, on its state's line, in the same words
+	const inline = done
+		? html`<p class="merged-pr">${pullLinkHtml(card.url, html`pull request`)}</p>`
+		: html``;
+	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}`;
+	const link = done ? html`` : pullLinkHtml(card.url, html`Open pull request`, true);
 	const actions =
 		back === undefined
-			? pullLinkHtml(card.url, html`Open pull request`, true)
-			: joinHtml([
-					waitingAction(back, unblock(back, links), links, { opens: true }),
-					pullLinkHtml(card.url, html`Open pull request`, true)
-				]);
+			? link
+			: joinHtml([waitingAction(back, unblock(back, links), links, { opens: true }), link]);
 	return nest(
 		back === undefined ? html`pull` : html`pull handed`,
 		card,
@@ -2844,7 +2846,7 @@ function yourRow(
 			? html`<p class="move">${escape(move)}</p>`
 			: cause === 'unknown'
 				? html``
-				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b></p>`;
+				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span></p>`;
 	return html`<article class="yrow"${id} data-cause="${cause}"><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
 }
 
@@ -2917,7 +2919,7 @@ const doneAt = (at: string, done: 'opened' | 'merged'): Html =>
 const doneInYours = (at: string) =>
 	html`<i data-at="${escape(at)}" data-done="opened" data-yours hidden></i>`;
 
-// Today's second band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts them and says the window. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
+// Today's last band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts the rows it shows and says the window. A pull request that sits in Your move is counted in its line, with no row here. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
 function todayDone(all: Features, links: Links): Html {
 	const merged = typeof all.merged === 'string' ? [] : all.merged;
 	const items = [
@@ -2925,11 +2927,16 @@ function todayDone(all: Features, links: Links): Html {
 			.filter((c) => c.since !== '')
 			.map((c) => ({
 				at: c.since,
+				row: !asksOfYou(c),
 				html: asksOfYou(c)
 					? doneInYours(c.since)
-					: pullRequestCard(c, links, doneAt(c.since, 'opened'))
+					: pullRequestCard(c, links, doneAt(c.since, 'opened'), true)
 			})),
-		...merged.map((c) => ({ at: c.at, html: mergedCard(c, links, doneAt(c.at, 'merged')) }))
+		...merged.map((c) => ({
+			at: c.at,
+			row: true,
+			html: mergedCard(c, links, doneAt(c.at, 'merged'))
+		}))
 	].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
 	// Merged is known only from a Code host that says which pull requests merged
 	const unknown =
@@ -2943,7 +2950,7 @@ function todayDone(all: Features, links: Links): Html {
 		bandHead(
 			html`done`,
 			html`Done <span data-since>today</span>`,
-			items.length,
+			items.filter((i) => i.row).length,
 			html` data-done-count`
 		),
 		html`<p class="meta said" data-done-said></p>${unknown}`,
@@ -3001,7 +3008,7 @@ function retryLines(all: Features, links: Links): Html {
 	);
 }
 
-// Today's third band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
+// Today's second band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
 function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
 	const on = running(view);
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
@@ -3045,7 +3052,7 @@ function today(
 	links: Links,
 	banners: readonly RunBanner[]
 ): Html {
-	return html`<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
+	return html`<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayRunning(view, all, lists, links)}${todayDone(all, links)}</div>`;
 }
 
 // Merged's count; none while the Code host cannot say which pull requests merged, or has not been read

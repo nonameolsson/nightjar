@@ -166,7 +166,7 @@ One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Build
 _Avoid_: column, swimlane
 
 **Today**:
-The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and its action), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and move, and its action), Running (the builds in flight and the Queue), and Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself).
 _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 
 **Egg**:
