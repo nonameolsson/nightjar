@@ -564,7 +564,7 @@ export type OpenWorktree = (
 	say?: (line: string) => void
 ) => Promise<Worktree>;
 
-// The folder under the worktrees where a Feature's folder that git no longer knows is moved, with whatever it holds: a dot first, as no Feature's folder and no `BASE_WORKTREE` starts.
+// The folder under the worktrees where a Feature's folder that git no longer knows is moved, with whatever it holds. It cannot clash with a Feature's folder, as `folderFor` names one after a branch and git refuses a branch name that starts with a dot, nor with `BASE_WORKTREE`, which is `.base`.
 export const SET_ASIDE = '.set-aside';
 
 // Whether git knows `folder` as a worktree of its own: the top of the work tree git finds there is the folder itself. A folder that lost its `.git` file has none, or finds the checkout of a folder above it.
