@@ -18,7 +18,7 @@ The views are down a sidebar at the left. At its foot, a switch picks the theme:
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then pages such as **Workflows**. Each has its own icon and colour, which it keeps wherever the page names it. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then pages such as **Workflows**. Each has its own icon and colour, which it keeps wherever the page names it. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features that need you, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
@@ -34,7 +34,7 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 
 ### Your move
 
-**Your move** lists the Features waiting on you, grouped by the kind of **Cause**:
+**Your move** lists the Features waiting on you, grouped by the kind of **Cause**. It also lists each pull request that asks more of you than a review, or whose latest Build failed:
 
 | Family | Colour | Causes |
 |---|---|---|
@@ -61,7 +61,7 @@ Each row's buttons, at its right end:
 | Secret found | Give the Go |
 | Cause unknown | Answer, where `needs-info` or `ready-for-human` asks you |
 
-A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason.
+A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
 ### Running
 

@@ -228,6 +228,11 @@ describe('the Builds of a repo', () => {
 		expect(of('3')[0]).toMatchObject({ state: 'handedBack', cause: 'check' });
 		expect(of('4')[0]).toMatchObject({ state: 'handedBack', cause: 'stranded' });
 		expect(of('5')[0]).not.toHaveProperty('cause');
+		// each Feature's latest Build, which Today reads, carries the same Cause, so Today and the Fleet name one
+		const latest = readFactory(root, { now: () => now, alive: () => true }).latest;
+		expect(latest?.get('2')?.cause).toBe('machine');
+		expect(latest?.get('3')?.cause).toBe('check');
+		expect(latest?.get('5')).not.toHaveProperty('cause');
 	});
 
 	it("reads a build in a Slot as Building, with no duration, its Session's latest Tool call as its last step, and what its Sessions cost so far", () => {

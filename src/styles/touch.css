@@ -14,7 +14,7 @@
 	button.stat { padding-inline: var(--space-3_5); }
 	button.fopen, .fleet .buildrun .bhit { height: 44px; min-width: 44px; }
 	.fleet .buildrun .bhit { min-width: 32px; width: 32px; }
-	.fleet td.col-id a.ext, .fleet button.fbatch, .fleet .fnotice button, .fleet .fnotice button.fdismiss, .fleet tr.fres button.fdismiss { min-height: 44px; }
+	.fleet td:is(.col-id, .col-state) a.ext, .fleet button.fbatch, .fleet .fnotice button, .fleet .fnotice button.fdismiss, .fleet tr.fres button.fdismiss { min-height: 44px; }
 	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
