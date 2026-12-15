@@ -15,9 +15,9 @@
 .band .entry .now:has(> .mover:only-child) { height: 0; margin-top: calc(-1 * var(--space-2)); }
 .band .entry:has(.now > .mover.you) .clock { padding-right: var(--space-10); }
 .band .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }
-/* A Shelf row's clock holds its date and the Go, and a Pull request row's its Open pull request and the run's time and cost: the two 12px apart, the second wrapping under the first where the row is narrow */
-.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); text-align: left; }
-.mat:is([data-state="shelf"], [data-state="pull"]) .clock a.act, .band .entry.pull .clock a.act { margin-left: 0; }
+/* A Shelf row's clock holds its date and the Go, a Waiting on you row's its actions, and a Pull request row's its Open pull request and the run's time and cost: the two 12px apart, the second wrapping under the first where the row is narrow */
+.mat:is([data-state="shelf"], [data-state="waiting"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); text-align: left; }
+.mat:is([data-state="shelf"], [data-state="waiting"], [data-state="pull"]) .clock a.act, .band .entry.pull .clock a.act { margin-left: 0; }
 .entry.pull .clock > span { white-space: nowrap; }
 /* a Merged card's link and when it merged sit 12px apart, as a Pull request card's do */
 .now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
@@ -40,8 +40,6 @@
 .mat .clock { align-self: start; }
 /* a Shelf row's only words are who moves next: they stand before its date and Go */
 .mat[data-state="shelf"] .entry { grid-template-areas: "who now clock" "eggs eggs eggs"; grid-template-columns: minmax(0, 1fr) auto auto; }
-/* a Feature handed back in Pull request reads its Cause before its Answer, as a Waiting on you row does */
-.mat[data-state="pull"] .entry.handed { grid-template-areas: "who" "now" "under" "clock"; grid-template-columns: minmax(0, 1fr); }
 .mat[data-state="shelf"] .now { align-self: start; }
 .mat .under > p { color: var(--muted); }
 .mat .under > :is(.causelabel, .cause) { color: var(--ink); }
@@ -50,6 +48,9 @@
 .mat .eggcell .meta { color: var(--muted); margin: 0; }
 .mat .eggcell .stepsbar.named { gap: var(--space-0_5); margin: 0; }
 .mat .eggcell .stepsbar.named .segname { display: none; }
+/* so the stage in flight is named in words after the bar, not in a tooltip alone (Laws of UX: Cognitive Load) */
+.steprun { display: none; }
+.mat .eggcell .steprun { color: var(--blue-ink); display: inline; font-size: var(--text-xs); font-weight: 500; }
 .mat .eggcell .stepsbar.named .seg { width: 18px; }
 .mat .eggcell .wfsteps { display: none; }
 .mat .entry > details.cost { grid-column: 1 / -1; }

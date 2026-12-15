@@ -1,6 +1,14 @@
 // `nightjar doctor` by its output, over a machine of stand-ins for gh, az and claude.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,8 +34,10 @@ import { featureMarker } from './build.js';
 import { publishMark } from './publish.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import type { FakeGitHub } from './github/fake-github.js';
+import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import { runNightjar } from './main.js';
 import type { Os } from './sandbox.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 
 let out: string[];
 let err: string[];
@@ -85,12 +95,173 @@ describe('nightjar doctor', () => {
 				'  ok    factory.json: read',
 				'  ok    Tracker: gh as ann on o/r',
 				'  ok    Code host: o/r',
+				'  ok    reach: repo, one run for o/r',
 				`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude`,
 				'  ok    git signing: commits unsigned',
 				'nightjar: would build #1 One escape'
 			])
 		);
 		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+	});
+
+	it('says the reach of a Home repo that sets tracker.reach to "owner"', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, tracker: { type: 'github', reach: 'owner' } });
+		expect(await start()).toBe(0);
+		expect(out).toContain('  ok    reach: owner, one run for the repos of o');
+	});
+
+	it('lists the Features of every repo of the owner with reach "owner", and would skip one that names a repo of another owner', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, tracker: { type: 'github', reach: 'owner' } });
+		const lone = (title: string, body: string) => ({
+			title,
+			body,
+			state: 'open' as const,
+			labels: ['factory-go'],
+			assignees: ['ann']
+		});
+		github.other('o/other').issue(lone('Over there', 'Some words.'));
+		const far = github.issue(lone('Far away', '**Repo:** p/elsewhere'));
+		expect(await start()).toBe(0);
+		expect(out.filter((l) => l.startsWith('nightjar:'))).toEqual([
+			'nightjar: would build #1 One escape',
+			'nightjar: would build o/other#1 Over there (a lone issue)',
+			`nightjar: would skip #${String(far)} Far away: its \`**Repo:**\` line names \`p/elsewhere\`, which is not a repo of \`o\`, the owner this run builds in`
+		]);
+	});
+
+	describe('with tracker.reach "owner", the Signal labels of each repo that holds Features', () => {
+		const NAMES = Object.values(DEFAULT_SIGNAL_NAMES);
+		const labelsLine = () => out.find((l) => l.includes('Signal labels:')) ?? '';
+		const committed = (repo: FakeGitHub) => repo.commitFile('factory.json', '{}');
+		const labelled = (repo: FakeGitHub, names: readonly string[] = NAMES) => {
+			for (const name of names) repo.addRepoLabel(name);
+		};
+		beforeEach(() => {
+			m = machine();
+			m.writeConfig({ ...GITHUB, tracker: { type: 'github', reach: 'owner' } });
+		});
+
+		it('lists each repo with a factory.json that lacks a Signal label, naming the labels, and no other', async () => {
+			committed(github);
+			labelled(github);
+			const other = github.other('o/other');
+			committed(other);
+			labelled(other, ['factory-go', 'ready-for-agent', 'agent-working', 'ready-for-human']);
+			// a repo with no factory.json holds no Features, so it is not asked for labels
+			github.other('o/bare');
+			// an archived repo takes no label
+			const old = github.other('o/old');
+			committed(old);
+			old.archive();
+			expect(await start()).toBe(0);
+			expect(labelsLine()).toMatch(
+				/^ {2}warn {2}Signal labels: 1 repo of o with a factory\.json lacks a Signal label/
+			);
+			expect(labelsLine()).toContain('run `nightjar init` in each to create them');
+			expect(labelsLine()).toContain('\n        o/other: needs-info, factory-explore');
+			expect(labelsLine()).not.toContain('o/bare');
+			expect(labelsLine()).not.toContain('o/old');
+			expect(labelsLine()).not.toContain('o/r:');
+			expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		});
+
+		it('names every repo that lacks one, each with its own labels', async () => {
+			committed(github);
+			const other = github.other('o/other');
+			committed(other);
+			labelled(other, ['factory-go']);
+			expect(await start()).toBe(0);
+			const line = labelsLine();
+			expect(line).toContain('2 repos of o with a factory.json lack a Signal label');
+			expect(line).toContain(`\n        o/r: ${NAMES.join(', ')}`);
+			expect(line).toContain('\n        o/other: ready-for-agent, ');
+		});
+
+		it('says so when every repo with a factory.json has every Signal label', async () => {
+			committed(github);
+			labelled(github);
+			const other = github.other('o/other');
+			committed(other);
+			// GitHub keeps label names without regard to case
+			labelled(
+				other,
+				NAMES.map((n) => n.toUpperCase())
+			);
+			github.other('o/bare');
+			expect(await start()).toBe(0);
+			expect(out).toContain(
+				'  ok    Signal labels: every Signal label is on 2 repos of o with a factory.json: o/r, o/other'
+			);
+		});
+
+		it('says so when no repo of the owner has a committed factory.json yet', async () => {
+			expect(await start()).toBe(0);
+			expect(out).toContain(
+				'  ok    Signal labels: no repo of o has a committed factory.json yet, so there is none to check'
+			);
+		});
+
+		it("checks an organization's private repos too", async () => {
+			committed(github);
+			github.ownedByOrganization();
+			// only the organization's own listing holds a private repo
+			const secret = github.other('o/secret');
+			secret.makePrivate();
+			committed(secret);
+			expect(await start()).toBe(0);
+			expect(labelsLine()).toContain('o/r: ');
+			expect(labelsLine()).toContain('o/secret: ');
+		});
+
+		it('warns, and fails nothing, when the repos cannot be listed', async () => {
+			// a gh that refuses the listing, as a token without the right to read the owner's repos does
+			const gh: typeof github.gh = (args) =>
+				args.some((a) => a.includes('/repos?'))
+					? Promise.resolve({ ok: false, out: '', err: 'gh: Forbidden (HTTP 403)', missing: false })
+					: github.gh(args);
+			expect(await runNightjar(['doctor'], { os: LINUX, cwd: m.root, env: m.env, gh })).toBe(0);
+			expect(labelsLine()).toMatch(/warn {2}Signal labels: could not read the repos of o: .*403/);
+		});
+
+		it('says nothing of labels where reach is "repo"', async () => {
+			m = machine();
+			m.writeConfig(GITHUB);
+			expect(await start()).toBe(0);
+			expect(labelsLine()).toBe('');
+			expect(github.calls.some((c) => c.path === 'users/o')).toBe(false);
+		});
+	});
+
+	describe('signed commits', () => {
+		const setToSign = () =>
+			writeFileSync(m.env.GIT_CONFIG_GLOBAL ?? '', '[commit]\n\tgpgsign = true\n');
+
+		it('fails where the repo requires signed commits and git cannot sign here', async () => {
+			github.requireSignedCommits();
+			m = machine();
+			m.writeConfig(GITHUB);
+			setToSign();
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				/FAIL {2}git signing: the repo requires signed commits, and git cannot sign a commit here/
+			);
+		});
+
+		it('fails where the repo requires signed commits and git is not set to sign', async () => {
+			github.requireSignedCommits();
+			expect(await doctor()).toBe(2);
+			expect(err.join('\n')).toMatch(
+				/FAIL {2}git signing: the repo requires signed commits, but git here does not sign/
+			);
+		});
+
+		it('gives a repo that does not require them no failing line', async () => {
+			expect(await doctor()).toBe(0);
+			expect(out).toContain('  ok    git signing: commits unsigned');
+			expect(err).toEqual([]);
+		});
 	});
 
 	it('is what --dry-run does', async () => {
@@ -1403,6 +1574,64 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 	});
 });
 
+// Azure Repos: the run reaches every repo of its Home repo's project (docs/adr/0022)
+describe('nightjar doctor where the run reaches the other repos of its project', () => {
+	const HOME_REPO = 'contoso/Fabrikam/app';
+	const OTHER = 'contoso/Fabrikam/other-app';
+	// a machine whose ~/.nightjar/repos.json records another repo of the project, as a run that built there leaves it; the process's home is the machine's, where the dry run once read the record
+	function recorded() {
+		m = machine();
+		m.writeConfig(GITHUB);
+		const home = m.env.HOME ?? '';
+		mkdirSync(join(home, '.nightjar'), { recursive: true });
+		writeFileSync(
+			join(home, '.nightjar', 'repos.json'),
+			JSON.stringify({ repos: [{ name: OTHER, root: join(home, 'other-app') }] })
+		);
+		vi.stubEnv('HOME', home);
+		const tracker = new FakeTracker('ann');
+		tracker.add({
+			id: '20',
+			title: 'No line',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: 'Words.'
+		});
+		const adapters = fromPartial<Adapters>({
+			tracker,
+			codeHost: new FakeCodeHost(),
+			repoName: HOME_REPO,
+			sibling: () => fromPartial({})
+		});
+		return { tracker, ready: { adapters, assignee: 'ann', config: loadConfig(m.root) } };
+	}
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('would build a Feature with no Repo line though repos.json records another repo of the project', async () => {
+		const { ready } = recorded();
+		await dryRunReady(ready);
+		expect(out).toEqual(['nightjar: would build #20 No line (a lone issue)']);
+	});
+
+	it('would skip a Feature with no Repo line while a Feature with the Go names another repo of the project', async () => {
+		const { tracker, ready } = recorded();
+		tracker.add({
+			id: '21',
+			title: 'Elsewhere',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: '**Repo:** other-app'
+		});
+		await dryRunReady(ready);
+		expect(out).toEqual([
+			`nightjar: would build #21 Elsewhere (a lone issue) in ${OTHER}`,
+			'nightjar: would skip #20 No line: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+		]);
+	});
+});
+
 describe('nightjar doctor and Explorations', () => {
 	const ready = (tracker: Adapters['tracker']) => {
 		m = machine();
@@ -1454,5 +1683,111 @@ describe('nightjar doctor and Explorations', () => {
 	it('says nothing of Explorations for a Tracker that finds none', async () => {
 		await dryRunReady(ready(new FakeTracker('ann')));
 		expect(out.join('\n')).not.toContain('explore');
+	});
+});
+
+describe('nightjar doctor with a Nightjar App', () => {
+	let app: FakeGitHubApp;
+	let keyFile: string;
+
+	// the one time the fake GitHub and the run's token source both read: 09:00 local, so a token GitHub gives lasts until 10:00
+	const appClock = () => new Date(2026, 10, 5, 9, 0).getTime();
+
+	// a machine whose environment names the App, and whose config.json builds for `person`
+	function withApp(person: Record<string, unknown> = { assignee: 'ann' }, installed = true) {
+		m = machine();
+		m.writeConfig(GITHUB);
+		const folder = join(m.env.HOME ?? '', '.config', 'nightjar');
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(join(folder, 'config.json'), JSON.stringify(person));
+		const key = appKey(folder);
+		keyFile = key.keyFile;
+		app = new FakeGitHubApp(1234, key.publicKey, 'nightjar-ann', appClock);
+		if (installed) app.install('o/r', 42);
+	}
+
+	const run = (argv = ['doctor']) =>
+		runNightjar(argv, {
+			os: LINUX,
+			cwd: m.root,
+			env: { ...m.env, NIGHTJAR_APP_ID: '1234', NIGHTJAR_APP_KEY_FILE: keyFile },
+			gh: github.gh,
+			request: app.request,
+			appClock
+		});
+
+	it('says where the App was set, its key, its login, its installation and its token, and reaches GitHub only through it', async () => {
+		withApp();
+		expect(await run()).toBe(0);
+		expect(err).toEqual([]);
+		expect(out).toEqual(
+			expect.arrayContaining([
+				'  ok    Nightjar App: App 1234, set by NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE',
+				`  ok    App key: ${keyFile}, readable only by you`,
+				'  ok    App login: acts as nightjar-ann[bot], building for ann',
+				'  ok    App installation: o/r, installation 42',
+				'  ok    App token: one for o/r, good until 10:00; renewed before it expires',
+				'  ok    Tracker: the Nightjar App as nightjar-ann[bot] on o/r',
+				'nightjar: would build #1 One escape'
+			])
+		);
+		expect(github.calls.length).toBeGreaterThan(0);
+		expect(github.calls.filter((c) => c.token !== 'ghs_1')).toEqual([]);
+	});
+
+	it('says nothing of an App when none is set up', async () => {
+		await doctor();
+		expect(out.join('\n')).not.toMatch(/App/);
+		expect(github.calls.filter((c) => c.token !== undefined)).toEqual([]);
+	});
+
+	it('fails a repo the App is not installed on, with where to install it, and builds nothing', async () => {
+		withApp({ assignee: 'ann' }, false);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toContain(
+			'FAIL  App installation: the Nightjar App 1234 is not installed on o/r: install it at https://github.com/apps/nightjar-ann/installations/new'
+		);
+		expect(out.join('\n')).not.toContain('would build');
+		// never through the person's login instead
+		expect(github.calls.filter((c) => c.token === undefined)).toEqual([]);
+	});
+
+	it('fails a key others can read', async () => {
+		withApp();
+		chmodSync(keyFile, 0o644);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(/FAIL {2}App key: .*can be read by others \(mode 644\)/);
+	});
+
+	it('fails a missing key file', async () => {
+		withApp();
+		rmSync(keyFile);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(/FAIL {2}App key: .*app\.pem is missing/);
+	});
+
+	it('fails without an assignee, as the App is no person whose Features to build', async () => {
+		withApp({});
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(
+			/FAIL {2}App login: Nightjar acts on GitHub as nightjar-ann\[bot\], which is no person.*set "assignee"/
+		);
+	});
+
+	it("fails GitHub's refusal of a token", async () => {
+		withApp();
+		app.refuse(403);
+		expect(await run()).toBe(2);
+		expect(err.join('\n')).toMatch(
+			/FAIL {2}App token: GitHub refused to get an installation token for the Nightjar App 1234: HTTP 403/
+		);
+	});
+
+	it('refuses to start a build when no token can be had, and says why', async () => {
+		withApp();
+		app.refuse(401);
+		expect(await run(['--once'])).not.toBe(0);
+		expect(err.join('\n')).toMatch(/GitHub refused to get an installation token/);
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 	});
 });

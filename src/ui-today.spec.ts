@@ -162,10 +162,10 @@ const familiesOf = (part: string) =>
 	}));
 
 describe('Today', () => {
-	it('opens on three bands in the order a person comes back to them: Your move, Done, Running', async () => {
+	it('opens on three bands in the order a person comes back to them: Your move, Running, Done', async () => {
 		const html = await page();
 		const bands = [...todayOf(html).matchAll(/<section class="band" data-band="(\w+)"/g)];
-		expect(bands.map((m) => m[1])).toEqual(['yours', 'done', 'running']);
+		expect(bands.map((m) => m[1])).toEqual(['yours', 'running', 'done']);
 		// it comes before the other views, and no other view repeats its first band as a line of its own
 		expect(html.indexOf('<div class="today">')).toBeLessThan(html.indexOf('<div class="board">'));
 		expect(html).not.toContain('id="yours"');
@@ -187,6 +187,30 @@ describe('Today', () => {
 		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
 	});
 
+	it('names the Cause the Logbook recorded for a waiting Feature whose Status note says none, as the Fleet does', async () => {
+		const book = fileLogbook(root);
+		book.write({
+			at: hoursAgo(2),
+			feature: '4',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/4-x',
+			base: 'main',
+			workflow: null
+		});
+		book.write({
+			at: hoursAgo(1),
+			feature: '4',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'Which currency do invoices use?',
+			cause: 'question'
+		});
+		const yours = bandOf(await page(), 'yours');
+		expect(groupsOf(yours).find((g) => g.ids.includes('4'))?.cause).toBe('question');
+		expect(yours).toContain('<article class="yrow" data-id="4" data-cause="question">');
+	});
+
 	describe('Your move, grouped by Cause family', () => {
 		const GITHUB: Links = {
 			...NO_LINKS,
@@ -206,7 +230,7 @@ describe('Today', () => {
 				'<div class="cfam" data-family="code" role="group" aria-labelledby="family-code"><h3 id="family-code"><i class="fico" aria-hidden="true"></i>Fix the code <i class="tally">1</i></h3>'
 			);
 			expect(yours).toMatch(
-				/<article class="yrow" data-id="2" data-cause="conflict"><i class="cico" aria-hidden="true"><\/i><p class="who">[^]*?<p class="move" title="[^"]+"><b class="clabel">Merge conflict<\/b><\/p>/
+				/<article class="yrow" data-id="2" data-cause="conflict"><i class="cico" aria-hidden="true"><\/i><p class="who">[^]*?<p class="move" title="[^"]+"><b class="clabel">Merge conflict<\/b> <span class="cmove">[^<]+<\/span><\/p>/
 			);
 			// a Cause unknown row says no label, as its family's head is that label
 			expect(yours).toContain(
@@ -281,7 +305,7 @@ describe('Today', () => {
 			expect(html).toMatch(/your move<\/span> <b data-moves="5">5<\/b>/);
 		});
 
-		it('says in a row the Feature, its Cause’s label (its move as the tooltip, not as words) and the card’s action, and its title opens the drawer holding the whole reason and the Next step', async () => {
+		it('says in a row the Feature, its Cause’s label and move (in words, and whole in the tooltip) and the card’s action, and its title opens the drawer holding the whole reason and the Next step', async () => {
 			status().happened({
 				kind: 'needs-info',
 				feature: '4',
@@ -299,7 +323,7 @@ describe('Today', () => {
 			expect(row).toContain('<button type="button" class="open" data-feature="4"');
 			expect(row).toContain('>Audit log</button>');
 			expect(row).toContain(
-				'<p class="move" title="Answer the questions on the Tracker, then give the Go again."><b class="clabel">Question to answer</b></p>'
+				'<p class="move" title="Answer the questions on the Tracker, then give the Go again."><b class="clabel">Question to answer</b> <span class="cmove">Answer the questions on the Tracker, then give the Go again.</span></p>'
 			);
 			expect(row).toContain(
 				'<div class="act"><a class="act ext" href="https://github.com/o/app/issues/4"'
@@ -483,14 +507,14 @@ describe('Today', () => {
 		expect(done).toContain('data-done-none hidden>Nothing finished <span data-since>today</span>.');
 	});
 
-	it('shows a Feature in one band only: a pull request in Your move has no card in Done, which still counts it', async () => {
+	it('shows a Feature in one band only: a pull request in Your move has no card in Done, which counts only its rows', async () => {
 		const html = await page();
 		expect(ids(bandOf(html, 'yours'))).toContain('2');
 		const done = bandOf(html, 'done');
 		expect(done).not.toContain('data-id="2"');
 		// what the page script counts, and says sits in Your move
 		expect(done).toContain(`<i data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden></i>`);
-		expect(done).toContain('<i class="tally" data-done-count>3</i>');
+		expect(done).toContain('<i class="tally" data-done-count>2</i>');
 	});
 
 	it('says in Done that Merged is not known from a Code host that cannot say which pull requests merged', async () => {
@@ -865,7 +889,7 @@ describe("Today's window, in the browser", () => {
 		expect(JSON.parse(store['nightjar-left:o/app'] ?? '{}')).toEqual({ since: left, seen: now });
 	});
 
-	it('counts a pull request that sits in Your move, says so, and shows no card for it', async () => {
+	it('counts only the rows it shows, says a pull request sits in Your move, and shows no card for it', async () => {
 		const html = await served();
 		const now = at.getTime();
 		const cards = [
@@ -875,9 +899,9 @@ describe("Today's window, in the browser", () => {
 		];
 		const { parts } = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, cards);
 		expect(cards.map((c) => c.hidden)).toEqual([false, true, false]);
-		expect(parts['[data-done-count]'].textContent).toBe('3');
+		expect(parts['[data-done-count]'].textContent).toBe('2');
 		expect(parts['[data-done-said]'].textContent).toBe(
-			'2 pull requests opened (1 in Your move), 1 merged'
+			'1 pull request opened, 1 merged; 1 more opened, in Your move'
 		);
 		expect(parts['[data-done-more]'].hidden).toBe(true);
 	});

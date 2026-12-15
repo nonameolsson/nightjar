@@ -51,6 +51,8 @@ export function waiting(tickets: readonly Ticket[], built: ReadonlySet<ItemId>):
 // the reasons Waiting on you lists, shared so a reworded one cannot empty it
 export const NEEDS_A_PERSON = 'needs a person';
 export const NEEDS_INFO = 'needs info';
+// the reason of a Ticket that no Signal marks ready, which a person sets
+export const NOT_MARKED_READY = 'not marked ready';
 
 function whyWaiting(
 	ticket: Ticket,
@@ -65,7 +67,7 @@ function whyWaiting(
 			? { why: 'blocked by', blocker: blocker.id }
 			: { why: 'blocked by', blocker: blocker.id, outside: true };
 	}
-	if (!ticket.signals.includes('ready')) return { why: 'not marked ready' };
+	if (!ticket.signals.includes('ready')) return { why: NOT_MARKED_READY };
 	return { why: 'not reached' };
 }
 

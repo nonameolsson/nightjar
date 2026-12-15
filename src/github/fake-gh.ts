@@ -12,6 +12,8 @@ export interface GhCall {
 	// the JSON body `--input FILE` sends, read when the call is made; undefined without one
 	readonly input?: unknown;
 	readonly args: readonly string[];
+	// the GH_TOKEN the call ran with, which a Nightjar App sets (app-token.ts); undefined for a call as the signed-in person
+	readonly token?: string;
 }
 
 export type Route = (call: GhCall) => Run | undefined;

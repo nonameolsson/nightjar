@@ -14,7 +14,7 @@ How it works:
 
 Nightjar never merges, never closes your issues by hand, and never starts work you did not give the Go.
 
-New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language.
+New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language. A word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
 
 ## Get started
 
@@ -60,6 +60,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 - [Change `factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
 - [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
+- [The Nightjar App](nightjar-app.md): you want Nightjar's comments and drafts on GitHub to come from an App, not from your own login
 - [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro, new tests, a security scan or a changelog entry
 - [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
 - [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub

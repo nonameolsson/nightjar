@@ -1,6 +1,6 @@
 // A read GitHub answers 304 for costs no rate limit, so a gh that sends the last ETag back keeps polling cheap.
 import { describe, expect, it } from 'vitest';
-import type { Run } from '../git.js';
+import type { Env, Run } from '../git.js';
 import type { GhRunner } from './api.js';
 import { conditionalGh } from './conditional.js';
 
@@ -113,5 +113,27 @@ describe('conditionalGh', () => {
 		await cheap(['pr', 'view', '1']);
 
 		expect(calls).toEqual([write, graphql, ['pr', 'view', '1']]);
+	});
+
+	it("hands gh each call's own env, such as a Nightjar App's GH_TOKEN, on a read it keeps and on a call it leaves as it is", async () => {
+		const replies = [
+			answered('200 OK', ['ETag: "a"'], 'A'),
+			answered('304 Not Modified', [], '', false),
+			{ ok: true, out: '{}', err: '', missing: false } satisfies Run
+		];
+		const seen: (Env | undefined)[] = [];
+		const gh: GhRunner = (_args, env) => {
+			seen.push(env);
+			const next = replies.shift();
+			if (next === undefined) throw new Error('no reply left');
+			return Promise.resolve(next);
+		};
+		const cheap = conditionalGh(gh);
+
+		expect((await cheap(['api', 'p'], { GH_TOKEN: 'ghs_1' })).out).toBe('A');
+		expect((await cheap(['api', 'p'], { GH_TOKEN: 'ghs_2' })).out).toBe('A');
+		await cheap(['api', '-X', 'POST', 'p'], { GH_TOKEN: 'ghs_3' });
+
+		expect(seen).toEqual([{ GH_TOKEN: 'ghs_1' }, { GH_TOKEN: 'ghs_2' }, { GH_TOKEN: 'ghs_3' }]);
 	});
 });

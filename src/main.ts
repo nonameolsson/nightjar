@@ -81,6 +81,7 @@ import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand, UI_USAGE } from './ui-command.js';
+import { APP_USAGE, runAppCommand } from './app-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
@@ -103,6 +104,7 @@ import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
 import { PACKAGE_DIR, packageVersion } from './version.js';
+import { idMark } from './view-text.js';
 
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((done) => {
@@ -127,7 +129,8 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 		cwd: host.cwd,
 		failFast: true,
 		...(host.request === undefined ? {} : { request: host.request }),
-		...(host.gh === undefined ? {} : { gh: host.gh })
+		...(host.gh === undefined ? {} : { gh: host.gh }),
+		...(host.appClock === undefined ? {} : { appClock: host.appClock })
 	});
 	if (checked.refusal !== null) throw new Refusal(checked.refusal);
 	const { ready, lines } = checked;
@@ -153,6 +156,8 @@ export interface Host {
 	readonly request?: AzureDevOpsRequest;
 	// runs every `gh` call; a spec passes a fake GitHub
 	readonly gh?: GhRunner;
+	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's unless a spec passes its own
+	readonly appClock?: () => number;
 	// where init's questions are put; standard input unless a spec passes its own
 	readonly ask?: Ask;
 	// select and multi-select prompts for init; a terminal gets them unless a spec passes its own
@@ -180,6 +185,7 @@ export interface Host {
 // What each command prints for `nightjar COMMAND --help`.
 const COMMAND_USAGE: Readonly<Record<string, string>> = {
 	init: INIT_USAGE,
+	app: APP_USAGE,
 	create: CREATE_USAGE,
 	sweep: SWEEP_USAGE,
 	ui: UI_USAGE,
@@ -243,6 +249,7 @@ export async function runNightjar(
 			});
 		return runInitCommand(argv.slice(1), { ...host, build });
 	}
+	if (argv[0] === 'app') return runAppCommand(argv.slice(1), host);
 	if (argv[0] === 'contract') return runContractCommand(argv.slice(1));
 	if (argv[0] === 'create') return runCreateCommand(argv.slice(1));
 	if (argv[0] === 'sweep') return runSweepCommand(argv.slice(1), host);
@@ -261,7 +268,7 @@ export async function runNightjar(
 	}
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };
 	if (args.mode === 'doctor') {
-		const { cwd, request, gh } = host;
+		const { cwd, request, gh, appClock } = host;
 		if (args.feature !== undefined) {
 			return runFeatureDoctor({
 				feature: args.feature,
@@ -278,7 +285,8 @@ export async function runNightjar(
 			env,
 			cwd,
 			...(request ? { request } : {}),
-			...(gh ? { gh } : {})
+			...(gh ? { gh } : {}),
+			...(appClock ? { appClock } : {})
 		});
 	}
 	return (await runBuilds(args, host, env)).code;
@@ -367,7 +375,8 @@ async function runBuild(
 					: { usageReserve: ready.person.usageReserve }),
 				...(ready.person.useOverage === true ? { useOverage: true } : {}),
 				slots: slotsFor(args.parallel, ready.person),
-				...(trackerAccount === undefined ? {} : { trackerAccount })
+				...(trackerAccount === undefined ? {} : { trackerAccount }),
+				login: loginPausePath(env, ready.person.profile)
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -479,7 +488,8 @@ async function runBuild(
 			signal: stop.signal
 		};
 		const deps: Deps = {
-			tracker: adapters.tracker,
+			// the run's Tracker, naming its items as this repo's drafts name them
+			tracker: parts.tracker ?? adapters.tracker,
 			codeHost: parts.codeHost,
 			codingAgent: codingAgent(setup, session),
 			runCheck: (command, cwd, env) =>
@@ -527,6 +537,7 @@ async function runBuild(
 		homeDir,
 		env,
 		...(adapters.sibling === undefined ? {} : { sibling: adapters.sibling }),
+		...(adapters.ownerReach === undefined ? {} : { owner: true }),
 		make: workOf
 	});
 	// whether the run may build in other repos than its Home repo, so its passes look at each
@@ -549,7 +560,7 @@ async function runBuild(
 	const stopSlot = (feature: ItemId): boolean => {
 		const own = slotStops.get(feature);
 		if (own === undefined || own.signal.aborted) return own !== undefined;
-		runSay(`#${feature}: stopping, as a person asked from the Fleet`);
+		runSay(`${idMark(feature)}: stopping, as a person asked from the Fleet`);
 		own.abort();
 		return true;
 	};
@@ -573,7 +584,7 @@ async function runBuild(
 			await tracker.removeSignal(feature, 'working');
 			await tracker.removeSignal(feature, 'go');
 		} catch (fault) {
-			runSay(`#${feature}: stopped, but could not put needs a person on it: ${why(fault)}`);
+			runSay(`${idMark(feature)}: stopped, but could not put needs a person on it: ${why(fault)}`);
 		}
 		return got;
 	};
@@ -613,20 +624,33 @@ async function runBuild(
 		})
 	);
 	const publishOf = (work: RepoWork) =>
-		publishPass(work.config.publish, work.codeHost, work.config.conflicts);
+		publishPass(work.config.publish, work.codeHost, work.config.conflicts, adapters.tracker.owner);
 	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>
 		// each repo's drafts are held to its own conflicts setting here, so the pass over all of them adds none
 		readyToPublish(draft, clock(), readinessOf(pass))
 	);
+	const reviewer = adapters.tracker.owner;
 	const publish: PublishPass | null = spans
 		? {
 				drafts: publishAcross.drafts,
-				publish: (draft) => publishAcross.owner(draft).publish(draft)
+				publish: (draft) => publishAcross.owner(draft).publish(draft),
+				// a repo whose Code host cannot ask asks nobody
+				...(reviewer === undefined
+					? {}
+					: {
+							review: {
+								reviewer,
+								request: (draft) =>
+									publishAcross.owner(draft).review?.request(draft) ?? Promise.resolve()
+							}
+						})
 			}
 		: publishOf(repos.home);
-	// The repo a Feature builds in, as its `**Repo:**` line names it: the Tracker's Feature read and the repo fetched. A fault in either is thrown.
+	// The repo a Feature builds in, as its `**Repo:**` line names it, else on GitHub with reach "owner" the repo it lives in: the Tracker's Feature read and the repo fetched. A fault in either is thrown.
 	const featureRepo = async (id: ItemId): Promise<RepoWork> =>
-		spans ? repos.forFeature((await adapters.tracker.feature(id)).body) : repos.home;
+		spans
+			? repos.forFeature((await adapters.tracker.feature(id)).body, adapters.livesIn?.(id) ?? null)
+			: repos.home;
 	// the repo each Feature's claim of ports found, which its build then runs in, so one read and one fetch serve both; a fault the claim met is the build's to meet
 	const placed = new Map<ItemId, Promise<RepoWork>>();
 	const repoOfPlace = (place: WorkPlace): Promise<RepoWork> => {
@@ -651,7 +675,7 @@ async function runBuild(
 		if (lease === null && place.kind === 'feature') placed.delete(place.feature);
 		return lease;
 	};
-	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go
+	// the build of one Feature, in the repo its `**Repo:**` line names, else on GitHub with reach "owner" the repo it lives in, with the request for changes that started it when it has no Go
 	const build = async (feature: Named, say: Say, portEnv?: PortEnv, started?: Asked) => {
 		building.add(feature);
 		try {
@@ -660,7 +684,7 @@ async function runBuild(
 			const work = await (claimed ?? featureRepo(feature.id));
 			status.place(feature.id, work.root);
 			if (work !== repos.home && work.setup.refused === undefined) {
-				say(`#${feature.id} builds in ${work.name}`);
+				say(`${idMark(feature.id)} builds in ${work.name}`);
 			}
 			return await inSlot(feature.id, work, async (signal) => {
 				const slot = slotWork(work, say, portEnv, signal);

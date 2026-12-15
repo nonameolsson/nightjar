@@ -14,12 +14,17 @@ export class GitHubTrust {
 	constructor(
 		private readonly api: GitHubApi,
 		// factory.json's trusted list; when set it replaces the write-access default
-		private readonly trusted?: readonly string[]
+		private readonly trusted?: readonly string[],
+		// a Nightjar App's bot, the login Nightjar acts as (docs/adr/0051); left out without an App, where Nightjar acts as the person
+		private readonly bot?: () => Promise<string>
 	) {}
 
-	// On the configured list, else may push; the comment's own association answers when a proxy refuses the permission call.
+	// On the configured list, else may push; the comment's own association answers when a proxy refuses the permission call. A Nightjar App's bot is never trusted, whatever the list or its access says, so the App's words never reach a Session as a person's.
 	async isTrusted(login: string, association?: string): Promise<boolean> {
 		// GitHub logins are case-insensitive
+		if (this.bot !== undefined && (await this.bot()).toLowerCase() === login.toLowerCase()) {
+			return false;
+		}
 		if (this.trusted !== undefined) {
 			return this.trusted.some((t) => t.toLowerCase() === login.toLowerCase());
 		}

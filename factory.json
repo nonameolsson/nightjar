@@ -41,13 +41,28 @@
 			"type": "botPulls",
 			"branchPrefixes": ["dependabot/"],
 			"cron": "15 * * * *",
-			"template": "bot-pull"
+			"template": "bot-pull",
+			"go": true,
+			"owner": "nonameolsson"
 		}
 	},
+	"defaultWorkflow": "ui-evidence",
 	"workflows": {
+		"ui-evidence": {
+			"prompt": "Build the Ticket as it asks.",
+			"serve": "npm run ui:dev",
+			"capture": {
+				"paths": ["/", "/features/264", "/sessions/dev"],
+				"changed": ["src/ui*.ts", "scripts/ui-dev*.ts"]
+			}
+		},
 		"design-review": {
 			"prompt": "This Feature changes the nightjar ui page. Follow DESIGN.md and the surface brief in .impeccable/surfaces/src-ui-ts.md.",
 			"serve": "npm run ui:dev",
+			"capture": {
+				"paths": ["/", "/features/264", "/sessions/dev"],
+				"changed": ["src/ui*.ts", "scripts/ui-dev*.ts"]
+			},
 			"localNetwork": true,
 			"allowedCommands": [
 				".claude/skills/impeccable/scripts/impeccable *",

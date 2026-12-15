@@ -259,9 +259,14 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 			/<span class="pf chk running"><svg[^]*?<\/svg>1 Pull checks running<\/span>/
 		);
 		expect(head).toMatch(/<span class="pf chk green"><svg[^]*?<\/svg>1 Pull checks green<\/span>/);
-		// the row's facts by their marks; draft is left to its link, which says it
+		// a row's facts by their marks; draft is left to its link, which says it
+		const running = table.split('<tr ').find((r) => r.includes('data-id="3"')) ?? '';
+		expect(running).toMatch(
+			/<span class="pf chk running"><svg[^]*?<\/svg>Pull checks running<\/span>/
+		);
+		// the conflict is the person's move, so its row names it as its Cause
 		const row = table.split('<tr ').find((r) => r.includes('data-id="4"')) ?? '';
-		expect(row).toMatch(/<span class="pf cf"><svg[^]*?<\/svg>conflict<\/span>/);
+		expect(row).toContain('<b class="causelabel">Merge conflict</b>');
 		expect(row).not.toContain('class="kind"');
 		expect(row).toContain('draft pull request');
 	});
@@ -340,6 +345,21 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(cardOf(page(known, lists), 'pull', 'Alpha')).not.toContain('changes requested');
 	});
 
+	it("counts on the Table's Waiting on you head the pull requests that wait on the person", async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '3');
+		host.setConflict(pull, 'yes');
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '3', title: 'Import', assignees: ['ann'], signals: [] })
+			.add({ id: '5', title: 'Audit', assignees: ['ann'], signals: ['needsInfo'] });
+		const html = page(await look(host), await read(t));
+		const table = html.split('<div class="table">')[1] ?? '';
+		const head = table.split('data-group="waiting"')[1]?.split('</tr>')[0] ?? '';
+		expect(head).toContain(
+			'<span class="gt"><span class="also">+1 waiting on you, in Pull request</span></span>'
+		);
+	});
+
 	it('keeps the Go ahead of an open pull request', async () => {
 		const host = new FakeCodeHost();
 		await drafted(host, '8');
@@ -390,7 +410,42 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(drawerOf(html, '10')).toContain('<p class="mover you"');
 		expect(cardOf(html, 'pull', 'Nine')).toContain('</i>Cause unknown</p>');
 		// Waiting on you's head says the two stand in Pull request, so its count never reads as nothing waiting
-		expect(mat(html, 'waiting')).toContain('+2 handed back, in Pull request</p>');
+		expect(mat(html, 'waiting')).toContain('+2 waiting on you, in Pull request</p>');
+		// the Table's rows lead with the same Cause and why, and Answer
+		const table = html.split('<div class="table">')[1] ?? '';
+		const tenRow = table.split('data-id="10"')[1]?.split('</tr>')[0] ?? '';
+		expect(tenRow).toContain(
+			'<i class="ask-mark" aria-hidden="true"></i><b class="causelabel">Review not satisfied</b> its Review left 1 issue for a person to settle'
+		);
+	});
+
+	it('marks a pull request that asks more of the person than a review as theirs, with its Cause and its move, and counts it in Waiting on you, as Today counts it in Your move', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '3');
+		host.setConflict(pull, 'yes');
+		await drafted(host, '4');
+		const html = page(await look(host), await read(tracker({ '3': 'Import', '4': 'Search' })));
+		const row = cardOf(html, 'pull', 'Import');
+		expect(row).toContain('class="entry pull handed"');
+		expect(row).toContain(
+			'<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>Merge conflict</p>'
+		);
+		expect(row).toContain('Resolve the conflict on the branch, then give the Go again.');
+		// its move's button is Give the Go, which leads to the Tracker this page has no link to, so only its pull request is left
+		expect(row).not.toContain('Open the Feature');
+		// a pull request that asks only for a review is the person's as ever, with no Cause
+		expect(cardOf(html, 'pull', 'Search')).toContain('class="entry pull"');
+		expect(mat(html, 'waiting')).toContain('+1 waiting on you, in Pull request</p>');
+		// the Table's Needs a person filter keeps it with Waiting on you's rows, so it shows every move the header counts
+		const table = html.split('<div class="table">')[1] ?? '';
+		expect(table).toMatch(/<tr data-state="pull"[^>]* data-yours="true"[^>]* data-id="3"/);
+		expect(table).not.toMatch(/<tr data-state="pull"[^>]* data-yours="true"[^>]* data-id="4"/);
+		// and its row says so as the Board's does: the diamond, its Cause and move, and its button
+		const tableRow = table.split('data-id="3"')[1]?.split('</tr>')[0] ?? '';
+		expect(tableRow).toContain(
+			'<i class="ask-mark" aria-hidden="true"></i><b class="causelabel">Merge conflict</b> Resolve the conflict on the branch, then give the Go again.'
+		);
+		expect(table.split('data-id="4"')[1]?.split('</tr>')[0] ?? '').not.toContain('ask-mark');
 	});
 });
 

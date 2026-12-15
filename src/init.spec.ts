@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { renderAgentSection, SECTION_END } from './agent-file.js';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps, type FakeProcess } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
@@ -14,7 +15,9 @@ import type { GhRunner } from './github/api.js';
 import type { GhCall } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { GitHubTracker } from './github/tracker.js';
+import { APP_OFFER } from './init.js';
 import { runNightjar, type Host } from './main.js';
+import { runLockPath } from './run-lock.js';
 import type { Prompter } from './prompter.js';
 import { recap } from './recap.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -22,6 +25,11 @@ import { packageVersion, releaseOf } from './version.js';
 
 // what init writes as the lowest Nightjar the file needs: the running version, never a literal
 const RUNNING = releaseOf(packageVersion());
+
+// the begin marker of the agent file's section, stamped with the release and a hash of its text
+const BEGIN_MARKER_LINE = /<!-- nightjar:begin release=\d+\.\d+\.\d+ hash=[0-9a-f]{12} -->/;
+// the same as init prints it, indented
+const BEGIN_MARKER_SHOWN = new RegExp(`^  ${BEGIN_MARKER_LINE.source}$`);
 
 let out: string[];
 let err: string[];
@@ -54,7 +62,12 @@ function init(
 	env: Record<string, string> = {},
 	argv: string[] = ['init'],
 	// a machine without gh has none to answer, so `realGh` leaves the fake GitHub out
-	over: { kernel?: string; cwd?: string; realGh?: boolean } = {}
+	over: {
+		kernel?: string;
+		cwd?: string;
+		realGh?: boolean;
+		alive?: (pid: number) => boolean;
+	} = {}
 ) {
 	const left = [...answers];
 	const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
@@ -65,6 +78,7 @@ function init(
 		env: { ...m.env, ...env },
 		request: ado.request,
 		...(over.realGh === true ? {} : { gh: github.gh }),
+		...(over.alive === undefined ? {} : { alive: over.alive }),
 		ask: (question) => {
 			asked.push(question);
 			const next = left.shift() ?? null;
@@ -312,6 +326,124 @@ describe('nightjar init on GitHub', () => {
 		const code = await init(['github', '', 'github', '', 'make check', '', '']);
 		expect(code).toBe(2);
 		expect(err.join('\n')).toContain('FAIL  Signals: gh could not create the label factory-go');
+	});
+
+	it('creates the labels in a repo that has a factory.json, leaving the ones there as they are', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: []
+		});
+		github.addRepoLabel('factory-go');
+		expect(await init([])).toBe(0);
+		expect(out).toContain('nightjar: the label factory-go exists already');
+		expect(out).toContain('nightjar: created the label needs-info');
+		expect(github.repoLabelNames()).toHaveLength(7);
+		// a label that was there is read back, never changed or deleted
+		expect(github.calls.filter((c) => c.method === 'PATCH' || c.method === 'DELETE')).toEqual([]);
+	});
+});
+
+// Another repo of the owner of a Home repo that runs owner-wide (docs/adr/0026): the repo o/r, the Home repo o/app, whose run holds the run lock, ~/.nightjar/run.lock.
+describe('nightjar init in another repo of an owner-wide Home repo', () => {
+	const HOME_CONFIG = {
+		tracker: { type: 'github', reach: 'owner' },
+		codeHost: { type: 'github' },
+		check: 'make check',
+		allowedCommands: [],
+		signals: { go: 'ship-it', needsInfo: 'stuck' },
+		mark: 'by-nightjar'
+	};
+	const lock = (pid: number, repo = 'o/app') => {
+		const file = runLockPath(m.env.HOME ?? '');
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, JSON.stringify({ pid, repo }));
+	};
+	const argv = ['init', '--yes', '--check', 'make check'];
+
+	it("creates the Signal labels under the Home repo's names while its run holds the owner", async () => {
+		github.other('o/app').commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: (pid) => pid === 4242 })).toBe(0);
+		expect(github.repoLabelNames()).toEqual([
+			'ship-it',
+			'ready-for-agent',
+			'agent-working',
+			'stuck',
+			'ready-for-human',
+			'factory-explore',
+			'by-nightjar'
+		]);
+		expect(out).toContain(
+			'nightjar: o/app holds o with an owner-wide run (pid 4242): creating the labels under its Signal names'
+		);
+		// the labels went to the repo init ran in, never to the Home repo
+		expect(github.other('o/app').repoLabelNames()).toEqual([]);
+		// the factory.json init wrote names the default Signals, which a run would hand back
+		expect(out.join('\n')).toContain(
+			'warning: the signals in factory.json here differ from those of o/app'
+		);
+	});
+
+	it('says nothing of it when the Signal names agree', async () => {
+		github
+			.other('o/app')
+			.commitFile('factory.json', JSON.stringify({ ...HOME_CONFIG, signals: {} }));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('warning: the signals');
+	});
+
+	it("makes the repo's own names when the run that held the owner is dead", async () => {
+		github.other('o/app').commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => false })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(github.repoLabelNames()).not.toContain('ship-it');
+		expect(out.join('\n')).not.toContain('holds o with');
+	});
+
+	it("makes the repo's own names when no run holds the owner", async () => {
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+	});
+
+	it("makes the repo's own names when the running run's Home repo does not build owner-wide", async () => {
+		github
+			.other('o/app')
+			.commitFile('factory.json', JSON.stringify({ ...HOME_CONFIG, tracker: { type: 'github' } }));
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('holds o with');
+	});
+
+	it("makes the repo's own names when the running run is of another owner", async () => {
+		github.other('p/app').commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242, 'p/app');
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('holds');
+	});
+
+	it('makes the labels as they are when init runs in the Home repo itself', async () => {
+		github.commitFile('factory.json', JSON.stringify(HOME_CONFIG));
+		lock(4242, 'o/r');
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.join('\n')).not.toContain('holds o with');
+	});
+
+	it("says so, and makes the repo's own names, when the Home repo's factory.json cannot be read", async () => {
+		github.other('o/app');
+		lock(4242);
+		expect(await init([], {}, argv, { alive: () => true })).toBe(0);
+		expect(out.join('\n')).toContain(
+			'a run of o/app is building, but its Signal names could not be read (o/app has no committed factory.json); creating the labels under the names of factory.json here'
+		);
+		expect(github.repoLabelNames()).toContain('factory-go');
 	});
 });
 
@@ -836,6 +968,12 @@ describe('nightjar init ends with the recap', () => {
 		);
 	});
 
+	it('offers nightjar app just before it on a GitHub repo with no Nightjar App', async () => {
+		expect(await init(answers)).toBe(0);
+		expect(out.indexOf(`nightjar: ${APP_OFFER}`)).toBe(out.length - 2);
+		expect(out.at(-1)).toBe(markdownRecap());
+	});
+
 	it('prints it over a factory.json that is there, with the name that file gives the Go', async () => {
 		m.writeConfig({
 			tracker: { type: 'github' },
@@ -1051,7 +1189,7 @@ describe('nightjar init --dry-run', () => {
 			'nightjar: would create AGENTS.md with a Nightjar section, as follows:'
 		);
 		expect(section).toBeGreaterThan(-1);
-		expect(out.at(section + 1)).toBe('  <!-- nightjar:begin -->');
+		expect(out.at(section + 1)).toMatch(BEGIN_MARKER_SHOWN);
 		expect(out.at(-1)).toBe('  <!-- nightjar:end -->');
 		expect(out.slice(0, section)).toEqual([
 			'nightjar: detected `make check` from Makefile "check"',
@@ -1220,6 +1358,14 @@ describe('nightjar init on a terminal', () => {
 		sectionAnswer = true;
 	});
 
+	// each time the person was asked to update an older Nightjar section: the question, the answer offered, and how many lines had been printed by then; and the answer given
+	let updates: [string, unknown, number][];
+	let updateAnswer: boolean | null;
+	beforeEach(() => {
+		updates = [];
+		updateAnswer = true;
+	});
+
 	// the tour's offer of the skills, which is not one of the picks: each time it was asked with the answer offered, and the answer given (most specs decline)
 	let skillOffers: [string, unknown][];
 	let skillsAnswer: boolean | null;
@@ -1278,6 +1424,10 @@ describe('nightjar init on a terminal', () => {
 				if (message.startsWith('Add this section to ')) {
 					sections.push([message, initial, existsSync(written())]);
 					return Promise.resolve(sectionAnswer);
+				}
+				if (message.startsWith('Update the Nightjar section in ')) {
+					updates.push([message, initial, out.length]);
+					return Promise.resolve(updateAnswer);
 				}
 				const pick = next(message, initial);
 				if (typeof pick !== 'boolean' && pick !== null) throw wrong(message, pick);
@@ -1367,10 +1517,11 @@ describe('nightjar init on a terminal', () => {
 			'nightjar: init would create AGENTS.md with a Nightjar section, as follows:'
 		);
 		expect(shown).toBeGreaterThan(-1);
-		expect(out.slice(shown + 1, shown + 3)).toEqual(['  <!-- nightjar:begin -->', '  ## Nightjar']);
+		expect(out.at(shown + 1)).toMatch(BEGIN_MARKER_SHOWN);
+		expect(out.at(shown + 2)).toBe('  ## Nightjar');
 		expect(out).toContain('  <!-- nightjar:end -->');
 		const written = readFileSync(join(m.root, 'AGENTS.md'), 'utf8');
-		expect(written.startsWith('<!-- nightjar:begin -->\n## Nightjar\n')).toBe(true);
+		expect(written).toMatch(BEGIN_MARKER_LINE);
 		expect(out).toContain(
 			'nightjar: added a Nightjar section to AGENTS.md, on how to file work Nightjar can build'
 		);
@@ -1395,6 +1546,61 @@ describe('nightjar init on a terminal', () => {
 		expect(readFileSync(gitignore(), 'utf8')).toBe('.factory/\n');
 		expect(github.repoLabelNames()).toContain('factory-go');
 		expect(out.at(-1)).toBe(ansiRecap());
+	});
+
+	describe('with a factory.json there already, and an untouched section an older release wrote', () => {
+		const older = {
+			tracker: { type: 'github' as const },
+			signals: { ...DEFAULT_SIGNAL_NAMES, go: 'nj-go' }
+		};
+		const wrapped = (section: string) => `# Mine\n\n${section}\nMore of mine.\n`;
+		const oldFile = wrapped(renderAgentSection(older, '0.0.1'));
+		const agents = () => join(m.root, 'AGENTS.md');
+		const diffShown =
+			'nightjar: init would update the Nightjar section in AGENTS.md, untouched since release 0.0.1 wrote it, as follows:';
+		beforeEach(() => {
+			makefile('check');
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: ['make check']
+			});
+			writeFileSync(agents(), oldFile);
+		});
+
+		it('shows the diff, then asks, and updates the section on a yes', async () => {
+			expect(await initUi([])).toBe(0);
+			expect(updates.map(([q, initial]) => [q, initial])).toEqual([
+				['Update the Nightjar section in AGENTS.md?', true]
+			]);
+			// the diff and its lines were printed before the question
+			const shown = out.indexOf(diffShown);
+			expect(shown).toBeGreaterThan(-1);
+			const asked = updates[0]?.[2] ?? -1;
+			expect(shown).toBeLessThan(asked);
+			expect(out.slice(shown, asked).some((l) => /^ {2}- .*nj-go/.test(l))).toBe(true);
+			expect(readFileSync(agents(), 'utf8')).toBe(
+				wrapped(renderAgentSection({ ...older, signals: DEFAULT_SIGNAL_NAMES }))
+			);
+			expect(
+				out.some((l) => l.startsWith('nightjar: updated the Nightjar section in AGENTS.md'))
+			).toBe(true);
+		});
+
+		it('leaves the file as it is on a no', async () => {
+			updateAnswer = false;
+			expect(await initUi([])).toBe(0);
+			expect(updates).toHaveLength(1);
+			const shown = out.indexOf(diffShown);
+			expect(shown).toBeGreaterThan(-1);
+			expect(shown).toBeLessThan(updates[0]?.[2] ?? -1);
+			expect(readFileSync(agents(), 'utf8')).toBe(oldFile);
+			expect(out).toContain(
+				'nightjar: left AGENTS.md as it is: the Nightjar section was not updated'
+			);
+			expect(out.join('\n')).not.toContain('nightjar: updated the Nightjar section');
+		});
 	});
 
 	it('makes no agent file on a no where there is none', async () => {
@@ -1431,7 +1637,7 @@ describe('nightjar init on a terminal', () => {
 		const argv = ['init', '--yes', '--check', 'make check', '--no-tour'];
 		expect(await tourUi([], argv)).toBe(0);
 		expect(sections).toEqual([]);
-		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toContain('<!-- nightjar:begin -->');
+		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toMatch(BEGIN_MARKER_LINE);
 	});
 
 	describe('offering the Nightjar skills', () => {
@@ -2024,6 +2230,8 @@ describe('nightjar init on a terminal', () => {
 			]);
 			expect(ado.tagsOf(1)).toEqual([]);
 			expect(ado.tagsOf(2)).toEqual(['ready-for-agent']);
+			// the Nightjar App is GitHub's alone
+			expect(out).not.toContain(`nightjar: ${APP_OFFER}`);
 
 			out.length = 0;
 			expect(await doctor(ado)).toBe(0);
@@ -2406,7 +2614,7 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 	it('creates AGENTS.md with the section where neither file is there', async () => {
 		expect(await init(piped)).toBe(0);
 		const section = read('AGENTS.md');
-		expect(section.startsWith('<!-- nightjar:begin -->\n## Nightjar\n')).toBe(true);
+		expect(section).toMatch(new RegExp(`^${BEGIN_MARKER_LINE.source}\n## Nightjar\n`));
 		expect(section).toContain('GitHub Issues');
 		expect(section).toContain('`ready-for-agent`');
 		expect(section).toContain('`factory-go`');
@@ -2418,8 +2626,8 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 		writeFileSync(file('CLAUDE.md'), '# Mine\n\nUse tabs.\n');
 		expect(await init(piped)).toBe(0);
 		const text = read('CLAUDE.md');
-		expect(text.startsWith('# Mine\n\nUse tabs.\n\n<!-- nightjar:begin -->\n## Nightjar\n')).toBe(
-			true
+		expect(text).toMatch(
+			new RegExp(`^# Mine\n\nUse tabs.\n\n${BEGIN_MARKER_LINE.source}\n## Nightjar\n`)
 		);
 		expect(existsSync(file('AGENTS.md'))).toBe(false);
 	});
@@ -2428,7 +2636,7 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 		writeFileSync(file('AGENTS.md'), '# Agents\n');
 		writeFileSync(file('CLAUDE.md'), '# Claude\n');
 		expect(await init(piped)).toBe(0);
-		expect(read('AGENTS.md')).toContain('<!-- nightjar:begin -->');
+		expect(read('AGENTS.md')).toMatch(BEGIN_MARKER_LINE);
 		expect(read('AGENTS.md').startsWith('# Agents\n\n')).toBe(true);
 		expect(read('CLAUDE.md')).toBe('# Claude\n');
 	});
@@ -2471,6 +2679,122 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 		expect(read('CLAUDE.md')).toBe('# Mine\n');
 		expect(existsSync(file('AGENTS.md'))).toBe(false);
 		expect(said()).toEqual([]);
+	});
+
+	describe('with a factory.json there already, and a section an older release wrote', () => {
+		const settings = {
+			tracker: { type: 'github' as const },
+			signals: { ...DEFAULT_SIGNAL_NAMES, go: 'nj-go' }
+		};
+		const current = renderAgentSection({ ...settings, signals: DEFAULT_SIGNAL_NAMES });
+		const wrapped = (section: string) => `# Mine\n\nUse tabs.\n\n${section}\nMore of mine.\n`;
+		const oldFile = () => wrapped(renderAgentSection(settings, '0.0.1'));
+		const configure = () =>
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: []
+			});
+
+		it('rewrites an untouched section to the current text, showing the diff first', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile());
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(wrapped(current));
+			const shown = out.indexOf(
+				'nightjar: init would update the Nightjar section in AGENTS.md, untouched since release 0.0.1 wrote it, as follows:'
+			);
+			expect(shown).toBeGreaterThan(-1);
+			expect(out.filter((l) => /^ {2}[+-] /.test(l)).some((l) => l.includes('nj-go'))).toBe(true);
+			const wroteAt = out.findIndex((l) => l.startsWith('nightjar: updated the Nightjar section'));
+			expect(wroteAt).toBeGreaterThan(shown);
+			expect(asked).toEqual([]);
+		});
+
+		it('says nothing the second time, as the section is current', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile());
+			await init([]);
+			out.length = 0;
+			expect(await init([])).toBe(0);
+			expect(said()).toEqual([]);
+			expect(read('AGENTS.md')).toBe(wrapped(current));
+		});
+
+		it('leaves a section a person edited, and says how to update it by hand', async () => {
+			configure();
+			const edited = oldFile().replace('Never add Signals by hand.', 'Do not add Signals.');
+			writeFileSync(file('AGENTS.md'), edited);
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(edited);
+			expect(out).toContain(
+				'nightjar: left AGENTS.md as it is: its Nightjar section was edited since release 0.0.1 wrote it; to update it by hand, replace the text from the begin marker to the end marker with the current section, which `nightjar init --dry-run` prints'
+			);
+		});
+
+		it('leaves a section with no release or hash, which it cannot tell from an edited one', async () => {
+			configure();
+			const legacy = '# Mine\n\n<!-- nightjar:begin -->\n## Nightjar\nold\n<!-- nightjar:end -->\n';
+			writeFileSync(file('AGENTS.md'), legacy);
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(legacy);
+			expect(out.join('\n')).toContain('records no release or hash');
+		});
+
+		it('says a stamped section has lost its end marker, rather than that it has no stamp', async () => {
+			configure();
+			const cut = oldFile().replace(SECTION_END, '');
+			writeFileSync(file('AGENTS.md'), cut);
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(cut);
+			const said = out.join('\n');
+			expect(said).toContain('has lost its end marker');
+			expect(said).toContain('from the begin marker to where it ends');
+			expect(said).not.toContain('records no release or hash');
+		});
+
+		it('shows the diff under --dry-run and writes nothing', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile());
+			expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+			expect(read('AGENTS.md')).toBe(oldFile());
+			expect(out).toContain(
+				'nightjar: would update the Nightjar section in AGENTS.md, untouched since release 0.0.1 wrote it, as follows:'
+			);
+		});
+
+		it('prints the current section under --dry-run where it would leave an edited one', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile().replace('Never add', 'Do not add'));
+			expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+			expect(out.join('\n')).toContain('would leave AGENTS.md as it is');
+			expect(out).toContain('## Nightjar');
+			expect(out.join('\n')).toContain('`factory-go`');
+		});
+
+		it('prints a section that, pasted over an edited one, is untouched and current', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile().replace('Never add', 'Do not add'));
+			expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+			const from = out.findIndex((l) => BEGIN_MARKER_LINE.test(l));
+			const to = out.indexOf(SECTION_END);
+			expect(from).toBeGreaterThan(-1);
+			expect(to).toBeGreaterThan(from);
+			// the person replaces their section, markers included, with the lines printed
+			writeFileSync(file('AGENTS.md'), wrapped(`${out.slice(from, to + 1).join('\n')}\n`));
+			out.length = 0;
+			expect(await init([])).toBe(0);
+			expect(said()).toEqual([]);
+			expect(read('AGENTS.md')).toBe(wrapped(current));
+		});
+
+		it('adds no section to a file that holds none', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), '# Mine\n');
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe('# Mine\n');
+		});
 	});
 
 	it('names the file and the section under --dry-run, and writes none', async () => {

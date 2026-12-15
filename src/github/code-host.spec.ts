@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Choice, Pull, Review } from '../code-host.js';
 import { FOOTER } from '../footer.js';
-import type { Run } from '../git.js';
+import { run, type Env, type Run } from '../git.js';
+import { PassingFault } from '../passing-fault.js';
 import { SecretRefused } from '../secret-refused.js';
-import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
-import { GitHubFailure } from './api.js';
-import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
+import { BRANCH_PREFIX, branchPushed, evidenceBranchFor } from '../worktree.js';
+import { GitHubFailure, type GhRunner } from './api.js';
+import { GitHubCodeHost, pushedTo, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
 
@@ -34,6 +38,28 @@ const PULL_ROW = (n: number) => ({
 	head: { ref: 'factory/1-a', sha: `head${String(n)}` }
 });
 
+describe('pushedTo', () => {
+	const URL = 'https://github.com/o/r.git';
+	const config = (...entries: string[]) => entries.map((e) => `${e}\0`).join('');
+
+	it('is the address itself with no url rule that matches it', () => {
+		expect(pushedTo(URL, config('user.name\nAnn', 'url.gh:.insteadof\nhttps://gitlab.com/'))).toBe(
+			URL
+		);
+	});
+
+	it('takes the longest match, and a pushInsteadOf over any insteadOf, as git does', () => {
+		const rules = config(
+			'url.git@github.com:.insteadof\nhttps://github.com/',
+			'url.git@github.com:o/.insteadof\nhttps://github.com/o/'
+		);
+		expect(pushedTo(URL, rules)).toBe('git@github.com:o/r.git');
+		expect(
+			pushedTo(URL, rules + config('url.ssh://git@github.com/.pushinsteadof\nhttps://github.com/'))
+		).toBe('ssh://git@github.com/o/r.git');
+	});
+});
+
 describe('GitHubCodeHost', () => {
 	it("pushes the worktree's HEAD to the branch on origin", async () => {
 		const ran: { args: readonly string[]; cwd: string }[] = [];
@@ -45,6 +71,220 @@ describe('GitHubCodeHost', () => {
 		expect(ran).toEqual([
 			{ args: ['push', '-q', '-u', 'origin', 'HEAD:refs/heads/factory/1-a'], cwd: '/work/1-a' }
 		]);
+	});
+
+	describe('with a Nightjar App', () => {
+		const ran: { args: readonly string[]; env: Env | undefined }[] = [];
+		// git, as asked for its config: no url rule of the person's
+		const pushUrl = (args: readonly string[]): Run | null =>
+			args[0] === 'config'
+				? { ok: true, out: 'user.name\nAnn\0core.bare\nfalse\0', err: '', missing: false }
+				: null;
+		const recording =
+			(result: Run): GitRunner =>
+			(args, _cwd, _input, env) => {
+				const asked = pushUrl(args);
+				if (asked !== null) return Promise.resolve(asked);
+				ran.push({ args, env });
+				return Promise.resolve(result);
+			};
+		const pushed: Run = { ok: true, out: '', err: '', missing: false };
+		const token = () => Promise.resolve('ghs_1');
+		beforeEach(() => {
+			ran.length = 0;
+		});
+
+		it("pushes to the repo's https address with the token as a header for github.com alone", async () => {
+			await new GitHubCodeHost('o/r', fakeGh().gh, recording(pushed), { pushToken: token }).push(
+				'/work/1-a',
+				'factory/1-a'
+			);
+			expect(ran).toEqual([
+				{
+					args: ['push', '-q', 'https://github.com/o/r.git', 'HEAD:refs/heads/factory/1-a'],
+					env: {
+						GIT_TERMINAL_PROMPT: '0',
+						GIT_CONFIG_COUNT: '2',
+						GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+						GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from('x-access-token:ghs_1').toString('base64')}`,
+						GIT_CONFIG_KEY_1: 'credential.helper',
+						GIT_CONFIG_VALUE_1: ''
+					}
+				},
+				// then origin's ref for the branch, with no token
+				{ args: ['update-ref', 'refs/remotes/origin/factory/1-a', 'HEAD'], env: undefined }
+			]);
+			// no argument holds the token
+			expect(JSON.stringify(ran[0]?.args)).not.toContain('ghs_1');
+		});
+
+		it('names the App when its token is refused, and pushes once, never as the person', async () => {
+			const refused = failed(
+				"remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/o/r.git/'"
+			);
+			const fault: unknown = await new GitHubCodeHost('o/r', fakeGh().gh, recording(refused), {
+				pushToken: token
+			})
+				.push('/w', 'factory/1-a')
+				.catch((e: unknown) => e);
+			if (!(fault instanceof GitHubFailure)) throw fault;
+			expect(fault.message).toMatch(
+				/^git could not push factory\/1-a: GitHub refused the Nightjar App's token \(.*\); Nightjar does not push as you instead/
+			);
+			expect(ran).toHaveLength(1);
+		});
+
+		it('says a push that failed for another reason as it is', async () => {
+			const rejected = failed(' ! [rejected]        HEAD -> factory/1-a (fetch first)');
+			await expect(
+				new GitHubCodeHost('o/r', fakeGh().gh, recording(rejected), { pushToken: token }).push(
+					'/w',
+					'factory/1-a'
+				)
+			).rejects.toThrow(
+				new GitHubFailure(
+					'git could not push factory/1-a: ! [rejected] HEAD -> factory/1-a (fetch first)'
+				)
+			);
+		});
+
+		it('does not push when no token can be had, so nothing goes out as the person', async () => {
+			const fault = new PassingFault('the Nightjar App got no token for o/r');
+			const host = new GitHubCodeHost('o/r', fakeGh().gh, recording(pushed), {
+				pushToken: () => Promise.reject(fault)
+			});
+			await expect(host.push('/w', 'factory/1-a')).rejects.toBe(fault);
+			expect(ran).toEqual([]);
+		});
+
+		it("sends the evidence ref's push with the token too", async () => {
+			const git: GitRunner = (args, _cwd, _input, env) => {
+				const asked = pushUrl(args);
+				if (asked !== null) return Promise.resolve(asked);
+				if (args[0] === 'push') ran.push({ args, env });
+				const out = args[0] === 'hash-object' ? 'blob1\n' : 'abc123\n';
+				return Promise.resolve<Run>({ ok: true, out, err: '', missing: false });
+			};
+			const links = await new GitHubCodeHost('o/r', fakeGh().gh, git, {
+				pushToken: token
+			}).attachEvidence('/w', 'factory/1-a', ['/w/shot.png']);
+			expect(links).toHaveLength(1);
+			expect(ran).toHaveLength(1);
+			expect(ran[0]?.args.slice(0, 4)).toEqual([
+				'push',
+				'-q',
+				'--force',
+				'https://github.com/o/r.git'
+			]);
+			expect(ran[0]?.env).toMatchObject({
+				GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+				GIT_CONFIG_KEY_1: 'credential.helper',
+				GIT_CONFIG_VALUE_1: ''
+			});
+			expect(ran[0]?.env?.GIT_CONFIG_VALUE_0).toMatch(/^Authorization: Basic /);
+		});
+
+		// A real checkout with one commit, a bare origin, and a global git config holding `rules`. Its host's git sends a push to the repo's https address to the bare origin, where GitHub would answer it; `pushes` counts the pushes git ran.
+		async function realGit(base: string, rules = '') {
+			const origin = join(base, 'origin.git');
+			const folder = join(base, 'work');
+			const config = join(base, 'gitconfig');
+			await writeFile(config, rules);
+			const env = {
+				...process.env,
+				GIT_CONFIG_GLOBAL: config,
+				GIT_CONFIG_NOSYSTEM: '1',
+				GIT_AUTHOR_NAME: 'Test',
+				GIT_AUTHOR_EMAIL: 'test@example.com',
+				GIT_COMMITTER_NAME: 'Test',
+				GIT_COMMITTER_EMAIL: 'test@example.com'
+			};
+			const git = async (args: readonly string[], cwd: string) => {
+				const got = await run('git', args, cwd, env);
+				if (!got.ok) throw new Error(`git ${args.join(' ')} failed: ${got.err}`);
+				return got.out.trim();
+			};
+			await git(['init', '-q', '--bare', '-b', 'main', origin], base);
+			await git(['init', '-q', '-b', 'main', folder], base);
+			await git(['commit', '-q', '--allow-empty', '-m', 'one'], folder);
+			let pushes = 0;
+			const host = new GitHubCodeHost(
+				'o/r',
+				fakeGh().gh,
+				(args, cwd, input, extra) => {
+					if (args[0] === 'push') pushes += 1;
+					const to = args.map((a) => (a === 'https://github.com/o/r.git' ? origin : a));
+					return run('git', to, cwd, { ...env, ...extra }, input === undefined ? {} : { input });
+				},
+				{ pushToken: token }
+			);
+			return { origin, folder, config, git, host, pushes: () => pushes };
+		}
+
+		it('leaves the token in no git config and no remote, with real git', async () => {
+			const base = await mkdtemp(join(tmpdir(), 'nightjar-github-push-'));
+			try {
+				const { origin, folder, config, git, host } = await realGit(base);
+				await host.push(folder, 'factory/1-a');
+				expect(await git(['rev-parse', 'refs/heads/factory/1-a'], origin)).toBe(
+					await git(['rev-parse', 'HEAD'], folder)
+				);
+				const secret = /ghs_1|x-access-token|Authorization|eC1hY2Nlc3MtdG9rZW46/;
+				for (const file of [join(folder, '.git', 'config'), join(origin, 'config'), config]) {
+					expect(await readFile(file, 'utf8')).not.toMatch(secret);
+				}
+				expect(await git(['remote'], folder)).toBe('');
+			} finally {
+				await rm(base, { recursive: true, force: true });
+			}
+		});
+
+		it("moves origin's ref for the branch to what it pushed, as a push to origin would, with real git", async () => {
+			const base = await mkdtemp(join(tmpdir(), 'nightjar-github-push-'));
+			try {
+				const { folder, git, host } = await realGit(base);
+				await host.push(folder, 'factory/1-a');
+				expect(await git(['rev-parse', 'refs/remotes/origin/factory/1-a'], folder)).toBe(
+					await git(['rev-parse', 'HEAD'], folder)
+				);
+				expect(await branchPushed(folder, 'factory/1-a', process.env)).toBe(true);
+			} finally {
+				await rm(base, { recursive: true, force: true });
+			}
+		});
+
+		it.each([
+			['insteadOf', '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n'],
+			['pushInsteadOf', '[url "ssh://git@github.com/"]\n\tpushInsteadOf = https://github.com/\n']
+		])(
+			"refuses to push when git's %s rule sends github.com elsewhere, as the push would go out as the person",
+			async (_rule, rules) => {
+				const base = await mkdtemp(join(tmpdir(), 'nightjar-github-push-'));
+				try {
+					const { folder, host, pushes } = await realGit(base, rules);
+					const fault: unknown = await host.push(folder, 'factory/1-a').catch((e: unknown) => e);
+					if (!(fault instanceof GitHubFailure)) throw fault;
+					expect(fault.message).toMatch(
+						/^git could not push factory\/1-a: git's url.<base>.insteadOf or pushInsteadOf config sends a push to https:\/\/github.com\/o\/r.git to another address/
+					);
+					// the address the rule names is not said
+					expect(fault.message).not.toContain('git@github.com');
+					expect(pushes()).toBe(0);
+					const links = await host.attachEvidence(folder, 'factory/1-a', [
+						join(folder, '.git', 'HEAD')
+					]);
+					expect(links).toEqual([
+						{
+							file: join(folder, '.git', 'HEAD'),
+							why: fault.message.replace('factory/1-a', evidenceBranchFor('factory/1-a'))
+						}
+					]);
+					expect(pushes()).toBe(0);
+				} finally {
+					await rm(base, { recursive: true, force: true });
+				}
+			}
+		);
 	});
 
 	it('names the reason a push failed', async () => {
@@ -231,6 +471,18 @@ describe('GitHubCodeHost', () => {
 		expect(lines).toEqual(['AB#7', 'PROJ-123', 'Closes #2']);
 	});
 
+	it('closes an issue of another repo as owner/name#N, and one of its own repo named in full as #N (docs/adr/0026)', async () => {
+		const pull = onePull('Body');
+		const host = new GitHubCodeHost('o/r', fakeGh(...pull.routes).gh, noGit);
+		await host.placeReferences(PULL, [
+			{ id: 'o/other#4', text: 'o/other#4' },
+			{ id: '5', text: 'O/R#5' },
+			{ id: '6', text: '#6' }
+		]);
+		const lines = pull.body().split('<!-- nightjar:references -->\n')[1]?.split('\n');
+		expect(lines).toEqual(['Closes o/other#4', 'Closes #5', 'Closes #6']);
+	});
+
 	it('comments on the pull request', async () => {
 		const { gh, calls } = fakeGh(on('POST', 'repos/o/r/issues/9/comments', ok({})));
 		await new GitHubCodeHost('o/r', gh, noGit).comment(PULL, 'A review');
@@ -278,6 +530,78 @@ describe('GitHubCodeHost.markPull', () => {
 		await expect(new GitHubCodeHost('o/r', gh, noGit).markPull(PULL)).rejects.toThrow(
 			/label pull request #9 nightjar/
 		);
+	});
+});
+
+describe('GitHubCodeHost.requestReview', () => {
+	const BOT = 'nightjar-ann[bot]';
+	// a draft the App's bot opened, each call carrying its token
+	const appWorld = () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.asApp(BOT);
+		const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+		const host = new GitHubCodeHost('o/r', gh, noGit);
+		const draft = () =>
+			host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body: 'Built.' });
+		return { github, host, draft };
+	};
+
+	it("asks the owner to review the App's pull request", async () => {
+		const { github, host, draft } = appWorld();
+		const pull = await draft();
+		await host.requestReview(pull, 'ann');
+		expect(github.reviewersOf(pull.id)).toEqual(['ann']);
+	});
+
+	it('is no fault to ask for a review already asked, and it stays one request', async () => {
+		const { github, host, draft } = appWorld();
+		const pull = await draft();
+		await host.requestReview(pull, 'ann');
+		await host.requestReview(pull, 'ann');
+		expect(github.reviewersOf(pull.id)).toEqual(['ann']);
+	});
+
+	it("throws when GitHub refuses a request to the pull request's author, naming the pull request", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const own = await host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body: '' });
+		await expect(host.requestReview(own, 'ann')).rejects.toThrow(
+			/request a review of pull request #\d+ from ann.*Review cannot be requested from pull request author/s
+		);
+		expect(github.reviewersOf(own.id)).toEqual([]);
+	});
+});
+
+describe('GitHubCodeHost.botPulls behind', () => {
+	const opened = async (github: FakeGitHub, host: GitHubCodeHost, head: string) => {
+		github.pushed('dependabot/npm_and_yarn/left-pad-1.1.0', head);
+		const pull = await host.createDraft({
+			title: 'Bump left-pad from 1.0.0 to 1.1.0',
+			head: 'dependabot/npm_and_yarn/left-pad-1.1.0',
+			base: 'main',
+			body: ''
+		});
+		github.markReady(pull.id);
+		return pull;
+	};
+
+	it('says a pull request is behind when the compare API counts base commits its head lacks', async () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await opened(github, host, 'a'.repeat(40));
+		expect((await host.botPulls(['dependabot/']))[0]?.behind).toBe(false);
+		github.fallBehind(pull.id);
+		expect((await host.botPulls(['dependabot/']))[0]?.behind).toBe(true);
+	});
+
+	it('leaves behind out when GitHub cannot compare the head with the base (404)', async () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		// a head the fake's compare does not know
+		await opened(github, host, 'sha-1');
+		const [listed] = await host.botPulls(['dependabot/']);
+		expect(listed).toBeDefined();
+		expect(listed).not.toHaveProperty('behind');
 	});
 });
 
@@ -643,6 +967,55 @@ describe('GitHubCodeHost lists its drafts', () => {
 		expect((await one(other)).personEngaged).toBe(false);
 	});
 
+	describe('under a Nightjar App', () => {
+		const BOT = 'nightjar-ann[bot]';
+		// a draft the App opened, each call carrying its token, so GitHub authors its writes as the bot; ann may push
+		const appWorld = () => {
+			const github = new FakeGitHub('o/r', 'ann');
+			github.asApp(BOT);
+			github.grant('ann', 'write');
+			github.grant(BOT, 'write');
+			const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+			const host = new GitHubCodeHost('o/r', gh, noGit, {
+				actingLogin: () => Promise.resolve(BOT)
+			});
+			const open = async () => {
+				github.pushed('factory/1-a', 'c1');
+				return host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body: 'Built.' });
+			};
+			const draft = async () => (await host.nightjarDrafts())[0];
+			return { github, host, open, draft };
+		};
+
+		it("is engaged by the owner's own comment, as by any login but the App's bot (docs/adr/0004)", async () => {
+			const { github, host, open, draft } = appWorld();
+			const pull = await open();
+			await host.comment(pull, '**Nightjar review: approve**');
+			expect((await draft())?.personEngaged).toBe(false);
+			github.say(pull.id, 'ann', 'Why this change?');
+			expect((await draft())?.personEngaged).toBe(true);
+		});
+
+		it("is engaged by the owner's own review", async () => {
+			const { github, open, draft } = appWorld();
+			const pull = await open();
+			github.review(pull.id, { login: 'ann', body: 'Looks right.', state: 'APPROVED' });
+			expect((await draft())?.personEngaged).toBe(true);
+		});
+
+		it("trusts the owner's request for changes, and never the App's bot's", async () => {
+			const { github, host, open } = appWorld();
+			const pull = await open();
+			github.review(pull.id, { login: BOT, body: 'Fix it.', state: 'CHANGES_REQUESTED' });
+			github.review(pull.id, { login: 'ann', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
+			const [listed] = await host.openPulls('factory/');
+			expect(listed?.changesRequested.map((r) => [r.author, r.trusted])).toEqual([
+				[BOT, false],
+				['ann', true]
+			]);
+		});
+	});
+
 	it('reads the signed-in login once', async () => {
 		const { github, host, open } = draftsWorld();
 		await open('factory/1-a');
@@ -837,6 +1210,79 @@ describe('GitHubCodeHost follows a pull request that changed', () => {
 	});
 });
 
+describe('GitHubCodeHost.feedback and resolved threads', () => {
+	it('leaves out a plain reply in a resolved Review thread and reads it again once reopened', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.grant('bea', 'write');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await host.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		const start = github.lineComment(pull.id, {
+			login: 'ann',
+			body: `Q?${FOOTER}`,
+			path: 'a',
+			line: 1
+		});
+		const reply = github.replyTo(start, 'bea', 'fixed in abc123');
+		github.resolve(start);
+		expect(await host.feedback(pull)).toEqual([]);
+		github.reopen(reply);
+		expect((await host.feedback(pull)).map((f) => f.id)).toEqual([`comment:${String(reply)}`]);
+	});
+});
+
+// releaseState over the fake GitHub, beyond what the contract suite says: the calls it makes and keeps
+describe('GitHubCodeHost.releaseState', () => {
+	// a pull request on a repo that has one release branch, cut before the pull request merged
+	async function world() {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		github.cutBranch('release/1.0');
+		const pull = await host.createDraft({
+			title: 'A change',
+			head: 'factory/1-a',
+			base: 'main',
+			body: ''
+		});
+		return { github, host, pull };
+	}
+	const reads = (github: FakeGitHub, part: string) =>
+		github.calls.filter((c) => c.path.includes(part)).length;
+
+	it('reads only: no call it makes writes anything', async () => {
+		const { github, host, pull } = await world();
+		github.merge(pull.id);
+		const before = github.calls.length;
+		await host.releaseState(pull);
+		expect(github.calls.slice(before).every((c) => c.method === 'GET')).toBe(true);
+	});
+
+	it('does not ask again while the release branch has not moved since it found the change not yet there', async () => {
+		const { github, host, pull } = await world();
+		github.merge(pull.id);
+		expect(await host.releaseState(pull)).toBe('not yet');
+		expect(await host.releaseState(pull)).toBe('not yet');
+		expect(reads(github, `/pulls/${String(pull.id)}`)).toBe(1);
+		expect(reads(github, '/compare/')).toBe(1);
+		// the branch list is read each time, so a branch that moved is seen
+		expect(reads(github, '/git/matching-refs/')).toBe(2);
+	});
+
+	it('reads again once the release branch moves, and finds the cherry-pick', async () => {
+		const { github, host, pull } = await world();
+		github.merge(pull.id);
+		expect(await host.releaseState(pull)).toBe('not yet');
+		github.cherryPick('release/1.0', pull.id, true);
+		expect(await host.releaseState(pull)).toBe('in release');
+		// the merge commit is kept, so the pull request is read once
+		expect(reads(github, `/pulls/${String(pull.id)}`)).toBe(1);
+	});
+});
+
 describe('GitHubCodeHost.questions', () => {
 	const CHOICES: Choice[] = [
 		{ letter: 'A', label: 'Accept', consequence: 'Nothing changes.', recommended: true },
@@ -874,12 +1320,39 @@ describe('GitHubCodeHost.questions', () => {
 		expect(question).toMatchObject({
 			id: `comment:${String(thread.id)}`,
 			problem: 'Accept or write?',
+			// where a person replies in a browser: the thread's first comment
+			url: `https://github.com/o/r/pull/${String(pull.id)}#discussion_r${String(thread.id)}`,
 			choices: CHOICES,
 			pick: {
 				id: `comment:${String(pick)}`,
 				pick: { question: `comment:${String(thread.id)}`, letter: 'B', note: 'write it after all' }
 			}
 		});
+	});
+
+	it("posts a person's answer in the Review thread as written, which reads back as their pick", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await host.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		github.files(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 3 }] }]);
+		await host.postReview(pull, ASKING);
+		const [thread] = github.lineThreads(pull.id);
+		if (thread === undefined) throw new Error('the review started no thread');
+
+		// the person signed in to gh, whose words these are, has write access
+		github.grant('ann', 'write');
+		await host.answer(pull, `comment:${String(thread.id)}`, 'B, write it after all');
+		expect(github.lineThreads(pull.id)[0]?.comments.at(-1)).toEqual({
+			login: 'ann',
+			body: 'B, write it after all'
+		});
+		const [question] = await host.questions(pull);
+		expect(question?.pick?.pick).toMatchObject({ letter: 'B', note: 'write it after all' });
 	});
 
 	describe("for a person's issue with no line on the diff", () => {
@@ -917,6 +1390,27 @@ describe('GitHubCodeHost.questions', () => {
 			);
 			expect(second).toMatch(/^\*\*Decision 2\*\*: `src\/a\.ts:90` \(/);
 			expect(second).toContain('Reply with 2 and a letter, or in your own words.');
+		});
+
+		it('lists each Decision with its number and the comment that asks it, after the threads', async () => {
+			const { host, pull } = await reviewed();
+			const listed = await host.questions(pull);
+			expect(listed.map((q) => [q.problem, q.decision, q.url?.includes('#issuecomment-')])).toEqual(
+				[
+					['Keep the flag?', 1, true],
+					['Wrap it?', 2, true]
+				]
+			);
+		});
+
+		it("posts a person's answer to a Decision on the conversation, as written", async () => {
+			const { github, host, pull } = await reviewed();
+			const [first] = await host.questions(pull);
+			if (first === undefined) throw new Error('no Decision');
+			github.grant('ann', 'write');
+			await host.answer(pull, first.id, '1B');
+			expect(github.said(pull.id).at(-1)).toBe('1B');
+			expect((await host.questions(pull))[0]?.pick?.pick).toMatchObject({ letter: 'B' });
 		});
 
 		it('points to each Decision in the review text, and to none for an issue with no Choices', async () => {
@@ -960,6 +1454,32 @@ describe('GitHubCodeHost.questions', () => {
 			expect(last).toContain('> 1A');
 			expect(last).toContain('Done in abc1234.');
 			expect(last.endsWith(FOOTER)).toBe(true);
+		});
+
+		it('keeps reading the Decisions and Review posted as the owner before a Nightjar App, with their picks (docs/adr/0051)', async () => {
+			const { github, pull } = await reviewed();
+			const BOT = 'nightjar-ann[bot]';
+			github.asApp(BOT);
+			const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+			const actingLogin = () => Promise.resolve(BOT);
+			const app = new GitHubCodeHost('o/r', gh, noGit, { actingLogin, owner: 'ann' });
+			const picked = `comment:${String(github.say(pull.id, 'bea', '2B').id)}`;
+			const [first, second, ...more] = await app.questions(pull);
+			expect(more).toEqual([]);
+			expect(first?.problem).toBe('Keep the flag?');
+			expect(second?.pick?.id).toBe(picked);
+			expect((await app.feedback(pull)).find((f) => f.id === picked)?.pick).toEqual({
+				question: second?.id,
+				letter: 'B',
+				note: ''
+			});
+			// with no owner named, the owner's words are a person's, and no Decision is Nightjar's
+			const ownerless = new GitHubCodeHost('o/r', gh, noGit, { actingLogin });
+			expect(await ownerless.questions(pull, 'every')).toEqual([]);
+			// the App's own later Review links the owner's as the earlier one
+			await app.postReview(pull, APART);
+			const [owners, apps] = github.postedReviews(pull.id);
+			expect(apps?.body).toContain(owners?.url ?? 'no earlier review');
 		});
 	});
 });

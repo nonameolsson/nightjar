@@ -8,7 +8,23 @@ const OpenIssueSchema = z.object({
 	text: z.string(),
 	path: z.string().optional().catch(undefined),
 	line: z.number().optional().catch(undefined),
-	fix: z.enum(['agent', 'person'])
+	fix: z.enum(['agent', 'person']),
+	// a list that does not read is left out, so the issue still reads without its Choices
+	choices: z
+		.array(
+			z.object({
+				letter: z.string(),
+				label: z.string(),
+				consequence: z.string(),
+				recommended: z.boolean()
+			})
+		)
+		.readonly()
+		.optional()
+		.catch(undefined),
+	replyUrl: z.string().optional().catch(undefined),
+	decision: z.number().optional().catch(undefined),
+	question: z.string().optional().catch(undefined)
 });
 
 // a list of which an issue that does not read is left out, so one bad issue costs only itself
@@ -28,23 +44,69 @@ const known = z
 export const handedReviewShape = {
 	open: known,
 	rounds: z.object({ used: z.number(), limit: z.number() }).optional().catch(undefined),
+	feedback: z.object({ used: z.number(), limit: z.number() }).optional().catch(undefined),
 	head: z.string().optional().catch(undefined),
 	reviewUsd: z.number().optional().catch(undefined)
 };
 
-// A Review's issue as an Open issue: its problem, and its file where it names one.
-export const openIssueOf = (issue: ReviewIssue): OpenIssue => ({
+// A Review's issue as an Open issue: its problem, its file where it names one, and the Choices of a person's issue where the Review offered them, with where a person replies to it (`place`, from the Code host's `questions`).
+export const openIssueOf = (issue: ReviewIssue, place?: ReplyPlace): OpenIssue => ({
 	...(issue.axis === undefined ? {} : { axis: issue.axis }),
 	text: issue.problem,
 	...(issue.file === '' ? {} : { path: issue.file }),
 	...(issue.line === undefined ? {} : { line: issue.line }),
-	fix: issue.fix
+	fix: issue.fix,
+	...(issue.choices === undefined || issue.choices.length === 0
+		? {}
+		: {
+				choices: issue.choices.map(({ letter, label, consequence, recommended }) => ({
+					letter,
+					label,
+					consequence,
+					recommended
+				}))
+			}),
+	...(place?.url === undefined ? {} : { replyUrl: place.url }),
+	...(place?.decision === undefined ? {} : { decision: place.decision }),
+	...(place?.question === undefined ? {} : { question: place.question })
 });
+
+// Where a person replies to a person's issue: its thread, or its Decision's number and comment.
+export interface ReplyPlace {
+	readonly url?: string;
+	readonly decision?: number;
+	readonly question?: string;
+}
+
+// Each person's issue of `issues` that has Choices, matched by its problem to a question the Code host read back from the Review it posted, with where to reply to it; a question matches once.
+export function replyPlaces(
+	issues: readonly ReviewIssue[],
+	questions: readonly {
+		readonly id?: string;
+		readonly problem: string;
+		readonly url?: string;
+		readonly decision?: number;
+	}[]
+): (ReplyPlace | undefined)[] {
+	const left = [...questions];
+	return issues.map((issue) => {
+		if (issue.fix !== 'person') return undefined;
+		const at = left.findIndex((q) => q.problem.trim() === issue.problem.trim());
+		if (at === -1) return undefined;
+		const [q] = left.splice(at, 1);
+		return {
+			...(q?.url === undefined ? {} : { url: q.url }),
+			...(q?.decision === undefined ? {} : { decision: q.decision }),
+			...(q?.id === undefined ? {} : { question: q.id })
+		};
+	});
+}
 
 // The fields of a record that are there, in the shape a note or event is written with: nothing for a field it lacks.
 export const handedReviewOf = (record: HandedReview): HandedReview => ({
 	...(record.open === undefined ? {} : { open: record.open }),
 	...(record.rounds === undefined ? {} : { rounds: record.rounds }),
+	...(record.feedback === undefined ? {} : { feedback: record.feedback }),
 	...(record.head === undefined ? {} : { head: record.head }),
 	...(record.reviewUsd === undefined ? {} : { reviewUsd: record.reviewUsd })
 });

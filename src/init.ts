@@ -1,4 +1,4 @@
-// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour; the tour first offers to copy the nightjar plugin's skills into .claude/skills. --skills only copies the nightjar plugin's skills into .claude/skills.
+// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour; the tour first offers to copy the nightjar plugin's skills into .claude/skills. On GitHub with no Nightjar App, a setup that checks out offers `nightjar app`. --skills only copies the nightjar plugin's skills into .claude/skills.
 import {
 	appendFileSync,
 	cpSync,
@@ -8,10 +8,20 @@ import {
 	readFileSync,
 	writeFileSync
 } from 'node:fs';
+import { homedir, uptime } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
-import { appendAgentSection, planAgentSection, type AgentSectionPlan } from './agent-file.js';
+import type { Adapters, SignalSetup } from './adapters.js';
+import {
+	SECTION_END,
+	appendAgentSection,
+	planAgentSection,
+	planSectionUpdate,
+	writeSectionUpdate,
+	type AgentSectionPlan,
+	type SectionUpdate
+} from './agent-file.js';
 import { askOnStdin, type Ask } from './ask.js';
 import {
 	azureRepoFromRemote,
@@ -50,8 +60,11 @@ import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
 import { repoFromRemote, type GhRunner } from './github/api.js';
+import { appSetting } from './person-config.js';
+import { heldRun } from './run-lock.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
+import { pidAlive } from './status-reader.js';
 import { clackPrompter, type Prompter } from './prompter.js';
 import { recap } from './recap.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
@@ -83,6 +96,10 @@ export interface InitOptions extends Answering {
 	readonly profile?: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	// whether a pid is alive, which tells a live run's lock from a dead one's; the machine's own answer unless a spec passes one
+	readonly alive?: (pid: number) => boolean;
+	// when the machine last started (epoch ms): a run lock taken before it is a dead run's; the machine's own unless a spec passes one
+	readonly bootedAt?: number;
 	// what an Azure DevOps origin names, the default of each Azure DevOps question
 	readonly azure?: AzureRepo;
 	// set when that origin sets up Boards and Azure Repos: the Tracker project's types, null where its process names none
@@ -967,6 +984,74 @@ function showDryRunSection(root: string, config: Pick<Config, 'tracker' | 'signa
 	else showSection(root, plan, 'would');
 }
 
+const DIFF_MARK = { add: '+', remove: '-', same: ' ' } as const;
+
+// the section's changes, each line marked + or -, under a line saying what they are
+function showSectionDiff(update: Extract<SectionUpdate, { kind: 'rewrite' }>, lead: string): void {
+	const { standing, file } = update;
+	say(
+		`${lead} the Nightjar section in ${file}, untouched since release ${standing.release ?? ''} wrote it, as follows:`
+	);
+	for (const line of update.diff) console.log(`  ${DIFF_MARK[line.op]} ${line.text}`);
+}
+
+// why a section a person edited is left as it is, and how to update it by hand
+function byHandLine(update: Extract<SectionUpdate, { kind: 'by-hand' }>, dryRun: boolean): string {
+	const { file, standing } = update;
+	const why =
+		standing.kind === 'edited'
+			? `its Nightjar section was edited since release ${standing.release ?? ''} wrote it`
+			: standing.unmarked === 'no-end'
+				? `its Nightjar section has lost its end marker (\`${SECTION_END}\`), so it cannot be told from an edited one`
+				: 'its Nightjar section records no release or hash, so it cannot be told from an edited one';
+	const current = dryRun
+		? 'the current section, as follows:'
+		: 'the current section, which `nightjar init --dry-run` prints';
+	const span =
+		standing.unmarked === 'no-end'
+			? 'the section, from the begin marker to where it ends,'
+			: 'the text from the begin marker to the end marker';
+	return `${dryRun ? 'would leave' : 'left'} ${file} as it is: ${why}; to update it by hand, replace ${span} with ${current}`;
+}
+
+const SECTION_UPDATE_QUESTION = (file: string) => `Update the Nightjar section in ${file}?`;
+
+// With a factory.json there already: brings an untouched, older Nightjar section in the agent file up to the current text, after showing the diff, and asks first at a terminal; leaves an edited one alone with a line on how to update it by hand; says nothing of a file with no section or a current one.
+async function updateNightjarSection(
+	root: string,
+	terminal: Prompter | undefined,
+	config: Pick<Config, 'tracker' | 'signals'>
+): Promise<void> {
+	const update = planSectionUpdate(root, config);
+	if (update.kind === 'none') return;
+	if (update.kind === 'by-hand') {
+		say(byHandLine(update, false));
+		return;
+	}
+	showSectionDiff(update, 'init would update');
+	if (terminal !== undefined) {
+		const question = SECTION_UPDATE_QUESTION(update.file);
+		if (!orCancel(await terminal.confirm(question, true), question)) {
+			say(`left ${update.file} as it is: the Nightjar section was not updated`);
+			return;
+		}
+	}
+	writeSectionUpdate(root, update);
+	say(
+		`updated the Nightjar section in ${update.file} to release ${releaseOf(packageVersion()) ?? packageVersion()}`
+	);
+}
+
+// A dry run's word on an older section: the diff it would apply, or the current section to copy from where it would leave it. That section is printed as it is, not indented, so a person who pastes it in gets a section whose text still matches its hash.
+function showDryRunUpdate(root: string, config: Pick<Config, 'tracker' | 'signals'>): void {
+	const update = planSectionUpdate(root, config);
+	if (update.kind === 'rewrite') showSectionDiff(update, 'would update');
+	else if (update.kind === 'by-hand') {
+		say(byHandLine(update, true));
+		for (const line of update.section.trimEnd().split('\n')) console.log(line);
+	}
+}
+
 const CHECK_TAIL_LINES = 30;
 
 function printTail(output: string): void {
@@ -1153,9 +1238,14 @@ async function showDryRun(
 				: 'logins (only claude is checked until the Tracker and Code host lack no value):'
 	});
 	if (!gitignore && !ignoresFactory(o.root)) say(ADD_FACTORY);
-	// a kept factory.json leaves the agent file alone
+	// a kept factory.json adds no section to the agent file, and brings an older one up to date
 	if (wrote)
 		showDryRunSection(o.root, {
+			tracker: shown.tracker,
+			signals: shown.signals ?? DEFAULT_SIGNAL_NAMES
+		});
+	else
+		showDryRunUpdate(o.root, {
 			tracker: shown.tracker,
 			signals: shown.signals ?? DEFAULT_SIGNAL_NAMES
 		});
@@ -1293,6 +1383,45 @@ function waitStop(given: AbortSignal | undefined): { signal: AbortSignal; end: (
 const NEXT_STEP = '**Next step**';
 const SIGNATURE = FOOTER.trim();
 
+// The names this repo's Signals are made under where a live run of the same owner builds owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The run lock (docs/adr/0022) names the Home repo only while its run lives. Null where no run holds the lock, it is this repo's own, another owner's or not owner-wide, or the Home repo's factory.json cannot be read, which is said.
+async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<SignalSetup | null> {
+	const { committedFile, repoName } = adapters;
+	if (committedFile === undefined || repoName === null) return null;
+	const ownerOf = (repo: string) => (repo.split('/')[0] ?? repo).toLowerCase();
+	const owner = repoName.split('/')[0] ?? repoName;
+	const holder = heldRun(
+		o.env.HOME ?? homedir(),
+		o.alive ?? pidAlive,
+		o.bootedAt ?? Date.now() - uptime() * 1000
+	);
+	if (holder === null || ownerOf(holder.repo) !== ownerOf(repoName)) return null;
+	if (holder.repo.toLowerCase() === repoName.toLowerCase()) return null;
+	let home: Pick<Config, 'signals' | 'mark' | 'tracker'>;
+	try {
+		const text = await committedFile(holder.repo, CONFIG_FILE);
+		if (text === null) throw new Error(`${holder.repo} has no committed ${CONFIG_FILE}`);
+		const parsed = ConfigSchema.safeParse(JSON.parse(text));
+		if (!parsed.success) throw new Error(`its ${CONFIG_FILE} cannot be read`);
+		home = parsed.data;
+	} catch (fault) {
+		say(
+			`a run of ${holder.repo} is building, but its Signal names could not be read (${why(fault)}); creating the labels under the names of ${CONFIG_FILE} here`
+		);
+		return null;
+	}
+	if (home.tracker.type !== 'github' || home.tracker.reach !== 'owner') return null;
+	say(
+		`${holder.repo} holds ${owner} with an owner-wide run (pid ${String(holder.pid)}): creating the labels under its Signal names`
+	);
+	const mine = loadConfig(o.root).signals;
+	if (SIGNALS.some((s) => mine[s] !== home.signals[s])) {
+		say(
+			`warning: the signals in ${CONFIG_FILE} here differ from those of ${holder.repo}, so a run hands a Feature here back; give it the same names`
+		);
+	}
+	return { signals: home.signals, mark: home.mark };
+}
+
 // The last comment Nightjar posted on the item with a Next step, without its signature; null when there is none.
 async function lastStep(tracker: Tracker, id: ItemId): Promise<string | null> {
 	const comments = await tracker.comments(id);
@@ -1377,6 +1506,20 @@ async function buildFirstFeature(
 	return code;
 }
 
+// What init says once a setup on GitHub checks out and no Nightjar App is set up (docs/adr/0051).
+export const APP_OFFER =
+	'to have Nightjar act on GitHub through a Nightjar App rather than as you, so GitHub notifies you of its drafts and you can approve them, run `nightjar app`';
+
+// Whether init offers `nightjar app`: the repo's Tracker or Code host is GitHub, and neither config.json nor the environment names an App. A malformed App setting is doctor's to say, so it is not offered over it.
+function offersApp(config: Config, env: Env): boolean {
+	if (config.tracker.type !== 'github' && config.codeHost.type !== 'github') return false;
+	try {
+		return appSetting(env) === null;
+	} catch {
+		return false;
+	}
+}
+
 export async function runInit(given: InitOptions): Promise<number> {
 	const file = join(given.root, CONFIG_FILE);
 	const wrote = !existsSync(file);
@@ -1396,6 +1539,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 	const terminal = o.yes ? undefined : o.prompter;
 	if (!wrote) {
 		say(`${CONFIG_FILE} is there already; keeping it`);
+		await updateNightjarSection(o.root, terminal, loadConfig(o.root));
 	} else {
 		const settled =
 			terminal === undefined
@@ -1422,7 +1566,8 @@ export async function runInit(given: InitOptions): Promise<number> {
 	let problems = failures(checked.lines);
 	if (checked.adapters !== null && checked.trackerOk) {
 		try {
-			for (const line of await checked.adapters.prepareSignals()) say(line);
+			const like = await homeSignalNames(o, checked.adapters);
+			for (const line of await checked.adapters.prepareSignals(like ?? undefined)) say(line);
 		} catch (fault) {
 			console.error(`  FAIL  Signals: ${why(fault)}`);
 			problems += 1;
@@ -1443,7 +1588,9 @@ export async function runInit(given: InitOptions): Promise<number> {
 	// a terminal shows bold itself; elsewhere the output is read as Markdown, as Claude Code does
 	const bold = (words: string) =>
 		terminal === undefined ? `**${words}**` : `\x1b[1m${words}\x1b[22m`;
-	const { signals } = loadConfig(o.root);
+	const config = loadConfig(o.root);
+	const { signals } = config;
+	if (offersApp(config, o.env)) say(APP_OFFER);
 	const recapOf = (pullRequest?: string) =>
 		recap({ go: signals.go, bold, ...(pullRequest === undefined ? {} : { pullRequest }) });
 	// the tour: a person at a terminal, in a repo this run set up
@@ -1480,6 +1627,8 @@ export interface InitHost {
 	readonly cwd: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	readonly alive?: (pid: number) => boolean;
+	readonly bootedAt?: number;
 	readonly ask?: Ask;
 	readonly prompter?: Prompter;
 	readonly build?: TourBuild;
@@ -1633,6 +1782,8 @@ export async function runInitCommand(argv: readonly string[], host: InitHost): P
 			...(prompter === undefined ? {} : { prompter }),
 			...(host.request === undefined ? {} : { request: host.request }),
 			...(host.gh === undefined ? {} : { gh: host.gh }),
+			...(host.alive === undefined ? {} : { alive: host.alive }),
+			...(host.bootedAt === undefined ? {} : { bootedAt: host.bootedAt }),
 			...(host.build === undefined ? {} : { build: host.build }),
 			...(host.tourPoll === undefined ? {} : { tourPoll: host.tourPoll }),
 			...(host.stop === undefined ? {} : { stop: host.stop })

@@ -1,7 +1,7 @@
 // `doctor` and `init` run their checks and list each failure; a build stops at the first. Each failure says how to fix it.
 import { userInfo } from 'node:os';
 import { join, posix } from 'node:path';
-import { makeAdapters, type Adapters } from './adapters.js';
+import { makeAdapters, noAssigneeText, type Adapters } from './adapters.js';
 import {
 	accountLine,
 	keychainArgs,
@@ -10,6 +10,7 @@ import {
 	withKeychainToken
 } from './account.js';
 import { apiKeyProblem } from './args.js';
+import { sectionLine } from './agent-file.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
@@ -19,6 +20,7 @@ import { installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
+import { keyFileFault } from './github/app-token.js';
 import { loadPersonConfig, type PersonConfig } from './person-config.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
@@ -76,6 +78,8 @@ export interface CheckOptions {
 	readonly cwd: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's unless a spec passes its own
+	readonly appClock?: () => number;
 	// stop at the first check that fails, as a build does
 	readonly failFast: boolean;
 	// the skills a headless claude session loads; a spec passes its own
@@ -101,6 +105,8 @@ export interface Found {
 	readonly signs: 'signs' | 'unsigned';
 	readonly workflowProblems: Readonly<Record<string, string>>;
 	readonly sandbox: SandboxFinding;
+	// the Nightjar App is installed on every GitHub repo the run reaches
+	readonly appInstalled: true;
 }
 
 const CLAUDE_INSTALL = 'https://claude.com/claude-code';
@@ -261,11 +267,121 @@ const adaptersCheck = check({
 		found: {
 			adapters: await makeAdapters(loaded.config, root, o.env, {
 				...(o.request === undefined ? {} : { request: o.request }),
-				...(o.gh === undefined ? {} : { gh: o.gh })
+				...(o.gh === undefined ? {} : { gh: o.gh }),
+				...(o.appClock === undefined ? {} : { appClock: o.appClock })
 			})
 		}
 	})
 });
+
+// The Nightjar App (docs/adr/0051): with one set up, each line below refuses the start where it fails, as no GitHub call may fall back to the person's gh login. Without one they say nothing.
+const appSettingCheck = check({
+	name: 'Nightjar App',
+	needs: ['adapters'],
+	unmet: null,
+	run: ({ adapters }) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		return {
+			detail: `App ${String(app.setting.id)}, set by ${app.setting.from}`,
+			summary: null
+		};
+	}
+});
+
+const appKeyCheck = check({
+	name: 'App key',
+	needs: ['adapters'],
+	unmet: null,
+	run: ({ adapters }, o) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		const fault = keyFileFault(app.setting.keyFile, o.os.platform);
+		if (fault !== null) throw new Refusal(fault);
+		const only = o.os.platform === 'win32' ? '' : ', readable only by you';
+		return { detail: `${app.setting.keyFile}${only}`, summary: null };
+	}
+});
+
+// The App's bot is no person, so with an App the person whose Features a run builds is config.json's assignee alone.
+const appLoginCheck = check({
+	name: 'App login',
+	needs: ['adapters', 'person'],
+	unmet: null,
+	run: async ({ adapters, person }, o) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		let login: string;
+		try {
+			login = await app.tokens.login();
+		} catch (fault) {
+			throw new Refusal(why(fault));
+		}
+		if (person.assignee === undefined) {
+			throw new Refusal(noAssigneeText(login, o.env));
+		}
+		// the Tracker's line names the login in a build's `checked:` line
+		return { detail: `acts as ${login}, building for ${person.assignee}`, summary: null };
+	}
+});
+
+const appInstallationCheck = check({
+	name: 'App installation',
+	needs: ['adapters'],
+	unmet: null,
+	run: async ({ adapters }) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		const said = await Promise.all(
+			app.repos.map(async (repo) => {
+				try {
+					return { ok: `${repo}, installation ${String(await app.tokens.installation(repo))}` };
+				} catch (fault) {
+					return { fault: why(fault) };
+				}
+			})
+		);
+		const faults = said.flatMap((s) => ('fault' in s ? [s.fault] : []));
+		if (faults.length > 0) throw new Refusal(faults.join('\n'));
+		return {
+			found: { appInstalled: true },
+			detail: said.flatMap((s) => ('ok' in s ? [s.ok] : [])).join('\n'),
+			summary: null
+		};
+	}
+});
+
+const appTokenCheck = check({
+	name: 'App token',
+	needs: ['adapters', 'appInstalled'],
+	unmet: null,
+	run: async ({ adapters }) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		const got: string[] = [];
+		for (const repo of app.repos) {
+			try {
+				const token = await app.tokens.fresh(repo);
+				got.push(`one for ${repo}, good until ${clock(new Date(token.expiresAt))}`);
+			} catch (fault) {
+				throw new Refusal(why(fault));
+			}
+		}
+		return { detail: `${got.join('\n')}; renewed before it expires`, summary: null };
+	}
+});
+
+// The local time of day a token expires, as doctor says it: 14:05.
+const clock = (at: Date): string =>
+	`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+
+export const APP_CHECKS = [
+	appSettingCheck,
+	appKeyCheck,
+	appLoginCheck,
+	appInstallationCheck,
+	appTokenCheck
+] as const;
 
 export const trackerCheck = check({
 	name: 'Tracker',
@@ -292,6 +408,21 @@ export const codeHostCheck = check({
 			throw new Refusal(adapters.codeHostFix(why(fault)));
 		}
 		return { detail: adapters.repo, summary: null };
+	}
+});
+
+// Says which repos a run on the GitHub Tracker is for (`tracker.reach`, docs/adr/0026); a line for GitHub alone, as no other Tracker has the key.
+export const reachCheck = check({
+	name: 'reach',
+	needs: ['adapters', 'loaded'],
+	unmet: null,
+	run: ({ adapters, loaded }) => {
+		if (loaded.config.tracker.type !== 'github') return { lines: [] };
+		const detail =
+			adapters.ownerReach === undefined
+				? `repo, one run for ${adapters.repo}`
+				: `owner, one run for the repos of ${adapters.ownerReach}`;
+		return { detail, summary: null };
 	}
 });
 
@@ -575,16 +706,45 @@ const claudeCheck = check({
 	}
 });
 
-const signingCheck = check({
+export const signingCheck = check({
 	name: 'git signing',
 	needs: ['root'],
-	run: async ({ root }, o) => {
+	run: async ({ root, adapters }, o) => {
 		const signs = await signing(root, o.env);
+		// a repo whose rules require signed commits stops a build at its first commit when git here cannot sign; a rule that cannot be read counts as none
+		let required = false;
+		if (adapters?.requiresSignedCommits !== undefined) {
+			try {
+				required = await adapters.requiresSignedCommits(
+					(await defaultBranch(root, o.env)) ?? 'main'
+				);
+			} catch {
+				required = false;
+			}
+		}
+		if (required && signs !== 'signs') {
+			throw new Refusal(
+				signs === 'unsigned'
+					? 'the repo requires signed commits, but git here does not sign: set commit.gpgsign to true and user.signingkey to this machine’s key, and give it to GitHub, then run again.'
+					: 'the repo requires signed commits, and git cannot sign a commit here: unlock or install the signing key, then run again.'
+			);
+		}
 		if (signs === 'fails') {
 			throw new Refusal('git cannot sign a commit; unlock your signing key and run again.');
 		}
 		const detail = signs === 'signs' ? 'git signs commits' : 'commits unsigned';
 		return { found: { signs }, detail, summary: detail };
+	}
+});
+
+// A repo whose agent file holds the Nightjar section hears whether an older release wrote it and whether it was edited since; a file with none says nothing. It is a warning at most: no build reads the section.
+export const agentFileCheck = check({
+	name: 'agent file',
+	needs: ['root'],
+	run: ({ root }) => {
+		const line = sectionLine(root);
+		if (line === null) return {};
+		return { lines: [{ name: 'agent file', ...line, summary: null }] };
 	}
 });
 
@@ -752,8 +912,10 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	factoryCheck,
 	personCheck,
 	adaptersCheck,
+	...APP_CHECKS,
 	trackerCheck,
 	codeHostCheck,
+	reachCheck,
 	issueStatusCheck,
 	pullChecksCheck,
 	conflictsCheck,
@@ -765,12 +927,18 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	leftWorkingCheck,
 	claudeCheck,
 	signingCheck,
+	agentFileCheck,
 	workflowsCheck,
 	sourcesCheck
 ];
 
-// what reaches the Tracker and the Code host with the person's logins
-const LOGINS: readonly Check<Found, CheckOptions>[] = [adaptersCheck, trackerCheck, codeHostCheck];
+// what reaches the Tracker and the Code host with the person's logins, or the Nightjar App's
+const LOGINS: readonly Check<Found, CheckOptions>[] = [
+	adaptersCheck,
+	...APP_CHECKS,
+	trackerCheck,
+	codeHostCheck
+];
 
 // those of CHECKS that no build goes without, which init runs before it asks or writes anything
 const PREREQUISITES = new Set<Check<Found, CheckOptions>>([

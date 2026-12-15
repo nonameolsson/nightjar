@@ -21,6 +21,9 @@ import {
 	fixPrompt,
 	proofPrompt,
 	pullChecksPrompt,
+	retroPrompt,
+	type RetroContext,
+	type RetroFailureCounts,
 	judgePrompt,
 	questionList,
 	questionRounds,
@@ -45,6 +48,81 @@ import { waitingCommentText } from './status-note.js';
 import { readQuestion, threadText } from './review-threads.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
+
+describe("the Retro prompt's failed Tool calls by class", () => {
+	const context = (failureCounts: RetroFailureCounts): RetroContext => ({
+		days: 30,
+		failures: [],
+		more: 0,
+		failureCounts,
+		issues: [],
+		issuesMore: 0,
+		preflights: [],
+		preflightsMore: 0,
+		corrections: [],
+		correctionsMore: 0,
+		correctionsNote: null,
+		base: 'main',
+		last: null
+	});
+	const HEADING = '# The failed Tool calls by class, in every Session of the last 30 days';
+	const section = (counts: RetroFailureCounts) => {
+		const prompt = retroPrompt(context(counts));
+		const start = prompt.indexOf(HEADING);
+		return prompt.slice(start, prompt.indexOf("\n\n# The Review's issues", start));
+	};
+
+	it('says the ledger names no Session in the window', () => {
+		expect(section({ read: 0, left: 0, classes: [] })).toBe(
+			`${HEADING}\n\nNone: the ledger names no Session in the window.`
+		);
+	});
+
+	it('says none was counted when no Session has a Transcript here, one or many', () => {
+		expect(section({ read: 0, left: 1, classes: [] })).toBe(
+			`${HEADING}\n\nNone counted: the one Session has no Transcript on this machine.`
+		);
+		expect(section({ read: 0, left: 3, classes: [] })).toBe(
+			`${HEADING}\n\nNone counted: none of the 3 Sessions has a Transcript on this machine.`
+		);
+	});
+
+	it('says no Tool call failed in the Sessions it counted', () => {
+		const text = section({ read: 2, left: 0, classes: [] });
+		expect(text).toContain('in the Transcripts of 2 of the 2 Sessions the ledger names');
+		expect(text).not.toContain('left out');
+		expect(text.endsWith('\n\nNo Tool call failed in them.')).toBe(true);
+	});
+
+	it('gives each class a line, recovered and not apart, with the Sessions holding the most by ref or id', () => {
+		const text = section({
+			read: 1,
+			left: 2,
+			classes: [
+				{
+					class: 'not allowed',
+					recovered: 1,
+					unrecovered: 0,
+					sessions: 1,
+					top: [{ ref: null, session: 's-ok', recovered: 1, unrecovered: 0 }]
+				},
+				{
+					class: 'check red',
+					recovered: 2,
+					unrecovered: 1,
+					sessions: 1,
+					top: [{ ref: 'F1', session: 's-1', recovered: 2, unrecovered: 1 }]
+				}
+			]
+		});
+		expect(text).toContain(
+			'2 Sessions have no Transcript on this machine and are left out of these counts.'
+		);
+		expect(text).toContain(
+			'\n\n- not allowed: 1 failed Tool call in 1 Session, 1 recovered and 0 not recovered. Most in: `s-ok` (1, 1 recovered)\n- check red: 3 failed Tool calls in 1 Session, 2 recovered and 1 not recovered. Most in: F1 (`s-1`: 3, 2 recovered)'
+		);
+	});
+});
 
 describe("the Survey's answer", () => {
 	const candidate = {
@@ -128,6 +206,63 @@ describe('readBuildAnswer', () => {
 		expect(readBuildAnswer({ outcome: 'questions', summary: '', questions: [] })).toBeNull();
 		expect(readBuildAnswer({ outcome: 'maybe', summary: '' })).toBeNull();
 		expect(readBuildAnswer('built')).toBeNull();
+	});
+});
+
+describe('readBuildAnswer alreadyDone', () => {
+	it('reads it as a build that carries its evidence, trimmed', () => {
+		expect(
+			readBuildAnswer({
+				outcome: 'alreadyDone',
+				summary: 'Nothing to do.',
+				evidence: '  src/a.ts:3 holds both criteria\n'
+			})
+		).toEqual({
+			outcome: 'built',
+			summary: 'Nothing to do.',
+			assumptions: [],
+			alreadyDone: 'src/a.ts:3 holds both criteria'
+		});
+	});
+
+	it('is no answer without evidence, so a Session cannot claim the work done and say nowhere', () => {
+		expect(readBuildAnswer({ outcome: 'alreadyDone', summary: 'Done.' })).toBeNull();
+		expect(
+			readBuildAnswer({ outcome: 'alreadyDone', summary: 'Done.', evidence: ' \n' })
+		).toBeNull();
+	});
+
+	it('leaves the evidence off a plain build, whatever it carries', () => {
+		expect(
+			readBuildAnswer({ outcome: 'built', summary: 'done', evidence: 'src/a.ts:3' })
+		).not.toHaveProperty('alreadyDone');
+	});
+
+	it('is an outcome of the schema that needs no evidence to be asked for', () => {
+		expect(BUILD_SCHEMA.properties.outcome.enum).toEqual(['built', 'alreadyDone', 'questions']);
+		expect(BUILD_SCHEMA.required).not.toContain('evidence');
+	});
+
+	it('is in the build rules, as a claim Nightjar checks and not one it trusts', () => {
+		const rules = buildPrompt({
+			feature,
+			ticket: {
+				id: '2',
+				title: 'Share it',
+				body: 'Do it.',
+				open: true,
+				signals: [],
+				blockedBy: []
+			},
+			featureComments: [],
+			ticketComments: [],
+			built: [],
+			allowed: [],
+			check: 'make check'
+		});
+		expect(rules).toContain('outcome "alreadyDone"');
+		expect(rules).toContain('"evidence"');
+		expect(rules).toContain("runs the repo's check on the branch as it stands");
 	});
 });
 
@@ -578,7 +713,7 @@ describe('the Bash rules every Session prompt carries', () => {
 		const rules = prompt.slice(0, prompt.indexOf(feature.body));
 		expect(rules.split('The commands you may run in Bash:')).toHaveLength(2);
 		expect(rules).toContain(
-			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log and show.'
+			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log, show and ls-tree.'
 		);
 		expect(rules).toContain('one command per Bash call');
 		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
@@ -1049,6 +1184,10 @@ describe('judgePrompt', () => {
 		expect(prompt).not.toContain('**Model:**');
 		expect(prompt).toContain('## Acceptance criteria\n\n- [ ] it is shared');
 	});
+
+	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
+		expect(prompt).toContain('run nothing but git diff, git log, git show and git ls-tree.');
+	});
 });
 
 describe.each([
@@ -1063,6 +1202,10 @@ describe.each([
 		expect(review).toContain(
 			'"person" when fixing it needs a decision or a trade-off that belongs to a person'
 		);
+	});
+
+	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
+		expect(prompt()).toContain('run nothing but git diff, git log, git show and git ls-tree.');
 	});
 });
 

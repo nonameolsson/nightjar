@@ -1,4 +1,4 @@
-// Calls through the person's own `gh api`, which holds the login, so no token passes through here.
+// Calls through `gh api`: as the person gh is signed in as, or, with a Nightjar App, as the App through the GH_TOKEN its runner adds (app-token.ts); no token is read or kept here.
 import { z } from 'zod';
 import { firstLine, run, type Env, type Run } from '../git.js';
 import { RateLimit } from '../rate-limit.js';
@@ -17,12 +17,13 @@ const RateLimitSchema = z.looseObject({
 	resources: z.record(z.string(), z.looseObject({ reset: z.number() }))
 });
 
-export type GhRunner = (args: readonly string[]) => Promise<Run>;
+// One gh call; `env` is what the call adds to gh's environment, such as the Nightjar App's GH_TOKEN (app-token.ts).
+export type GhRunner = (args: readonly string[], env?: Env) => Promise<Run>;
 
 export const ghRunner =
 	(cwd: string, env: Env): GhRunner =>
-	(args) =>
-		run('gh', args, cwd, env);
+	(args, extra) =>
+		run('gh', args, cwd, extra === undefined ? env : { ...env, ...extra });
 
 export const IssueSchema = z.looseObject({
 	// GitHub's own id, which the sub-issue and dependency calls take
@@ -41,7 +42,9 @@ export const IssueSchema = z.looseObject({
 	// the issue this one is a sub-issue of; null or left out for an issue with no parent
 	parent_issue_url: z.string().nullable().optional(),
 	// the issues list also returns pull requests, which carry this
-	pull_request: z.unknown().optional()
+	pull_request: z.unknown().optional(),
+	// the API address of the repo the issue lives in, such as https://api.github.com/repos/o/r
+	repository_url: z.string().optional()
 });
 
 export type RawIssue = z.infer<typeof IssueSchema>;
@@ -151,4 +154,17 @@ export const ghFix = (message: string): string =>
 export function repoFromRemote(url: string): string | null {
 	const match = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url.trim());
 	return match ? `${match[1] ?? ''}/${match[2] ?? ''}` : null;
+}
+
+// The remote of the repo `name` of origin's owner, in the form origin is in (git@github.com:o/name.git, https://github.com/o/name), so the login that fetches the Home repo fetches it; null for an origin that is no GitHub repo.
+export function siblingRemote(url: string, name: string): string | null {
+	const trimmed = url.trim();
+	const match = /^(.*github\.com[:/][^/\s]+\/)([^/\s]+?)((?:\.git)?\/?)$/.exec(trimmed);
+	if (match === null) return null;
+	return `${match[1] ?? ''}${name}${match[3] ?? ''}`;
+}
+
+// owner/name of the repo a GitHub API address names, such as https://api.github.com/repos/o/r or one of its issues; null for any other address.
+export function repoOfApiUrl(url: string): string | null {
+	return /\/repos\/([^/\s]+\/[^/\s?#]+)/.exec(url)?.[1] ?? null;
 }

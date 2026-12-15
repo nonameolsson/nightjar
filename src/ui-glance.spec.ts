@@ -48,8 +48,8 @@ describe("Today's window, since the person left", () => {
 		expect(doneText(0, 3)).toBe('3 merged');
 		expect(doneText(0, 0)).toBe('');
 		// the opened ones that sit in Your move, where their card is, so the count and Done's cards agree
-		expect(doneText(2, 2, 1)).toBe('2 pull requests opened (1 in Your move), 2 merged');
-		expect(doneText(1, 0, 1)).toBe('1 pull request opened (1 in Your move)');
+		expect(doneText(2, 2, 1)).toBe('1 pull request opened, 2 merged; 1 more opened, in Your move');
+		expect(doneText(1, 0, 1)).toBe('1 pull request opened, in Your move');
 	});
 });
 

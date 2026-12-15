@@ -1,5 +1,5 @@
 // The Fleet of `nightjar ui`, over temporary .factory/ folders and a fake Tracker, as the page serves it over HTTP.
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,6 @@ import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { causeWords } from './cause.js';
-import { readFileSync } from 'node:fs';
 import type { Build } from './builds.js';
 import type { Standing } from './standing.js';
 import {
@@ -308,9 +307,12 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		expect(lineOf(page, '7')).toContain(
-			'<small class="why open-issue" title="Spec: The empty case is missing +2 more">Spec: The empty case is missing +2 more</small>'
+			'<small class="why open-issue" title="Spec: The empty case is missing +2 more"><b>Cause unknown:</b> Spec: The empty case is missing +2 more</small>'
 		);
-		expect(lineOf(page, '8')).toContain(`<small class="why" title="${reason}">${reason}</small>`);
+		// a hand-back that recorded no Cause says Cause unknown and where to look, as every reason row says what to do
+		expect(lineOf(page, '8')).toContain(
+			`<small class="why" title="${reason}"><b>Cause unknown:</b> ${reason}</small><small class="fmove">Open its Logbook to see what failed, fix it, then give the Go again.</small>`
+		);
 		expect(lineOf(page, '8')).not.toContain('open-issue');
 	});
 
@@ -336,7 +338,7 @@ describe('the Fleet', () => {
 				page
 			)?.[1];
 		expect(why).toBe(
-			'<td colspan="2"></td><td colspan="5"><div class="whyline"><small class="why" title="gh could not add the label">gh could not add the label</small></div></td>'
+			'<td colspan="2"></td><td colspan="5"><div class="whyline"><small class="why" title="gh could not add the label"><b>Cause unknown:</b> gh could not add the label</small><small class="fmove">Open its Logbook to see what failed, fix it, then give the Go again.</small></div></td>'
 		);
 	});
 
@@ -552,10 +554,10 @@ describe('the Fleet', () => {
 		const titleCell = (f: string) =>
 			/<td class="col-title">(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';
 		expect(titleCell('2')).toContain(
-			'<small class="why" title="out of budget">out of budget</small>'
+			'<small class="why" title="out of budget"><b>Cause unknown:</b> out of budget</small>'
 		);
 		expect(titleCell('3')).toContain(
-			'<small class="why" title="the Preflight asked 2 questions">the Preflight asked 2 questions</small>'
+			'<small class="why" title="the Preflight asked 2 questions"><b>Cause unknown:</b> the Preflight asked 2 questions</small>'
 		);
 		// a later Build names its kind; a first Build from the Go says nothing the run of marks does not
 		expect(titleCell('1')).toContain('<small>Pull-check fix, 2nd Build</small>');
@@ -615,7 +617,10 @@ describe('the Fleet', () => {
 		const page = await get();
 		const standing = (feature: string) =>
 			/<td class="col-state">([^<]*)<\/td>/.exec(lineOf(page, feature))?.[1];
-		expect(standing('1')).toBe('Pull request');
+		// Pull request links its draft, the newest a Build names, so a move made on it is one click from the line
+		expect(/<td class="col-state">(.*?)<\/td>/.exec(lineOf(page, '1'))?.[1]).toMatch(
+			/^<a class="ext" href="[^"]+" target="_blank" rel="noreferrer noopener" title="Open the pull request">Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>$/
+		);
 		expect(standing('2')).toBe('Waiting on you');
 		// where the Standing says what the state says already (Building, Queue) its cell is blank, so the column says only what differs
 		expect(standing('5')).toBeUndefined();
@@ -740,7 +745,7 @@ describe('the Fleet', () => {
 		});
 		const cell = /<td class="col-state">[^]*?<\/td>/.exec(lineOf(await get(), '12'))?.[0] ?? '';
 		expect(cell).toMatch(
-			/^<td class="col-state">Pull request <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span><\/td>$/
+			/^<td class="col-state">(?:Pull request|<a class="ext"[^>]*>Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>) <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span><\/td>$/
 		);
 	});
 
@@ -813,7 +818,7 @@ describe('the Fleet', () => {
 			'<small class="why fsteps" title="lint done on 1 of 1 Tickets, docs running now"><span class="wfrow wf-live"><svg class="wf-mark"'
 		);
 		expect(line).toContain(
-			'docs</span>, Step 2 of 2<span class="sr">: lint done on 1 of 1 Tickets, docs running now</span></small>'
+			'docs</span>, <span class="stepof">Step 2 of 2</span><span class="sr">: lint done on 1 of 1 Tickets, docs running now</span></small>'
 		);
 		// in the Standing cell, which says nothing of a Building Feature, so the title keeps its room
 		expect(line).toContain('<td class="col-steps"><small class="why fsteps"');
@@ -1176,6 +1181,106 @@ describe('the Fleet puts problems first', () => {
 		expect(state('75')).toContain(
 			'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
 		);
+	});
+});
+
+// A Build that Failed or was Handed back names the Session that ended it and that Session's last unrecovered failure: on the Fleet's history and on the Logbook (src/ui-ended-in.spec.ts draws the same without a server).
+describe('the Fleet and the Logbook say where a Build ended', () => {
+	// the Session's Transcript: a check that ran red in its last Passage, so the check is the failure it did not recover from
+	const transcript = (id: string, lines: readonly object[]) => {
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		writeFileSync(
+			join(root, '.factory', 'logs', `${id}.jsonl`),
+			lines.map((l) => JSON.stringify(l)).join('\n')
+		);
+	};
+	const redCheck = (id: string) => [
+		{ type: 'assistant', message: { content: [{ type: 'text', text: 'Checking' }] } },
+		{
+			type: 'assistant',
+			message: {
+				content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'npm run check' } }]
+			}
+		},
+		{
+			type: 'user',
+			message: {
+				content: [{ type: 'tool_result', tool_use_id: id, content: 'Exit code 1', is_error: true }]
+			}
+		}
+	];
+
+	// 7: failed in a build Session that ended on a red check; 8: failed in a Session with no Transcript; 9: opened a draft
+	function failures() {
+		started('7', 0);
+		session('7', 6, 'build', 1, 5, 'sess-7');
+		log(
+			'7',
+			7,
+			{
+				kind: 'fault',
+				place: 'while building Ticket #3',
+				why: 'the check stayed red after 3 fix rounds',
+				passing: false
+			},
+			{ session: 'sess-7' }
+		);
+		transcript('sess-7', redCheck('c'));
+		started('8', 0);
+		session('8', 6, 'build', 1, 5, 'sess-8');
+		log(
+			'8',
+			7,
+			{ kind: 'fault', place: 'while building Ticket #3', why: 'out of budget', passing: false },
+			{ session: 'sess-8' }
+		);
+		started('9', 0);
+		session('9', 6, 'build', 1, 5, 'sess-9');
+		log('9', 9, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+		transcript('sess-9', redCheck('c'));
+	}
+
+	it("links a Failed Build's row to the Session that ended it at its last unrecovered Tool call, beside the reason", async () => {
+		failures();
+		await open();
+		const page = await get();
+		const row = rowOf(page, '7', 1);
+		expect(row).toContain(
+			'<span class="said">the check stayed red after 3 fix rounds</span><a class="endat" href="/sessions/sess-7?from=fleet#call-1" title="Open Session sess-7 at Tool call 1">Ended in a build, at Tool call 1 (check red)</a>'
+		);
+	});
+
+	it('links the Session alone, with why it has no Tool call, where its Transcript is not on this machine, and links none for a Build that ended well', async () => {
+		failures();
+		await open();
+		const page = await get();
+		expect(rowOf(page, '8', 1)).toContain(
+			'<a class="endat" href="/sessions/sess-8?from=fleet" title="Open Session sess-8">Ended in a build; its Transcript is not on this machine</a>'
+		);
+		expect(rowOf(page, '9', 1)).not.toContain('endat');
+	});
+
+	it('says it on the Logbook, under the decision that ended the Build, and keeps the view the page was opened from', async () => {
+		failures();
+		await open();
+		const link =
+			'<a class="endat" href="/sessions/sess-7#call-1" title="Open Session sess-7 at Tool call 1">Ended in a build, at Tool call 1 (check red)</a>';
+		expect(await get('/features/7')).toContain(link);
+		expect(await get('/features/7?from=fleet')).toContain(
+			'<a class="endat" href="/sessions/sess-7?from=fleet#call-1"'
+		);
+		// the page's stylesheet names the class, so look for the element
+		expect(await get('/features/9')).not.toContain('<a class="endat"');
+	});
+
+	it('adds no entry to the Logbook', async () => {
+		failures();
+		await open();
+		const file = join(root, '.factory', 'logbook', '7.jsonl');
+		const before = readFileSync(file, 'utf8');
+		await get();
+		await get('/features/7');
+		expect(readFileSync(file, 'utf8')).toBe(before);
 	});
 });
 

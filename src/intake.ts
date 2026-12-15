@@ -146,6 +146,7 @@ type Outcome =
 	| 'again'
 	| 'still open'
 	| 'day limit'
+	| 'behind base'
 	| 'other resource'
 	| 'bad signature'
 	| 'too many bad signatures'
@@ -388,7 +389,7 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		statusNote: NonNullable<Tracker['statusNote']>
 	): Promise<boolean> => {
 		const at = now().toISOString();
-		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me());
+		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me(), tracker.owner);
 		const read = found === undefined ? null : readStatusNote(found.body, at);
 		const earlier = read?.earlier ?? [];
 		const saying = earlier.map(readAgain);
@@ -609,7 +610,10 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		due.set(name, nextDue(schedule.cron, now()));
 	}
 
-	// One Feature for each red bot pull request that has none open; one the Source made before is passed over without a line in the log.
+	// the red bot pull requests already logged as behind their base, by id and head commit, so each is logged once until the bot rebases it
+	const behindSaid = new Set<string>();
+
+	// One Feature for each red bot pull request that has none open and is up to date with its base; one the Source made before is passed over without a line in the log.
 	const poll = async (name: string, source: BotPullsSource): Promise<void> => {
 		let pulls: BotPull[];
 		try {
@@ -621,6 +625,15 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		for (const p of pulls) {
 			const checks = checksToFix(p);
 			if (checks.length === 0) continue;
+			// its red may be the base's own fault, already fixed there (docs/adr/0055): it waits for the bot, or a person, to bring it up to date
+			if (p.behind === true) {
+				const seen = `${String(p.pull.id)}@${p.headCommit}`;
+				if (!behindSaid.has(seen)) {
+					behindSaid.add(seen);
+					record(name, `pull-${String(p.pull.id)}`, { status: 200, outcome: 'behind base' });
+				}
+				continue;
+			}
 			const base = baseOf(baseLine(p.branch));
 			if (base === null || 'fault' in base) {
 				say(`Source ${name}: ${p.pull.url} left alone, its branch ${p.branch} is no branch name`);
@@ -801,7 +814,8 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 		config = loadConfig(root);
 		const seams = {
 			...(host.request === undefined ? {} : { request: host.request }),
-			...(host.gh === undefined ? {} : { gh: host.gh })
+			...(host.gh === undefined ? {} : { gh: host.gh }),
+			...(host.appClock === undefined ? {} : { appClock: host.appClock })
 		};
 		adapters = await makeAdapters(config, root, env, seams);
 	} catch (fault) {

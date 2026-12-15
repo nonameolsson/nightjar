@@ -26,6 +26,10 @@ _Avoid_: sub-issue, task, story
 What a Ticket must hold to be built: its blocking links and its acceptance criteria, and optionally Model and Effort lines that override the repo's defaults, and a Takes line.
 _Avoid_: ticket format, template
 
+**Already done**:
+The outcome a build Session gives, beside `built` and `questions`, when the branch already does everything its Ticket asks, because an earlier Ticket of the Feature did it. It names the acceptance criteria that hold and where, as its evidence. Nightjar checks the claim: when its own check is green on the branch as it stands, the Ticket counts as built, recorded as a commit with no change in it that carries the usual `Factory-Ticket` and `Factory-Session` trailers, the summary and the evidence. With the check red, the fix rounds run and the Ticket is never marked built on no change.
+_Avoid_: skipped, no-op, nothing to do
+
 **Assumption**:
 A choice a Session made where its Ticket left the answer open, and built on rather than asking: one plain sentence naming the choice, and why when it is not obvious. It is not a restatement of what was built (that is the summary), and not a question (that is outcome `questions`, which builds nothing). A Session with none reports none. Kept in the Ticket's commit message and listed, by Ticket, in the draft pull request's body.
 _Avoid_: decision, judgement call, note, caveat
@@ -154,7 +158,7 @@ The view of `nightjar ui`, beside the Board, the Table and the Overview, that li
 _Avoid_: fleet view, control room, dashboard, runs view
 
 **Need you**:
-The Fleet's count of its Features in play that want the person now, which its health strip, its repos in the sidebar and the sidebar's Fleet entry show beside Waiting on you's amber diamond, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. So it differs from Your move's count only in that: it adds Stuck and Costly Builds and a Failed one Your move has not placed, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
+The Fleet's count of its Features in play that want the person now, which its health strip shows beside Waiting on you's amber diamond and the sidebar shows as a plain number on its Fleet entry and its repos, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. So it differs from Your move's count only in that: it adds Stuck and Costly Builds and a Failed one of a Feature the page cannot place, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
 _Avoid_: needs attention, attention, problems, alerts
 
 **Standing**:
@@ -166,7 +170,7 @@ One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Build
 _Avoid_: column, swimlane
 
 **Today**:
-The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and its action), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and move, and its action), Running (the builds in flight and the Queue), and Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself).
 _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 
 **Egg**:
@@ -276,7 +280,7 @@ The merge of the base into a Feature's branch that a build run makes before its 
 _Avoid_: sync, update branch, catch-up (the merge of a merged pull request's base, docs/adr/0017), rebase
 
 **Feedback**:
-What a person or a check said on a Feature's draft pull request that Nightjar may answer: a review comment, on a line or in the conversation, a review with a body, or a failed check on the head commit. Its id carries its kind (`comment:123`, `review:45`, `check:678`). Feedback from an author Nightjar does not trust never reaches the Coding agent, and Nightjar's own words, which end with its footer, are never feedback. It is answered once a `Factory-Feedback` trailer on the branch names it.
+What a person or a check said on a Feature's draft pull request that Nightjar may answer: a review comment, on a line or in the conversation, a review with a body, or a failed check on the head commit. Its id carries its kind (`comment:123`, `review:45`, `check:678`). Feedback from an author Nightjar does not trust never reaches the Coding agent, and Nightjar's own words, which end with its footer, are never feedback. A comment in a resolved Review thread is not Feedback, the one that starts the thread and every reply in it, unless it is a trusted reply that picks a Choice. Who resolved the thread does not matter: a thread a later Review resolved counts as one a person resolved, as the host does not say which. Reopen the thread and its unanswered comments are Feedback again. It is answered once a `Factory-Feedback` trailer on the branch names it.
 _Avoid_: review notes, PR comments, change requests
 
 **Feedback round**:
@@ -300,7 +304,7 @@ The Review's axis that holds the diff to the Feature and its Tickets: does the c
 _Avoid_: intent review, correctness review, acceptance check
 
 **Review thread**:
-A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
+A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback while the thread is open; once it is resolved, by a person or by Nightjar, a plain reply in it is not. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation
 
 **Choice**:
@@ -358,6 +362,14 @@ _Avoid_: move (a move is whose turn it is to act, as in Your move), step, turn, 
 **Tool call**:
 One use of a tool by the Coding agent in a Session (a command it runs, a file it reads or edits, a Helper it hands work to), with what came back. A Tool call fails when its tool reports an error.
 _Avoid_: tool use, action, command (a command is what a Tool call of Bash runs)
+
+**Failure class**:
+What kind of failure a failed Tool call was, read without AI from its tool, its input and its result alone: one of a fixed list, `sandbox` (refused by the sandbox), `not allowed` (refused by the Coding agent's permissions), `edit missed`, `not found`, `check red`, `command failed` and `other`. A failure that matches no pattern is `other`, never a guess. It is only read and shown: the build loop never reacts to it.
+_Avoid_: error type, failure kind, failure reason, cause
+
+**Recovered**:
+Said of a failed Tool call when the Session worked past it: a later Tool call of the same kind on the same target succeeded (the same file after a missed edit or a missing file, any passing check after a red one, the same command), or, after one refused by the sandbox or not allowed, the Session's next Tool call of the same kind succeeded. A failure in the Session's last Passage is never Recovered, and neither is one with nothing after it yet while the Session runs. A failure that was not Recovered is the one that mattered.
+_Avoid_: fixed, resolved, retried, harmless
 
 **Home repo**:
 The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these (the `featureType` and trusted logins without regard to case, the logins in any order); each repo still sets its own check, setup, Workflows, Model defaults and `codeHost.trustedChecks`, which belong to its own Code host. On GitHub with `tracker.reach` set to `owner`, its owner is the run's reach: a Feature in any repo of that owner builds in the repo it lives in.

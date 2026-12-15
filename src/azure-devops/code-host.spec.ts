@@ -341,6 +341,20 @@ function drafting() {
 	return { ado, host, open, push, one };
 }
 
+describe('AzureReposCodeHost.feedback and resolved threads', () => {
+	it('leaves out the comments of a resolved Review thread and reads them again once reopened', async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		const line = ado.sayOnPull(pull.id, ado.person, 'Rename it.', {
+			on: { path: 'src/a.ts', line: 3 }
+		});
+		ado.resolveThread(pull.id, line.thread, 'closed');
+		expect(await host.feedback(pull)).toEqual([]);
+		ado.reopenThread(pull.id, line.thread);
+		expect((await host.feedback(pull)).map((f) => f.body)).toEqual(['Rename it.']);
+	});
+});
+
 const stamped = (line: string) => `2026-11-04T06:53:39.1234567Z ${line}`;
 
 describe('AzureReposCodeHost.conflicts', () => {
@@ -367,6 +381,41 @@ describe('AzureReposCodeHost.conflicts', () => {
 		}
 		ado.setMergeStatus(pull.id, 'succeeded');
 		expect(await host.conflicts(pull)).toBe('no');
+	});
+});
+
+describe('AzureReposCodeHost.botPulls behind', () => {
+	const opened = async () => {
+		const ado = world();
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const host = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'text' },
+			noGit
+		);
+		const pull = await host.createDraft({
+			title: 'Bump left-pad from 1.0.0 to 1.1.0',
+			head: 'dependabot/npm_and_yarn/left-pad-1.1.0',
+			base: 'main',
+			body: ''
+		});
+		ado.markReady(pull.id);
+		return { ado, host, pull };
+	};
+
+	it('says a pull request is behind when diffs/commits counts base commits its head lacks', async () => {
+		const { ado, host, pull } = await opened();
+		ado.pushed('dependabot/npm_and_yarn/left-pad-1.1.0', '1'.repeat(40));
+		expect((await host.botPulls(['dependabot/']))[0]?.behind).toBe(false);
+		ado.fallBehind(pull.id);
+		expect((await host.botPulls(['dependabot/']))[0]?.behind).toBe(true);
+	});
+
+	it('leaves behind out while the pull request has no head commit to compare', async () => {
+		const { host } = await opened();
+		const [listed] = await host.botPulls(['dependabot/']);
+		expect(listed).toBeDefined();
+		expect(listed).not.toHaveProperty('behind');
 	});
 });
 
@@ -691,6 +740,11 @@ describe('AzureReposCodeHost.questions', () => {
 		expect(listed.map((q) => [q.id, q.problem, q.choices])).toEqual([
 			[id, 'Accept or write?', choices]
 		]);
+		// the pull request's page opens the thread its discussion id names
+		expect(listed[0]?.url).toBe(`${pull.url}?discussionId=${String(asked.id)}`);
+		// a person's answer from the page goes in the same thread, as written
+		await host.answer(pull, id, 'B, after all');
+		expect(ado.pullThreads(pull.id)[1]?.comments.at(-1)?.content).toBe('B, after all');
 		expect(listed[0]?.pick).toMatchObject({
 			id: `comment:${String(asked.id)}.${String(reply)}`,
 			trusted: true,

@@ -116,6 +116,36 @@ describe('the Builds of a repo', () => {
 		]);
 	});
 
+	it('names the Session a Failed or Handed back Build ended in, and no other Build’s, reading no Transcript', () => {
+		// 1: failed in a fix round whose Session the fault names
+		started('1', 0);
+		session('1', 6, 'pullChecks', { id: 'fix1', took: 5 });
+		log(
+			'1',
+			7,
+			{ kind: 'fault', place: 'in a fix round', why: 'out of budget', passing: false },
+			{ session: 'fix1' }
+		);
+		// 2: handed back by its Preflight, which names its Session
+		started('2', 0);
+		log(
+			'2',
+			3,
+			{ kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' },
+			{ session: 'pre1' }
+		);
+		// 3: opened a draft; 4: failed with no Session named
+		started('3', 0);
+		log('3', 3, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+		started('4', 0);
+		log('4', 3, { kind: 'fault', place: 'in setup', why: 'out of disk', passing: false });
+
+		expect(of('1')[0]?.endSession).toEqual({ id: 'fix1', step: 'pullChecks' });
+		expect(of('2')[0]?.endSession).toEqual({ id: 'pre1' });
+		expect(of('3')[0]).not.toHaveProperty('endSession');
+		expect(of('4')[0]).not.toHaveProperty('endSession');
+	});
+
 	it('numbers each Feature’s Builds in the order they began and keeps the Features apart', () => {
 		started('1', 0);
 		session('1', 10, 'build', { usd: 1, took: 9 });
@@ -198,6 +228,11 @@ describe('the Builds of a repo', () => {
 		expect(of('3')[0]).toMatchObject({ state: 'handedBack', cause: 'check' });
 		expect(of('4')[0]).toMatchObject({ state: 'handedBack', cause: 'stranded' });
 		expect(of('5')[0]).not.toHaveProperty('cause');
+		// each Feature's latest Build, which Today reads, carries the same Cause, so Today and the Fleet name one
+		const latest = readFactory(root, { now: () => now, alive: () => true }).latest;
+		expect(latest?.get('2')?.cause).toBe('machine');
+		expect(latest?.get('3')?.cause).toBe('check');
+		expect(latest?.get('5')).not.toHaveProperty('cause');
 	});
 
 	it("reads a build in a Slot as Building, with no duration, its Session's latest Tool call as its last step, and what its Sessions cost so far", () => {

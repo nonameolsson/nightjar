@@ -1,7 +1,7 @@
 {
-	// A page of the Handbook: the shell's script and the Handbook sidebar's.
+	// A page of the Handbook: the shell's script, the Handbook sidebar's and a term's popover.
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
-	"files": ["shell.ts", "handbook-values.d.ts", "handbook.ts"]
+	"files": ["shell.ts", "handbook-values.d.ts", "handbook.ts", "term-popover.ts"]
 }

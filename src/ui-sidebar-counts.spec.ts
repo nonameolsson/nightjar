@@ -152,7 +152,7 @@ describe('the counts of the sidebar, as an event draws them', () => {
 		});
 	});
 
-	it('count the Fleet by the need you number the health strip shows, with the amber diamond, words for a screen reader and the same words as its tooltip', () => {
+	it('count the Fleet by the need you number the health strip shows, as a plain number without Today’s amber diamond, with words for a screen reader and the same words as its tooltip', () => {
 		failedBuild('8');
 		const panels = panelsNow();
 		const need = stripNeed(panels);
@@ -161,11 +161,13 @@ describe('the counts of the sidebar, as an event draws them', () => {
 			heard: ', 1 need you',
 			seen: '1',
 			hidden: 'true',
-			mark: 'held-mark',
+			mark: null,
 			empty: false
 		});
-		// each count says what it counts on hover, so Today's and the Fleet's side by side are told apart
-		expect(partOf(panels)).toContain('<span class="cnt" aria-hidden="true" title="1 need you">');
+		// each count says what it counts on hover, and the Fleet's is Muted, so Today's and the Fleet's side by side are told apart
+		expect(partOf(panels)).toContain(
+			'<span class="cnt plain" aria-hidden="true" title="1 need you">'
+		);
 	});
 
 	it('count nothing where there is nothing to count: the slots stay, empty, with no mark and no number', () => {

@@ -301,6 +301,25 @@ describe('the Fleet’s Sweep grid', () => {
 		expect(rowOf(grid, '53')).not.toContain('href="https://code.example');
 	});
 
+	it('links a draft no Build of this machine opened, as the Code host lists it', async () => {
+		await sweeping();
+		// shop's draft, opened elsewhere: no Logbook line here, so no Build names it
+		const elsewhere = await host(SHOP).createDraft({
+			title: 'Feature 53',
+			head: 'factory/53-x',
+			base: 'main',
+			body: `Nightjar built #53.\n\n${featureMarker('53')}`
+		});
+		await open(tracker());
+		await vi.waitFor(async () => {
+			const grid = gridOf(await get(), '40');
+			expect(cell(rowOf(grid, '53'), 'col-draft')).toContain('Draft');
+		}, WAIT);
+		const row = rowOf(gridOf(await get(), '40'), '53');
+		expect(cell(row, 'col-bstate')).toContain('No Build yet');
+		expect(cell(row, 'col-links')).toContain(`href="${elsewhere.url}"`);
+	});
+
 	it('marks a Feature whose repo is no longer on the Sweep’s Repos line, and no other', async () => {
 		await sweeping();
 		await open(tracker());

@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLogbook } from './fakes/logbook.js';
 import { placeText, type FaultPlace } from './fault.js';
-import { fileLogbook, logbookPath, noteFor, type Logbook, type LogbookEntry } from './logbook.js';
+import {
+	everyLogbook,
+	fileLogbook,
+	logbookPath,
+	noteFor,
+	type Logbook,
+	type LogbookEntry
+} from './logbook.js';
 
 let dir: string;
 beforeEach(() => {
@@ -163,6 +170,24 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 	});
 });
 
+describe('everyLogbook', () => {
+	it("reads every Feature's Logbook under .factory/logbook/, by its id, and skips a file that is not one", () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		logbook.write(started);
+		logbook.write(red);
+		appendFileSync(join(root, '.factory', 'logbook', 'notes.txt'), 'not a Logbook');
+		appendFileSync(join(root, '.factory', 'logbook', '%E0%A4%A.jsonl'), '');
+		const books = everyLogbook(root);
+		expect([...books.keys()]).toEqual(['1']);
+		expect(books.get('1')).toEqual([started, red]);
+	});
+
+	it('gives none where there is no Logbook folder', () => {
+		expect(everyLogbook(join(dir, 'none')).size).toBe(0);
+	});
+});
+
 describe('the Logbook file', () => {
 	it('is one JSON line per entry in .factory/logbook/, named by the Feature id', () => {
 		const root = join(dir, 'app');
@@ -174,6 +199,22 @@ describe('the Logbook file', () => {
 		const lines = readFileSync(path, 'utf8').split('\n');
 		expect(lines.slice(0, -1).map((l): unknown => JSON.parse(l))).toEqual([started, red]);
 		expect(lines.at(-1)).toBe('');
+	});
+
+	it('keeps the alreadyDone mark of a Ticket built by an empty commit, and reads an entry without it', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const plain = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'ticketBuilt' as const,
+			commit: 'abc',
+			ticket: '2'
+		};
+		const already = { ...plain, commit: 'def', ticket: '3', alreadyDone: true as const };
+		logbook.write(plain);
+		logbook.write(already);
+		expect(fileLogbook(root).read('1')).toEqual([plain, already]);
 	});
 
 	it('keeps an id that is no plain file name to one file of its own', () => {
@@ -241,6 +282,24 @@ describe('the Logbook file', () => {
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...feature, standing: 'done' })}\n`);
 		logbook.write(ticket);
 		expect(logbook.read('1')).toEqual([feature, ticket]);
+	});
+
+	it('reads a refused review request, when the draft opened or was published, and skips one at no end of the draft it knows', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const opened: LogbookEntry = {
+			at: at(8),
+			feature: '1',
+			kind: 'reviewRequestFailed',
+			reviewer: 'ann',
+			when: 'opened',
+			why: 'HTTP 422: Review cannot be requested from pull request author.'
+		};
+		const published: LogbookEntry = { ...opened, when: 'published' };
+		logbook.write(opened);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...opened, when: 'merged' })}\n`);
+		logbook.write(published);
+		expect(logbook.read('1')).toEqual([opened, published]);
 	});
 
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {

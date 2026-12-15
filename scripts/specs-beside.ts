@@ -14,8 +14,7 @@ export const GRANDFATHERED = new Set([
 	'src/log-tail.ts',
 	'src/main.ts',
 	'src/signals.ts',
-	'src/skills.ts',
-	'src/tracker.ts'
+	'src/skills.ts'
 ]);
 
 // Stand-ins, contract suites (run by each adapter's spec), barrels and fakes are tested through what uses them.
@@ -24,7 +23,13 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
-		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface; `nightjarPulls`, the one behaviour its spec holds, is unchanged by either. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts and the Review threads contract cover what uses them.',
+		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface, and #1146/#1147 only the optional `NightjarDraft.author` field and the optional `requestReview` method; `nightjarPulls`, the one behaviour its spec holds, is unchanged by any of them. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts, the Review threads contract, and the build, queue and GitHub Code host specs of review requests cover what uses them.',
+	'src/doctor-feature.ts':
+		'#612 only dropped the `recorded` field from the RepoReach it builds; the decision moved to manyRepos, which src/repo-line.spec.ts, src/queue.spec.ts and src/many-repos.spec.ts hold.',
+	'src/repos.ts':
+		'#612 only dropped the `recorded` field from RunRepos.reach; recordedRepos still serves known() and the ledger read, and the decision moved to manyRepos, held by src/repo-line.spec.ts and src/many-repos.spec.ts.',
+	'src/limit.ts':
+		'#1214 added only the optional `LimitWarning.login` type; the wording and the standing of a reading are unchanged, and src/status.spec.ts (a run keeps only its own login’s readings) and src/run-banner.spec.ts (a Pause hides its window’s warning) hold the new behaviour.',
 	'src/proof.ts':
 		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
 };

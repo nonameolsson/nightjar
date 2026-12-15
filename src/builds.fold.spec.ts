@@ -623,6 +623,118 @@ describe('the fold of a Feature into its Builds', () => {
 	});
 });
 
+describe('the Session a Build ended in', () => {
+	const red = (minute: number, session: string) =>
+		entry(
+			minute,
+			{ kind: 'checkRed', report: 'src/x.ts: red', round: 1, rounds: 3 },
+			{ ticket: '2', session }
+		);
+	const faultIn = (minute: number, session?: string) =>
+		entry(
+			minute,
+			{ kind: 'fault', place: 'in a fix round', why: 'the check stayed red', passing: false },
+			session === undefined ? {} : { session }
+		);
+	const fold = (entries: readonly LogbookEntry[], lines: readonly Spent[] = []) =>
+		foldBuilds({ entries, lines, alive: null });
+
+	it('is the last Session the Build’s entries name up to the entry that ended it, with the kind of work the ledger records it as', () => {
+		const ended = faultIn(9, 'fix1');
+		const [build] = fold(
+			[started(0), red(4, 's-a'), ended],
+			[line(4, 'build', { id: 's-a' }), line(8, 'fix', { id: 'fix1' })]
+		);
+		expect(build?.state).toBe('failed');
+		expect(build?.endEntry).toBe(ended);
+		expect(build?.endSession).toEqual({ id: 'fix1', step: 'fix' });
+	});
+
+	it('is the last Session named before it when the entry that ended it names none, as a fault outside any Session', () => {
+		const ended = faultIn(9);
+		const [build] = fold(
+			[started(0), red(4, 's-a'), red(6, 's-b'), ended],
+			[line(4, 'build', { id: 's-a' }), line(6, 'fix', { id: 's-b' })]
+		);
+		expect(build?.endEntry).toBe(ended);
+		expect(build?.endSession).toEqual({ id: 's-b', step: 'fix' });
+	});
+
+	it('leaves the kind of work out where the ledger has no line for the Session', () => {
+		const ended = entry(
+			5,
+			{ kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' },
+			{ session: 'pre1' }
+		);
+		const [build] = fold([started(0), ended]);
+		expect(build?.state).toBe('handedBack');
+		expect(build?.endSession).toEqual({ id: 'pre1' });
+	});
+
+	it('goes by each Build’s own entries, never a neighbour’s', () => {
+		const builds = fold([
+			started(0),
+			red(2, 's-a'),
+			faultIn(3),
+			started(10),
+			red(12, 's-b'),
+			faultIn(13)
+		]);
+		expect(builds.map((b) => b.endSession?.id)).toEqual(['s-a', 's-b']);
+	});
+
+	it('is none for a Build that did not Fail or get Handed back, and one whose entries name no Session', () => {
+		const builds = [
+			// a draft opened
+			fold([started(0), red(2, 's-a'), opened(5)]),
+			// a person's Stop
+			fold([started(0), red(2, 's-a'), entry(4, { kind: 'stopped' })]),
+			// a fault that names no Session, in a Build whose entries name none
+			fold([started(0), faultIn(4)]),
+			// nothing ended it and its entries name no Session
+			fold([started(0)])
+		];
+		for (const [build] of builds) {
+			expect(build?.endSession).toBeUndefined();
+			expect(build?.endEntry).toBeUndefined();
+		}
+		expect(builds[3]?.[0]?.unended).toBe(true);
+	});
+
+	it('is the last Session the entries name for a Failed Build no entry ended, its run lost, with no end entry', () => {
+		const [build] = fold(
+			[started(0), red(2, 's-a'), red(4, 's-b')],
+			[line(2, 'build', { id: 's-a' }), line(4, 'fix', { id: 's-b' })]
+		);
+		expect(build?.state).toBe('failed');
+		expect(build?.unended).toBe(true);
+		expect(build?.endSession).toEqual({ id: 's-b', step: 'fix' });
+		expect(build).not.toHaveProperty('endEntry');
+	});
+
+	it('is none for the Build a live process holds', () => {
+		const [build] = foldBuilds({
+			entries: [started(0), red(2, 's-a')],
+			lines: [],
+			alive: { kind: 'build', startedAt: t(0) }
+		});
+		expect(build?.state).toBe('building');
+		expect(build?.endSession).toBeUndefined();
+	});
+
+	it('is the entry that stranded a Build a later run took in', () => {
+		const stranded = entry(
+			30,
+			{ kind: 'stranded', started: t(0), why: 'it ended without an outcome', pushed: false },
+			{ session: 'lost1' }
+		);
+		const [build] = fold([started(0), red(2, 's-a'), stranded]);
+		expect(build?.state).toBe('handedBack');
+		expect(build?.endEntry).toBe(stranded);
+		expect(build?.endSession?.id).toBe('lost1');
+	});
+});
+
 // A Logbook and ledger written before the writers recorded structure (words only), and its structured twin: both read the same, as `builds` says.
 interface Twin {
 	readonly name: string;

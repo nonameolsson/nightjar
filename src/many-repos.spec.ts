@@ -280,6 +280,32 @@ describe('a run started in its Home repo', () => {
 		expect(existsSync(clone(OTHER))).toBe(false);
 	});
 
+	it('builds a Feature with no Repo line in its Home repo even when repos.json records another repo of the project', async () => {
+		world();
+		mkdirSync(join(home(), '.nightjar'), { recursive: true });
+		writeFileSync(
+			join(home(), '.nightjar', 'repos.json'),
+			json({ repos: [{ name: OTHER, root: clone(OTHER) }] })
+		);
+		feature('One escape', 'Some words about it.');
+		expect(await run(['--once'])).toBe(0);
+		expect(out.join('\n')).not.toContain('does not guess which');
+		expect(draftsOn('fabrikam-app')).toHaveLength(1);
+	});
+
+	it('builds Features with no Repo line again on the next pass, once the Feature that named another repo is done', async () => {
+		world();
+		const lone = feature('No line', 'Some words about it.');
+		feature('One escape', '**Repo:** other-app');
+		expect(await run(['--once'])).toBe(0);
+		expect(ado.tagsOf(lone)).toEqual(['factory-go']);
+		expect(draftsOn('fabrikam-app')).toHaveLength(0);
+		// other-app's Feature is built, so no Feature the run holds names another repo, though repos.json records one
+		expect(readRepos(home()).map((r) => r.name)).toContain(OTHER);
+		expect(await run(['--once'])).toBe(0);
+		expect(draftsOn('fabrikam-app')).toHaveLength(1);
+	});
+
 	it('holds one dailyUsd across every repo: the day another repo spent leaves no room for a Session in the Home repo', async () => {
 		world(undefined, { dailyUsd: 5 });
 		// a run before spent the day's limit in other-app, which the record names

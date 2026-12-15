@@ -33,6 +33,10 @@ describe('decisionText', () => {
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
+				{ kind: 'ticketBuilt', commit: 'abc1234', alreadyDone: true },
+				'Ticket built in commit abc1234, already done on the branch'
+			],
+			[
 				{
 					kind: 'take',
 					take: 2,
@@ -312,6 +316,14 @@ describe('decisionText', () => {
 			[
 				{ kind: 'markFailed', why: 'Forbidden', on: 'pull' },
 				'The Code host refused the Nightjar mark on the draft pull request: Forbidden'
+			],
+			[
+				{ kind: 'reviewRequestFailed', reviewer: 'ann', when: 'opened', why: 'Forbidden' },
+				'The Code host refused to ask ann for a review when the pull request was opened: Forbidden'
+			],
+			[
+				{ kind: 'reviewRequestFailed', reviewer: 'ann', when: 'published', why: 'Forbidden' },
+				'The Code host refused to ask ann for a review when the pull request was published: Forbidden'
 			],
 			[
 				{ kind: 'mirrorFailed', standing: 'pull', why: 'Not Found' },

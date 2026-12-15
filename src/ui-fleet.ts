@@ -3,6 +3,7 @@ import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import { causeWords, type Cause } from './cause.js';
 import type { ReleaseState } from './code-host.js';
+import type { EndedIn } from './ended-in.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
@@ -22,7 +23,7 @@ import {
 	type FleetAction,
 	type RowContext
 } from './ui-fleet-actions.js';
-import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
+import { EXTERNAL, endedInHtml, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
 import { factChip, factMark, marksOf, type PullMark } from './ui-pull-facts.js';
 import { dollars, elapsed, idText, ordinal, took } from './view-text.js';
@@ -84,6 +85,8 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
+	// where a Failed or Handed back Build of this repo ended: the Session that ended it and that Session's last unrecovered failure, read from its Transcript on drawing; null for a Build with none to name. Left out, the Fleet names none.
+	readonly endedIn?: (build: Build) => EndedIn | null;
 	// the facts of a Feature's open pull request, worst first, as the other views draw them; none where the page knows none
 	readonly pullFactsOf?: (feature: string) => readonly PullMark[];
 	// whether a Feature's open pull request asks of the person more than a review, as Today's Your move counts it; left out, a Feature in Pull request needs the person when its latest Build Failed or was Handed back
@@ -330,7 +333,7 @@ function stepsHtml(steps: readonly StepStanding[]): Html {
 	const at = live >= 0 ? live : Math.max(0, ran);
 	const step = steps[at];
 	if (step === undefined) return html``;
-	return html`<small class="why fsteps" title="${escape(said)}"><span class="wfrow wf-${step.state}">${stateIcon(step.state)}${escape(step.name)}</span>, Step ${at + 1} of ${steps.length}<span class="sr">: ${escape(said)}</span></small>`;
+	return html`<small class="why fsteps" title="${escape(said)}"><span class="wfrow wf-${step.state}">${stateIcon(step.state)}${escape(step.name)}</span>, <span class="stepof">Step ${at + 1} of ${steps.length}</span><span class="sr">: ${escape(said)}</span></small>`;
 }
 
 // The Cause a Build was handed to the person for (GLOSSARY.md: Cause), as its Logbook recorded it, with its label and its move; none where it recorded none, or one it could not place
@@ -376,6 +379,9 @@ function buildRow(
 		time = html`<time data-since="${escape(b.startedAt)}"></time>`;
 	else if (b.durationMs !== null)
 		time = html`<time class="took" title="${escape(elapsed(b.durationMs))}">${escape(took(b.durationMs))}</time>`;
+	// where it went wrong, beside the reason it gives: only a Build that Failed or was Handed back
+	const ended =
+		b.state === 'failed' || b.state === 'handedBack' ? (repo.endedIn?.(b) ?? null) : null;
 	const out: Html[] = [];
 	if (book !== null)
 		out.push(
@@ -401,7 +407,7 @@ function buildRow(
 					? NOT_KNOWN_YET
 					: escape(dollars(b.costUsd))
 		}</td>`,
-		html`<td class="col-outcome"><div class="cell">${saidHtml(b, sameAs)}</div></td>`,
+		html`<td class="col-outcome"><div class="cell${ended === null ? '' : ' ended'}">${saidHtml(b, sameAs)}${ended === null ? html`` : endedInHtml(ended, 'fleet')}</div></td>`,
 		html`<td class="col-links"><div class="cell">${joinHtml(out, html` `)}</div></td>`,
 		html`</tr>`
 	]);
@@ -483,14 +489,17 @@ function batchButton(cause: Cause, kin: Kin): Html | undefined {
 	return html`<button type="button" class="fbatch" data-fbatch="${cause}" data-ftargets="${escape(all.map((k) => k.feature).join(' '))}" data-fnamed="${escape(named)}" title="${escape(named)}">${escape(words)}</button>`;
 }
 
-// Why a Failed or Handed back Build ended, with its recorded Cause's label and move where it has one
+// The move of a Build whose Cause nothing recorded, or one recorded as unknown: the Fleet holds no Next step to read, so it points at the Logbook, which the title opens
+const UNKNOWN_MOVE = 'Open its Logbook to see what failed, fix it, then give the Go again.';
+
+// Why a Failed or Handed back Build ended, with its recorded Cause's label and move, else Cause unknown's label and a move that says where to look, so every reason row says what to do
 function causeWhy(b: Build, told: string, openIssue: boolean, kin: Kin): Why {
 	const cause = causeOfBuild(b);
 	const batch = cause === null ? undefined : batchButton(cause.cause, kin);
 	return {
-		label: cause?.label ?? null,
+		label: cause?.label ?? causeWords('unknown').label,
 		text: told,
-		move: cause?.move ?? null,
+		move: cause?.move ?? UNKNOWN_MOVE,
 		openIssue,
 		...(batch === undefined ? {} : { batch })
 	};
@@ -527,6 +536,16 @@ function whyLine(why: Why): Html {
 }
 
 // A Feature's id on its line, a link to the Tracker that opens in a new tab, which a screen reader hears and the opens-elsewhere arrow shows
+// A line's Standing in words; Pull request links the Feature's draft where a Build names it, the newest first, so a move made "on the pull request" is one click from the line
+function standingHtml(said: Standing, lines: readonly Line[], input: FleetInput): Html {
+	const words = escape(input.standingWords[said]);
+	const url =
+		said === 'pull' ? lines.find((l) => l.build.pullUrl !== null)?.build.pullUrl : undefined;
+	return url === undefined || url === null
+		? words
+		: html`<a class="ext" href="${escape(url)}" ${EXTERNAL} title="Open the pull request">${words}<span class="sr"> (opens in a new tab)</span></a>`;
+}
+
 function idLink(feature: string, links: Links): Html {
 	const text = escape(idText(feature));
 	const href = links.issue(feature);
@@ -634,7 +653,7 @@ function featureLines(
 		html`<td class="col-id">${idLink(b.feature, input.links)}</td>`,
 		html`<td class="col-title"><div class="cell">${nameHtml(b.feature, b.title, input, book)}${subtitle}</div></td>`,
 		html`<td class="col-run">${runHtml(s)}</td>`,
-		html`<td${said === null ? (stepsStand ? ' class="col-steps"' : '') : ' class="col-state"'}>${said === null ? (stepsStand ? steps : html``) : escape(input.standingWords[said])}${
+		html`<td${said === null ? (stepsStand ? ' class="col-steps"' : '') : ' class="col-state"'}>${said === null ? (stepsStand ? steps : html``) : standingHtml(said, s.lines, input)}${
 			facts.length === 0
 				? html``
 				: html` <span class="pfs">${joinHtml(
@@ -890,8 +909,10 @@ function gridRow(
 			: html`<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(text)}</a>`;
 	const named = row.repo ?? 'no Repo line';
 	const out: Html[] = [];
-	if (b?.pullUrl != null && safeUrl(b.pullUrl))
-		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request', 'pull'));
+	// the Build's pull request, else the one the Sweep's read found, so a draft built elsewhere opens from its row too
+	const pullUrl = b?.pullUrl ?? row.url ?? null;
+	if (pullUrl !== null && safeUrl(pullUrl))
+		out.push(outLink(pullUrl, html`pull request`, 'Open the draft pull request', 'pull'));
 	const draft =
 		row.draft === null
 			? NONE

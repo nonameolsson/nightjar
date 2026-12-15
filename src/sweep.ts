@@ -1,16 +1,18 @@
 // `nightjar sweep ID [--go]`: makes one Feature under a Sweep for each repo its `**Repos:**` line lists that has none (docs/adr/0023). It never edits a Feature that exists and never builds.
-import { makeAdapters, type Seams } from './adapters.js';
+import { makeAdapters, type Seams, type SweepChecks } from './adapters.js';
 import { ConfigError, loadConfig } from './config.js';
 import { run, type Env } from './git.js';
 import { goFault } from './intake.js';
 import { loadPersonConfig } from './person-config.js';
+import { buildOrder } from './plan.js';
 import { repoLine, repoOf, reposOf, sameRepo, withoutReposLine } from './repo-line.js';
 import { say, why } from './say.js';
 import type { FeatureWriter, ItemId, Sweep, SweepMaker, Tracker } from './tracker.js';
 
 export const SWEEP_USAGE = `usage: nightjar sweep ID [--go]
 
-  ID    the Sweep: a work item one level above the Feature's type, with a **Repos:** line and the Tickets every repo gets
+  ID    the Sweep, with a **Repos:** line and the Tickets every repo gets: a work item one level above the Feature's type,
+        or on GitHub any issue of the owner (owner/name#N outside the Home repo)
   --go  also assign each new Feature to you and give it the Go; without it no Feature gets the Go`;
 
 export interface SweepArgs {
@@ -25,6 +27,8 @@ export function parseSweepArgs(argv: readonly string[]): SweepArgs | string {
 	for (const a of argv) {
 		if (a === '--go') go = true;
 		else if (/^#?[A-Za-z0-9][\w.-]*$/.test(a)) named.push(a.replace(/^#/, ''));
+		// an issue of another repo of a GitHub owner (docs/adr/0026)
+		else if (/^[A-Za-z0-9][\w.-]*\/[\w.-]+#\d+$/.test(a)) named.push(a);
 		else return `unknown argument ${a}`;
 	}
 	const [id, ...rest] = named;
@@ -70,7 +74,7 @@ export async function makeSweepFeature(
 	go: string | null
 ): Promise<SweepMade> {
 	const feature = await tracker.createFeatureUnder(sweep.id, featureText(sweep, repo));
-	const open = sweep.tickets.filter((t) => t.open);
+	const open = buildOrder(sweep.tickets).filter((t) => t.open);
 	const copies = new Map<ItemId, ItemId>();
 	let lacks = '';
 	try {
@@ -103,6 +107,30 @@ export async function makeSweepFeature(
 	return { feature, tickets: [...copies.values()] };
 }
 
+// The repos the Sweep lists that have no Feature under it yet, a closed one counting as the repo's.
+const missingRepos = (sweep: Sweep, repos: readonly string[]): string[] =>
+	repos.filter((r) => !sweep.features.some((f) => buildsIn(f.body, r)));
+
+// What keeps any of the Sweep's Features from being made, checked before the first is: the sub-issues it would then hold past the most the Tracker holds under one item, and each listed repo that cannot have its Feature (docs/adr/0026).
+async function sweepFaults(
+	checks: SweepChecks,
+	sweep: Sweep,
+	repos: readonly string[],
+	ref: string
+): Promise<string[]> {
+	const faults: string[] = [];
+	const features = sweep.features.length + missingRepos(sweep, repos).length;
+	const held = sweep.tickets.length + features;
+	const over = held - checks.subIssuesMax;
+	if (over > 0) {
+		faults.push(
+			`${ref} would hold ${String(held)} sub-issues, its ${String(sweep.tickets.length)} Tickets and ${String(features)} Features, ${String(over)} more than the ${String(checks.subIssuesMax)} the Tracker holds under one issue: split it into Sweeps of fewer repos or Tickets`
+		);
+	}
+	faults.push(...(await checks.repoFaults(repos)));
+	return faults;
+}
+
 const refuse = (text: string) => {
 	console.error(`nightjar: ${text}`);
 	return 2;
@@ -128,7 +156,8 @@ export async function runSweepCommand(argv: readonly string[], host: SweepHost):
 			...(host.request === undefined ? {} : { request: host.request }),
 			...(host.gh === undefined ? {} : { gh: host.gh })
 		};
-		const { sweeper: tracker } = await makeAdapters(config, root, env, seams);
+		const adapters = await makeAdapters(config, root, env, seams);
+		const tracker = adapters.sweeper;
 		if (typeof tracker === 'string') return refuse(tracker);
 		const ref = tracker.reference(args.id).text;
 		const sweep = await tracker.sweep(args.id);
@@ -142,6 +171,14 @@ export async function runSweepCommand(argv: readonly string[], host: SweepHost):
 		if ('fault' in listed) return refuse(`${ref}: ${listed.fault}`);
 		if (!sweep.tickets.some((t) => t.open)) {
 			return refuse(`${ref} has no open Ticket for its Features to copy.`);
+		}
+		if (adapters.sweepChecks !== undefined) {
+			const faults = await sweepFaults(adapters.sweepChecks, sweep, listed.repos, ref);
+			if (faults.length > 0) {
+				return refuse(
+					`nothing was made for ${ref}, which fails ${faults.length === 1 ? 'this check' : 'these checks'}:\n${faults.map((f) => `  ${f}`).join('\n')}`
+				);
+			}
 		}
 		let owner: string | null = null;
 		if (args.go) {
@@ -175,7 +212,7 @@ async function make(
 			);
 		}
 	}
-	const missing = repos.filter((r) => !sweep.features.some((f) => buildsIn(f.body, r)));
+	const missing = missingRepos(sweep, repos);
 	for (const repo of repos) {
 		const own = sweep.features.find((f) => buildsIn(f.body, repo));
 		if (own !== undefined) say(`${repo} has ${ref(own.id)} already: left as it is`);

@@ -517,6 +517,14 @@ export class FakeAzureDevOps {
 		this.replacePull({ ...this.pullRequestAt(id), isDraft: false });
 	}
 
+	// the head commits the base branch has moved past, which `diffs/commits` puts behind; a push moves the pull request to a commit that is not
+	private readonly behindHeads = new Set<string>();
+
+	// The base branch gains a commit the pull request's latest push lacks.
+	fallBehind(id: number): void {
+		this.behindHeads.add(this.headOf(id));
+	}
+
 	// The pull request comes from a fork of the repo.
 	fork(id: number): void {
 		this.pullRequestAt(id);
@@ -568,6 +576,20 @@ export class FakeAzureDevOps {
 				comments: typed.map((c) => ({ author: c.author.uniqueName, content: c.content }))
 			};
 		});
+	}
+
+	// A person sets thread `thread`'s status, as the status menu on the pull request does: `fixed` unless `status` says another, `wontFix`, `closed` or `byDesign`. Nightjar's own closing of a thread is not this, and goes through the API.
+	resolveThread(
+		id: number,
+		thread: number,
+		status: 'fixed' | 'wontFix' | 'closed' | 'byDesign' = 'fixed'
+	): void {
+		this.threadAt(id, thread).status = status;
+	}
+
+	// A person sets thread `thread` back to active.
+	reopenThread(id: number, thread: number): void {
+		this.threadAt(id, thread).status = 'active';
 	}
 
 	// The link that opens the pull request at one of its threads.
@@ -1195,7 +1217,11 @@ export class FakeAzureDevOps {
 				const held =
 					this.heads.get(base) === target ||
 					(this.branchCommits.get(base) ?? []).some((c) => c.sha === target);
-				return json(200, { aheadCount: held ? 0 : 1, behindCount: 0, commonCommit: BASE_COMMIT });
+				return json(200, {
+					aheadCount: held ? 0 : 1,
+					behindCount: this.behindHeads.has(target) ? 1 : 0,
+					commonCommit: BASE_COMMIT
+				});
 			}
 			default: {
 				this.query(

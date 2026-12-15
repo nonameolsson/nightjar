@@ -212,7 +212,7 @@ describe('the Repos section of the sidebar', () => {
 		expect(side.indexOf('id="side-repos"')).toBeLessThan(side.indexOf('class="side-pages"'));
 	});
 
-	it('shows each repo’s need-you count, which adds up to the health strip’s, with the amber diamond and words for a screen reader, and nothing at zero', async () => {
+	it('shows each repo’s need-you count, which adds up to the health strip’s, as a plain number as the Fleet’s, with words for a screen reader, and nothing at zero', async () => {
 		await five();
 		const page = await get('/');
 		const by = Object.fromEntries(entries(page).map((e) => [e.repo, e]));
@@ -220,7 +220,7 @@ describe('the Repos section of the sidebar', () => {
 			heard: ', 2 need you',
 			seen: '2',
 			hidden: 'true',
-			mark: 'held-mark'
+			mark: null
 		});
 		expect(by[BILLING]).toMatchObject({ heard: ', 1 need you', seen: '1' });
 		expect(by[CACHE]).toMatchObject({ heard: ', 1 need you', seen: '1' });

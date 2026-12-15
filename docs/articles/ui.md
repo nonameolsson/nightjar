@@ -18,7 +18,7 @@ The views are down a sidebar at the left. At its foot, a switch picks the theme:
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then pages such as **Workflows**. Each has its own icon and colour, which it keeps wherever the page names it. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then pages such as **Workflows**. Each has its own icon and colour, which it keeps wherever the page names it. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features that need you, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
@@ -34,7 +34,7 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 
 ### Your move
 
-**Your move** lists the Features waiting on you, grouped by the kind of **Cause**:
+**Your move** lists the Features waiting on you, grouped by the kind of **Cause**. It also lists each pull request that asks more of you than a review, or whose latest Build failed:
 
 | Family | Colour | Causes |
 |---|---|---|
@@ -44,9 +44,9 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 | Held for safety | purple | Tripwire, Secret found |
 | Cause unknown | grey | a hand-back with no Cause recorded |
 
-Each row shows the Cause's icon, the Feature, and the Cause's name. Open the drawer for what to do: it starts with one sentence of your move, then the whole reason and the Next step.
+Each row shows the Cause's icon, the Feature, the Cause's name and, after it, one sentence of what to do. Click anywhere on the row to open the drawer, with the whole reason and the Next step.
 
-Point at a row, or tab to it, to show its buttons (on a touch screen they always show):
+Each row's buttons, at its right end:
 
 | Cause | Buttons |
 |---|---|
@@ -61,7 +61,7 @@ Point at a row, or tab to it, to show its buttons (on a touch screen they always
 | Secret found | Give the Go |
 | Cause unknown | Answer, where `needs-info` or `ready-for-human` asks you |
 
-A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason.
+A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
 ### Running
 
@@ -69,7 +69,7 @@ A Feature waiting for another Feature to merge always offers Give the Go, and it
 
 ### Done today
 
-**Done today** counts the pull requests opened and merged today, and lists each with its Logbook, time and cost.
+**Done today** lists the pull requests opened and merged today, each with its pull request, its Logbook, and its time and cost. Its count is of the rows it lists. A pull request opened today that waits on you is listed in Your move instead, and the line under the heading says how many.
 
 ### The run's header
 
@@ -97,13 +97,17 @@ Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card
 
 A card's mark says where each Ticket stands: a filled disc is **built**, a turning one is **building**, an amber one **needs a person**, and an empty slot is **waiting**. An arrow beside it says who moves next: **you** or **Nightjar**.
 
-A card that has built shows a **Steps bar**, one segment per part of the build: **passed**, **passed after a retry or a round**, **failed**, **running**, **stopped the build**, **not reached** and **not needed**. Each segment's tooltip names it.
+A card that has built shows a **Steps bar**, one segment per part of the build: **passed**, **passed after a retry or a round**, **failed**, **running**, **stopped the build**, **not reached** and **not needed**. Each segment's tooltip names it, and the part running now is named after the bar, such as `Tickets now`.
+
+### A Waiting on you card
+
+A Waiting on you card leads with its Cause, what it stopped on and the Next step, then the one button that makes the move: Answer for a question, Give the Go for a problem on the machine. Click the Feature's title to open the drawer. **what to do** opens the steps on the Tracker, in your repo's Signal names.
 
 ### A Pull request row
 
 A Pull request card shows the Feature, whether it is a draft, its worst fact from the Code host (see [the marks](#the-marks-of-a-pull-request)), and how long ago it opened. Open pull request is a link under it. Everything else is in its drawer: every fact from the Code host, its Tickets, its Steps bar and its cost.
 
-A Feature handed back while its pull request is open stays here, not in Waiting on you, since the pull request is where you act ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)). Its card leads with its Cause and one line of why, such as `2 Open issues (Standards, Spec)`, then its buttons. Waiting on you's count adds it, as `+1 handed back, in Pull request`.
+A Feature handed back while its pull request is open stays here, not in Waiting on you, since the pull request is where you act ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)). Its card leads with its Cause and one line of why, such as `2 Open issues (Standards, Spec)`, with its buttons at the end of its first line. A pull request that asks more of you than a review, such as a conflict, red Pull checks or a request for changes, is marked the same way, with its Cause and what to do, as Today counts it in Your move. Waiting on you's head counts both, as `+2 waiting on you, in Pull request`.
 
 ## The Table
 
@@ -111,6 +115,9 @@ The Table (`/#table`) lists every Feature as one row, grouped under a head for e
 
 - **Folding.** Click a head to fold its rows; the page remembers.
 - **Sorting.** Sort by a column to mix the Standings. Each row then shows its Standing's mark.
+- **Filtering.** Pick Standings, an Outcome, or both; the page remembers. **Needs a person** keeps every Feature in your move, as the header counts it: those in Waiting on you, and those in Pull request handed back to you or whose pull request has a conflict, red Pull checks or changes requested. When nothing matches, **Clear filters** shows every row again. On a phone the filters fold behind one **Filters** button, which says how many are on.
+- **Outcome.** A Feature that waits on you names its Cause, such as Machine problem, as Today does. So does a Feature in Pull request that waits on you, handed back or with a conflict, red Pull checks or changes requested: its row leads with Waiting on you's diamond, its Cause and its move, with Answer or Give the Go, as on the Board. Waiting on you's head counts them ("+2 waiting on you, in Pull request"), so the Table adds up to the header's your move.
+- **Progress.** A row counts its Tickets built ("2 of 4 Tickets"; point at it for the whole sentence). A row that is building names the stage in flight instead, such as "Tickets now". An estimated time starts with `~`.
 - **Quiet rows.** A row repeats nothing its head says. Who moves next shows only when it is unusual for that Standing.
 - **Controls.** At rest a row shows only Answer or Give the Go. Its pull request and Logbook links appear when you point at the row.
 
@@ -188,6 +195,7 @@ The **?** button on every page opens **How this works**: what the page is for, l
 
 - **The sidebar** starts with the way back to where you came from, then lists every Article, with the open one's sections. It marks the section you are reading.
 - **Search** opens with `/` or Cmd/Ctrl+K. It finds Articles, headings and key terms, and ranks titles first. It offers **Did you mean** for a typo. Opened empty, it lists the Help Articles. Arrow keys move, Enter opens, Escape closes.
+- **A word with a dotted underline** is one of Nightjar's own words. Point at it, or move to it with Tab, to see what it means. On a phone, tap it once and its meaning rises from the foot of the screen; tap the word again to open its entry in [Words you'll meet](words.md). A word you have looked up before loses its underline, so the new ones stand out.
 - **On a narrow window**, the list is under the **Contents** button. On a phone it rises from the bottom of the screen.
 
 A link to another Article stays in the Handbook. A link to any other file opens it on GitHub.

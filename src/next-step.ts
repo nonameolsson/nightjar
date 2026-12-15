@@ -1,4 +1,5 @@
 import { revisitFix, type FaultPlace } from './fault.js';
+import { needsAPerson, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { SignalNames } from './signals.js';
 
 const tag = (name: string) => `\`${name}\``;
@@ -66,10 +67,28 @@ export const blockedStep = (n: SignalNames, steps: readonly string[]): NextStep 
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
 ];
 
+// "#1", "#1 and #2", "#1, #2 and #3": Tickets named as a Tracker comment's waiting list names them
+const ticketNames = (ws: readonly Waiting[]) => {
+	const ids = ws.map((w) => `#${w.id}`);
+	const last = ids.at(-1) ?? '';
+	return ids.length < 2 ? last : `${ids.slice(0, -1).join(', ')} and ${last}`;
+};
+
+// The Tickets a run leaves, by what each waits on: a person's answer, a ready Signal, or nothing a person can give.
+function leftTickets(left: readonly Waiting[]) {
+	const person = left.filter(needsAPerson);
+	const rest = left.filter((w) => !needsAPerson(w));
+	const blocked = rest.filter((w) => w.blocker !== undefined);
+	const unmarked = rest.filter((w) => w.blocker === undefined && w.why === NOT_MARKED_READY);
+	const reached = rest.filter((w) => w.blocker === undefined && w.why !== NOT_MARKED_READY);
+	return { person, unmarked, blocked, reached };
+}
+
 export function featureAfterRunStep(
 	n: SignalNames,
 	why: {
-		readonly waiting: boolean;
+		// the Tickets the run left unbuilt, from `waiting()` (src/plan.ts)
+		readonly waiting: readonly Waiting[];
 		readonly red: boolean;
 		readonly broken?: boolean;
 		// the check command and the Feature's branch, so a red check's step says what to run where
@@ -81,6 +100,7 @@ export function featureAfterRunStep(
 			? 'Fix the failing check on the branch.'
 			: `Run ${tag(why.check.command)} on the branch ${tag(why.check.branch)}, fix what fails, and push the fix to that branch.`;
 	const red = why.red && why.broken !== true;
+	const { person, unmarked, blocked, reached } = leftTickets(why.waiting);
 	const todo = [
 		...(why.red
 			? [
@@ -89,13 +109,31 @@ export function featureAfterRunStep(
 						: fixRed
 				]
 			: []),
-		...(why.waiting
+		...(person.length > 0
 			? [
-					`Deal with the waiting Tickets above: answer their comments, then on each remove ${tag(n.needsInfo)} or ${tag(n.human)} and add ${tag(n.ready)}.`
+					`Deal with ${ticketNames(person)} above: answer ${person.length === 1 ? 'its' : 'their'} comments, then on each remove ${tag(n.needsInfo)} or ${tag(n.human)} and add ${tag(n.ready)}.`
+				]
+			: []),
+		...(unmarked.length > 0
+			? [
+					`Add ${tag(n.ready)} to ${ticketNames(unmarked)} so Nightjar builds ${unmarked.length === 1 ? 'it' : 'them'}, or leave ${unmarked.length === 1 ? 'it' : 'them'} out of the Feature.`
 				]
 			: [])
 	];
-	if (todo.length === 0) {
+	// Tickets that need nothing from a person: the next Go builds them, or their blocker's closing does
+	const nothing = [
+		...(reached.length > 0
+			? [
+					`${ticketNames(reached)} ${reached.length === 1 ? 'is' : 'are'} built on the next Go; nothing to do for ${reached.length === 1 ? 'it' : 'them'}.`
+				]
+			: []),
+		...(blocked.length > 0
+			? [
+					`${ticketNames(blocked)} ${blocked.length === 1 ? 'is' : 'are'} built once ${blocked.length === 1 ? 'its' : 'their'} blocker is built or closed; nothing to do for ${blocked.length === 1 ? 'it' : 'them'}.`
+				]
+			: [])
+	];
+	if (todo.length === 0 && nothing.length === 0) {
 		return ['Add a Ticket to the Feature, or close the Feature if it is done.'];
 	}
 	// the next build takes in what a person pushed to the branch (src/worktree.ts)
@@ -103,7 +141,7 @@ export function featureAfterRunStep(
 		red && why.check !== undefined
 			? 'Nightjar takes in your push and goes on from the branch.'
 			: 'Nightjar goes on from the branch.';
-	return [...todo, `${HAND_BACK} ${featureGo(n)} ${goesOn}`];
+	return [...todo, ...nothing, `${HAND_BACK} ${featureGo(n)} ${goesOn}`];
 }
 
 // The Preflight had questions: the Feature waits for needs-info to come off, and the Preflight runs again on the Go and reads the answer.

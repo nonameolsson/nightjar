@@ -605,6 +605,27 @@ describe('the panel script', () => {
 		expect(p.top.innerHTML).toBe('<p>Ticket 2 of 3</p>');
 	});
 
+	it("opens a Your move row's drawer from a click anywhere on the row but its links and buttons", () => {
+		const window = new Window({
+			url: 'http://127.0.0.1/',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		const doc = window.document;
+		doc.body.innerHTML = `<main id="panels"><article class="yrow" data-id="1"><p class="who"><button type="button" class="open" data-feature="1">Saved views</button></p><p class="move"><b class="clabel">Stranded</b></p><div class="act"><a class="act" href="#go">Give the Go</a></div></article><div data-drawer="1" hidden><p class="now">Stranded</p></div></main><dialog id="feature"><button type="button" data-close>Close</button><div id="feature-top"></div><div id="feature-body"></div></dialog>`;
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
+		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature' });
+		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
+		const open = () => doc.getElementById('feature')?.hasAttribute('open');
+		// its action is its own: a click on it opens no drawer
+		element(doc.querySelector('.act a')).click();
+		expect(open()).toBe(false);
+		// the Cause's label, beside the title, opens it as the title does
+		element(doc.querySelector('.clabel')).click();
+		expect(open()).toBe(true);
+		expect(doc.getElementById('feature-top')?.textContent).toContain('Stranded');
+		window.close();
+	});
+
 	it('morphs the open drawer after an event, so the control with focus stays the same element and keeps its focus', () => {
 		const drawer = (step: string) =>
 			`<p class="now">${step}</p><a class="open" href="/features/1">Logbook</a><button type="button" class="ask">Answer</button>`;
