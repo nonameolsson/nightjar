@@ -1093,7 +1093,7 @@ export class GitHubCodeHost implements CodeHost {
 		);
 	}
 
-	// The ids, as REST numbers them, of the line comments in a Review thread a person resolved: the comment that starts it and every reply. Comments past the first hundred of a thread are left out, as GraphQL lists no more of them here, so they count as open.
+	// The ids, as REST numbers them, of the line comments in a resolved Review thread, whoever resolved it (GitHub does not say, and Nightjar resolves an earlier Review's threads as the signed-in person): the comment that starts it and every reply. Comments past the first hundred of a thread are left out, as GraphQL lists no more of them here, so they count as open.
 	private async resolvedLineComments(pull: Pull): Promise<ReadonlySet<number>> {
 		const n = String(pull.id);
 		const resolved = new Set<number>();

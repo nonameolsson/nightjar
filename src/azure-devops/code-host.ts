@@ -391,7 +391,7 @@ type Enum = string | number | null | undefined;
 const unresolved = (status: Enum) =>
 	status === 'active' || status === 'pending' || status === 1 || status === 6;
 
-// A thread a person resolved: fixed (2), wontFix (3), closed (4) or byDesign (5). One with no status, or an unknown one, is not.
+// A resolved thread, by a person or by Nightjar (it closes an earlier Review's threads, `closed`): fixed (2), wontFix (3), closed (4) or byDesign (5). One with no status, or an unknown one, is not.
 const resolved = (status: Enum) =>
 	status === 'fixed' ||
 	status === 'wontFix' ||
