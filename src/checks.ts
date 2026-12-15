@@ -10,6 +10,7 @@ import {
 	withKeychainToken
 } from './account.js';
 import { apiKeyProblem } from './args.js';
+import { sectionLine } from './agent-file.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
@@ -736,6 +737,17 @@ export const signingCheck = check({
 	}
 });
 
+// A repo whose agent file holds the Nightjar section hears whether an older release wrote it and whether it was edited since; a file with none says nothing. It is a warning at most: no build reads the section.
+export const agentFileCheck = check({
+	name: 'agent file',
+	needs: ['root'],
+	run: ({ root }) => {
+		const line = sectionLine(root);
+		if (line === null) return {};
+		return { lines: [{ name: 'agent file', ...line, summary: null }] };
+	}
+});
+
 // a Workflow's missing skill is an error for that Workflow only, so each says a line of its own
 const workflowsCheck = check({
 	name: 'Workflows',
@@ -915,6 +927,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	leftWorkingCheck,
 	claudeCheck,
 	signingCheck,
+	agentFileCheck,
 	workflowsCheck,
 	sourcesCheck
 ];
