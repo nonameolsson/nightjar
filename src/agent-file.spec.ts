@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	agentFileOf,
+	type AgentSectionSettings,
 	appendAgentSection,
 	planAgentSection,
 	planSectionUpdate,
@@ -279,7 +280,7 @@ describe('adding the section', () => {
 });
 
 // the agent file as an older release left it: its own text around a section that release wrote
-const older = (settings: Settings, release = OLD) =>
+const older = (settings: AgentSectionSettings, release = OLD) =>
 	`# Mine\n\nUse tabs.\n\n${renderAgentSection(settings, release)}\nMore of mine.\n`;
 
 describe('bringing an older section up to date', () => {
