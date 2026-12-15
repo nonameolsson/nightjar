@@ -1,8 +1,8 @@
 {
 	"mcpServers": {
 		"nightjar": {
-			"command": "nightjar",
-			"args": ["mcp"]
+			"command": "npx",
+			"args": ["--no-install", "nightjar", "mcp"]
 		}
 	}
 }

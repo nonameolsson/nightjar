@@ -124,7 +124,7 @@ describe('the nightjar plugin', () => {
 		}
 	});
 
-	it('starts `nightjar mcp` in the session’s repo, so installing it needs no `claude mcp add`', () => {
+	it('starts `nightjar mcp` in the session’s repo through `npx --no-install`, so a local or a global install serves it with no `claude mcp add`', () => {
 		const servers = z
 			.object({
 				mcpServers: z.record(
@@ -133,7 +133,9 @@ describe('the nightjar plugin', () => {
 				)
 			})
 			.parse(readJson(join('plugin', 'nightjar', '.mcp.json')));
-		expect(servers.mcpServers).toEqual({ nightjar: { command: 'nightjar', args: ['mcp'] } });
+		expect(servers.mcpServers).toEqual({
+			nightjar: { command: 'npx', args: ['--no-install', 'nightjar', 'mcp'] }
+		});
 	});
 
 	describe('feature skill', () => {
