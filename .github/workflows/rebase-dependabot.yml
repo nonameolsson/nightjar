@@ -33,16 +33,16 @@ jobs:
             --jq '.[] | select(.user.login == "dependabot[bot]") | .number')
           for n in $prs; do
             pr=$(gh api "repos/$REPO/pulls/$n")
-            state=$(jq -r .mergeable_state <<<"$pr")
-            if [ "$state" = unknown ]; then
-              # GitHub works mergeability out on the first read after main moves
-              sleep 10
-              pr=$(gh api "repos/$REPO/pulls/$n")
-              state=$(jq -r .mergeable_state <<<"$pr")
-            fi
             sha=$(jq -r .head.sha <<<"$pr")
-            if [ "$state" != behind ]; then
-              echo "#$n: $state, skipped"
+            base=$(jq -r .base.ref <<<"$pr")
+            if [ "$(jq -r .mergeable_state <<<"$pr")" = dirty ]; then
+              echo "#$n: conflicts, skipped: Dependabot rebases it by itself"
+              continue
+            fi
+            # mergeable_state says behind only where main requires branches to be up to date before merging, which this repo does not: count main's commits the head lacks instead
+            behind=$(gh api "repos/$REPO/compare/$base...$sha?per_page=1" --jq .behind_by)
+            if [ "$behind" = 0 ]; then
+              echo "#$n: up to date with $base, skipped"
               continue
             fi
             failed=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
