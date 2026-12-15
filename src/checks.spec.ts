@@ -9,6 +9,7 @@ import { renderAgentSection } from './agent-file.js';
 import { runChecks } from './check-runner.js';
 import {
 	APP_CHECKS,
+	CHECKS,
 	agentFileCheck,
 	apiKeyCheck,
 	codeHostCheck,
@@ -495,5 +496,44 @@ describe('the agent file check', () => {
 		expect(lines[0]).toMatchObject({ name: 'agent file', status: 'warn' });
 		expect(lines[0]?.detail).toContain('written by release 0.0.1');
 		expect(lines[0]?.detail).toContain('run `nightjar init` to bring it up to date');
+	});
+});
+
+describe('the Sources check and a template Workflow', () => {
+	const sourcesCheck = CHECKS.find((c) => c.name === 'Sources');
+
+	async function lineOf(asked: string | null, workflows: Config['workflows']) {
+		writeFileSync(
+			join(dir, 'flow.md'),
+			`# Alert\n\n${asked === null ? '' : `**Workflow:** ${asked}\n\n`}## Ticket 1: Look\n\nRead it.\n\n### Acceptance criteria\n\n- [ ] a note says why\n`
+		);
+		const config = fromPartial<Config>({
+			sources: { weekly: { type: 'schedule', cron: '@weekly', template: 'flow.md' } },
+			...(workflows === undefined ? {} : { workflows })
+		});
+		const { lines } = await runChecks(
+			sourcesCheck ? [sourcesCheck] : [],
+			options({ cwd: dir }),
+			false,
+			{ root: dir, loaded: { config, rules: null } }
+		);
+		return lines[0];
+	}
+
+	const WORKFLOWS = fromPartial<Config['workflows']>({
+		Design: { steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }] }
+	});
+
+	it('fails a Source whose template names a Workflow factory.json lacks, with the Workflows known', async () => {
+		const line = await lineOf('review', WORKFLOWS);
+		expect(line?.status).toBe('fail');
+		expect(line?.detail).toContain(
+			'template flow.md: its `**Workflow:**` line names `review`, which is no Workflow. The Workflows known: `Design`.'
+		);
+	});
+
+	it('passes a Source whose template names a defined Workflow in any case, or none', async () => {
+		expect((await lineOf('design', WORKFLOWS))?.status).toBe('ok');
+		expect((await lineOf(null, undefined))?.status).toBe('ok');
 	});
 });

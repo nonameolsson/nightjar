@@ -28,7 +28,7 @@ import { goFault } from './intake.js';
 import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
 import { sandboxFinding, type Os, type SandboxFinding } from './sandbox.js';
-import { promptOf, skillsNamed } from './workflow.js';
+import { promptOf, skillsNamed, templateWorkflowFault } from './workflow.js';
 import { defaultBranch, readInside, signing } from './worktree.js';
 import { why } from './say.js';
 
@@ -838,6 +838,9 @@ const sourcesCheck = check({
 			const faults = templateFaults(root, source.template).map(
 				(f) => `template ${source.template}: ${f}`
 			);
+			// the same refusal intake makes before it starts
+			const unknown = templateWorkflowFault(root, source.template, loaded.config);
+			if (unknown !== null) faults.push(unknown);
 			// the same refusal intake makes before it starts
 			if (source.go === true && source.owner !== undefined) {
 				const fault =

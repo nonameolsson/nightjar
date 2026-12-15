@@ -20,6 +20,7 @@ import { run, type Env } from './git.js';
 import { fileLogbook, noteFor, type Decision, type Logbook } from './logbook.js';
 import { say as sayLine, why } from './say.js';
 import { fillTemplate, lookup, readTemplate, templateFaults } from './template.js';
+import { templateWorkflowFault } from './workflow.js';
 import {
 	againSentence,
 	NOT_BUILT,
@@ -751,6 +752,8 @@ function served(config: Config, root: string, env: Env): Served {
 		const own: string[] = templateFaults(root, source.template).map(
 			(f) => `template ${source.template}: ${f}`
 		);
+		const unknown = templateWorkflowFault(root, source.template, config);
+		if (unknown !== null) own.push(unknown);
 		const secret = source.secretEnv === undefined ? '' : (env[source.secretEnv] ?? '');
 		if (source.type === 'webhook' || source.type === 'sentry') {
 			if (source.secretEnv === undefined) {

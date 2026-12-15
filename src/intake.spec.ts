@@ -1142,6 +1142,81 @@ describe('nightjar intake', () => {
 		expect(err.join('\n')).toContain('Source weekly: template .nightjar/gone.md');
 	});
 
+	describe.each([
+		['a webhook', 'hook', { type: 'webhook', secretEnv: 'ALERTS_SECRET', key: 'data.id' }],
+		['a schedule', 'weekly', { type: 'schedule', cron: '@weekly' }],
+		[
+			'a botPulls',
+			'deps',
+			{ type: 'botPulls', cron: '*/30 * * * *', branchPrefixes: ['dependabot/'] }
+		]
+	])('with %s Source whose template names a Workflow', (_kind, name, own) => {
+		const WORKFLOWS = {
+			Design: { steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }] }
+		};
+
+		// the repo, with a Source of this kind whose template says `**Workflow:** <named>`, or no such line
+		function named(asked: string | null, workflows: Record<string, unknown> | undefined) {
+			repo(
+				`${WRITES} ${FINDS}`,
+				{ [name]: { ...own, template: '.nightjar/flow.md' } },
+				workflows === undefined ? {} : { workflows }
+			);
+			writeFileSync(
+				join(dir, '.nightjar', 'flow.md'),
+				`# Alert\n\n${asked === null ? '' : `**Workflow:** ${asked}\n\n`}## Ticket 1: Look into it\n\nRead it.\n\n### Acceptance criteria\n\n- [ ] a note says why\n`
+			);
+			// a Code host that reads pull requests, so only the Workflow can refuse a botPulls Source
+			writeFileSync(
+				join(dir, 'host.mjs'),
+				`export const createCodeHost = () => ({ push: async () => {}, openPull: async () => null, createDraft: async () => ({ id: 1, url: 'u' }), editBody: async () => {}, placeReferences: async () => {}, comment: async () => {}, botPulls: async () => [] });`
+			);
+		}
+
+		async function started(): Promise<number> {
+			const stop = new AbortController();
+			const done = runNightjar(['intake', '--port', '0'], host(stop.signal));
+			await vi.waitFor(() =>
+				expect(out.join('\n') + err.join('\n')).toMatch(/intake on |nightjar:/)
+			);
+			stop.abort();
+			return await done;
+		}
+
+		it('refuses to start when factory.json defines no Workflow, naming the Source and the Workflow', async () => {
+			named('design', undefined);
+			expect(await started()).toBe(2);
+			expect(err.join('\n')).toContain(
+				`nightjar: Source ${name}: template .nightjar/flow.md: its \`**Workflow:**\` line names \`design\`, which is no Workflow. The Workflows known: factory.json names none.`
+			);
+			expect(out.join('\n')).not.toContain('intake on');
+		});
+
+		it('refuses to start when the Workflow is not among those defined, listing them', async () => {
+			named('review', WORKFLOWS);
+			expect(await started()).toBe(2);
+			expect(err.join('\n')).toContain(
+				`Source ${name}: template .nightjar/flow.md: its \`**Workflow:**\` line names \`review\`, which is no Workflow. The Workflows known: \`Design\`.`
+			);
+		});
+
+		it.each(['Design', 'design', 'DESIGN'])('starts when the template names %s', async (asked) => {
+			named(asked, WORKFLOWS);
+			expect(await started()).toBe(0);
+			expect(out.join('\n')).toContain('intake on http://127.0.0.1:');
+		});
+
+		it('starts when the template names no Workflow, though factory.json defines some', async () => {
+			named(null, WORKFLOWS);
+			expect(await started()).toBe(0);
+		});
+
+		it('starts when the template names no Workflow and factory.json defines none', async () => {
+			named(null, undefined);
+			expect(await started()).toBe(0);
+		});
+	});
+
 	it('refuses to start while factory.json has a cron time that is out of range, naming the Source', async () => {
 		repo(`${WRITES} ${FINDS}`, {
 			weekly: { type: 'schedule', cron: '61 * * * *', template: '.nightjar/alerts.md' }

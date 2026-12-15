@@ -16,6 +16,7 @@ import type { FixStop } from './fix-stop.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Env } from './git.js';
 import { runSession } from './session-runner.js';
+import { readTemplate } from './template.js';
 import type { Allowance, LogEntry } from './spend.js';
 import type { Serve, Served } from './serve.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
@@ -67,6 +68,24 @@ export function chooseWorkflow(settings: WorkflowSettings, body: string): Chosen
 		return { kind: 'refused', why: `the Workflow \`${name}\` cannot run: ${broken}` };
 	}
 	return { kind: 'workflow', name, workflow };
+}
+
+// Why a Source's template cannot build: its `**Workflow:**` line names a Workflow `settings` does not define, matched as a build matches it. Null when the template names none, names one that is defined, or cannot be read (`templateFaults` says that).
+export function templateWorkflowFault(
+	root: string,
+	template: string,
+	settings: WorkflowSettings
+): string | null {
+	let text: string;
+	try {
+		text = readTemplate(root, template);
+	} catch {
+		return null;
+	}
+	if (workflowLine(text) === undefined) return null;
+	// only the Workflow the line names is asked about: a default Workflow and a broken one are the build's to say
+	const chosen = chooseWorkflow({ workflows: settings.workflows ?? {} }, text);
+	return chosen.kind === 'refused' ? `template ${template}: ${chosen.why}` : null;
 }
 
 // The model and effort a Feature's chosen Workflow sets, which its Sessions take in place of the repo's defaults, key by key; ready to spread into a request, and empty on no Workflow or one that sets neither.

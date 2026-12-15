@@ -1,4 +1,5 @@
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +12,7 @@ import {
 	onWorkflow,
 	openWorkflow,
 	skillsNamed,
+	templateWorkflowFault,
 	workflowDefaults,
 	workflowLine,
 	type FixEnd,
@@ -120,6 +122,37 @@ describe('chooseWorkflow', () => {
 			'**Workflow:** design-review'
 		);
 		expect(got.kind === 'refused' && got.why).toContain('no such skill');
+	});
+});
+
+describe('templateWorkflowFault', () => {
+	const settings = { workflows: { Design: flow } };
+
+	function fault(body: string, over: typeof settings | Record<string, never> = settings) {
+		const root = mkdtempSync(join(tmpdir(), 'nightjar-wf-'));
+		try {
+			writeFileSync(join(root, 't.md'), body);
+			return templateWorkflowFault(root, 't.md', over);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}
+
+	it('names the Source template, the Workflow and the Workflows known when it is undefined', () => {
+		expect(fault('**Workflow:** nope')).toBe(
+			'template t.md: its `**Workflow:**` line names `nope`, which is no Workflow. The Workflows known: `Design`.'
+		);
+		expect(fault('**Workflow:** nope', {})).toContain('factory.json names none');
+	});
+
+	it('takes a defined Workflow whatever the case, and a template with no line', () => {
+		expect(fault('**Workflow:** design')).toBeNull();
+		expect(fault('**Workflow:** Design')).toBeNull();
+		expect(fault('no line here')).toBeNull();
+	});
+
+	it('leaves a template that cannot be read to templateFaults', () => {
+		expect(templateWorkflowFault('/nowhere', 'gone.md', settings)).toBeNull();
 	});
 });
 

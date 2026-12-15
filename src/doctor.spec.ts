@@ -964,6 +964,60 @@ describe('nightjar doctor over Sources', () => {
 		expect(said).toContain('Source unshipped: template nothing-shipped: Nightjar ships no');
 	});
 
+	describe.each([
+		['a webhook', 'hook', { type: 'webhook', secretEnv: 'HOOK_SECRET' }],
+		['a schedule', 'weekly', { type: 'schedule', cron: '@weekly' }],
+		['a botPulls', 'deps', { type: 'botPulls', cron: '@daily', branchPrefixes: ['dependabot/'] }]
+	])('with %s Source whose template names a Workflow', (_kind, name, own) => {
+		const WORKFLOWS = {
+			Design: { steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }] }
+		};
+
+		function named(asked: string | null, workflows: Record<string, unknown> | undefined) {
+			m = machine();
+			m.writeConfig({
+				...GITHUB,
+				sources: { [name]: { ...own, template: 'flow.md' } },
+				...(workflows === undefined ? {} : { workflows })
+			});
+			writeFileSync(
+				join(m.root, 'flow.md'),
+				`# Alert\n\n${asked === null ? '' : `**Workflow:** ${asked}\n\n`}## Ticket 1: Look into it\n\nRead it.\n\n### Acceptance criteria\n\n- [ ] a note says why\n`
+			);
+		}
+
+		const env = { HOOK_SECRET: 'whsec' };
+
+		it('fails the Source when factory.json defines no Workflow, naming it', async () => {
+			named('design', undefined);
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toContain(
+				`FAIL  Source ${name}: template flow.md: its \`**Workflow:**\` line names \`design\`, which is no Workflow. The Workflows known: factory.json names none.`
+			);
+		});
+
+		it('fails the Source when the Workflow is not among those defined, listing them', async () => {
+			named('review', WORKFLOWS);
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toContain(
+				`Source ${name}: template flow.md: its \`**Workflow:**\` line names \`review\`, which is no Workflow. The Workflows known: \`Design\`.`
+			);
+		});
+
+		it.each(['Design', 'design'])('passes the Source when the template names %s', async (asked) => {
+			named(asked, WORKFLOWS);
+			await start({ env });
+			expect(out.join('\n')).toMatch(new RegExp(`^ {2}ok {4}Source ${name}: `, 'm'));
+			expect(err.join('\n')).not.toContain(`Source ${name}`);
+		});
+
+		it('passes the Source when the template names no Workflow', async () => {
+			named(null, undefined);
+			await start({ env });
+			expect(out.join('\n')).toMatch(new RegExp(`^ {2}ok {4}Source ${name}: `, 'm'));
+		});
+	});
+
 	it('reads a template of the repo by its path from the root', async () => {
 		withSources({ own: { type: 'schedule', cron: '@weekly', template: '.nightjar/own.md' } });
 		mkdirSync(join(m.root, '.nightjar'));
