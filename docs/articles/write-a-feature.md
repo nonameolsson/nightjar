@@ -123,7 +123,7 @@ Install them from inside Claude Code:
 /plugin install nightjar@nightjar
 ```
 
-The plugin also starts [`nightjar mcp`](going-further.md#talk-to-nightjar-from-claude-code-nightjar-mcp) in the repo each session opens, so you can ask what Nightjar builds without `claude mcp add`. It starts through `npx --no-install nightjar mcp`, so it works with a global install and with a dev dependency, and needs a new session after `/plugin install`; in a folder that is not a git checkout the server does not start, and Claude Code lists it as failed.
+The plugin also starts [`nightjar mcp`](going-further.md#talk-to-nightjar-from-claude-code-nightjar-mcp) in the repo each session opens, so you can ask what Nightjar builds without `claude mcp add`. It runs as `npx --no-install nightjar mcp`; which installs it works with, and when it starts, are in [In Claude Code](install.md#in-claude-code). In a folder that is not a git checkout the server does not start, and Claude Code lists it as failed.
 
 To load it from the installed package instead, without the marketplace: `claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar"`. With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead.
 
