@@ -227,16 +227,20 @@ import {
 	draftOf,
 	moverOf,
 	NO_HISTORY,
+	offBoardOf,
 	STANDINGS,
 	standingOf,
 	type BuildEnd,
 	type Draft,
 	type History,
 	type Mover,
+	type OffBoard,
 	type PullFact,
 	type Standing,
-	type StandingAnswer
+	type StandingAnswer,
+	type StandingInput
 } from './standing.js';
+import type { Asks, Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
 	aboutCard,
@@ -1356,6 +1360,8 @@ interface Features {
 	readonly shelfCannotList: boolean;
 	// every Feature's Standing, which the Fleet shows beside its Builds
 	readonly standings: ReadonlyMap<string, StandingAnswer>;
+	// where a Feature is and why, as the Fleet says it: its Standing's answer, or why it is on no Mat, with the Signal it carries where it waits on the person
+	readonly placeOf: (id: string) => Placed;
 }
 
 // Each Feature's History: how its latest Build ended by the fold, as the Fleet says it, and the draft its Logbook and status.json say it opened. The pull and failed events of status.json count for the end only when they come after the latest Build's own: a fault that stopped a run before its Logbook could say so.
@@ -1619,6 +1625,8 @@ function features(
 		);
 	};
 	const answers = new Map<string, StandingAnswer>();
+	// why each Feature the rule leaves off the Board is there
+	const offBoard = new Map<string, OffBoard>();
 	const ids = new Set([
 		...held.keys(),
 		...stranded.keys(),
@@ -1629,7 +1637,7 @@ function features(
 	]);
 	for (const id of ids) {
 		const strandedHere = stranded.get(id);
-		const answer = standingOf({
+		const input: StandingInput = {
 			held: held.get(id) ?? null,
 			signal: signals.get(id) ?? null,
 			listed: signals.has(id) || shelfIds.has(id) ? true : whole ? false : undefined,
@@ -1639,9 +1647,27 @@ function features(
 			pullWork: pullWork(facts.get(id)),
 			...(code === undefined ? {} : { now: code.now.toISOString() }),
 			...(strandedHere === undefined ? {} : { stranded: strandedHere })
-		});
+		};
+		const answer = standingOf(input);
 		if (answer !== null) answers.set(id, answer);
+		else {
+			const off = offBoardOf(input);
+			if (off !== null) offBoard.set(id, off);
+		}
 	}
+	// which Signal each Feature on the Waiting on you list carries, as the Tracker gave it
+	const asks = new Map<string, Asks>();
+	for (const w of waiting) {
+		const kind = asksOf(w.why);
+		if (kind !== null) asks.set(w.id, kind);
+	}
+	// a Feature the page holds nothing of is on no list, no Slot and no Logbook: as the rule would judge it
+	const unplaced: OffBoard = { standing: null, because: whole ? 'unlisted' : 'unknown' };
+	const placeOf = (id: string): Placed => {
+		const kind = asks.get(id);
+		const found = answers.get(id) ?? offBoard.get(id) ?? unplaced;
+		return kind === undefined ? found : { ...found, asks: kind };
+	};
 	function standsIn(standing: Standing): (card: FeatureCard) => boolean {
 		return (card) => answers.get(card.id)?.standing === standing;
 	}
@@ -1795,7 +1821,8 @@ function features(
 			shelfTotal: total - moved,
 			shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
 			shelfCannotList: shelved === null,
-			standings: answers
+			standings: answers,
+			placeOf
 		},
 		lists.known ? lists.blocking : undefined
 	);
@@ -2674,10 +2701,14 @@ interface Unblock {
 	readonly href: string | null;
 }
 
+// Which Signal a why names: needs info or needs a person; null for a why that names neither, such as a failed last build
+function asksOf(why: string): Asks | null {
+	return why === NEEDS_INFO ? 'info' : why === NEEDS_A_PERSON ? 'person' : null;
+}
+
 function unblock(card: WaitingCard, links: Links): Unblock | null {
 	const first = card.waitingTickets[0];
-	const why = first?.why ?? card.why;
-	const kind = why === NEEDS_INFO ? 'info' : why === NEEDS_A_PERSON ? 'person' : null;
+	const kind = asksOf(first?.why ?? card.why);
 	if (kind === null) return null;
 	const target = first?.id ?? card.id;
 	return { kind, target, href: links.issue(target) };
@@ -3410,7 +3441,7 @@ function fleetRepos(
 		const key = full.toLowerCase();
 		unfetched.set(key, { name: full, queue: [...(unfetched.get(key)?.queue ?? []), q] });
 	}
-	const standingOf = (f: string) => all.standings.get(f)?.standing ?? null;
+	const standingOf = all.placeOf;
 	// a Feature's open pull request's facts, worst first, from its repo's Pull request cards
 	const factsIn =
 		(pulls: readonly PullCard[]) =>
@@ -3485,7 +3516,7 @@ function fleetRepos(
 					capOf: capsOf(k.root)
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
-				standingOf: (f) => placed.standings.get(f)?.standing ?? null,
+				standingOf: placed.placeOf,
 				pullFactsOf: factsIn(placed.pull),
 				pullAsksOf: asksIn(placed.pull),
 				endedIn: endedInAt(k.root)

@@ -155,6 +155,14 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(facts.get('1')).toMatchObject({ state: 'open', url: older.url });
 	});
 
+	it('says whether an open pull request is still a draft, as the Code host read it, so the Standing can say which', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '1');
+		await look(host);
+		const facts = pullFacts(pullsView(root, { reader: 'full', fault: null }, at), new Map());
+		expect(facts.get('1')).toMatchObject({ state: 'open', draft: true });
+	});
+
 	it("never shows another person's open pull request, though the repo lists everyone's and the Tracker lists are incomplete", async () => {
 		const host = new FakeCodeHost();
 		const his = await drafted(host, '40');

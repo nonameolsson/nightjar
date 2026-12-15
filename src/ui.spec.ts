@@ -8591,6 +8591,67 @@ describe('a pull request’s facts on every view', () => {
 		expect(onTable).toBeDefined();
 		expect(chip.exec(fleet)?.[0]).toBe(onTable);
 	});
+
+	// a Fleet line's Standing cell, by its Feature
+	const standingCell = (page: string, feature: string) =>
+		/<td class="col-state">[^]*?<\/td>/.exec(
+			page
+				.split('<tr class="fline" ')
+				.slice(1)
+				.find((line) => line.includes(`data-feature="${feature}"`))
+				?.split('</tr>')[0] ?? ''
+		)?.[0] ?? '';
+
+	it('says on the Fleet line why the Feature stands in Pull request, by the rule the Board reads', async () => {
+		const code = await drafted();
+		const view = readFactory(root, { alive: () => true, now: () => at });
+		const page = renderPanels(root, view, NO_LINKS, undefined, false, undefined, code);
+		// with no Tracker read the page does not know its Signal, so its open draft places it
+		expect(standingCell(page, '7')).toContain(
+			'<td class="col-state"><span class="sword">Pull request</span> <small class="sreason">· its draft is open and nothing waits on it</small>'
+		);
+	});
+
+	it('names on the Fleet line the Signal the Tracker lists a waiting Feature with, and says a Feature its whole lists hold nowhere is not on the Board', async () => {
+		const code = await drafted();
+		const minute = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
+		fileLogbook(root).write({
+			at: minute(30),
+			feature: '8',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/8',
+			base: 'main',
+			workflow: null
+		});
+		fileLogbook(root).write({
+			at: minute(20),
+			feature: '8',
+			kind: 'fault',
+			place: 'while building',
+			why: 'no',
+			passing: false
+		});
+		const tracker: TrackerLists = {
+			last: {
+				queue: [],
+				waiting: [{ kind: 'feature', id: '7', title: 'Seven', why: 'needs a person' }],
+				trackerCannotList: false,
+				shelf: { features: [], total: 0 },
+				person: 'ann',
+				at: at.toISOString()
+			},
+			fault: null
+		};
+		const view = readFactory(root, { alive: () => true, now: () => at });
+		const page = renderPanels(root, view, NO_LINKS, tracker, false, undefined, code);
+		expect(standingCell(page, '7')).toContain(
+			'<span class="sword">Pull request</span> <small class="sreason">· it carries needs a person and its pull request is open</small>'
+		);
+		expect(standingCell(page, '8')).toBe(
+			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)</small></td>'
+		);
+	});
 });
 
 describe('the "Waits on Feature" line on the Board’s cards', () => {

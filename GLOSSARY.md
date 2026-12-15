@@ -162,7 +162,7 @@ The Fleet's count of its Features in play that want the person now, which its he
 _Avoid_: needs attention, attention, problems, alerts
 
 **Standing**:
-Where a Feature stands in its life, as the page works it out from its Signals, its run and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. A Feature with needs info or needs a person whose pull request the Code host says is open stands in Pull request, not Waiting on you, and waits on the person there (docs/adr/0039).
+Where a Feature stands in its life, as the page works it out by one rule from its latest Build, its Signals and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. A Feature with needs info or needs a person whose pull request the Code host says is open stands in Pull request, not Waiting on you, and waits on the person there (docs/adr/0039). The Fleet's phrase after a Standing, such as "it has the Go", says which part of the rule chose it; a Feature the rule places on no Mat reads Not on the Board, with why. A Build's state says how one piece of Nightjar's work ended, not where the Feature is.
 _Avoid_: status, stage, phase, column, state
 
 **Mat**:

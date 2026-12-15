@@ -74,6 +74,10 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet tr[data-sstate="failed"] td.col-bstate { color: var(--fault); }
 /* a Pull request line's facts after its Standing, and the Sweep grid's draft mark before its word */
 .fleet td.col-state .pfs { margin-left: var(--space-1_5); }
+/* a line's Standing, then why it stands there in Muted after a middle dot: the cell wraps, so the reason goes under the word where the column is narrow and is never cut off */
+.fleet tr.fline td.col-state { white-space: normal; }
+.fleet td.col-state .sword { white-space: nowrap; }
+.fleet td.col-state .sreason { color: var(--muted); font-size: var(--text-xs); }
 .fleet td.col-draft .prk { margin-right: var(--space-1_5); vertical-align: -1px; }
 .bmark { --bh: var(--gray); background: var(--bh); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: var(--space-2); vertical-align: -1px; width: 10px; }
 .bmark[data-bstate="queued"] { --bh: var(--purple); border-radius: 2px; }
@@ -225,7 +229,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4.25rem; width: 4.25rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
 .fleet .shelf > .scroll > table > thead th:nth-child(4) { min-width: 6.5rem; width: 6.5rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 7rem; width: 7rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 9rem; width: 12rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 6.5rem; width: 6.5rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
 /* the Actions hold Give the Go and Take over on one line at most, so every shelf gives them that width and the shelves line up whichever buttons each holds */

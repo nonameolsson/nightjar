@@ -142,6 +142,8 @@ The Overview (`/#overview`) is the whole run on one page: the current build, wha
 
 The Fleet (`/#fleet`) finds a stuck or failing Build and acts on it: Stop, Give the Go, Take over. See [The Fleet](fleet.md).
 
+Each line shows its latest Build's state and the Feature's Standing. Where the two do not plainly agree, a short phrase after the Standing says why the Feature stands there, such as "Queue · it has the Go". A Feature on no Mat reads **Not on the Board**, with why. See [What a line shows](fleet.md#what-a-line-shows).
+
 ## Measures
 
 **Measures** (`/#measures`) says how well the factory has worked over the last 7, 30 or 90 days: what it lost or reworked, what to change first, cost and time. See [Measures](measures.md).
