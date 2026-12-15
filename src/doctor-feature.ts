@@ -105,7 +105,6 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 					: {
 							own,
 							others: true,
-							recorded: [],
 							...(adapters.ownerReach === undefined ? {} : { owner: true })
 						};
 	} catch (fault) {

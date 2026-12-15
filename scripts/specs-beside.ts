@@ -24,6 +24,10 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/code-host.ts':
 		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface, and #1146/#1147 only the optional `NightjarDraft.author` field and the optional `requestReview` method; `nightjarPulls`, the one behaviour its spec holds, is unchanged by any of them. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts, the Review threads contract, and the build, queue and GitHub Code host specs of review requests cover what uses them.',
+	'src/doctor-feature.ts':
+		'#612 only dropped the `recorded` field from the RepoReach it builds; the decision moved to manyRepos, which src/repo-line.spec.ts, src/queue.spec.ts and src/many-repos.spec.ts hold.',
+	'src/repos.ts':
+		'#612 only dropped the `recorded` field from RunRepos.reach; recordedRepos still serves known() and the ledger read, and the decision moved to manyRepos, held by src/repo-line.spec.ts and src/many-repos.spec.ts.',
 	'src/limit.ts':
 		'#1214 added only the optional `LimitWarning.login` type; the wording and the standing of a reading are unchanged, and src/status.spec.ts (a run keeps only its own login’s readings) and src/run-banner.spec.ts (a Pause hides its window’s warning) hold the new behaviour.',
 	'src/proof.ts':

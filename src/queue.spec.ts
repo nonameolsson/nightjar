@@ -1732,6 +1732,40 @@ describe('queue with several Slots', () => {
 		expect(await run).toBe(130);
 	});
 
+	it('keeps a Feature with no Repo line waiting while a Feature that names another repo is in a Slot, and builds it once that ends', async () => {
+		const w = world();
+		await w.tracker.removeSignal('2', 'go');
+		await w.tracker.removeSignal('4', 'go');
+		w.deps = { ...w.deps, reach: () => ({ own: 'contoso/Fabrikam/app', others: true }) };
+		const s = slotted(w, 2);
+		w.tracker.add({
+			id: '20',
+			title: 'Elsewhere',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: '**Repo:** other'
+		});
+		const run = queue(w.deps, false);
+		await settle();
+		expect(s.running()).toEqual(['20']);
+		// the claim took the Go off 20, so the Queue no longer lists it; the run still holds it
+		w.tracker.add({
+			id: '21',
+			title: 'No line',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: 'Words.'
+		});
+		await s.tick();
+		expect(s.running()).toEqual(['20']);
+		expect(w.lines.some((l) => l.includes('skipped #21'))).toBe(true);
+		await s.end('20');
+		expect(s.running()).toEqual(['21']);
+		s.stop.abort();
+		await s.end('21');
+		await run;
+	});
+
 	it('looks again at once on a wake while a Slot is free beside a running one, not after the poll', async () => {
 		const w = world();
 		await w.tracker.removeSignal('4', 'go');
@@ -3113,6 +3147,44 @@ describe('cannotClaim', () => {
 		expect(await cannotClaim(w.deps, '2')).toBe(refusal);
 		await w.tracker.removeSignal('2', 'go');
 		expect(await cannotClaim(w.deps, '2')).toBe(refusal);
+	});
+});
+
+describe('cannotClaim where the run reaches the other repos of its project', () => {
+	const reach = () => ({ own: 'contoso/Fabrikam/app', others: true });
+	function reaching() {
+		const w = world();
+		w.tracker.add({
+			id: '20',
+			title: 'No line',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: 'Words.'
+		});
+		return { ...w, deps: { ...w.deps, reach } };
+	}
+
+	it('lets the person take a Feature with no Repo line while none the Tracker holds names another repo', async () => {
+		const w = reaching();
+		expect(await cannotClaim(w.deps, '20')).toBeNull();
+	});
+
+	it('refuses a Feature with no Repo line while a Feature the Tracker holds names another repo, and takes that one', async () => {
+		const w = reaching();
+		w.tracker.add({
+			id: '21',
+			title: 'Elsewhere',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: '**Repo:** other'
+		});
+		expect(await cannotClaim(w.deps, '20')).toBe(
+			'#20 is skipped: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which. Add a `**Repo:**` line naming the repo it builds in.'
+		);
+		expect(await cannotClaim(w.deps, '21')).toBeNull();
+		// once that Feature no longer carries the Go, nothing the run holds names another repo
+		await w.tracker.removeSignal('21', 'go');
+		expect(await cannotClaim(w.deps, '20')).toBeNull();
 	});
 });
 

@@ -588,18 +588,14 @@ export async function buildOne(
 	}
 }
 
-// Why the run skips each of `features`, by its id, as `deps.reach` says; none for a Feature it keeps.
+// Why the run skips each of `features`, by its id, as `deps.reach` says; none for a Feature it keeps. The Features it holds now are `features` and `building`, the bodies of those in a Slot, which a claim took out of the Queue: one that names another repo keeps Features with no line waiting until its build ends.
 function skipsOf(
 	deps: Pick<QueueDeps, 'reach'>,
-	features: readonly { readonly id: ItemId; readonly body: string }[]
+	features: readonly { readonly id: ItemId; readonly body: string }[],
+	building: readonly string[] = []
 ): Map<ItemId, string> {
 	const reach = deps.reach?.() ?? null;
-	const many =
-		reach !== null &&
-		manyRepos(
-			reach,
-			features.map((f) => f.body)
-		);
+	const many = reach !== null && manyRepos(reach, [...features.map((f) => f.body), ...building]);
 	const skips = new Map<ItemId, string>();
 	for (const f of features) {
 		const reason = skipWhy(f.body, reach, many);
@@ -612,9 +608,10 @@ function skipsOf(
 function inRepo<F extends { readonly id: ItemId; readonly title: string; readonly body: string }>(
 	deps: Pick<QueueDeps, 'reach' | 'say' | 'logbook' | 'now'>,
 	features: readonly F[],
-	told: Set<string> = new Set()
+	told: Set<string> = new Set(),
+	building: readonly string[] = []
 ): F[] {
-	const skips = skipsOf(deps, features);
+	const skips = skipsOf(deps, features, building);
 	return features.filter((f) => {
 		const reason = skips.get(f.id) ?? null;
 		if (reason === null) return true;
@@ -660,7 +657,9 @@ export async function cannotClaim(
 	// a Feature of a repo this run does not build in is built by a run there, with its Go and Signals as they are
 	const reach = deps.reach?.();
 	if (reach === undefined) return null;
-	const other = skipWhy(body, reach, manyRepos(reach, [body]));
+	// the run builds in more than one repo when a Feature the Tracker holds for the person names another, as a pass over the Queue reads it; `nightjar <id>` holds the run lock and has built nothing yet, so no Feature of this run is in a Slot to add
+	const held = (await deps.tracker.assignedFeatures(deps.person)).map((f) => f.body);
+	const other = skipWhy(body, reach, manyRepos(reach, [body, ...held]));
 	if (other === null) return null;
 	const fix =
 		repoOf(body) === null
@@ -1325,6 +1324,8 @@ interface Work {
 	readonly place: WorkPlace;
 	readonly run: (say: Say, portEnv?: PortEnv) => Promise<Ended>;
 	readonly untake?: () => void;
+	// a Feature of the Queue: its body, which counts as held while the work runs (it carries the working Signal, so the Queue no longer lists it)
+	readonly body?: string;
 }
 
 const pauseOf = ({ why, resetsAt, limit, work, rateLimit, signedOut }: Pause): Pause => ({
@@ -1428,6 +1429,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const skipped = new Set<string>();
 	// the Features in a Slot, each with a promise that settles once its work ended and was told
 	const running = new Map<ItemId, Promise<void>>();
+	// the bodies of the Queue's Features in a Slot, by id: they carry working, so the Queue no longer lists them, but they are held until their work ends (docs/adr/0022)
+	const building = new Map<ItemId, string>();
 	// the Features this run said wait for their next try, with its time, so a tick does not say it again
 	const waitingTry = new Set<string>();
 	// Whether the Feature waits for its next try after a passing fault (docs/adr/0038), as its local Logbook says, so a restarted run holds it too; said once per try.
@@ -1489,9 +1492,9 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		const explore = deps.explore;
 		const exploring =
 			once || explore === undefined ? null : await findExploration(deps, unexplored, busy);
-		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
-			(f) => !busy.has(f.id)
-		);
+		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped, [
+			...building.values()
+		]).filter((f) => !busy.has(f.id));
 		// each Feature listed in the Queue gets its Standing written once for the run, before any build claims it (docs/adr/0043); a Rate limit is thrown, so it is written after the pause
 		for (const f of features) {
 			if (queuedMirrored.has(f.id)) continue;
@@ -1541,6 +1544,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			return {
 				feature: feature.id,
 				place: { kind: 'feature', feature: feature.id },
+				body: next.body,
 				run: async (say, portEnv) =>
 					builtEnd(
 						feature,
@@ -1705,11 +1709,13 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		taken += 1;
 		const say = slots > 1 ? slotSay(work.feature, deps.say) : deps.say;
 		if (lease !== null) say(`ports ${lease.ports}`);
+		if (work.body !== undefined) building.set(work.feature, work.body);
 		// the block goes back once the work has ended, so the next work can claim it
 		const ended = work
 			.run(say, lease?.env)
 			.then(async (end) => {
 				running.delete(work.feature);
+				building.delete(work.feature);
 				suspects.add(work.feature);
 				deps.status.finished(work.feature);
 				if (end.code === null) taken -= 1;
@@ -1741,6 +1747,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			})
 			.catch((error: unknown) => {
 				running.delete(work.feature);
+				building.delete(work.feature);
 				suspects.add(work.feature);
 				deps.status.finished(work.feature);
 				run.fault ??= { error };
