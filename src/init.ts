@@ -1042,14 +1042,13 @@ async function updateNightjarSection(
 	);
 }
 
-// A dry run's word on an older section: the diff it would apply, or the current section to copy from where it would leave it.
+// A dry run's word on an older section: the diff it would apply, or the current section to copy from where it would leave it. That section is printed as it is, not indented, so a person who pastes it in gets a section whose text still matches its hash.
 function showDryRunUpdate(root: string, config: Pick<Config, 'tracker' | 'signals'>): void {
 	const update = planSectionUpdate(root, config);
 	if (update.kind === 'rewrite') showSectionDiff(update, 'would update');
 	else if (update.kind === 'by-hand') {
 		say(byHandLine(update, true));
-		for (const line of update.section.trimEnd().split('\n'))
-			console.log(line === '' ? '' : `  ${line}`);
+		for (const line of update.section.trimEnd().split('\n')) console.log(line);
 	}
 }
 

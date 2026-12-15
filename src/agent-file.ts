@@ -213,11 +213,13 @@ export function planSectionUpdate(
 	if (standing.kind === 'untouched') {
 		const old = text.slice(found.start, found.end);
 		if (old.replace(/\r\n/g, '\n') === section.trimEnd()) return { kind: 'none' };
+		// the section goes in with the line ends the file already has, so a file saved with `\r\n` does not end up with both
+		const eol = text.includes('\r\n') ? '\r\n' : '\n';
 		return {
 			kind: 'rewrite',
 			file,
 			standing,
-			text: `${text.slice(0, found.start)}${section.trimEnd()}${text.slice(found.end)}`,
+			text: `${text.slice(0, found.start)}${section.trimEnd().replace(/\n/g, eol)}${text.slice(found.end)}`,
 			diff: lineDiff(old.replace(/\r\n/g, '\n'), section.trimEnd())
 		};
 	}

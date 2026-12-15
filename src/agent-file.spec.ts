@@ -283,9 +283,16 @@ describe('bringing an older section up to date', () => {
 		expect(readFileSync(file(), 'utf8')).toContain(`release=${running ?? ''} `);
 	});
 
-	it('takes a file saved with other line ends for untouched', () => {
+	it('takes a file saved with other line ends for untouched, and keeps its line ends', () => {
 		put(older(goRenamed).replace(/\n/g, '\r\n'));
-		expect(planSectionUpdate(root, github).kind).toBe('rewrite');
+		const update = planSectionUpdate(root, github);
+		if (update.kind !== 'rewrite') throw new Error('expected a rewrite');
+		writeSectionUpdate(root, update);
+		expect(readFileSync(file(), 'utf8')).toBe(
+			`# Mine\n\nUse tabs.\n\n${renderAgentSection(github)}\nMore of mine.\n`.replace(/\n/g, '\r\n')
+		);
+		// and the section written is untouched and current
+		expect(planSectionUpdate(root, github)).toEqual({ kind: 'none' });
 	});
 
 	it('leaves a section a person edited, older than this release, to be updated by hand', () => {

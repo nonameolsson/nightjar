@@ -1358,6 +1358,14 @@ describe('nightjar init on a terminal', () => {
 		sectionAnswer = true;
 	});
 
+	// each time the person was asked to update an older Nightjar section: the question, the answer offered, and how many lines had been printed by then; and the answer given
+	let updates: [string, unknown, number][];
+	let updateAnswer: boolean | null;
+	beforeEach(() => {
+		updates = [];
+		updateAnswer = true;
+	});
+
 	// the tour's offer of the skills, which is not one of the picks: each time it was asked with the answer offered, and the answer given (most specs decline)
 	let skillOffers: [string, unknown][];
 	let skillsAnswer: boolean | null;
@@ -1416,6 +1424,10 @@ describe('nightjar init on a terminal', () => {
 				if (message.startsWith('Add this section to ')) {
 					sections.push([message, initial, existsSync(written())]);
 					return Promise.resolve(sectionAnswer);
+				}
+				if (message.startsWith('Update the Nightjar section in ')) {
+					updates.push([message, initial, out.length]);
+					return Promise.resolve(updateAnswer);
 				}
 				const pick = next(message, initial);
 				if (typeof pick !== 'boolean' && pick !== null) throw wrong(message, pick);
@@ -1534,6 +1546,61 @@ describe('nightjar init on a terminal', () => {
 		expect(readFileSync(gitignore(), 'utf8')).toBe('.factory/\n');
 		expect(github.repoLabelNames()).toContain('factory-go');
 		expect(out.at(-1)).toBe(ansiRecap());
+	});
+
+	describe('with a factory.json there already, and an untouched section an older release wrote', () => {
+		const older = {
+			tracker: { type: 'github' as const },
+			signals: { ...DEFAULT_SIGNAL_NAMES, go: 'nj-go' }
+		};
+		const wrapped = (section: string) => `# Mine\n\n${section}\nMore of mine.\n`;
+		const oldFile = wrapped(renderAgentSection(older, '0.0.1'));
+		const agents = () => join(m.root, 'AGENTS.md');
+		const diffShown =
+			'nightjar: init would update the Nightjar section in AGENTS.md, untouched since release 0.0.1 wrote it, as follows:';
+		beforeEach(() => {
+			makefile('check');
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: ['make check']
+			});
+			writeFileSync(agents(), oldFile);
+		});
+
+		it('shows the diff, then asks, and updates the section on a yes', async () => {
+			expect(await initUi([])).toBe(0);
+			expect(updates.map(([q, initial]) => [q, initial])).toEqual([
+				['Update the Nightjar section in AGENTS.md?', true]
+			]);
+			// the diff and its lines were printed before the question
+			const shown = out.indexOf(diffShown);
+			expect(shown).toBeGreaterThan(-1);
+			const asked = updates[0]?.[2] ?? -1;
+			expect(shown).toBeLessThan(asked);
+			expect(out.slice(shown, asked).some((l) => /^ {2}- .*nj-go/.test(l))).toBe(true);
+			expect(readFileSync(agents(), 'utf8')).toBe(
+				wrapped(renderAgentSection({ ...older, signals: DEFAULT_SIGNAL_NAMES }))
+			);
+			expect(
+				out.some((l) => l.startsWith('nightjar: updated the Nightjar section in AGENTS.md'))
+			).toBe(true);
+		});
+
+		it('leaves the file as it is on a no', async () => {
+			updateAnswer = false;
+			expect(await initUi([])).toBe(0);
+			expect(updates).toHaveLength(1);
+			const shown = out.indexOf(diffShown);
+			expect(shown).toBeGreaterThan(-1);
+			expect(shown).toBeLessThan(updates[0]?.[2] ?? -1);
+			expect(readFileSync(agents(), 'utf8')).toBe(oldFile);
+			expect(out).toContain(
+				'nightjar: left AGENTS.md as it is: the Nightjar section was not updated'
+			);
+			expect(out.join('\n')).not.toContain('nightjar: updated the Nightjar section');
+		});
 	});
 
 	it('makes no agent file on a no where there is none', async () => {
@@ -2702,8 +2769,24 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 			writeFileSync(file('AGENTS.md'), oldFile().replace('Never add', 'Do not add'));
 			expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
 			expect(out.join('\n')).toContain('would leave AGENTS.md as it is');
-			expect(out).toContain('  ## Nightjar');
+			expect(out).toContain('## Nightjar');
 			expect(out.join('\n')).toContain('`factory-go`');
+		});
+
+		it('prints a section that, pasted over an edited one, is untouched and current', async () => {
+			configure();
+			writeFileSync(file('AGENTS.md'), oldFile().replace('Never add', 'Do not add'));
+			expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+			const from = out.findIndex((l) => BEGIN_MARKER_LINE.test(l));
+			const to = out.indexOf(SECTION_END);
+			expect(from).toBeGreaterThan(-1);
+			expect(to).toBeGreaterThan(from);
+			// the person replaces their section, markers included, with the lines printed
+			writeFileSync(file('AGENTS.md'), wrapped(`${out.slice(from, to + 1).join('\n')}\n`));
+			out.length = 0;
+			expect(await init([])).toBe(0);
+			expect(said()).toEqual([]);
+			expect(read('AGENTS.md')).toBe(wrapped(current));
 		});
 
 		it('adds no section to a file that holds none', async () => {

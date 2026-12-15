@@ -79,7 +79,7 @@ A newer release may say more than the one that wrote your section. To bring it u
 
 `init` looks for the section in whichever of `AGENTS.md` and `CLAUDE.md` holds the begin marker, so a section in `CLAUDE.md` is still found after you add an `AGENTS.md`.
 
-`nightjar doctor` lists the same as one line, `agent file`: `ok` for a section written by this release, and a `warn` when an older release wrote it, saying whether it is untouched (run `nightjar init`) or edited since (update it by hand). The section is never rewritten by any other command, and no build reads it.
+`nightjar doctor` lists the same as one line, `agent file`: `ok` for a section written by this release or a newer one, and a `warn` when an older release wrote it, saying whether it is untouched (run `nightjar init`) or edited since (update it by hand). The section is never rewritten by any other command, and no build reads it.
 
 ## The recap
 
