@@ -73,10 +73,11 @@ import {
 	workflowTrail
 } from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
-import { buildOpenings, queuedOnly, readBuilds, type Build } from './builds.js';
+import { buildOpenings, queuedOnly, readBuilds, type Build, type BuildState } from './builds.js';
 import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
 import {
+	BUILD_STATE_WORDS,
 	buildAnchor,
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
@@ -630,7 +631,7 @@ const overviewSection = (s: Standing, count: number | null, body: Html, more: Ht
 
 // `end`, what a row says last (its facts, its pull request), stays together at the row's end, and moves under the title as one where the line is short
 const overviewItem = (card: FeatureCard, links: Links, rest: Html | '' = '', end: Html | '' = '') =>
-	html`<li>${card.id === '' ? html`` : idHtml(card.id, links)} ${titleHtml(card)}${rest}${end === '' ? html`` : html` <span class="end">${end}</span>`}</li>`;
+	html`<li>${card.id === '' ? html`` : idHtml(card.id, links)} ${titleHtml(card)}${rest}${card.lastBuild === undefined ? html`` : html` ${lastBuildHtml(card, links, 'span')}`}${end === '' ? html`` : html` <span class="end">${end}</span>`}</li>`;
 
 function overviewQueue(all: Features, lists: Lists, links: Links): Html {
 	let body: Html;
@@ -986,6 +987,54 @@ interface FeatureCard {
 	readonly answer?: StandingAnswer;
 	// it waits for its next try after a passing fault, which Nightjar makes on its own (docs/adr/0038): the fault, the try that comes and when. Only a Feature in the Queue has it; it is not in Your move.
 	readonly retry?: Retrying;
+	// its latest Build in the Home repo, as the Fleet reads it: which one and how it stands. Absent for a Feature with no Build.
+	readonly lastBuild?: LastBuild;
+}
+
+// A Feature's latest Build as a card names it: its place among the Feature's Builds (the Logbook's anchor) and its state
+interface LastBuild {
+	readonly nth: number;
+	readonly state: BuildState;
+}
+
+// The latest Build of each Feature among a repo's Builds: the one with the highest number
+function lastBuildsOf(builds: readonly Build[]): ReadonlyMap<string, LastBuild> {
+	const latest = new Map<string, LastBuild>();
+	for (const b of builds) {
+		const held = latest.get(b.feature);
+		if (held === undefined || b.nth > held.nth)
+			latest.set(b.feature, { nth: b.nth, state: b.state });
+	}
+	return latest;
+}
+
+// Every card of `all` marked with its Feature's latest Build, so each view says it the same way; a Feature with no Build keeps its card as it is
+function withLastBuilds(all: Features, latest: ReadonlyMap<string, LastBuild>): Features {
+	if (latest.size === 0) return all;
+	const mark = <C extends FeatureCard>(card: C): C => {
+		const lastBuild = latest.get(card.id);
+		return lastBuild === undefined ? card : { ...card, lastBuild };
+	};
+	return {
+		...all,
+		building: all.building.map(mark),
+		waiting: all.waiting.map(mark),
+		pull: all.pull.map(mark),
+		merged: typeof all.merged === 'string' ? all.merged : all.merged.map(mark),
+		queue: all.queue?.map(mark),
+		shelf: all.shelf?.map(mark)
+	};
+}
+
+// What a card says of its Feature's latest Build: "Last Build", its mark and its state's word, the mark and word one link to that Build in the Feature's Logbook, as the Fleet's run of marks links. As a `span` (the Table's cell, the Overview's row) it leaves the label to a screen reader, for there is little room. Nothing for a Feature with no Build, or no id to open.
+function lastBuildHtml(card: FeatureCard, links: Links, tag: 'p' | 'span' = 'p'): Html {
+	const b = card.lastBuild;
+	if (b === undefined || card.id === '') return html``;
+	const title = escape(`Open the Logbook at the ${ordinal(b.nth)} Build`);
+	const link = html`<a class="lb" href="${featureHref(card.id, undefined, links.from)}#${buildAnchor(b.nth)}" title="${title}"><i class="bmark" data-bstate="${b.state}" aria-hidden="true"></i>${BUILD_STATE_WORDS[b.state]}</a>`;
+	return tag === 'p'
+		? html`<p class="meta lastbuild">Last Build ${link}</p>`
+		: html`<span class="lastbuild"><span class="sr">Last Build: </span>${link}</span>`;
 }
 // how many finished runs a Feature had in status.json's recent events, and the latest of them
 interface Earlier {
@@ -1140,7 +1189,7 @@ function pullUnsure(reader: PullsKnown['reader'] | undefined): string {
 const MERGED_UNKNOWN = 'not available from this Code host';
 
 // The page's word for each Standing, from the table the Status note and the pull request body share (docs/adr/0012)
-const STANDING_WORDS: Readonly<Record<Standing, string>> = {
+export const STANDING_WORDS: Readonly<Record<Standing, string>> = {
 	shelf: STATE_WORDS.shelf,
 	queue: STATE_WORDS.queue,
 	building: STATE_WORDS.building,
@@ -2130,7 +2179,7 @@ function nest(
 	// a quiet row (Pull request) leaves its Steps bar to the drawer and says who moves next only when it is not the person, the Mat's usual mover
 	const bar = quiet ? html`` : stepsBar(card, true);
 	const mover = quiet && card.answer?.next === 'you' ? html`` : moverHtml(card);
-	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id, links)}</div><div class="eggcell">${eggs}${bar}${steps}</div><div class="now">${mover}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id, links)}</div><div class="eggcell">${eggs}${bar}${steps}</div><div class="now">${mover}${now}${lastBuildHtml(card, links)}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -3348,7 +3397,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			joinHtml([
 				i > 0 && rows[i - 1]?.state === r.state ? html`` : groupHead(r.state, i === 0),
 				html`<tr data-state="${r.state}"${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><i class="gm" title="${escape(label(r.state))}"></i><span class="sr">${escape(label(r.state))}: </span><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span></div></td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell">${moverCell(r)}<span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.progress === null || r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div>${rowLinks(r)}</td></tr>`
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><i class="gm" title="${escape(label(r.state))}"></i><span class="sr">${escape(label(r.state))}: </span><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${lastBuildHtml(r.card, links, 'span')}</div></td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell">${moverCell(r)}<span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.progress === null || r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div>${rowLinks(r)}</td></tr>`
 			])
 		)
 	);
@@ -3590,7 +3639,11 @@ function drawPanels(
 	fleet: FleetOptions,
 	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
 ): { panels: Html; counts: SideCounts } {
-	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
+	const { lists, all: placed } = placedFeatures(root, view, tracker, opens, code);
+	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
+	const repos = fleetRepos(root, view, placed, links, tracker, fleet);
+	// the Home repo's Builds are read once for the drawing, and every card names its Feature's latest one
+	const all = withLastBuilds(placed, lastBuildsOf(repos.find((r) => r.home)?.builds ?? []));
 	// each view's links to a Logbook or a Session name that view, so the page they open leads back to it
 	const overviewLinks = inView(links, 'overview');
 	const overview = joinHtml(
@@ -3610,8 +3663,6 @@ function drawPanels(
 		html`
 `
 	);
-	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
-	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	const counts = sideCountsOf(all, lists, repos, fleet);
 	const panels = joinHtml(
 		[

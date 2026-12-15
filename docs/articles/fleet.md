@@ -8,7 +8,7 @@ The Fleet lists each Feature still in play: one whose latest Build Failed, was H
 
 A line names two states. A Build says how Nightjar's last piece of work on a Feature ended. The Standing says where the Feature is now, and is its Mat on the Board. Point at the **Latest Build** or **Standing** column head to read this again.
 
-- **Marks.** Each mark in the run is one Build, oldest first, the latest ringed, in the shape and colour of its state: **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** (a square with a square at its heart) and **Paused**, as the Logbook names them. A Feature with one Build draws one mark. The marks link to each Build in the Logbook but stay out of the Tab order, as the opened Builds hold the same links.
+- **Marks.** Each mark in the run is one Build, oldest first, the latest ringed, in the line shape and colour of its state: **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** and **Paused**, as the Logbook names them ([What each Build state leads to](#what-each-build-state-leads-to) draws each). A Feature with one Build draws one mark. The marks link to each Build in the Logbook but stay out of the Tab order, as the opened Builds hold the same links.
 - **Builds history.** Open a line (the arrow at its start) to read its Builds newest first, each with how long it ran (`<1m`, `3m 20s`, `41m`) and the reason it ended. A reason a newer Build gave again reads "Same reason as the 3rd Build". A Build that Failed or was Handed back also links to the Session that ended it and its last unrecovered failure, such as "Ended in a fix round, at Tool call 214 (check red)" ([Where a Build ended](logbook.md#where-a-build-ended)). The pull request is linked once, on the newest Build that shows it.
 - **When.** How long ago the latest Build ended, if it ended today (the time is in its tooltip); the day and time for an earlier one; how long it has run, for one that is Building.
 - **Standing.** Shown only where it says more than the state beside it, so a Queued Build of a Feature in the Queue, or a Building one in Building, leaves it blank. While a Build runs a Workflow, the line names its Step and where that is among them, such as "lint-fix, Step 1 of 3", under Standing.
@@ -20,6 +20,20 @@ A line names two states. A Build says how Nightjar's last piece of work on a Fea
 - **On a phone** each line stacks as a block instead of a table you scroll sideways: the latest Build's state with when it ended and its cost, then the id and title, then why it ended, then the run of marks and the Standing, then the buttons, packed from the left, the one the Cause's move names first and widest.
 
 A Feature whose latest Build opened its draft, or whose draft merged, is settled: it has left the Fleet. You find it on the Board, the Table and Measures, and its history on its Logbook page. When every Feature is settled, the Fleet says nothing is in play.
+
+## What each Build state leads to
+
+A Build's mark is a line shape, never a filled one, so a filled shape always means a Standing. The Board's cards name the same Build as **Last Build** ([Last Build](ui.md#last-build)). Which Standing a Build state leads to depends on the Signal the Feature carries and on its pull request:
+
+| Build state | Mark | Standings it can lead to |
+|---|---|---|
+| Queued | three dots in a row | **Queue** while it carries the Go |
+| Building | an open ring | **Building** while a Slot holds it |
+| Handed back | a return arrow | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+| Draft opened | an arrow up from a line | **Pull request** while its draft is open; **Merged** once it merges; **Waiting on you** when a Signal asks for you and no pull request is open; **Queue** once it carries the Go; **Shelf** once its pull request closed unmerged |
+| Failed | a cross | **Waiting on you** while it has no Go; **Queue** once it carries the Go; **Pull request** when a Signal asks for you and its pull request is open; **Merged** once its pull request merges |
+| Stopped | a short bar | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+| Paused | two bars | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
 
 ## Why a Build ended, and what to do
 

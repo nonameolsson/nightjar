@@ -70,6 +70,13 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .ring-track { fill: none; stroke: color-mix(in oklab, var(--blue) var(--edge), var(--bg)); stroke-width: 2; }
 .ring-done { fill: none; stroke: var(--blue); stroke-linecap: round; stroke-width: 2; }
 .now p:not(.label) { color: var(--muted); font-size: var(--text-xs); }
+/* the Last Build line: the latest Build's own line mark and word, one link to that Build in the Logbook; Muted, as it is a note on the card, and never a filled shape, which is a Standing's */
+.lastbuild { color: var(--muted); font-size: var(--text-xs); }
+.now p.lastbuild { margin: var(--space-1) 0 0; }
+.lastbuild a.lb { align-items: center; color: var(--ink); display: inline-flex; text-decoration: none; white-space: nowrap; }
+.lastbuild a.lb:hover { text-decoration: underline; }
+.lastbuild .bmark { margin-right: var(--space-1_5); }
+td .lastbuild { flex: none; }
 .mover { align-items: center; color: var(--ink); display: inline-flex; font-size: var(--text-xs); font-weight: 500; gap: var(--space-1_5); }
 .now p.mover { color: var(--ink); font-size: var(--text-xs); margin-bottom: var(--space-1); }
 .mover .mv { display: inline-block; flex: none; height: 10px; width: 10px; }

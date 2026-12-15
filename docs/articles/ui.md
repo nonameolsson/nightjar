@@ -89,6 +89,24 @@ The Board (`/#board`) puts each Feature on the Mat of its **Standing**, the one 
 
 Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card slides to its new Mat when its Standing changes, or fades if your system asks for reduced motion.
 
+### Last Build
+
+A Standing says where a Feature is now. A Build says how Nightjar's last piece of work on it ended. A card of a Feature that has a Build shows a line, **Last Build**, with that Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. A Feature with no Build, as most of the Shelf, shows no line. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title.
+
+A Build's mark is a line shape, never a filled one, so a filled shape always means a Standing. Which Standing a Build state leads to depends on the Signal the Feature carries and on its pull request:
+
+| Build state | Mark | Standings it can lead to |
+|---|---|---|
+| Queued | three dots in a row | **Queue** while it carries the Go |
+| Building | an open ring | **Building** while a Slot holds it |
+| Handed back | a return arrow | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+| Draft opened | an arrow up from a line | **Pull request** while its draft is open; **Merged** once it merges; **Waiting on you** when a Signal asks for you and no pull request is open; **Queue** once it carries the Go; **Shelf** once its pull request closed unmerged |
+| Failed | a cross | **Waiting on you** while it has no Go; **Queue** once it carries the Go; **Pull request** when a Signal asks for you and its pull request is open; **Merged** once its pull request merges |
+| Stopped | a short bar | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+| Paused | two bars | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+
+The Fleet's lines say the same of each Feature, with the rule that put it where it stands ([What a line shows](fleet.md#what-a-line-shows)).
+
 **The Shelf** holds your open Features with no Signal yet, newest first, up to 50. An item with no Tickets is marked as a Lone issue. If a Tracker read fails, the page keeps the last lists and marks their age. With no network, it says which host it couldn't reach.
 
 **Waiting on another Feature.** A card whose Ticket waits on another Feature says `Waits on Feature #471`. Click the number to open that Feature. A Feature handed back because all its open Tickets wait says: `Another Feature has to merge first: see to Feature #471, then give the Go again.`

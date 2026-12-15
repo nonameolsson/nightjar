@@ -8654,6 +8654,74 @@ describe('a pull request’s facts on every view', () => {
 	});
 });
 
+describe('the Last Build line of a Feature’s card', () => {
+	// Feature 7 waits on the person after its one Build was Handed back; Feature 1 is on the Shelf with no Build
+	const tracker: TrackerLists = {
+		last: {
+			queue: [],
+			waiting: [{ kind: 'feature', id: '7', title: 'Seven', why: 'needs a person' }],
+			trackerCannotList: false,
+			shelf: {
+				features: [
+					{ id: '1', title: 'Export views', body: '', hasTickets: true, updated: at.toISOString() }
+				],
+				total: 1
+			},
+			person: 'ann',
+			at: at.toISOString()
+		},
+		fault: null
+	};
+	const minute = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
+	const handedBack = () => {
+		const write = (m: number, entry: Decision & Place) =>
+			fileLogbook(root).write({ at: minute(m), feature: '7', ...entry });
+		write(30, {
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/7',
+			base: 'main',
+			workflow: null
+		});
+		write(10, { kind: 'handed', to: 'human', why: 'the check stayed red' });
+	};
+	const page = () =>
+		renderPanels(root, readFactory(root, { alive: () => true, now: () => at }), NO_LINKS, tracker);
+	const board = (html: string) => html.split('<div class="table">')[0] ?? '';
+	const mat = (html: string, state: string) =>
+		board(html).split(`<section class="mat" data-state="${state}"`)[1]?.split('<section')[0] ?? '';
+
+	it('says "Last Build", its mark and its word on a Board card, one link to that Build in its Logbook', () => {
+		handedBack();
+		expect(mat(page(), 'waiting')).toContain(
+			'<p class="meta lastbuild">Last Build <a class="lb" href="/features/7?from=board#build-1" title="Open the Logbook at the 1st Build"><i class="bmark" data-bstate="handedBack" aria-hidden="true"></i>Handed back</a></p>'
+		);
+	});
+
+	it('shows no Last Build line on the card of a Feature with no Build', () => {
+		handedBack();
+		const html = page();
+		expect(mat(html, 'shelf')).toContain('Export views');
+		expect(mat(html, 'shelf')).not.toContain('Last Build');
+		expect(mat(html, 'shelf')).not.toContain('lastbuild');
+	});
+
+	it('says it on the Table row after the title, and on the Overview’s row, each linking from its own view', () => {
+		handedBack();
+		const html = page();
+		const row = html.split('<tr data-state="waiting"')[1]?.split('</tr>')[0] ?? '';
+		expect(row).toContain(
+			'<span class="lastbuild"><span class="sr">Last Build: </span><a class="lb" href="/features/7?from=table#build-1" title="Open the Logbook at the 1st Build"><i class="bmark" data-bstate="handedBack" aria-hidden="true"></i>Handed back</a></span>'
+		);
+		const overview = html.split('<section id="waiting">')[1]?.split('</section>')[0] ?? '';
+		expect(overview).toContain('href="/features/7?from=overview#build-1"');
+		expect(overview).toContain('Handed back</a></span>');
+		expect(html.split('<section id="shelf">')[1]?.split('</section>')[0]).not.toContain(
+			'lastbuild'
+		);
+	});
+});
+
 describe('the "Waits on Feature" line on the Board’s cards', () => {
 	// the Shelf's #1, the Queue's #2 and #4 (which a build has claimed), and Waiting on you's #3, as the Tracker read them
 	const lists = (blocking?: ReadonlyMap<string, readonly string[]>): TrackerLists => ({
