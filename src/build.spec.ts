@@ -137,8 +137,13 @@ type Act =
 	| 'lasting'
 	| 'lasting-other'
 	| 'empty'
+	// says the branch already does what the Ticket asks, with its evidence, and writes no file
+	| 'already'
 	// fails for a lasting reason whose message holds the output the agent printed
 	| 'noisy';
+
+// What the scripted agent gives as evidence when it says the branch already does what a Ticket asks.
+const ALREADY_EVIDENCE = 'src/escape.ts:3 exports escapeHtml, and src/escape.spec.ts holds it';
 
 // One piece of work the build loop asked the Coding agent for.
 type Work =
@@ -507,7 +512,7 @@ function deps(world: World): Deps {
 					const act = world.acts[n] ?? 'build';
 					// a note's Session may write only its note
 					const file = req.output === 'note' ? `docs/research/${n}.md` : `ticket-${n}.txt`;
-					if (act !== 'empty') write(world, req.at.folder, file);
+					if (act !== 'empty' && act !== 'already') write(world, req.at.folder, file);
 					for (const more of world.writes[n] ?? []) write(world, req.at.folder, more);
 					const { sessionId } = req;
 					if (act === 'ask') {
@@ -565,6 +570,7 @@ function deps(world: World): Deps {
 						...(pages === undefined ? {} : { pages }),
 						...(assumptions === undefined ? {} : { assumptions }),
 						...(shows === undefined ? {} : { tests: shows }),
+						...(act === 'already' ? { alreadyDone: ALREADY_EVIDENCE } : {}),
 						sessionId,
 						costUsd: 3
 					};
@@ -12497,6 +12503,141 @@ describe('a request for changes under --watch', () => {
 		expect(feedbackPass(noList, answer)).toBeNull();
 		const { feedback: _b, reply: _c, ...noFeedback } = world.host;
 		expect(feedbackPass(noFeedback, answer)).toBeNull();
+	});
+});
+
+describe('a Ticket the branch already did', () => {
+	const builtEntries = (world: World) =>
+		world.logbook.all().flatMap((e) => (e.kind === 'ticketBuilt' ? [e] : []));
+	const waitingOn = (world: World, id: string) =>
+		world.tracker.said(id).filter((c) => c.startsWith('**Waiting on you**'));
+
+	it('counts as built once the check is green on the branch: an empty commit that names the Ticket and its Session and keeps the evidence, and no hand-back', async () => {
+		const world = makeGitWorld();
+		world.acts['3'] = 'already';
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'], waiting: [] });
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		// the commit changes no file, and still carries the usual trailers
+		expect(git(world, tree(), 'show', '--format=', '--name-only', 'HEAD')).toBe('');
+		const message = git(world, tree(), 'log', '-1', '--format=%B');
+		expect(message).toContain('Built #3\n\nAlready done on the branch:\n' + ALREADY_EVIDENCE);
+		expect(message).toMatch(/Factory-Ticket: #3\nFactory-Session: session-2$/);
+		// the pull request lists it with the Tickets it closes, the Status note's event and the Logbook say it was built
+		expect(world.host.pulls[0]?.body).toContain('- #2 Share the function\n- #3 Use it in marks');
+		expect(world.happened).toContainEqual({ kind: 'built', feature: '1', ticket: '3' });
+		expect(builtEntries(world).map((e) => e.alreadyDone)).toEqual([undefined, true]);
+		// the Ticket is not handed back
+		expect(world.tracker.said('3')).toEqual([]);
+		expect(world.tracker.signalsOf('3')).toEqual(['ready']);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+		// the Session ran once, and no fix round was needed
+		expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+	});
+
+	it('goes on to the next Ticket of the Feature', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'], waiting: [] });
+		expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3']);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+	});
+
+	it('is never marked built while the check is red: the fix rounds run, and a Ticket they leave unchanged is handed back with the Session’s words and its evidence', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(askedOf(world, 'fix').length).toBeGreaterThan(0);
+		expect(world.trees.subjects(tree()).filter((s) => s.endsWith('(#2)'))).toEqual([]);
+		expect(builtEntries(world).filter((e) => e.ticket === '2')).toEqual([]);
+		expect(world.tracker.signalsOf('2')).toEqual(['needsInfo']);
+		const [comment = ''] = waitingOn(world, '2');
+		expect(comment).toContain(
+			"**Waiting on you**: Nightjar's Session said the branch already does what this Ticket asks, but Nightjar's check is red on it."
+		);
+		expect(comment).toContain('What the Session said:\n\n> Built #2');
+		expect(comment).toContain(`Its evidence:\n\n> ${ALREADY_EVIDENCE}`);
+		expect(world.happened).not.toContainEqual({ kind: 'built', feature: '1', ticket: '2' });
+		const handed = (world.logbook.read('1') ?? []).flatMap((e) =>
+			e.kind === 'handed' && e.ticket === '2' ? [e.cause] : []
+		);
+		expect(handed).toEqual(['check']);
+	});
+
+	it('commits a fix round’s change as the Ticket’s ordinary commit, with the check green', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		world.checkOk = false;
+		world.fixAgent = (req) => {
+			write(world, req.at.folder, 'fixed.txt');
+			world.checkOk = true;
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(world.trees.has(tree(), 'fixed.txt')).toBe(true);
+		// the commit has a file in it, so the Logbook does not call the Ticket already done
+		expect(builtEntries(world).map((e) => e.alreadyDone)).toEqual([undefined, undefined]);
+	});
+
+	it('hands back a Session that says it built the Ticket and changed no file, as before, now quoting what it said', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'empty';
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(world.tracker.signalsOf('2')).toEqual(['needsInfo']);
+		const [comment = ''] = waitingOn(world, '2');
+		expect(comment).toContain('said it built this Ticket but changed no file');
+		expect(comment).toContain('Nothing was committed, so the Ticket is still unbuilt.');
+		expect(comment).toContain('What the Session said:\n\n> Built #2');
+		expect(comment).not.toContain('already does what');
+		expect(builtEntries(world).filter((e) => e.ticket === '2')).toEqual([]);
+		expect(handedCauses(world, '1')).toContain('outOfReach');
+	});
+
+	it('quotes every line of a summary of several lines', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'empty';
+		const d = deps(world);
+		const wordy: Deps = {
+			...d,
+			codingAgent: {
+				...d.codingAgent,
+				build: async (req) => {
+					const got = await d.codingAgent.build(req);
+					return got.kind === 'built'
+						? { ...got, summary: 'Nothing to change.\n\nThe branch has it.' }
+						: got;
+				}
+			}
+		};
+		await buildFeature(wordy, setup(world), '1');
+
+		const [comment = ''] = waitingOn(world, '2');
+		expect(comment).toContain('> Nothing to change.\n>\n> The branch has it.');
+	});
+
+	it('is a Take like any other: the Take’s commit is empty and the winner is the Ticket’s commit', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		const item = world.tracker.items.get('2');
+		if (item) world.tracker.items.set('2', { ...item, body: `${item.body}\n\n**Takes:** 2` });
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'], waiting: [] });
+		expect(askedOf(world, 'build').filter((r) => r.ticket.id === '2')).toHaveLength(2);
+		expect(world.trees.subjects(tree())).toEqual([
+			'Use it in marks (#3)',
+			'Share the function (#2)'
+		]);
+		expect(builtEntries(world).map((e) => e.alreadyDone)).toEqual([true, undefined]);
 	});
 });
 

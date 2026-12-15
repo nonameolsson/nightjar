@@ -209,6 +209,63 @@ describe('readBuildAnswer', () => {
 	});
 });
 
+describe('readBuildAnswer alreadyDone', () => {
+	it('reads it as a build that carries its evidence, trimmed', () => {
+		expect(
+			readBuildAnswer({
+				outcome: 'alreadyDone',
+				summary: 'Nothing to do.',
+				evidence: '  src/a.ts:3 holds both criteria\n'
+			})
+		).toEqual({
+			outcome: 'built',
+			summary: 'Nothing to do.',
+			assumptions: [],
+			alreadyDone: 'src/a.ts:3 holds both criteria'
+		});
+	});
+
+	it('is no answer without evidence, so a Session cannot claim the work done and say nowhere', () => {
+		expect(readBuildAnswer({ outcome: 'alreadyDone', summary: 'Done.' })).toBeNull();
+		expect(
+			readBuildAnswer({ outcome: 'alreadyDone', summary: 'Done.', evidence: ' \n' })
+		).toBeNull();
+	});
+
+	it('leaves the evidence off a plain build, whatever it carries', () => {
+		expect(
+			readBuildAnswer({ outcome: 'built', summary: 'done', evidence: 'src/a.ts:3' })
+		).not.toHaveProperty('alreadyDone');
+	});
+
+	it('is an outcome of the schema that needs no evidence to be asked for', () => {
+		expect(BUILD_SCHEMA.properties.outcome.enum).toEqual(['built', 'alreadyDone', 'questions']);
+		expect(BUILD_SCHEMA.required).not.toContain('evidence');
+	});
+
+	it('is in the build rules, as a claim Nightjar checks and not one it trusts', () => {
+		const rules = buildPrompt({
+			feature,
+			ticket: {
+				id: '2',
+				title: 'Share it',
+				body: 'Do it.',
+				open: true,
+				signals: [],
+				blockedBy: []
+			},
+			featureComments: [],
+			ticketComments: [],
+			built: [],
+			allowed: [],
+			check: 'make check'
+		});
+		expect(rules).toContain('outcome "alreadyDone"');
+		expect(rules).toContain('"evidence"');
+		expect(rules).toContain("runs the repo's check on the branch as it stands");
+	});
+});
+
 describe('readBuildAnswer test', () => {
 	it('reads the test a built answer names, trimmed, and drops an empty one', () => {
 		expect(

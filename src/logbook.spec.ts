@@ -201,6 +201,22 @@ describe('the Logbook file', () => {
 		expect(lines.at(-1)).toBe('');
 	});
 
+	it('keeps the alreadyDone mark of a Ticket built by an empty commit, and reads an entry without it', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const plain = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'ticketBuilt' as const,
+			commit: 'abc',
+			ticket: '2'
+		};
+		const already = { ...plain, commit: 'def', ticket: '3', alreadyDone: true as const };
+		logbook.write(plain);
+		logbook.write(already);
+		expect(fileLogbook(root).read('1')).toEqual([plain, already]);
+	});
+
 	it('keeps an id that is no plain file name to one file of its own', () => {
 		const root = join(dir, 'app');
 		const entry = { ...started, feature: '../a/b' };

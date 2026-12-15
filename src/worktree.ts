@@ -351,7 +351,7 @@ export interface Worktree {
 	assumptions(): Promise<TicketAssumptions[]>;
 	// The test files the branch's own Ticket commits name in `Factory-Test` trailers, each with the criterion it shows, oldest first.
 	testsShown(): Promise<TicketTest[]>;
-	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions, a Take's names the Take in its trailers, each page its Session named is a Factory-Page trailer, and each test file with the criterion it shows (`shown`) is a Factory-Test trailer.
+	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions, a Take's names the Take in its trailers, each page its Session named is a Factory-Page trailer, and each test file with the criterion it shows (`shown`) is a Factory-Test trailer. `empty` commits even when the session left nothing, for a Ticket the branch already did: a commit with no change that is the Ticket's record.
 	commitTicket(
 		id: string,
 		title: string,
@@ -360,7 +360,8 @@ export interface Worktree {
 		take?: TakeOf,
 		assumptions?: readonly string[],
 		pages?: readonly Page[],
-		shown?: readonly TestShown[]
+		shown?: readonly TestShown[],
+		empty?: boolean
 	): Promise<boolean>;
 	// The pages the Sessions of the branch's own commits named, from their trailers, in Build order.
 	pages(): Promise<TicketPage[]>;
@@ -699,12 +700,14 @@ export class GitWorktree implements Worktree {
 		take?: TakeOf,
 		assumptions: readonly string[] = [],
 		pages?: readonly Page[],
-		shown: readonly TestShown[] = []
+		shown: readonly TestShown[] = [],
+		empty = false
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
-		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
+		if (!empty && (await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
 		await this.commit(
-			ticketCommitMessage(id, title, summary, session, take, assumptions, pages, shown)
+			ticketCommitMessage(id, title, summary, session, take, assumptions, pages, shown),
+			empty
 		);
 		return true;
 	}

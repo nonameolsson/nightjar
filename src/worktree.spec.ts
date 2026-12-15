@@ -463,6 +463,29 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(world.has(tree, 'a.txt')).toBe(true);
 	});
 
+	it('commits a Ticket the branch already did as a commit with no change, which still names the Ticket and counts as built', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(
+			await tree.commitTicket(
+				'3',
+				'Use it',
+				'Already there.',
+				's2',
+				undefined,
+				[],
+				undefined,
+				[],
+				true
+			)
+		).toBe(true);
+		expect(world.subjects(tree)).toEqual(['Use it (#3)', 'Share it (#2)']);
+		expect(await tree.built()).toEqual(new Set(['2', '3']));
+		expect(await tree.ahead()).toBe(2);
+		expect(world.left(tree)).toEqual([]);
+	});
+
 	it("writes each page a Session named as a Factory-Page trailer on its Ticket's commit, which a reopened worktree reads back in Build order", async () => {
 		const { world, branch, tree } = await fresh();
 		world.write(tree, 'a.txt');

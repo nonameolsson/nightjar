@@ -355,7 +355,8 @@ class MemoryWorktree implements Worktree {
 		take?: TakeOf,
 		assumptions: readonly string[] = [],
 		pages?: readonly Page[],
-		shown: readonly TestShown[] = []
+		shown: readonly TestShown[] = [],
+		empty = false
 	) {
 		const message = ticketCommitMessage(
 			id,
@@ -367,7 +368,7 @@ class MemoryWorktree implements Worktree {
 			pages,
 			shown
 		);
-		return Promise.resolve(this.commit({ message, ticket: id }));
+		return Promise.resolve(this.commit({ message, ticket: id }, empty));
 	}
 
 	pages = () => Promise.resolve(pagesOn(this.folder.commits));
