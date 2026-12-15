@@ -165,14 +165,14 @@ const fleetOf = (html: string) => html.split('<div class="fleet">')[1]?.split('<
 describe('the Fleet’s filters and shelves, as served', () => {
 	it('offers each filter as a native button or menu, so a keyboard reaches and presses it', async () => {
 		const fleet = fleetOf(await served());
-		// the latest Build's state: need you, building now and queued, as pressable counts in the health strip, need you first
+		// the latest Build's state: to look at, building now and queued, as pressable counts in the health strip, to look at first
 		const toggles = [
 			...fleet.matchAll(
-				/<button type="button" class="stat(?: need)?" data-stat="(\w+)" (data-fchip="\w+"|data-fneed) aria-pressed="false"/g
+				/<button type="button" class="stat(?: look)?" data-stat="(\w+)" (data-fchip="\w+"|data-flook) aria-pressed="false"/g
 			)
 		];
 		expect(toggles.map((m) => `${m[1] ?? ''} ${m[2] ?? ''}`)).toEqual([
-			'needyou data-fneed',
+			'lookat data-flook',
 			'building data-fchip="building"',
 			'queued data-fchip="queued"'
 		]);
@@ -315,7 +315,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		[
 			...fleet.matchAll(
 				new RegExp(
-					`<button type="button"(?: class="stat(?: need)?" data-stat="\\w+")? data-${attr}(?:="([^"]*)")?`,
+					`<button type="button"(?: class="stat(?: look)?" data-stat="\\w+")? data-${attr}(?:="([^"]*)")?`,
 					'g'
 				)
 			)
@@ -323,8 +323,8 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	const chips = button('fchip');
 	const alls = button('fall');
 	const needs = [
-		...fleet.matchAll(/<button type="button" class="stat need" data-stat="needyou" data-fneed/g)
-	].map((): { dataset: Record<string, string> } => ({ dataset: { fneed: '' } }));
+		...fleet.matchAll(/<button type="button" class="stat look" data-stat="lookat" data-flook/g)
+	].map((): { dataset: Record<string, string> } => ({ dataset: { flook: '' } }));
 	// the words that say no line is left, which the server draws hidden
 	const none = { hidden: true };
 	const menus = [...fleet.matchAll(/<select data-ffilter="(\w+)">(.*?)<\/select>/g)].map((m) => ({
@@ -357,7 +357,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 						'button[data-fopen]': dom.openers,
 						'button[data-fchip]': chips,
 						'button[data-fall]': alls,
-						'button[data-fneed]': needs,
+						'button[data-flook]': needs,
 						'select[data-ffilter]': menus,
 						'[data-fshown]': [shown],
 						'[data-fnone]': [none],
@@ -382,7 +382,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	};
 	const press = (
 		item: { dataset: Record<string, string> },
-		attr: 'fchip' | 'fall' | 'fopen' | 'fneed' | 'fclear'
+		attr: 'fchip' | 'fall' | 'fopen' | 'flook' | 'fclear'
 	) =>
 		panels.onclick?.({
 			target: { closest: (sel: string) => (sel === `[data-${attr}]` ? item : null) }
@@ -517,7 +517,7 @@ describe('the Fleet’s filters', () => {
 		s.load();
 		expect(s.clear.hidden).toBe(true);
 		s.press(chip(s, 'building'), 'fchip');
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.needs[0], 'to look at switch'), 'flook');
 		s.choose(menu(s, 'repo'), API);
 		range(s, 'day');
 		expect(s.clear.hidden).toBe(false);
@@ -530,15 +530,15 @@ describe('the Fleet’s filters', () => {
 		expect(s.clear.hidden).toBe(true);
 	});
 
-	it('shows only the Features that need the person when need you is pressed in the health strip', async () => {
+	it('shows only the Features to look at when to look at is pressed in the health strip', async () => {
 		const s = sandbox(await served(), {});
 		s.load();
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.needs[0], 'to look at switch'), 'flook');
 		// 11 and 21 failed, 12 was handed back, 22 was stopped (a Stop puts needs a person on); 31 builds and 32 is queued
 		expect(s.features()).toEqual(['11', '12', '21', '22']);
 		expect(s.shown.textContent).toBe('Showing 4 of 6 Features');
 		expect(s.pressed()).toEqual(['need']);
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.needs[0], 'to look at switch'), 'flook');
 		expect(s.features()).toEqual(ALL);
 	});
 
@@ -592,7 +592,7 @@ describe('the Fleet’s filters', () => {
 	it('combines every filter, each narrowing what the others leave', async () => {
 		const s = sandbox(await served(), {});
 		s.load();
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.needs[0], 'to look at switch'), 'flook');
 		expect(s.features()).toEqual(['11', '12', '21', '22']);
 		s.choose(menu(s, 'repo'), HOME);
 		expect(s.features()).toEqual(['11', '12']);
@@ -609,16 +609,16 @@ describe('the Fleet’s filters', () => {
 		s.choose(menu(s, 'base'), 'main');
 		s.choose(menu(s, 'feature'), '11');
 		expect(s.features()).toEqual(['11']);
-		// the strip's switches add up, as they look alike: need you and building now show the Features of either, within the range and base still chosen
+		// the strip's switches add up, as they look alike: to look at and building now show the Features of either, within the range and base still chosen
 		s.choose(menu(s, 'feature'), '');
 		s.choose(menu(s, 'repo'), '');
 		s.press(chip(s, 'building'), 'fchip');
 		expect(s.features()).toEqual(['11', '31']);
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.needs[0], 'to look at switch'), 'flook');
 		expect(s.features()).toEqual(['31']);
 		range(s, 'any');
 		s.choose(menu(s, 'base'), '');
-		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.press(must(s.needs[0], 'to look at switch'), 'flook');
 		expect(s.features()).toEqual(['11', '12', '21', '22', '31']);
 	});
 

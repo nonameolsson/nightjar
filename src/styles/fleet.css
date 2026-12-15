@@ -17,11 +17,11 @@ tbody tr[data-state]:hover { background: var(--surface-2); }
 .fleet th { color: var(--muted); font-size: var(--text-xs); font-weight: 500; }
 .fleet tbody tr { background: var(--bg); }
 .fleet tbody tr:hover { background: var(--surface-2); }
-/* a line that needs the person (data-need, GLOSSARY.md: need you) is washed, with its reason and result rows: Fault where its latest Build Failed, Waiting on you's amber otherwise; a Sweep grid's row by its Build's state */
-.fleet tbody tr:is([data-sstate="failed"], :is(.fline, .fwhy, .fres)[data-need][data-lstate="failed"]) { --pw: var(--fault); }
-.fleet tbody tr:is([data-sstate="handedBack"], [data-sstate]:has(.tmark), :is(.fline, .fwhy, .fres)[data-need]:not([data-lstate="failed"])) { --pw: var(--ask); }
-.fleet tbody tr:is(:is(.fline, .fwhy, .fres)[data-need], [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))) { background: color-mix(in oklab, var(--pw) var(--wash), var(--bg)); }
-.fleet tbody tr:is(.fline[data-need], [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))):hover { background: color-mix(in oklab, var(--pw) var(--wash-strong), var(--bg)); }
+/* a line to look at (data-look, the health strip's "to look at") is washed, with its reason and result rows: Fault where its latest Build Failed, Waiting on you's amber otherwise; a Sweep grid's row by its Build's state */
+.fleet tbody tr:is([data-sstate="failed"], :is(.fline, .fwhy, .fres)[data-look][data-lstate="failed"]) { --pw: var(--fault); }
+.fleet tbody tr:is([data-sstate="handedBack"], [data-sstate]:has(.tmark), :is(.fline, .fwhy, .fres)[data-look]:not([data-lstate="failed"])) { --pw: var(--ask); }
+.fleet tbody tr:is(:is(.fline, .fwhy, .fres)[data-look], [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))) { background: color-mix(in oklab, var(--pw) var(--wash), var(--bg)); }
+.fleet tbody tr:is(.fline[data-look],[data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))):hover { background: color-mix(in oklab, var(--pw) var(--wash-strong), var(--bg)); }
 .fleet :is(th, td).col-act { background: inherit; box-shadow: inset 1px 0 0 var(--line); position: sticky; right: 0; }
 .fleet th.col-act { background: var(--bg); }
 .fleet tr:not([data-standing]) { --h: var(--gray); }
@@ -110,7 +110,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet tbody tr.fline:has(+ tr.fwhy:not([hidden])) > td { border-bottom: 0; }
 .fleet tbody tr.fwhy { height: auto; }
 .fleet tbody tr.fwhy > td { padding: 0 var(--space-2) 7px; vertical-align: top; white-space: normal; }
-.fleet tbody tr.fwhy[data-need]:hover, .fleet tbody tr.fline[data-need]:has(+ tr.fwhy:hover), .fleet tbody tr.fline[data-need]:hover + tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash-strong), var(--bg)); }
+.fleet tbody tr.fwhy[data-look]:hover, .fleet tbody tr.fline[data-look]:has(+ tr.fwhy:hover), .fleet tbody tr.fline[data-look]:hover + tr.fwhy { background: color-mix(in oklab, var(--pw, var(--ask)) var(--wash-strong), var(--bg)); }
 /* the move always on its own line under the reason, so every reason row has one left edge and one shape */
 .fleet .whyline { display: flex; flex-direction: column; gap: 1px; max-width: 64rem; }
 .fleet .whyline button.fbatch { align-self: flex-start; margin-top: var(--space-1); }
@@ -184,14 +184,14 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet .trouble { font-weight: 500; margin-left: var(--space-2); white-space: nowrap; }
 .fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
 .fleet td.col-repo .clip { color: var(--muted); }
-/* the health strip: its switches first, chips at rest as More filters is (a Hairline pill), then the two facts that are no switch, in plain text after a wider gap; need you leads with the largest figure, in Ink beside Waiting on you's amber diamond */
+/* the health strip: its switches first, chips at rest as More filters is (a Hairline pill), then the two facts that are no switch, in plain text after a wider gap; to look at leads with the largest figure, in Ink beside Waiting on you's amber diamond */
 .fleetstrip .stats { align-items: center; gap: var(--space-2) 28px; }
 .fleetstrip .ftoggles { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1_5); }
 .fleetstrip .facts { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); }
 button.stat { align-items: center; background: none; border: 1px solid var(--line); border-radius: 9999px; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: var(--text-sm); gap: var(--space-1_5); min-height: 24px; padding: 1px var(--space-2_5); }
 button.stat b { color: var(--ink); font-weight: 500; }
-button.stat.need b { align-items: center; display: inline-flex; font-size: var(--text-xl); font-weight: 600; gap: var(--space-1_5); line-height: 1.25; }
-button.stat.need b .held-mark { margin: 0 1px; }
+button.stat.look b { align-items: center; display: inline-flex; font-size: var(--text-xl); font-weight: 600; gap: var(--space-1_5); line-height: 1.25; }
+button.stat.look b .held-mark { margin: 0 1px; }
 button.stat:hover { background: var(--surface-2); }
 button.stat[aria-pressed="true"] { background: var(--surface-3); border-color: var(--surface-3); color: var(--ink); }
 button.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

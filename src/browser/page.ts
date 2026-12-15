@@ -27,7 +27,7 @@ function swapCounts(markup: string) {
 			if (option.dataset.sideOpt === key)
 				option.textContent =
 					(option.textContent ?? '').split(' (', 1).join('') +
-					(Number(next.dataset.need) > 0 ? ' (' + String(next.dataset.need) + ' need you)' : '');
+					(Number(next.dataset.look) > 0 ? ' (' + String(next.dataset.look) + ' to look at)' : '');
 	}
 }
 // whether the top bar's row runs on past its left or right edge, which fades it on that side (a mask, as the Workflow map's region has)
@@ -700,7 +700,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'mat',
 			'gfold'
 		].find((k) => data[k]) ||
-		['fall', 'fneed'].find((k) => data[k] !== undefined) ||
+		['fall', 'flook'].find((k) => data[k] !== undefined) ||
 		(was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? (was ? was.getAttribute('href') : null) : data[key]);
 	// links can share an href, so remember which of them had focus

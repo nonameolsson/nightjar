@@ -69,11 +69,11 @@ A Feature waiting for another Feature to merge always offers Give the Go, and it
 
 ### Done today
 
-**Done today** lists the pull requests opened and merged today, each with its pull request, its Logbook, and its time and cost. Its count is of the rows it lists. A pull request opened today that waits on you is listed in Your move instead, and the line under the heading says how many.
+**Done today** lists the pull requests opened and merged today, each with its pull request, its Logbook, and its time and cost. Its count is of the rows it lists. A pull request opened today that waits on you is listed in Your move instead, and the line under the heading names it by its id, as "#269 is in Your move", linked to its row there.
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Features built and Features waiting on you. Spend past the daily limit is marked.
+The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Features built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 3 · 2 waiting, 1 pull request" counts two Features in Waiting on you and one pull request that asks more of you than a review. Spend past the daily limit is marked.
 
 ## The Board
 

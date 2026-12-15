@@ -42,14 +42,11 @@ describe("Today's window, since the person left", () => {
 		expect(sinceText(old.getTime(), now)).toBe(`since ${date} ${time(old)}`);
 	});
 
-	it('counts the pull requests opened and merged in words', () => {
+	it('counts the pull requests opened and merged in words, of the cards Done shows alone', () => {
 		expect(doneText(2, 1)).toBe('2 pull requests opened, 1 merged');
 		expect(doneText(1, 0)).toBe('1 pull request opened');
 		expect(doneText(0, 3)).toBe('3 merged');
 		expect(doneText(0, 0)).toBe('');
-		// the opened ones that sit in Your move, where their card is, so the count and Done's cards agree
-		expect(doneText(2, 2, 1)).toBe('1 pull request opened, 2 merged; 1 more opened, in Your move');
-		expect(doneText(1, 0, 1)).toBe('1 pull request opened, in Your move');
 	});
 });
 
@@ -78,5 +75,11 @@ describe('the tab', () => {
 		expect(run).toBe(now - minutes(45));
 		const said: unknown = new Script(`(${String(doneText)})(1, 2)`).runInNewContext({});
 		expect(said).toBe('1 pull request opened, 2 merged');
+	});
+
+	it('leaves a pull request in Your move out of the words: a third argument no longer subtracts or adds a clause', () => {
+		// the page names such a pull request by its id in a line of its own, so Done's words are of its cards alone
+		const said: unknown = new Script(`(${String(doneText)})(2, 1, 1)`).runInNewContext({});
+		expect(said).toBe('2 pull requests opened, 1 merged');
 	});
 });

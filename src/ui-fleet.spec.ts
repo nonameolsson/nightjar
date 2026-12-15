@@ -16,7 +16,7 @@ import type { Placed } from './ui-reasons.js';
 import {
 	DEFAULT_FLEET_LIMITS,
 	fleetPanel,
-	needYouOf,
+	toLookAtOf,
 	plainlyAgrees,
 	stampHtml,
 	stampText,
@@ -311,7 +311,7 @@ describe('the Fleet', () => {
 		expect(page).not.toMatch(/\.bmark\[data-bstate[^\n]*(?:conic-gradient|clip-path|rotate\()/);
 		// the Handed back Build counts in the health strip as one that needs the person
 		expect(page).toMatch(
-			/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>[1-9]/
+			/data-stat="lookat"[^>]* data-ask[^>]*><span>to look at<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>[1-9]/
 		);
 	});
 
@@ -358,7 +358,7 @@ describe('the Fleet', () => {
 		// the line says its latest Build's reason in a row of its own beneath it, not on hover
 		expect(lineOf(page, '8')).toContain('<td class="col-bstate"><div class="cell">');
 		const why =
-			/<tr class="fwhy" data-fwhy="[^"]* 8" data-lstate="failed" data-need>(.*?)<\/tr>/.exec(
+			/<tr class="fwhy" data-fwhy="[^"]* 8" data-lstate="failed" data-look>(.*?)<\/tr>/.exec(
 				page
 			)?.[1];
 		expect(why).toBe(
@@ -461,14 +461,14 @@ describe('the Fleet', () => {
 		const page = await get();
 		// its figure beside Waiting on you's amber diamond
 		expect(page).toMatch(
-			/data-stat="needyou"[^>]*><span>need you<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>3<\/b>/
+			/data-stat="lookat"[^>]*><span>to look at<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>3<\/b>/
 		);
 		// a Stop puts needs a person on, so a Stopped Feature waits on the person too
-		for (const f of ['2', '3', '4']) expect(lineOf(page, f)).toContain(' data-need');
-		for (const f of ['1', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-need');
+		for (const f of ['2', '3', '4']) expect(lineOf(page, f)).toContain(' data-look');
+		for (const f of ['1', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-look');
 	});
 
-	describe('need you, by where each Feature stands', () => {
+	describe('to look at, by where each Feature stands', () => {
 		const build = (feature: string, state: Build['state']): Build => ({
 			feature,
 			title: `Feature ${feature}`,
@@ -503,7 +503,7 @@ describe('the Fleet', () => {
 			pullAsksOf: (f) => asks.includes(f)
 		});
 		const count = (r: FleetRepo) =>
-			needYouOf({ repos: [r], now: at, limits: DEFAULT_FLEET_LIMITS });
+			toLookAtOf({ repos: [r], now: at, limits: DEFAULT_FLEET_LIMITS });
 
 		it('counts what Today’s Your move counts: Waiting on you, and a pull request that asks more than a review', () => {
 			const r = repo(
@@ -543,12 +543,12 @@ describe('the Fleet', () => {
 					limits: DEFAULT_FLEET_LIMITS
 				})
 			);
-			expect(panel).toMatch(/data-feature="1"[^>]* data-need/);
-			expect(panel).not.toMatch(/data-feature="2"[^>]* data-need/);
+			expect(panel).toMatch(/data-feature="1"[^>]* data-look/);
+			expect(panel).not.toMatch(/data-feature="2"[^>]* data-look/);
 		});
 	});
 
-	it('makes the strip’s Building, Queued and need you counts into switches that show only those Features', async () => {
+	it('makes the strip’s Building, Queued and to look at counts into switches that show only those Features', async () => {
 		world();
 		await open();
 		const page = await get();
@@ -558,13 +558,14 @@ describe('the Fleet', () => {
 		expect(page).toContain(
 			'<button type="button" class="stat" data-stat="queued" data-fchip="queued" aria-pressed="false">'
 		);
-		expect(page).toMatch(
-			/<button type="button" class="stat need" data-stat="needyou" data-fneed aria-pressed="false" data-ask title="[^"]+">/
+		// named for what it counts, which is not the header's "your move"
+		expect(page).toContain(
+			'<button type="button" class="stat look" data-stat="lookat" data-flook aria-pressed="false" data-ask title="Features in Your move, or whose latest Build Failed, or that are Stuck or Costly"><span>to look at</span>'
 		);
 		// the switches stand in a group of their own, apart from the two facts that are no switch
 		const strip =
 			/<div class="ftoggles"[^>]*>(.*?)<\/div><div class="facts">(.*?)<\/div><\/div>/.exec(page);
-		expect(strip?.[1]).toContain('data-fneed');
+		expect(strip?.[1]).toContain('data-flook');
 		expect(strip?.[1]).toContain('data-fchip="queued"');
 		expect(strip?.[2]).toContain('data-stat="failed"');
 		expect(strip?.[2]).toContain('data-stat="spent"');
@@ -1538,7 +1539,7 @@ describe('the Fleet’s lines, as drawn', () => {
 		expect(lineIn(page, '1')).not.toMatch(/class="fact take" data-suggested/);
 		expect(lineIn(page, '2')).not.toContain('data-suggested');
 		expect(page).toContain(
-			'<tr class="fres" data-fres="o/app 1" data-repo="o/app" data-feature="1" data-nth="1" data-lstate="failed" data-need hidden><td colspan="2"></td><td colspan="6"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>'
+			'<tr class="fres" data-fres="o/app 1" data-repo="o/app" data-feature="1" data-nth="1" data-lstate="failed" data-look hidden><td colspan="2"></td><td colspan="6"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>'
 		);
 		// the Actions cell holds only the buttons, so a long fault never grows the line
 		expect(lineIn(page, '1')).not.toContain('data-fresult');

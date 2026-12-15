@@ -668,7 +668,7 @@ describe('the page stylesheet', () => {
 			/^button\.stat \{[^}]*border: 1px solid var\(--line\);[^}]*border-radius: 9999px;/m
 		);
 		expect(STYLE).not.toMatch(/button\.stat b \{[^}]*underline/);
-		expect(STYLE).toMatch(/^button\.stat\.need b \{[^}]*font-size: var\(--text-xl\);/m);
+		expect(STYLE).toMatch(/^button\.stat\.look b \{[^}]*font-size: var\(--text-xl\);/m);
 		expect(STYLE).toMatch(/^\.fleetstrip \.spend ul \{[^}]*position: absolute;/m);
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toContain('button.stat,');

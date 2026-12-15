@@ -109,13 +109,13 @@ describe('the repos’ counts an event carries, drawn without the server', () =>
 		};
 	}
 
-	it('give the Home repo first, then the others by need-you count, highest first, then by name', () => {
+	it('give the Home repo first, then the others by to-look-at count, highest first, then by name', () => {
 		expect(part().slots.map((s) => s.getAttribute('data-count'))).toEqual(
 			[HOME, WEB, BILLING, API, GONE].map((r) => `repo:${r}`)
 		);
 	});
 
-	it('count each repo’s Features that need the person, which add up to the health strip’s need-you, and leave a repo with none empty', () => {
+	it('count each repo’s Features to look at, which add up to the health strip’s to-look-at, and leave a repo with none empty', () => {
 		const { panels, slots } = part();
 		const by = new Map(
 			slots.map((s) => [
@@ -129,16 +129,16 @@ describe('the repos’ counts an event carries, drawn without the server', () =>
 			])
 		);
 		expect(by.get(`repo:${WEB}`)).toEqual({
-			heard: ', 2 need you',
+			heard: ', 2 to look at',
 			seen: '2',
 			mark: 'held-mark',
 			empty: false
 		});
-		expect(by.get(`repo:${BILLING}`)).toMatchObject({ heard: ', 1 need you', seen: '1' });
+		expect(by.get(`repo:${BILLING}`)).toMatchObject({ heard: ', 1 to look at', seen: '1' });
 		expect(by.get(`repo:${HOME}`)?.empty).toBe(true);
 		expect(by.get(`repo:${API}`)?.empty).toBe(true);
 		expect(
-			/data-stat="needyou"[^>]*><span>[^<]*<\/span> <b>(?:<i[^>]*><\/i>)?([^<]*)<\/b>/.exec(
+			/data-stat="lookat"[^>]*><span>[^<]*<\/span> <b>(?:<i[^>]*><\/i>)?([^<]*)<\/b>/.exec(
 				panels
 			)?.[1]
 		).toBe('3');
@@ -157,12 +157,12 @@ describe('the repos’ counts an event carries, drawn without the server', () =>
 });
 
 describe('the Repos section on a page of its own', () => {
-	const counts = (repos: SideCounts['repos']): SideCounts => ({ moves: 0, need: 0, repos });
+	const counts = (repos: SideCounts['repos']): SideCounts => ({ moves: 0, look: 0, repos });
 	const side = (page: string) =>
 		documentOf(/<nav class="side"[^>]*>.*?<\/nav>/s.exec(page)?.[0] ?? '');
 
 	it('is left out with no repos or one', () => {
-		for (const repos of [undefined, [], [{ name: HOME, need: 3, why: null }]]) {
+		for (const repos of [undefined, [], [{ name: HOME, look: 3, why: null }]]) {
 			const nav = side(noSessionPage('s-1', NO_LINKS, counts(repos)));
 			expect(nav.querySelector('.side-repos')).toBeNull();
 			expect(nav.querySelector('[data-side-repos]')).toBeNull();
@@ -175,8 +175,8 @@ describe('the Repos section on a page of its own', () => {
 			's-1',
 			NO_LINKS,
 			counts([
-				{ name: HOME, need: 0, why: null },
-				{ name: WEB, need: 2, why: null }
+				{ name: HOME, look: 0, why: null },
+				{ name: WEB, look: 2, why: null }
 			])
 		);
 		const nav = side(html);
@@ -190,7 +190,7 @@ describe('the Repos section on a page of its own', () => {
 		// the name is what follows the last slash; the full name is in the text and on the title
 		expect(links[1]?.querySelector('.side-name')?.textContent).toBe(WEB);
 		expect(links[1]?.getAttribute('title')).toBe(WEB);
-		expect(links[1]?.querySelector('[data-count] .sr')?.textContent).toBe(', 2 need you');
+		expect(links[1]?.querySelector('[data-count] .sr')?.textContent).toBe(', 2 to look at');
 		const select = nav.querySelector('select[data-side-repos]');
 		expect(select?.getAttribute('aria-label')).toBe('Repos');
 		expect(
@@ -201,7 +201,7 @@ describe('the Repos section on a page of its own', () => {
 		).toEqual([
 			['', 'All repos'],
 			[HOME, 'app'],
-			[WEB, 'web (2 need you)']
+			[WEB, 'web (2 to look at)']
 		]);
 	});
 
@@ -221,10 +221,10 @@ describe('the Repos section on a page of its own', () => {
 				's-1',
 				NO_LINKS,
 				counts([
-					{ name: HOME, need: 0, why: null },
+					{ name: HOME, look: 0, why: null },
 					{
 						name: WEB,
-						need: 0,
+						look: 0,
 						why: html`is not fetched yet: the run fetches it when it builds there`
 					}
 				])
@@ -243,8 +243,8 @@ describe('the Repos section on a page of its own', () => {
 				's-1',
 				NO_LINKS,
 				counts([
-					{ name: 'solo', need: 0, why: null },
-					{ name: 'other', need: 0, why: null }
+					{ name: 'solo', look: 0, why: null },
+					{ name: 'other', look: 0, why: null }
 				])
 			)
 		);

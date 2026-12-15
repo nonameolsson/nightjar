@@ -82,11 +82,11 @@ import {
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
 	fleetPanel,
-	needYouByRepo,
-	needYouOf,
 	repoProblemWords,
 	stampHtml,
 	stampText,
+	toLookAtByRepo,
+	toLookAtOf,
 	type FleetLimits,
 	type FleetRepo,
 	type RepoProblem
@@ -599,7 +599,17 @@ function cards(view: FactoryView, all: Features, lists: Lists): Html {
 				? html`<i class="over-mark" aria-hidden="true"></i><b>${escape(dollars(status.spentTodayUsd))}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${escape(dollars(status.dailyUsd))}`
 				: html`${escape(dollars(status.spentTodayUsd))} of ${escape(dollars(status.dailyUsd))}`;
 	const moves = yourMoveCount(all, lists);
-	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${view.builtToday}</b></div><div class="stat"><span>your move</span> <b data-moves="${moves ?? 0}">${moves === undefined ? '-' : moves}</b></div></section>`;
+	// where it differs from the Waiting on you Mat's count, what the count is made of, in words, a title and the line a screen reader reads
+	const pulls = all.pull.filter(asksOfYou).length;
+	const made =
+		moves !== undefined && pulls > 0
+			? `${String(all.waiting.length)} waiting, ${String(pulls)} ${pulls === 1 ? 'pull request' : 'pull requests'}`
+			: null;
+	const move =
+		made === null
+			? html`<div class="stat"><span>your move</span> <b data-moves="${moves ?? 0}">${moves === undefined ? '-' : moves}</b></div>`
+			: html`<div class="stat" title="${escape(`Your move ${String(moves ?? 0)}: ${made}`)}"><span>your move</span> <b data-moves="${moves ?? 0}">${moves ?? 0}</b> <span class="mix" data-mix><span aria-hidden="true">·</span><span class="sr">, made of</span> ${escape(made)}</span></div>`;
+	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${view.builtToday}</b></div>${move}</section>`;
 }
 
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
@@ -2967,7 +2977,9 @@ function yourRow(
 			: cause === 'unknown'
 				? html``
 				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span></p>`;
-	return html`<article class="yrow"${id} data-cause="${cause}"><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
+	// Done's line names a pull request in Your move by its id and links here
+	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
+	return html`<article class="yrow"${id} data-cause="${cause}"${anchor}><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
 }
 
 // What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of
@@ -3035,11 +3047,18 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 const doneAt = (at: string, done: 'opened' | 'merged'): Html =>
 	html` data-at="${escape(at)}" data-done="${done}"`;
 
-// A pull request in Your move that opened, by when: no card in Done, as a Feature shows in one band only, but Done still counts it and says where it sits
-const doneInYours = (at: string) =>
-	html`<i data-at="${escape(at)}" data-done="opened" data-yours hidden></i>`;
+// A pull request in Your move that opened, by when: no card in Done, as a Feature shows in one band only, so Done leaves it out of its count and names it by its id, linked to its row in Your move (`yourRow`'s anchor); the page script shows the ones inside the window
+const doneInYours = (c: PullCard) => {
+	const at = html` data-at="${escape(c.since)}" data-done="opened" data-yours hidden`;
+	return c.id === ''
+		? html`<span${at}>a pull request</span>`
+		: html`<a class="open" href="#${yourRowId(c.id)}" data-to="${yourRowId(c.id)}"${at}>#${escape(c.id)}</a>`;
+};
 
-// Today's last band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts the rows it shows and says the window. A pull request that sits in Your move is counted in its line, with no row here. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
+// The anchor of a Feature's row in Your move, which Done's line links to
+const yourRowId = (id: string): Html => escape(`yrow-${id}`);
+
+// Today's last band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts the rows it shows and says the window. A pull request that sits in Your move has no row here and is no part of the count: a line of its own names it by its id, linked to its row there. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
 function todayDone(all: Features, links: Links): Html {
 	const merged = typeof all.merged === 'string' ? [] : all.merged;
 	const items = [
@@ -3049,7 +3068,7 @@ function todayDone(all: Features, links: Links): Html {
 				at: c.since,
 				row: !asksOfYou(c),
 				html: asksOfYou(c)
-					? doneInYours(c.since)
+					? doneInYours(c)
 					: pullRequestCard(c, links, doneAt(c.since, 'opened'), true)
 			})),
 		...merged.map((c) => ({
@@ -3073,8 +3092,10 @@ function todayDone(all: Features, links: Links): Html {
 			items.filter((i) => i.row).length,
 			html` data-done-count`
 		),
-		html`<p class="meta said" data-done-said></p>${unknown}`,
-		html`<div class="lines">${joinHtml(items.map((i) => i.html))}<p class="empty" data-done-none hidden>Nothing finished <span data-since>today</span>.</p></div>`,
+		html`<p class="meta said" data-done-said></p>`,
+		// the pull requests that ask the person for more sit in Your move, with no card here: named by id, each linked to its row there
+		html`<p class="meta said" data-done-yours hidden>${joinHtml(items.filter((i) => !i.row).map((i) => i.html))} <span data-yours-verb>is</span> in Your move</p>${unknown}`,
+		html`<div class="lines">${joinHtml(items.filter((i) => i.row).map((i) => i.html))}<p class="empty" data-done-none hidden>Nothing finished <span data-since>today</span>.</p></div>`,
 		html`<p class="more" data-done-more hidden><a class="count" href="#table" data-goto="completed"></a></p>`,
 		html`</section>`
 	]);
@@ -3717,18 +3738,18 @@ function sideCountsNow(
 // Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); or a page of one Feature or Session (`none`), which marks no entry
 type Place = 'views' | 'workflows' | 'none';
 
-// What the sidebar counts beside its entries, each a number the page already shows elsewhere and counts once: Today's is the Your move count (the run header's, Today's first band), the Fleet's is the health strip's "need you", the Features whose latest Build waits on the person. Nothing for a count the page does not know yet.
+// What the sidebar counts beside its entries, each a number the page already shows elsewhere and counts once: Today's is the Your move count (the run header's, Today's first band), the Fleet's is the health strip's "to look at", the Features in Your move, whose latest Build Failed, or that are Stuck or Costly. Nothing for a count the page does not know yet.
 export interface SideCounts {
 	readonly moves: number;
-	readonly need: number;
+	readonly look: number;
 	// the run's repos, in the order the Repos section lists them (`sideRepos`); left out, the run has the one repo and the sidebar no Repos section
 	readonly repos?: readonly SideRepo[];
 }
 
-// One repo of the Repos section: how many of its Features need the person (the health strip's "need you", for this repo), and why the Fleet lists no more than its Queue when it cannot read it, in the Fleet's own words
+// One repo of the Repos section: how many of its Features are to look at (the health strip's "to look at", for this repo), and why the Fleet lists no more than its Queue when it cannot read it, in the Fleet's own words
 export interface SideRepo {
 	readonly name: string;
-	readonly need: number;
+	readonly look: number;
 	readonly why: Html | null;
 	// which problem it is, for the short word on its entry
 	readonly problem?: RepoProblem | null;
@@ -3736,22 +3757,22 @@ export interface SideRepo {
 	readonly home?: boolean;
 }
 
-const NO_SIDE_COUNTS: SideCounts = { moves: 0, need: 0 };
+const NO_SIDE_COUNTS: SideCounts = { moves: 0, look: 0 };
 
-// The repos as the section lists them: the Home repo first, then the others by their need-you count, highest first, then by name
-function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof needYouByRepo>[0]) {
-	const needs = needYouByRepo(input);
+// The repos as the section lists them: the Home repo first, then the others by their to-look-at count, highest first, then by name
+function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof toLookAtByRepo>[0]) {
+	const looks = toLookAtByRepo(input);
 	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 	return [...repos]
 		.sort(
 			(a, b) =>
 				Number(b.home) - Number(a.home) ||
-				(needs.get(b.name) ?? 0) - (needs.get(a.name) ?? 0) ||
+				(looks.get(b.name) ?? 0) - (looks.get(a.name) ?? 0) ||
 				natural(a.name, b.name)
 		)
 		.map((r): SideRepo => ({
 			name: r.name,
-			need: needs.get(r.name) ?? 0,
+			look: looks.get(r.name) ?? 0,
 			why: repoProblemWords(r),
 			problem: r.problem,
 			home: r.home
@@ -3767,12 +3788,12 @@ function sideCountsOf(
 	const input = { repos, now: fleet.now, limits: fleet.limits ?? DEFAULT_FLEET_LIMITS };
 	return {
 		moves: yourMoveCount(all, lists) ?? 0,
-		need: needYouOf(input),
+		look: toLookAtOf(input),
 		repos: sideRepos(repos, input)
 	};
 }
 
-// A count's place on an entry of the sidebar: its mark (Waiting on you's amber diamond, on Today's Your move count and on the Fleet's need you), the words a screen reader hears in place of the mark and the number, which are hidden from it, and the same words as the number's tooltip, so two counts side by side say what each counts.
+// A count's place on an entry of the sidebar: its mark (Waiting on you's amber diamond, on Today's Your move count and on the Fleet's to look at), the words a screen reader hears in place of the mark and the number, which are hidden from it, and the same words as the number's tooltip, so two counts side by side say what each counts.
 interface SideSlot {
 	readonly mark: Html;
 	readonly words: (n: number) => string;
@@ -3791,8 +3812,8 @@ const SIDE_SLOTS: Record<SideSlotKey, SideSlot> = {
 	},
 	fleet: {
 		mark: html`<i class="held-mark"></i>`,
-		words: (n) => `${String(n)} need you`,
-		of: (c) => c.need
+		words: (n) => `${String(n)} to look at`,
+		of: (c) => c.look
 	}
 };
 
@@ -3807,7 +3828,7 @@ function countSlot(key: SideSlotKey, counts: SideCounts): Html {
 	return html`<span data-count="${key}">${body}</span>`;
 }
 
-// A repo's slot, keyed `repo:` and its name: the need-you count with Waiting on you's amber diamond and words for a screen reader, nothing at zero; a repo the Fleet could not read shows the diamond alone with its reason, on the mark for a pointer and in words for a screen reader. `data-need` is the figure the repo select's option writes in its label, which the page script keeps with the slot.
+// A repo's slot, keyed `repo:` and its name: the to-look-at count with Waiting on you's amber diamond and words for a screen reader, nothing at zero; a repo the Fleet could not read shows the diamond alone with its reason, on the mark for a pointer and in words for a screen reader. `data-look` is the figure the repo select's option writes in its label, which the page script keeps with the slot.
 const repoKey = (name: string) => `repo:${name}`;
 // the word on the entry of a repo the Fleet cannot read, beside the diamond, short enough for a 176px column; the full sentence is its title and its words for a screen reader
 const PROBLEM_SHORT: Readonly<Record<RepoProblem, string>> = {
@@ -3820,9 +3841,9 @@ function repoSlot(repo: SideRepo): Html {
 	let body = html``;
 	if (repo.why !== null)
 		body = html`<span class="sr">, ${repo.why}</span><span class="cnt" aria-hidden="true" title="${repo.why}">${mark}<span class="cnt-why">${escape(PROBLEM_SHORT[repo.problem ?? 'unreadable'])}</span></span>`;
-	else if (repo.need > 0)
-		body = html`<span class="sr">, ${repo.need} need you</span><span class="cnt" aria-hidden="true">${mark}${repo.need}</span>`;
-	return html`<span data-count="${escape(repoKey(repo.name))}" data-need="${repo.need}">${body}</span>`;
+	else if (repo.look > 0)
+		body = html`<span class="sr">, ${repo.look} to look at</span><span class="cnt" aria-hidden="true">${mark}${repo.look}</span>`;
+	return html`<span data-count="${escape(repoKey(repo.name))}" data-look="${repo.look}">${body}</span>`;
 }
 
 // The slots of every count, as one part of an event beside the top and the main; each slot is found on the page by its key, so a count joins by getting a slot here and on its entry
@@ -3846,7 +3867,7 @@ function repoSection(repos: readonly SideRepo[]): { list: Html; pick: Html } {
 	});
 	const options = repos.map(
 		(r) =>
-			html`<option value="${escape(r.name)}" data-side-opt="${escape(repoKey(r.name))}">${escape(dup(r.name) ? r.name : shortOf(r.name))}${r.need > 0 ? html` (${r.need} need you)` : html``}</option>`
+			html`<option value="${escape(r.name)}" data-side-opt="${escape(repoKey(r.name))}">${escape(dup(r.name) ? r.name : shortOf(r.name))}${r.look > 0 ? html` (${r.look} to look at)` : html``}</option>`
 	);
 	return {
 		list: html`<p class="side-h" id="side-repos">Repos</p><ul class="side-repos" aria-labelledby="side-repos">${joinHtml(entries)}</ul>`,

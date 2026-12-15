@@ -130,6 +130,8 @@
 .notice[data-notice="warning"] .notice-bar { background: var(--muted); border-radius: 1px; height: 3px; margin-top: 7px; width: 10px; }
 .band .said { color: var(--muted); font-size: var(--text-sm); margin: 0 var(--space-0_5) var(--space-1); text-wrap: pretty; }
 .band .said:empty { display: none; }
+/* the pull requests in Your move, named by id: a comma between those shown, as the ones outside the window stay hidden */
+.band [data-done-yours] a:not([hidden]) ~ a:not([hidden])::before { content: ", "; display: inline-block; text-decoration: none; }
 .band .queue { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-1) var(--space-2); margin: var(--space-2_5) var(--space-0_5) 0; }
 .band .queue a.open { color: var(--muted); }
 .band .queue.retry { margin-top: var(--space-1_5); }

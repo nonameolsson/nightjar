@@ -4089,11 +4089,11 @@ describe('nightjar ui audit fixes', () => {
 		});
 		const opener = button({ fopen: 'o/app 1' });
 		const all = button({ fall: '' });
-		const need = button({ fneed: '' });
+		const look = button({ flook: '' });
 		for (const [was, sel] of [
 			[opener, '[data-fopen]'],
 			[all, '[data-fall]'],
-			[need, '[data-fneed]']
+			[look, '[data-flook]']
 		] as const) {
 			const doc = {
 				activeElement: was,
@@ -4118,7 +4118,7 @@ describe('nightjar ui audit fixes', () => {
 			});
 			message?.({ data: JSON.stringify('') });
 		}
-		for (const b of [opener, all, need]) expect(b.focus).toHaveBeenCalledOnce();
+		for (const b of [opener, all, look]) expect(b.focus).toHaveBeenCalledOnce();
 	});
 
 	it('takes the page region out of the tab order when the whole page scrolls', async () => {
@@ -4311,6 +4311,10 @@ describe('nightjar ui guidance and links', () => {
 		const top = page.split('<div id="top">')[1]?.split('<!--main-->')[0] ?? '';
 		// the needs info Feature and the one whose last build failed; a draft that only waits for review and the Queue are not the person's move
 		expect(top).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
+		// with no pull request that asks more than a review, the count is the Waiting on you Mat's own, so it says nothing of what it is made of
+		expect(top).toContain('<b data-moves="2">2</b></div>');
+		expect(top).not.toContain('data-mix');
+		expect(top).not.toContain('Your move 2:');
 		// Today's first band names them, so the header lists none
 		expect(top).not.toContain('id="yours"');
 		// the Overview's Standings in the stacked Board's order, what needs the person first
@@ -4375,7 +4379,7 @@ describe('nightjar ui guidance and links', () => {
 			expect(line((await get('/')).text)).toContain('data-standing="pull"');
 		});
 		// its Build was Handed back, but nothing on the pull request waits on the person
-		expect(line((await get('/')).text)).not.toContain(' data-need');
+		expect(line((await get('/')).text)).not.toContain(' data-look');
 	});
 
 	it('counts no move of the person while nothing waits on them', async () => {

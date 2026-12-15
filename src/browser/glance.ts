@@ -166,26 +166,34 @@ function applyToday() {
 	const words = sinceText(since, Date.now());
 	let opened = 0;
 	let merged = 0;
-	// the opened pull requests that sit in Your move: counted, with no card here
+	// the opened pull requests that sit in Your move: no card here, so no part of the count; each is named by its id, linked to its row there
 	let yours = 0;
 	let cards = 0;
 	for (const card of band.querySelectorAll<HTMLElement>('[data-at]')) {
 		const at = card.dataset.at;
 		const inside = !(at !== undefined && Date.parse(at) < since);
-		if (card.dataset.yours === undefined) card.hidden = !inside || cards >= DONE_SHOWN;
+		if (card.dataset.yours !== undefined) {
+			card.hidden = !inside;
+			if (inside) yours += 1;
+			continue;
+		}
+		card.hidden = !inside || cards >= DONE_SHOWN;
 		if (!inside) continue;
 		if (card.dataset.done === 'merged') merged += 1;
 		else opened += 1;
-		if (card.dataset.yours === undefined) cards += 1;
-		else yours += 1;
+		cards += 1;
 	}
-	const count = opened + merged;
+	const count = opened + merged + yours;
 	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
-	// the count is of the rows the band heads; those in Your move are said in its line
+	// the count is of the cards the band shows
 	const tally = band.querySelector('[data-done-count]');
 	if (tally) tally.textContent = String(cards);
 	const said = band.querySelector('[data-done-said]');
-	if (said) said.textContent = doneText(opened, merged, yours);
+	if (said) said.textContent = doneText(opened, merged);
+	const inYours = band.querySelector<HTMLElement>('[data-done-yours]');
+	if (inYours) inYours.hidden = yours === 0;
+	const verb = band.querySelector('[data-yours-verb]');
+	if (verb) verb.textContent = yours === 1 ? 'is' : 'are';
 	const none = band.querySelector<HTMLElement>('[data-done-none]');
 	if (none) none.hidden = count > 0;
 	const more = band.querySelector<HTMLElement>('[data-done-more]');
