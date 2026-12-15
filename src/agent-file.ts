@@ -1,6 +1,6 @@
 // The Nightjar section `nightjar init` adds to a repo's agent instruction file, so an agent that files work there knows how Nightjar needs it filed. The text is templates/agent-section.md, filled from the settings init has just written.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from './config.js';
 
@@ -26,26 +26,31 @@ const TRACKER_WORDS: Record<Tracker['type'], { name: string; blocking: string; m
 };
 
 // the one line only an Azure DevOps Tracker adds: `nightjar create` needs the type of a Ticket; empty for another
-function trackerNote(tracker: Tracker): string {
+function trackerNote(tracker: Tracker, runner: string): string {
 	if (tracker.type !== 'azure-devops') return '';
 	return tracker.ticketType === undefined
-		? '- `nightjar create` needs `tracker.ticketType` in `factory.json`, the work item type of a Ticket; ask the person to set it before you file.'
-		: `- \`nightjar create\` makes each Ticket as a \`${tracker.ticketType}\` work item, the \`tracker.ticketType\` of \`factory.json\`.`;
+		? `- \`${runner} create\` needs \`tracker.ticketType\` in \`factory.json\`, the work item type of a Ticket; ask the person to set it before you file.`
+		: `- \`${runner} create\` makes each Ticket as a \`${tracker.ticketType}\` work item, the \`tracker.ticketType\` of \`factory.json\`.`;
 }
 
+// What the section's settings are: the Tracker and Signals, and whether Nightjar is installed in the repo's own node_modules.
+export type AgentSectionSettings = Pick<Config, 'tracker' | 'signals'> & {
+	// true when the section is to write `npx nightjar`, as a local install has no `nightjar` on the PATH; else `nightjar`
+	readonly local?: boolean;
+};
+
 // The section as the repo's settings fill it: the Signals it names are the two this repo's `signals` give, and it names no other label.
-export function renderAgentSection({
-	tracker,
-	signals
-}: Pick<Config, 'tracker' | 'signals'>): string {
+export function renderAgentSection({ tracker, signals, local }: AgentSectionSettings): string {
 	const words = TRACKER_WORDS[tracker.type];
+	const runner = local === true ? 'npx nightjar' : 'nightjar';
 	const values: Record<string, string> = {
 		tracker: words.name,
 		blocking: words.blocking,
 		marks: words.marks,
 		ready: signals.ready,
 		go: signals.go,
-		'tracker note': trackerNote(tracker)
+		nightjar: runner,
+		'tracker note': trackerNote(tracker, runner)
 	};
 	return (
 		readFileSync(TEMPLATE, 'utf8')
@@ -72,15 +77,26 @@ export function agentFileOf(root: string): string {
 	return AGENT_FILES.find((name) => existsSync(join(root, name))) ?? AGENT_FILES[0];
 }
 
+// The file of the running CLI: in `dist/` of the package, which a local install puts under the repo's node_modules.
+const RUNNING_CLI = fileURLToPath(import.meta.url);
+
+// Whether the CLI at `cliFile` sits inside `<root>/node_modules`, so a bare `nightjar` is not on the PATH.
+export function isLocalInstall(root: string, cliFile: string): boolean {
+	const inside = relative(join(root, 'node_modules'), cliFile);
+	return inside !== '' && !inside.startsWith('..') && !isAbsolute(inside);
+}
+
 export function planAgentSection(
 	root: string,
-	config: Pick<Config, 'tracker' | 'signals'>
+	config: Pick<Config, 'tracker' | 'signals'>,
+	cliFile: string = RUNNING_CLI
 ): AgentSectionPlan {
 	const file = agentFileOf(root);
 	const path = join(root, file);
 	const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
 	const keeps = text.includes(SECTION_START) ? 'marker' : HEADING.test(text) ? 'heading' : null;
-	return { file, section: renderAgentSection(config), keeps };
+	const local = isLocalInstall(root, cliFile);
+	return { file, section: renderAgentSection({ ...config, local }), keeps };
 }
 
 // Appends the section after the file's own text, which stays as it is; makes the file where there is none.
