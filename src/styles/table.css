@@ -43,6 +43,9 @@ td.progress p { color: var(--muted); font-size: var(--text-xs); margin: 0; order
 /* an estimate is told by its "~" and Muted text, so its figure ends on the column's edge with the run times */
 .table td.col-time time.est { color: var(--muted); }
 .table td.col-outcome { width: 30%; }
+/* a Pull request row in the person's move leads with Waiting on you's diamond and its Cause in Ink, its why or move in Muted after it; Waiting on you's head counts them */
+.table td.col-outcome .causelabel { color: var(--ink); font-weight: 500; }
+.table tr.group .also { color: var(--ink); font-weight: 500; }
 /* Answer or Give the Go, the one thing a row asks of the person, is the only control a row shows at rest, 24px tall */
 .table td.col-outcome a.act { height: 24px; padding: 0 var(--space-2); }
 /* a row's mark stands in for its Standing only while a column's sort mixes the Standings and their heads hide */
