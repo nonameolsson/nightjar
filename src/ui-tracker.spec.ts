@@ -21,6 +21,7 @@ import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { logbookMain, renderPanels } from './ui.js';
 import { readLogbook } from './logbook-reader.js';
+import type { PullsView } from './ui-pulls.js';
 import {
 	listsFrom,
 	openOnce,
@@ -1258,6 +1259,64 @@ describe('the page over what it read of the Tracker', () => {
 				expect(where(html, 'Old idea')).toEqual(['waiting']);
 				expect(where(html, 'Reports')).toEqual(['waiting']);
 				expect(card(html, 'waiting', 'Old idea')).toContain(SENTENCE);
+			});
+
+			it("shows a Stranded Feature's open draft facts on its Board card and its row in Your move, as a Pull request card does", async () => {
+				status();
+				took('7', 20);
+				draft('7', 25);
+				const code: PullsView = {
+					known: { reader: 'full', fault: null },
+					now: at,
+					cache: {
+						readAt: at.toISOString(),
+						open: [
+							{
+								url: 'https://code.example/pull/7',
+								id: 7,
+								feature: '7',
+								mine: true,
+								draft: true,
+								conflict: true
+							}
+						],
+						unsettled: [],
+						settled: {}
+					}
+				};
+				const last = await readUpcoming({ tracker: tracker(), person: 'ann' }, () => at, [
+					...unendedRuns(root, () => false).keys()
+				]);
+				const html = renderPanels(
+					root,
+					readFactory(root, { now: () => at, alive: () => false }),
+					NO_LINKS,
+					{ last, fault: null },
+					false,
+					undefined,
+					code
+				);
+				const reports = card(html, 'waiting', 'Reports');
+				expect(reports).toContain(SENTENCE);
+				expect(reports).toMatch(
+					/<p class="meta facts"><span class="pf cf">[^]*?<\/svg>conflict<\/span> <span class="kind"><i class="prk draft"><\/i>draft<\/span><\/p>/
+				);
+				const yours = html.split('data-band="yours"')[1]?.split('data-band=')[0] ?? '';
+				expect(yours).toContain(
+					'conflict</span> <span class="kind"><i class="prk draft"></i>draft</span>'
+				);
+			});
+
+			it('says a Stranded Feature known only from a Logbook has its state not read yet, and one with no pull request says nothing of one', async () => {
+				status();
+				took('6', 20);
+				took('7', 20);
+				draft('7', 25);
+				const html = await strandedPage();
+				expect(card(html, 'waiting', 'Reports')).toContain('its state is not read yet');
+				const old = card(html, 'waiting', 'Old idea');
+				expect(old).not.toContain('not read yet');
+				expect(old).not.toContain('class="meta facts"');
 			});
 
 			it('leaves a Feature handed back, or one with the Go, where it stands', async () => {

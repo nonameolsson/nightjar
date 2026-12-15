@@ -117,6 +117,10 @@ A card's mark says where each Ticket stands: a filled disc is **built**, a turni
 
 A card that has built shows a **Steps bar**, one segment per part of the build: **passed**, **passed after a retry or a round**, **failed**, **running**, **stopped the build**, **not reached** and **not needed**. Each segment's tooltip names it, and the part running now is named after the bar, such as `Tickets now`.
 
+### A card with an open pull request outside Pull request
+
+A Queue card, and a Stranded Feature's Waiting on you card, can have an open pull request. Its card says so as a Pull request card does: draft or published, and any conflict, Pull checks or changes requested, beside the `N Tickets built on pull request #N` line. Where the page knows the pull request only from a Logbook, it says `its state is not read yet`. The Table's Outcome cell and Today's row for a Stranded Feature say the same. A card with no pull request shows none of this.
+
 ### A Waiting on you card
 
 A Waiting on you card leads with its Cause, what it stopped on and the Next step, then the one button that makes the move: Answer for a question, Give the Go for a problem on the machine. Click the Feature's title to open the drawer. **what to do** opens the steps on the Tracker, in your repo's Signal names.

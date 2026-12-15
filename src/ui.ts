@@ -999,6 +999,8 @@ interface FeatureCard {
 	readonly earlier?: Earlier;
 	// its open pull request, whose branch holds Tickets the Tracker still shows open
 	readonly pull?: FeaturePull;
+	// what the Code host says of its open pull request, on a Queue card or a Waiting on you card, as a Pull request card says it
+	readonly pullState?: PullState;
 	// how each stage of its own build went: the one in flight, or the run its card shows
 	readonly stages?: readonly BuildStage[];
 	// how each stage went on its last run, when the Preflight stopped that run: it left no pull request or failure to read them from
@@ -1127,14 +1129,39 @@ const builtOf = (counts: TicketCounts, pull: FeaturePull | undefined, label: str
 
 // A link to the Feature's open pull request, which holds what was built so far; nothing without one
 function pullHtml(card: FeatureCard): Html {
+	const state = pullStateHtml(card.pullState);
+	const facts = state === '' ? html`` : html`<p class="meta facts">${state}</p>`;
 	const pull = card.pull;
-	if (pull === undefined) return html``;
+	if (pull === undefined) return facts;
 	const text = html`pull request #${pull.id}`;
 	const link = safeUrl(pull.url)
 		? html`<a class="ext" href="${escape(pull.url)}" ${EXTERNAL}>${text}</a>`
 		: text;
 	const n = pull.built.length;
-	return html`<p class="meta pull">${n} ${n === 1 ? 'Ticket' : 'Tickets'} built on ${link}</p>`;
+	return html`<p class="meta pull">${n} ${n === 1 ? 'Ticket' : 'Tickets'} built on ${link}</p>${facts}`;
+}
+
+// What the page cannot tell of a pull request it knows only from a Logbook; its reason (which Code host, what it has not said) is in the tooltip
+const PULL_NOT_READ = 'its state is not read yet';
+
+// A pull request's facts on a card that is not a Pull request card, each by its mark as a Pull request card draws them, worst first, draft or published last; or that its state is not read yet. Nothing for a card with no pull request.
+function pullStateHtml(state: PullState | undefined): Html {
+	if (state === undefined) return html``;
+	if (state.unsure !== undefined)
+		return html`<span class="unsure" title="${escape(state.unsure)}">${PULL_NOT_READ}</span>`;
+	return joinHtml(
+		pullBits(state.open, true).map((b) => b.html),
+		html` `
+	);
+}
+
+// The same, in plain words, for a row's tooltip and its filter text; empty with no pull request
+function pullStateText(state: PullState | undefined): string {
+	if (state === undefined) return '';
+	if (state.unsure !== undefined) return PULL_NOT_READ;
+	return pullBits(state.open, true)
+		.map((b) => b.text)
+		.join(', ');
 }
 // the Tickets a failed run's own sessions built
 const BUILT_IN_RUN = 'built in this run';
@@ -1169,6 +1196,11 @@ interface PullCard extends FeatureCard {
 	readonly unsure?: string;
 	// the Waiting on you card it would have, for a Feature that carries needs info or needs a person (docs/adr/0039): its hand-back, which the card, Your move and the drawer say
 	readonly back?: WaitingCard;
+}
+// A pull request's state as a card shows it: what the Code host said of it while it is open, or `unsure` while the page knows it only from a Logbook
+interface PullState {
+	readonly open?: PullLines;
+	readonly unsure?: string;
 }
 // What a Pull request card says of its open pull request. Each is absent when the Code host cannot say.
 interface PullLines {
@@ -1740,13 +1772,40 @@ function features(
 	function standsIn(standing: Standing): (card: FeatureCard) => boolean {
 		return (card) => answers.get(card.id)?.standing === standing;
 	}
-	// a card the Tracker's lists gave: its Standing, and its finished runs, which a run did not leave it where it stands with
+	// what the Code host says of a Feature's pull request: its open facts, or that the page cannot tell while it knows the pull request only from a Logbook (or it is not open)
+	const pullStateOf = (pull: PullOf): PullState => {
+		const read =
+			pull.state === 'open' ? code?.cache?.open.find((o) => o.url === pull.url) : undefined;
+		return {
+			...(pull.state === 'open' ? {} : { unsure: pullUnsure(code?.known.reader) }),
+			...(read === undefined
+				? {}
+				: {
+						open: {
+							...(read.draft === undefined ? {} : { draft: read.draft }),
+							...(read.checks === undefined ? {} : { checks: read.checks }),
+							...(read.conflict === true ? { conflict: true } : {}),
+							...(read.changes === true && !answering ? { changes: true } : {})
+						}
+					})
+		};
+	};
+	// the same facts for a Queue card or a Waiting on you card whose Feature has an open pull request (a Stranded one, or a Queue Feature with a draft the Tracker shows built Tickets on): as a Pull request card shows them
+	const pullOn = (answer: StandingAnswer | undefined): { pullState?: PullState } => {
+		const pull = answer?.pull;
+		if (answer === undefined || pull === undefined) return {};
+		if (answer.standing !== 'queue' && answer.standing !== 'waiting') return {};
+		if (pull.state !== 'open' && pull.state !== 'unknown') return {};
+		return { pullState: pullStateOf(pull) };
+	};
+	// a card the Tracker's lists gave: its Standing, its open pull request's facts, and its finished runs, which a run did not leave it where it stands with
 	const placed = <C extends FeatureCard>(card: C): C => {
 		const answer = answers.get(card.id);
 		const run = latest.get(card.id);
-		if (run === undefined) return answer === undefined ? card : { ...card, answer };
+		const here = { ...(answer === undefined ? {} : { answer }), ...pullOn(answer) };
+		if (run === undefined) return { ...card, ...here };
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
-		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
+		return { ...card, ...here, earlier };
 	};
 	const pullTitles = pullTitlesOf(code);
 	// a card the rule moved off the Shelf keeps its title, and opens as every card does
@@ -1780,7 +1839,8 @@ function features(
 			progress: done === undefined ? null : runProgress(done),
 			...(done === undefined ? {} : { done }),
 			...(done?.stages === undefined ? {} : { stages: done.stages }),
-			answer
+			answer,
+			...pullOn(answer)
 		};
 	};
 	// a Stranded Feature waits on the person, though no Signal says so: its card says what the next run does and the last thing the run that took it recorded
@@ -1792,13 +1852,12 @@ function features(
 		handBack: { feature: id, ticket: null, why: s.reason, at: s.startedAt },
 		waitingTickets: [],
 		progress: null,
-		answer
+		answer,
+		...pullOn(answer)
 	});
 	const pullCard = (id: string, answer: StandingAnswer, pull: PullOf): PullCard => {
 		const run = latest.get(id);
 		const done = run?.done.event.kind === 'pull' ? run.done : undefined;
-		const read =
-			pull.state === 'open' ? code?.cache?.open.find((o) => o.url === pull.url) : undefined;
 		const back = answer.waitsOnYou === true ? waiting.find((w) => w.id === id) : undefined;
 		return {
 			state: 'pull',
@@ -1808,17 +1867,7 @@ function features(
 			...(back?.title === undefined ? {} : { title: back.title }),
 			url: pull.url,
 			since: pull.at,
-			...(pull.state === 'open' ? {} : { unsure: pullUnsure(code?.known.reader) }),
-			...(read === undefined
-				? {}
-				: {
-						open: {
-							...(read.draft === undefined ? {} : { draft: read.draft }),
-							...(read.checks === undefined ? {} : { checks: read.checks }),
-							...(read.conflict === true ? { conflict: true } : {}),
-							...(read.changes === true && !answering ? { changes: true } : {})
-						}
-					}),
+			...pullStateOf(pull),
 			waitingTickets: [],
 			progress: done === undefined ? null : runProgress(done),
 			...(done === undefined || run === undefined ? {} : { done, runs: run.runs }),
@@ -2981,12 +3030,17 @@ function yourRow(
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
 	// a sentence of the Feature's own stands in place of its Cause's label, which a Blocking Feature's would contradict
+	// its open pull request's facts, which a Stranded Feature's row shows as a Pull request card does, ending the line so the row's grid stays as it is
+	const pullFacts = pullStateHtml(card.pullState);
+	const facts = pullFacts === '' ? html`` : html` <span class="cmove">${pullFacts}</span>`;
 	const line =
 		move !== null
-			? html`<p class="move">${escape(move)}</p>`
+			? html`<p class="move">${escape(move)}${facts}</p>`
 			: cause === 'unknown'
-				? html``
-				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span></p>`;
+				? facts === ''
+					? html``
+					: html`<p class="move">${facts}</p>`
+				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span>${facts}</p>`;
 	// Done's line names a pull request in Your move by its id and links here
 	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
 	return html`<article class="yrow"${id} data-cause="${cause}"${anchor}><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
@@ -3287,17 +3341,28 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			progress: null
 		});
 	}
-	for (const card of all.queue ?? [])
+	// a card's open pull request, in the Outcome cell as on its card: its facts by their marks, or that its state is not read yet
+	const pullOutcome = (card: FeatureCard, said: string) => {
+		const text = pullStateText(card.pullState);
+		const marks = pullStateHtml(card.pullState);
+		return {
+			outcome: [said, text].filter((s) => s !== '').join(', '),
+			marks: marks === '' ? html`` : html` ${marks}`
+		};
+	};
+	for (const card of all.queue ?? []) {
+		const pulled = pullOutcome(card, notesOf(card).join(', '));
 		rows.push({
 			card,
 			state: 'queue',
 			time: card.estimateMs,
 			timeText: estimateHtml(card.estimateMs),
 			cost: null,
-			outcome: notesOf(card).join(', '),
-			outcomeText: html`${joinHtml(notesOf(card), html`, `)}${earlierHtml(card)}`,
+			outcome: pulled.outcome,
+			outcomeText: html`${joinHtml(notesOf(card), html`, `)}${pulled.marks}${earlierHtml(card)}`,
 			progress: card.progress
 		});
+	}
 	for (const card of all.building) {
 		// its Tickets that wait on the person, as the Waiting rows say why
 		const waits = card.waitingTickets.map((t) => `${idText(t.id)} ${t.title}: ${t.why}`).join('; ');
@@ -3334,12 +3399,13 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	};
 	for (const card of all.waiting) {
 		const said = [waitingSaid(card, ': '), ...notesOf(card)].join(', ');
+		const pulled = pullOutcome(card, said);
 		rows.push({
 			card,
 			state: 'waiting',
 			...ranFor(card.done),
-			outcome: said,
-			outcomeText: html`${escape(said)}${earlierHtml(card)}`,
+			outcome: pulled.outcome,
+			outcomeText: html`${escape(said)}${pulled.marks}${earlierHtml(card)}`,
 			action: waitingAction(card, unblock(card, links), links, { opens: false }),
 			progress: card.progress
 		});

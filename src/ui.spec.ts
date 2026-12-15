@@ -8665,6 +8665,105 @@ describe('a pull request’s facts on every view', () => {
 	});
 });
 
+describe('a pull request’s facts on a Queue card', () => {
+	const url = 'https://code.example/pull/100';
+	const minute = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
+	// Feature 7 has the Go and a draft the Tracker shows one Ticket built on
+	const queue = (withPull = true): TrackerLists => ({
+		last: {
+			queue: [
+				{
+					id: '7',
+					title: 'Seven',
+					...(withPull ? { pull: { id: 100, url, built: ['3'] } } : {})
+				}
+			],
+			waiting: [],
+			trackerCannotList: false,
+			shelf: { features: [], total: 0 },
+			person: 'ann',
+			at: at.toISOString()
+		},
+		fault: null
+	});
+	const code = (open: NonNullable<PullsView['cache']>['open']): PullsView => ({
+		known: { reader: 'full', fault: null },
+		now: at,
+		cache: { readAt: at.toISOString(), open, unsettled: [], settled: {} }
+	});
+	const page = (tracker: TrackerLists, view?: PullsView) =>
+		renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			tracker,
+			false,
+			undefined,
+			view
+		);
+	const mat = (html: string, state: string) =>
+		(html.split('<div class="table">')[0] ?? '')
+			.split(`<section class="mat" data-state="${state}"`)[1]
+			?.split('<section')[0] ?? '';
+	const tableRow = (html: string) =>
+		html.split('<div class="table">')[1]?.split('<tr data-state="queue"')[1]?.split('</tr>')[0] ??
+		'';
+	const opened = (m: number) =>
+		fileLogbook(root).write({
+			at: minute(m),
+			feature: '7',
+			kind: 'pullOpened',
+			url,
+			created: true
+		});
+
+	it('says draft and conflict beside its pull request line, on the Board and in the Table’s Outcome cell', () => {
+		const html = page(
+			queue(),
+			code([{ url, id: 100, feature: '7', mine: true, draft: true, conflict: true }])
+		);
+		const card = mat(html, 'queue');
+		expect(card).toContain('1 Ticket built on <a class="ext"');
+		expect(card).toMatch(
+			/<p class="meta facts"><span class="pf cf">[^]*?<\/svg>conflict<\/span> <span class="kind"><i class="prk draft"><\/i>draft<\/span><\/p>/
+		);
+		expect(card.indexOf('built on')).toBeLessThan(card.indexOf('conflict'));
+		const row = tableRow(html);
+		expect(row).toContain(
+			'conflict</span> <span class="kind"><i class="prk draft"></i>draft</span>'
+		);
+		expect(row).toContain('data-outcome="conflict, draft"');
+	});
+
+	it('says published, red Pull checks and a request for changes as a Pull request card does', () => {
+		const html = page(
+			queue(),
+			code([{ url, id: 100, feature: '7', mine: true, draft: false, checks: 'red', changes: true }])
+		);
+		const card = mat(html, 'queue');
+		expect(card).toContain('Pull checks red</span>');
+		expect(card).toContain('changes requested</span>');
+		expect(card).toContain('<i class="prk published"></i>published');
+	});
+
+	it('says its state is not read yet when the page knows its pull request only from a Logbook', () => {
+		opened(10);
+		const html = page(queue(), undefined);
+		expect(mat(html, 'queue')).toContain('its state is not read yet');
+		expect(tableRow(html)).toContain('data-outcome="its state is not read yet"');
+	});
+
+	it('shows no pull request line for a card with no pull request, as before', () => {
+		const html = page(queue(false), code([]));
+		const card = mat(html, 'queue');
+		expect(card).toContain('Seven');
+		expect(card).not.toContain('built on');
+		expect(card).not.toContain('class="meta facts"');
+		expect(card).not.toContain('not read yet');
+		expect(tableRow(html)).toContain('data-outcome=""');
+	});
+});
+
 describe('the Last Build line of a Feature’s card', () => {
 	// Feature 7 waits on the person after its one Build was Handed back; Feature 1 is on the Shelf with no Build
 	const tracker: TrackerLists = {
