@@ -26,6 +26,10 @@ _Avoid_: sub-issue, task, story
 What a Ticket must hold to be built: its blocking links and its acceptance criteria, and optionally Model and Effort lines that override the repo's defaults, and a Takes line.
 _Avoid_: ticket format, template
 
+**Already done**:
+The outcome a build Session gives, beside `built` and `questions`, when the branch already does everything its Ticket asks, because an earlier Ticket of the Feature did it. It names the acceptance criteria that hold and where, as its evidence. Nightjar checks the claim: when its own check is green on the branch as it stands, the Ticket counts as built, recorded as a commit with no change in it that carries the usual `Factory-Ticket` and `Factory-Session` trailers, the summary and the evidence. With the check red, the fix rounds run and the Ticket is never marked built on no change.
+_Avoid_: skipped, no-op, nothing to do
+
 **Assumption**:
 A choice a Session made where its Ticket left the answer open, and built on rather than asking: one plain sentence naming the choice, and why when it is not obvious. It is not a restatement of what was built (that is the summary), and not a question (that is outcome `questions`, which builds nothing). A Session with none reports none. Kept in the Ticket's commit message and listed, by Ticket, in the draft pull request's body.
 _Avoid_: decision, judgement call, note, caveat

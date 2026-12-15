@@ -627,6 +627,8 @@ interface BuiltEnd {
 	readonly session: string;
 	readonly fixed: FixEnd;
 	readonly test?: string;
+	// the Take's commit is empty: the Session said the branch already does what the Ticket asks, and the check agreed
+	readonly alreadyDone?: true;
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 }
 
@@ -641,8 +643,24 @@ interface TakeEnd extends TakeRun {
 				readonly round: number;
 		  }
 		| { readonly kind: 'failed'; readonly session: string; readonly failed: Failed }
-		| { readonly kind: 'noChange'; readonly session: string };
+		| { readonly kind: 'noChange'; readonly session: string; readonly said: Said };
 }
+
+// What a build Session said when it changed no file: its summary, and its evidence when it said the branch already does what the Ticket asks.
+interface Said {
+	readonly summary: string;
+	readonly alreadyDone?: string;
+}
+
+// The evidence of a Session that said the branch already does what the Ticket asks, as a field to spread; nothing for any other.
+const alreadyDoneOf = (got: {
+	readonly alreadyDone?: string;
+}): { readonly alreadyDone?: string } =>
+	got.alreadyDone === undefined ? {} : { alreadyDone: got.alreadyDone };
+
+// A Ticket's commit message summary, with a Session's evidence that the branch already did the work after it.
+const withEvidence = (summary: string, alreadyDone: string | undefined): string =>
+	alreadyDone === undefined ? summary : `${summary}\n\nAlready done on the branch:\n${alreadyDone}`;
 
 // How many Takes a Takes line asks for.
 const takesCount = (takes: Takes) => ('count' in takes ? takes.count : takes.models.length);
@@ -2483,6 +2501,7 @@ class FeatureRun {
 					...(got.assumptions === undefined ? {} : { assumptions: got.assumptions }),
 					...(got.tests === undefined ? {} : { tests: got.tests }),
 					...(got.pages === undefined ? {} : { pages: got.pages }),
+					...alreadyDoneOf(got),
 					...(resumed === null
 						? {}
 						: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
@@ -2592,19 +2611,39 @@ class FeatureRun {
 		);
 	}
 
-	// A build Session that said it built the Ticket and changed no file, handed back.
-	private async handBackUnchanged(ticket: Ticket, before: string, sessionId: string) {
+	// A build Session that said it built the Ticket and changed no file, handed back with what the Session said, so the reason is on the Ticket. A Session that said the branch already does what the Ticket asks (`alreadyDone`, its evidence) was handed back because Nightjar's check is red on the branch.
+	private async handBackUnchanged(
+		ticket: Ticket,
+		before: string,
+		sessionId: string,
+		said: { readonly summary: string; readonly alreadyDone?: string }
+	) {
+		const quote = (text: string) =>
+			text
+				.trim()
+				.split('\n')
+				.map((line) => `> ${line}`.trimEnd())
+				.join('\n');
+		const claimed = said.alreadyDone !== undefined;
 		await this.handBack(
 			ticket,
 			before,
-			{
-				sentence: "Nightjar's Session said it built this Ticket but changed no file.",
-				cause: 'Nothing was committed, so the Ticket is still unbuilt.'
-			},
+			claimed
+				? {
+						sentence:
+							"Nightjar's Session said the branch already does what this Ticket asks, but Nightjar's check is red on it.",
+						cause: `A Ticket is counted as built only when the check passes, and no fix round changed a file, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}\n\nIts evidence:\n\n${quote(said.alreadyDone ?? '')}`
+					}
+				: {
+						sentence: "Nightjar's Session said it built this Ticket but changed no file.",
+						cause: `Nothing was committed, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}`
+					},
 			'retry',
-			// a Session that cannot change a file for it has not reached what the Ticket asks
-			'outOfReach',
-			'it said it built the Ticket but changed no file',
+			// a Session that cannot change a file for it has not reached what the Ticket asks; one that claims the work done is stopped by the red check
+			claimed ? 'check' : 'outOfReach',
+			claimed
+				? 'it said the branch already does what the Ticket asks, but the check is red'
+				: 'it said it built the Ticket but changed no file',
 			sessionId
 		);
 	}
@@ -2716,7 +2755,7 @@ class FeatureRun {
 		// only the winner's flaky tests reach the pull request, which `pickTakes` notes
 		this.flaky.splice(flakyBefore);
 		const rounds = fixed.rounds ?? 0;
-		const summary = [got.summary, ...fixed.summaries].join('\n\n');
+		const summary = withEvidence([got.summary, ...fixed.summaries].join('\n\n'), got.alreadyDone);
 		// as in `checkAndCommit`: the build Session's Assumptions, then each round's, an exact repeat kept once
 		const assumptions = [...new Set([...(got.assumptions ?? []), ...(fixed.assumptions ?? [])])];
 		const shown = await this.testsShown(ticket, before, got.tests);
@@ -2729,13 +2768,17 @@ class FeatureRun {
 				take,
 				assumptions,
 				got.pages,
-				shown
+				shown,
+				// a green check on the branch as it stands is what counts the Ticket as built
+				got.alreadyDone !== undefined && fixed.check.ok
 			))
 		) {
 			await this.tree.revert(before);
-			const end = { kind: 'noChange' as const, session };
+			const said = { summary: got.summary, ...alreadyDoneOf(got) };
+			const end = { kind: 'noChange' as const, session, said };
 			return { ...ran, outcome: 'noChange', rounds, usd: usd(), end };
 		}
+		const already = await this.alreadyDoneBy(got, before);
 		const lines = await this.tree.linesSince(before);
 		const diff = await this.tree.diffSince(before, DIFF_CHARS);
 		const side = takeBranch(this.tree.at.branch, ticket.id, take.k);
@@ -2746,6 +2789,7 @@ class FeatureRun {
 			session,
 			fixed,
 			...(got.test === undefined ? {} : { test: got.test }),
+			...(already ? { alreadyDone: true as const } : {}),
 			diff
 		};
 		const outcome = fixed.check.ok ? ('green' as const) : ('red' as const);
@@ -2810,7 +2854,7 @@ class FeatureRun {
 		// the winning Take's alone, already committed, so it gets no Proof round
 		if (won.fixed.check.ok) await this.prove(ticket, before);
 		const halt = judged?.kind === 'unjudged' ? judged.halt : undefined;
-		return this.committed(ticket, won.session, won.fixed, won.test, halt);
+		return this.committed(ticket, won.session, won.fixed, won.test, halt, won.alreadyDone === true);
 	}
 
 	// The judge (docs/adr/0027): one reading Session among the green Takes, each shown as its diff cut to an equal share of DIFF_CHARS, on the Review's model and cap, through the Session runner. Its ledger line is the Ticket's, as `judge`.
@@ -2906,7 +2950,9 @@ class FeatureRun {
 		}
 		const failed = ends.find((e) => e.kind === 'failed' || e.kind === 'noChange');
 		if (failed?.kind === 'failed') await this.handBackFailed(ticket, before, failed.failed);
-		if (failed?.kind === 'noChange') await this.handBackUnchanged(ticket, before, failed.session);
+		if (failed?.kind === 'noChange') {
+			await this.handBackUnchanged(ticket, before, failed.session, failed.said);
+		}
 		return NEXT;
 	}
 
@@ -2965,6 +3011,8 @@ class FeatureRun {
 			readonly tests?: readonly TestNamed[];
 			// the pages the build Session named for the capture, kept as trailers on the Ticket's commit
 			readonly pages?: readonly Page[];
+			// the build Session's evidence that the branch already does what the Ticket asks, when it said so in place of building
+			readonly alreadyDone?: string;
 			readonly resumed?: FixWork['resumed'];
 		}
 	): Promise<Step> {
@@ -2986,7 +3034,7 @@ class FeatureRun {
 				: { fixed: checked };
 		const { fixed } = proved;
 		const summaries = [...o.summaries, ...fixed.summaries];
-		const summary = summaries.join('\n\n');
+		const summary = withEvidence(summaries.join('\n\n'), o.alreadyDone);
 		if (fixed.halt !== undefined) {
 			// the build's Session ran, so a Usage reserve that refuses its Quick or fix round keeps its work too
 			if (keepsWork(fixed.halt, o.resumed !== undefined, true)) {
@@ -3017,13 +3065,19 @@ class FeatureRun {
 				undefined,
 				assumptions,
 				o.pages,
-				shown
+				shown,
+				// the branch as it stands is the Ticket's work when Nightjar's check is green on it: the commit then has no change in it
+				o.alreadyDone !== undefined && fixed.check.ok
 			))
 		) {
-			await this.handBackUnchanged(ticket, before, sessionId);
+			await this.handBackUnchanged(ticket, before, sessionId, {
+				summary: summaries.join('\n\n'),
+				...alreadyDoneOf(o)
+			});
 			return NEXT;
 		}
-		return this.committed(ticket, sessionId, fixed, test, proved.after);
+		const already = await this.alreadyDoneBy(o, before);
+		return this.committed(ticket, sessionId, fixed, test, proved.after, already);
 	}
 
 	// The Ticket's Proof run once its check is green, and, when it leaves a file not proven, the Ticket's one Proof round (GLOSSARY.md): its Session resumed with those files and the Proof run's report of them, within what is left of the Ticket's cap and of the day, counted as no fix round. A round that changed files gets the quick command, the check and its fix rounds, logged under it, and then the Proof run once more. A file still not proven keeps the reason the round gave for it. Proof stops no build: a round that gave up, failed, was paused, or left the check red is undone, so the Ticket commits the green work from before it with the first Proof run's results, and a pause in it (`after`) comes once the Ticket is committed. Only a person's stop is a halt before the commit, as in any Session.
@@ -3277,13 +3331,16 @@ class FeatureRun {
 		sessionId: string,
 		fixed: FixEnd,
 		test?: string,
-		halt?: Halt
+		halt?: Halt,
+		// the commit has no change in it: the branch already did the Ticket's work, and the check is green on it
+		alreadyDone = false
 	): Promise<Step> {
 		const { check } = fixed;
 		const commit = await this.tree.head();
 		this.note({
 			kind: 'ticketBuilt',
 			commit,
+			...(alreadyDone ? { alreadyDone: true as const } : {}),
 			ticket: ticket.id,
 			session: sessionId
 		});
@@ -3319,6 +3376,11 @@ class FeatureRun {
 		if (halt !== undefined) return halt;
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
+	// Whether the Ticket just committed is one the branch already did: its Session said so, and the commit changes no file against `before`.
+	private async alreadyDoneBy(said: { readonly alreadyDone?: string }, before: string) {
+		return said.alreadyDone !== undefined && (await this.tree.filesSince(before)).length === 0;
+	}
+
 	// A Ticket's or a Step's Quick rounds show and are logged as their own kind of Session; the fix rounds too.
 	private async fixUntilGreen(o: FixWork): Promise<FixEnd> {
 		const ended = await fixUntilGreen(

@@ -33,6 +33,10 @@ describe('decisionText', () => {
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
+				{ kind: 'ticketBuilt', commit: 'abc1234', alreadyDone: true },
+				'Ticket built in commit abc1234, already done on the branch'
+			],
+			[
 				{
 					kind: 'take',
 					take: 2,

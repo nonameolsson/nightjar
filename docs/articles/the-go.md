@@ -48,6 +48,15 @@ The owner must be trusted: on `factory.json`'s `trusted` list, or if there is no
 
 While it works, Nightjar puts the working Signal (`agent-working`) on the Feature, and on the Ticket it is building, from just before that Ticket's Session starts until the Ticket is built (committed, with its `afterEachTicket` Steps done), handed back, or the run pauses or is stopped. When it cannot build a Ticket it takes the ready Signal off, puts on needs info (`needs-info`) or needs a person (`ready-for-human`), and comments with why. Answer by commenting on the Ticket, put the ready Signal back on it, and give the Go again: the next run continues on the same branch and pull request. Only Trusted comments reach the agent. Nightjar never closes a Ticket and never sets a tracker state.
 
+### A Ticket the branch already did
+
+An earlier Ticket of the Feature may have done what a later one asks. The later Ticket's Session then answers **already done**, with the acceptance criteria that hold and where (a file and line, or a spec's name). Nightjar does not take its word: it runs the repo's check on the branch as it stands.
+
+- **The check is green.** The Ticket counts as built, and the run goes on to the next Ticket. Nightjar records it as a commit with no change in it. The commit carries the usual `Factory-Ticket` and `Factory-Session` trailers, and its message holds the Session's summary and its evidence. The Status note, the draft pull request and the Logbook list the Ticket as built, and the Logbook says "already done on the branch".
+- **The check is red.** The usual fix rounds run. A fix round that changes a file is committed as the Ticket's ordinary commit. A Ticket the rounds leave with no change is never marked built: it is handed back with the Cause Check failed, and the comment quotes what the Session said and its evidence.
+
+A Session that says it built the Ticket and changed no file, without answering already done, is handed back with the Cause Out of reach. The comment quotes what the Session said, so the reason is on the Ticket.
+
 ## The Cause of a hand-back
 
 Every hand-back records its **Cause**: why the Feature or Ticket waits. The build picks it from a fixed list where it hands back, never from the reason's text:

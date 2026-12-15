@@ -219,6 +219,35 @@ describe('a build', () => {
 		});
 	});
 
+	it('reads an alreadyDone answer as a built outcome that carries its evidence, and drops it from a note Workflow’s Session', async () => {
+		const answer = done({
+			outcome: 'alreadyDone',
+			summary: 'An earlier Ticket did it.',
+			evidence: 'src/a.ts:3 holds the criterion'
+		});
+		expect(await codingAgent(SETUP, fakeSession(answer).session).build(buildRequest())).toEqual({
+			kind: 'built',
+			summary: 'An earlier Ticket did it.',
+			alreadyDone: 'src/a.ts:3 holds the criterion',
+			sessionId: 's-1',
+			costUsd: 2.5
+		});
+
+		// a note has no code to be already done, so the claim is no claim
+		const note = await codingAgent(SETUP, fakeSession(answer).session).build({
+			...buildRequest(),
+			output: 'note'
+		});
+		expect(note).toMatchObject({ kind: 'built' });
+		expect(note).not.toHaveProperty('alreadyDone');
+
+		// no evidence is no answer
+		const bare = fakeSession(done({ outcome: 'alreadyDone', summary: 'Done.' }));
+		expect(await codingAgent(SETUP, bare.session).build(buildRequest())).not.toMatchObject({
+			kind: 'built'
+		});
+	});
+
 	it('reads the Assumptions a built answer names, and asks the Session for them', async () => {
 		const { sent, session } = fakeSession(
 			done({
