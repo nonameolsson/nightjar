@@ -352,9 +352,8 @@ describe('the page stylesheet', () => {
 	it('draws a Build’s state as a line glyph and Merged as a bare check, so a filled shape says a Standing and no Standing wears the “you” disc', () => {
 		const rule = (selector: string) =>
 			STYLE.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
-		// the glyph is a mask on the mark's ::before, so the box keeps the latest Build's ring
+		// the glyph is a mask on the mark's ::before, so the box keeps the latest Build's underline on its ::after
 		expect(rule('.bmark::before')).toContain('mask: var(--glyph) center / 100% 100% no-repeat;');
-		expect(rule('.bmark')).toContain('border-radius: 50%;');
 		const glyphs = Object.keys(BUILD_STATE_WORDS).map((state) => {
 			const line = rule(`.bmark[data-bstate="${state}"]`);
 			// a Standing is told by a gradient, a clip or a turn; a Build's mark by its stroke
@@ -363,10 +362,10 @@ describe('the page stylesheet', () => {
 		});
 		expect(glyphs.every((g) => g !== undefined)).toBe(true);
 		expect(new Set(glyphs).size).toBe(Object.keys(BUILD_STATE_WORDS).length);
-		// the latest Build's ring is a circle round any glyph, with no turned mark to offset it
-		expect(STYLE).not.toMatch(/\.bmark\[data-bstate="handedBack"\] \{ outline-offset/);
-		expect(rule('.fleet .buildrun [data-last] .bmark')).toContain(
-			'outline: 1.5px solid var(--ink)'
+		// the latest Build's mark is underlined in Ink, never ringed: a ringed cross is the red Pull checks fact's silhouette
+		expect(STYLE).not.toMatch(/\[data-last\][^{]*\.bmark \{[^}]*outline/);
+		expect(STYLE).toMatch(
+			/\.fleet \.buildrun \[data-last\] \.bmark::after, [^{]*\{[^}]*background: var\(--ink\);[^}]*height: 1\.5px;/
 		);
 		// Merged's mark everywhere a Standing is drawn is one check in Ink, not a disc
 		const merged = [

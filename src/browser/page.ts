@@ -129,12 +129,15 @@ function compareRows(
 // the page's own markup carries these; a stand-in element without them is left alone
 const attr = (el: Element | null | undefined, name: string, value: string) =>
 	el && el.setAttribute && el.setAttribute(name, value);
-// whether a row's Feature ended as the outcome says: completed is a draft pull request opened, so the row stands in Pull request or Merged
+// whether a row's Feature ended as the outcome says. The outcomes are Build words, so a row that names its latest Build (`data-lstate`, the state its Last Build cell says) is held to that word: the filter never hides a row whose Last Build reads Handed back, nor shows one that reads Failed under Handed back. A row with no Build to name (a Feature of another repo) falls back to its Standing: Draft opened is a draft pull request opened, so the row stands in Pull request or Merged.
 function outcomeOf(row: HTMLElement, outcome: string) {
 	const d = row.dataset;
-	if (outcome === 'completed') return (d.state === 'pull' || d.state === 'merged') && !d.failed;
+	if (outcome === 'any') return true;
+	// the outcome's key is the Build state's own name
+	if (d.lstate !== undefined) return d.lstate === outcome;
+	if (outcome === 'draftOpened') return (d.state === 'pull' || d.state === 'merged') && !d.failed;
 	if (outcome === 'failed') return !!d.failed;
-	if (outcome === 'waiting') return d.state === 'waiting';
+	if (outcome === 'handedBack') return d.state === 'waiting';
 	return true;
 }
 function applyTable() {

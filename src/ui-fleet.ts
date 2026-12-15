@@ -366,7 +366,7 @@ function saidHtml(b: Build, sameAs: number | null): Html {
 // What a running Build's cost cell says while nothing is on its ledger and no Transcript gives an estimate: a cost not known yet, never a cost of nothing
 const NOT_KNOWN_YET = html`<span class="none" title="Not known until its first Session ends">—</span>`;
 
-// One Build in its Feature's history: what kind it was, its state (the latest's mark ringed, as in the run of marks), its base, when it began, how long it ran, its cost, what it did or why it ended, and its links; a pull request link only where a newer Build has not shown the same one
+// One Build in its Feature's history: what kind it was, its state (the latest's mark underlined, as in the run of marks), its base, when it began, how long it ran, its cost, what it did or why it ended, and its links; a pull request link only where a newer Build has not shown the same one
 function buildRow(
 	{ repo, build: b, troubles }: Line,
 	sameAs: number | null,
@@ -429,7 +429,7 @@ const BUILD_COLUMNS = [
 // The most Builds a Feature's run of marks draws; the earlier ones are counted before it
 const RUN_MARKS = 12;
 
-// A Feature's Builds as a run of their state marks, oldest first and the latest ringed, each opening the Logbook at that Build, so the person reads how its Builds went before opening it; one Build draws its one mark, so the column is never blank. The marks are out of the Tab order, as the opened Builds hold the same links, each a stop of its own.
+// A Feature's Builds as a run of their state marks, oldest first and the latest underlined, each opening the Logbook at that Build, so the person reads how its Builds went before opening it; one Build draws its one mark, so the column is never blank. The marks are out of the Tab order, as the opened Builds hold the same links, each a stop of its own.
 function runHtml(s: Shelved): Html {
 	const book = logbookHref(s.repo, s.latest.build.feature);
 	const oldest = [...s.lines].reverse();
@@ -460,13 +460,14 @@ export const plainlyAgrees = (state: BuildState, p: Placed): boolean =>
 	(state === 'draftOpened' && p.standing === 'pull' && p.because === 'openDraft');
 
 // A line's Standing in its word, or "Not on the Board" for a Feature on no Mat, then why it stands there in Muted after a middle dot, wherever that does not follow plainly from its latest Build's state; the reason wraps under the word where the cell is narrow, never cut off
-function standingHtml(state: BuildState, p: Placed, input: FleetInput): Html {
+function standingHtml(state: BuildState, p: Placed, input: FleetInput, facts: Html): Html {
 	const word = p.standing === null ? NOT_ON_BOARD : input.standingWords[p.standing];
 	const why =
 		p.standing !== null && plainlyAgrees(state, p)
 			? html``
 			: html` <small class="sreason">· ${escape(reasonText(p))}</small>`;
-	return html`<span class="sword">${escape(word)}</span>${why}`;
+	// what stands in a pull request's way comes straight after the word, so the person reads it before the prose
+	return html`<span class="sword">${escape(word)}</span>${facts}${why}`;
 }
 
 // When a line's latest Build ended, as the When column says it: for one that ended today, how long ago, which the page counts in the browser as it does a pull request's, with the day and time in its tooltip; for one that ended before today, the day and time
@@ -574,6 +575,13 @@ function featureLines(
 	const { standing } = place;
 	// in Pull request, what stands in its pull request's way, by its mark, as the other views draw it
 	const facts = standing === 'pull' ? (repo.pullFactsOf?.(b.feature) ?? []) : [];
+	const factsHtml =
+		facts.length === 0
+			? html``
+			: html` <span class="pfs">${joinHtml(
+					facts.map((k) => factChip(k)),
+					html` `
+				)}</span>`;
 	const title = titleOf(b.feature, b.title, input);
 	const book = logbookHref(repo, b.feature);
 	const count = s.lines.length === 1 ? html`1 Build` : html`${s.lines.length} Builds`;
@@ -660,14 +668,7 @@ function featureLines(
 		html`<td class="col-id">${idLink(b.feature, input.links)}</td>`,
 		html`<td class="col-title"><div class="cell">${nameHtml(b.feature, b.title, input, book)}${subtitle}</div></td>`,
 		html`<td class="col-run">${runHtml(s)}</td>`,
-		html`<td${said === null ? (stepsStand ? ' class="col-steps"' : '') : ' class="col-state"'}>${said === null ? (stepsStand ? steps : html``) : standingHtml(b.state, said, input)}${
-			facts.length === 0
-				? html``
-				: html` <span class="pfs">${joinHtml(
-						facts.map((k) => factChip(k)),
-						html` `
-					)}</span>`
-		}</td>`,
+		html`<td${said === null ? (stepsStand ? ' class="col-steps"' : '') : ' class="col-state"'}>${said === null ? (stepsStand ? steps : html``) : standingHtml(b.state, said, input, factsHtml)}${said === null ? factsHtml : html``}</td>`,
 		html`<td class="col-time">${time}</td>`,
 		cost,
 		context === null
@@ -775,9 +776,10 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 	);
 	return joinHtml([
 		html`<section class="fleetstrip" aria-label="Fleet health"><div class="stats">`,
-		// the switches filter by the latest Build, never by the Standing, and their lead-in says so
-		html`<div class="ftoggles" role="group" aria-label="Show only the Features that"><span class="chips-label" title="${escape(AXIS_WORDS.build)}">Latest Build:</span>`,
+		// to look at reads the Standing and the Builds both, so it stands before the lead-in; the two switches after it filter by the latest Build alone, and their lead-in says so
+		html`<div class="ftoggles" role="group" aria-label="Show only the Features that">`,
 		html`<button type="button" class="stat look" data-stat="lookat" data-flook aria-pressed="false"${look > 0 ? ' data-ask' : ''} title="Features in Your move, or whose latest Build Failed, or that are Stuck or Costly"><span>to look at</span> <b>${look > 0 ? html`<i class="held-mark" aria-hidden="true"></i>` : html``}${look}</b></button>`,
+		html`<span class="chips-label" title="${escape(AXIS_WORDS.build)}">Latest Build:</span>`,
 		toggle('building', html`building now`),
 		toggle('queued', html`queued`),
 		html`</div><div class="facts">`,

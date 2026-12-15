@@ -150,7 +150,8 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet .buildrun a.bhit:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .fleet .buildrun .bmark { margin-right: 0; }
 .fleet .buildrun small { margin: 0 3px 0 7px; }
-.fleet .buildrun [data-last] .bmark { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+.fleet .buildrun [data-last] .bmark { position: relative; }
+.fleet .buildrun [data-last] .bmark::after, .fleet table.builds tr[data-last] td.col-bstate .bmark::after { background: var(--ink); border-radius: 1px; bottom: -4px; content: ""; height: 1.5px; left: -1px; position: absolute; right: -1px; }
 .fleet tbody tr.fbuilds, .fleet tbody tr.fbuilds:hover { background: var(--bg); }
 .fleet tr.fbuilds > td { padding: var(--space-0_5) var(--space-2_5) var(--space-3) 44px; white-space: normal; }
 .fleet table.builds th { border-bottom-color: var(--line); padding-top: var(--space-1); }
@@ -170,8 +171,8 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleet table.builds > thead th:nth-child(8) { width: 8rem; }
 .fleet table.builds td:is(.col-kind, .col-bstate, .col-base) { overflow: hidden; text-overflow: ellipsis; }
 .fleet table.builds td.col-links .cell { flex-wrap: wrap; row-gap: 0; }
-/* the latest Build's row rings its state mark, as the run of marks rings the latest */
-.fleet table.builds tr[data-last] td.col-bstate .bmark { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+/* the latest Build's row underlines its state mark in Ink, as the run of marks underlines the latest: a ring would share the red Pull checks fact's silhouette */
+.fleet table.builds tr[data-last] td.col-bstate .bmark { position: relative; }
 .fleet .same { color: var(--muted); font-style: normal; }
 .fleet table.builds td.col-outcome .cell.ended { align-items: flex-start; flex-direction: column; gap: var(--space-0_5); padding-block: 3px; }
 /* where a Failed or Handed back Build ended, beside its reason; book.css scopes the Logbook's copy */

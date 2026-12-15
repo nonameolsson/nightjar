@@ -510,7 +510,7 @@ describe('Today', () => {
 		expect(done).not.toContain('data-id="2"');
 		// Done's own line names it by its id, linked to its row in Your move, and the page script shows it when it sits inside the window
 		expect(done).toContain(
-			`<p class="meta said" data-done-yours hidden><a class="open" href="#yrow-2" data-to="yrow-2" data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden>#2</a> <span data-yours-verb>is</span> in Your move</p>`
+			`<p class="meta said" data-done-yours hidden><a class="open" href="#yrow-2" data-to="yrow-2" title="Feature #2: Alerts" data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden>#2</a> <span data-yours-verb>is</span> in Your move</p>`
 		);
 		expect(done).toContain('<i class="tally" data-done-count>2</i>');
 		// the link lands on the row it names

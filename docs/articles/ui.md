@@ -98,14 +98,16 @@ A Build's mark is a line shape, never a filled one, so a filled shape always mea
 | Build state | Mark | Standings it can lead to |
 |---|---|---|
 | Queued | three dots in a row | **Queue** while it carries the Go |
-| Building | an open ring | **Building** while a Slot holds it |
+| Building | an open arc | **Building** while a Slot holds it |
 | Handed back | a return arrow | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
 | Draft opened | an arrow up from a line | **Pull request** while its draft is open; **Merged** once it merges; **Waiting on you** when a Signal asks for you and no pull request is open; **Queue** once it carries the Go; **Shelf** once its pull request closed unmerged |
 | Failed | a cross | **Waiting on you** while it has no Go; **Queue** once it carries the Go; **Pull request** when a Signal asks for you and its pull request is open; **Merged** once its pull request merges |
 | Stopped | a short bar | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
-| Paused | two bars | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+| Paused | two strokes | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
 
 The Fleet's lines say the same of each Feature, with the rule that put it where it stands ([What a line shows](fleet.md#what-a-line-shows)).
+
+The Table's Outcome filter reads the same Last Build word as its rows do: **Draft opened**, **Failed** or **Handed back** shows the rows whose Last Build says so, whatever Mat they stand in.
 
 **The Shelf** holds your open Features with no Signal yet, newest first, up to 50. An item with no Tickets is marked as a Lone issue. If a Tracker read fails, the page keeps the last lists and marks their age. With no network, it says which host it couldn't reach.
 

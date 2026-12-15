@@ -8,7 +8,7 @@ The Fleet lists each Feature still in play: one whose latest Build Failed, was H
 
 A line names two states. A Build says how Nightjar's last piece of work on a Feature ended. The Standing says where the Feature is now, and is its Mat on the Board. Point at the **Latest Build** or **Standing** column head to read this again.
 
-- **Marks.** Each mark in the run is one Build, oldest first, the latest ringed, in the line shape and colour of its state: **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** and **Paused**, as the Logbook names them ([What each Build state leads to](#what-each-build-state-leads-to) draws each). A Feature with one Build draws one mark. The marks link to each Build in the Logbook but stay out of the Tab order, as the opened Builds hold the same links.
+- **Marks.** Each mark in the run is one Build, oldest first, the latest underlined, in the line shape and colour of its state: **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** and **Paused**, as the Logbook names them ([What each Build state leads to](#what-each-build-state-leads-to) draws each). A Feature with one Build draws one mark. The marks link to each Build in the Logbook but stay out of the Tab order, as the opened Builds hold the same links.
 - **Builds history.** Open a line (the arrow at its start) to read its Builds newest first, each with how long it ran (`<1m`, `3m 20s`, `41m`) and the reason it ended. A reason a newer Build gave again reads "Same reason as the 3rd Build". A Build that Failed or was Handed back also links to the Session that ended it and its last unrecovered failure, such as "Ended in a fix round, at Tool call 214 (check red)" ([Where a Build ended](logbook.md#where-a-build-ended)). The pull request is linked once, on the newest Build that shows it.
 - **When.** How long ago the latest Build ended, if it ended today (the time is in its tooltip); the day and time for an earlier one; how long it has run, for one that is Building.
 - **Standing.** Shown only where it says more than the state beside it, so a Queued Build of a Feature in the Queue, or a Building one in Building, leaves it blank. While a Build runs a Workflow, the line names its Step and where that is among them, such as "lint-fix, Step 1 of 3", under Standing.
@@ -28,12 +28,12 @@ A Build's mark is a line shape, never a filled one, so a filled shape always mea
 | Build state | Mark | Standings it can lead to |
 |---|---|---|
 | Queued | three dots in a row | **Queue** while it carries the Go |
-| Building | an open ring | **Building** while a Slot holds it |
+| Building | an open arc | **Building** while a Slot holds it |
 | Handed back | a return arrow | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
 | Draft opened | an arrow up from a line | **Pull request** while its draft is open; **Merged** once it merges; **Waiting on you** when a Signal asks for you and no pull request is open; **Queue** once it carries the Go; **Shelf** once its pull request closed unmerged |
 | Failed | a cross | **Waiting on you** while it has no Go; **Queue** once it carries the Go; **Pull request** when a Signal asks for you and its pull request is open; **Merged** once its pull request merges |
 | Stopped | a short bar | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
-| Paused | two bars | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+| Paused | two strokes | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
 
 ## Why a Build ended, and what to do
 
@@ -53,7 +53,7 @@ Where more than one Feature in play shares a Cause and each offers Give the Go, 
 
 ## The health strip and filters
 
-The strip at the top counts the Features **to look at**, **building now** or **queued**. **To look at** is the Features in Your move, those whose latest Build Failed, and those that are Stuck or Costly; it is not the header's "your move", which counts what waits on you. Each count is a switch, drawn as a chip, that shows only those Features; press more than one and the lines of each show. The switches read the latest Build, never the Standing, and their lead-in says so: **Latest Build:**.
+The strip at the top counts the Features **to look at**, **building now** or **queued**. **To look at** is the Features in Your move, those whose latest Build Failed, and those that are Stuck or Costly; it is not the header's "your move", which counts what waits on you. Each count is a switch, drawn as a chip, that shows only those Features; press more than one and the lines of each show. **To look at** stands first, as it reads the Standing too. The two switches after it, **building now** and **queued**, read the latest Build alone, and the lead-in before them says so: **Latest Build:**.
 
 A Feature is to look at when it waits on you as Today's Your move counts it (in Waiting on you, which a Stop or a Take over puts it in, or in a pull request that asks more of you than a review), when its latest Build Failed and it is not back in the Queue, or when it is Stuck or Costly. Its line is washed: red for a Failed Build, amber otherwise.
 

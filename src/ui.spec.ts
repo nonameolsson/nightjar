@@ -2875,7 +2875,7 @@ describe('nightjar ui Table', () => {
 			item('chip', k)
 		);
 		let focused: string | null = null;
-		const picks = ['any', 'completed', 'failed', 'waiting'].map((k) => ({
+		const picks = ['any', 'draftOpened', 'failed', 'handedBack'].map((k) => ({
 			...item('pick', k),
 			focus: () => {
 				focused = k;
@@ -3033,9 +3033,9 @@ describe('nightjar ui Table', () => {
 		const buttons = [...group.matchAll(/data-pick="(\w+)">([^<]*)</g)];
 		expect(buttons.map((m) => `${m[1] ?? ''}:${m[2] ?? ''}`)).toEqual([
 			'any:Any',
-			'completed:Draft opened',
+			'draftOpened:Draft opened',
 			'failed:Failed',
-			'waiting:Handed back'
+			'handedBack:Handed back'
 		]);
 		expect(group).toContain('class="chips-label">Outcome</span>');
 		// they are buttons, so a keyboard reaches and presses them
@@ -3088,6 +3088,35 @@ describe('nightjar ui Table', () => {
 		again.load();
 		expect(ids(again)).toEqual(['32']);
 		expect(again.picks.map((p) => p.dataset['on'])).toEqual(['false', 'false', 'true', 'false']);
+	});
+
+	it('holds a row to its Last Build word when it names one, so the filter and the word beside the row agree', async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		const s = sandbox(page, {});
+		const row = (id: string) =>
+			defined(
+				s.rows().find((r) => r.dataset['id'] === id),
+				`row ${id}`
+			);
+		// 31 stands in Pull request with a draft, yet its Last Build says Handed back (ADR 0039); 3 and 32 wait on the person, yet their Last Build says Failed
+		row('31').dataset['lstate'] = 'handedBack';
+		row('3').dataset['lstate'] = 'failed';
+		row('32').dataset['lstate'] = 'failed';
+		s.load();
+		const ids = () =>
+			s
+				.rows()
+				.filter((r) => !r.hidden)
+				.map((r) => r.dataset['id']);
+		s.click(defined(s.picks[3], 'Handed back'), 'pick');
+		expect(ids()).toEqual(['31']);
+		s.click(defined(s.picks[2], 'Failed'), 'pick');
+		expect(ids()).toEqual(['3', '32']);
+		// Draft opened is no row's Last Build here, so none shows, though 31 stands in Pull request
+		s.click(defined(s.picks[1], 'Draft opened'), 'pick');
+		expect(ids()).not.toContain('31');
 	});
 
 	it('ignores a stored outcome it does not know, and one stored by an older page', async () => {
@@ -3196,7 +3225,7 @@ describe('nightjar ui last seven days', () => {
 
 	it('links each count of Features to the Table, and the dollars to nothing', () => {
 		const week = weekOf();
-		for (const pick of ['completed', 'failed', 'waiting'])
+		for (const pick of ['draftOpened', 'failed', 'handedBack'])
 			expect(week).toMatch(new RegExp(`<a class="count" href="#panels" data-goto="${pick}">`));
 		expect(week.match(/<a /g)).toHaveLength(3);
 		// each link says what the Table will show, which is not the week's alone
@@ -8618,8 +8647,8 @@ describe('a pull request’s facts on every view', () => {
 		const view = readFactory(root, { alive: () => true, now: () => at });
 		const page = renderPanels(root, view, NO_LINKS, undefined, false, undefined, code);
 		// with no Tracker read the page does not know its Signal, so its open draft places it
-		expect(standingCell(page, '7')).toContain(
-			'<td class="col-state"><span class="sword">Pull request</span> <small class="sreason">· its draft is open and nothing waits on it</small>'
+		expect(standingCell(page, '7')).toMatch(
+			/^<td class="col-state"><span class="sword">Pull request<\/span>(?: <span class="pfs">[^]*?<\/span>)? <small class="sreason">· its draft is open and nothing waits on it<\/small>/
 		);
 	});
 
@@ -8656,8 +8685,8 @@ describe('a pull request’s facts on every view', () => {
 		};
 		const view = readFactory(root, { alive: () => true, now: () => at });
 		const page = renderPanels(root, view, NO_LINKS, tracker, false, undefined, code);
-		expect(standingCell(page, '7')).toContain(
-			'<span class="sword">Pull request</span> <small class="sreason">· it carries needs a person and its pull request is open</small>'
+		expect(standingCell(page, '7')).toMatch(
+			/<span class="sword">Pull request<\/span>(?: <span class="pfs">[^]*?<\/span>)? <small class="sreason">· it carries needs a person and its pull request is open<\/small>/
 		);
 		expect(standingCell(page, '8')).toBe(
 			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)</small></td>'

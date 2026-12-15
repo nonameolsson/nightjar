@@ -612,12 +612,12 @@ function cards(view: FactoryView, all: Features, lists: Lists): Html {
 	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${view.builtToday}</b></div>${move}</section>`;
 }
 
-// What the Table can be filtered to, in the Build words (Draft opened, Failed, Handed back); the page script reads the keys from here. The key `completed` is a Feature whose latest Build opened a draft, `waiting` one handed back to a person.
+// What the Table can be filtered to, in the Build words (Draft opened, Failed, Handed back); the page script reads the keys from here. A key is the name of the Build state it filters to, and a row is held to its own Last Build (`data-lstate`) so the filter and the word beside the row agree.
 const OUTCOMES = [
 	['any', 'Any'],
-	['completed', 'Draft opened'],
+	['draftOpened', 'Draft opened'],
 	['failed', 'Failed'],
-	['waiting', 'Handed back']
+	['handedBack', 'Handed back']
 ] as const;
 
 // The last seven local days, which the Overview opens with. A count of Features is a link to the Table's outcome filter; the dollars are not, as no Feature is one.
@@ -630,14 +630,14 @@ function week(view: FactoryView): Html {
 		html`<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">`,
 		count(
 			w.completed,
-			'completed',
+			'draftOpened',
 			html`opened a draft`,
 			html`every Feature that opened a draft, from any day`
 		),
 		count(w.failed, 'failed', html`failed`, html`every Feature that failed, from any day`),
 		count(
 			w.handed,
-			'waiting',
+			'handedBack',
 			html`handed back`,
 			html`every Feature that was handed back, from any day`
 		),
@@ -3116,7 +3116,7 @@ const doneInYours = (c: PullCard) => {
 	const at = html` data-at="${escape(c.since)}" data-done="opened" data-yours hidden`;
 	return c.id === ''
 		? html`<span${at}>a pull request</span>`
-		: html`<a class="open" href="#${yourRowId(c.id)}" data-to="${yourRowId(c.id)}"${at}>#${escape(c.id)}</a>`;
+		: html`<a class="open" href="#${yourRowId(c.id)}" data-to="${yourRowId(c.id)}" title="${escape(`Feature #${c.id}${c.title === undefined || c.title === '' ? '' : `: ${c.title}`}`)}"${at}>#${escape(c.id)}</a>`;
 };
 
 // The anchor of a Feature's row in Your move, which Done's line links to
@@ -3160,7 +3160,7 @@ function todayDone(all: Features, links: Links): Html {
 		// the pull requests that ask the person for more sit in Your move, with no card here: named by id, each linked to its row there
 		html`<p class="meta said" data-done-yours hidden>${joinHtml(items.filter((i) => !i.row).map((i) => i.html))} <span data-yours-verb>is</span> in Your move</p>${unknown}`,
 		html`<div class="lines">${joinHtml(items.filter((i) => i.row).map((i) => i.html))}<p class="empty" data-done-none hidden>Nothing finished <span data-since>today</span>.</p></div>`,
-		html`<p class="more" data-done-more hidden><a class="count" href="#table" data-goto="completed"></a></p>`,
+		html`<p class="more" data-done-more hidden><a class="count" href="#table" data-goto="draftOpened"></a></p>`,
 		html`</section>`
 	]);
 }
@@ -3493,7 +3493,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		rows.map((r, i) =>
 			joinHtml([
 				i > 0 && rows[i - 1]?.state === r.state ? html`` : groupHead(r.state, i === 0),
-				html`<tr data-state="${r.state}"${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
+				html`<tr data-state="${r.state}"${r.card.lastBuild === undefined ? html`` : html` data-lstate="${r.card.lastBuild.state}"`}${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
 				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><i class="gm" title="${escape(label(r.state))}"></i><span class="sr">${escape(label(r.state))}: </span><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${lastBuildHtml(r.card, links, 'span')}</div></td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell">${moverCell(r)}<span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.progress === null || r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div>${rowLinks(r)}</td></tr>`
 			])
 		)

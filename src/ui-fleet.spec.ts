@@ -772,7 +772,8 @@ describe('the Fleet', () => {
 		});
 		const cell = /<td class="col-state">[^]*?<\/td>/.exec(lineOf(await get(), '12'))?.[0] ?? '';
 		expect(cell).toMatch(
-			/^<td class="col-state"><span class="sword">Pull request<\/span> <small class="sreason">· its draft is open and nothing waits on it<\/small> <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span><\/td>$/
+			// what stands in the pull request's way comes straight after the word, before the prose of why
+			/^<td class="col-state"><span class="sword">Pull request<\/span> <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span> <small class="sreason">· its draft is open and nothing waits on it<\/small><\/td>$/
 		);
 	});
 
@@ -833,8 +834,9 @@ describe('the Fleet', () => {
 		world();
 		await open();
 		const page = await get();
-		expect(page).toContain(
-			'<div class="ftoggles" role="group" aria-label="Show only the Features that"><span class="chips-label" title="How Nightjar&#39;s last piece of work on this Feature ended">Latest Build:</span><button'
+		// to look at reads the Standing too, so it stands before the lead-in; the Build switches follow it
+		expect(page).toMatch(
+			/<div class="ftoggles" role="group" aria-label="Show only the Features that"><button[^>]*data-stat="lookat"[\s\S]*?<\/button><span class="chips-label" title="How Nightjar&#39;s last piece of work on this Feature ended">Latest Build:<\/span><button[^>]*data-stat="building"/
 		);
 		expect(page).toContain(
 			'<th title="How Nightjar&#39;s last piece of work on this Feature ended">Latest Build</th>'
