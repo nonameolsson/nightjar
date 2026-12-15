@@ -44,9 +44,9 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 | Held for safety | purple | Tripwire, Secret found |
 | Cause unknown | grey | a hand-back with no Cause recorded |
 
-Each row shows the Cause's icon, the Feature, and the Cause's name. Open the drawer for what to do: it starts with one sentence of your move, then the whole reason and the Next step.
+Each row shows the Cause's icon, the Feature, the Cause's name and, after it, one sentence of what to do. Click anywhere on the row to open the drawer, with the whole reason and the Next step.
 
-Point at a row, or tab to it, to show its buttons (on a touch screen they always show):
+Each row's buttons, at its right end:
 
 | Cause | Buttons |
 |---|---|
@@ -69,7 +69,7 @@ A Feature waiting for another Feature to merge always offers Give the Go, and it
 
 ### Done today
 
-**Done today** counts the pull requests opened and merged today, and lists each with its Logbook, time and cost.
+**Done today** lists the pull requests opened and merged today, each with its pull request, its Logbook, and its time and cost. Its count is of the rows it lists. A pull request opened today that waits on you is listed in Your move instead, and the line under the heading says how many.
 
 ### The run's header
 

@@ -100,9 +100,14 @@ declare var refreshDrawer: (() => void) | undefined;
 	if (panels)
 		panels.addEventListener('click', (e) => {
 			const target = e.target;
-			const button =
-				target instanceof Element ? target.closest<HTMLElement>('button[data-feature]') : null;
-			if (button) void openFeature(button);
+			if (!(target instanceof Element)) return;
+			const button = target.closest<HTMLElement>('button[data-feature]');
+			if (button) return void openFeature(button);
+			// a Your move row opens its drawer from anywhere but its links and buttons, as its hover fills the whole row; a drag that selected text is no click
+			const row = target.closest('article.yrow');
+			if (!row || target.closest('a, button') || String(getSelection() ?? '') !== '') return;
+			const title = row.querySelector<HTMLElement>('button[data-feature]');
+			if (title) void openFeature(title);
 		});
 	const closer = dialog.querySelector('[data-close]');
 	if (closer) closer.addEventListener('click', () => dialog.close());

@@ -1946,13 +1946,10 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		// other needs info leaves its Cause's move off its row, saying its Cause's label
-		expect(
-			rowOf('Imports')
-				.split('</article>')[0]
-				?.replace(/ title="[^"]*"/g, '')
-		).not.toContain('Answer the questions');
-		expect(rowOf('Imports')).toContain('<b class="clabel">Question to answer</b>');
+		// other needs info says its Cause's label, then its Cause's move after it, so it reads without a tooltip
+		expect(rowOf('Imports')).toContain(
+			'<b class="clabel">Question to answer</b> <span class="cmove">Answer the questions on the Tracker, then give the Go again.</span>'
+		);
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
@@ -6748,7 +6745,7 @@ describe('nightjar ui Logbook page', () => {
 		const list = drawn().split('<ol class="book" aria-label="Logbook">')[1] ?? '';
 		const [, build = '', fix = ''] = list.split('<li class="session">');
 		expect(build).toContain(
-			'<dt>Refused</dt><dd><code>Bash: npm test -- src/a.spec.ts</code> <span class="hint">'
+			'<dt>Refused</dt><dd><code>Bash: npm test -- src/a.spec.ts</code> <span class="cmove">'
 		);
 		expect(build).toContain('<code>allowedCommands</code>');
 		expect(fix).not.toContain('<dt>Refused</dt>');
