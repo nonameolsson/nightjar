@@ -121,6 +121,17 @@ describe('the section keeps to the Ticket contract', () => {
 		expect(section).toContain('Lone issue');
 	});
 
+	it('says a sub-issue is its Feature`s Ticket and never builds on its own', () => {
+		expect(section).toContain(
+			"A sub-issue (on Azure DevOps, a child work item) is its Feature's Ticket and builds only with that Feature's Go"
+		);
+		expect(section).toContain(
+			'link work meant to build on its own with a blocking link ("blocked by" links) or a mention instead'
+		);
+		const onAzure = renderAgentSection(azure('User Story'));
+		expect(onAzure).toContain('with a blocking link (Predecessor links) or a mention instead');
+	});
+
 	it('says how to work on a draft Nightjar opened', () => {
 		expect(section).toContain("don't post plain reply comments");
 		expect(section).toContain('Choice letter');
