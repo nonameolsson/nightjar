@@ -177,6 +177,33 @@ describe('GitHubCodeHost feedback', () => {
 		const pullNine = { number: 9, html_url: 'u', head: { sha: 'abc' } };
 		const { gh } = fakeGh(
 			on('GET', 'repos/o/r/pulls/9/comments', () => ok([wholeFile])),
+			// the thread of the comment is open
+			on('POST', 'graphql', () =>
+				ok({
+					data: {
+						viewer: { login: 'ann' },
+						repository: {
+							pullRequest: {
+								reviewThreads: {
+									pageInfo: { hasNextPage: false, endCursor: null },
+									nodes: [
+										{
+											id: 'T1',
+											isResolved: false,
+											comments: {
+												totalCount: 1,
+												nodes: [
+													{ fullDatabaseId: '5', author: { login: 'ann' }, body: 'Whole file.' }
+												]
+											}
+										}
+									]
+								}
+							}
+						}
+					}
+				})
+			),
 			on('GET', 'repos/o/r/issues/9/comments', () => ok([])),
 			on('GET', 'repos/o/r/pulls/9/reviews', () => ok([])),
 			on('GET', 'repos/o/r/pulls/9', () => ok(pullNine)),
@@ -217,6 +244,145 @@ describe('GitHubCodeHost feedback', () => {
 		// a list of exactly one full page is read on to its empty next page
 		expect(pages('/pulls/1/reviews')).toBe(2);
 		expect(pages('/check-runs')).toBe(2);
+	});
+
+	describe('in a resolved Review thread', () => {
+		it("leaves out the comment that starts it and each reply, and nothing outside it, until it's reopened", async () => {
+			const { github, host, pull } = await world();
+			github.grant('bob', 'write');
+			const start = github.lineComment(pull.id, {
+				login: 'bob',
+				body: 'Rename.',
+				path: 'a',
+				line: 1
+			});
+			const reply = github.replyTo(start, 'bob', 'Fixed in abc1234.');
+			const open = github.lineComment(pull.id, {
+				login: 'bob',
+				body: 'Not this.',
+				path: 'a',
+				line: 2
+			});
+			const talk = github.say(pull.id, 'bob', 'Why a loop?').id;
+			const review = github.review(pull.id, { login: 'bob', body: 'Needs a test.' });
+			const ids = async () => (await host.feedback(pull)).map((f) => f.id).sort();
+			const all = [start, reply, open, talk]
+				.map((n) => idOf('comment', n))
+				.concat(idOf('review', review))
+				.sort();
+			expect(await ids()).toEqual(all);
+
+			github.resolve(reply);
+			expect(await ids()).toEqual(
+				[open, talk]
+					.map((n) => idOf('comment', n))
+					.concat(idOf('review', review))
+					.sort()
+			);
+
+			github.reopen(start);
+			expect(await ids()).toEqual(all);
+		});
+
+		it('finds a resolved thread on a later page of the threads', async () => {
+			const { github, host, pull } = await world();
+			github.threadsPage = 1;
+			github.grant('bob', 'write');
+			const first = github.lineComment(pull.id, { login: 'bob', body: 'One.', path: 'a', line: 1 });
+			const second = github.lineComment(pull.id, {
+				login: 'bob',
+				body: 'Two.',
+				path: 'a',
+				line: 2
+			});
+			const third = github.lineComment(pull.id, {
+				login: 'bob',
+				body: 'Three.',
+				path: 'a',
+				line: 3
+			});
+			github.resolve(third);
+			expect((await host.feedback(pull)).map((f) => f.id)).toEqual([
+				idOf('comment', first),
+				idOf('comment', second)
+			]);
+		});
+
+		// pull request #9 over stubbed calls: its line comments and its comments in the conversation as given, and GraphQL's answer as given
+		const stubbed = (
+			lines: readonly object[],
+			talk: readonly object[],
+			graphql: Parameters<typeof on>[2]
+		) => {
+			const pullNine = { number: 9, html_url: 'u', head: { sha: 'abc' } };
+			const { gh } = fakeGh(
+				on('GET', 'repos/o/r/pulls/9/comments', () => ok(lines)),
+				on('POST', 'graphql', graphql),
+				on('GET', 'repos/o/r/issues/9/comments', () => ok(talk)),
+				on('GET', 'repos/o/r/pulls/9/reviews', () => ok([])),
+				on('GET', 'repos/o/r/pulls/9', () => ok(pullNine)),
+				on('GET', 'repos/o/r/commits/abc/check-runs', () => ok({ check_runs: [] })),
+				on('GET', 'repos/o/r/collaborators/ann/permission', () => ok({ permission: 'write' }))
+			);
+			return new GitHubCodeHost('o/r', gh, noGit);
+		};
+		const said = (id: number, extra: object = {}) => ({
+			id,
+			body: 'Rename.',
+			user: { login: 'ann' },
+			created_at: '2026-10-30T09:00:00Z',
+			author_association: 'OWNER',
+			...extra
+		});
+		const BAD_CREDENTIALS = failed('gh: Bad credentials (HTTP 401)');
+
+		it('reads the conversation while GraphQL fails, when no line comment needs a thread judged', async () => {
+			const host = stubbed([], [said(7)], BAD_CREDENTIALS);
+			expect((await host.feedback({ id: 9, url: 'u' })).map((f) => f.id)).toEqual(['comment:7']);
+		});
+
+		// GitHub's review comment ids are past what GraphQL's 32-bit `databaseId` holds, so the thread names them by `fullDatabaseId`, a string
+		it('leaves out a comment in a resolved thread whose id is past 32 bits', async () => {
+			const big = 3_000_000_001;
+			const host = stubbed(
+				[said(big, { path: 'src/a.ts', line: 3 })],
+				[],
+				ok({
+					data: {
+						viewer: { login: 'ann' },
+						repository: {
+							pullRequest: {
+								reviewThreads: {
+									pageInfo: { hasNextPage: false, endCursor: null },
+									nodes: [
+										{
+											id: 'T1',
+											isResolved: true,
+											comments: {
+												totalCount: 1,
+												nodes: [
+													{ fullDatabaseId: String(big), author: { login: 'ann' }, body: 'Rename.' }
+												]
+											}
+										}
+									]
+								}
+							}
+						}
+					}
+				})
+			);
+			expect(await host.feedback({ id: 9, url: 'u' })).toEqual([]);
+		});
+
+		it('fails as a failed read of the comments does when GraphQL cannot say which threads are resolved', async () => {
+			const host = stubbed([said(5, { path: 'src/a.ts', line: 3 })], [], BAD_CREDENTIALS);
+			await expect(host.feedback({ id: 9, url: 'u' })).rejects.toThrow(
+				new GitHubFailure(
+					'gh could not list the line threads of pull request #9: gh: Bad credentials (HTTP 401)'
+				)
+			);
+		});
 	});
 
 	it('names the call that failed', async () => {

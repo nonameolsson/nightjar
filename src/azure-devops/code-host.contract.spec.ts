@@ -250,7 +250,15 @@ const azureReposCodeHost = (referencesAs: ReferencesAs) => async () => {
 		},
 		bench: {
 			give: (pull: Pull, given: Given) => Promise.resolve(giveOnAzure(ado, pull, given)),
-			thread: (pull: Pull, id: string) => Promise.resolve(ado.repliesIn(pull.id, threadOf(id)))
+			thread: (pull: Pull, id: string) => Promise.resolve(ado.repliesIn(pull.id, threadOf(id))),
+			resolve: (pull: Pull, id: string) => {
+				ado.resolveThread(pull.id, threadOf(id));
+				return Promise.resolve();
+			},
+			reopen: (pull: Pull, id: string) => {
+				ado.reopenThread(pull.id, threadOf(id));
+				return Promise.resolve();
+			}
 		},
 		reviews: azureReposReviews(ado),
 		evidence: {

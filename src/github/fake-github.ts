@@ -440,6 +440,25 @@ export class FakeGitHub {
 		this.diffs.set(number, files);
 	}
 
+	// A person resolves the line thread that holds comment `comment`, the one that starts it or a reply, as the button on the pull request does; Nightjar's own resolutions are listed in `resolutions` and a person's are not.
+	resolve(comment: number): void {
+		this.resolved.add(this.threadStart(comment));
+	}
+
+	// A person reopens a resolved line thread, by any comment in it.
+	reopen(comment: number): void {
+		this.resolved.delete(this.threadStart(comment));
+	}
+
+	// The id of the comment that starts the thread of line comment `comment`.
+	private threadStart(comment: number): number {
+		const found = this.lineCommentAt(comment);
+		if (found === undefined) {
+			throw new Error(`the fake GitHub has no line comment ${String(comment)}`);
+		}
+		return found.inReplyTo ?? found.id;
+	}
+
 	// The line threads on pull request `number`, oldest first.
 	lineThreads(number: number): LineThread[] {
 		const on = this.lineComments.filter((c) => c.pull === number);
@@ -1190,6 +1209,13 @@ export class FakeGitHub {
 			return failed(`gh: Could not resolve to a PullRequest with the number of ${String(number)}.`);
 		}
 		const all = this.lineThreads(number);
+		// the ids of a thread's comments, oldest first, as lineThreads lists them
+		const idsIn = (first: number) => [
+			first,
+			...this.lineComments
+				.filter((c) => c.pull === number && c.inReplyTo === first)
+				.map((c) => c.id)
+		];
 		const from = typeof cursor === 'string' ? Number(cursor) : 0;
 		const listed = all.slice(from, from + this.threadsPage);
 		const end = from + listed.length;
@@ -1205,9 +1231,12 @@ export class FakeGitHub {
 								isResolved: t.resolved,
 								comments: {
 									totalCount: t.comments.length,
-									nodes: t.comments
-										.slice(0, 100)
-										.map((c) => ({ author: { login: c.login }, body: c.body }))
+									nodes: t.comments.slice(0, 100).map((c, i) => ({
+										// a BigInt, which GitHub's GraphQL sends as a string
+										fullDatabaseId: String(idsIn(t.id)[i]),
+										author: { login: c.login },
+										body: c.body
+									}))
 								}
 							}))
 						}

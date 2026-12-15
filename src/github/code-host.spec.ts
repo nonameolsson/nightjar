@@ -1210,6 +1210,31 @@ describe('GitHubCodeHost follows a pull request that changed', () => {
 	});
 });
 
+describe('GitHubCodeHost.feedback and resolved threads', () => {
+	it('leaves out a plain reply in a resolved Review thread and reads it again once reopened', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.grant('bea', 'write');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		const pull = await host.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		const start = github.lineComment(pull.id, {
+			login: 'ann',
+			body: `Q?${FOOTER}`,
+			path: 'a',
+			line: 1
+		});
+		const reply = github.replyTo(start, 'bea', 'fixed in abc123');
+		github.resolve(start);
+		expect(await host.feedback(pull)).toEqual([]);
+		github.reopen(reply);
+		expect((await host.feedback(pull)).map((f) => f.id)).toEqual([`comment:${String(reply)}`]);
+	});
+});
+
 // releaseState over the fake GitHub, beyond what the contract suite says: the calls it makes and keeps
 describe('GitHubCodeHost.releaseState', () => {
 	// a pull request on a repo that has one release branch, cut before the pull request merged
