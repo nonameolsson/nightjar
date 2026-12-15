@@ -1,10 +1,9 @@
 // `nightjar doctor`: runs every check, says how to fix each that fails, and lists what it would build.
-import { homedir } from 'node:os';
+import type { Adapters } from './adapters.js';
+import { CONFIG_FILE } from './config.js';
 import { checkMachine, type CheckOptions, type Line, type Ready } from './checks.js';
-import type { Env } from './git.js';
 import { conflictsPass, dryRun, publishPass } from './queue.js';
 import { oneRepo, type RepoReach } from './repo-line.js';
-import { recordedRepos } from './repo-record.js';
 import { say, why } from './say.js';
 
 const MARKS = { ok: 'ok  ', fail: 'FAIL', skip: 'skip', warn: 'warn' } as const;
@@ -22,9 +21,7 @@ export function printLines(lines: readonly Line[]): void {
 export const failures = (lines: readonly Line[]) => lines.filter((l) => l.status === 'fail').length;
 
 // What it would build, answer feedback on, resolve conflicts on and publish, over the Adapters the checks made ready.
-export async function dryRunReady(
-	ready: Pick<Ready, 'adapters' | 'assignee' | 'config'> & { readonly env?: Env }
-) {
+export async function dryRunReady(ready: Pick<Ready, 'adapters' | 'assignee' | 'config'>) {
 	const { adapters, assignee, config } = ready;
 	const own = adapters.repoName;
 	// the repos the run would build in, read as the run reads them (docs/adr/0022)
@@ -34,7 +31,7 @@ export async function dryRunReady(
 			: {
 					own,
 					others: true,
-					recorded: recordedRepos(ready.env?.HOME ?? homedir()).map((r) => r.name)
+					...(adapters.ownerReach === undefined ? {} : { owner: true })
 				};
 	const publish = publishPass(config.publish, adapters.codeHost, config.conflicts);
 	// the pass's own fix never runs in a dry run; only its drafts are listed
@@ -52,9 +49,49 @@ export async function dryRunReady(
 	});
 }
 
+const countOf = (n: number, what: string) => `${String(n)} ${what}${n === 1 ? '' : 's'}`;
+
+// With `tracker.reach` "owner", the line on the Signal labels of each repo of the owner that holds Features (docs/adr/0026): GitHub keeps labels per repo, and a run creates none, so a repo lacking one is where the Go cannot be given yet. A warning, which `nightjar init` run in that repo clears; reading is all this does.
+export async function signalLines(adapters: Adapters): Promise<readonly Line[]> {
+	const { auditSignals, ownerReach } = adapters;
+	if (auditSignals === undefined || ownerReach === undefined) return [];
+	const name = 'Signal labels';
+	try {
+		const { checked, gaps } = await auditSignals();
+		if (gaps.length === 0) {
+			const detail =
+				checked.length === 0
+					? `no repo of ${ownerReach} has a committed ${CONFIG_FILE} yet, so there is none to check`
+					: `every Signal label is on ${countOf(checked.length, 'repo')} of ${ownerReach} with a ${CONFIG_FILE}: ${checked.join(', ')}`;
+			return [{ name, status: 'ok', detail, summary: null }];
+		}
+		const lacking = gaps.map((g) => `${g.repo}: ${g.missing.join(', ')}`).join('\n');
+		return [
+			{
+				name,
+				status: 'warn',
+				detail: `${countOf(gaps.length, 'repo')} of ${ownerReach} with a ${CONFIG_FILE} lack${gaps.length === 1 ? 's' : ''} a Signal label, so the Go cannot be given there yet; run \`nightjar init\` in each to create them:\n${lacking}`,
+				summary: null
+			}
+		];
+	} catch (fault) {
+		return [
+			{
+				name,
+				status: 'warn',
+				detail: `could not read the repos of ${ownerReach}: ${why(fault)}`,
+				summary: null
+			}
+		];
+	}
+}
+
 export async function runDoctor(options: Omit<CheckOptions, 'failFast'>): Promise<number> {
 	const checked = await checkMachine({ ...options, failFast: false });
 	printLines(checked.lines);
+	if (checked.adapters !== null && checked.trackerOk) {
+		printLines(await signalLines(checked.adapters));
+	}
 	const failed = failures(checked.lines);
 	if (checked.ready === null) {
 		const count = failed === 1 ? '1 check' : `${String(failed)} checks`;

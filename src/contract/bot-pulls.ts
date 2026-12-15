@@ -84,6 +84,19 @@ export const botPullsContract: readonly ContractCase<CodeHostHarness>[] = [
 		}
 	),
 
+	botPullsCase(
+		'says whether the base branch holds commits the head lacks, as when a fix reached it after the bot branched',
+		async (subject) => {
+			const { behind } = subject.drafts;
+			// a harness written before `behind` cannot move the base, and its Code host's pull requests count as up to date
+			if (behind === undefined) return;
+			const pull = await subject.opened('dependabot/npm_and_yarn/left-pad-1.1.0');
+			assert.equal((await one(subject, pull)).behind, false);
+			await behind(pull);
+			assert.equal((await one(subject, pull)).behind, true);
+		}
+	),
+
 	botPullsCase('leaves out a closed pull request', async (subject) => {
 		const closed = await subject.opened('dependabot/npm_and_yarn/left-pad-1.1.0');
 		await subject.drafts.closePull(closed);

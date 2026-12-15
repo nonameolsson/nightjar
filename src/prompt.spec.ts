@@ -209,6 +209,63 @@ describe('readBuildAnswer', () => {
 	});
 });
 
+describe('readBuildAnswer alreadyDone', () => {
+	it('reads it as a build that carries its evidence, trimmed', () => {
+		expect(
+			readBuildAnswer({
+				outcome: 'alreadyDone',
+				summary: 'Nothing to do.',
+				evidence: '  src/a.ts:3 holds both criteria\n'
+			})
+		).toEqual({
+			outcome: 'built',
+			summary: 'Nothing to do.',
+			assumptions: [],
+			alreadyDone: 'src/a.ts:3 holds both criteria'
+		});
+	});
+
+	it('is no answer without evidence, so a Session cannot claim the work done and say nowhere', () => {
+		expect(readBuildAnswer({ outcome: 'alreadyDone', summary: 'Done.' })).toBeNull();
+		expect(
+			readBuildAnswer({ outcome: 'alreadyDone', summary: 'Done.', evidence: ' \n' })
+		).toBeNull();
+	});
+
+	it('leaves the evidence off a plain build, whatever it carries', () => {
+		expect(
+			readBuildAnswer({ outcome: 'built', summary: 'done', evidence: 'src/a.ts:3' })
+		).not.toHaveProperty('alreadyDone');
+	});
+
+	it('is an outcome of the schema that needs no evidence to be asked for', () => {
+		expect(BUILD_SCHEMA.properties.outcome.enum).toEqual(['built', 'alreadyDone', 'questions']);
+		expect(BUILD_SCHEMA.required).not.toContain('evidence');
+	});
+
+	it('is in the build rules, as a claim Nightjar checks and not one it trusts', () => {
+		const rules = buildPrompt({
+			feature,
+			ticket: {
+				id: '2',
+				title: 'Share it',
+				body: 'Do it.',
+				open: true,
+				signals: [],
+				blockedBy: []
+			},
+			featureComments: [],
+			ticketComments: [],
+			built: [],
+			allowed: [],
+			check: 'make check'
+		});
+		expect(rules).toContain('outcome "alreadyDone"');
+		expect(rules).toContain('"evidence"');
+		expect(rules).toContain("runs the repo's check on the branch as it stands");
+	});
+});
+
 describe('readBuildAnswer test', () => {
 	it('reads the test a built answer names, trimmed, and drops an empty one', () => {
 		expect(
@@ -656,7 +713,7 @@ describe('the Bash rules every Session prompt carries', () => {
 		const rules = prompt.slice(0, prompt.indexOf(feature.body));
 		expect(rules.split('The commands you may run in Bash:')).toHaveLength(2);
 		expect(rules).toContain(
-			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log and show.'
+			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log, show and ls-tree.'
 		);
 		expect(rules).toContain('one command per Bash call');
 		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
@@ -1127,6 +1184,10 @@ describe('judgePrompt', () => {
 		expect(prompt).not.toContain('**Model:**');
 		expect(prompt).toContain('## Acceptance criteria\n\n- [ ] it is shared');
 	});
+
+	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
+		expect(prompt).toContain('run nothing but git diff, git log, git show and git ls-tree.');
+	});
 });
 
 describe.each([
@@ -1141,6 +1202,10 @@ describe.each([
 		expect(review).toContain(
 			'"person" when fixing it needs a decision or a trade-off that belongs to a person'
 		);
+	});
+
+	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
+		expect(prompt()).toContain('run nothing but git diff, git log, git show and git ls-tree.');
 	});
 });
 

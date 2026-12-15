@@ -37,12 +37,12 @@ const plainRead = (args: readonly string[]): string | null => {
 
 export function conditionalGh(gh: GhRunner, maxKept = MAX_KEPT): GhRunner {
 	const kept = new Map<string, Kept>();
-	return async (args) => {
+	return async (args, env) => {
 		const path = plainRead(args);
-		if (path === null) return gh(args);
+		if (path === null) return gh(args, env);
 		const before = kept.get(path);
 		const asked = before === undefined ? [] : ['-H', `If-None-Match: ${before.etag}`];
-		const got = await gh(['api', '-i', ...asked, path]);
+		const got = await gh(['api', '-i', ...asked, path], env);
 		const answer = split(got.out);
 		if (answer === null) return got;
 		kept.delete(path);

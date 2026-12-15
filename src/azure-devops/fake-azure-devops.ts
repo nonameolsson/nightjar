@@ -517,6 +517,14 @@ export class FakeAzureDevOps {
 		this.replacePull({ ...this.pullRequestAt(id), isDraft: false });
 	}
 
+	// the head commits the base branch has moved past, which `diffs/commits` puts behind; a push moves the pull request to a commit that is not
+	private readonly behindHeads = new Set<string>();
+
+	// The base branch gains a commit the pull request's latest push lacks.
+	fallBehind(id: number): void {
+		this.behindHeads.add(this.headOf(id));
+	}
+
 	// The pull request comes from a fork of the repo.
 	fork(id: number): void {
 		this.pullRequestAt(id);
@@ -1195,7 +1203,11 @@ export class FakeAzureDevOps {
 				const held =
 					this.heads.get(base) === target ||
 					(this.branchCommits.get(base) ?? []).some((c) => c.sha === target);
-				return json(200, { aheadCount: held ? 0 : 1, behindCount: 0, commonCommit: BASE_COMMIT });
+				return json(200, {
+					aheadCount: held ? 0 : 1,
+					behindCount: this.behindHeads.has(target) ? 1 : 0,
+					commonCommit: BASE_COMMIT
+				});
 			}
 			default: {
 				this.query(

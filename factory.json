@@ -41,7 +41,9 @@
 			"type": "botPulls",
 			"branchPrefixes": ["dependabot/"],
 			"cron": "15 * * * *",
-			"template": "bot-pull"
+			"template": "bot-pull",
+			"go": true,
+			"owner": "nonameolsson"
 		}
 	},
 	"defaultWorkflow": "ui-evidence",

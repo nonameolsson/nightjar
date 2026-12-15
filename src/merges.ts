@@ -176,7 +176,7 @@ async function endWait(
 	if (!assignees.some((a) => samePerson(a, deps.person))) return 'alone';
 	let body: string | null = null;
 	if (tracker.statusNote !== undefined) {
-		body = statusNoteOf(await tracker.comments(feature), await me())?.body ?? null;
+		body = statusNoteOf(await tracker.comments(feature), await me(), tracker.owner)?.body ?? null;
 		const current = body === null ? null : readStatusNote(body, m.mergedAt).current;
 		if (current?.state === 'merged' && body?.includes(m.pull.url) === true) return 'alone';
 		// a note newer than the merge is a later run's last word, unless that run held the Feature in a Slot when the merge was first seen: its note was written without knowing of the merge

@@ -124,6 +124,27 @@ export default defineConfig(
 		}
 	},
 	{
+		// a spec never times the code with the wall clock: Vitest does not time out a slow synchronous spec, so such a check is flaky (CODING_STANDARDS.md, "Specs read no host state")
+		files: ['**/*.spec.ts'],
+		rules: {
+			'no-restricted-properties': [
+				'error',
+				{
+					object: 'performance',
+					property: 'now',
+					message:
+						'A spec does not time the code. Give it the input that hung the old code, in a worker under the spec timeout.'
+				},
+				{
+					object: 'process',
+					property: 'hrtime',
+					message:
+						'A spec does not time the code. Give it the input that hung the old code, in a worker under the spec timeout.'
+				}
+			]
+		}
+	},
+	{
 		files: ['**/*.js'],
 		...ts.configs.disableTypeChecked
 	}

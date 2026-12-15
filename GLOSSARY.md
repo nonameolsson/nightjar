@@ -26,6 +26,10 @@ _Avoid_: sub-issue, task, story
 What a Ticket must hold to be built: its blocking links and its acceptance criteria, and optionally Model and Effort lines that override the repo's defaults, and a Takes line.
 _Avoid_: ticket format, template
 
+**Already done**:
+The outcome a build Session gives, beside `built` and `questions`, when the branch already does everything its Ticket asks, because an earlier Ticket of the Feature did it. It names the acceptance criteria that hold and where, as its evidence. Nightjar checks the claim: when its own check is green on the branch as it stands, the Ticket counts as built, recorded as a commit with no change in it that carries the usual `Factory-Ticket` and `Factory-Session` trailers, the summary and the evidence. With the check red, the fix rounds run and the Ticket is never marked built on no change.
+_Avoid_: skipped, no-op, nothing to do
+
 **Assumption**:
 A choice a Session made where its Ticket left the answer open, and built on rather than asking: one plain sentence naming the choice, and why when it is not obvious. It is not a restatement of what was built (that is the summary), and not a question (that is outcome `questions`, which builds nothing). A Session with none reports none. Kept in the Ticket's commit message and listed, by Ticket, in the draft pull request's body.
 _Avoid_: decision, judgement call, note, caveat
@@ -166,7 +170,7 @@ One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Build
 _Avoid_: column, swimlane
 
 **Today**:
-The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and its action), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and move, and its action), Running (the builds in flight and the Queue), and Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself).
 _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 
 **Egg**:

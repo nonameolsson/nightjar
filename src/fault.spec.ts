@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	BuildFault,
 	faultAsk,
+	faultCause,
 	passingFault,
 	placeText,
 	stackOf,
@@ -9,6 +10,7 @@ import {
 	type FaultPlace
 } from './fault.js';
 import { faultStep } from './next-step.js';
+import { PassingFault } from './passing-fault.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { waitingCommentText } from './status-note.js';
 
@@ -46,6 +48,14 @@ describe('passingFault', () => {
 	it('reads a BuildFault by the fault inside it', () => {
 		const run = { place: { kind: 'review' } as const, tickets: [], session: null, pull: null };
 		expect(passingFault(new BuildFault(new Error('socket hang up'), run))).toBe(true);
+	});
+
+	it("takes an Adapter's PassingFault as passing whatever it says, inside a BuildFault too", () => {
+		const fault = new PassingFault('GitHub refused to get an installation token: HTTP 403');
+		const run = { place: { kind: 'pull' } as const, tickets: [], session: null, pull: null };
+		expect(passingFault(fault)).toBe(true);
+		expect(passingFault(new BuildFault(fault, run))).toBe(true);
+		expect(faultCause(new BuildFault(fault, run), run.place)).toBe('passing');
 	});
 });
 

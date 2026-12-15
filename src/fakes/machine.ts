@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readlinkSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
@@ -22,6 +23,7 @@ issue() { printf '{"number":%s,"title":"%s","body":"## Acceptance criteria\\n- [
 feature() { printf '{"number":1,"title":"One escape","body":"%s","state":"open","labels":[{"name":"%s"}],"assignees":[{"login":"%s"}],"user":{"login":"ann"},"created_at":"2026-10-30T08:00:00Z","sub_issues_summary":{"total":1}}' "@{FAKE_GH_FEATURE_BODY}" "@{FAKE_GH_FEATURE_LABEL:-factory-go}" "@{FAKE_GH_FEATURE_ASSIGNEE:-ann}"; }
 for a in "$@"; do case "$a" in
   user) echo '{"login":"ann"}'; exit 0 ;;
+  repos/o/r) echo '{"full_name":"o/r"}'; exit 0 ;;
   repos/o/r/labels) echo '{}'; exit 0 ;;
   repos/o/r/issues\?*) echo "[$(feature)]"; exit 0 ;;
   repos/o/r/issues/1) feature; exit 0 ;;
@@ -209,4 +211,53 @@ export function machine(without: readonly (Tool | SandboxTool)[] = []): Machine 
 		readConfig: (): unknown => JSON.parse(readFileSync(file, 'utf8')),
 		remove: () => rmSync(base, { recursive: true, force: true })
 	};
+}
+
+// The https address a Nightjar App's push of o/r goes to (src/github/code-host.ts).
+const APP_PUSH_URL = 'https://github.com/o/r.git';
+
+// Wraps the machine's git to note each push, with the header git's environment carries for it, and to send a push to o/r's https address to `origin` instead, so a run with a Nightjar App pushes to the machine's own bare repo. A git url rewrite would do that too, but Nightjar refuses a push whose address git rewrites. Gives the pushes noted so far, one per line.
+export function recordPushes(m: Machine, origin: string): () => string[] {
+	const bin = join(m.base, 'bin');
+	const real = readlinkSync(join(bin, 'git'));
+	// the symlink goes first, as writing through it would overwrite the real git
+	rmSync(join(bin, 'git'));
+	const pushes = join(m.base, 'git-pushes.txt');
+	writeFileSync(pushes, '');
+	script(
+		bin,
+		'git',
+		String.raw`#!/bin/bash
+if [ "$1" != push ]; then exec ${real} "$@"; fi
+echo "$* | $GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0 | $GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1" >> "${pushes}"
+args=()
+for a in "$@"; do
+  if [ "$a" = "${APP_PUSH_URL}" ]; then args+=("${origin}"); else args+=("$a"); fi
+done
+exec ${real} "@{args[@]}"`
+	);
+	return () => readFileSync(pushes, 'utf8').trim().split('\n');
+}
+
+// GitHub's App endpoints for a process run on the machine, which has no `request` seam: a module for node's `--import` that answers them, and passes every other fetch on. The App is `nightjar-ann`, installed on o/r as installation 42, and its token `ghs_cli` expires in 2100, long after any run, so no clock of the machine matters. Gives the `NODE_OPTIONS` that load it.
+export function fakeGitHubApp(m: Machine): string {
+	const preload = join(m.base, 'github-app.mjs');
+	writeFileSync(
+		preload,
+		[
+			'const real = globalThis.fetch;',
+			'globalThis.fetch = async (url, init) => {',
+			'  const { host, pathname } = new URL(String(url));',
+			'  if (host !== "api.github.com") return real(url, init);',
+			'  const json = (status, body) => new Response(JSON.stringify(body), { status });',
+			'  if (pathname === "/app") return json(200, { slug: "nightjar-ann" });',
+			'  if (pathname === "/repos/o/r/installation") return json(200, { id: 42 });',
+			'  if (pathname === "/app/installations/42/access_tokens") {',
+			'    return json(201, { token: "ghs_cli", expires_at: "2100-01-01T00:00:00Z" });',
+			'  }',
+			'  return json(404, { message: "Not Found" });',
+			'};'
+		].join('\n')
+	);
+	return `--import ${preload}`;
 }

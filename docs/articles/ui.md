@@ -44,9 +44,9 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 | Held for safety | purple | Tripwire, Secret found |
 | Cause unknown | grey | a hand-back with no Cause recorded |
 
-Each row shows the Cause's icon, the Feature, and the Cause's name. Open the drawer for what to do: it starts with one sentence of your move, then the whole reason and the Next step.
+Each row shows the Cause's icon, the Feature, the Cause's name and, after it, one sentence of what to do. Click anywhere on the row to open the drawer, with the whole reason and the Next step.
 
-Point at a row, or tab to it, to show its buttons (on a touch screen they always show):
+Each row's buttons, at its right end:
 
 | Cause | Buttons |
 |---|---|
@@ -69,7 +69,7 @@ A Feature waiting for another Feature to merge always offers Give the Go, and it
 
 ### Done today
 
-**Done today** counts the pull requests opened and merged today, and lists each with its Logbook, time and cost.
+**Done today** lists the pull requests opened and merged today, each with its pull request, its Logbook, and its time and cost. Its count is of the rows it lists. A pull request opened today that waits on you is listed in Your move instead, and the line under the heading says how many.
 
 ### The run's header
 
@@ -97,13 +97,17 @@ Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card
 
 A card's mark says where each Ticket stands: a filled disc is **built**, a turning one is **building**, an amber one **needs a person**, and an empty slot is **waiting**. An arrow beside it says who moves next: **you** or **Nightjar**.
 
-A card that has built shows a **Steps bar**, one segment per part of the build: **passed**, **passed after a retry or a round**, **failed**, **running**, **stopped the build**, **not reached** and **not needed**. Each segment's tooltip names it.
+A card that has built shows a **Steps bar**, one segment per part of the build: **passed**, **passed after a retry or a round**, **failed**, **running**, **stopped the build**, **not reached** and **not needed**. Each segment's tooltip names it, and the part running now is named after the bar, such as `Tickets now`.
+
+### A Waiting on you card
+
+A Waiting on you card leads with its Cause, what it stopped on and the Next step, then the one button that makes the move: Answer for a question, Give the Go for a problem on the machine. Click the Feature's title to open the drawer. **what to do** opens the steps on the Tracker, in your repo's Signal names.
 
 ### A Pull request row
 
 A Pull request card shows the Feature, whether it is a draft, its worst fact from the Code host (see [the marks](#the-marks-of-a-pull-request)), and how long ago it opened. Open pull request is a link under it. Everything else is in its drawer: every fact from the Code host, its Tickets, its Steps bar and its cost.
 
-A Feature handed back while its pull request is open stays here, not in Waiting on you, since the pull request is where you act ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)). Its card leads with its Cause and one line of why, such as `2 Open issues (Standards, Spec)`, then its buttons. Waiting on you's count adds it, as `+1 handed back, in Pull request`.
+A Feature handed back while its pull request is open stays here, not in Waiting on you, since the pull request is where you act ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)). Its card leads with its Cause and one line of why, such as `2 Open issues (Standards, Spec)`, with its buttons at the end of its first line. A pull request that asks more of you than a review, such as a conflict, red Pull checks or a request for changes, is marked the same way, with its Cause and what to do, as Today counts it in Your move. Waiting on you's head counts both, as `+2 waiting on you, in Pull request`.
 
 ## The Table
 

@@ -230,6 +230,12 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/url\((?!"data:)/);
 	});
 
+	it('cuts the repo named after a title with an ellipsis, in one line', () => {
+		expect(STYLE).toMatch(
+			/\.listrepo \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/
+		);
+	});
+
 	it("sets a Helper's Moves apart with a tint, not a side stripe", () => {
 		expect(STYLE).toMatch(/^\.tx-helper \{[^}]*background: color-mix/m);
 		expect(STYLE).toMatch(/^\.log \.call > \.helper \{[^}]*background: color-mix/m);
@@ -331,9 +337,9 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toMatch(/^p\.waits\b/m);
 	});
 
-	it('sets a Shelf card’s date apart from its Give the Go, and a Pull request card’s link apart from its time, on the Board and on Today', () => {
+	it('sets a Shelf card’s date apart from its Give the Go, a Waiting on you card’s actions apart from each other, and a Pull request card’s link apart from its time, on the Board and on Today', () => {
 		expect(STYLE).toContain(
-			'.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3);'
+			'.mat:is([data-state="shelf"], [data-state="waiting"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3);'
 		);
 		// the time and cost stay together when they wrap under the link
 		expect(STYLE).toContain('.entry.pull .clock > span { white-space: nowrap; }');
@@ -555,7 +561,7 @@ describe('the page stylesheet', () => {
 		expect(touch).toContain(
 			'.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }'
 		);
-		expect(touch).toMatch(/\.days > summary \{ min-height: 44px; \}/);
+		expect(touch).toMatch(/\.days > summary, button\.why \{ min-height: 44px; \}/);
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
 	});
 
@@ -656,17 +662,25 @@ describe('the page stylesheet', () => {
 		expect(Object.keys(tokens('light')).length).toBeGreaterThan(10);
 	});
 
-	it('reads a handed-back Pull request row its Cause before its action at every width, and leaves no separator in its status line', () => {
+	it('puts a handed-back Pull request row’s actions where a Waiting on you row has them, and leaves no separator in its status line', () => {
 		const areas =
 			/\.mat\[data-state="pull"\] \.entry\.handed[^{]*\{[^}]*grid-template-areas: "who" "now" "under" "clock"/g;
-		// the stacked Board, and the wide Board's columns and the narrow screen
-		expect(STYLE.match(areas)?.length).toBeGreaterThanOrEqual(3);
+		// the wide Board's columns and the narrow screen put them under its Cause, as a Waiting on you row's; the stacked Board keeps them at the end of its first line, as a Waiting on you row does (Laws of UX: Law of Similarity)
+		expect(STYLE.match(areas)?.length).toBe(2);
 		expect(STYLE).not.toMatch(/\.facts\.status[^{]*::before/);
 		expect(STYLE).toMatch(/\.ask-mark \{[^}]*background: var\(--ask\)[^}]*rotate\(45deg\)/);
 	});
 
 	it('gives an empty Mat half a column on the wide Board, so the Mats that hold Features get the room', () => {
-		expect(STYLE).toContain('.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; }');
+		expect(STYLE).toContain(
+			'.mat:not([data-folded="true"]):not(:has(.entry)) { flex-grow: 0.5; max-width: 16rem; min-width: 9rem; }'
+		);
+	});
+
+	it('stops a Mat at a reading width on the wide Board, so one or two open Mats do not stretch across the panel', () => {
+		expect(STYLE).toMatch(
+			/\.mat \{ flex: 1 1 0; margin-bottom: 0; max-width: 32rem; min-width: 15rem; \}/
+		);
 	});
 
 	it("slides the drawer out faster than in, and leaves a Mat's fold to the page script, with no view transition", () => {
@@ -752,11 +766,11 @@ describe('the page stylesheet', () => {
 			);
 	});
 
-	it("shows a Your move row's actions only while it is pointed at or holds focus, and always on a touch screen", () => {
-		// opacity, not display, so Tab still reaches a hidden action and shows it
-		expect(STYLE).toContain(
-			'@media (hover: hover) { .yrow .act { opacity: 0; transition: opacity 120ms ease-out; } .yrow:is(:hover, :focus-within) .act { opacity: 1; } }'
-		);
+	it("shows a Your move row's actions at rest, says its Cause's move in Muted, and makes the whole row the target", () => {
+		// no button is found only by pointing at its row
+		expect(STYLE).not.toContain('.yrow .act { opacity: 0;');
+		expect(STYLE).toContain('.yrow .move .cmove { color: var(--muted);');
+		expect(STYLE).toContain('.yrow { cursor: pointer; }');
 		// on a phone the icon and title take a line, then the Cause, then its actions under it
 		expect(STYLE).toContain('.yrow { grid-template-areas: "ico who" ". move" ". act";');
 	});

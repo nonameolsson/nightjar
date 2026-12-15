@@ -100,8 +100,12 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	// factory.json's setup command ran in a new worktree
 	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
 	z.object({ kind: z.literal('ticketStarted') }),
-	// the Ticket's one commit on the branch
-	z.object({ kind: z.literal('ticketBuilt'), commit: z.string() }),
+	// the Ticket's one commit on the branch; `alreadyDone` when that commit has no change in it, because the branch already did the Ticket's work and the check was green on it
+	z.object({
+		kind: z.literal('ticketBuilt'),
+		commit: z.string(),
+		alreadyDone: z.literal(true).optional()
+	}),
 	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it. `workflow` names the Workflow whose `takes` gave the Ticket its Takes; left out when the Ticket's own line did.
 	z.object({
 		kind: z.literal('take'),
@@ -239,6 +243,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the Tracker refused to put the Nightjar mark on the Feature, or with `on` set to `pull` the Code host refused it on the Feature's draft pull request, `why`; the build went on, and the next touch tries it again. It is no owed write.
 	z.object({ kind: z.literal('markFailed'), why: z.string(), on: z.literal('pull').optional() }),
+	// the Code host refused to ask the owner `reviewer` for a review of the Feature's draft pull request, `why`, when the draft opened or when Publish took it out of draft (docs/adr/0051); the build went on. It is no owed write and no fault.
+	z.object({
+		kind: z.literal('reviewRequestFailed'),
+		reviewer: z.string(),
+		when: z.enum(['opened', 'published']),
+		why: z.string()
+	}),
 	// the Tracker refused to write the Feature's Standing, or the entry's Ticket's, `standing`, to its own status (factory.json's `issueStatus`, docs/adr/0043), `why`; the build went on, and the next change of Standing writes it again. It is no owed write.
 	z.object({
 		kind: z.literal('mirrorFailed'),

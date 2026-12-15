@@ -181,8 +181,9 @@ function applyToday() {
 	}
 	const count = opened + merged;
 	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
+	// the count is of the rows the band heads; those in Your move are said in its line
 	const tally = band.querySelector('[data-done-count]');
-	if (tally) tally.textContent = String(count);
+	if (tally) tally.textContent = String(cards);
 	const said = band.querySelector('[data-done-said]');
 	if (said) said.textContent = doneText(opened, merged, yours);
 	const none = band.querySelector<HTMLElement>('[data-done-none]');

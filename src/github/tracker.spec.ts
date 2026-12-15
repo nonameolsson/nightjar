@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { fromAny } from '@total-typescript/shoehorn';
+import { FOOTER } from '../footer.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from '../signals.js';
-import type { MirroredStanding } from '../tracker.js';
-import { GitHubFailure } from './api.js';
+import { STATUS_MARKER, type MirroredStanding } from '../tracker.js';
+import { GitHubFailure, type GhRunner } from './api.js';
 import { failed, fakeGh, ok, on } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
 import { sourceMarker } from '../template.js';
@@ -834,6 +835,62 @@ describe('GitHubTracker', () => {
 	});
 });
 
+describe('GitHubTracker under a Nightjar App', () => {
+	const BOT = 'nightjar-ann[bot]';
+	const NOTE = `${STATUS_MARKER}\n**Building**: Ticket 1 of 1: Share the escape${FOOTER}`;
+	// o/r with issue #1, where each call carries the App's token, so GitHub authors its writes as the bot
+	const world = (trusted?: readonly string[]) => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.asApp(BOT);
+		github.issue({ title: 'One escape', body: '', state: 'open', labels: [], assignees: ['ann'] });
+		const gh: GhRunner = (args, env) => github.gh(args, { ...env, GH_TOKEN: 'ghs_1' });
+		const acting = () => Promise.resolve(BOT);
+		const t = new GitHubTracker(
+			'o/r',
+			gh,
+			DEFAULT_SIGNAL_NAMES,
+			trusted,
+			'nightjar',
+			acting,
+			'ann'
+		);
+		return { github, t };
+	};
+
+	it("acts as the App's bot, for the owner config.json names", async () => {
+		const { t } = world();
+		expect(await t.me()).toBe(BOT);
+		expect(t.owner).toBe('ann');
+	});
+
+	it("posts the App's own Status note beside the owner's from before the App, never editing the owner's, and edits its own after", async () => {
+		const { github, t } = world();
+		github.say(1, 'ann', NOTE);
+		await t.statusNote('1', `${STATUS_MARKER}\n**Merged**: first${FOOTER}`);
+		await t.statusNote('1', `${STATUS_MARKER}\n**Merged**: second${FOOTER}`);
+		const comments = await t.comments('1');
+		expect(comments.map((c) => [c.author, c.body])).toEqual([
+			['ann', NOTE],
+			[BOT, `${STATUS_MARKER}\n**Merged**: second${FOOTER}`]
+		]);
+	});
+
+	it("never trusts the App's bot as a person, whatever its access or the trusted list", async () => {
+		for (const trusted of [undefined, ['ann', BOT]]) {
+			const { github, t } = world(trusted);
+			github.grant('ann', 'write');
+			github.grant(BOT, 'write');
+			github.say(1, BOT, 'Words of its own.');
+			github.say(1, 'ann', 'Mine.');
+			expect((await t.comments('1')).map((c) => [c.author, c.trusted])).toEqual([
+				[BOT, false],
+				['ann', true]
+			]);
+			expect(await t.trusts(BOT)).toBe(false);
+		}
+	});
+});
+
 describe('GitHubTracker explorations', () => {
 	const explore = (number: number, over: Record<string, unknown> = {}) =>
 		rawIssue(number, {
@@ -981,6 +1038,116 @@ describe('GitHubTracker referenced', () => {
 		const { tracker: t } = world('See #2.');
 		await expect(t.referenced('77', 5)).rejects.toThrow(GitHubFailure);
 		await expect(t.referenced('PROJ-1', 5)).rejects.toThrow(GitHubFailure);
+	});
+});
+
+// tracker.reach "owner" (docs/adr/0026): the issues of every repo of o, its own repo's by number and another's as owner/name#N.
+describe('GitHubTracker across the repos of its owner', () => {
+	const owned = () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const t = new GitHubTracker(
+			'o/r',
+			github.gh,
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			'owner'
+		);
+		return { github, other: github.other('o/other'), elsewhere: github.other('p/x'), t };
+	};
+	const go = (title: string) => ({
+		title,
+		body: 'b',
+		state: 'open' as const,
+		labels: ['factory-go'],
+		assignees: ['ann']
+	});
+
+	it("lists the person's Features of every repo of the owner in one call, and none of another owner's", async () => {
+		const { github, other, elsewhere, t } = owned();
+		github.issue(go('Home one'));
+		other.issue(go('Other one'));
+		elsewhere.issue(go('Not ours'));
+		const before = github.calls.length;
+		const listed = await t.assignedFeatures('ann');
+		expect(listed.map((f) => [f.id, f.title])).toEqual([
+			['1', 'Home one'],
+			['o/other#1', 'Other one']
+		]);
+		expect(github.calls.slice(before).map((c) => c.path)).toEqual(['issues']);
+		expect(t.livesIn('o/other#1')).toBe('o/other');
+		expect(t.livesIn('1')).toBe('o/r');
+	});
+
+	it('reads, signals and comments on an issue of another repo in that repo, naming its Tickets there', async () => {
+		const { other, t } = owned();
+		const id = other.issue(go('Other one'));
+		const ticket = other.issue({ ...go('Its Ticket'), labels: ['ready-for-agent'] });
+		other.addSubIssue(id, ticket);
+		expect((await t.feature('o/other#1')).title).toBe('Other one');
+		expect((await t.tickets('o/other#1')).map((x) => x.id)).toEqual(['o/other#2']);
+		expect(await t.standing('o/other#2')).toMatchObject({ parent: 'o/other#1' });
+		await t.addSignal('o/other#1', 'working');
+		await t.comment('o/other#1', 'On it.');
+		expect(other.labelsOf(id)).toContain('agent-working');
+		expect(other.said(id)).toEqual(['On it.']);
+		expect(t.reference('o/other#2').text).toBe('o/other#2');
+		expect(t.reference('2').text).toBe('#2');
+	});
+
+	it('trusts a comment by write access to the repo the issue lives in', async () => {
+		const { github, other, t } = owned();
+		const id = other.issue(go('Other one'));
+		other.grant('bob', 'write');
+		github.grant('carol', 'write');
+		other.say(id, 'bob', 'from bob');
+		other.say(id, 'carol', 'from carol');
+		expect((await t.comments('o/other#1')).map((c) => [c.author, c.trusted])).toEqual([
+			['bob', true],
+			['carol', false]
+		]);
+	});
+
+	it('names the Feature it opened when GitHub refuses to put it under the Sweep, so a run again does not open a second unseen', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const other = github.other('o/other');
+		const refusing: GhRunner = (args) =>
+			args.some((a) => a.endsWith('/sub_issues'))
+				? Promise.resolve(failed('gh: Server Error (HTTP 502)'))
+				: github.gh(args);
+		const t = new GitHubTracker(
+			'o/r',
+			refusing,
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			'owner'
+		);
+		const sweep = github.issue({ ...go('The Sweep'), body: '**Repos:** other', labels: [] });
+		await expect(
+			t.createFeatureUnder(String(sweep), {
+				title: 'Use the logger: other',
+				body: '**Repo:** other\n\nb'
+			})
+		).rejects.toThrow(/opened o\/other#1 but could not make it a sub-issue of #1 \(.*HTTP 502.*\)/);
+		expect(other.seen(1).title).toBe('Use the logger: other');
+	});
+
+	it("refuses an id of another owner's repo", async () => {
+		const { t } = owned();
+		await expect(t.feature('p/x#1')).rejects.toThrow(
+			/an issue of p, and this run reads the repos of o alone/
+		);
+	});
+
+	it('reads a qualified id as no issue number with reach "repo"', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const t = new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		await expect(t.feature('o/other#1')).rejects.toThrow(/is no GitHub issue number/);
 	});
 });
 

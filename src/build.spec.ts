@@ -30,7 +30,8 @@ import {
 	pullFixLimits,
 	type Deps,
 	type NoteWrite,
-	type Setup
+	type Setup,
+	writeMergedNote
 } from './build.js';
 import {
 	buildOne,
@@ -88,7 +89,7 @@ import {
 	ticketStep
 } from './next-step.js';
 import { pauseWords } from './limit.js';
-import { STATE_WORDS, untilText } from './status-note.js';
+import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
@@ -136,8 +137,13 @@ type Act =
 	| 'lasting'
 	| 'lasting-other'
 	| 'empty'
+	// says the branch already does what the Ticket asks, with its evidence, and writes no file
+	| 'already'
 	// fails for a lasting reason whose message holds the output the agent printed
 	| 'noisy';
+
+// What the scripted agent gives as evidence when it says the branch already does what a Ticket asks.
+const ALREADY_EVIDENCE = 'src/escape.ts:3 exports escapeHtml, and src/escape.spec.ts holds it';
 
 // One piece of work the build loop asked the Coding agent for.
 type Work =
@@ -506,7 +512,7 @@ function deps(world: World): Deps {
 					const act = world.acts[n] ?? 'build';
 					// a note's Session may write only its note
 					const file = req.output === 'note' ? `docs/research/${n}.md` : `ticket-${n}.txt`;
-					if (act !== 'empty') write(world, req.at.folder, file);
+					if (act !== 'empty' && act !== 'already') write(world, req.at.folder, file);
 					for (const more of world.writes[n] ?? []) write(world, req.at.folder, more);
 					const { sessionId } = req;
 					if (act === 'ask') {
@@ -564,6 +570,7 @@ function deps(world: World): Deps {
 						...(pages === undefined ? {} : { pages }),
 						...(assumptions === undefined ? {} : { assumptions }),
 						...(shows === undefined ? {} : { tests: shows }),
+						...(act === 'already' ? { alreadyDone: ALREADY_EVIDENCE } : {}),
 						sessionId,
 						costUsd: 3
 					};
@@ -1900,6 +1907,113 @@ describe('buildFeature', () => {
 		});
 	});
 
+	describe("the owner's review of Nightjar's draft pull request (docs/adr/0051)", () => {
+		// the signed-in `ann` is the App's bot here, acting for `maya`
+		const underApp = (world: World): World => {
+			world.tracker.actFor('maya');
+			return world;
+		};
+
+		it('asks the owner for a review when the draft opens, and not again when a later build updates it', async () => {
+			const world = underApp(makeWorld());
+			await buildFeature(deps(world), setup(world), '1');
+			const [pull] = world.host.pulls;
+			expect(world.host.reviewRequests).toEqual([{ pull: pull?.id, reviewer: 'maya' }]);
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.host.pulls).toHaveLength(1);
+			expect(world.host.reviewRequests).toHaveLength(1);
+		});
+
+		it('asks nobody without an App, where the signed-in person is the owner', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.host.pulls).toHaveLength(1);
+			expect(world.host.reviewRequests).toEqual([]);
+		});
+
+		it('writes a refusal to the Logbook and says it, and the build ends as it would have without the request', async () => {
+			const plain = underApp(makeWorld());
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = underApp(makeWorld());
+			const said: string[] = [];
+			world.host.refuseReviews = 'Review cannot be requested from pull request author';
+			const got = await buildFeature(
+				{ ...deps(world), say: (line) => said.push(line) },
+				setup(world),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: expected.kind });
+			expect(world.host.pulls.map((p) => p.body)).toEqual(plain.host.pulls.map((p) => p.body));
+			expect(world.tracker.signalsOf('1')).toEqual(plain.tracker.signalsOf('1'));
+			expect(world.logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toMatchObject([
+				{
+					feature: '1',
+					reviewer: 'maya',
+					when: 'opened',
+					why: 'Review cannot be requested from pull request author'
+				}
+			]);
+			expect(said).toContain(
+				`#1: could not ask maya to review ${world.host.pulls[0]?.url ?? ''}: Review cannot be requested from pull request author`
+			);
+			expect(world.logbook.all().filter((e) => e.kind === 'owed')).toEqual([]);
+		});
+
+		it('pauses the run on a Rate limit, as any other write does, and writes no refusal', async () => {
+			const world = underApp(makeWorld());
+			world.host.requestReview = () => Promise.reject(new RateLimit("GitHub's rate limit"));
+			const got = await buildFeature(deps(world), setup(world), '1');
+			expect(got.kind).toBe('paused');
+			expect(world.logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toEqual([]);
+		});
+
+		it('builds exactly as before on a Code host that has no requestReview', async () => {
+			const plain = makeWorld();
+			const expected = await buildFeature(deps(plain), setup(plain), '1');
+
+			const world = underApp(makeWorld());
+			const { requestReview: _gone, ...older } = world.host;
+			const got = await buildFeature({ ...deps(world), codeHost: older }, setup(world), '1');
+			expect(got).toMatchObject({ kind: expected.kind });
+			expect(world.host.pulls).toEqual(plain.host.pulls);
+			expect(world.host.reviewRequests).toEqual([]);
+			expect(world.logbook.all().filter((e) => e.kind === 'reviewRequestFailed')).toEqual([]);
+		});
+
+		describe('the comment that says a Feature waits on its owner', () => {
+			it('opens with an @mention of the owner under an App, and the Status note mentions no one', async () => {
+				const world = underApp(makeWorld());
+				world.acts['3'] = 'ask';
+				await buildFeature(deps(world), setup(world), '1');
+				const comment = world.tracker.said('1')[0] ?? '';
+				expect(comment.startsWith('@maya **Waiting on you**: ')).toBe(true);
+				expect(world.tracker.note('1')).toContain('**Waiting on you**');
+				expect(world.tracker.note('1')).not.toContain('@');
+			});
+
+			it('mentions the owner in a Ticket’s question too', async () => {
+				const world = underApp(makeWorld());
+				world.acts['3'] = 'ask';
+				await buildFeature(deps(world), setup(world), '1');
+				expect(world.tracker.said('3')[0]).toMatch(
+					/^(<!-- [^\n]* -->\n)?@maya \*\*Waiting on you\*\*/
+				);
+			});
+
+			it('mentions no one without an App', async () => {
+				const world = makeWorld();
+				world.acts['3'] = 'ask';
+				await buildFeature(deps(world), setup(world), '1');
+				expect(world.tracker.said('1')[0]).toContain('**Waiting on you**');
+				expect(world.tracker.said('1').join('\n')).not.toContain('@');
+				expect(world.tracker.said('3').join('\n')).not.toContain('@');
+			});
+		});
+	});
+
 	describe("the Standing mirrored to the Tracker's own status, with issueStatus on", () => {
 		const on = (world: World): Deps => ({ ...deps(world), issueStatus: true });
 		const written = (world: World) => world.tracker.mirrored.map((m) => `${m.id} ${m.standing}`);
@@ -1962,6 +2076,21 @@ describe('buildFeature', () => {
 			const got = await buildFeature(on(world), setup(world), '9');
 			expect(got).toMatchObject({ kind: 'pull', built: ['9'] });
 			expect(written(world)).toEqual(['9 building', '9 pull']);
+		});
+
+		it('names a Feature of another repo by its own id in what it says, with no second #', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: 'o/other#9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone\n\n**Model:** opus',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			const said: string[] = [];
+			await buildFeature({ ...on(world), say: (l) => said.push(l) }, setup(world), 'o/other#9');
+			expect(said.some((l) => l.startsWith('o/other#9 Fix the typo: building on'))).toBe(true);
+			expect(said.some((l) => l.includes('#o/other#9'))).toBe(false);
 		});
 
 		it('writes queue once to a Lone issue it hands back, with the Feature’s waiting', async () => {
@@ -2131,6 +2260,26 @@ describe('buildFeature', () => {
 				}
 			};
 		}
+
+		it('says what the opening of its worktree set aside, under the Feature', async () => {
+			const world = makeWorld();
+			const d = deps(world);
+			const said: string[] = [];
+			const got = await buildFeature(
+				{
+					...d,
+					say: (line) => said.push(line),
+					openWorktree: (root, worktrees, branch, baseBranch, env, say) => {
+						say?.('/w/x was no git worktree, so it is set aside as /w/.set-aside/x');
+						return d.openWorktree(root, worktrees, branch, baseBranch, env, say);
+					}
+				},
+				setup(world),
+				'1'
+			);
+			expect(got).toBeDefined();
+			expect(said).toContain('#1: /w/x was no git worktree, so it is set aside as /w/.set-aside/x');
+		});
 
 		const WAITS_LINE =
 			'- #2 Share the function: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.';
@@ -2541,7 +2690,13 @@ describe('buildFeature', () => {
 				feature: '1',
 				ticket: null,
 				why: 'it built nothing',
-				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false }),
+				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+					waiting: [
+						{ id: '2', title: 'Share the function', why: 'needs info' },
+						{ id: '3', title: 'Use it in marks', why: 'blocked by', blocker: '2' }
+					],
+					red: false
+				}),
 				// the Feature waits on its Ticket's questions, so its Cause is theirs
 				cause: 'question'
 			}
@@ -2706,7 +2861,7 @@ describe('buildFeature', () => {
 			ticket: null,
 			why: 'the check fails after #2',
 			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-				waiting: true,
+				waiting: [{ id: '3', title: 'Use it in marks', why: 'not reached' }],
 				red: true,
 				check: { command: 'make check', branch: 'factory/1-one-escape' }
 			}),
@@ -2715,6 +2870,11 @@ describe('buildFeature', () => {
 		});
 		expect(handedCauses(world).at(-1)).toBe('check');
 		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
+		// #3 was only not reached: it needs nothing from a person, so the step sends no one to its comments
+		const comment = world.tracker.said('1')[0] ?? '';
+		expect(comment).not.toContain('Deal with');
+		expect(comment).toContain('#3 is built on the next Go; nothing to do for it.');
+		expect(comment).toContain('Run `make check` on the branch `factory/1-one-escape`');
 	});
 
 	// the Logbook's entries of the limit that ended the fix rounds
@@ -4079,7 +4239,11 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: null,
 			why: 'the check could not run after #2',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true, broken: true }),
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+				waiting: [{ id: '3', title: 'Use it in marks', why: 'not reached' }],
+				red: true,
+				broken: true
+			}),
 			// a check that could not start is the machine's, not the code's
 			cause: 'machine'
 		});
@@ -6254,7 +6418,7 @@ describe('the next step in each comment', () => {
 		const world = makeWorld();
 		world.acts['2'] = 'ask';
 		await buildFeature(deps(world), setup(world), '1');
-		expect(said(world, '1')).toContain('waiting Tickets');
+		expect(said(world, '1')).toContain('Deal with #2 above');
 	});
 
 	it('sends a person from a red check to the branch, not to a waiting Ticket', async () => {
@@ -11685,6 +11849,8 @@ describe('a Review round', () => {
 					{ text: 'Pick a cache size.', path: 'src/cache.ts', line: 1, fix: 'person' }
 				],
 				rounds: { used: 3, limit: 3 },
+				// the automatic Feedback rounds its pull request has had, of those it may: at the limit, picks start none
+				feedback: { used: 0, limit: 5 },
 				reviewUsd: 8
 			};
 			const event = world.happened.find((e) => e.kind === 'needs-info');
@@ -11694,6 +11860,26 @@ describe('a Review round', () => {
 			expect(note).toMatchObject({ to: 'human', ...recorded });
 			// the same commit on both: the draft's head when the Feature was handed back
 			expect(note).toHaveProperty('head', event && 'head' in event ? event.head : undefined);
+		});
+
+		it('records where a person replies to each of their issues with Choices, as the Code host reads it back from the Review it posted', async () => {
+			const world = makeWorld();
+			const choices = [
+				{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+				{ letter: 'B', label: 'Halve it', consequence: 'It fits.', recommended: false }
+			];
+			changesFor(world, 9, [{ ...CALL, file: 'README.md', line: undefined, choices }]);
+
+			await buildFeature(deps(world), setup(world), '1');
+			const event = world.happened.find((e) => e.kind === 'needs-info');
+			const [issue] = event !== undefined && 'open' in event ? (event.open ?? []) : [];
+			// an issue with no line on the diff is asked in Decision 1, a comment on the pull request
+			expect(issue).toMatchObject({ text: 'Pick a cache size.', fix: 'person', decision: 1 });
+			expect(issue?.replyUrl).toMatch(new RegExp(`^${world.host.pulls[0]?.url ?? '-'}#`));
+			// and the id the Code host names its question by, which the page posts a pick to
+			expect(issue?.question).toBe(
+				(await world.host.questions(world.host.pulls[0] ?? { id: 0, url: '' }))[0]?.id
+			);
 		});
 
 		it('records the rounds used up to the one that failed, and the issues it left', async () => {
@@ -12340,6 +12526,141 @@ describe('a request for changes under --watch', () => {
 	});
 });
 
+describe('a Ticket the branch already did', () => {
+	const builtEntries = (world: World) =>
+		world.logbook.all().flatMap((e) => (e.kind === 'ticketBuilt' ? [e] : []));
+	const waitingOn = (world: World, id: string) =>
+		world.tracker.said(id).filter((c) => c.startsWith('**Waiting on you**'));
+
+	it('counts as built once the check is green on the branch: an empty commit that names the Ticket and its Session and keeps the evidence, and no hand-back', async () => {
+		const world = makeGitWorld();
+		world.acts['3'] = 'already';
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'], waiting: [] });
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		// the commit changes no file, and still carries the usual trailers
+		expect(git(world, tree(), 'show', '--format=', '--name-only', 'HEAD')).toBe('');
+		const message = git(world, tree(), 'log', '-1', '--format=%B');
+		expect(message).toContain('Built #3\n\nAlready done on the branch:\n' + ALREADY_EVIDENCE);
+		expect(message).toMatch(/Factory-Ticket: #3\nFactory-Session: session-2$/);
+		// the pull request lists it with the Tickets it closes, the Status note's event and the Logbook say it was built
+		expect(world.host.pulls[0]?.body).toContain('- #2 Share the function\n- #3 Use it in marks');
+		expect(world.happened).toContainEqual({ kind: 'built', feature: '1', ticket: '3' });
+		expect(builtEntries(world).map((e) => e.alreadyDone)).toEqual([undefined, true]);
+		// the Ticket is not handed back
+		expect(world.tracker.said('3')).toEqual([]);
+		expect(world.tracker.signalsOf('3')).toEqual(['ready']);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+		// the Session ran once, and no fix round was needed
+		expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+	});
+
+	it('goes on to the next Ticket of the Feature', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'], waiting: [] });
+		expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3']);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+	});
+
+	it('is never marked built while the check is red: the fix rounds run, and a Ticket they leave unchanged is handed back with the Session’s words and its evidence', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(askedOf(world, 'fix').length).toBeGreaterThan(0);
+		expect(world.trees.subjects(tree()).filter((s) => s.endsWith('(#2)'))).toEqual([]);
+		expect(builtEntries(world).filter((e) => e.ticket === '2')).toEqual([]);
+		expect(world.tracker.signalsOf('2')).toEqual(['needsInfo']);
+		const [comment = ''] = waitingOn(world, '2');
+		expect(comment).toContain(
+			"**Waiting on you**: Nightjar's Session said the branch already does what this Ticket asks, but Nightjar's check is red on it."
+		);
+		expect(comment).toContain('What the Session said:\n\n> Built #2');
+		expect(comment).toContain(`Its evidence:\n\n> ${ALREADY_EVIDENCE}`);
+		expect(world.happened).not.toContainEqual({ kind: 'built', feature: '1', ticket: '2' });
+		const handed = (world.logbook.read('1') ?? []).flatMap((e) =>
+			e.kind === 'handed' && e.ticket === '2' ? [e.cause] : []
+		);
+		expect(handed).toEqual(['check']);
+	});
+
+	it('commits a fix round’s change as the Ticket’s ordinary commit, with the check green', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		world.checkOk = false;
+		world.fixAgent = (req) => {
+			write(world, req.at.folder, 'fixed.txt');
+			world.checkOk = true;
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(world.trees.has(tree(), 'fixed.txt')).toBe(true);
+		// the commit has a file in it, so the Logbook does not call the Ticket already done
+		expect(builtEntries(world).map((e) => e.alreadyDone)).toEqual([undefined, undefined]);
+	});
+
+	it('hands back a Session that says it built the Ticket and changed no file, as before, now quoting what it said', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'empty';
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(world.tracker.signalsOf('2')).toEqual(['needsInfo']);
+		const [comment = ''] = waitingOn(world, '2');
+		expect(comment).toContain('said it built this Ticket but changed no file');
+		expect(comment).toContain('Nothing was committed, so the Ticket is still unbuilt.');
+		expect(comment).toContain('What the Session said:\n\n> Built #2');
+		expect(comment).not.toContain('already does what');
+		expect(builtEntries(world).filter((e) => e.ticket === '2')).toEqual([]);
+		expect(handedCauses(world, '1')).toContain('outOfReach');
+	});
+
+	it('quotes every line of a summary of several lines', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'empty';
+		const d = deps(world);
+		const wordy: Deps = {
+			...d,
+			codingAgent: {
+				...d.codingAgent,
+				build: async (req) => {
+					const got = await d.codingAgent.build(req);
+					return got.kind === 'built'
+						? { ...got, summary: 'Nothing to change.\n\nThe branch has it.' }
+						: got;
+				}
+			}
+		};
+		await buildFeature(wordy, setup(world), '1');
+
+		const [comment = ''] = waitingOn(world, '2');
+		expect(comment).toContain('> Nothing to change.\n>\n> The branch has it.');
+	});
+
+	it('is a Take like any other: the Take’s commit is empty and the winner is the Ticket’s commit', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'already';
+		const item = world.tracker.items.get('2');
+		if (item) world.tracker.items.set('2', { ...item, body: `${item.body}\n\n**Takes:** 2` });
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'], waiting: [] });
+		expect(askedOf(world, 'build').filter((r) => r.ticket.id === '2')).toHaveLength(2);
+		expect(world.trees.subjects(tree())).toEqual([
+			'Use it in marks (#3)',
+			'Share the function (#2)'
+		]);
+		expect(builtEntries(world).map((e) => e.alreadyDone)).toEqual([true, undefined]);
+	});
+});
+
 describe('the Logbook the build loop writes', () => {
 	// each entry in one line: its kind, a Signal as +name or -name, then its Ticket and Session where it has them
 	const book = (world: World) =>
@@ -12877,6 +13198,33 @@ describe('the Status note', () => {
 		expect(note).toContain(` · ${firstHeadline ?? ''}\n\nLogbook:`);
 	});
 
+	it("carries the owner's note from before a Nightjar App into the App's own, its headline under Earlier runs, and leaves the owner's as it was (docs/adr/0051)", async () => {
+		const bot = 'nightjar-ann[bot]';
+		const tracker = new FakeTracker(bot)
+			.actFor('ann')
+			.add({ id: '1', title: 'One escape', assignees: ['ann'], children: ['2'] });
+		const owners = statusNoteText({
+			state: 'waiting',
+			sentence: 'Stopped with 1 Ticket waiting: #2.',
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [{ at: '2026-10-01T09:00:00.000Z', state: 'building', sentence: 'Ticket 1 of 1.' }],
+			logbook: { feature: '1', session: null },
+			at: '2026-10-02T09:00:00.000Z'
+		});
+		tracker.say('1', { author: 'ann', body: owners, trusted: true });
+		const deps = { tracker, now: () => new Date('2026-11-05T09:00:00Z') };
+		const merged = { url: 'https://github.com/o/app/pull/4', mergedAt: '2026-11-04T09:00:00Z' };
+		expect(await writeMergedNote(deps, { id: '1' }, { ...merged, tickets: [] })).toBeNull();
+		const comments = tracker.items.get('1')?.comments ?? [];
+		expect(comments.map((c) => c.author)).toEqual(['ann', bot]);
+		expect(comments[0]?.body).toBe(owners);
+		const read = readStatusNote(tracker.note('1') ?? '', '');
+		expect(read.current?.state).toBe('merged');
+		expect(read.earlier.map((r) => r.state)).toEqual(['building', 'waiting']);
+	});
+
 	it('dates an earlier run by when its note was written', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
@@ -12896,7 +13244,10 @@ describe('the Status note', () => {
 		expect(note).toContain('- #3 Use it in marks: waiting, needs info');
 		expect(note).toContain('**Next step**');
 		const comment = world.tracker.said('1')[0] ?? '';
-		const next = featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false });
+		const next = featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+			waiting: [{ id: '3', title: 'Use it in marks', why: 'needs info' }],
+			red: false
+		});
 		expect(comment).toContain(nextStepText(next));
 		expect(note).toContain(nextStepText(next));
 	});

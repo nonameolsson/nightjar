@@ -1,4 +1,4 @@
-// What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts. `nightjar ui` shows them under the Feature page's "Waiting on you" banner and, for Give the Go, on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
+// What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts (a flag in it as a `backticked` code span). `nightjar ui` shows them under the Feature page's "Waiting on you" banner and, for Give the Go, on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
 import { AXIS_NAMES } from './prompt.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 
@@ -16,24 +16,28 @@ const CHOICES: Readonly<Record<ReviewChoiceId, ReviewChoice>> = {
 	giveGo: {
 		id: 'giveGo',
 		label: 'Give the Go',
-		line: 'Starts a new build: it answers any replies, then runs the Review again with fresh Review rounds.'
+		line: 'A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.'
 	},
 	replyThenGo: {
 		id: 'replyThenGo',
-		label: 'Reply in the Review thread, then Give the Go',
-		line: 'A Feedback round takes your reply first, then the build goes on as Give the Go does.'
+		label: 'Reply in the Review thread',
+		line: 'Start your reply with the letter of your Choice. Once each of your Open issues has one, a Feedback round acts on them: by itself under `--watch`, else at your next Give the Go.'
 	},
 	byHand: {
 		id: 'byHand',
 		label: 'Fix it by hand',
-		line: 'Push to the branch, then mark the pull request ready.'
+		line: 'Push your fix to the branch, then mark the pull request ready.'
 	},
 	accept: {
 		id: 'accept',
 		label: 'Accept',
-		line: 'Mark the pull request ready as it is.'
+		line: 'Mark the pull request ready as it is; its Open issues stay listed on it.'
 	}
 };
+
+// Give the Go's line where a person's issue is open: a Go before the reply runs the Review again, which raises the same issue, as a Review round is never given a person's issues
+export const GO_AFTER_REPLY =
+	'Once you have replied: a new build acts on your reply, then runs the Review again.';
 
 // The choices in the order to list them: Give the Go first when every Open issue is a Session's to fix (also when none was recorded), the reply in the Review thread first when any is a person's to settle, so the question is answered before a build is spent.
 export function reviewChoices(

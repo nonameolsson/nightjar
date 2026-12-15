@@ -33,6 +33,7 @@ with more than one line goes in through a heredoc into `-F body=@-`.
 - **Make an issue a sub-issue of a parent**: `gh api -X POST repos/{owner}/{repo}/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`.
   List them, one line each, with `gh api repos/{owner}/{repo}/issues/<parent>/sub_issues --jq '.[] | "#\(.number) \(.state) \(.title)"'`;
   without `--jq` it returns every sub-issue's whole body.
+  A sub-issue is its parent Feature's Ticket: it builds only with the parent's Go, never on its own (`docs/ticket-contract.md`). Link work that should build separately with a blocking link or a mention instead.
 - **Blocking**: GitHub's native issue dependencies:
   `gh api -X POST repos/{owner}/{repo}/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`.
   Read them with `gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by`.

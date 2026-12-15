@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { machine, type Machine } from './fakes/machine.js';
+import { fakeGitHubApp, machine, recordPushes, type Machine } from './fakes/machine.js';
+import { appKey } from './github/fake-app.js';
 import { RetroRecordSchema } from './prompt.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
@@ -342,6 +343,63 @@ describe('nightjar FEATURE on a Tracker module keyed by strings', () => {
 			{ kind: 'built', feature: 'PROJ-1', ticket: 'PROJ-2' },
 			{ kind: 'pull', feature: 'PROJ-1' }
 		]);
+	});
+});
+
+// How the push authenticates, seen from the git the run calls, which the machine wraps to note each push (recordPushes) and to send the App's push to the bare origin. The process has no `request` seam, so a module it preloads answers GitHub's App endpoints (fakeGitHubApp).
+describe('the push, with and without a Nightjar App', () => {
+	function pushing() {
+		const w = world();
+		const pushes = recordPushes(m, w.origin);
+		const config = w.env.GIT_CONFIG_GLOBAL ?? '';
+		const { keyFile } = appKey(m.base);
+		const folder = join(w.env.HOME ?? '', '.config', 'nightjar');
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(join(folder, 'config.json'), JSON.stringify({ assignee: 'ann' }));
+		const app = {
+			NIGHTJAR_APP_ID: '1234',
+			NIGHTJAR_APP_KEY_FILE: keyFile,
+			NODE_OPTIONS: fakeGitHubApp(m)
+		};
+		return { ...w, config, pushes, app };
+	}
+
+	it("pushes the branch to the repo's https address with the App's token as a header for github.com alone", () => {
+		const { root, env, git, origin, nightjar, config, pushes, app } = pushing();
+		const run = nightjar(['1'], app);
+		// the stderr rides along, so a refused start says why
+		expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' });
+		expect(git(origin, 'log', '--format=%s', 'factory/1-one-escape')).toContain(
+			'Share the escape (#2)'
+		);
+		const basic = Buffer.from('x-access-token:ghs_cli').toString('base64');
+		const [first, ...more] = pushes();
+		expect(more).toEqual([]);
+		expect(first).toBe(
+			`push -q https://github.com/o/r.git HEAD:refs/heads/factory/1-one-escape | http.https://github.com/.extraHeader=Authorization: Basic ${basic} | credential.helper=`
+		);
+		// no file git reads holds the token, in the checkout, its worktree or the origin
+		const files = [join(root, '.git', 'config'), join(origin, 'config'), config];
+		const worktrees = join(root, '.git', 'worktrees');
+		if (existsSync(worktrees)) {
+			for (const name of readdirSync(worktrees))
+				files.push(join(worktrees, name, 'config.worktree'));
+		}
+		for (const file of files.filter((f) => existsSync(f))) {
+			expect(readFileSync(file, 'utf8')).not.toMatch(/ghs_cli|x-access-token|Authorization|Basic/);
+		}
+		expect(git(tree(env), 'remote', 'get-url', 'origin')).toBe(origin);
+	});
+
+	it('pushes as today with no App: to origin, with git’s own credentials and no header', () => {
+		const { origin, git, nightjar, pushes } = pushing();
+		const run = nightjar(['1']);
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(0);
+		expect(pushes()).toEqual(['push -q -u origin HEAD:refs/heads/factory/1-one-escape | = | =']);
+		expect(git(origin, 'log', '--format=%s', 'factory/1-one-escape')).toContain(
+			'Share the escape (#2)'
+		);
 	});
 });
 
