@@ -6745,7 +6745,7 @@ describe('nightjar ui Logbook page', () => {
 		const list = drawn().split('<ol class="book" aria-label="Logbook">')[1] ?? '';
 		const [, build = '', fix = ''] = list.split('<li class="session">');
 		expect(build).toContain(
-			'<dt>Refused</dt><dd><code>Bash: npm test -- src/a.spec.ts</code> <span class="cmove">'
+			'<dt>Refused</dt><dd><code>Bash: npm test -- src/a.spec.ts</code> <span class="hint">'
 		);
 		expect(build).toContain('<code>allowedCommands</code>');
 		expect(fix).not.toContain('<dt>Refused</dt>');
