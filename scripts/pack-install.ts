@@ -32,7 +32,8 @@ try {
 		'plugin/nightjar-session/.claude-plugin/plugin.json',
 		'plugin/nightjar-session/agents/check-reader.md',
 		'README.md',
-		'LICENSE'
+		'LICENSE',
+		'CHANGELOG.md'
 	]) {
 		if (!existsSync(join(pkg, file))) throw new Error(`the installed package lacks ${file}`);
 	}

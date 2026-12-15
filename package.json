@@ -53,7 +53,8 @@
 		"plugin/nightjar-status",
 		"plugin/nightjar-session",
 		"!plugin/**/*.spec.ts",
-		"src/status-shape.ts"
+		"src/status-shape.ts",
+		"CHANGELOG.md"
 	],
 	"engines": {
 		"node": ">=24"

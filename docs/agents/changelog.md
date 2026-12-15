@@ -1,0 +1,60 @@
+# Writing a Changelog entry
+
+`CHANGELOG.md` at the repo root tells a person who upgrades what they can now do. Each Feature adds one entry, in its own pull request. Whoever writes it, a person or the `changelog` Step, follows this page. The decision is ADR 0056 (`docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md`).
+
+## When an entry is due
+
+Write one when the Feature changes what a person can do or see: a command, a flag, a `factory.json` key, a Signal, a page or view of `nightjar ui`, an Article's advice, or a fix to something that behaved wrongly.
+
+Write none for a refactor, a docs pass, a test or CI change, or a fix nobody could notice. A branch that changes an Article (`docs/articles/**`, `docs/ticket-contract.md` or `docs/custom-adapters.md`) and not `CHANGELOG.md` then needs a line in a commit message since the base:
+
+```text
+Changelog: none, <why>
+```
+
+The reason goes after the comma, such as `Changelog: none, a typo in install.md`. Any line of any commit message counts.
+
+## The form
+
+Add the entry at the top, above every other entry, under the file's opening paragraph:
+
+```markdown
+## 2026-12-11 — Added — The Changelog
+
+See what each release of Nightjar added, improved and fixed, on the docs site and in `nightjar ui`.
+
+You open it from the sidebar's Changelog link. After an upgrade, the link is marked New until you open it.
+
+Feature: #1086. Decision: `docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md`.
+```
+
+- **The heading** is `## <YYYY-MM-DD> — <Added|Improved|Fixed> — <name>`, with em dashes (`—`) and a space each side. The date is the day you write the entry. The name is the Feature's, in a few words.
+- **The lead** is one sentence of at most 25 words: what a person can now do.
+- **Then one to five sentences**, in one or more paragraphs: how they reach it, and what changes for them. No list, table, code block, quote, image or `###` heading.
+- **The pointer line** is optional and comes last: `Feature: #N.`, `Decision: <path>.`, or both in that order.
+
+The entry's anchor is its date and a slug of its name, `2026-12-11-the-changelog`. Two entries may not share one: give a second entry of the same day another name.
+
+`src/changelog.spec.ts` reads the real `CHANGELOG.md` and fails on an entry out of form, with its line. A stop inside inline code, inside a number such as `0.11.0`, or after "e.g." or "i.e." ends no sentence.
+
+## Picking the kind
+
+- **Added**: a person can do a thing they could not before. A new command, key, Signal, view or Workflow template.
+- **Improved**: a thing they already do works or reads differently. A clearer message, a faster run, a view that shows more.
+- **Fixed**: a thing that behaved wrongly no longer does.
+
+When a Feature does two of these, pick the one a person would notice first.
+
+## Writing it plain
+
+- Write to "you", in the present tense: "You see each release", not "Users will be able to see".
+- Use short sentences, one idea each.
+- Use the terms of `GLOSSARY.md` exactly, and avoid the words it lists under _Avoid_.
+- Say what a person can do, not how the code does it. Name no module, function or file of `src/`.
+- Leave out the issue's history, and the Tickets: the pointer line links to them.
+
+## The Version line is the release's
+
+The release workflow writes `Version: X.Y.Z` right under the heading of each entry a release ships. An entry without it is Unreleased. Never write that line yourself.
+
+Once an entry has its `Version:` line it has shipped: never edit it, its heading or its date, so a link to its anchor holds. A later change gets an entry of its own.
