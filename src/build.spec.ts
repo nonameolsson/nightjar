@@ -2255,6 +2255,26 @@ describe('buildFeature', () => {
 			};
 		}
 
+		it('says what the opening of its worktree set aside, under the Feature', async () => {
+			const world = makeWorld();
+			const d = deps(world);
+			const said: string[] = [];
+			const got = await buildFeature(
+				{
+					...d,
+					say: (line) => said.push(line),
+					openWorktree: (root, worktrees, branch, baseBranch, env, say) => {
+						say?.('/w/x was no git worktree, so it is set aside as /w/.set-aside/x');
+						return d.openWorktree(root, worktrees, branch, baseBranch, env, say);
+					}
+				},
+				setup(world),
+				'1'
+			);
+			expect(got).toBeDefined();
+			expect(said).toContain('#1: /w/x was no git worktree, so it is set aside as /w/.set-aside/x');
+		});
+
 		const WAITS_LINE =
 			'- #2 Share the function: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.';
 

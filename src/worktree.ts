@@ -8,10 +8,11 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	writeFileSync
 } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { savePullLogs } from './check.js';
 import type { MergedPull } from './code-host.js';
 import { firstLine, run, type Env, type RunOptions } from './git.js';
@@ -553,14 +554,47 @@ export const pushAttemptBranch = (branch: string) => attemptBranch(branch, 'push
 // The side branch a push the Code host refused for a secret keeps a copy of Nightjar's commits on.
 export const secretAttemptBranch = (branch: string) => attemptBranch(branch, 'secret');
 
-// Opens the worktree of a Feature's branch, reusing what a run before left.
+// Opens the worktree of a Feature's branch, reusing what a run before left. `say` names a folder it set aside, which a person may want back.
 export type OpenWorktree = (
 	root: string,
 	worktrees: string,
 	branch: string,
 	baseBranch: string,
-	env: Env
+	env: Env,
+	say?: (line: string) => void
 ) => Promise<Worktree>;
+
+// The folder under the worktrees where a Feature's folder that git no longer knows is moved, with whatever it holds. It cannot clash with a Feature's folder, as `folderFor` names one after a branch and git refuses a branch name that starts with a dot, nor with `BASE_WORKTREE`, which is `.base`.
+export const SET_ASIDE = '.set-aside';
+
+// Whether git knows `folder` as a worktree of its own: the top of the work tree git finds there is the folder itself. A folder that lost its `.git` file has none, or finds the checkout of a folder above it.
+async function isWorktree(folder: string, env: Env): Promise<boolean> {
+	const got = await run('git', ['rev-parse', '--show-toplevel'], folder, env);
+	if (got.missing) throw new GitFailure('git is not on the PATH.');
+	if (!got.ok) return false;
+	try {
+		return realpathSync(got.out.trim()) === realpathSync(folder);
+	} catch {
+		return false;
+	}
+}
+
+// Moves a folder that is no worktree to the set-aside folder under `worktrees`, kept whole, and gives where it went.
+function setAside(worktrees: string, folder: string): string {
+	const shelf = join(worktrees, SET_ASIDE);
+	const name = relative(worktrees, folder).replace(/[\\/]+/g, '-');
+	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+	let target = join(shelf, `${name}-${stamp}`);
+	for (let n = 2; existsSync(target); n++) target = join(shelf, `${name}-${stamp}-${String(n)}`);
+	try {
+		mkdirSync(shelf, { recursive: true });
+		renameSync(folder, target);
+	} catch (fault) {
+		const why = fault instanceof Error ? fault.message : String(fault);
+		throw new GitFailure(`${folder} is no git worktree and could not be set aside: ${why}`);
+	}
+	return target;
+}
 
 // A list of the worktree's files grows with the repo: a setup that rewrote a tracked node_modules can change hundreds of thousands, past `OUTPUT_LIMIT`.
 const FILE_LIST: RunOptions = { maxBuffer: 1024 * 1024 * 1024 };
@@ -574,7 +608,11 @@ export class GitWorktree implements Worktree {
 	async git(args: readonly string[], options: RunOptions = {}): Promise<string> {
 		const got = await run('git', args, this.at.folder, this.env, options);
 		if (got.missing) throw new GitFailure('git is not on the PATH.');
-		if (!got.ok) throw new GitFailure(`git ${args[0] ?? ''} failed: ${firstLine(got.err)}`);
+		if (!got.ok) {
+			throw new GitFailure(
+				`git ${args[0] ?? ''} failed in ${this.at.folder}: ${firstLine(got.err)}`
+			);
+		}
 		return got.out;
 	}
 
@@ -1037,7 +1075,7 @@ export class GitWorktree implements Worktree {
 		// a merge that stopped on no file did not stop on conflicts: git refused it
 		if (files.length === 0) {
 			const why = firstLine(merged.err) || firstLine(merged.out);
-			throw new GitFailure(`git merge failed: ${why}`);
+			throw new GitFailure(`git merge failed in ${this.at.folder}: ${why}`);
 		}
 		return { kind: 'conflicts', files };
 	}
@@ -1175,7 +1213,7 @@ export async function branchPushed(root: string, branch: string, env: Env): Prom
 }
 
 // Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned. One that keeps a Session the usage limit cut off (`cutNote`) is left as it stands, the remote branch not taken in either, so the work that Session left waits for it to go on; the next open after it takes the remote in.
-export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env) => {
+export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env, say) => {
 	const must = async (args: readonly string[]) => {
 		const got = await inRoot(root, args, env);
 		if (got.missing) throw new GitFailure('git is not on the PATH.');
@@ -1191,6 +1229,11 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	const base = `origin/${baseBranch}`;
 	const folder = folderFor(worktrees, branch);
 	const tree = new GitWorktree({ branch, folder, base }, env);
+	// a folder git no longer knows, such as one whose worktree was removed while a Build wrote into it, holds what a person may need: it is moved aside whole, and the worktree made again
+	if (existsSync(folder) && !(await isWorktree(folder, env))) {
+		const target = setAside(worktrees, folder);
+		say?.(`${folder} was no git worktree, so it is set aside as ${target}, and made again`);
+	}
 	if (existsSync(folder) && (await tree.cutNote()) !== null) return tree;
 	if (existsSync(folder)) {
 		await tree.git(['reset', '-q', '--hard']);
