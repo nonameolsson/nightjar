@@ -1055,6 +1055,26 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card.indexOf('Machine problem')).toBeLessThan(card.indexOf('git commit failed'));
 		});
 
+		it('says a recorded Cause once: no Signal name or last build failed beside it, its move in what to do, and no Open the Feature', async () => {
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'git commit failed: error: 1Password: agent returned an error',
+				cause: 'machine'
+			});
+			await openOn(readsOf(fakeTracker()));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="causelabel">Machine problem</p>');
+			expect(card).toContain('<i class="egg need"></i><span>what to do</span></button>');
+			expect(card).not.toContain('last build failed');
+			expect(card).toContain(
+				'<li>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox).</li>'
+			);
+			expect(card).not.toContain('Answer in a comment');
+			expect(card).not.toContain('Open the Feature');
+		});
+
 		it('heads the card with unknown for a note or a hand-back from before Causes were, never reading the reason', async () => {
 			const tracker = fakeTracker();
 			await tracker.statusNote('4', waitingNote());
@@ -8227,6 +8247,11 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '272')).toContain(named('running', 'Review: running, no Session'));
 		expect(cardOf(page, '272')).toContain(named('passed', 'Tickets: passed, 1 Session, $1.00'));
 		expect(rowOf(page, '272')).not.toContain('segname');
+		// and names the stage in flight after the bar, where the Board's narrow row hides the names under it
+		expect(cardOf(page, '272')).toContain(
+			'</ol><span class="steprun" aria-hidden="true">Review now</span>'
+		);
+		expect(rowOf(page, '272')).not.toContain('steprun');
 		// a finished build names none
 		expect(cardOf(page, '7')).toContain('<ol class="stepsbar"');
 		expect(cardOf(page, '7')).not.toContain('segname');

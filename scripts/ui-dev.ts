@@ -1021,11 +1021,17 @@ const waitingNote = (feature: string, sentence: string, next: string[], cause?: 
 	});
 await tracker.statusNote(
 	'262',
-	waitingNote('262', 'git commit failed: error: 1Password: agent returned an error', [
-		'Fix the cause named above.',
-		'On this Feature, remove `needs-info` and add `factory-go` (keep it assigned to you).',
-		'Nightjar builds the Feature again.'
-	])
+	// the Cause its Logbook's hand-back records, as the build writes both
+	waitingNote(
+		'262',
+		'git commit failed: error: 1Password: agent returned an error',
+		[
+			'Fix the cause named above.',
+			'On this Feature, remove `needs-info` and add `factory-go` (keep it assigned to you).',
+			'Nightjar builds the Feature again.'
+		],
+		'machine'
+	)
 );
 await tracker.statusNote(
 	'264',

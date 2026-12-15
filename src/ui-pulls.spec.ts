@@ -390,7 +390,26 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(drawerOf(html, '10')).toContain('<p class="mover you"');
 		expect(cardOf(html, 'pull', 'Nine')).toContain('</i>Cause unknown</p>');
 		// Waiting on you's head says the two stand in Pull request, so its count never reads as nothing waiting
-		expect(mat(html, 'waiting')).toContain('+2 handed back, in Pull request</p>');
+		expect(mat(html, 'waiting')).toContain('+2 waiting on you, in Pull request</p>');
+	});
+
+	it('marks a pull request that asks more of the person than a review as theirs, with its Cause and its move, and counts it in Waiting on you, as Today counts it in Your move', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '3');
+		host.setConflict(pull, 'yes');
+		await drafted(host, '4');
+		const html = page(await look(host), await read(tracker({ '3': 'Import', '4': 'Search' })));
+		const row = cardOf(html, 'pull', 'Import');
+		expect(row).toContain('class="entry pull handed"');
+		expect(row).toContain(
+			'<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>Merge conflict</p>'
+		);
+		expect(row).toContain('Resolve the conflict on the branch, then give the Go again.');
+		// its move's button is Give the Go, which leads to the Tracker this page has no link to, so only its pull request is left
+		expect(row).not.toContain('Open the Feature');
+		// a pull request that asks only for a review is the person's as ever, with no Cause
+		expect(cardOf(html, 'pull', 'Search')).toContain('class="entry pull"');
+		expect(mat(html, 'waiting')).toContain('+1 waiting on you, in Pull request</p>');
 	});
 });
 

@@ -1169,15 +1169,15 @@ function retryHtml(retry: Retrying, marked: boolean): Html {
 	return html`${escape(causeWords('passing').label)}${reason}; next try ${retry.attempt} of ${retry.of} ${when}`;
 }
 
-// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it; a Feature Nightjar retries says that instead of its failure. As text unless `html`, which marks a time up for the browser.
-function notesOf(card: FeatureCard, marked = false): Html[] {
+// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it; a Feature Nightjar retries says that instead of its failure. As text unless `html`, which marks a time up for the browser. `caused`: a card whose recorded Cause says why it stopped leaves out that it failed.
+function notesOf(card: FeatureCard, marked = false, caused = false): Html[] {
 	const a = card.answer;
 	const retry = card.retry === undefined ? [] : [retryHtml(card.retry, marked)];
 	if (a === undefined) return retry;
 	const notes: Html[] = [...retry];
 	// a card that says so in its label says it once
 	const label = 'why' in card ? card.why : undefined;
-	if (a.failed !== undefined && label !== LAST_FAILED && card.retry === undefined)
+	if (a.failed !== undefined && label !== LAST_FAILED && !caused && card.retry === undefined)
 		notes.push(escape(LAST_FAILED));
 	if (a.paused !== undefined) {
 		const until = a.paused.until;
@@ -1191,8 +1191,9 @@ function notesOf(card: FeatureCard, marked = false): Html[] {
 	return notes;
 }
 
-const notesHtml = (card: FeatureCard) => {
-	const notes = notesOf(card, true);
+// `caused`: the card's recorded Cause says why its last build stopped, so "last build failed" is not said beside it
+const notesHtml = (card: FeatureCard, caused = false) => {
+	const notes = notesOf(card, true, caused);
 	return notes.length === 0
 		? html``
 		: html`<p class="meta notes">${joinHtml(notes, html` · `)}</p>`;
@@ -1318,8 +1319,18 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 					s.state === 'running' ? html`<span class="segnow" aria-hidden="true">now</span>` : html``;
 				return html`<li class="${s.state}" title="${text}"><i class="seg ${s.state}"></i><span class="segname" aria-hidden="true">${escape(STAGE_TEXT[s.stage])}${now}</span><span class="sr">${text}</span></li>`;
 			})
-		)}</ol>`;
+		)}</ol>${runningCaption(stages)}`;
 	return html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
+}
+
+// The stage in flight named in words after a Board row's Steps bar, which is too narrow to name each segment under it (Laws of UX: Cognitive Load); a screen reader has each segment's words already
+function runningCaption(
+	stages: readonly { readonly stage: Stage; readonly state: string }[]
+): Html {
+	const run = stages.find((s) => s.state === 'running');
+	return run === undefined
+		? html``
+		: html`<span class="steprun" aria-hidden="true">${escape(STAGE_TEXT[run.stage])} now</span>`;
 }
 
 interface Features {
@@ -1996,20 +2007,29 @@ function waitingAction(
 // A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
 function waitingCard(card: WaitingCard, links: Links): Html {
 	const u = unblock(card, links);
+	// a recorded Cause is the card's headline and says why the build stopped, so the Signal's name and "last build failed" are not said again beside it
+	const known = cardCause(card) !== 'unknown';
 	return nest(
 		card.why === LAST_FAILED ? html`waiting failed` : html`waiting`,
 		card,
 		links,
 		progressHtml(card.progress),
 		joinHtml([
-			whyHtml(card, u),
+			whyHtml(card, u, known),
 			waitsHtml(card, links),
 			stoppedHtml(card),
-			notesHtml(card),
+			notesHtml(card, known),
 			pullHtml(card),
 			earlierHtml(card)
 		]),
-		joinHtml([waitingAction(card, u, links), runClock(card.done)]),
+		// no Open the Feature: the card's title opens the drawer, as on Today (Laws of UX: Occam's Razor)
+		joinHtml([
+			waitingAction(card, u, links, {
+				opens: false,
+				...(card.pull === undefined ? {} : { pull: card.pull.url })
+			}),
+			runClock(card.done)
+		]),
 		joinHtml([helpHtml(card, u, links), runFold(card.id, card.done)]),
 		handBackHtml(card, links)
 	);
@@ -2458,6 +2478,12 @@ function pullBackHtml(back: WaitingCard): Html {
 	return joinHtml([label, line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`]);
 }
 
+// Why a pull request with no hand-back asks the person for more than a review, on its Pull request row: its Cause's label beside Waiting on you's diamond, then its move in Muted, as a hand-back's row says its why
+function pullAskHtml(cause: Cause): Html {
+	const words = causeWords(cause);
+	return html`<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>${escape(words.label)}</p><p class="cause">${escape(words.move)}</p>`;
+}
+
 // A Feature whose pull request is open, as a Board row and a Done row: its title, then one line of the worst fact and how long ago it opened, then its one action. A Feature handed back with it open leads with its Cause, and Answer comes first. Its runs, time and cost, Tickets and Steps bar are in the drawer.
 function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', done = false): Html {
 	const back = card.back;
@@ -2467,19 +2493,28 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 		: html``;
 	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}`;
 	const link = done ? html`` : pullLinkHtml(card.url, html`Open pull request`, true);
+	// a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) says so on the Board too, with its Cause and the move, so the Board's moves add up to the header's (Laws of UX: Mental Model)
+	const asks = !done && back === undefined && asksOfYou(card);
+	// no Open the Feature: the row's title opens the drawer (Laws of UX: Occam's Razor)
 	const actions =
-		back === undefined
-			? link
-			: joinHtml([waitingAction(back, unblock(back, links), links, { opens: true }), link]);
+		back !== undefined
+			? joinHtml([waitingAction(back, unblock(back, links), links, { opens: false }), link])
+			: asks
+				? joinHtml([
+						causeActions(card, pullCause(card), null, false, links, { opens: false }),
+						link
+					])
+				: link;
+	const said = back !== undefined ? pullBackHtml(back) : asks ? pullAskHtml(pullCause(card)) : '';
 	return nest(
-		back === undefined ? html`pull` : html`pull handed`,
+		back === undefined && !asks ? html`pull` : html`pull handed`,
 		card,
 		links,
 		html``,
 		joinHtml([now, waitsHtml(card, links), notesHtml(card)]),
 		actions,
 		'',
-		back === undefined ? '' : pullBackHtml(back),
+		said,
 		lead,
 		'',
 		true
@@ -2716,12 +2751,13 @@ function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
-function whyHtml(card: WaitingCard, u: Unblock | null): Html {
+// `quiet`: the card's recorded Cause says why it waits, so the button that opens the steps says what to do alone, not the Signal's name beside it
+function whyHtml(card: WaitingCard, u: Unblock | null, quiet = false): Html {
 	const egg = '<i class="egg need"></i>';
 	if (u === null) return html`<p class="label">${egg}${escape(card.why)}</p>`;
 	const id = escape(card.id);
 	const panel = html`help-${id}`;
-	return html`<p class="label"><button type="button" class="why" data-help="${id}" data-panel="${panel}" aria-expanded="false" aria-controls="${panel}">${egg}${escape(card.why)}<span>what to do</span></button></p>`;
+	return html`<p class="label"><button type="button" class="why" data-help="${id}" data-panel="${panel}" aria-expanded="false" aria-controls="${panel}">${egg}${quiet ? html`` : escape(card.why)}<span>what to do</span></button></p>`;
 }
 
 // The steps that put a stopped Feature back in the Queue, in the repo's own Signal names
@@ -2734,23 +2770,27 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): Html {
 			? id
 			: html`<a class="ext" href="${escape(u.href)}" ${EXTERNAL}>${id} on ${escape(onTracker(links))}</a>`;
 	const code = (name: string) => html`<code>${escape(name)}</code>`;
+	// a recorded Cause other than a question names the move itself, as no comment waits for an answer
+	const cause = cardCause(card);
 	const steps = [
 		html`Open ${where} and read Nightjar's last comment.`,
-		u.kind === 'info'
-			? html`Answer in a comment. Only Trusted comments reach the agent.`
-			: html`Do what the comment asks, then say so in a comment.`,
+		cause !== 'unknown' && cause !== 'question'
+			? escape(causeWords(cause).move.replace(/,? then give the Go again\.$/, '.'))
+			: u.kind === 'info'
+				? html`Answer in a comment. Only Trusted comments reach the agent.`
+				: html`Do what the comment asks, then say so in a comment.`,
 		html`Take ${code(u.kind === 'info' ? s.needsInfo : s.human)} off, put ${code(s.ready)} back on, and give the Go (${code(s.go)}) again.`
 	];
 	// what happened is the card's plain sentence already; the box holds the how
 	return html`<div class="help" id="help-${escape(card.id)}" hidden><ol>${joinHtml(steps.map((x) => html`<li>${x}</li>`))}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
-// Waiting on you's head says how many Features handed back to the person stand in Pull request (docs/adr/0042), so its count never reads as nothing waiting while one does
+// Waiting on you's head says how many Features in Pull request wait on the person (docs/adr/0042): those handed back, and those whose pull request asks more of them than a review, as Today's Your move counts them, so the Board adds up to the header's your move
 function handedInPull(all: Features): Html | '' {
-	const n = all.pull.filter((c) => c.back !== undefined).length;
+	const n = all.pull.filter((c) => c.back !== undefined || asksOfYou(c)).length;
 	return n === 0
 		? ''
-		: html`<p class="also"><i class="ask-mark" aria-hidden="true"></i>+${n} handed back, in Pull request</p>`;
+		: html`<p class="also"><i class="ask-mark" aria-hidden="true"></i>+${n} waiting on you, in Pull request</p>`;
 }
 
 function board(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
