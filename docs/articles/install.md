@@ -52,6 +52,8 @@ The guide writes its commands as `nightjar …`; with `npx`, put `npx @nonameols
 npm i -D @nonameolsson/nightjar
 ```
 
+The plugin, its skills and its MCP server work with this install too: they run `nightjar` when it is on your `PATH`, and `npx --no-install nightjar` when it is not, which finds `node_modules/.bin` and never downloads anything ([In Claude Code](#in-claude-code)).
+
 Whichever you pick, commit `factory.json`, with `.factory/` in `.gitignore` (`init` adds it when run on a terminal).
 
 **From a tarball**, built from a clone of this repo:
@@ -77,7 +79,29 @@ Prefer to stay in Claude Code? Install the plugin and let it walk you through se
 /nightjar:setup
 ```
 
+Start a new Claude Code session after `/plugin install`: the plugin's skills and its MCP server load when a session starts, not in the one that installed it.
+
 `/nightjar:setup` drives `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)).
+
+The plugin works with a global install and with a dev dependency, so a repo that has `@nonameolsson/nightjar` in `node_modules` needs no global one. The skills run `nightjar` when `command -v nightjar` finds it, and `npx --no-install nightjar` when it does not. In a repo with a dev dependency, run the CLI yourself as `npx nightjar …`.
+
+To install it for this repo, so the install is recorded in the repo's `.claude/settings.json` for everyone who uses it, run this in a terminal, in the repo:
+
+```bash
+claude plugin install nightjar@nightjar --scope project
+```
+
+`--scope` takes `user`, `project` or `local`; `user` is the default. A teammate must have the `nightjar` marketplace too. Add it to the project's `.claude/settings.json` under `extraKnownMarketplaces`, and Claude Code offers it when they trust the folder:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "nightjar": {
+      "source": { "source": "github", "repo": "nonameolsson/nightjar" }
+    }
+  }
+}
+```
 
 ## In a Claude Code cloud session
 
