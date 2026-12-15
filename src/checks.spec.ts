@@ -537,3 +537,48 @@ describe('the Sources check and a template Workflow', () => {
 		expect((await lineOf(null, undefined))?.status).toBe('ok');
 	});
 });
+
+describe('the Sources check and an alertmanager Source', () => {
+	const sourcesCheck = CHECKS.find((c) => c.name === 'Sources');
+
+	async function lineOf(env: Record<string, string>) {
+		const config = fromPartial<Config>({
+			sources: {
+				cluster: {
+					type: 'alertmanager',
+					url: 'https://grafana.example.com/api/alertmanager/abc123',
+					tokenEnv: 'GRAFANA_TOKEN',
+					cron: '*/5 * * * *',
+					receiver: 'critical',
+					template: 'alertmanager'
+				}
+			},
+			workflows: fromPartial<Config['workflows']>({
+				exploration: { steps: [], prompt: 'answer it in a note' }
+			})
+		});
+		const { lines } = await runChecks(
+			sourcesCheck ? [sourcesCheck] : [],
+			options({ cwd: dir, env, now: () => new Date(2026, 10, 3, 12, 0) }),
+			false,
+			{ root: dir, loaded: { config, rules: null } }
+		);
+		return lines[0];
+	}
+
+	it('says where it reads and when it next reads', async () => {
+		const line = await lineOf({ GRAFANA_TOKEN: 'a-read-only-token' });
+		expect(line).toMatchObject({ name: 'Source cluster', status: 'ok' });
+		expect(line?.detail).toBe(
+			'alertmanager at https://grafana.example.com/api/alertmanager/abc123, next read 2026-11-03 12:05, template alertmanager is in shape'
+		);
+	});
+
+	it('fails it while its token variable is not set, as intake refuses to start it', async () => {
+		const line = await lineOf({});
+		expect(line?.status).toBe('fail');
+		expect(line?.detail).toContain(
+			'GRAFANA_TOKEN is not set; put the Alertmanager token in that variable'
+		);
+	});
+});

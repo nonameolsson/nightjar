@@ -878,6 +878,12 @@ function sourceLine(
 			);
 		}
 	}
+	// the same refusal intake makes before it starts; config load refuses an alertmanager Source without its tokenEnv
+	if (source.type === 'alertmanager' && (o.env[source.tokenEnv ?? ''] ?? '') === '') {
+		all.push(
+			`${source.tokenEnv ?? 'tokenEnv'} is not set; put the Alertmanager token in that variable, never in factory.json`
+		);
+	}
 	if (all.length > 0) return { ...said, status: 'fail', detail: all.join('\n') };
 	const go = source.go === true ? `, gives the Go for ${source.owner ?? ''}` : '';
 	if (source.type === 'webhook' || source.type === 'sentry') {
@@ -896,6 +902,13 @@ function sourceLine(
 			...said,
 			status: 'ok',
 			detail: `botPulls of ${prefixes}, next read ${when}, template ${source.template} is in shape${go}`
+		};
+	}
+	if (source.type === 'alertmanager') {
+		return {
+			...said,
+			status: 'ok',
+			detail: `alertmanager at ${source.url ?? ''}, next read ${when}, template ${source.template} is in shape${go}`
 		};
 	}
 	return {

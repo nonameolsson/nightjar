@@ -13,6 +13,7 @@ import {
 	type AzureDevOpsSignIn,
 	type ReferencesAs
 } from './azure-devops/index.js';
+import type { AlertmanagerFetch } from './alertmanager.js';
 import type { CodeHost } from './code-host.js';
 import { CONFIG_FILE, ConfigError, DEFAULT_REACH, type Config } from './config.js';
 import { run, type Env } from './git.js';
@@ -578,10 +579,11 @@ function sharedTokens(
 	return made;
 }
 
-// What reaches outside this process: `request` answers every Azure DevOps call and the Nightjar App's token exchange, and `gh` every other GitHub call.
+// What reaches outside this process: `request` answers every Azure DevOps call and the Nightjar App's token exchange, `gh` every other GitHub call, and `alertmanager` an alertmanager Source's read, which only intake and doctor make.
 export interface Seams {
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	readonly alertmanager?: AlertmanagerFetch;
 	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's own by default
 	readonly appClock?: () => number;
 }
