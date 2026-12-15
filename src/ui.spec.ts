@@ -1744,7 +1744,10 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: null,
 			why: '1 Ticket waits',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false })
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+				waiting: [{ id: '8', title: 'Facets', why: 'needs info' }],
+				red: false
+			})
 		});
 		for (let t = 1; t <= 10; t++)
 			file.happened({ kind: 'built', feature: '9', ticket: String(100 + t) });
@@ -1779,7 +1782,7 @@ describe('nightjar ui board', () => {
 			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
-		const deal = card.indexOf('<span>Next step</span> Deal with the waiting Tickets above');
+		const deal = card.indexOf('<span>Next step</span> Deal with #8 above');
 		expect(deal).toBeGreaterThan(card.indexOf('Facets'));
 		const row = rest.split('<tr ').find((r) => r.includes('Webhooks')) ?? '';
 		expect(row).toContain('needs info: 1 Ticket waits');

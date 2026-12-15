@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildOrder, needsAPerson, nextTicket, progress, waiting } from './plan.js';
+import {
+	buildOrder,
+	needsAPerson,
+	nextTicket,
+	NOT_MARKED_READY,
+	progress,
+	waiting
+} from './plan.js';
 import type { Ticket } from './tracker.js';
 
 const ticket = (id: number, over: Partial<Ticket> = {}): Ticket => ({
@@ -88,8 +95,14 @@ describe('waiting', () => {
 			{ id: '2', title: 'Ticket 2', why: 'needs info' },
 			{ id: '3', title: 'Ticket 3', why: 'needs a person' },
 			{ id: '4', title: 'Ticket 4', why: 'blocked by', blocker: '2' },
-			{ id: '5', title: 'Ticket 5', why: 'not marked ready' }
+			{ id: '5', title: 'Ticket 5', why: NOT_MARKED_READY }
 		]);
+	});
+
+	it('words a Ticket no Signal marks ready as NOT_MARKED_READY, and leaves a ready one not reached, needing no person', () => {
+		const got = waiting([ticket(1, { signals: [] }), ticket(2)], new Set());
+		expect(got.map((w) => w.why)).toEqual([NOT_MARKED_READY, 'not reached']);
+		expect(got.some(needsAPerson)).toBe(false);
 	});
 });
 
