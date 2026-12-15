@@ -3265,16 +3265,24 @@ function table(all: Features, lists: Lists, links: Links): Html {
 						html` `
 					)
 				: html`<small>${escape(card.unsure)}</small>`;
+		// a pull request in the person's move, handed back or asking more than a review, leads with Waiting on you's diamond, its Cause and why or its move, and the move's button, as the Board's row does, so the Table shows every move the header counts (Laws of UX: Mental Model); its facts stay in the tooltip
+		const back = card.back;
+		const asks = back === undefined && asksOfYou(card);
+		const yours = pullYours(card, links);
 		rows.push({
 			card,
 			state: 'pull',
 			health: pullHealth(card.open),
 			...ranFor(card.done),
-			outcome: said,
-			outcomeText: html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`,
+			outcome: yours === undefined ? said : [yours.said, said].filter((x) => x !== '').join('; '),
+			outcomeText:
+				yours === undefined
+					? html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`
+					: yours.html,
+			...(yours === undefined ? {} : { action: yours.action }),
 			link: pullCardLink(card),
 			progress: card.progress,
-			yours: card.back !== undefined || asksOfYou(card)
+			yours: back !== undefined || asks
 		});
 	}
 	for (const card of typeof all.merged === 'string' ? [] : all.merged) {
@@ -3290,6 +3298,31 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			link: pullLinkHtml(card.url, html`pull request`),
 			progress: null
 		});
+	}
+	// the lead of a Pull request row in the person's move: its Cause's label beside the diamond, then why it was handed back or the Cause's move, and its button
+	function pullYours(
+		card: PullCard,
+		at: Links
+	): { readonly said: string; readonly html: Html; readonly action: Html } | undefined {
+		const back = card.back;
+		if (back === undefined && !asksOfYou(card)) return undefined;
+		const cause = back === undefined ? pullCause(card) : cardCause(back);
+		const words = causeWords(cause);
+		const open = back?.handBack?.open ?? [];
+		const why =
+			back === undefined
+				? words.move
+				: open.length > 0
+					? openIssuesSummary(open)
+					: ((back.handBack?.why ?? '').trim().split('\n')[0]?.trim() ?? '');
+		return {
+			said: [words.label, why].filter((x) => x !== '').join(': '),
+			html: html`<i class="ask-mark" aria-hidden="true"></i><b class="causelabel">${escape(words.label)}</b> ${escape(why)}`,
+			action:
+				back === undefined
+					? causeActions(card, cause, null, false, at, { opens: false })
+					: waitingAction(back, unblock(back, at), at, { opens: false })
+		};
 	}
 	// what a row's Progress says in its narrow cell (Laws of UX: Cognitive Load): the stage in flight beside the Steps bar, as the Board's row names it, since the eggs count the Tickets; else the count alone, its full words in the tooltip
 	const runningNow = (card: Card): Html | '' => {
@@ -3341,10 +3374,14 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	// a head row before each Standing's rows, while the Table keeps its own order: the Standing's mark, name and count, and for Pull request how many of each fact, by its mark; its name is a button that folds the Standing's rows away and back
 	const groupHead = (state: Standing, lead: boolean) => {
 		const mine = rows.filter((r) => r.state === state);
+		// Waiting on you's head says how many in Pull request wait on the person too, as the Board's Mat does, so the Table adds up to the header's your move
+		const alsoYours = rows.filter((r) => r.state === 'pull' && r.yours === true).length;
 		const tally =
 			state === 'pull'
 				? pullTally(mine.flatMap((r) => (r.card.state === 'pull' ? [r.card] : [])))
-				: html``;
+				: state === 'waiting' && alsoYours > 0
+					? html`<span class="also">+${alsoYours} waiting on you, in Pull request</span>`
+					: html``;
 		return html`<tr class="group" data-group="${state}"${lead ? html` data-lead="true"` : html``}><th colspan="${COLUMNS.length}" scope="rowgroup"><span class="gh"><button type="button" class="gfold" data-gfold="${state}" aria-expanded="true"><i class="chev" aria-hidden="true"></i><i class="gm"></i>${escape(label(state))} <span class="gn" data-group-count>${mine.length}</span></button>${tally === '' ? html`` : html`<span class="gt">${tally}</span>`}</span></th></tr>`;
 	};
 	// who moves next, only where it is not who usually moves in the row's Standing (Nightjar fixing a pull request)

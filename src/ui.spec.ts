@@ -8640,14 +8640,16 @@ describe('a pull request’s facts on every view', () => {
 			undefined,
 			code
 		);
-		const chip = /<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/;
-		const table =
-			page.split('<div class="table">')[1]?.split('<tr data-state="pull"')[1]?.split('</tr>')[0] ??
-			'';
+		const mark = /<span class="pf cf">(<svg class="fm"[^]*?<\/svg>)/;
+		const table = page.split('<div class="table">')[1] ?? '';
+		const head = table.split('data-group="pull"')[1]?.split('</tr>')[0] ?? '';
+		const row = table.split('<tr data-state="pull"')[1]?.split('</tr>')[0] ?? '';
 		const fleet = page.split('<tr class="fline" ')[1]?.split('</tr>')[0] ?? '';
-		const onTable = chip.exec(table)?.[0];
+		// the Table's Pull request head counts it by the chip's mark; its row, the person's move, names the conflict as its Cause
+		const onTable = mark.exec(head)?.[1];
 		expect(onTable).toBeDefined();
-		expect(chip.exec(fleet)?.[0]).toBe(onTable);
+		expect(mark.exec(fleet)?.[1]).toBe(onTable);
+		expect(row).toContain('<b class="causelabel">Merge conflict</b>');
 	});
 });
 
