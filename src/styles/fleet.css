@@ -97,7 +97,9 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet tr.fline td.col-title { width: 34%; }
 .fleet tr.fline td.col-title .clip { min-width: 14ch; }
 .fleet tr.fline td.col-title small.fsteps { flex: 0 1 auto; }
-.fleet tr.fline td.col-steps { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* a Workflow's Standing wraps under its Step's name rather than clip, so "Step 1 of 3" always shows whole */
+.fleet tr.fline td.col-steps { max-width: 0; white-space: normal; }
+.fleet tr.fline td.col-steps .stepof { white-space: nowrap; }
 .fleet tr.fline td.col-steps small.fsteps { color: var(--muted); font-size: var(--text-xs); }
 .fleet tr.fline td.col-title small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* why a Failed or Handed back Build ended, on a row of its own under its line and on its wash, from the title's column to the end, so the line keeps its 32px: the Cause's label in semibold and the reason in Ink, wrapped to two lines, then the Cause's move in Muted, beside it where it fits and beneath where it does not; the opened Builds hold the reason whole */
@@ -221,6 +223,10 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet thead th { padding-block: var(--space-0_5); }
 .fleet tbody tr { height: 32px; }
 /* each repo's table gives its columns the same widths, so the shelves line up under one another and the title takes what is left */
+/* the columns keep the widths their heads set, and the Feature column takes what is left, so from a 1280px window no column slides under the sticky Actions: the title clips (its tooltip holds it), and When puts "running" over the time */
+.fleet .shelf > .scroll > table { table-layout: fixed; }
+.fleet tr.fline td.col-time { white-space: normal; }
+.fleet tr.fline td.col-time time { white-space: nowrap; }
 .fleet .shelf > .scroll > table > thead th:nth-child(1) { min-width: 9.5rem; width: 9.5rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4.25rem; width: 4.25rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
@@ -258,12 +264,12 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet tr.fres button.fdismiss[hidden] { display: none; }
 .fleet tr.fres button.fdismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet .fnone .fclear { margin-left: var(--space-2); }
-/* a Feature's id is a link to the Tracker, so it carries a faint underline at rest, not colour alone */
-.fleet td.col-id a.ext { text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, var(--bg)); text-underline-offset: 3px; }
-.fleet td.col-id a.ext:hover { text-decoration-color: currentColor; }
-/* it opens the Tracker in a new tab, so it carries the opens-elsewhere arrow, after the underline */
-.fleet td.col-id a.ext { align-items: center; display: inline-flex; gap: 3px; }
-.fleet td.col-id a.ext::after { background: currentColor; color: var(--muted); content: ""; flex: none; height: 10px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E") center / contain no-repeat; opacity: 0.7; width: 10px; }
+/* a Feature's id is a link to the Tracker, and Pull request under Standing a link to its draft, so each carries a faint underline at rest, not colour alone */
+.fleet td:is(.col-id, .col-state) a.ext { text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, var(--bg)); text-underline-offset: 3px; }
+.fleet td:is(.col-id, .col-state) a.ext:hover { text-decoration-color: currentColor; }
+/* each opens in a new tab, so it carries the opens-elsewhere arrow, after the underline */
+.fleet td:is(.col-id, .col-state) a.ext { align-items: center; display: inline-flex; gap: 3px; }
+.fleet td:is(.col-id, .col-state) a.ext::after { background: currentColor; color: var(--muted); content: ""; flex: none; height: 10px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E") center / contain no-repeat; opacity: 0.7; width: 10px; }
 .fleet .fleetcount button { padding: 1px var(--space-2_5); }
 .outsweep { color: var(--ask); font-size: var(--text-xs); font-weight: 500; margin-left: var(--space-2); white-space: nowrap; }
 .prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }

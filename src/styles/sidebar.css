@@ -44,6 +44,8 @@ body:has(#panels[data-view="today"]) .view-head[data-place="today"], body:has(#p
 .side [data-count] { margin-left: auto; }
 .cnt { align-items: center; color: var(--ink); display: inline-flex; font-size: var(--text-xs); font-weight: 600; gap: var(--space-1_5); }
 .cnt .held-mark, .cnt .bmark { margin: 0; }
+/* a count with no mark (the Fleet's need you, a repo's): Muted and regular, so only Today's Your move count reads as Waiting on you */
+.cnt.plain { color: var(--muted); font-weight: 400; }
 .side .side-pages { margin-top: var(--space-4); }
 .side-foot { display: flex; flex-direction: column; gap: var(--space-2_5); margin-top: auto; padding-top: var(--space-3); }
 /* the theme switch: three icon buttons in one segmented control on the Canvas, the pressed one raised on Paper */

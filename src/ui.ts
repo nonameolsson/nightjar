@@ -937,6 +937,25 @@ function tookMs(event: Completed['event']): number | null {
 type Building = Extract<Doing, { kind: 'building' }>;
 
 // The last hand-back of a Feature (ticket null) or of a Ticket, which says why it waits and what to do.
+// A waiting Feature's hand-back with the Cause the Logbook's latest Build recorded where the hand-back names none (a Status note from before Nightjar recorded one), or made from that Build where nothing else said why: so Today names the Cause the Fleet does. As it was where the Build Failed or was Handed back with no Cause, or ended otherwise.
+function withLoggedCause(
+	back: HandBack | undefined,
+	view: FactoryView,
+	feature: string
+): HandBack | undefined {
+	const b = view.latest?.get(feature);
+	const cause =
+		b !== undefined && (b.state === 'failed' || b.state === 'handedBack') && b.cause !== 'unknown'
+			? b.cause
+			: undefined;
+	if (b === undefined || cause === undefined) return back;
+	if (back === undefined)
+		return b.reason === null
+			? undefined
+			: { feature, ticket: null, why: b.reason, cause, at: b.endedAt ?? b.startedAt ?? '' };
+	return (back.cause ?? 'unknown') === 'unknown' ? { ...back, cause } : back;
+}
+
 function lastHandBack(
 	view: FactoryView,
 	feature: string,
@@ -1102,6 +1121,8 @@ interface PullCard extends FeatureCard {
 	readonly unsure?: string;
 	// the Waiting on you card it would have, for a Feature that carries needs info or needs a person (docs/adr/0039): its hand-back, which the card, Your move and the drawer say
 	readonly back?: WaitingCard;
+	// set where its Feature's latest Build Failed after the draft opened (a Feedback round, a Pull-check fix that ended without an outcome): the Cause its Logbook recorded and why, so Today puts it in Your move as the Fleet counts it
+	readonly failed?: { readonly cause: Cause; readonly why: string | null };
 }
 // What a Pull request card says of its open pull request. Each is absent when the Code host cannot say.
 interface PullLines {
@@ -1495,12 +1516,19 @@ function features(
 			// the Status note on the Tracker first, then what this run wrote to status.json
 			const recorded = backOf(i.id);
 			// the Tracker's note lacks the Open issues a run recorded in status.json
-			const handBack =
+			const noted =
 				i.note === undefined
 					? recorded
 					: i.note.open === undefined && recorded?.open !== undefined
 						? { ...i.note, open: recorded.open }
 						: i.note;
+			// a note from before Nightjar recorded a Cause, or none, takes the one the Logbook's latest Build recorded, so Today names the Cause the Fleet does
+			const cause = noted?.cause ?? recorded?.cause;
+			const handBack = withLoggedCause(
+				noted === undefined || cause === undefined ? noted : { ...noted, cause },
+				view,
+				i.id
+			);
 			const stopped = view.preflightStopped?.get(i.id);
 			waiting.push({
 				state: 'waiting',
@@ -1713,6 +1741,10 @@ function features(
 		const read =
 			pull.state === 'open' ? code?.cache?.open.find((o) => o.url === pull.url) : undefined;
 		const back = answer.waitsOnYou === true ? waiting.find((w) => w.id === id) : undefined;
+		// a Build on the draft that Failed (a Feedback round, a Pull-check fix) leaves the person the move, as the Fleet says
+		const last = view.latest?.get(id);
+		const failed =
+			last?.state === 'failed' ? { cause: last.cause ?? 'unknown', why: last.reason } : undefined;
 		return {
 			state: 'pull',
 			id,
@@ -1737,6 +1769,7 @@ function features(
 			...(done === undefined || run === undefined ? {} : { done, runs: run.runs }),
 			...(done?.stages === undefined ? {} : { stages: done.stages }),
 			...(back === undefined ? {} : { back }),
+			...(failed === undefined ? {} : { failed }),
 			answer
 		};
 	};
@@ -2852,13 +2885,14 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 	]);
 }
 
-// What Today's Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks), and one whose Feature carries needs info or needs a person
+// What Today's Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks), one whose Feature carries needs info or needs a person, and one whose latest Build Failed
 const asksOfYou = (c: PullCard) =>
-	c.answer?.next === 'you' &&
-	(c.answer.waitsOnYou === true ||
-		c.open?.changes === true ||
-		c.open?.conflict === true ||
-		c.open?.checks === 'red');
+	c.failed !== undefined ||
+	(c.answer?.next === 'you' &&
+		(c.answer.waitsOnYou === true ||
+			c.open?.changes === true ||
+			c.open?.conflict === true ||
+			c.open?.checks === 'red'));
 
 // The most Today's Done shows at once; the page script hides the rest and links the Table
 const DONE_SHOWN = 8;
@@ -2871,6 +2905,7 @@ const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | ''
 function pullCause(card: PullCard): Cause {
 	const back = card.back === undefined ? 'unknown' : cardCause(card.back);
 	if (back !== 'unknown') return back;
+	if (card.failed !== undefined && card.failed.cause !== 'unknown') return card.failed.cause;
 	if (card.open?.conflict === true) return 'conflict';
 	if (card.open?.checks === 'red') return 'pullChecks';
 	if (card.open?.changes === true) return 'changes';
@@ -3737,7 +3772,7 @@ function sideCountsOf(
 	};
 }
 
-// A count's place on an entry of the sidebar: its mark (Waiting on you's amber diamond, on Today's Your move count and on the Fleet's need you), the words a screen reader hears in place of the mark and the number, which are hidden from it, and the same words as the number's tooltip, so two counts side by side say what each counts.
+// A count's place on an entry of the sidebar: its mark (Waiting on you's amber diamond, on Today's Your move count only, so the Fleet's need you, which counts other Features, never reads as the same count disagreeing with itself; the Fleet's is a plain Muted number), the words a screen reader hears in place of the mark and the number, which are hidden from it, and the same words as the number's tooltip, so two counts side by side say what each counts.
 interface SideSlot {
 	readonly mark: Html;
 	readonly words: (n: number) => string;
@@ -3755,7 +3790,7 @@ const SIDE_SLOTS: Record<SideSlotKey, SideSlot> = {
 		of: (c) => c.moves
 	},
 	fleet: {
-		mark: html`<i class="held-mark"></i>`,
+		mark: html``,
 		words: (n) => `${String(n)} need you`,
 		of: (c) => c.need
 	}
@@ -3767,12 +3802,12 @@ function countSlot(key: SideSlotKey, counts: SideCounts): Html {
 	const n = slot.of(counts);
 	const body =
 		n > 0
-			? html`<span class="sr">, ${escape(slot.words(n))}</span><span class="cnt" aria-hidden="true" title="${escape(slot.words(n))}">${slot.mark}${n}</span>`
+			? html`<span class="sr">, ${escape(slot.words(n))}</span><span class="cnt${slot.mark === '' ? ' plain' : ''}" aria-hidden="true" title="${escape(slot.words(n))}">${slot.mark}${n}</span>`
 			: html``;
 	return html`<span data-count="${key}">${body}</span>`;
 }
 
-// A repo's slot, keyed `repo:` and its name: the need-you count with Waiting on you's amber diamond and words for a screen reader, nothing at zero; a repo the Fleet could not read shows the diamond alone with its reason, on the mark for a pointer and in words for a screen reader. `data-need` is the figure the repo select's option writes in its label, which the page script keeps with the slot.
+// A repo's slot, keyed `repo:` and its name: the need-you count as a plain Muted number, as the Fleet's own, with words for a screen reader, nothing at zero; a repo the Fleet could not read shows the diamond alone with its reason, on the mark for a pointer and in words for a screen reader. `data-need` is the figure the repo select's option writes in its label, which the page script keeps with the slot.
 const repoKey = (name: string) => `repo:${name}`;
 // the word on the entry of a repo the Fleet cannot read, beside the diamond, short enough for a 176px column; the full sentence is its title and its words for a screen reader
 const PROBLEM_SHORT: Readonly<Record<RepoProblem, string>> = {
@@ -3786,7 +3821,7 @@ function repoSlot(repo: SideRepo): Html {
 	if (repo.why !== null)
 		body = html`<span class="sr">, ${repo.why}</span><span class="cnt" aria-hidden="true" title="${repo.why}">${mark}<span class="cnt-why">${escape(PROBLEM_SHORT[repo.problem ?? 'unreadable'])}</span></span>`;
 	else if (repo.need > 0)
-		body = html`<span class="sr">, ${repo.need} need you</span><span class="cnt" aria-hidden="true">${mark}${repo.need}</span>`;
+		body = html`<span class="sr">, ${repo.need} need you</span><span class="cnt plain" aria-hidden="true" title="${repo.need} need you">${repo.need}</span>`;
 	return html`<span data-count="${escape(repoKey(repo.name))}" data-need="${repo.need}">${body}</span>`;
 }
 

@@ -584,7 +584,7 @@ export const aliveOf = (slot: Building): NonNullable<FeatureRecord['alive']> => 
 // How a Feature's latest Build stands, which is all a view keeps of the fold.
 export type LatestBuild = Pick<
 	FoldedBuild,
-	'kind' | 'state' | 'startedAt' | 'endedAt' | 'reason' | 'pullUrl' | 'unended' | 'handed'
+	'kind' | 'state' | 'startedAt' | 'endedAt' | 'reason' | 'pullUrl' | 'unended' | 'handed' | 'cause'
 >;
 
 // Every Feature's Builds by the fold, for the surfaces that read how Builds ended across the repo: `books` and `spent` are every Feature's Logbook entries and ledger lines; `holding` is the work a live process holds each Feature for. A Feature with no Build is left out.
@@ -615,7 +615,7 @@ export function latestBuilds(
 	for (const [feature, folded] of every) {
 		const last = folded.at(-1);
 		if (last === undefined) continue;
-		const { kind, state, startedAt, endedAt, reason, pullUrl, unended, handed } = last;
+		const { kind, state, startedAt, endedAt, reason, pullUrl, unended, handed, cause } = last;
 		latest.set(feature, {
 			kind,
 			state,
@@ -624,7 +624,8 @@ export function latestBuilds(
 			reason,
 			pullUrl,
 			unended,
-			...(handed === undefined ? {} : { handed })
+			...(handed === undefined ? {} : { handed }),
+			...(cause === undefined ? {} : { cause })
 		});
 	}
 	return latest;

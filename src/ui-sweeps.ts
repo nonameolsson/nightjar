@@ -43,6 +43,8 @@ export interface SweepRow {
 	readonly changes?: true;
 	// only for a merged pull request
 	readonly release: ReleaseState | null;
+	// the pull request's address, where the Code host or this machine's Logbook gives it, so the row links it whoever built it
+	readonly url?: string;
 }
 
 export interface SweepRead {
@@ -51,7 +53,7 @@ export interface SweepRead {
 	readonly rows: readonly SweepRow[];
 }
 
-type Facts = Pick<SweepRow, 'draft' | 'checks' | 'release' | 'conflict' | 'changes'>;
+type Facts = Pick<SweepRow, 'draft' | 'checks' | 'release' | 'conflict' | 'changes' | 'url'>;
 
 const UNKNOWN: Facts = { draft: null, checks: null, release: null };
 
@@ -129,6 +131,7 @@ export function sweepsReader(source: SweepSource): () => Promise<SweepRead[]> {
 					draft,
 					checks: d === undefined ? null : (checksOf(d) ?? null),
 					release: null,
+					url: own.pull.url,
 					...(d?.conflicts === 'yes' ? { conflict: true as const } : {}),
 					...(newRequest(own) === null ? {} : { changes: true as const })
 				};
@@ -152,8 +155,9 @@ export function sweepsReader(source: SweepSource): () => Promise<SweepRead[]> {
 				if (state === undefined) return UNKNOWN;
 				settled.set(url, state);
 			}
-			if (state === 'closed') return { draft: 'closed', checks: null, release: null };
-			if (released.has(url)) return { draft: 'merged', checks: null, release: 'in release' };
+			if (state === 'closed') return { draft: 'closed', checks: null, release: null, url: logged };
+			if (released.has(url))
+				return { draft: 'merged', checks: null, release: 'in release', url: logged };
 			let release: ReleaseState | null = null;
 			try {
 				release = (await code.host.releaseState?.(pull)) ?? null;
@@ -161,7 +165,7 @@ export function sweepsReader(source: SweepSource): () => Promise<SweepRead[]> {
 				// the cell stays blank until the next read
 			}
 			if (release === 'in release') released.add(url);
-			return { draft: 'merged', checks: null, release };
+			return { draft: 'merged', checks: null, release, url: logged };
 		};
 		const reads: SweepRead[] = [];
 		for (const id of await access.tracker.sweeps()) {

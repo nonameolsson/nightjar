@@ -4432,6 +4432,71 @@ describe('nightjar ui guidance and links', () => {
 		expect(line((await get('/')).text)).not.toContain(' data-need');
 	});
 
+	it('puts a Feature in Pull request whose latest Build Failed in Your move, under the Cause its Logbook gives, as the Fleet counts it', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm run check',
+				allowedCommands: ['npm run check']
+			})
+		);
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Twelve',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		const book = fileLogbook(root);
+		const note = (minute: number, decision: Decision) =>
+			book.write({
+				at: new Date(at.getTime() - (60 - minute) * 60_000).toISOString(),
+				feature: '12',
+				...decision
+			});
+		note(0, {
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/12-x',
+			base: 'main',
+			workflow: null
+		});
+		note(10, { kind: 'pullOpened', url: pull.url, created: true });
+		// a Feedback round on the draft whose run was lost before it wrote an end: Stranded, a Failed Build
+		note(20, {
+			kind: 'buildStarted',
+			by: 'feedback',
+			asked: 'r-1',
+			branch: 'factory/12-x',
+			base: 'main',
+			workflow: null
+		});
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'] });
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		const line = (page: string) =>
+			/<tr class="fline"[^>]*data-feature="12"[^>]*>/.exec(page)?.[0] ?? '';
+		await vi.waitFor(async () => {
+			expect(line((await get('/')).text)).toContain('data-standing="pull"');
+		});
+		const page = (await get('/')).text;
+		expect(line(page)).toContain(' data-need');
+		// Today's Your move holds it too, under its Cause, and the header counts it
+		const yours = /<section class="band" data-band="yours".*?<\/section>/s.exec(page)?.[0] ?? '';
+		expect(yours).toContain('<article class="yrow" data-id="12" data-cause="stranded">');
+		expect(page).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
+	});
+
 	it('counts no move of the person while nothing waits on them', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
