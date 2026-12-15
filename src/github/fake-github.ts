@@ -1232,7 +1232,8 @@ export class FakeGitHub {
 								comments: {
 									totalCount: t.comments.length,
 									nodes: t.comments.slice(0, 100).map((c, i) => ({
-										databaseId: idsIn(t.id)[i],
+										// a BigInt, which GitHub's GraphQL sends as a string
+										fullDatabaseId: String(idsIn(t.id)[i]),
 										author: { login: c.login },
 										body: c.body
 									}))

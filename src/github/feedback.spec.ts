@@ -192,7 +192,9 @@ describe('GitHubCodeHost feedback', () => {
 											isResolved: false,
 											comments: {
 												totalCount: 1,
-												nodes: [{ databaseId: 5, author: { login: 'ann' }, body: 'Whole file.' }]
+												nodes: [
+													{ fullDatabaseId: '5', author: { login: 'ann' }, body: 'Whole file.' }
+												]
 											}
 										}
 									]
@@ -306,33 +308,75 @@ describe('GitHubCodeHost feedback', () => {
 			]);
 		});
 
-		it('asks GraphQL only when there is a line comment to judge', async () => {
-			const { github, host, pull, calls } = await world();
-			github.grant('bob', 'write');
-			github.say(pull.id, 'bob', 'Why a loop?');
-			await host.feedback(pull);
-			expect(calls.filter((c) => c.includes('graphql'))).toEqual([]);
-			github.lineComment(pull.id, { login: 'bob', body: 'Rename.', path: 'a', line: 1 });
-			await host.feedback(pull);
-			expect(calls.filter((c) => c.includes('graphql'))).toHaveLength(1);
+		// pull request #9 over stubbed calls: its line comments and its comments in the conversation as given, and GraphQL's answer as given
+		const stubbed = (
+			lines: readonly object[],
+			talk: readonly object[],
+			graphql: Parameters<typeof on>[2]
+		) => {
+			const pullNine = { number: 9, html_url: 'u', head: { sha: 'abc' } };
+			const { gh } = fakeGh(
+				on('GET', 'repos/o/r/pulls/9/comments', () => ok(lines)),
+				on('POST', 'graphql', graphql),
+				on('GET', 'repos/o/r/issues/9/comments', () => ok(talk)),
+				on('GET', 'repos/o/r/pulls/9/reviews', () => ok([])),
+				on('GET', 'repos/o/r/pulls/9', () => ok(pullNine)),
+				on('GET', 'repos/o/r/commits/abc/check-runs', () => ok({ check_runs: [] })),
+				on('GET', 'repos/o/r/collaborators/ann/permission', () => ok({ permission: 'write' }))
+			);
+			return new GitHubCodeHost('o/r', gh, noGit);
+		};
+		const said = (id: number, extra: object = {}) => ({
+			id,
+			body: 'Rename.',
+			user: { login: 'ann' },
+			created_at: '2026-10-30T09:00:00Z',
+			author_association: 'OWNER',
+			...extra
+		});
+		const BAD_CREDENTIALS = failed('gh: Bad credentials (HTTP 401)');
+
+		it('reads the conversation while GraphQL fails, when no line comment needs a thread judged', async () => {
+			const host = stubbed([], [said(7)], BAD_CREDENTIALS);
+			expect((await host.feedback({ id: 9, url: 'u' })).map((f) => f.id)).toEqual(['comment:7']);
+		});
+
+		// GitHub's review comment ids are past what GraphQL's 32-bit `databaseId` holds, so the thread names them by `fullDatabaseId`, a string
+		it('leaves out a comment in a resolved thread whose id is past 32 bits', async () => {
+			const big = 3_000_000_001;
+			const host = stubbed(
+				[said(big, { path: 'src/a.ts', line: 3 })],
+				[],
+				ok({
+					data: {
+						viewer: { login: 'ann' },
+						repository: {
+							pullRequest: {
+								reviewThreads: {
+									pageInfo: { hasNextPage: false, endCursor: null },
+									nodes: [
+										{
+											id: 'T1',
+											isResolved: true,
+											comments: {
+												totalCount: 1,
+												nodes: [
+													{ fullDatabaseId: String(big), author: { login: 'ann' }, body: 'Rename.' }
+												]
+											}
+										}
+									]
+								}
+							}
+						}
+					}
+				})
+			);
+			expect(await host.feedback({ id: 9, url: 'u' })).toEqual([]);
 		});
 
 		it('fails as a failed read of the comments does when GraphQL cannot say which threads are resolved', async () => {
-			const line = {
-				id: 5,
-				body: 'Rename.',
-				user: { login: 'ann' },
-				created_at: '2026-10-30T09:00:00Z',
-				author_association: 'OWNER',
-				path: 'src/a.ts',
-				line: 3
-			};
-			const { gh } = fakeGh(
-				on('GET', 'repos/o/r/pulls/9/comments', () => ok([line])),
-				on('POST', 'graphql', failed('gh: Bad credentials (HTTP 401)')),
-				on('GET', 'repos/o/r/collaborators/ann/permission', () => ok({ permission: 'write' }))
-			);
-			const host = new GitHubCodeHost('o/r', gh, noGit);
+			const host = stubbed([said(5, { path: 'src/a.ts', line: 3 })], [], BAD_CREDENTIALS);
 			await expect(host.feedback({ id: 9, url: 'u' })).rejects.toThrow(
 				new GitHubFailure(
 					'gh could not list the line threads of pull request #9: gh: Bad credentials (HTTP 401)'

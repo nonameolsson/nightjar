@@ -336,14 +336,14 @@ const ListedReviewSchema = z.looseObject({
 	state: z.string()
 });
 
-// The line threads of a pull request, which only GitHub's GraphQL API says are resolved, a hundred at a time; `viewer` is the signed-in account as GraphQL names it, and a comment's `databaseId` is the id REST gives it.
+// The line threads of a pull request, which only GitHub's GraphQL API says are resolved, a hundred at a time; `viewer` is the signed-in account as GraphQL names it, and a comment's `fullDatabaseId` is the id REST gives it, a BigInt that GraphQL sends as a string (its `databaseId`, a 32-bit Int, cannot hold a review comment's id today, and asking for it fails the read).
 const REVIEW_THREADS = `query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved comments(first: 100) { totalCount nodes { databaseId author { login } body } } }
+        nodes { id isResolved comments(first: 100) { totalCount nodes { fullDatabaseId author { login } body } } }
       }
     }
   }
@@ -369,7 +369,8 @@ const ThreadsSchema = z.looseObject({
 										totalCount: z.int(),
 										nodes: z.array(
 											z.looseObject({
-												databaseId: z.int().nullish(),
+												// a BigInt, sent as a string; a number is taken too
+												fullDatabaseId: z.union([z.string(), z.int()]).nullish(),
 												// a deleted account is null
 												author: z.looseObject({ login: z.string() }).nullable(),
 												body: z.string()
@@ -1094,9 +1095,9 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	// The ids, as REST numbers them, of the line comments in a resolved Review thread, whoever resolved it (GitHub does not say, and Nightjar resolves an earlier Review's threads as the signed-in person): the comment that starts it and every reply. Comments past the first hundred of a thread are left out, as GraphQL lists no more of them here, so they count as open.
-	private async resolvedLineComments(pull: Pull): Promise<ReadonlySet<number>> {
+	private async resolvedLineComments(pull: Pull): Promise<ReadonlySet<string>> {
 		const n = String(pull.id);
-		const resolved = new Set<number>();
+		const resolved = new Set<string>();
 		let cursor: string | null = null;
 		for (let page = 1; page <= MAX_THREAD_PAGES; page += 1) {
 			const got: z.infer<typeof ThreadsSchema> = await this.readThreads(n, cursor);
@@ -1105,7 +1106,7 @@ export class GitHubCodeHost implements CodeHost {
 			for (const thread of listed.nodes) {
 				if (!thread.isResolved) continue;
 				for (const c of thread.comments.nodes) {
-					if (c.databaseId != null) resolved.add(c.databaseId);
+					if (c.fullDatabaseId != null) resolved.add(String(c.fullDatabaseId));
 				}
 			}
 			const next = listed.pageInfo.endCursor;
@@ -1514,9 +1515,9 @@ export class GitHubCodeHost implements CodeHost {
 		const found = await this.lineFeedback(await this.listLineComments(pull));
 		if (found.length === 0) return found;
 		const resolved = await this.resolvedLineComments(pull);
-		// a line comment's id is `comment:` and the number REST gives it
+		// a line comment's id is `comment:` and the number REST gives it, compared as a string as GraphQL sends it
 		return found.filter(
-			(f) => f.pick !== undefined || !resolved.has(Number(f.id.slice('comment:'.length)))
+			(f) => f.pick !== undefined || !resolved.has(f.id.slice('comment:'.length))
 		);
 	}
 
