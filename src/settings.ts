@@ -70,7 +70,8 @@ const READ_GIT = [
 	'Bash(git diff)',
 	'Bash(git diff *)',
 	'Bash(git log *)',
-	'Bash(git show *)'
+	'Bash(git show *)',
+	'Bash(git ls-tree *)'
 ];
 
 // Why a refused tool call stays refused whatever factory.json's allowedCommands lists: a git command DENY holds (`git`), one that reaches the network (`network`: gh, curl, WebFetch and the like), or a tool that is not a command at all (`tool`), which allowedCommands cannot name.

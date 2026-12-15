@@ -95,6 +95,24 @@ describe.each(everySession)('credential paths in %s', (_name, settings) => {
 	});
 });
 
+const withNote: [string, object][] = [...everySession, ['a note Workflow Session', noteSettings()]];
+
+describe.each(withNote)('the read-only git list in %s', (_name, settings) => {
+	it('allows git ls-tree and not git grep, which can run a command with -O', () => {
+		const { allow } = permissions(settings);
+		expect(allow).toContain('Bash(git ls-tree *)');
+		expect(allow.filter((rule) => rule.includes('git grep'))).toEqual([]);
+	});
+
+	it('leaves the fixed deny rules in place, so no allow reaches git push, gh or curl', () => {
+		const { allow, deny } = permissions(settings);
+		expect(deny).toEqual(expect.arrayContaining(FIXED_DENY));
+		for (const rule of ['Bash(git push *)', 'Bash(gh *)', 'Bash(curl *)']) {
+			expect(allow).not.toContain(rule);
+		}
+	});
+});
+
 describe('the deny rules only grow', () => {
 	it('keeps the Read rules the first sandbox shipped with', () => {
 		expect(permissions(buildSettings([])).deny).toEqual(

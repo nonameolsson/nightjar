@@ -10,7 +10,7 @@ import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
-import { inProject, namesRepo } from './repo-line.js';
+import { inProject, namesRepo, repoOfItem } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig, publishOn } from './config.js';
 import {
@@ -170,6 +170,16 @@ import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
 import {
+	NOTE_MOST,
+	postReply,
+	pullOf,
+	recordSent,
+	replyInput,
+	sentReplies,
+	type ReplyPoster,
+	type SentReply
+} from './ui-reply.js';
+import {
 	actionOf,
 	buildActions,
 	fromAnotherSite,
@@ -238,6 +248,7 @@ import {
 	withMerge,
 	standingOf as partStandingOf,
 	type DraftRead,
+	type GoAction,
 	type EntriesHtml
 } from './ui-logbook-map.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
@@ -272,6 +283,7 @@ import {
 } from './session-where.js';
 import { linksHtml, sessionLogbookLink, whereFields, whereHtml } from './ui-session-head.js';
 import {
+	GO_BEFORE_REPLY,
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
 	sessionActionsHtml
@@ -349,6 +361,8 @@ export interface UiOptions {
 	readonly limits?: FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
+	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
+	readonly replies?: () => Promise<ReplyPoster | string>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
@@ -1155,15 +1169,15 @@ function retryHtml(retry: Retrying, marked: boolean): Html {
 	return html`${escape(causeWords('passing').label)}${reason}; next try ${retry.attempt} of ${retry.of} ${when}`;
 }
 
-// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it; a Feature Nightjar retries says that instead of its failure. As text unless `html`, which marks a time up for the browser.
-function notesOf(card: FeatureCard, marked = false): Html[] {
+// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it; a Feature Nightjar retries says that instead of its failure. As text unless `html`, which marks a time up for the browser. `caused`: a card whose recorded Cause says why it stopped leaves out that it failed.
+function notesOf(card: FeatureCard, marked = false, caused = false): Html[] {
 	const a = card.answer;
 	const retry = card.retry === undefined ? [] : [retryHtml(card.retry, marked)];
 	if (a === undefined) return retry;
 	const notes: Html[] = [...retry];
 	// a card that says so in its label says it once
 	const label = 'why' in card ? card.why : undefined;
-	if (a.failed !== undefined && label !== LAST_FAILED && card.retry === undefined)
+	if (a.failed !== undefined && label !== LAST_FAILED && !caused && card.retry === undefined)
 		notes.push(escape(LAST_FAILED));
 	if (a.paused !== undefined) {
 		const until = a.paused.until;
@@ -1177,8 +1191,9 @@ function notesOf(card: FeatureCard, marked = false): Html[] {
 	return notes;
 }
 
-const notesHtml = (card: FeatureCard) => {
-	const notes = notesOf(card, true);
+// `caused`: the card's recorded Cause says why its last build stopped, so "last build failed" is not said beside it
+const notesHtml = (card: FeatureCard, caused = false) => {
+	const notes = notesOf(card, true, caused);
 	return notes.length === 0
 		? html``
 		: html`<p class="meta notes">${joinHtml(notes, html` · `)}</p>`;
@@ -1304,8 +1319,18 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 					s.state === 'running' ? html`<span class="segnow" aria-hidden="true">now</span>` : html``;
 				return html`<li class="${s.state}" title="${text}"><i class="seg ${s.state}"></i><span class="segname" aria-hidden="true">${escape(STAGE_TEXT[s.stage])}${now}</span><span class="sr">${text}</span></li>`;
 			})
-		)}</ol>`;
+		)}</ol>${runningCaption(stages)}`;
 	return html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
+}
+
+// The stage in flight named in words after a Board row's Steps bar, which is too narrow to name each segment under it (Laws of UX: Cognitive Load); a screen reader has each segment's words already
+function runningCaption(
+	stages: readonly { readonly stage: Stage; readonly state: string }[]
+): Html {
+	const run = stages.find((s) => s.state === 'running');
+	return run === undefined
+		? html``
+		: html`<span class="steprun" aria-hidden="true">${escape(STAGE_TEXT[run.stage])} now</span>`;
 }
 
 interface Features {
@@ -1816,8 +1841,17 @@ function withWaits(
 
 const UNTITLED = '<span class="untitled">title not read yet</span>';
 
-// A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
+// A Feature's title, then in Muted the repo it lives in when that is not the Tracker's own (an id `owner/name#N`, docs/adr/0026): cut with an ellipsis, whole in its `title`. A Feature of the Home repo, whose id is its number, has none.
 function titleHtml(card: FeatureCard): Html {
+	const repo = repoOfItem(card.id);
+	const title = titleButton(card);
+	return repo === null
+		? title
+		: html`${title} <small class="listrepo" title="${escape(repo)}">${escape(repo)}</small>`;
+}
+
+// A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
+function titleButton(card: FeatureCard): Html {
 	const { id, title } = card;
 	const reads = card.opens === true;
 	if (id === '' || (!reads && card.answer === undefined))
@@ -1906,6 +1940,8 @@ const causeLabelHtml = (card: WaitingCard): Html =>
 interface ActsAt {
 	readonly pull?: string;
 	readonly opens: boolean;
+	// the Open issues the hand-back left: where one of the person's has Choices, a Review's card links to the Feature page, which lists them and takes the pick
+	readonly open?: HandBack['open'];
 }
 
 // The actions a Feature that waits on the person gives, in the order of its Cause's acts (cause.ts), so the button is where its move is made: Answer for a question, the Feature on the Tracker for Out of reach, its pull request for a move made there, Give the Go for one the machine's next run makes, its drawer where the page must show more first. A Feature handed back for its Blocking Features has no question to answer: Give the Go, once they merge. One whose Cause nothing recorded keeps Answer where a Signal asks the person. An act with nowhere to lead (no pull request, a Tracker the page cannot link, no drawer) is left out.
@@ -1944,7 +1980,15 @@ function causeActions(
 					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
 		}
 	};
-	const given = joinHtml(acts.map(one));
+	// a Review that left the person Choices to pick from: the Feature page shows them and where to reply, so the card leads there, before its pull request
+	const picks =
+		cause === 'review' &&
+		!blocked &&
+		card.id !== '' &&
+		(at.open ?? []).some((i) => i.fix === 'person' && (i.choices?.length ?? 0) > 0)
+			? html`<a class="act" href="${featureHref(card.id, undefined, links.from)}">Pick a Choice</a>`
+			: html``;
+	const given = joinHtml([picks, ...acts.map(one)]);
 	// a move made where the page has no link (a Review with no draft yet) still opens the drawer, which holds what the page knows
 	return given === '' && !acts.includes('feature') ? one('feature') : given;
 }
@@ -1956,26 +2000,36 @@ function waitingAction(
 	links: Links,
 	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
 ): Html {
+	at = { ...at, ...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }) };
 	return causeActions(card, cardCause(card), u, blockedSentence(card) !== null, links, at);
 }
 
 // A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
 function waitingCard(card: WaitingCard, links: Links): Html {
 	const u = unblock(card, links);
+	// a recorded Cause is the card's headline and says why the build stopped, so the Signal's name and "last build failed" are not said again beside it
+	const known = cardCause(card) !== 'unknown';
 	return nest(
 		card.why === LAST_FAILED ? html`waiting failed` : html`waiting`,
 		card,
 		links,
 		progressHtml(card.progress),
 		joinHtml([
-			whyHtml(card, u),
+			whyHtml(card, u, known),
 			waitsHtml(card, links),
 			stoppedHtml(card),
-			notesHtml(card),
+			notesHtml(card, known),
 			pullHtml(card),
 			earlierHtml(card)
 		]),
-		joinHtml([waitingAction(card, u, links), runClock(card.done)]),
+		// no Open the Feature: the card's title opens the drawer, as on Today (Laws of UX: Occam's Razor)
+		joinHtml([
+			waitingAction(card, u, links, {
+				opens: false,
+				...(card.pull === undefined ? {} : { pull: card.pull.url })
+			}),
+			runClock(card.done)
+		]),
 		joinHtml([helpHtml(card, u, links), runFold(card.id, card.done)]),
 		handBackHtml(card, links)
 	);
@@ -2424,26 +2478,43 @@ function pullBackHtml(back: WaitingCard): Html {
 	return joinHtml([label, line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`]);
 }
 
+// Why a pull request with no hand-back asks the person for more than a review, on its Pull request row: its Cause's label beside Waiting on you's diamond, then its move in Muted, as a hand-back's row says its why
+function pullAskHtml(cause: Cause): Html {
+	const words = causeWords(cause);
+	return html`<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>${escape(words.label)}</p><p class="cause">${escape(words.move)}</p>`;
+}
+
 // A Feature whose pull request is open, as a Board row and a Done row: its title, then one line of the worst fact and how long ago it opened, then its one action. A Feature handed back with it open leads with its Cause, and Answer comes first. Its runs, time and cost, Tickets and Steps bar are in the drawer.
-function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Html {
+function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', done = false): Html {
 	const back = card.back;
-	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${pullStatusHtml(card)}`;
+	// in Done, its link stands where a Merged row's does, on its state's line, in the same words
+	const inline = done
+		? html`<p class="merged-pr">${pullLinkHtml(card.url, html`pull request`)}</p>`
+		: html``;
+	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}`;
+	const link = done ? html`` : pullLinkHtml(card.url, html`Open pull request`, true);
+	// a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) says so on the Board too, with its Cause and the move, so the Board's moves add up to the header's (Laws of UX: Mental Model)
+	const asks = !done && back === undefined && asksOfYou(card);
+	// no Open the Feature: the row's title opens the drawer (Laws of UX: Occam's Razor)
 	const actions =
-		back === undefined
-			? pullLinkHtml(card.url, html`Open pull request`, true)
-			: joinHtml([
-					waitingAction(back, unblock(back, links), links, { opens: true }),
-					pullLinkHtml(card.url, html`Open pull request`, true)
-				]);
+		back !== undefined
+			? joinHtml([waitingAction(back, unblock(back, links), links, { opens: false }), link])
+			: asks
+				? joinHtml([
+						causeActions(card, pullCause(card), null, false, links, { opens: false }),
+						link
+					])
+				: link;
+	const said = back !== undefined ? pullBackHtml(back) : asks ? pullAskHtml(pullCause(card)) : '';
 	return nest(
-		back === undefined ? html`pull` : html`pull handed`,
+		back === undefined && !asks ? html`pull` : html`pull handed`,
 		card,
 		links,
 		html``,
 		joinHtml([now, waitsHtml(card, links), notesHtml(card)]),
 		actions,
 		'',
-		back === undefined ? '' : pullBackHtml(back),
+		said,
 		lead,
 		'',
 		true
@@ -2657,6 +2728,12 @@ export function answerOf(
 	return waitingAction(card, unblock(card, links), links, at);
 }
 
+// The Feature on the Tracker, for the banner's Give the Go where the page writes nothing: nothing where the Tracker has no page for it
+const trackerOf = (feature: string, links: Links): GoAction => {
+	const url = links.issue(feature);
+	return url === null || links.tracker === null ? {} : { tracker: { url, name: links.tracker } };
+};
+
 // The Board's Waiting on you card of a Feature, when it has one
 function waitingCardOf(
 	feature: string,
@@ -2674,12 +2751,13 @@ function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
-function whyHtml(card: WaitingCard, u: Unblock | null): Html {
+// `quiet`: the card's recorded Cause says why it waits, so the button that opens the steps says what to do alone, not the Signal's name beside it
+function whyHtml(card: WaitingCard, u: Unblock | null, quiet = false): Html {
 	const egg = '<i class="egg need"></i>';
 	if (u === null) return html`<p class="label">${egg}${escape(card.why)}</p>`;
 	const id = escape(card.id);
 	const panel = html`help-${id}`;
-	return html`<p class="label"><button type="button" class="why" data-help="${id}" data-panel="${panel}" aria-expanded="false" aria-controls="${panel}">${egg}${escape(card.why)}<span>what to do</span></button></p>`;
+	return html`<p class="label"><button type="button" class="why" data-help="${id}" data-panel="${panel}" aria-expanded="false" aria-controls="${panel}">${egg}${quiet ? html`` : escape(card.why)}<span>what to do</span></button></p>`;
 }
 
 // The steps that put a stopped Feature back in the Queue, in the repo's own Signal names
@@ -2692,23 +2770,27 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): Html {
 			? id
 			: html`<a class="ext" href="${escape(u.href)}" ${EXTERNAL}>${id} on ${escape(onTracker(links))}</a>`;
 	const code = (name: string) => html`<code>${escape(name)}</code>`;
+	// a recorded Cause other than a question names the move itself, as no comment waits for an answer
+	const cause = cardCause(card);
 	const steps = [
 		html`Open ${where} and read Nightjar's last comment.`,
-		u.kind === 'info'
-			? html`Answer in a comment. Only Trusted comments reach the agent.`
-			: html`Do what the comment asks, then say so in a comment.`,
+		cause !== 'unknown' && cause !== 'question'
+			? escape(causeWords(cause).move.replace(/,? then give the Go again\.$/, '.'))
+			: u.kind === 'info'
+				? html`Answer in a comment. Only Trusted comments reach the agent.`
+				: html`Do what the comment asks, then say so in a comment.`,
 		html`Take ${code(u.kind === 'info' ? s.needsInfo : s.human)} off, put ${code(s.ready)} back on, and give the Go (${code(s.go)}) again.`
 	];
 	// what happened is the card's plain sentence already; the box holds the how
 	return html`<div class="help" id="help-${escape(card.id)}" hidden><ol>${joinHtml(steps.map((x) => html`<li>${x}</li>`))}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
-// Waiting on you's head says how many Features handed back to the person stand in Pull request (docs/adr/0042), so its count never reads as nothing waiting while one does
+// Waiting on you's head says how many Features in Pull request wait on the person (docs/adr/0042): those handed back, and those whose pull request asks more of them than a review, as Today's Your move counts them, so the Board adds up to the header's your move
 function handedInPull(all: Features): Html | '' {
-	const n = all.pull.filter((c) => c.back !== undefined).length;
+	const n = all.pull.filter((c) => c.back !== undefined || asksOfYou(c)).length;
 	return n === 0
 		? ''
-		: html`<p class="also"><i class="ask-mark" aria-hidden="true"></i>+${n} handed back, in Pull request</p>`;
+		: html`<p class="also"><i class="ask-mark" aria-hidden="true"></i>+${n} waiting on you, in Pull request</p>`;
 }
 
 function board(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
@@ -2804,7 +2886,7 @@ function yourRow(
 			? html`<p class="move">${escape(move)}</p>`
 			: cause === 'unknown'
 				? html``
-				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b></p>`;
+				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span></p>`;
 	return html`<article class="yrow"${id} data-cause="${cause}"><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
 }
 
@@ -2845,7 +2927,11 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const u = back === undefined ? null : unblock(back, links);
 		const blocked = back !== undefined && blockedSentence(back) !== null;
 		// its pull request is linked on every row, after the acts of a Cause whose move is made elsewhere
-		const acts = causeActions(c, cause, u, blocked, links, { opens: false, pull: c.url });
+		const acts = causeActions(c, cause, u, blocked, links, {
+			opens: false,
+			pull: c.url,
+			...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open })
+		});
 		const linked = !blocked && causeWords(cause).acts.includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
 		const move = moveOf(cause, back);
@@ -2873,7 +2959,7 @@ const doneAt = (at: string, done: 'opened' | 'merged'): Html =>
 const doneInYours = (at: string) =>
 	html`<i data-at="${escape(at)}" data-done="opened" data-yours hidden></i>`;
 
-// Today's second band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts them and says the window. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
+// Today's last band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts the rows it shows and says the window. A pull request that sits in Your move is counted in its line, with no row here. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
 function todayDone(all: Features, links: Links): Html {
 	const merged = typeof all.merged === 'string' ? [] : all.merged;
 	const items = [
@@ -2881,11 +2967,16 @@ function todayDone(all: Features, links: Links): Html {
 			.filter((c) => c.since !== '')
 			.map((c) => ({
 				at: c.since,
+				row: !asksOfYou(c),
 				html: asksOfYou(c)
 					? doneInYours(c.since)
-					: pullRequestCard(c, links, doneAt(c.since, 'opened'))
+					: pullRequestCard(c, links, doneAt(c.since, 'opened'), true)
 			})),
-		...merged.map((c) => ({ at: c.at, html: mergedCard(c, links, doneAt(c.at, 'merged')) }))
+		...merged.map((c) => ({
+			at: c.at,
+			row: true,
+			html: mergedCard(c, links, doneAt(c.at, 'merged'))
+		}))
 	].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
 	// Merged is known only from a Code host that says which pull requests merged
 	const unknown =
@@ -2899,7 +2990,7 @@ function todayDone(all: Features, links: Links): Html {
 		bandHead(
 			html`done`,
 			html`Done <span data-since>today</span>`,
-			items.length,
+			items.filter((i) => i.row).length,
 			html` data-done-count`
 		),
 		html`<p class="meta said" data-done-said></p>${unknown}`,
@@ -2957,7 +3048,7 @@ function retryLines(all: Features, links: Links): Html {
 	);
 }
 
-// Today's third band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
+// Today's second band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
 function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
 	const on = running(view);
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
@@ -3001,7 +3092,7 @@ function today(
 	links: Links,
 	banners: readonly RunBanner[]
 ): Html {
-	return html`<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
+	return html`<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayRunning(view, all, lists, links)}${todayDone(all, links)}</div>`;
 }
 
 // Merged's count; none while the Code host cannot say which pull requests merged, or has not been read
@@ -3792,6 +3883,9 @@ const LOGBOOK_SCRIPT = joinScripts(
 	browserScript('logbook')
 );
 
+// a Feature page that posts a person's pick on their Open issues (docs/adr/0054)
+const REPLY_SCRIPT = browserScript('reply');
+
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
 const SESSION_SCRIPT = joinScripts(
 	serverValues({ two, elapsed, ago, viewPatched }),
@@ -4508,7 +4602,13 @@ export function logbookMain(
 	// the Fleet's actions offered on the Feature's latest Build now: Give the Go is the banner's one button where it is among them; left out, the page writes nothing to the Tracker, and the banner has no button
 	actions?: readonly FleetAction[],
 	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
-	code?: PullsView
+	code?: PullsView,
+	// the Feature has the Go, as the Fleet's last read of the Tracker says: the banner then offers no Give the Go and says the next run builds it
+	goOn = false,
+	// the page posts a person's pick on their Open issues as their reply (docs/adr/0054): the banner draws each one's Choices as a form
+	canReply = false,
+	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
+	sent: ReadonlyMap<string, SentReply> = new Map()
 ): Html {
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
@@ -4608,11 +4708,33 @@ export function logbookMain(
 					strandedLine(book.feature, view, tracker),
 					view.latest?.get(book.feature)?.handed ?? null,
 					actions === undefined
-						? {}
+						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
+							trackerOf(book.feature, links)
 						: {
-								button: actions.includes('giveGo')
-									? sessionActionsHtml(book.feature, ['giveGo'])
-									: '',
+								button:
+									actions.includes('giveGo') && !goOn
+										? sessionActionsHtml(
+												book.feature,
+												['giveGo'],
+												true,
+												// a Go before the person's reply only raises their issue again, so its second press asks whether they replied
+												view.latest
+													?.get(book.feature)
+													?.handed?.open?.some(
+														(i) =>
+															i.fix === 'person' &&
+															(i.question === undefined || !sent.has(i.question))
+													) === true
+													? GO_BEFORE_REPLY
+													: undefined
+											)
+										: '',
+								on: goOn,
+								// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
+								watching: ['idle', 'watching'].includes(runState(view)),
+								...(canReply
+									? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
+									: {}),
 								result: SESSION_ACTION_RESULT
 							},
 					draftRead
@@ -4671,7 +4793,13 @@ function countText(sessions: readonly LoggedSession[], building: boolean): Html 
 }
 
 // The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.
-export function logbookSection(book: LogbookView, links: Links = NO_LINKS, building = false): Html {
+export function logbookSection(
+	book: LogbookView,
+	links: Links = NO_LINKS,
+	building = false,
+	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
+	repo?: string
+): Html {
 	const sessions = sessionsOfItems(book.items);
 	const head = '<h3>Logbook</h3>';
 	if (book.items.length === 0) {
@@ -4691,7 +4819,7 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS, build
 	return joinHtml([
 		html`<section class="logbook">${head}<p class="meta">${countText(sessions, building)}</p>${note}`,
 		html`<ol class="book" aria-label="Logbook">${items}</ol>`,
-		html`<p class="more"><a class="open" href="${featureHref(book.feature)}" target="_blank" rel="noopener">Open the Logbook page</a></p></section>`
+		html`<p class="more"><a class="open" href="${featureHref(book.feature, repo)}" target="_blank" rel="noopener">Open the Logbook page</a></p></section>`
 	]);
 }
 
@@ -4715,7 +4843,13 @@ export function logbookPage(
 	// the Code host's last read (`logbookMain`)
 	code?: PullsView,
 	// what the sidebar counts as of the request; the page's events bring no new ones
-	counts: SideCounts = NO_SIDE_COUNTS
+	counts: SideCounts = NO_SIDE_COUNTS,
+	// the Feature has the Go (`logbookMain`)
+	goOn = false,
+	// the page posts a person's pick on their Open issues (`logbookMain`)
+	canReply = false,
+	// the replies it posted there (`logbookMain`)
+	sent: ReadonlyMap<string, SentReply> = new Map()
 ): Html {
 	// the events bring the page's content again, whose links to a Session name the same view as the page's own
 	const events = escape(
@@ -4726,7 +4860,7 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker, actions, code),
+		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn, canReply, sent),
 		links,
 		{
 			events,
@@ -4741,7 +4875,15 @@ export function logbookPage(
 			counts,
 			...(actions === undefined
 				? {}
-				: { scripts: [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT, SESSION_ACTIONS_SCRIPT] })
+				: {
+						scripts: [
+							LOGBOOK_SCRIPT,
+							MAP_SCRIPT,
+							MORPH_SCRIPT,
+							SESSION_ACTIONS_SCRIPT,
+							...(canReply ? [REPLY_SCRIPT] : [])
+						]
+					})
 		}
 	);
 }
@@ -4840,6 +4982,9 @@ export async function templatePage(
 	return { status: 200, page };
 }
 
+// Where a person's pick is posted: `/features/<id>/reply`
+const REPLY_PATH = /^\/features\/([^/]+)\/reply$/;
+
 // A Feature id from a path: decoded, one to 128 characters, none of them a control character; null otherwise
 function featureId(raw: string): string | null {
 	let id: string;
@@ -4903,6 +5048,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// Another repo the person's runs build in, by the name the Fleet gives it: only a recorded repo's root is ever read, never a path from the request. Null for a name no record holds.
 	const otherRoot = (name: string): string | null =>
 		(o.repos?.() ?? []).find((r) => r.root !== o.root && r.name === name)?.root ?? null;
+	// The recorded repo a Feature of another repo of the GitHub owner lives and is built in, by its id `owner/name#N`; null for a Feature of the Home repo, or of a repo no run has recorded
+	const homeOf = (id: string): { readonly name: string; readonly root: string } | null => {
+		const named = repoOfItem(id)?.toLowerCase();
+		if (named === undefined) return null;
+		return (
+			(o.repos?.() ?? []).find((r) => r.root !== o.root && r.name.toLowerCase() === named) ?? null
+		);
+	};
 	const factoryAt = (at: string) =>
 		readFactory(at, {
 			...(o.alive === undefined ? {} : { alive: o.alive }),
@@ -5054,6 +5207,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		if (repo === undefined || latest === undefined) return [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
+	// whether the Code host takes a person's reply from the page, known once `replies` opens it at the start: until then, and where it cannot, the banner links where to reply
+	let canPost = false;
+	void o.replies?.().then(
+		(host) => {
+			canPost = typeof host !== 'string';
+		},
+		() => {}
+	);
+	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
+	const featureGo = (feature: string): boolean =>
+		o.signals !== undefined && fleetRead().goes.has(feature);
 	const panelsNow = () => drawNow().panels;
 	// what the sidebar of a page that draws no panels counts, as of its request, from the reads the panels are drawn from
 	const sideNow = (): SideCounts =>
@@ -5077,7 +5241,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			undefined,
 			tracker?.lists(),
 			featureActions(o.root, feature),
-			pullsNow()
+			pullsNow(),
+			featureGo(feature),
+			canPost,
+			sentReplies(o.root, feature)
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
@@ -5087,7 +5254,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fromView(linksOf(at), from),
 			undefined,
 			tracker?.lists(),
-			featureActions(at, feature)
+			featureActions(at, feature),
+			undefined,
+			featureGo(feature)
 		);
 	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
 	const caseFileNow = async (feature: string, at: string | null): Promise<string | null> => {
@@ -5351,6 +5520,79 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		}
 	};
 
+	// The Feature page's write to the Code host (docs/adr/0054), `POST /features/<id>/reply?question=<id>` with `{ letter, note }`: the person's pick on one of their Open issues, posted as their reply on the Feature's draft pull request (src/ui-reply.ts). A request that shows another site is refused before anything is read or written; a run under `--watch` is woken, so a Feedback round that the pick completes starts now.
+	const answerReply = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const say = ({ status, body }: { status: number; body: object }) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			req.resume();
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		const replies = o.replies;
+		if (replies === undefined) {
+			req.resume();
+			say({ status: 404, body: { ok: false, why: 'this page posts nothing to the Code host' } });
+			return;
+		}
+		const id = featureId(REPLY_PATH.exec(pathOf(req.url))?.[1] ?? '');
+		const question = searchOf(req.url).get('question') ?? '';
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= NOTE_MOST * 4 + 256) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const input =
+				size > NOTE_MOST * 4 + 256 ? null : replyInput(Buffer.concat(chunks).toString('utf8'));
+			const pull = id === null ? null : pullOf(factoryNow().latest?.get(id)?.pullUrl ?? null);
+			if (id === null || question === '' || input === null) {
+				say({ status: 400, body: { ok: false, why: 'not a reply to an Open issue' } });
+				return;
+			}
+			if (pull === null) {
+				say({ status: 409, body: { ok: false, why: 'the Feature has no draft pull request' } });
+				return;
+			}
+			void replies()
+				.then((host) =>
+					typeof host === 'string'
+						? { status: 404, body: { ok: false, why: host } }
+						: postReply(host, pull, question, input)
+				)
+				.then(
+					(answer) => {
+						if (answer.status === 200) {
+							try {
+								recordSent(o.root, id, question, {
+									said: answer.body.said ?? '',
+									letter: input.letter,
+									note: input.note.trim(),
+									at: new Date().toISOString()
+								});
+							} catch {
+								// the reply is on the pull request all the same; only a page drawn again forgets it was sent
+							}
+							try {
+								requestWake(o.root);
+							} catch {
+								// the run finds the reply on its next poll all the same
+							}
+						}
+						say(answer);
+					},
+					(fault: unknown) => say({ status: 502, body: { ok: false, why: why(fault) } })
+				);
+		});
+	};
+
 	// The Survey tab's one write, `POST /survey/make?survey=<name>&rank=<n>`: the person's own press of Make this the Feature, which makes the candidate's Feature and its Tickets on the Tracker with no Signal and records it in the Survey file (src/ui-survey-make.ts). A request that shows another site is refused before anything is read or written; the cards are drawn again with what the press did.
 	const answerMake = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		req.resume();
@@ -5400,6 +5642,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			res.writeHead(403).end();
 		} else if (action !== null) {
 			answerAction(req, res, action, port);
+		} else if (req.method === 'POST' && REPLY_PATH.test(pathOf(req.url))) {
+			answerReply(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -5423,9 +5667,18 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing
 			const links = linksFor(o.root, origin);
-			const answered = featureAnswer(searchOf(req.url), o.feature, links, (id) =>
-				logbookSection(readLogbook(o.root, id), links, liveBuild(factoryNow(), id) !== null)
-			);
+			const answered = featureAnswer(searchOf(req.url), o.feature, links, (id) => {
+				// a Feature built in another repo of the owner has its Logbook in that repo
+				const built = homeOf(id);
+				return built === null
+					? logbookSection(readLogbook(o.root, id), links, liveBuild(factoryNow(), id) !== null)
+					: logbookSection(
+							readLogbook(built.root, id),
+							links,
+							liveBuild(factoryAt(built.root), id) !== null,
+							built.name
+						);
+			});
 			void answered.then(({ status, body }) => {
 				res.writeHead(status, {
 					'content-type': 'text/html; charset=utf-8',
@@ -5510,7 +5763,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const id = featureId(raw);
 			const wantsCaseFile = events === CASE_FILE_NAME;
 			// `?repo=<name>`: the Logbook of a Build in another repo the run builds in, read from that repo's recorded root
-			const repo = searchOf(req.url).get('repo');
+			// a Feature of another repo of the owner (an id `owner/name#N`, docs/adr/0026) is built, and recorded, in that repo, so its Logbook is read there when the run has recorded the repo
+			const repo =
+				searchOf(req.url).get('repo') ?? (id === null ? null : (homeOf(id)?.name ?? null));
 			const at = repo === null ? null : otherRoot(repo);
 			// `?from=<view>`: the view the link was in, where the page's trail starts; none, or one the page does not have, starts it at the Board
 			const from = viewOf(searchOf(req.url).get('from'));
@@ -5559,7 +5814,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						repo,
 						featureActions(at, id),
 						undefined,
-						sideNow()
+						sideNow(),
+						featureGo(id)
 					);
 					res.end(req.method === 'HEAD' ? undefined : page);
 				}
@@ -5577,7 +5833,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					undefined,
 					featureActions(o.root, id),
 					pullsNow(),
-					sideNow()
+					sideNow(),
+					featureGo(id),
+					canPost,
+					sentReplies(o.root, id)
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}

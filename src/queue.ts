@@ -1,6 +1,7 @@
 // --once, --watch, nightjar <id> and doctor: which Feature to build next, which conflicting or red draft pull request the revisit passes fix first, and what happens to a Feature whose build fails on a fault.
 import {
 	askAPerson,
+	askForReview,
 	conflictsHandedOver,
 	featureOfBody,
 	handedEnd,
@@ -78,6 +79,7 @@ import {
 } from './status.js';
 import { statusNoteOf, type ItemId, type Tracker, type WaitingExploration } from './tracker.js';
 import { why } from './say.js';
+import { idMark } from './view-text.js';
 import type { Newer } from './stale.js';
 import type { PortLease } from './ports.js';
 
@@ -249,20 +251,30 @@ export interface PublishPass {
 	readonly conflicts?: boolean;
 	// how long a draft's head commit with no Pull checks waits before it counts as green; NO_CHECKS_WAIT_MS when left out
 	readonly noChecksMs?: number;
+	// asks the owner a Nightjar App acts for to review a draft just published, so the Code host notifies them (docs/adr/0051); left out where Nightjar acts as the owner or the Code host cannot ask
+	readonly review?: {
+		readonly reviewer: string;
+		readonly request: (draft: NightjarDraft) => Promise<void>;
+	};
 }
 
-// The pass, or null when factory.json leaves `publish` off or the Code host cannot publish or list Nightjar's drafts; `conflicts` is factory.json's conflicts block.
+// The pass, or null when factory.json leaves `publish` off or the Code host cannot publish or list Nightjar's drafts; `conflicts` is factory.json's conflicts block. `owner` is `Tracker.owner`: the owner a Nightjar App acts for, whom each published draft asks for a review when the Code host can.
 export function publishPass(
 	publish: Config['publish'],
 	codeHost: CodeHost,
-	conflicts?: { readonly enabled?: boolean | undefined }
+	conflicts?: { readonly enabled?: boolean | undefined },
+	owner?: string
 ): PublishPass | null {
 	const list = codeHost.nightjarDrafts?.bind(codeHost);
 	const take = codeHost.publish?.bind(codeHost);
 	if (!publishOn(publish) || list === undefined || take === undefined) return null;
+	const ask = codeHost.requestReview?.bind(codeHost);
 	return {
 		conflicts: conflicts?.enabled === true,
 		noChecksMs: noChecksWaitMs(publish),
+		...(owner === undefined || ask === undefined
+			? {}
+			: { review: { reviewer: owner, request: (draft) => ask(draft.pull, owner) } }),
 		// only Publish reads the commits, to see that no person pushed
 		drafts: () => list({ commits: true }),
 		publish: async (draft) => {
@@ -388,6 +400,7 @@ async function publishNext(
 	try {
 		await pass.publish(next);
 		deps.say(`published ${next.pull.url}`);
+		await askOwnerToReview(deps, pass, next);
 		return next;
 	} catch (fault) {
 		// a Rate limit is no failure that keeps the draft off for the run: it is published after the pause
@@ -401,6 +414,26 @@ async function publishNext(
 // Writes a Feature's Logbook entries, or nothing where the run has no Logbook.
 const noteOf = (deps: Pick<QueueDeps, 'logbook' | 'now'>, feature: ItemId): Note | undefined =>
 	deps.logbook === undefined ? undefined : noteFor(deps.logbook, feature, deps.now);
+
+// The owner's review of a draft Publish just took out of draft, when the pass has an owner to ask; a refusal goes to the Feature's Logbook, the Feature being the one the pull request body names. A draft the owner opened, as Nightjar did as them before a Nightjar App, is not asked: the Code host refuses a request to a pull request's author.
+async function askOwnerToReview(
+	deps: Pick<QueueDeps, 'say' | 'logbook' | 'now'>,
+	pass: PublishPass,
+	draft: NightjarDraft
+): Promise<void> {
+	if (pass.review === undefined) return;
+	const { reviewer, request } = pass.review;
+	if (draft.author?.toLowerCase() === reviewer.toLowerCase()) return;
+	const feature = featureOfBody(draft.body);
+	await askForReview(deps, {
+		reviewer,
+		pull: draft.pull,
+		feature,
+		when: 'published',
+		request: () => request(draft),
+		note: feature === undefined ? undefined : noteOf(deps, feature)
+	});
+}
 
 // Hands a Feature back to a person after a fault: the Status note and a new comment naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help, needs info on, and the Go and the claim off, working last. A write the Tracker refuses is owed: the Logbook says so and the run makes it on its next tick. The stack trace is in the Logbook, never here.
 // The Go comes off, so a fault on a Feature that carries it is not built again on every pass.
@@ -423,7 +456,7 @@ export async function handBack(
 					passing: passingFault(fault),
 					...(at === null ? {} : { place: at.place.kind })
 				});
-	deps.say(`#${id} failed: ${reason}`);
+	deps.say(`${idMark(id)} failed: ${reason}`);
 	deps.status.happened({
 		kind: 'failed',
 		feature: id,
@@ -437,7 +470,7 @@ export async function handBack(
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(id, 'needsInfo', {
+		handedEnd(deps.tracker, id, 'needsInfo', {
 			ask: faultAsk({
 				fault,
 				place: at?.place ?? null,
@@ -472,7 +505,7 @@ export async function retryLater(
 		of: next.of
 	});
 	deps.say(
-		`#${id} stopped on a passing fault (${attempt}): ${reason}; the Go is back on, and the run tries it again at ${clock(new Date(next.until))}`
+		`${idMark(id)} stopped on a passing fault (${attempt}): ${reason}; the Go is back on, and the run tries it again at ${clock(new Date(next.until))}`
 	);
 	const note = noteOf(deps, id);
 	try {
@@ -484,7 +517,7 @@ export async function retryLater(
 			until: next.until
 		});
 	} catch (error) {
-		deps.say(`#${id}: could not write its next try to the Logbook: ${why(error)}`);
+		deps.say(`${idMark(id)}: could not write its next try to the Logbook: ${why(error)}`);
 	}
 	const sentence = `Nightjar stopped on a passing fault${where} (${attempt})${reason === '' ? '' : `: ${reason}`}.`;
 	const session = at?.session ?? null;
@@ -555,18 +588,14 @@ export async function buildOne(
 	}
 }
 
-// Why the run skips each of `features`, by its id, as `deps.reach` says; none for a Feature it keeps.
+// Why the run skips each of `features`, by its id, as `deps.reach` says; none for a Feature it keeps. The Features it holds now are `features` and `building`, the bodies of those in a Slot, which a claim took out of the Queue: one that names another repo keeps Features with no line waiting until its build ends.
 function skipsOf(
 	deps: Pick<QueueDeps, 'reach'>,
-	features: readonly { readonly id: ItemId; readonly body: string }[]
+	features: readonly { readonly id: ItemId; readonly body: string }[],
+	building: readonly string[] = []
 ): Map<ItemId, string> {
 	const reach = deps.reach?.() ?? null;
-	const many =
-		reach !== null &&
-		manyRepos(
-			reach,
-			features.map((f) => f.body)
-		);
+	const many = reach !== null && manyRepos(reach, [...features.map((f) => f.body), ...building]);
 	const skips = new Map<ItemId, string>();
 	for (const f of features) {
 		const reason = skipWhy(f.body, reach, many);
@@ -579,15 +608,16 @@ function skipsOf(
 function inRepo<F extends { readonly id: ItemId; readonly title: string; readonly body: string }>(
 	deps: Pick<QueueDeps, 'reach' | 'say' | 'logbook' | 'now'>,
 	features: readonly F[],
-	told: Set<string> = new Set()
+	told: Set<string> = new Set(),
+	building: readonly string[] = []
 ): F[] {
-	const skips = skipsOf(deps, features);
+	const skips = skipsOf(deps, features, building);
 	return features.filter((f) => {
 		const reason = skips.get(f.id) ?? null;
 		if (reason === null) return true;
 		if (!told.has(`${f.id} ${reason}`)) {
 			told.add(`${f.id} ${reason}`);
-			deps.say(`skipped #${f.id} ${f.title}: ${reason}`);
+			deps.say(`skipped ${idMark(f.id)} ${f.title}: ${reason}`);
 			if (deps.logbook !== undefined) {
 				try {
 					noteFor(deps.logbook, f.id, deps.now)({ kind: 'skipped', why: reason });
@@ -610,30 +640,32 @@ export async function cannotClaim(
 	const { assignees, signals, parent } = await deps.tracker.standing(id);
 	// a Ticket is built by its Feature, so building it alone would build it twice
 	if (parent !== undefined) {
-		return `#${id} is a Ticket of #${parent}, so that Feature owns it and Nightjar leaves it alone. Build #${parent} instead.`;
+		return `${idMark(id)} is a Ticket of ${idMark(parent)}, so that Feature owns it and Nightjar leaves it alone. Build ${idMark(parent)} instead.`;
 	}
 	// a Sweep is never built (docs/adr/0023), whatever it carries
 	const { body } = await deps.tracker.feature(id);
 	if (reposOf(body) !== null) return sweepNeverBuilt(id);
 	if (signals.includes('working')) {
-		return `#${id} already carries the working Signal: another run is building it, or one stopped without clearing it. If none is running, take the Signal off and run again.`;
+		return `${idMark(id)} already carries the working Signal: another run is building it, or one stopped without clearing it. If none is running, take the Signal off and run again.`;
 	}
 	if (!assignees.some((a) => samePerson(a, deps.person))) {
-		return `#${id} is not assigned to ${deps.person}, so Nightjar leaves it alone. Assign it to ${deps.person} first.`;
+		return `${idMark(id)} is not assigned to ${deps.person}, so Nightjar leaves it alone. Assign it to ${deps.person} first.`;
 	}
 	if (!signals.includes('go')) {
-		return `#${id} does not carry the Go, so Nightjar leaves it alone. Give it the Go first.`;
+		return `${idMark(id)} does not carry the Go, so Nightjar leaves it alone. Give it the Go first.`;
 	}
 	// a Feature of a repo this run does not build in is built by a run there, with its Go and Signals as they are
 	const reach = deps.reach?.();
 	if (reach === undefined) return null;
-	const other = skipWhy(body, reach, manyRepos(reach, [body]));
+	// the run builds in more than one repo when a Feature the Tracker holds for the person names another, as a pass over the Queue reads it; `nightjar <id>` holds the run lock and has built nothing yet, so no Feature of this run is in a Slot to add
+	const held = (await deps.tracker.assignedFeatures(deps.person)).map((f) => f.body);
+	const other = skipWhy(body, reach, manyRepos(reach, [body, ...held]));
 	if (other === null) return null;
 	const fix =
 		repoOf(body) === null
 			? 'Add a `**Repo:**` line naming the repo it builds in.'
 			: 'Run Nightjar in that repo instead.';
-	return `#${id} is skipped: ${other}. ${fix}`;
+	return `${idMark(id)} is skipped: ${other}. ${fix}`;
 }
 
 // Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose latest local Build (`unendedBuildOf`) was never let go is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
@@ -653,7 +685,9 @@ export async function takeInStranded(deps: QueueDeps): Promise<void> {
 			await takeIn(deps, { id, entries, run }, { alive, me, logbook });
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
-			deps.say(`#${id}: could not take in the run that ended without an outcome: ${why(fault)}`);
+			deps.say(
+				`${idMark(id)}: could not take in the run that ended without an outcome: ${why(fault)}`
+			);
 		}
 	}
 }
@@ -665,7 +699,7 @@ async function noteStateOf(
 	me: string
 ): Promise<NoteState | null> {
 	if (deps.tracker.statusNote === undefined) return null;
-	const found = statusNoteOf(await deps.tracker.comments(id), me);
+	const found = statusNoteOf(await deps.tracker.comments(id), me, deps.tracker.owner);
 	if (found === undefined) return null;
 	return readStatusNote(found.body, deps.now().toISOString()).current?.state ?? null;
 }
@@ -713,7 +747,7 @@ async function takeIn(
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(id, 'needsInfo', {
+		handedEnd(deps.tracker, id, 'needsInfo', {
 			ask: {
 				sentence: strandedSentence(stranded.startedAt),
 				cause: `It stopped before it said how the Feature stands, and the next run found it still taken. The last thing it recorded: ${stranded.reason}. ${left}`,
@@ -741,7 +775,7 @@ async function takeIn(
 		pushed: stranded.pushed
 	});
 	deps.say(
-		`#${id}: the run that took it at ${clock(new Date(stranded.startedAt))} ended without an outcome (${stranded.reason}); handed back with needs info`
+		`${idMark(id)}: the run that took it at ${clock(new Date(stranded.startedAt))} ended without an outcome (${stranded.reason}); handed back with needs info`
 	);
 }
 
@@ -884,7 +918,7 @@ async function waitOutRateLimit(deps: QueueDeps, feature: ItemId, owing: Owing):
 				paused = rateLimitPause(fault);
 				continue;
 			}
-			deps.say(`#${feature}: could not put the Go back after the pause: ${why(fault)}`);
+			deps.say(`${idMark(feature)}: could not put the Go back after the pause: ${why(fault)}`);
 			return;
 		}
 	}
@@ -927,7 +961,7 @@ async function nextDraft(
 				continue;
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
-			deps.say(`could not read #${feature} of ${draft.pull.url}: ${why(fault)}`);
+			deps.say(`could not read ${idMark(feature)} of ${draft.pull.url}: ${why(fault)}`);
 			continue;
 		}
 		return { draft, feature };
@@ -1132,7 +1166,7 @@ async function askedFeatures(
 			found.push({ feature: { id, title }, open, start, signals, rounds, limit: limitOf(open) });
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
-			deps.say(`could not read #${id} of ${open.pull.url}: ${why(fault)}`);
+			deps.say(`could not read ${idMark(id)} of ${open.pull.url}: ${why(fault)}`);
 		}
 	}
 	return found;
@@ -1162,7 +1196,9 @@ async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 	const read =
 		deps.tracker.statusNote === undefined
 			? comments
-			: [statusNoteOf(comments, await deps.tracker.me())].filter((c) => c !== undefined);
+			: [statusNoteOf(comments, await deps.tracker.me(), deps.tracker.owner)].filter(
+					(c) => c !== undefined
+				);
 	return read.some((c) => c.body.includes(PICKS_LIMIT) && c.body.includes(a.open.pull.url));
 }
 
@@ -1179,7 +1215,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		return;
 	}
 	const because = limitWhy(a);
-	deps.say(`#${id}: ${startedBy(a)}, and ${because}; handed to a person`);
+	deps.say(`${idMark(id)}: ${startedBy(a)}, and ${because}; handed to a person`);
 	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
 	try {
 		await deps.tracker.addSignal(id, 'human');
@@ -1205,7 +1241,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		);
 	} catch (fault) {
 		if (fault instanceof RateLimit) throw fault;
-		deps.say(`could not hand #${id} to a person: ${why(fault)}`);
+		deps.say(`could not hand ${idMark(id)} to a person: ${why(fault)}`);
 	}
 }
 
@@ -1264,7 +1300,7 @@ const none = (deps: Pick<QueueDeps, 'person'>) =>
 
 // With several Slots, each line a Slot's work says starts with its Feature's id, so the lines of work running at once can be told apart.
 export function slotSay(id: ItemId, say: Say): Say {
-	const mark = `#${id}`;
+	const mark = idMark(id);
 	const marked = (line: string) => line.startsWith(mark) && !/^\w/.test(line.slice(mark.length));
 	return (line) => say(marked(line) ? line : `${mark}: ${line}`);
 }
@@ -1288,6 +1324,8 @@ interface Work {
 	readonly place: WorkPlace;
 	readonly run: (say: Say, portEnv?: PortEnv) => Promise<Ended>;
 	readonly untake?: () => void;
+	// a Feature of the Queue: its body, which counts as held while the work runs (it carries the working Signal, so the Queue no longer lists it)
+	readonly body?: string;
 }
 
 const pauseOf = ({ why, resetsAt, limit, work, rateLimit, signedOut }: Pause): Pause => ({
@@ -1391,6 +1429,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const skipped = new Set<string>();
 	// the Features in a Slot, each with a promise that settles once its work ended and was told
 	const running = new Map<ItemId, Promise<void>>();
+	// the bodies of the Queue's Features in a Slot, by id: they carry working, so the Queue no longer lists them, but they are held until their work ends (docs/adr/0022)
+	const building = new Map<ItemId, string>();
 	// the Features this run said wait for their next try, with its time, so a tick does not say it again
 	const waitingTry = new Set<string>();
 	// Whether the Feature waits for its next try after a passing fault (docs/adr/0038), as its local Logbook says, so a restarted run holds it too; said once per try.
@@ -1400,7 +1440,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (!waitingTry.has(`${f.id} ${until}`)) {
 			waitingTry.add(`${f.id} ${until}`);
 			deps.say(
-				`#${f.id} ${f.title} waits for its next try at ${clock(new Date(until))}, after a passing fault`
+				`${idMark(f.id)} ${f.title} waits for its next try at ${clock(new Date(until))}, after a passing fault`
 			);
 		}
 		return true;
@@ -1452,9 +1492,9 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		const explore = deps.explore;
 		const exploring =
 			once || explore === undefined ? null : await findExploration(deps, unexplored, busy);
-		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
-			(f) => !busy.has(f.id)
-		);
+		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped, [
+			...building.values()
+		]).filter((f) => !busy.has(f.id));
 		// each Feature listed in the Queue gets its Standing written once for the run, before any build claims it (docs/adr/0043); a Rate limit is thrown, so it is written after the pause
 		for (const f of features) {
 			if (queuedMirrored.has(f.id)) continue;
@@ -1478,7 +1518,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						end = await explore(id, say, portEnv);
 					} catch (fault) {
 						// the issue keeps whatever Signals it holds, as the command leaves them; this run does not take it again, and goes on
-						say(`#${id}: the Exploration stopped on a fault: ${why(fault)}`);
+						say(`${idMark(id)}: the Exploration stopped on a fault: ${why(fault)}`);
 						unexplored.add(id);
 						return { code: 1, explored: true };
 					}
@@ -1504,6 +1544,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			return {
 				feature: feature.id,
 				place: { kind: 'feature', feature: feature.id },
+				body: next.body,
 				run: async (say, portEnv) =>
 					builtEnd(
 						feature,
@@ -1521,7 +1562,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			// the request is taken once per run, so a Slot that finds no ports puts it back
 			untake: () => asked.delete(askedKey(a)),
 			run: async (say, portEnv) => {
-				say(`#${a.feature.id}: ${startedBy(a)}`);
+				say(`${idMark(a.feature.id)}: ${startedBy(a)}`);
 				const answer = (f: Named) => feedback.answer(f, a.start.id, say, portEnv);
 				return builtEnd(a.feature, await buildOne({ ...deps, say }, a.feature, answer));
 			}
@@ -1575,7 +1616,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				await payOwing(deps, feature, owing, until);
 			} catch (fault) {
 				if (fault instanceof RateLimit) return rateLimitPause(fault);
-				deps.say(`#${feature}: could not put the Go back after the pause: ${why(fault)}`);
+				deps.say(`${idMark(feature)}: could not put the Go back after the pause: ${why(fault)}`);
 			}
 			owed.delete(feature);
 		}
@@ -1668,11 +1709,13 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		taken += 1;
 		const say = slots > 1 ? slotSay(work.feature, deps.say) : deps.say;
 		if (lease !== null) say(`ports ${lease.ports}`);
+		if (work.body !== undefined) building.set(work.feature, work.body);
 		// the block goes back once the work has ended, so the next work can claim it
 		const ended = work
 			.run(say, lease?.env)
 			.then(async (end) => {
 				running.delete(work.feature);
+				building.delete(work.feature);
 				suspects.add(work.feature);
 				deps.status.finished(work.feature);
 				if (end.code === null) taken -= 1;
@@ -1704,6 +1747,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			})
 			.catch((error: unknown) => {
 				running.delete(work.feature);
+				building.delete(work.feature);
 				suspects.add(work.feature);
 				deps.status.finished(work.feature);
 				run.fault ??= { error };
@@ -1731,7 +1775,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (!portless.has(work.feature)) {
 			portless.add(work.feature);
 			deps.say(
-				`#${work.feature} waits: no block of reserved ports is free; it starts once another Slot or run gives its block back (a lower ports.count in factory.json fits more blocks)`
+				`${idMark(work.feature)} waits: no block of reserved ports is free; it starts once another Slot or run gives its block back (a lower ports.count in factory.json fits more blocks)`
 			);
 		}
 		return false;
@@ -1853,7 +1897,7 @@ export async function buildNamed(
 	try {
 		await payLogged(deps, new Set([id]), new Set());
 	} catch (fault) {
-		deps.say(`#${id}: could not make the writes it is owed: ${why(fault)}`);
+		deps.say(`${idMark(id)}: could not make the writes it is owed: ${why(fault)}`);
 	}
 	waiting.tell(rest, outcome, { id, title });
 	return outcome;
@@ -1901,31 +1945,33 @@ export async function dryRun(
 		deps.say(none(deps));
 	}
 	// --watch takes these before the Features
-	for (const e of exploring) deps.say(`would explore #${e.id} ${e.title}`);
+	for (const e of exploring) deps.say(`would explore ${idMark(e.id)} ${e.title}`);
 	for (const f of features) {
 		deps.say(
-			`would build #${f.id} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}${where(f.body)}`
+			`would build ${idMark(f.id)} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}${where(f.body)}`
 		);
 	}
 	for (const f of listed) {
 		const reason = skips.get(f.id);
-		if (reason !== undefined) deps.say(`would skip #${f.id} ${f.title}: ${reason}`);
+		if (reason !== undefined) deps.say(`would skip ${idMark(f.id)} ${f.title}: ${reason}`);
 	}
 	for (const a of asked) {
 		const { id, title } = a.feature;
 		if (!atLimit(a)) {
-			deps.say(`would answer feedback on #${id} ${title}, on ${a.open.pull.url}`);
+			deps.say(`would answer feedback on ${idMark(id)} ${title}, on ${a.open.pull.url}`);
 		} else if (!a.signals.includes('human')) {
-			deps.say(`would hand #${id} ${title} to a person: ${limitWhy(a)}`);
+			deps.say(`would hand ${idMark(id)} ${title} to a person: ${limitWhy(a)}`);
 		}
 	}
 	for (const { draft, feature, title } of resolving) {
 		deps.say(
-			`would resolve conflicts on #${feature}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`
+			`would resolve conflicts on ${idMark(feature)}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`
 		);
 	}
 	for (const { draft, feature, title } of publishing) {
-		deps.say(`would publish #${feature}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`);
+		deps.say(
+			`would publish ${idMark(feature)}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`
+		);
 	}
 	if (explorable === undefined) deps.say(EXPLORE_NOT_SUPPORTED);
 }

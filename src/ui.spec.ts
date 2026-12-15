@@ -776,6 +776,19 @@ describe('nightjar ui reads the Tracker', () => {
 	const mat = (html: string, state: string) =>
 		board(html).split(`<section class="mat" data-state="${state}"`)[1]?.split('<section')[0] ?? '';
 
+	it('names the repo of a Queued Feature that lives outside the Home repo after its title, and no repo for one of the Home repo', async () => {
+		const tracker = fakeTracker().add({
+			id: 'o/other#7',
+			title: 'Billing export',
+			assignees: ['ann'],
+			signals: ['go']
+		});
+		await openOn(readsOf(tracker));
+		const queue = mat(await read(), 'queue');
+		expect(queue).toContain('<small class="listrepo" title="o/other">o/other</small>');
+		expect(queue.match(/class="listrepo"/g)).toHaveLength(1);
+	});
+
 	it('shows the Queue and Waiting on you while nightjar is off, and when it read them', async () => {
 		const tracker = fakeTracker();
 		const before = structuredClone([...tracker.items.values()]);
@@ -925,6 +938,47 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).not.toContain('<p class="cause">The Review still asks for changes.</p>');
 		});
 
+		it('leads a Review’s card to the Feature page, where a person has Choices to pick from, before its pull request', async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote(
+				'4',
+				statusNoteText({
+					state: 'waiting',
+					sentence: sentences.waiting,
+					cause: 'review',
+					tickets: [],
+					pull: null,
+					next: ['Settle it.'],
+					earlier: [],
+					logbook: { feature: '4', session: null }
+				})
+			);
+			const choices = [
+				{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
+			];
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [{ text: 'Pick a cache size', fix: 'person', choices }]
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('<a class="act" href="/features/4?from=board">Pick a Choice</a>');
+			// an issue with no Choices has nothing to pick on the page
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [{ text: 'Pick a cache size', fix: 'person' }]
+			});
+			expect(cardOf(await read())).not.toContain('Pick a Choice');
+		});
+
 		it("keeps the note's reason when the run recorded no Open issues", async () => {
 			const tracker = fakeTracker();
 			await tracker.statusNote('4', waitingNote());
@@ -999,6 +1053,26 @@ describe('nightjar ui reads the Tracker', () => {
 			const card = cardOf(await read());
 			expect(card).toContain('<p class="causelabel">Machine problem</p>');
 			expect(card.indexOf('Machine problem')).toBeLessThan(card.indexOf('git commit failed'));
+		});
+
+		it('says a recorded Cause once: no Signal name or last build failed beside it, its move in what to do, and no Open the Feature', async () => {
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'git commit failed: error: 1Password: agent returned an error',
+				cause: 'machine'
+			});
+			await openOn(readsOf(fakeTracker()));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="causelabel">Machine problem</p>');
+			expect(card).toContain('<i class="egg need"></i><span>what to do</span></button>');
+			expect(card).not.toContain('last build failed');
+			expect(card).toContain(
+				'<li>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox).</li>'
+			);
+			expect(card).not.toContain('Answer in a comment');
+			expect(card).not.toContain('Open the Feature');
 		});
 
 		it('heads the card with unknown for a note or a hand-back from before Causes were, never reading the reason', async () => {
@@ -1690,7 +1764,10 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: null,
 			why: '1 Ticket waits',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false })
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
+				waiting: [{ id: '8', title: 'Facets', why: 'needs info' }],
+				red: false
+			})
 		});
 		for (let t = 1; t <= 10; t++)
 			file.happened({ kind: 'built', feature: '9', ticket: String(100 + t) });
@@ -1725,7 +1802,7 @@ describe('nightjar ui board', () => {
 			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
-		const deal = card.indexOf('<span>Next step</span> Deal with the waiting Tickets above');
+		const deal = card.indexOf('<span>Next step</span> Deal with #8 above');
 		expect(deal).toBeGreaterThan(card.indexOf('Facets'));
 		const row = rest.split('<tr ').find((r) => r.includes('Webhooks')) ?? '';
 		expect(row).toContain('needs info: 1 Ticket waits');
@@ -1889,13 +1966,10 @@ describe('nightjar ui board', () => {
 		expect(cardOf('Exports')).toContain('<span>Next step</span> Give Feature #480 the Go.');
 		// Today's Your move row says it too, and not "Answer the questions"
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
-		// other needs info leaves its Cause's move off its row, saying its Cause's label
-		expect(
-			rowOf('Imports')
-				.split('</article>')[0]
-				?.replace(/ title="[^"]*"/g, '')
-		).not.toContain('Answer the questions');
-		expect(rowOf('Imports')).toContain('<b class="clabel">Question to answer</b>');
+		// other needs info says its Cause's label, then its Cause's move after it, so it reads without a tooltip
+		expect(rowOf('Imports')).toContain(
+			'<b class="clabel">Question to answer</b> <span class="cmove">Answer the questions on the Tracker, then give the Go again.</span>'
+		);
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain(
 			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
@@ -3440,10 +3514,12 @@ describe('nightjar ui audit fixes', () => {
 		expect(block).toContain('.mats { align-items: flex-start; flex-direction: row;');
 		// the columns follow the page's source, so none is moved
 		expect(block).toContain('.mat[data-state] { order: 0; }');
-		// equal widths, top-aligned, and nothing in a column that scrolls on its own
+		// equal widths, top-aligned, and nothing in a column that scrolls on its own: only the row scrolls, sideways, when its Mats do not fit
 		expect(block).toContain('.mat { flex: 1 1 0;');
-		for (const l of [rule(style, '.mat'), rule(style, '.mats'), rule(style, '.lines'), block])
+		for (const l of [rule(style, '.mat'), rule(style, '.mats'), rule(style, '.lines')])
 			expect(l).not.toMatch(/overflow(-[xy])?: (auto|scroll)/);
+		expect(block).toMatch(/\.mats \{[^}]*overflow-x: auto/);
+		expect(block).not.toMatch(/\.(mat|lines)(?![\w-])[^{]*\{[^}]*overflow/);
 		// below it they stack, what needs the person first, by CSS: the source keeps the columns' order
 		const stacked = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'].map((s) =>
 			Number(new RegExp(`\\.mat\\[data-state="${s}"\\] \\{ order: (\\d+); \\}`).exec(style)?.[1])
@@ -6976,15 +7052,15 @@ describe('nightjar ui Logbook page', () => {
 			});
 			const shown = banner();
 			expect(shown).toContain(
-				'<strong>Handed back</strong> <span>its Review still asks for changes'
+				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in its Review thread</strong>'
 			);
-			expect(shown).toContain(
-				'<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code> <small>a Session should fix it</small>'
-			);
-			expect(shown).toContain(
-				'<b>Standards</b> Pick a cache size. <code>src/cache.ts</code> <small>a person must settle it</small>'
-			);
-			expect(shown).toContain('Review rounds used: 2 of 2');
+			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
+			expect(shown).toContain('<span class="lb-q"><b>Standards</b> Pick a cache size.</span>');
+			expect(shown).toContain('<div class="lb-row"><code>src/cache.ts</code>');
+			// a person's issue shows under its own words, a Session's waits in a fold
+			expect(shown).toContain('>For you to settle</h3>');
+			expect(shown).toContain('<summary>And 1 Open issue a Session can fix</summary>');
+			expect(shown).toContain('Review rounds: 2 of 2');
 		});
 
 		it('keeps today’s headline for a hand-back recorded without Open issues, and lists the choices', () => {
@@ -6992,11 +7068,11 @@ describe('nightjar ui Logbook page', () => {
 			handed();
 			const shown = banner();
 			expect(shown).toMatch(
-				/^<div class="lb-standing lb-has-open lb-is-handed"><p class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
+				/^<div class="lb-standing lb-has-open lb-is-handed"><h2 class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
 			);
 			expect(shown).not.toContain('class="lb-open"');
-			expect(shown).not.toContain('Review rounds used');
-			expect(shown).toContain('<ul class="lb-choices" aria-label="Your choices">');
+			expect(shown).not.toContain('Review rounds:');
+			expect(shown).toContain('<ul class="lb-steps lb-one" aria-label="Your move">');
 			expect(shown).toContain('<strong>Fix it by hand</strong>');
 			expect(shown).not.toContain('Last run');
 		});
@@ -7009,11 +7085,11 @@ describe('nightjar ui Logbook page', () => {
 				reviewUsd: 5.5
 			});
 			const shown = banner();
-			expect(shown.indexOf('Review rounds used')).toBeLessThan(shown.indexOf('lb-choices'));
-			expect(shown.indexOf('Reply in the Review thread, then Give the Go')).toBeLessThan(
+			expect(shown.indexOf('Review rounds: 2 of 2')).toBeLessThan(shown.indexOf('lb-steps'));
+			expect(shown.indexOf('Reply to your Open issue')).toBeLessThan(
 				shown.indexOf('>Give the Go<')
 			);
-			expect(shown).toContain("Last run's Review and Review rounds: $5.50");
+			expect(shown).toContain('<span>Review cost $5.50</span>');
 			// the page writes nothing to the Tracker here, so no button
 			expect(shown).not.toContain('<button');
 		});
@@ -7075,7 +7151,7 @@ describe('nightjar ui Logbook page', () => {
 				expect(shown).not.toContain('Handed back');
 				expect(shown).not.toContain('lb-choices');
 				expect(shown).not.toContain('Give the Go');
-				expect(shown).not.toContain('Review rounds used');
+				expect(shown).not.toContain('Review rounds:');
 				expect(shown).not.toContain('Last run');
 			});
 
@@ -7108,7 +7184,8 @@ describe('nightjar ui Logbook page', () => {
 
 		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
 			const conflict = 'The draft conflicts with its base branch';
-			const stale = 'The branch changed after this Review; these may be fixed';
+			const stale =
+				'The branch changed after this Review, so some of these Open issues may be fixed already';
 			// Feature 261's draft on a fake Code host, its branch at `head`, opened in the Logbook and read once as the page reads it
 			const hostRead = async (head: string, conflicts: boolean) => {
 				const host = new FakeCodeHost();
@@ -7187,7 +7264,7 @@ describe('nightjar ui Logbook page', () => {
 				const code = await hostRead('abc1234', false);
 				handed(recorded);
 				const shown = bannerOver(code);
-				expect(shown).toContain('Review rounds used: 2 of 2');
+				expect(shown).toContain('Review rounds: 2 of 2');
 				expect(shown).not.toContain(conflict);
 				expect(shown).not.toContain(stale);
 			});
@@ -8170,6 +8247,11 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '272')).toContain(named('running', 'Review: running, no Session'));
 		expect(cardOf(page, '272')).toContain(named('passed', 'Tickets: passed, 1 Session, $1.00'));
 		expect(rowOf(page, '272')).not.toContain('segname');
+		// and names the stage in flight after the bar, where the Board's narrow row hides the names under it
+		expect(cardOf(page, '272')).toContain(
+			'</ol><span class="steprun" aria-hidden="true">Review now</span>'
+		);
+		expect(rowOf(page, '272')).not.toContain('steprun');
 		// a finished build names none
 		expect(cardOf(page, '7')).toContain('<ol class="stepsbar"');
 		expect(cardOf(page, '7')).not.toContain('segname');

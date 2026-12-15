@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BACKOFF_MS, backoffMsOf, PAUSE_MS, pauseMsOf } from './queue.js';
 import { ConfigError } from './config.js';
-import { loadPersonConfig, personConfigPath, slotsFor } from './person-config.js';
+import { appSetting, loadPersonConfig, personConfigPath, slotsFor } from './person-config.js';
 
 let dir: string;
 beforeEach(() => {
@@ -170,6 +170,61 @@ describe('loadPersonConfig', () => {
 		mkdirSync(join(dir, '.config', 'nightjar'), { recursive: true });
 		writeFileSync(join(dir, '.config', 'nightjar', 'config.json'), '{ dailyUsd: 5');
 		expect(() => loadPersonConfig({ HOME: dir })).toThrow(/config\.json is not JSON/);
+	});
+});
+
+describe('appSetting', () => {
+	const app = { id: 1234, keyFile: '/keys/app.pem' };
+
+	it('is null with neither config.json nor the environment naming an App', () => {
+		expect(appSetting({ HOME: dir })).toBeNull();
+		write(join(dir, '.config'), { dailyUsd: 5 });
+		expect(appSetting({ HOME: dir })).toBeNull();
+	});
+
+	it("reads config.json's app, which loadPersonConfig also takes", () => {
+		write(join(dir, '.config'), { app, assignee: 'ann' });
+		const path = personConfigPath({ HOME: dir });
+		expect(appSetting({ HOME: dir })).toEqual({ ...app, from: path });
+		expect(loadPersonConfig({ HOME: dir }).app).toEqual(app);
+	});
+
+	it('takes NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE over config.json', () => {
+		write(join(dir, '.config'), { app });
+		const env = { HOME: dir, NIGHTJAR_APP_ID: '99', NIGHTJAR_APP_KEY_FILE: '/srv/app.pem' };
+		expect(appSetting(env)).toEqual({
+			id: 99,
+			keyFile: '/srv/app.pem',
+			from: 'NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE'
+		});
+	});
+
+	it('refuses half a setting, naming what is missing', () => {
+		expect(() => appSetting({ HOME: dir, NIGHTJAR_APP_ID: '99' })).toThrow(
+			'NIGHTJAR_APP_ID is set but NIGHTJAR_APP_KEY_FILE is not'
+		);
+		expect(() => appSetting({ HOME: dir, NIGHTJAR_APP_KEY_FILE: '/srv/app.pem' })).toThrow(
+			'NIGHTJAR_APP_KEY_FILE is set but NIGHTJAR_APP_ID is not'
+		);
+		write(join(dir, '.config'), { app: { id: 1234 } });
+		const path = personConfigPath({ HOME: dir });
+		expect(() => appSetting({ HOME: dir })).toThrow(
+			`${path}: app.keyFile: the absolute path of the App's private key file`
+		);
+		expect(() => loadPersonConfig({ HOME: dir })).toThrow(/app\.keyFile: /);
+		write(join(dir, '.config'), { app: { keyFile: '/keys/app.pem' } });
+		expect(() => appSetting({ HOME: dir })).toThrow(`${path}: app.id: the App's ID`);
+	});
+
+	it('refuses an ID that is no whole number, and a key path that is not absolute', () => {
+		expect(() =>
+			appSetting({ HOME: dir, NIGHTJAR_APP_ID: 'abc', NIGHTJAR_APP_KEY_FILE: '/srv/app.pem' })
+		).toThrow(ConfigError);
+		expect(() =>
+			appSetting({ HOME: dir, NIGHTJAR_APP_ID: '9', NIGHTJAR_APP_KEY_FILE: 'app.pem' })
+		).toThrow(/NIGHTJAR_APP_KEY_FILE: the absolute path/);
+		write(join(dir, '.config'), { app: { id: 1.5, keyFile: 'app.pem' } });
+		expect(() => appSetting({ HOME: dir })).toThrow(/app\.id: .*\n.*app\.keyFile: /);
 	});
 });
 

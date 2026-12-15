@@ -48,6 +48,15 @@ The owner must be trusted: on `factory.json`'s `trusted` list, or if there is no
 
 While it works, Nightjar puts the working Signal (`agent-working`) on the Feature, and on the Ticket it is building, from just before that Ticket's Session starts until the Ticket is built (committed, with its `afterEachTicket` Steps done), handed back, or the run pauses or is stopped. When it cannot build a Ticket it takes the ready Signal off, puts on needs info (`needs-info`) or needs a person (`ready-for-human`), and comments with why. Answer by commenting on the Ticket, put the ready Signal back on it, and give the Go again: the next run continues on the same branch and pull request. Only Trusted comments reach the agent. Nightjar never closes a Ticket and never sets a tracker state.
 
+### A Ticket the branch already did
+
+An earlier Ticket of the Feature may have done what a later one asks. The later Ticket's Session then answers **already done**, with the acceptance criteria that hold and where (a file and line, or a spec's name). Nightjar does not take its word: it runs the repo's check on the branch as it stands.
+
+- **The check is green.** The Ticket counts as built, and the run goes on to the next Ticket. Nightjar records it as a commit with no change in it. The commit carries the usual `Factory-Ticket` and `Factory-Session` trailers, and its message holds the Session's summary and its evidence. The Status note, the draft pull request and the Logbook list the Ticket as built, and the Logbook says "already done on the branch".
+- **The check is red.** The usual fix rounds run. A fix round that changes a file is committed as the Ticket's ordinary commit. A Ticket the rounds leave with no change is never marked built: it is handed back with the Cause Check failed, and the comment quotes what the Session said and its evidence.
+
+A Session that says it built the Ticket and changed no file, without answering already done, is handed back with the Cause Out of reach. The comment quotes what the Session said, so the reason is on the Ticket.
+
 ## The Cause of a hand-back
 
 Every hand-back records its **Cause**: why the Feature or Ticket waits. The build picks it from a fixed list where it hands back, never from the reason's text:
@@ -71,7 +80,7 @@ Where you see it:
 
 - The Status note names it under its headline (`**Cause**: Merge conflict`), with a hidden line that keeps its key.
 - `status.json` keeps it on the `needs-info` and `failed` events, and the Logbook on its `handed` and `fault` entries.
-- `nightjar ui` heads each Waiting on you card with its label, and groups Today's Your move into families of Cause (Answer or decide, Fix the code, Fix the machine, Held for safety, and Cause unknown last), each under a heading with its icon, colour and count; each row says its own Cause's label beside that Cause's icon. Each row is one Feature: its title opens the drawer with the Cause's move, the whole reason and the Next step, beside the buttons for where that move is made ([nightjar ui](ui.md#your-move)).
+- `nightjar ui` heads each Waiting on you card with its label, and groups Today's Your move into families of Cause (Answer or decide, Fix the code, Fix the machine, Held for safety, and Cause unknown last), each under a heading with its icon, colour and count; each row says its own Cause's label and move beside that Cause's icon. Each row is one Feature: a click on it opens the drawer with the Cause's move, the whole reason and the Next step, beside the buttons for where that move is made ([nightjar ui](ui.md#your-move)).
 - A pull request that asks more of you than a review, or one handed back with no Cause recorded, sits in the group of its Code host facts: Merge conflict, else Pull checks red, else Changes requested.
 - A Feature handed back while its pull request is open (`needs-info` or `ready-for-human`, and the Code host says it is open) stands in the Board's Pull request, not Waiting on you ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). Its row leads with its Cause and gives its own action before Open pull request; Waiting on you's Mat counts it as handed back in Pull request ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)); and Your move keeps it in its Cause's family.
 

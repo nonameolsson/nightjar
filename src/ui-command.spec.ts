@@ -257,6 +257,10 @@ describe('nightjar ui', () => {
 		});
 		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
 		expect(out.join('\n')).toContain('also answers https://box.tail1.ts.net');
+		// whoever the proxy lets through can write what the page writes: the Go, and a reply on a pull request in the person's name
+		expect(out.join('\n')).toContain(
+			'anyone it lets through can give the Go and reply on your pull requests as you'
+		);
 		const port = servedPort();
 		const get = (hostHeader: string) =>
 			new Promise<number>((answer, fail) => {

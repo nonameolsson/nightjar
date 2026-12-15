@@ -124,6 +124,16 @@ export interface EvidenceBench {
 	readonly worktree: (folder: string) => Promise<string>;
 }
 
+// What a harness adds for a Code host that has `releaseState`: the release branches of the repo, which a person cuts and cherry-picks onto.
+export interface ReleaseWorld {
+	// a branch `name` (`release/1.2`) is cut from the base as it stands, so it holds every pull request merged so far and none merged later
+	readonly cut: (name: string) => Promise<void>;
+	// a commit lands on branch `name`, which was cut already, with `message`
+	readonly commit: (name: string, message: string) => Promise<void>;
+	// merged pull request `pull`'s change is cherry-picked onto branch `name`, which makes a commit of its own; with `line`, `git cherry-pick -x` adds `(cherry picked from commit <the merge commit>)` to its message, else the message names no commit
+	readonly pick: (name: string, pull: Pull, line: boolean) => Promise<void>;
+}
+
 export interface CodeHostSubject {
 	readonly codeHost: CodeHost;
 	// a branch on the host that pull requests can target
@@ -143,6 +153,8 @@ export interface CodeHostSubject {
 	readonly reviews?: ReviewBench;
 	// needed when the Code host has `attachEvidence`
 	readonly evidence?: EvidenceBench;
+	// needed for the `releaseState` suite, which runs only when the harness gives it
+	readonly release?: ReleaseWorld;
 	// called after the case, pass or fail
 	readonly close?: () => Promise<void>;
 }
@@ -161,6 +173,8 @@ export interface DraftsWorld {
 	readonly closePull: (pull: Pull) => Promise<void>;
 	// the pull request's head branch moves to a fork of the repo, as one opened from a fork has it; the botPulls suite needs it
 	readonly fork?: (pull: Pull) => Promise<void>;
+	// the base branch gains a commit the pull request's head lacks, as when a fix reaches it after the bot branched; the botPulls suite needs it
+	readonly behind?: (pull: Pull) => Promise<void>;
 	// a person merges it, which closes it; the pullState suite needs it
 	readonly merge?: (pull: Pull) => Promise<void>;
 	// the Code host's own checks on a commit reach `state`, as `commitChecks` reads them; the commitChecks suite needs it

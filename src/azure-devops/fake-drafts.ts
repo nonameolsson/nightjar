@@ -43,6 +43,7 @@ export function azureReposDrafts(ado: FakeAzureDevOps): DraftsWorld {
 		ready: (pull) => done(() => ado.markReady(pull.id)),
 		closePull: (pull) => done(() => ado.abandon(pull.id)),
 		merge: (pull) => done(() => ado.complete(pull.id)),
-		fork: (pull) => done(() => ado.fork(pull.id))
+		fork: (pull) => done(() => ado.fork(pull.id)),
+		behind: (pull) => done(() => ado.fallBehind(pull.id))
 	};
 }

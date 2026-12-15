@@ -169,7 +169,9 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'ticketStarted':
 			return { line: 'Ticket started' };
 		case 'ticketBuilt':
-			return { line: `Ticket built in commit ${entry.commit}` };
+			return {
+				line: `Ticket built in commit ${entry.commit}${entry.alreadyDone === true ? ', already done on the branch' : ''}`
+			};
 		case 'take': {
 			const ran =
 				entry.outcome === 'notStarted'
@@ -278,6 +280,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 					entry.on === 'pull'
 						? `The Code host refused the Nightjar mark on the draft pull request${why(entry.why)}`
 						: `The Tracker refused the Nightjar mark${why(entry.why)}`
+			};
+		case 'reviewRequestFailed':
+			return {
+				line: `The Code host refused to ask ${entry.reviewer} for a review when the pull request was ${entry.when}${why(entry.why)}`
 			};
 		case 'mirrorFailed':
 			return {

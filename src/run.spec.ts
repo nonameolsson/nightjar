@@ -546,7 +546,8 @@ describe('readRun', () => {
 			const kinds = runBanners({ run: paused.run, warnings: warned.warnings }, at, 'UTC').map(
 				(b) => b.kind
 			);
-			expect(kinds).toEqual(['pause', 'warning', 'warning']);
+			// the Pause is of the five-hour window, so only the weekly warning is left
+			expect(kinds).toEqual(['pause', 'warning']);
 		});
 
 		it('says nothing while nothing is paused and no warning stands, and nothing of a Pause once the run has stopped', () => {

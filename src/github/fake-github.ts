@@ -47,12 +47,30 @@ const DEFAULT_STATUSES: readonly PlanningStatus[] = [
 	{ id: 107, name: 'Duplicate', category: 'duplicate' }
 ];
 
+// An issue of one of the owner's repos this fake holds: its repo's fake and its number.
+interface IssueRef {
+	readonly fake: FakeGitHub;
+	readonly number: number;
+}
+
+// An issue as a spec reads it back: its text, state, labels and assignees, its sub-issues, each with the repo it lives in, and the issues of its own repo that block it.
+export interface SeenIssue {
+	readonly title: string;
+	readonly body: string;
+	readonly state: 'open' | 'closed';
+	readonly labels: readonly string[];
+	readonly assignees: readonly string[];
+	readonly subIssues: readonly { readonly repo: string; readonly number: number }[];
+	readonly blockedBy: readonly number[];
+}
+
 // On GitHub a pull request is an issue too, numbered with the issues.
 interface Issue extends NewIssue {
 	readonly number: number;
 	// the name of its issue status, once one was set; else GitHub's own: Backlog while open, Done once closed
 	readonly status?: string;
-	readonly subIssues: readonly number[];
+	// a sub-issue may live in another repo of the owner
+	readonly subIssues: readonly IssueRef[];
 	readonly blockedBy: readonly number[];
 	readonly pull?: PullHead;
 }
@@ -179,9 +197,6 @@ const NOT_FOUND = failed('gh: Not Found (HTTP 404)');
 
 const INVALID = (why: string) => failed(`gh: Validation Failed: ${why} (HTTP 422)`);
 
-// GitHub's own id of an issue, which its sub-issue and dependency calls take, apart from its number.
-const databaseId = (number: number) => 4_000_000 + number * 7;
-
 // GitHub's GraphQL id of a pull request, which its GraphQL mutations take, apart from its number.
 const nodeId = (number: number) => `PR_kwDO${String(number)}`;
 
@@ -197,6 +212,16 @@ function page<T>(list: readonly T[], query: URLSearchParams): T[] {
 
 // The commit a pull request's head branch points at, as far as the fake has one.
 const headSha = (number: number) => `${String(number).padStart(8, '0')}${'ab'.repeat(16)}`;
+
+// The commit merging pull request `number` made on its base.
+const mergeSha = (number: number) => `${String(number).padStart(8, '0')}${'cd'.repeat(16)}`;
+
+// What GitHub shows as the merge commit of a pull request not merged: the one a trial merge made.
+const trialSha = (number: number) => `${String(number).padStart(8, '0')}${'ee'.repeat(16)}`;
+
+// The tip of a release branch as the fake has it: its newest commit, else a stand-in named by its length.
+const tipOf = (name: string, commits: readonly PushedCommit[]) =>
+	commits[0]?.sha ?? `${String(name.length).padStart(8, '0')}${'aa'.repeat(16)}`;
 
 function renderCheck(run: CheckRun) {
 	const status = run.status ?? 'completed';
@@ -228,6 +253,7 @@ export class FakeGitHub {
 	private readonly issues = new Map<number, Issue>();
 	private readonly comments = new Map<number, IssueComment[]>();
 	private readonly permissions = new Map<string, string>();
+	private signedCommits = false;
 	private readonly lineComments: LineComment[] = [];
 	private readonly reviews: Review[] = [];
 	private readonly checkRuns: CheckRun[] = [];
@@ -238,6 +264,13 @@ export class FakeGitHub {
 	private readonly updated = new Map<number, string>();
 	private lastUpdate = 0;
 	private readonly repoLabels = new Set<string>();
+	// the files committed to the default branch, by path
+	private readonly committed = new Map<string, string>();
+	// whether the owner is an organization, as against a user
+	private organization = false;
+	private archived = false;
+	// whether the repo is private (`makePrivate`)
+	private hidden = false;
 	// the commit each branch points at, as pushed
 	private readonly heads = new Map<string, string>();
 	// the commits each branch holds that its base lacks, oldest first, as pushed
@@ -252,6 +285,15 @@ export class FakeGitHub {
 	private readonly forked = new Set<number>();
 	// the pull requests a person merged, each with when, ISO
 	private readonly merged = new Map<number, string>();
+	// the branches cut for a release, by name: the merge commits each was cut holding, and its commits newest first
+	private readonly releases = new Map<
+		string,
+		{ readonly holds: ReadonlySet<string>; readonly commits: PushedCommit[] }
+	>();
+	// the login that opened each pull request the fake's own call opened; the signed-in person for any other
+	private readonly pullAuthors = new Map<number, string>();
+	// the logins asked to review each pull request, in order
+	private readonly reviewers = new Map<number, string[]>();
 	// the diff of each pull request; none until a spec sets one
 	private readonly diffs = new Map<number, readonly DiffedFile[]>();
 	// the line threads resolved, by the id of the comment that started each
@@ -271,12 +313,24 @@ export class FakeGitHub {
 	private planning: readonly PlanningStatus[] | null = DEFAULT_STATUSES;
 	// every call gh was asked, in order
 	readonly calls: GhCall[] = [];
+	// the Nightjar App's bot a call carrying an installation token writes as; null, such a call writes as the person
+	private bot: string | null = null;
 
 	constructor(
 		readonly repo: string,
 		// the login gh is signed in as
 		readonly person: string
 	) {}
+
+	// From now on a call that carries an installation token comments, reviews, replies and edits as `bot`, a Nightjar App's (docs/adr/0051).
+	asApp(bot: string): void {
+		this.bot = bot;
+	}
+
+	// the login call `call` writes as
+	private author(call: Pick<GhCall, 'token'>): string {
+		return call.token !== undefined && this.bot !== null ? this.bot : this.person;
+	}
 
 	// Opens an issue and gives back its number.
 	issue(issue: NewIssue): number {
@@ -292,8 +346,44 @@ export class FakeGitHub {
 		this.updated.set(number, new Date(Date.UTC(2026, 10, 1, 0, this.lastUpdate)).toISOString());
 	}
 
-	addSubIssue(parent: number, child: number): void {
-		this.change(parent, (i) => ({ subIssues: [...i.subIssues, child] }));
+	// Issue `child` of the repo `from` holds (this one by default, or another repo of the owner) becomes the last sub-issue of `parent`.
+	addSubIssue(parent: number, child: number, from: FakeGitHub = this): void {
+		this.change(parent, (i) => ({ subIssues: [...i.subIssues, { fake: from, number: child }] }));
+	}
+
+	// Issue `number` as a spec reads it back.
+	seen(number: number): SeenIssue {
+		const issue = this.get(number);
+		return {
+			title: issue.title,
+			body: issue.body ?? '',
+			state: issue.state,
+			labels: [...issue.labels],
+			assignees: [...issue.assignees],
+			subIssues: issue.subIssues.map((r) => ({ repo: r.fake.repo, number: r.number })),
+			blockedBy: [...issue.blockedBy]
+		};
+	}
+
+	// A person rewrites the body of issue `number`.
+	setBody(number: number, body: string): void {
+		this.change(number, () => ({ body }));
+	}
+
+	// The numbers of the issues this repo holds, in the order they were made.
+	numbers(): number[] {
+		return [...this.issues.keys()];
+	}
+
+	// GitHub's own id of issue `number`, which its sub-issue and dependency calls take, apart from its number; unique across the owner's repos.
+	private databaseId(number: number): number {
+		return this.idBase + number * 7;
+	}
+
+	// this repo and every other repo of the owner the fake holds
+	private family(): FakeGitHub[] {
+		const root = this.root ?? this;
+		return [root, ...root.siblings.values()];
 	}
 
 	block(blocked: number, by: number): void {
@@ -437,6 +527,11 @@ export class FakeGitHub {
 		return this.lineComments.find((c) => c.id === id);
 	}
 
+	// Makes the repo's branch rules require signed commits on every branch.
+	requireSignedCommits(): void {
+		this.signedCommits = true;
+	}
+
 	// Makes `login` a collaborator with `permission` (read, write, maintain, admin).
 	grant(login: string, permission: string): void {
 		this.permissions.set(login, permission);
@@ -463,6 +558,11 @@ export class FakeGitHub {
 		return [...issue.labels];
 	}
 
+	// The logins asked to review pull request `number`, in the order they were asked.
+	reviewersOf(number: number): string[] {
+		return [...(this.reviewers.get(number) ?? [])];
+	}
+
 	// The bodies of the comments on issue or pull request `number`, oldest first.
 	said(number: number): string[] {
 		return (this.comments.get(number) ?? []).map((c) => c.body);
@@ -484,6 +584,14 @@ export class FakeGitHub {
 		for (const issue of this.issues.values()) {
 			if (issue.pull?.head === branch) this.touch(issue.number);
 		}
+	}
+
+	// The head commits the base branch has moved past, which `compare/<base>...<commit>` puts behind; a push moves the branch to a commit that is not.
+	private readonly behindHeads = new Set<string>();
+
+	// The base branch gains a commit pull request `number`'s head lacks.
+	fallBehind(number: number): void {
+		this.behindHeads.add(this.shaOf(number));
 	}
 
 	// The commit pull request `number`'s head branch points at.
@@ -554,6 +662,31 @@ export class FakeGitHub {
 		);
 	}
 
+	// The commit merging pull request `number` made on its base, once merged.
+	mergeCommitOf(number: number): string {
+		return mergeSha(number);
+	}
+
+	// A branch `name` (`release/1.2`) is cut from the base as it stands: it holds the merge commit of every pull request merged so far, and of none merged later.
+	cutBranch(name: string): void {
+		const holds = new Set([...this.merged.keys()].map(mergeSha));
+		this.releases.set(name, { holds, commits: [] });
+	}
+
+	// A commit with `message` lands on branch `name`, which was cut already, as the newest of its commits.
+	commitOnto(name: string, message: string): void {
+		const branch = this.releases.get(name);
+		if (branch === undefined) throw new Error(`the fake has no branch ${name}`);
+		const sha = `${String(this.nextId()).padStart(8, '0')}${'ef'.repeat(16)}`;
+		branch.commits.unshift({ sha, message, date: this.stamp() });
+	}
+
+	// The change of merged pull request `number` is cherry-picked onto branch `name`, which makes a commit of its own; `git cherry-pick -x` adds the line naming the merge commit, and a pick without it leaves none.
+	cherryPick(name: string, number: number, withLine = true): void {
+		const line = withLine ? `\n\n(cherry picked from commit ${mergeSha(number)})` : '';
+		this.commitOnto(name, `Change of #${String(number)}${line}`);
+	}
+
 	// A label the repo has, as one a team made itself.
 	addRepoLabel(name: string): void {
 		this.repoLabels.add(name);
@@ -562,6 +695,26 @@ export class FakeGitHub {
 	// The names of the labels the repo has.
 	repoLabelNames(): string[] {
 		return [...this.repoLabels];
+	}
+
+	// The repo has `text` committed as `path` on its default branch, as a team's factory.json is.
+	commitFile(path: string, text: string): void {
+		this.committed.set(path, text);
+	}
+
+	// The owner of this repo is an organization, which lists its repos under `orgs/`; by default it is a user.
+	ownedByOrganization(): void {
+		this.organization = true;
+	}
+
+	// The repo is archived, so it takes no label and a listing of the owner's repos marks it.
+	archive(): void {
+		this.archived = true;
+	}
+
+	// The repo is private, so `users/<owner>/repos`, which lists only public repos, leaves it out; the organization's listing and the signed-in person's own hold it.
+	makePrivate(): void {
+		this.hidden = true;
 	}
 
 	// The repo's issue statuses become `names`, in order; Done, Not planned and Duplicate close the issue they are set on. With none (null) the repo has no issue statuses, and `planning-statuses` answers 404.
@@ -628,11 +781,78 @@ export class FakeGitHub {
 		this.glanceRefused = true;
 	}
 
-	readonly gh: GhRunner = (args) => {
-		const call = readCall(args);
+	// the other repos of the owner this fake holds, by their full name in lower case
+	private readonly siblings = new Map<string, FakeGitHub>();
+	// the fake whose `other` made this one; null for the first
+	private root: FakeGitHub | null = null;
+	// where this repo's issues' own ids start, so no two repos give one id
+	private idBase = 4_000_000;
+
+	// Another repo, `owner/name`, beside this one on the same GitHub, signed in as the same person: a call on it reaches its own fake, which this one's `gh` answers too, and the list of the person's issues across repos (`GET issues`), the owner's issue search and a sub-issue across repos reach its issues. Made once; asked again, the same one is given.
+	other(repo: string): FakeGitHub {
+		const key = repo.toLowerCase();
+		let found = this.siblings.get(key);
+		if (found === undefined) {
+			found = new FakeGitHub(repo, this.person);
+			found.root = this;
+			found.idBase = 4_000_000 + 1_000_000 * (this.siblings.size + 1);
+			this.siblings.set(key, found);
+		}
+		return found;
+	}
+
+	readonly gh: GhRunner = (args, env) => {
+		const token = env?.GH_TOKEN;
+		const call = token === undefined ? readCall(args) : { ...readCall(args), token };
 		this.calls.push(call);
-		return Promise.resolve(this.answer(call));
+		return Promise.resolve(this.route(call));
 	};
+
+	// A call on another repo goes to that repo's fake; the list across repos reads them all.
+	private route(call: GhCall): Run {
+		const named = /^repos\/([^/]+\/[^/]+)(?:\/|$)/.exec(call.path)?.[1];
+		const graphqlRepo =
+			call.path === 'graphql' &&
+			typeof call.fields.owner === 'string' &&
+			typeof call.fields.name === 'string'
+				? `${call.fields.owner}/${call.fields.name}`
+				: undefined;
+		const sibling = this.siblings.get((named ?? graphqlRepo ?? '').toLowerCase());
+		if (sibling !== undefined)
+			return this.signedOut ? sibling.signedOutRun() : sibling.answer(call);
+		if (call.method === 'GET' && call.path === 'issues' && !this.signedOut) {
+			return ok(this.acrossRepos(call.query));
+		}
+		return this.answer(call);
+	}
+
+	private signedOutRun(): Run {
+		return failed('To get started with GitHub CLI, please run:  gh auth login');
+	}
+
+	// `GET /issues`: the open issues of every repo assigned to the signed-in person (`filter=assigned`, the default), with the labels named, sorted by when made or last updated, newest first by default, a page at a time.
+	private acrossRepos(query: URLSearchParams) {
+		const filter = query.get('filter') ?? 'assigned';
+		const state = query.get('state') ?? 'open';
+		const labels = (query.get('labels') ?? '').split(',').filter((l) => l !== '');
+		const sort = query.get('sort') === 'updated' ? 'updated' : 'created';
+		const found = [this, ...this.siblings.values()].flatMap((fake) =>
+			[...fake.issues.values()]
+				.filter(
+					(i) =>
+						(filter !== 'assigned' || i.assignees.includes(this.person)) &&
+						(state === 'all' || i.state === state) &&
+						labels.every((l) => i.labels.includes(l))
+				)
+				.map((i) => ({
+					at: sort === 'updated' ? fake.updatedAt(i.number) : fake.createdAt(i.number),
+					shown: fake.render(i)
+				}))
+		);
+		found.sort((a, b) => a.at.localeCompare(b.at));
+		if (query.get('direction') !== 'asc') found.reverse();
+		return page(found, query).map((f) => f.shown);
+	}
 
 	private answer(call: GhCall): Run {
 		const { method, path } = call;
@@ -641,19 +861,45 @@ export class FakeGitHub {
 			return failed('To get started with GitHub CLI, please run:  gh auth login');
 		}
 		if (method === 'GET' && path === 'user') {
+			// an installation token reads no `user` (docs/adr/0051)
+			if (call.token !== undefined) {
+				return failed('gh: Resource not accessible by integration (HTTP 403)');
+			}
 			return ok({ login: this.person, id: this.personId });
 		}
 		if (method === 'GET' && path === repo) {
 			const status = this.protection === 'yes' ? 'enabled' : 'disabled';
 			return ok({
+				name: this.repo.split('/').at(-1),
 				full_name: this.repo,
+				archived: this.archived,
 				...(this.protection === 'unknown'
 					? {}
 					: { security_and_analysis: { secret_scanning_push_protection: { status } } })
 			});
 		}
+		if (method === 'GET' && path.startsWith(`${repo}/rules/branches/`)) {
+			return ok(this.signedCommits ? [{ type: 'required_signatures' }] : []);
+		}
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
+		const account = this.accountRoute(call);
+		if (account !== undefined) return account;
 		if (method === 'POST' && path === `${repo}/labels`) return this.createLabel(call);
+		if (method === 'GET' && path === `${repo}/labels`) {
+			return ok(
+				page(
+					[...this.repoLabels].map((name) => ({ name })),
+					call.query
+				)
+			);
+		}
+		const file = new RegExp(`^${repo}/contents/(.+)$`).exec(path);
+		if (method === 'GET' && file) {
+			const text = this.committed.get(file[1] ?? '');
+			return text === undefined
+				? NOT_FOUND
+				: ok({ content: Buffer.from(text).toString('base64'), encoding: 'base64' });
+		}
 		const named = new RegExp(`^${repo}/labels/([^/]+)$`).exec(path);
 		if (method === 'GET' && named) {
 			return this.repoLabels.has(decodeURIComponent(named[1] ?? '')) ? ok({}) : NOT_FOUND;
@@ -661,6 +907,8 @@ export class FakeGitHub {
 		if (method === 'GET' && path === `${repo}/planning-statuses`) {
 			return this.planning === null ? NOT_FOUND : ok(this.planning);
 		}
+		const branches = this.branchRoute(call);
+		if (branches !== undefined) return branches;
 		if (method === 'GET' && path === `${repo}/issues`) return ok(this.list(call.query));
 		if (method === 'GET' && path === 'search/issues') return this.search(call.query);
 		if (method === 'POST' && path === `${repo}/issues`) return this.openIssue(call);
@@ -696,7 +944,9 @@ export class FakeGitHub {
 		if (issue === undefined) return NOT_FOUND;
 		const rest = path.slice(`${repo}/issues/${String(issue.number)}`.length);
 		if (method === 'GET' && rest === '') return ok(this.render(issue));
-		if (method === 'GET' && rest === '/sub_issues') return ok(this.renderAll(issue.subIssues));
+		if (method === 'GET' && rest === '/sub_issues') {
+			return ok(issue.subIssues.flatMap((r) => r.fake.renderRef(r.number)));
+		}
 		if (method === 'GET' && rest === '/dependencies/blocked_by') {
 			return ok(this.renderAll(issue.blockedBy));
 		}
@@ -709,7 +959,7 @@ export class FakeGitHub {
 		if (method === 'POST' && rest === '/comments') {
 			return ok(
 				this.renderComment(
-					this.say(issue.number, this.person, String(call.fields.body)),
+					this.say(issue.number, this.author(call), String(call.fields.body)),
 					issue.number
 				)
 			);
@@ -721,6 +971,76 @@ export class FakeGitHub {
 		if (method === 'DELETE' && label)
 			return this.unlabel(issue, decodeURIComponent(label[1] ?? ''));
 		return NOT_FOUND;
+	}
+
+	// The release branches as GitHub lists them: `git/matching-refs/heads/<prefix>` names those by prefix, `compare/<commit>...<branch>` says whether the branch is ahead of the commit (it holds it) or has diverged from it, and `commits?sha=<branch>` lists its commits, newest first, each with its whole message.
+	private branchRoute({ method, path, query }: GhCall): Run | undefined {
+		if (method !== 'GET') return undefined;
+		const repo = `repos/${this.repo}`;
+		const matching = new RegExp(`^${repo}/git/matching-refs/(.+)$`).exec(path);
+		if (matching !== null) {
+			const prefix = decodeURIComponent(matching[1] ?? '').replace(/^heads\//, '');
+			const names = [...this.releases.keys()].filter((n) => n.startsWith(prefix));
+			return ok(
+				page(
+					names.map((n) => ({
+						ref: `refs/heads/${n}`,
+						object: { sha: tipOf(n, this.releases.get(n)?.commits ?? []) }
+					})),
+					query
+				)
+			);
+		}
+		// a pull request's head against its base branch: behind when the base has moved past it
+		const againstBase = new RegExp(`^${repo}/compare/([^.]+)\\.\\.\\.([0-9a-f]{40})$`).exec(path);
+		if (againstBase !== null && !/^[0-9a-f]{40}$/.test(againstBase[1] ?? '')) {
+			const behind = this.behindHeads.has(againstBase[2] ?? '');
+			return ok({ status: behind ? 'diverged' : 'ahead', ahead_by: 1, behind_by: behind ? 1 : 0 });
+		}
+		const compared = new RegExp(`^${repo}/compare/([0-9a-f]+)\\.\\.\\.(.+)$`).exec(path);
+		if (compared !== null) {
+			const branch = this.releases.get(decodeURIComponent(compared[2] ?? ''));
+			const base = compared[1] ?? '';
+			if (branch === undefined) return NOT_FOUND;
+			const holds = branch.holds.has(base) || branch.commits.some((c) => c.sha === base);
+			return ok({
+				status: holds ? (branch.commits.length === 0 ? 'identical' : 'ahead') : 'diverged'
+			});
+		}
+		if (path === `${repo}/commits`) {
+			const branch = this.releases.get(query.get('sha') ?? '');
+			if (branch === undefined) return NOT_FOUND;
+			return ok(
+				page(branch.commits, query).map((c) => {
+					const who = { name: 'Test', email: 'test@example.com', date: c.date };
+					return { sha: c.sha, commit: { message: c.message, author: who, committer: who } };
+				})
+			);
+		}
+		return undefined;
+	}
+
+	// What GitHub says of the owner of this repo and of the repos it lists: `users/o` for the account, and the repos of it (this one and its siblings) under `orgs/o/repos` for an organization and `user/repos` for the signed-in person's own, private ones too, and under `users/o/repos`, for a user or an organization, the public ones alone.
+	private accountRoute(call: GhCall): Run | undefined {
+		if (call.method !== 'GET') return undefined;
+		const owner = this.repo.split('/')[0] ?? '';
+		const path = call.path.toLowerCase();
+		const mine = owner.toLowerCase();
+		if (path === `users/${mine}`) {
+			return ok({ login: owner, type: this.organization ? 'Organization' : 'User' });
+		}
+		const publicOnly = path === `users/${mine}/repos`;
+		const lists =
+			path === `orgs/${mine}/repos`
+				? this.organization
+				: path === 'user/repos'
+					? mine === this.person.toLowerCase()
+					: publicOnly;
+		if (!lists) return path.endsWith('/repos') ? NOT_FOUND : undefined;
+		const all = [this, ...this.siblings.values()]
+			.filter((fake) => !(publicOnly && fake.hidden))
+			.map((fake) => ({ full_name: fake.repo, archived: fake.archived }));
+		return ok(page(all, call.query));
 	}
 
 	// GitHub answers 422 for a name the repo has, in the body as well as on stderr.
@@ -754,19 +1074,40 @@ export class FakeGitHub {
 		return ok(this.render(this.get(number)));
 	}
 
-	// The issue whose id `field` names, as GitHub takes it.
+	// The issue of this repo whose id `field` names, as GitHub takes it.
 	private byId(call: GhCall, field: string): Issue | undefined {
 		const id = integerField(call, field);
-		return [...this.issues.values()].find((i) => databaseId(i.number) === id);
+		return [...this.issues.values()].find((i) => this.databaseId(i.number) === id);
 	}
 
-	// GitHub gives a sub-issue one parent and puts it last among the parent's.
+	// The issue of any repo of the owner whose id `field` names.
+	private byIdAcross(call: GhCall, field: string): IssueRef | undefined {
+		for (const fake of this.family()) {
+			const found = fake.byId(call, field);
+			if (found !== undefined) return { fake, number: found.number };
+		}
+		return undefined;
+	}
+
+	// the issue that holds `child` as a sub-issue, in any repo of the owner
+	private parentOf(child: IssueRef): IssueRef | undefined {
+		for (const fake of this.family()) {
+			for (const issue of fake.issues.values()) {
+				if (issue.subIssues.some((r) => r.fake === child.fake && r.number === child.number)) {
+					return { fake, number: issue.number };
+				}
+			}
+		}
+		return undefined;
+	}
+
+	// GitHub gives a sub-issue one parent, which may live in another repo of the same owner, and puts it last among the parent's; it holds 100 sub-issues under one parent at most.
 	private adopt(parent: Issue, call: GhCall): Run {
-		const child = this.byId(call, 'sub_issue_id');
+		const child = this.byIdAcross(call, 'sub_issue_id');
 		if (child === undefined) return INVALID('sub_issue_id is not the id of an issue');
-		const taken = [...this.issues.values()].some((i) => i.subIssues.includes(child.number));
-		if (taken) return INVALID('the issue already has a parent');
-		this.addSubIssue(parent.number, child.number);
+		if (this.parentOf(child) !== undefined) return INVALID('the issue already has a parent');
+		if (parent.subIssues.length >= 100) return INVALID('the parent has 100 sub-issues already');
+		this.addSubIssue(parent.number, child.number, child.fake);
 		return ok(this.render(this.get(parent.number)));
 	}
 
@@ -797,6 +1138,7 @@ export class FakeGitHub {
 		});
 		const pull = { head, base: field('base'), draft: field('draft') === 'true' };
 		this.change(number, () => ({ pull }));
+		this.pullAuthors.set(number, this.author(call));
 		return ok(this.renderPull(this.get(number)));
 	}
 
@@ -927,9 +1269,13 @@ export class FakeGitHub {
 			title: issue.title,
 			body: issue.body,
 			state: issue.state,
+			user: { login: this.pullAuthors.get(issue.number) ?? this.person },
 			draft: issue.pull?.draft ?? false,
 			merged: this.merged.has(issue.number),
 			merged_at: this.merged.get(issue.number) ?? null,
+			merge_commit_sha: this.merged.has(issue.number)
+				? mergeSha(issue.number)
+				: trialSha(issue.number),
 			created_at: this.createdAt(issue.number),
 			updated_at: this.updatedAt(issue.number),
 			head: {
@@ -1102,7 +1448,7 @@ export class FakeGitHub {
 		return ok(labels.map((l) => ({ name: l })));
 	}
 
-	// GitHub lets the signed-in person edit their own comment, which keeps when it was made.
+	// GitHub lets the signed-in person, or the App, edit their own comment, which keeps when it was made.
 	private editComment(id: number, call: GhCall): Run {
 		const body = call.fields.body;
 		if (typeof body !== 'string') return INVALID('body is missing');
@@ -1110,7 +1456,7 @@ export class FakeGitHub {
 			const at = listed.findIndex((c) => c.id === id);
 			const found = listed[at];
 			if (found === undefined) continue;
-			if (found.login !== this.person) {
+			if (found.login !== this.author(call)) {
 				return failed('gh: Resource not accessible by integration (HTTP 403)');
 			}
 			const changed = { ...found, body };
@@ -1153,32 +1499,43 @@ export class FakeGitHub {
 		return this.updated.get(number) ?? this.createdAt(number);
 	}
 
-	// GitHub's issue search as far as Nightjar asks: this repo, issues, the body, optionally only the open ones, and quoted phrases that must all be in it.
+	// GitHub's issue search as far as Nightjar asks: this repo, or every repo of the owner (`user:o`, or `org:o` for an organization), issues, the body, optionally only the open ones, and quoted phrases that must all be in it; sorted by when made, newest first unless `order` is asc.
 	private search(query: URLSearchParams): Run {
 		const phrases: string[] = [];
 		let openOnly = false;
+		let across = false;
+		const owner = (this.repo.split('/')[0] ?? '').toLowerCase();
 		for (const term of (query.get('q') ?? '').match(/"[^"]*"|\S+/g) ?? []) {
+			const lower = term.toLowerCase();
 			if (term.startsWith('"')) phrases.push(term.slice(1, -1).toLowerCase());
 			else if (term === 'is:open') openOnly = true;
-			else if (![`repo:${this.repo}`, 'is:issue', 'in:body'].includes(term)) {
+			else if (lower === `user:${owner}` || (this.organization && lower === `org:${owner}`)) {
+				across = true;
+			} else if (![`repo:${this.repo}`, 'is:issue', 'in:body'].includes(term)) {
 				return INVALID(`the fake GitHub search does not know ${term}`);
 			}
 		}
-		const found = [...this.issues.values()].filter((i) => {
-			const body = (i.body ?? '').toLowerCase();
-			return (
-				i.pull === undefined &&
-				(!openOnly || i.state === 'open') &&
-				phrases.every((p) => body.includes(p))
-			);
-		});
+		const found = (across ? this.family() : [this]).flatMap((fake) =>
+			[...fake.issues.values()]
+				.filter((i) => {
+					const body = (i.body ?? '').toLowerCase();
+					return (
+						i.pull === undefined &&
+						(!openOnly || i.state === 'open') &&
+						phrases.every((p) => body.includes(p))
+					);
+				})
+				.map((i) => ({ at: fake.createdAt(i.number), shown: fake.render(i) }))
+		);
+		// stable, so issues made in one minute keep the order of their repos
+		found.sort((a, b) => a.at.localeCompare(b.at));
 		if (query.get('order') !== 'asc') found.reverse();
 		const size = Number(query.get('per_page') ?? '30');
 		const from = (Number(query.get('page') ?? '1') - 1) * size;
 		return ok({
 			total_count: found.length,
 			incomplete_results: false,
-			items: found.slice(from, from + size).map((i) => this.render(i))
+			items: found.slice(from, from + size).map((f) => f.shown)
 		});
 	}
 
@@ -1204,7 +1561,8 @@ export class FakeGitHub {
 	}
 
 	// The routes of a pull request's feedback; undefined for any other call.
-	private feedbackRoute({ method, path, query, fields }: GhCall): Run | undefined {
+	private feedbackRoute(call: GhCall): Run | undefined {
+		const { method, path, query, fields } = call;
 		const repo = `repos/${this.repo}`;
 		if (method === 'GET') {
 			const inPull = new RegExp(`^${repo}/pulls/(\\d+)/(comments|reviews)$`).exec(path);
@@ -1247,7 +1605,7 @@ export class FakeGitHub {
 		if (method === 'POST' && replies !== null) {
 			const answered = this.lineCommentAt(Number(replies[2]));
 			if (answered === undefined || answered.pull !== Number(replies[1])) return NOT_FOUND;
-			const id = this.replyTo(answered.id, this.person, String(fields.body));
+			const id = this.replyTo(answered.id, this.author(call), String(fields.body));
 			const made = this.lineCommentAt(id);
 			return made === undefined ? NOT_FOUND : ok(this.renderLineComment(made));
 		}
@@ -1266,12 +1624,14 @@ export class FakeGitHub {
 			subject_type: 'line',
 			...(c.inReplyTo === undefined ? {} : { in_reply_to_id: c.inReplyTo }),
 			pull_request_review_id: c.review ?? null,
-			pull_request_url: `https://api.github.com/repos/${this.repo}/pulls/${String(c.pull)}`
+			pull_request_url: `https://api.github.com/repos/${this.repo}/pulls/${String(c.pull)}`,
+			html_url: `https://github.com/${this.repo}/pull/${String(c.pull)}#discussion_r${String(c.id)}`
 		};
 	}
 
 	// A pull request's files with their patches, and posting a review on it.
-	private reviewRoute({ method, path, query, input }: GhCall): Run | undefined {
+	private reviewRoute(call: GhCall): Run | undefined {
+		const { method, path, query, input } = call;
 		const repo = `repos/${this.repo}`;
 		const files = new RegExp(`^${repo}/pulls/(\\d+)/files$`).exec(path);
 		if (method === 'GET' && files !== null) {
@@ -1281,12 +1641,30 @@ export class FakeGitHub {
 			return ok(listed.map((f) => ({ filename: f.path, status: 'modified', patch: patchOf(f) })));
 		}
 		const reviews = new RegExp(`^${repo}/pulls/(\\d+)/reviews$`).exec(path);
-		if (method === 'POST' && reviews !== null) return this.submitReview(Number(reviews[1]), input);
+		if (method === 'POST' && reviews !== null) {
+			return this.submitReview(Number(reviews[1]), input, this.author(call));
+		}
+		const asked = new RegExp(`^${repo}/pulls/(\\d+)/requested_reviewers$`).exec(path);
+		if (method === 'POST' && asked !== null) return this.requestReviewers(Number(asked[1]), call);
 		return undefined;
 	}
 
+	// GitHub refuses a request to the pull request's author, and takes one already asked without a word.
+	private requestReviewers(number: number, call: GhCall): Run {
+		if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
+		const asked = call.fields['reviewers[]'];
+		const logins = Array.isArray(asked) ? asked : [];
+		const author = this.pullAuthors.get(number) ?? this.person;
+		if (logins.includes(author)) {
+			return INVALID('Review cannot be requested from pull request author.');
+		}
+		const had = this.reviewers.get(number) ?? [];
+		this.reviewers.set(number, [...had, ...logins.filter((l) => !had.includes(l))]);
+		return ok(this.renderPull(this.get(number)));
+	}
+
 	// GitHub takes a review with its line comments whole or not at all. Every pull request here is the signed-in person's own, which they may not approve or request changes on; a review with no event stays pending, seen by its author alone.
-	private submitReview(number: number, input: unknown): Run {
+	private submitReview(number: number, input: unknown, login: string): Run {
 		if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
 		if (!isRecord(input)) return INVALID('the review is no JSON object');
 		const { event, body, commit_id: commit, comments = [] } = input;
@@ -1326,7 +1704,7 @@ export class FakeGitHub {
 		const review: Review = {
 			id: this.nextId(),
 			pull: number,
-			login: this.person,
+			login,
 			body: text,
 			state: event === undefined ? 'PENDING' : 'COMMENTED',
 			submittedAt: this.stamp()
@@ -1337,7 +1715,7 @@ export class FakeGitHub {
 				...l,
 				id: this.nextId(),
 				pull: number,
-				login: this.person,
+				login,
 				createdAt: this.stamp(),
 				review: review.id
 			});
@@ -1363,19 +1741,23 @@ export class FakeGitHub {
 	}
 
 	private renderAll(numbers: readonly number[]) {
-		return numbers.flatMap((n) => {
-			const issue = this.issues.get(n);
-			return issue ? [this.render(issue)] : [];
-		});
+		return numbers.flatMap((n) => this.renderRef(n));
+	}
+
+	// issue `number` of this repo as GitHub shows it, none when there is no such issue
+	private renderRef(number: number) {
+		const issue = this.issues.get(number);
+		return issue ? [this.render(issue)] : [];
 	}
 
 	private render(issue: Issue) {
 		return {
-			id: databaseId(issue.number),
+			id: this.databaseId(issue.number),
 			number: issue.number,
 			title: issue.title,
 			body: issue.body,
 			state: issue.state,
+			repository_url: `https://api.github.com/repos/${this.repo}`,
 			state_reason: issue.state === 'closed' ? (issue.stateReason ?? 'completed') : null,
 			created_at: this.createdAt(issue.number),
 			updated_at: this.updatedAt(issue.number),
@@ -1386,7 +1768,8 @@ export class FakeGitHub {
 			parent_issue_url: this.parentUrl(issue.number),
 			sub_issues_summary: {
 				total: issue.subIssues.length,
-				completed: issue.subIssues.filter((n) => this.issues.get(n)?.state === 'closed').length
+				completed: issue.subIssues.filter((r) => r.fake.issues.get(r.number)?.state === 'closed')
+					.length
 			},
 			...(issue.pull ? { pull_request: { html_url: this.url(issue.number) } } : {})
 		};
@@ -1399,10 +1782,10 @@ export class FakeGitHub {
 	}
 
 	private parentUrl(number: number): string | null {
-		const parent = [...this.issues.values()].find((i) => i.subIssues.includes(number));
+		const parent = this.parentOf({ fake: this, number });
 		return parent === undefined
 			? null
-			: `https://api.github.com/repos/${this.repo}/issues/${String(parent.number)}`;
+			: `https://api.github.com/repos/${parent.fake.repo}/issues/${String(parent.number)}`;
 	}
 
 	private commentCount(): number {

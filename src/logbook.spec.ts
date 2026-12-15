@@ -201,6 +201,22 @@ describe('the Logbook file', () => {
 		expect(lines.at(-1)).toBe('');
 	});
 
+	it('keeps the alreadyDone mark of a Ticket built by an empty commit, and reads an entry without it', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const plain = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'ticketBuilt' as const,
+			commit: 'abc',
+			ticket: '2'
+		};
+		const already = { ...plain, commit: 'def', ticket: '3', alreadyDone: true as const };
+		logbook.write(plain);
+		logbook.write(already);
+		expect(fileLogbook(root).read('1')).toEqual([plain, already]);
+	});
+
 	it('keeps an id that is no plain file name to one file of its own', () => {
 		const root = join(dir, 'app');
 		const entry = { ...started, feature: '../a/b' };
@@ -266,6 +282,24 @@ describe('the Logbook file', () => {
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...feature, standing: 'done' })}\n`);
 		logbook.write(ticket);
 		expect(logbook.read('1')).toEqual([feature, ticket]);
+	});
+
+	it('reads a refused review request, when the draft opened or was published, and skips one at no end of the draft it knows', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const opened: LogbookEntry = {
+			at: at(8),
+			feature: '1',
+			kind: 'reviewRequestFailed',
+			reviewer: 'ann',
+			when: 'opened',
+			why: 'HTTP 422: Review cannot be requested from pull request author.'
+		};
+		const published: LogbookEntry = { ...opened, when: 'published' };
+		logbook.write(opened);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...opened, when: 'merged' })}\n`);
+		logbook.write(published);
+		expect(logbook.read('1')).toEqual([opened, published]);
 	});
 
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {

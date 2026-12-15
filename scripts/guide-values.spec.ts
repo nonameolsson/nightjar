@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
-import { DEFAULT_PREFLIGHT } from '../src/config.js';
+import { DEFAULT_PREFLIGHT, DEFAULT_REACH } from '../src/config.js';
+import { RENEW_MS } from '../src/github/app-token.js';
 import {
 	DEFAULT_DAILY_USD,
 	DEFAULT_PARALLEL,
@@ -77,6 +79,17 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
+	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
+	[
+		'nightjar-app.md',
+		'APP_PORT',
+		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`), then open \`http://127.0.0.1:${String(APP_PORT)}\``
+	],
+	[
+		'nightjar-app.md',
+		'RENEW_MS',
+		`renews it ${String(RENEW_MS / 60_000)} minutes before it expires`
+	],
 	[
 		'preflight.md',
 		'DEFAULT_PREFLIGHT',
@@ -105,7 +118,8 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `came back with ${label('needsInfo')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
-	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`]
+	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
+	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
 ];
 
 describe('docs/articles', () => {

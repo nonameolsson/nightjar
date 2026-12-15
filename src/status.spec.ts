@@ -641,6 +641,33 @@ describe('StatusFile', () => {
 			expect(readStatus(path)).not.toHaveProperty('warnings');
 		});
 
+		it('drops the warnings and the overage reading of another login when a run starts', () => {
+			const path = join(dir, 'status.json');
+			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;
+			const as = (login?: string) =>
+				new StatusFile({
+					path,
+					spend,
+					now: () => at,
+					pid: 42,
+					dailyUsd: 60,
+					useOverage: true,
+					...(login === undefined ? {} : { login })
+				});
+			const first = as('/home/a/.claude');
+			first.limitRead({ window: 'weekly', fill: 99, resetsAt });
+			first.overageRead({ window: 'fiveHour', fill: 100, resetsAt });
+			expect(readStatus(path)?.warnings?.[0]).toMatchObject({ login: '/home/a/.claude' });
+			// the same login keeps them
+			as('/home/a/.claude').doing({ kind: 'off' });
+			expect(readStatus(path)?.warnings).toHaveLength(1);
+			expect(readStatus(path)?.spendingOverage).toBeDefined();
+			// another login does not inherit them
+			as('/home/b/.claude').doing({ kind: 'off' });
+			expect(readStatus(path)).not.toHaveProperty('warnings');
+			expect(readStatus(path)).not.toHaveProperty('spendingOverage');
+		});
+
 		it('drops a warning that gave no reset five hours after it was read, so the next run does not keep it for good', () => {
 			const path = join(dir, 'status.json');
 			file(path).limitRead({ window: 'fiveHour', fill: 92, resetsAt: null });

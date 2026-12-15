@@ -422,6 +422,7 @@ export type BuildOutcome = Outcome<
 	// `assumptions`: the Assumptions the Session named; left out when it named none
 	// `tests`: the test files the Session says show an acceptance criterion, each with it, when it was asked and named any
 	// `pages`: the pages it says show its work, when its Workflow captures them
+	// `alreadyDone`: its evidence that the branch already does what the Ticket asks, when it says so in place of building
 	| {
 			readonly kind: 'built';
 			readonly summary: string;
@@ -429,6 +430,7 @@ export type BuildOutcome = Outcome<
 			readonly assumptions?: readonly string[];
 			readonly tests?: readonly TestNamed[];
 			readonly pages?: readonly Page[];
+			readonly alreadyDone?: string;
 	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
@@ -711,7 +713,11 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions }),
 							// only a Session that was asked names its tests
 							...(req.tests !== true || answer.tests === undefined ? {} : { tests: answer.tests }),
-							...(answer.pages === undefined ? {} : { pages: answer.pages })
+							...(answer.pages === undefined ? {} : { pages: answer.pages }),
+							// a note's Session has no code to be already done, so its claim counts for nothing
+							...(answer.alreadyDone === undefined || req.output === 'note'
+								? {}
+								: { alreadyDone: answer.alreadyDone })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}

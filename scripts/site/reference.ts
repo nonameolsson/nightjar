@@ -12,6 +12,7 @@ import {
 	SURVEY_USAGE,
 	USAGE
 } from '../../src/args.js';
+import { APP_USAGE } from '../../src/app-command.js';
 import { configJsonSchemaText } from '../../src/config.js';
 import { CONTRACT_USAGE } from '../../src/contract/command.js';
 import { CREATE_USAGE } from '../../src/create.js';
@@ -201,6 +202,7 @@ export const COMMANDS: readonly (readonly [string, string])[] = [
 	['`nightjar build`', BUILD_USAGE],
 	['`nightjar doctor`', DOCTOR_USAGE],
 	['`nightjar init`', INIT_USAGE],
+	['`nightjar app`', APP_USAGE],
 	['`nightjar preflight`', PREFLIGHT_USAGE],
 	['`nightjar retro`', RETRO_USAGE],
 	['`nightjar survey`', SURVEY_USAGE],

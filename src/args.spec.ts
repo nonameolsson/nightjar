@@ -7,7 +7,7 @@ import {
 	USAGE,
 	usageFor
 } from './args.js';
-import { repoFromRemote } from './github/api.js';
+import { repoFromRemote, siblingRemote } from './github/api.js';
 
 describe('parseArgs', () => {
 	it('reads each mode and the flags', () => {
@@ -139,6 +139,13 @@ describe('parseArgs', () => {
 		expect(USAGE).toContain('--create      make the top one on the Tracker, with no Signal');
 	});
 
+	it('says under START that nightjar app makes a Nightjar App and saves it to config.json', () => {
+		const start = USAGE.slice(USAGE.indexOf('START'), USAGE.indexOf('QUEUE'));
+		expect(start).toContain('nightjar app [--org ORG] [--replace] [--port PORT]');
+		expect(start).toContain('Make a Nightjar App on GitHub');
+		expect(start).toContain('--org         make it under this organization');
+	});
+
 	it('reads explore with one issue and the flags a Session takes, and nothing that builds', () => {
 		expect(parseArgs(['explore', '#42'])).toEqual({
 			mode: 'explore',
@@ -235,6 +242,21 @@ describe('repoFromRemote', () => {
 		expect(repoFromRemote('git@github.com:someone/app.git')).toBe('someone/app');
 		expect(repoFromRemote('https://github.com/someone/app\n')).toBe('someone/app');
 		expect(repoFromRemote('https://dev.azure.com/o/p/_git/r')).toBeNull();
+	});
+});
+
+describe('siblingRemote', () => {
+	it('names another repo of the owner in the form origin is in', () => {
+		expect(siblingRemote('git@github.com:someone/app.git', 'api')).toBe(
+			'git@github.com:someone/api.git'
+		);
+		expect(siblingRemote('https://github.com/someone/app\n', 'api')).toBe(
+			'https://github.com/someone/api'
+		);
+		expect(siblingRemote('https://github.com/someone/app.git', 'api')).toBe(
+			'https://github.com/someone/api.git'
+		);
+		expect(siblingRemote('https://dev.azure.com/o/p/_git/r', 'api')).toBeNull();
 	});
 });
 

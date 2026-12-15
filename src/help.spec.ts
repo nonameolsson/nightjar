@@ -47,6 +47,11 @@ describe('nightjar --help, for a reader', () => {
 		expect(USAGE).toContain('Exit codes: 0 done');
 	});
 
+	it('names nightjar app with its flags', () => {
+		expect(USAGE).toContain('nightjar app [--org ORG] [--replace] [--port PORT]');
+		expect(USAGE).toContain('--port        serve the page on this port, 4547 by default');
+	});
+
 	it('lists the flags of intake and ui', () => {
 		expect(USAGE).toContain('--host        listen on this address');
 		expect(USAGE).toContain('--port        listen on this port, 4545 by default');
@@ -66,7 +71,8 @@ describe('nightjar COMMAND --help', () => {
 		['retro', 'usage: nightjar retro [--create]'],
 		['survey', 'usage: nightjar survey [PATH] [--create]'],
 		['explore', 'usage: nightjar explore ISSUE'],
-		['mcp', 'usage: nightjar mcp']
+		['mcp', 'usage: nightjar mcp'],
+		['app', 'usage: nightjar app [--org ORG] [--replace] [--port PORT]']
 	])('%s --help prints its own usage on stdout and exits 0', async (command, line) => {
 		const code = await runNightjar([command, '--help'], linux);
 		expect(code).toBe(0);

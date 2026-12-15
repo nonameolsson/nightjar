@@ -168,6 +168,8 @@ export function quotedOutput(output: string): string {
 export interface WaitingComment {
 	// a hidden line the comment opens with, by which Nightjar finds it again, such as the one on a Ticket's questions
 	readonly mark?: string;
+	// the login the comment opens by @mentioning, so the Tracker notifies them: the owner a Nightjar App acts for (`Tracker.owner`, docs/adr/0051), whom GitHub notifies of an @mention by another login. Left out where Nightjar acts as the owner, who it would only mention to themselves; the Status note never mentions anyone.
+	readonly mention?: string;
 	// the sentence after "Waiting on you"
 	readonly sentence: string;
 	// why, in one to three plain lines
@@ -181,8 +183,9 @@ export interface WaitingComment {
 }
 
 export function waitingCommentText(c: WaitingComment): string {
+	const mention = c.mention === undefined ? '' : `@${c.mention} `;
 	const parts = [
-		`${c.mark === undefined ? '' : `${c.mark}\n`}${headline('waiting', c.sentence)}`,
+		`${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`,
 		c.cause.trim()
 	];
 	if (c.pull !== undefined) {

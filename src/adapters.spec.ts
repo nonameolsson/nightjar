@@ -7,6 +7,8 @@ import { importModule } from './adapter-module.js';
 import { makeAdapters } from './adapters.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { ConfigError, type Config } from './config.js';
+import { appKey, FakeGitHubApp } from './github/fake-app.js';
+import { FakeGitHub } from './github/fake-github.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES } from './signals.js';
 let dir: string;
 beforeEach(() => {
@@ -43,6 +45,37 @@ describe('makeAdapters', () => {
 	it('trusts a writer by default', async () => {
 		const { tracker } = await makeAdapters(config({}), dir, env());
 		expect((await tracker.comments('1')).map((c) => c.trusted)).toEqual([true]);
+	});
+
+	it('names the owner whose repos one run is for only where the GitHub Tracker has reach "owner"', async () => {
+		const reach = async (tracker: Config['tracker']) =>
+			(await makeAdapters(config({ tracker }), dir, env())).ownerReach;
+		expect(await reach({ type: 'github', repo: 'o/r', reach: 'owner' })).toBe('o');
+		expect(await reach({ type: 'github', repo: 'o/r', reach: 'repo' })).toBeUndefined();
+		expect(await reach({ type: 'github', repo: 'o/r' })).toBeUndefined();
+	});
+
+	it('gives every other repo of the owner, and where an issue lives, only where the GitHub Tracker has reach "owner"', async () => {
+		const owner = await makeAdapters(
+			config({ tracker: { type: 'github', repo: 'o/r', reach: 'owner' } }),
+			dir,
+			env()
+		);
+		if (owner.sibling === undefined) throw new Error('reach "owner" reaches no other repo');
+		const other = owner.sibling('other');
+		expect([other.repo, other.repoName]).toEqual(['o/other', 'o/other']);
+		expect(other.codeHost().branchPrefixes).toEqual(owner.codeHost.branchPrefixes);
+		// with no GitHub origin, the address GitHub gives the repo
+		expect(await other.remote()).toBe('https://github.com/o/other.git');
+		// a build there names a Home repo issue in full and one of its own as #N
+		expect(other.tracker?.reference('2').text).toBe('o/r#2');
+		expect(other.tracker?.reference('o/other#3').text).toBe('#3');
+		expect(owner.livesIn?.('o/other#3')).toBe('o/other');
+		expect(owner.livesIn?.('3')).toBe('o/r');
+
+		const alone = await makeAdapters(config({}), dir, env());
+		expect(alone.sibling).toBeUndefined();
+		expect(alone.livesIn).toBeUndefined();
 	});
 
 	it("trusts only the config's trusted list when it has one", async () => {
@@ -85,6 +118,26 @@ describe('makeAdapters', () => {
 		expect(adapters.codeHostFix('gh could not read the signed-in user: HTTP 401')).toBe(
 			'gh could not read the signed-in user: HTTP 401 If gh is not signed in, run `gh auth login`.'
 		);
+	});
+
+	it("gives the GitHub Tracker config.json's assignee as its owner under a Nightjar App, and none without one (docs/adr/0051)", async () => {
+		const folder = join(dir, '.config', 'nightjar');
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(join(folder, 'config.json'), JSON.stringify({ assignee: 'ann' }));
+		const { keyFile, publicKey } = appKey(dir);
+		const appClock = () => Date.UTC(2026, 10, 5, 9, 0);
+		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', appClock);
+		app.install('o/r');
+		const github = new FakeGitHub('o/r', 'ann');
+		const home = { HOME: dir, PATH: process.env.PATH };
+		const withApp = { ...home, NIGHTJAR_APP_ID: '1234', NIGHTJAR_APP_KEY_FILE: keyFile };
+		const seams = { gh: github.gh, request: app.request, appClock };
+		const acting = await makeAdapters(config({}), dir, withApp, seams);
+		expect(await acting.tracker.me()).toBe('nightjar-ann[bot]');
+		expect(acting.tracker.owner).toBe('ann');
+		const signedIn = await makeAdapters(config({}), dir, home, seams);
+		expect(await signedIn.tracker.me()).toBe('ann');
+		expect(signedIn.tracker.owner).toBeUndefined();
 	});
 });
 

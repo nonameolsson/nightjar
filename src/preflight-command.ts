@@ -106,7 +106,10 @@ export async function runPreflightOnly(
 		s.worktrees,
 		featureBranch(d.logbook, { id, title: feature.title }, s.branchPrefix),
 		base?.branch ?? s.baseBranch,
-		s.env
+		s.env,
+		(line) => {
+			d.say(`#${id}: ${line}`);
+		}
 	);
 	const note = noteFor(d.logbook, id, d.now);
 	const ran = await ensureSetUp(d, s, tree, id, note);

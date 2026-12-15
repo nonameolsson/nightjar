@@ -137,7 +137,7 @@ import {
 	type Captured
 } from './evidence.js';
 import type { Failure } from './session.js';
-import { openIssueOf } from './handed-review.js';
+import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
@@ -215,7 +215,7 @@ import {
 	type Spend
 } from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
-import { dollars, tokensText } from './view-text.js';
+import { dollars, idMark, tokensText } from './view-text.js';
 import {
 	buildingSentence,
 	feedbackAnsweredSentence,
@@ -567,7 +567,7 @@ const runnerOf = (deps: Deps, setup: Pick<Setup, 'signal'>, tree: Worktree): Run
 	...(setup.signal === undefined ? {} : { signal: setup.signal }),
 	tree: { revert: (commit) => tree.revert(commit), restore: (mark) => tree.restore(mark) }
 });
-const hash = (id: ItemId) => `#${id}`;
+const hash = (id: ItemId) => idMark(id);
 
 // The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick', its Proof round and the fix rounds after it 'proof', and the judge of its Takes 'judge'.
 type Work =
@@ -627,6 +627,8 @@ interface BuiltEnd {
 	readonly session: string;
 	readonly fixed: FixEnd;
 	readonly test?: string;
+	// the Take's commit is empty: the Session said the branch already does what the Ticket asks, and the check agreed
+	readonly alreadyDone?: true;
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 }
 
@@ -641,8 +643,24 @@ interface TakeEnd extends TakeRun {
 				readonly round: number;
 		  }
 		| { readonly kind: 'failed'; readonly session: string; readonly failed: Failed }
-		| { readonly kind: 'noChange'; readonly session: string };
+		| { readonly kind: 'noChange'; readonly session: string; readonly said: Said };
 }
+
+// What a build Session said when it changed no file: its summary, and its evidence when it said the branch already does what the Ticket asks.
+interface Said {
+	readonly summary: string;
+	readonly alreadyDone?: string;
+}
+
+// The evidence of a Session that said the branch already does what the Ticket asks, as a field to spread; nothing for any other.
+const alreadyDoneOf = (got: {
+	readonly alreadyDone?: string;
+}): { readonly alreadyDone?: string } =>
+	got.alreadyDone === undefined ? {} : { alreadyDone: got.alreadyDone };
+
+// A Ticket's commit message summary, with a Session's evidence that the branch already did the work after it.
+const withEvidence = (summary: string, alreadyDone: string | undefined): string =>
+	alreadyDone === undefined ? summary : `${summary}\n\nAlready done on the branch:\n${alreadyDone}`;
 
 // How many Takes a Takes line asks for.
 const takesCount = (takes: Takes) => ('count' in takes ? takes.count : takes.models.length);
@@ -952,7 +970,8 @@ async function startFeature(
 		setup.worktrees,
 		branch,
 		base?.branch ?? setup.baseBranch,
-		setup.env
+		setup.env,
+		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
 	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
 	if ((await tree.cutNote()) === null) await catchUpMerged(deps, tree, id);
@@ -1096,7 +1115,7 @@ async function needsInfoStop(
 		tickets: noteTickets(feature, tickets, built),
 		session: null
 	};
-	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
+	await letGo(deps, feature, handedEnd(deps.tracker, id, 'needsInfo', asking), note);
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
 
@@ -1150,7 +1169,7 @@ async function blockedStop(
 		tickets: noteTickets(feature, tickets, built, null, undefined, blocked),
 		session: null
 	};
-	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
+	await letGo(deps, feature, handedEnd(deps.tracker, id, 'needsInfo', asking), note);
 	return { kind: 'nothing', waiting: left };
 }
 
@@ -1168,8 +1187,13 @@ async function postComment(
 }
 
 // The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is, the Feature's.
-const askText = (feature: ItemId, ask: Ask, session: string | null): string =>
-	waitingCommentText({ ...ask, logbook: { feature, session } });
+// With a Nightjar App acting for an owner (`Tracker.owner`, passed as `owner`), it opens with an @mention of them, as GitHub notifies a person of another login's mention and never of their own act (docs/adr/0051).
+const askText = (feature: ItemId, ask: Ask, session: string | null, owner?: string): string =>
+	waitingCommentText({
+		...ask,
+		...(owner === undefined ? {} : { mention: owner }),
+		logbook: { feature, session }
+	});
 
 // The comment that asks, posted on `to`, the Feature or the Ticket it goes on.
 function postAsk(
@@ -1181,7 +1205,7 @@ function postAsk(
 		readonly session: string | null;
 	}
 ): Promise<string | undefined> {
-	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session));
+	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session, tracker.owner));
 }
 
 // What a Feature that needs a person is told, its Cause, and the Tickets and Session its Status note shows.
@@ -1205,13 +1229,14 @@ const waitingNote = ({ ask, cause, tickets, session }: Asking): NoteWrite => ({
 
 // A run handing a Feature to a person: the Status note saying Waiting on you, the Signal, and a new comment that notifies them, then working off.
 export const handedEnd = (
+	tracker: Pick<Tracker, 'owner'>,
 	feature: ItemId,
 	signal: 'needsInfo' | 'human',
 	o: Asking
 ): FeatureEnd => ({
 	signal,
 	note: waitingNote(o),
-	comment: askText(feature, o.ask, o.session)
+	comment: askText(feature, o.ask, o.session, tracker.owner)
 });
 
 // A Feature that needs a person, with no run on it: a new comment that notifies them, and its Status note saying Waiting on you.
@@ -1527,8 +1552,12 @@ async function tryStatusNote(
 	const at = deps.now().toISOString();
 	const beginning = newRuns.get(tracker)?.has(feature.id) === true;
 	try {
-		// the history is the note's own: what it holds now stays, and a new run adds the headline it replaces
-		const found = statusNoteOf(await tracker.comments(feature.id), await tracker.me());
+		// the history is the note's own: what it holds now stays, and a new run adds the headline it replaces; a Nightjar App carries over the owner's note from before it into its own (docs/adr/0051)
+		const found = statusNoteOf(
+			await tracker.comments(feature.id),
+			await tracker.me(),
+			tracker.owner
+		);
 		const read = found === undefined ? null : readStatusNote(found.body, at);
 		const earlier = [...(read?.earlier ?? [])];
 		const current = read?.current ?? null;
@@ -1628,6 +1657,51 @@ async function markDraft(
 		deps.say(`${hash(feature)}: could not put the Nightjar mark on ${pull.url}: ${reason}`);
 		note({ kind: 'markFailed', why: reason, on: 'pull' });
 	}
+}
+
+// Asks `reviewer`, the owner a Nightjar App acts for, to review Nightjar's own draft, so the Code host notifies them (docs/adr/0051): `request` is the Code host's call. A refusal is said and written to the Logbook (`when` says at which end of the draft's life), and the build goes on; it is no owed write and no fault. A Rate limit is thrown, so the run Pauses.
+export async function askForReview(
+	deps: Pick<Deps, 'say'>,
+	o: {
+		readonly reviewer: string;
+		readonly pull: Pull;
+		// left out for a pull request whose body names no Feature, which has no Logbook
+		readonly feature?: ItemId | undefined;
+		readonly when: 'opened' | 'published';
+		readonly request: () => Promise<void>;
+		readonly note: Note | undefined;
+	}
+): Promise<void> {
+	try {
+		await o.request();
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		const reason = why(fault);
+		const at = o.feature === undefined ? '' : `${hash(o.feature)}: `;
+		deps.say(`${at}could not ask ${o.reviewer} to review ${o.pull.url}: ${reason}`);
+		o.note?.({ kind: 'reviewRequestFailed', reviewer: o.reviewer, when: o.when, why: reason });
+	}
+}
+
+// The owner's review of a draft Nightjar just opened, asked for when a Nightjar App acts for them and the Code host can ask (`Tracker.owner` is left out otherwise, where the acting login is the owner, whom the Code host would refuse as the pull request's author).
+async function askOwnerToReview(
+	deps: Pick<Deps, 'tracker' | 'codeHost' | 'say'>,
+	pull: Pull,
+	feature: ItemId,
+	note: Note
+): Promise<void> {
+	const reviewer = deps.tracker.owner;
+	const { codeHost } = deps;
+	if (reviewer === undefined || codeHost.requestReview === undefined) return;
+	const ask = codeHost.requestReview.bind(codeHost);
+	await askForReview(deps, {
+		reviewer,
+		pull,
+		feature,
+		when: 'opened',
+		request: () => ask(pull, reviewer),
+		note
+	});
 }
 
 type Building = Extract<Doing, { kind: 'building' }>;
@@ -1980,7 +2054,7 @@ class FeatureRun {
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next, cause });
 		this.note({ kind: 'handed', to: signal, why, cause });
 		await this.letGo(
-			handedEnd(id, signal, {
+			handedEnd(this.deps.tracker, id, signal, {
 				ask: preflightAsk(answer, next),
 				cause,
 				tickets: this.listed(),
@@ -2427,6 +2501,7 @@ class FeatureRun {
 					...(got.assumptions === undefined ? {} : { assumptions: got.assumptions }),
 					...(got.tests === undefined ? {} : { tests: got.tests }),
 					...(got.pages === undefined ? {} : { pages: got.pages }),
+					...alreadyDoneOf(got),
 					...(resumed === null
 						? {}
 						: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
@@ -2536,19 +2611,39 @@ class FeatureRun {
 		);
 	}
 
-	// A build Session that said it built the Ticket and changed no file, handed back.
-	private async handBackUnchanged(ticket: Ticket, before: string, sessionId: string) {
+	// A build Session that said it built the Ticket and changed no file, handed back with what the Session said, so the reason is on the Ticket. A Session that said the branch already does what the Ticket asks (`alreadyDone`, its evidence) was handed back because Nightjar's check is red on the branch.
+	private async handBackUnchanged(
+		ticket: Ticket,
+		before: string,
+		sessionId: string,
+		said: { readonly summary: string; readonly alreadyDone?: string }
+	) {
+		const quote = (text: string) =>
+			text
+				.trim()
+				.split('\n')
+				.map((line) => `> ${line}`.trimEnd())
+				.join('\n');
+		const claimed = said.alreadyDone !== undefined;
 		await this.handBack(
 			ticket,
 			before,
-			{
-				sentence: "Nightjar's Session said it built this Ticket but changed no file.",
-				cause: 'Nothing was committed, so the Ticket is still unbuilt.'
-			},
+			claimed
+				? {
+						sentence:
+							"Nightjar's Session said the branch already does what this Ticket asks, but Nightjar's check is red on it.",
+						cause: `A Ticket is counted as built only when the check passes, and no fix round changed a file, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}\n\nIts evidence:\n\n${quote(said.alreadyDone ?? '')}`
+					}
+				: {
+						sentence: "Nightjar's Session said it built this Ticket but changed no file.",
+						cause: `Nothing was committed, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}`
+					},
 			'retry',
-			// a Session that cannot change a file for it has not reached what the Ticket asks
-			'outOfReach',
-			'it said it built the Ticket but changed no file',
+			// a Session that cannot change a file for it has not reached what the Ticket asks; one that claims the work done is stopped by the red check
+			claimed ? 'check' : 'outOfReach',
+			claimed
+				? 'it said the branch already does what the Ticket asks, but the check is red'
+				: 'it said it built the Ticket but changed no file',
 			sessionId
 		);
 	}
@@ -2660,7 +2755,7 @@ class FeatureRun {
 		// only the winner's flaky tests reach the pull request, which `pickTakes` notes
 		this.flaky.splice(flakyBefore);
 		const rounds = fixed.rounds ?? 0;
-		const summary = [got.summary, ...fixed.summaries].join('\n\n');
+		const summary = withEvidence([got.summary, ...fixed.summaries].join('\n\n'), got.alreadyDone);
 		// as in `checkAndCommit`: the build Session's Assumptions, then each round's, an exact repeat kept once
 		const assumptions = [...new Set([...(got.assumptions ?? []), ...(fixed.assumptions ?? [])])];
 		const shown = await this.testsShown(ticket, before, got.tests);
@@ -2673,13 +2768,17 @@ class FeatureRun {
 				take,
 				assumptions,
 				got.pages,
-				shown
+				shown,
+				// a green check on the branch as it stands is what counts the Ticket as built
+				got.alreadyDone !== undefined && fixed.check.ok
 			))
 		) {
 			await this.tree.revert(before);
-			const end = { kind: 'noChange' as const, session };
+			const said = { summary: got.summary, ...alreadyDoneOf(got) };
+			const end = { kind: 'noChange' as const, session, said };
 			return { ...ran, outcome: 'noChange', rounds, usd: usd(), end };
 		}
+		const already = await this.alreadyDoneBy(got, before);
 		const lines = await this.tree.linesSince(before);
 		const diff = await this.tree.diffSince(before, DIFF_CHARS);
 		const side = takeBranch(this.tree.at.branch, ticket.id, take.k);
@@ -2690,6 +2789,7 @@ class FeatureRun {
 			session,
 			fixed,
 			...(got.test === undefined ? {} : { test: got.test }),
+			...(already ? { alreadyDone: true as const } : {}),
 			diff
 		};
 		const outcome = fixed.check.ok ? ('green' as const) : ('red' as const);
@@ -2754,7 +2854,7 @@ class FeatureRun {
 		// the winning Take's alone, already committed, so it gets no Proof round
 		if (won.fixed.check.ok) await this.prove(ticket, before);
 		const halt = judged?.kind === 'unjudged' ? judged.halt : undefined;
-		return this.committed(ticket, won.session, won.fixed, won.test, halt);
+		return this.committed(ticket, won.session, won.fixed, won.test, halt, won.alreadyDone === true);
 	}
 
 	// The judge (docs/adr/0027): one reading Session among the green Takes, each shown as its diff cut to an equal share of DIFF_CHARS, on the Review's model and cap, through the Session runner. Its ledger line is the Ticket's, as `judge`.
@@ -2850,7 +2950,9 @@ class FeatureRun {
 		}
 		const failed = ends.find((e) => e.kind === 'failed' || e.kind === 'noChange');
 		if (failed?.kind === 'failed') await this.handBackFailed(ticket, before, failed.failed);
-		if (failed?.kind === 'noChange') await this.handBackUnchanged(ticket, before, failed.session);
+		if (failed?.kind === 'noChange') {
+			await this.handBackUnchanged(ticket, before, failed.session, failed.said);
+		}
 		return NEXT;
 	}
 
@@ -2909,6 +3011,8 @@ class FeatureRun {
 			readonly tests?: readonly TestNamed[];
 			// the pages the build Session named for the capture, kept as trailers on the Ticket's commit
 			readonly pages?: readonly Page[];
+			// the build Session's evidence that the branch already does what the Ticket asks, when it said so in place of building
+			readonly alreadyDone?: string;
 			readonly resumed?: FixWork['resumed'];
 		}
 	): Promise<Step> {
@@ -2930,7 +3034,7 @@ class FeatureRun {
 				: { fixed: checked };
 		const { fixed } = proved;
 		const summaries = [...o.summaries, ...fixed.summaries];
-		const summary = summaries.join('\n\n');
+		const summary = withEvidence(summaries.join('\n\n'), o.alreadyDone);
 		if (fixed.halt !== undefined) {
 			// the build's Session ran, so a Usage reserve that refuses its Quick or fix round keeps its work too
 			if (keepsWork(fixed.halt, o.resumed !== undefined, true)) {
@@ -2961,13 +3065,19 @@ class FeatureRun {
 				undefined,
 				assumptions,
 				o.pages,
-				shown
+				shown,
+				// the branch as it stands is the Ticket's work when Nightjar's check is green on it: the commit then has no change in it
+				o.alreadyDone !== undefined && fixed.check.ok
 			))
 		) {
-			await this.handBackUnchanged(ticket, before, sessionId);
+			await this.handBackUnchanged(ticket, before, sessionId, {
+				summary: summaries.join('\n\n'),
+				...alreadyDoneOf(o)
+			});
 			return NEXT;
 		}
-		return this.committed(ticket, sessionId, fixed, test, proved.after);
+		const already = await this.alreadyDoneBy(o, before);
+		return this.committed(ticket, sessionId, fixed, test, proved.after, already);
 	}
 
 	// The Ticket's Proof run once its check is green, and, when it leaves a file not proven, the Ticket's one Proof round (GLOSSARY.md): its Session resumed with those files and the Proof run's report of them, within what is left of the Ticket's cap and of the day, counted as no fix round. A round that changed files gets the quick command, the check and its fix rounds, logged under it, and then the Proof run once more. A file still not proven keeps the reason the round gave for it. Proof stops no build: a round that gave up, failed, was paused, or left the check red is undone, so the Ticket commits the green work from before it with the first Proof run's results, and a pause in it (`after`) comes once the Ticket is committed. Only a person's stop is a halt before the commit, as in any Session.
@@ -3221,13 +3331,16 @@ class FeatureRun {
 		sessionId: string,
 		fixed: FixEnd,
 		test?: string,
-		halt?: Halt
+		halt?: Halt,
+		// the commit has no change in it: the branch already did the Ticket's work, and the check is green on it
+		alreadyDone = false
 	): Promise<Step> {
 		const { check } = fixed;
 		const commit = await this.tree.head();
 		this.note({
 			kind: 'ticketBuilt',
 			commit,
+			...(alreadyDone ? { alreadyDone: true as const } : {}),
 			ticket: ticket.id,
 			session: sessionId
 		});
@@ -3263,6 +3376,11 @@ class FeatureRun {
 		if (halt !== undefined) return halt;
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
+	// Whether the Ticket just committed is one the branch already did: its Session said so, and the commit changes no file against `before`.
+	private async alreadyDoneBy(said: { readonly alreadyDone?: string }, before: string) {
+		return said.alreadyDone !== undefined && (await this.tree.filesSince(before)).length === 0;
+	}
+
 	// A Ticket's or a Step's Quick rounds show and are logged as their own kind of Session; the fix rounds too.
 	private async fixUntilGreen(o: FixWork): Promise<FixEnd> {
 		const ended = await fixUntilGreen(
@@ -3377,7 +3495,7 @@ class FeatureRun {
 		// a Code host that attaches to the draft itself answers nothing before the draft opens, and is asked again once it has (attachToDraft)
 		if (links.length === 0) return links;
 		const attached = links.filter((l) => 'url' in l).length;
-		const id = `#${this.feature.id}`;
+		const id = hash(this.feature.id);
 		say(`${id}: attached ${String(attached)} of ${String(files.length)} screenshots to the draft`);
 		const missed = links.find((l) => 'why' in l);
 		if (missed !== undefined && 'why' in missed) say(`${id}: not attached: ${missed.why}`);
@@ -3423,7 +3541,7 @@ class FeatureRun {
 				return { kind: 'paused', ...paused };
 			}
 			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left.length > 0,
+				waiting: left,
 				red: false
 			});
 			const why =
@@ -3688,7 +3806,7 @@ class FeatureRun {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const branch = this.tree.at.branch;
 			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left.length > 0,
+				waiting: left,
 				red: red !== null,
 				broken: red?.broken === true,
 				check: { command: this.setup.check, branch }
@@ -3757,7 +3875,11 @@ class FeatureRun {
 		} else if (handsTripwire) {
 			ask = { signal: 'human', cause: 'tripwire', ask: this.handTripwire(pull, tripped) };
 		} else if (open !== null && review !== null && review !== 'off') {
-			ask = { signal: 'human', cause: 'review', ask: this.handReview(pull, open, review, head) };
+			ask = {
+				signal: 'human',
+				cause: 'review',
+				ask: await this.handReview(pull, open, review, head)
+			};
 		} else if (noteName !== null) {
 			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
 		}
@@ -3849,7 +3971,7 @@ class FeatureRun {
 		return {
 			signal,
 			note: this.waitingNote(ask, cause),
-			comment: askText(this.feature.id, ask, this.session)
+			comment: askText(this.feature.id, ask, this.session, this.deps.tracker.owner)
 		};
 	}
 
@@ -3921,6 +4043,22 @@ class FeatureRun {
 				session: this.session
 			}
 		};
+	}
+
+	// Where a person replies to each person's issue of the Review just posted, read back from the Code host so the page can link each one: nothing on a Code host that reads no questions, with no person's issue, or when the read fails.
+	private async replyPlacesOf(pull: Pull, review: Review): Promise<(ReplyPlace | undefined)[]> {
+		const { codeHost, say } = this.deps;
+		if (codeHost.questions === undefined || !review.issues.some((i) => i.fix === 'person')) {
+			return [];
+		}
+		try {
+			return replyPlaces(review.issues, await codeHost.questions(pull));
+		} catch (fault) {
+			say(
+				`${hash(this.feature.id)}: could not read where to reply on the pull request: ${why(fault)}`
+			);
+			return [];
+		}
 	}
 
 	// The person's issues of every Review on the pull request that a person settled by picking a Choice and a Feedback round answered (`settledOf`): read from every Review, as each build posts a new one that no longer holds what was settled. Nothing is settled before the pull request opens, on a Code host that reads no questions, or when the read fails: the Review then runs as it would without them.
@@ -4107,7 +4245,12 @@ class FeatureRun {
 	}
 
 	// The Feature is a person's now: the Review still asks for changes, and Nightjar's Review rounds could not, or did not get to, answer them. The run's end gives it needs a person.
-	private handReview(pull: Pull, open: ReviewLeftOpen, review: Review, head: string): Ask {
+	private async handReview(
+		pull: Pull,
+		open: ReviewLeftOpen,
+		review: Review,
+		head: string
+	): Promise<Ask> {
 		const id = this.feature.id;
 		const next = reviewStep(this.setup.signals);
 		const why =
@@ -4116,12 +4259,17 @@ class FeatureRun {
 				: open.kind === 'person'
 					? 'its Review left issues for a person to settle'
 					: 'its Review still asks for changes';
+		const places = await this.replyPlacesOf(pull, review);
 		// what the page says of the Review's Open issues: they stand as the build leaves them, the rounds it used and what the Review and its rounds cost
 		const recorded: HandedReview = {
-			open: review.issues.map(openIssueOf),
+			open: review.issues.map((issue, i) => openIssueOf(issue, places[i])),
 			rounds: {
 				used: open.kind === 'failed' ? open.round : open.rounds,
 				limit: this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS
+			},
+			feedback: {
+				used: await this.tree.feedbackAsked(),
+				limit: this.setup.limits.feedbackRounds
 			},
 			head,
 			reviewUsd: this.costs
@@ -4267,6 +4415,7 @@ class FeatureRun {
 		this.note({ kind: 'pullOpened', url: made.url, created: true });
 		this.pullUrl = made.url;
 		await markDraft(this.deps, made, this.feature.id, this.note);
+		await askOwnerToReview(this.deps, made, this.feature.id, this.note);
 		await this.pointBotAt(made);
 		return { pull: made, written: body };
 	}
@@ -5067,7 +5216,7 @@ async function revisitLetGo(
 ): Promise<FeatureEnd> {
 	if (got.kind !== 'diverged') return { signal: null, note: null };
 	if (got.secret !== undefined) {
-		return handedEnd(feature.id, 'human', {
+		return handedEnd(deps.tracker, feature.id, 'human', {
 			ask: secretFoundAsk(setup.signals, tree.at.branch, got.side, got.secret, got.pull.url),
 			cause: 'secretFound',
 			tickets: noteTickets(feature, await deps.tracker.tickets(feature.id), await tree.built()),
@@ -5182,7 +5331,7 @@ async function handOver(
 		tickets: noteTickets(feature, tickets, of.built),
 		session: of.session
 	};
-	await letGo(deps, feature, handedEnd(feature.id, 'human', asking), note);
+	await letGo(deps, feature, handedEnd(deps.tracker, feature.id, 'human', asking), note);
 	deps.say(`${hash(feature.id)}: handed to a person, ${why}`);
 }
 
@@ -5377,7 +5526,8 @@ async function openRevisit(
 		setup.worktrees,
 		draft.branch,
 		base(feature, setup),
-		setup.env
+		setup.env,
+		(line) => deps.say(`${hash(feature.id)}: ${line}`)
 	);
 	if (!(await tree.toRemote())) {
 		return leftAlone(deps, draft.pull, 'its branch here holds commits the Code host lacks');

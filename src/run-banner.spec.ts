@@ -118,6 +118,21 @@ describe('runBanners', () => {
 		expect(runBanners({ run, warnings: [warning] }, later, 'UTC')).toEqual([]);
 	});
 
+	it('says no warning of a window that a Pause already says', () => {
+		const readAt = at.toISOString();
+		const five = { window: 'fiveHour', fill: 99, resetsAt, readAt } as const;
+		const weekly = { window: 'weekly', fill: 99, resetsAt, readAt } as const;
+		const run = {
+			state: 'paused',
+			wroteAt: readAt,
+			pause: { why: '', until: null, ...usage, fill: 100 }
+		} as const;
+		expect(runBanners({ run, warnings: [five, weekly] }, at, 'UTC')).toEqual([
+			{ kind: 'pause', text: pauseWords({ ...usage, fill: 100 }, at, 'UTC') },
+			{ kind: 'warning', text: warningWords(weekly, at, 'UTC') }
+		]);
+	});
+
 	it('says a Pause with no words from the run as paused', () => {
 		const run = {
 			state: 'paused',
