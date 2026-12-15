@@ -656,7 +656,7 @@ describe('the Bash rules every Session prompt carries', () => {
 		const rules = prompt.slice(0, prompt.indexOf(feature.body));
 		expect(rules.split('The commands you may run in Bash:')).toHaveLength(2);
 		expect(rules).toContain(
-			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log and show.'
+			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log, show and ls-tree.'
 		);
 		expect(rules).toContain('one command per Bash call');
 		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
@@ -1127,6 +1127,10 @@ describe('judgePrompt', () => {
 		expect(prompt).not.toContain('**Model:**');
 		expect(prompt).toContain('## Acceptance criteria\n\n- [ ] it is shared');
 	});
+
+	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
+		expect(prompt).toContain('run nothing but git diff, git log, git show and git ls-tree.');
+	});
 });
 
 describe.each([
@@ -1141,6 +1145,10 @@ describe.each([
 		expect(review).toContain(
 			'"person" when fixing it needs a decision or a trade-off that belongs to a person'
 		);
+	});
+
+	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
+		expect(prompt()).toContain('run nothing but git diff, git log, git show and git ls-tree.');
 	});
 });
 
