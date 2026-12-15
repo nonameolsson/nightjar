@@ -73,7 +73,11 @@ A newer release may say more than the one that wrote your section. To bring it u
 
 - **Untouched** (the text between the markers still matches its hash): `init` shows the lines that change, marked `+` and `-`, then rewrites the section to the current text and the release it now records. Your own text around it stays as it is. On a terminal it asks `Update the Nightjar section in AGENTS.md?` first; a no leaves the file as it is. Piped answers and `--yes` ask nothing and update it.
 - **Edited** (the text no longer matches): `init` leaves the file alone, says so, and tells you how to update it by hand. `nightjar init --dry-run` prints the current section: replace everything from your begin marker to the end marker with it, marker lines included, and the section is untouched and current again. A section you edited that its own release wrote is left without a line, as it is not out of date.
-- **No release or hash in the marker** (`<!-- nightjar:begin -->`, as a release before this one wrote it, or an end marker that is gone): `init` cannot tell whether you edited it, so it leaves it and says how to update it by hand, as for an edited one. Replacing it once puts the release and hash in the marker, and later updates need no hand.
+- **No release or hash in the marker** (`<!-- nightjar:begin -->`, as a release before this one wrote it): `init` cannot tell whether you edited it, so it leaves it and says how to update it by hand, as for an edited one. Replacing it once puts the release and hash in the marker, and later updates need no hand.
+- **No end marker** (`<!-- nightjar:end -->` is gone): `init` cannot tell where the section ends, so it leaves it and says so. Replace the section, from the begin marker to where it ends, with the current section.
+- **Written by a newer release** than the one you run: `init` leaves it as it is, so an older Nightjar never drops what a newer one added.
+
+`init` looks for the section in whichever of `AGENTS.md` and `CLAUDE.md` holds the begin marker, so a section in `CLAUDE.md` is still found after you add an `AGENTS.md`.
 
 `nightjar doctor` lists the same as one line, `agent file`: `ok` for a section written by this release, and a `warn` when an older release wrote it, saying whether it is untouched (run `nightjar init`) or edited since (update it by hand). The section is never rewritten by any other command, and no build reads it.
 

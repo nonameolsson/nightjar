@@ -24,6 +24,8 @@ type Settings = Pick<Config, 'tracker' | 'signals'>;
 const running = releaseOf(packageVersion());
 // a release older than any this repo has made
 const OLD = '0.0.1';
+// a release newer than any this repo will make soon
+const NEWER = '99.0.0';
 
 const github: Settings = { tracker: { type: 'github' }, signals: DEFAULT_SIGNAL_NAMES };
 // the Signals as an older release's repo named them: the section it wrote differs from the current one for `github`
@@ -301,6 +303,22 @@ describe('bringing an older section up to date', () => {
 		expect(readFileSync(file(), 'utf8')).toBe(edited);
 	});
 
+	it('leaves an untouched section a newer release wrote, so an older Nightjar does not drop its rules', () => {
+		const text = older(goRenamed, NEWER);
+		put(text);
+		expect(planSectionUpdate(root, github)).toEqual({ kind: 'none' });
+		expect(readFileSync(file(), 'utf8')).toBe(text);
+	});
+
+	it('finds the section in CLAUDE.md when AGENTS.md is there too, with no section of its own', () => {
+		put('# Mine, for any agent\n');
+		writeFileSync(join(root, 'CLAUDE.md'), older(goRenamed));
+		const update = planSectionUpdate(root, github);
+		expect(update).toMatchObject({ kind: 'rewrite', file: 'CLAUDE.md' });
+		// and init, adding a section, sees the one CLAUDE.md holds
+		expect(planAgentSection(root, github)).toMatchObject({ file: 'CLAUDE.md', keeps: 'marker' });
+	});
+
 	it('does not nag about an edited section its own release wrote', () => {
 		put(older(github, running ?? OLD).replace('Never add Signals by hand.', 'Do not add Signals.'));
 		expect(planSectionUpdate(root, github)).toEqual({ kind: 'none' });
@@ -309,13 +327,17 @@ describe('bringing an older section up to date', () => {
 	it.each([
 		[
 			'a begin marker with no release or hash',
-			'# Mine\n\n<!-- nightjar:begin -->\nold\n<!-- nightjar:end -->\n'
+			'# Mine\n\n<!-- nightjar:begin -->\nold\n<!-- nightjar:end -->\n',
+			'no-stamp'
 		],
-		['no end marker', renderAgentSection(github, OLD).replace(SECTION_END, '')]
-	])('cannot tell whether %s was edited, so leaves it', (_what, text) => {
+		['no end marker', renderAgentSection(github, OLD).replace(SECTION_END, ''), 'no-end']
+	])('cannot tell whether %s was edited, so leaves it', (_what, text, why) => {
 		put(text);
 		const update = planSectionUpdate(root, github);
-		expect(update).toMatchObject({ kind: 'by-hand', standing: { kind: 'unmarked' } });
+		expect(update).toMatchObject({
+			kind: 'by-hand',
+			standing: { kind: 'unmarked', unmarked: why }
+		});
 		expect(readFileSync(file(), 'utf8')).toBe(text);
 	});
 });
@@ -367,5 +389,24 @@ describe('what doctor says of the section', () => {
 		expect(line?.status).toBe('warn');
 		expect(line?.detail).toContain('records no release or hash');
 		expect(line?.detail).toContain('to update it by hand');
+	});
+
+	it('warns that a stamped section has lost its end marker, not that it has no stamp', () => {
+		put(renderAgentSection(github, OLD).replace(SECTION_END, ''));
+		const line = sectionLine(root);
+		expect(line?.status).toBe('warn');
+		expect(line?.detail).toContain('has lost its end marker');
+		expect(line?.detail).not.toContain('records no release or hash');
+	});
+
+	it('names CLAUDE.md when the section is there and AGENTS.md has none', () => {
+		put('# Mine\n');
+		writeFileSync(join(root, 'CLAUDE.md'), older(github));
+		expect(sectionLine(root)?.detail).toContain('the Nightjar section in CLAUDE.md');
+	});
+
+	it('is content with a section a newer release wrote', () => {
+		put(older(github, NEWER));
+		expect(sectionLine(root)?.status).toBe('ok');
 	});
 });

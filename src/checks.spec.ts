@@ -5,9 +5,11 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { Adapters } from './adapters.js';
+import { renderAgentSection } from './agent-file.js';
 import { runChecks } from './check-runner.js';
 import {
 	APP_CHECKS,
+	agentFileCheck,
 	apiKeyCheck,
 	codeHostCheck,
 	issueStatusCheck,
@@ -22,6 +24,7 @@ import type { Config } from './config.js';
 import type { AppTokens } from './github/app-token.js';
 import { appKey } from './github/fake-app.js';
 import type { PersonConfig } from './person-config.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 
 const options = (over: Partial<CheckOptions> = {}): CheckOptions => ({
 	useApiKey: false,
@@ -466,5 +469,31 @@ describe('the git signing check', () => {
 		expect(locked.failed?.detail).toBe(
 			'git cannot sign a commit; unlock your signing key and run again.'
 		);
+	});
+});
+
+describe('the agent file check', () => {
+	const github = { tracker: { type: 'github' as const }, signals: DEFAULT_SIGNAL_NAMES };
+
+	it('says no line for a repo whose agent file holds no Nightjar section', async () => {
+		const { lines } = await runChecks([agentFileCheck], options({ cwd: dir }), false, {
+			root: dir
+		});
+		expect(lines).toEqual([]);
+		writeFileSync(join(dir, 'AGENTS.md'), '# Mine\n');
+		const again = await runChecks([agentFileCheck], options({ cwd: dir }), false, { root: dir });
+		expect(again.lines).toEqual([]);
+	});
+
+	it('warns of an untouched section an older release stamped in AGENTS.md, and fails nothing', async () => {
+		writeFileSync(join(dir, 'AGENTS.md'), `# Mine\n\n${renderAgentSection(github, '0.0.1')}`);
+		const { lines, failed } = await runChecks([agentFileCheck], options({ cwd: dir }), false, {
+			root: dir
+		});
+		expect(failed).toBeNull();
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatchObject({ name: 'agent file', status: 'warn' });
+		expect(lines[0]?.detail).toContain('written by release 0.0.1');
+		expect(lines[0]?.detail).toContain('run `nightjar init` to bring it up to date');
 	});
 });

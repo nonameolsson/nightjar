@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { renderAgentSection } from './agent-file.js';
+import { renderAgentSection, SECTION_END } from './agent-file.js';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps, type FakeProcess } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
@@ -2673,6 +2673,18 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 			expect(await init([])).toBe(0);
 			expect(read('AGENTS.md')).toBe(legacy);
 			expect(out.join('\n')).toContain('records no release or hash');
+		});
+
+		it('says a stamped section has lost its end marker, rather than that it has no stamp', async () => {
+			configure();
+			const cut = oldFile().replace(SECTION_END, '');
+			writeFileSync(file('AGENTS.md'), cut);
+			expect(await init([])).toBe(0);
+			expect(read('AGENTS.md')).toBe(cut);
+			const said = out.join('\n');
+			expect(said).toContain('has lost its end marker');
+			expect(said).toContain('from the begin marker to where it ends');
+			expect(said).not.toContain('records no release or hash');
 		});
 
 		it('shows the diff under --dry-run and writes nothing', async () => {

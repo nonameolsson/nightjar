@@ -738,7 +738,7 @@ export const signingCheck = check({
 });
 
 // A repo whose agent file holds the Nightjar section hears whether an older release wrote it and whether it was edited since; a file with none says nothing. It is a warning at most: no build reads the section.
-const agentFileCheck = check({
+export const agentFileCheck = check({
 	name: 'agent file',
 	needs: ['root'],
 	run: ({ root }) => {

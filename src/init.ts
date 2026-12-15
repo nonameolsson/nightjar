@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import type { Adapters, SignalSetup } from './adapters.js';
 import {
+	SECTION_END,
 	appendAgentSection,
 	planAgentSection,
 	planSectionUpdate,
@@ -1000,11 +1001,17 @@ function byHandLine(update: Extract<SectionUpdate, { kind: 'by-hand' }>, dryRun:
 	const why =
 		standing.kind === 'edited'
 			? `its Nightjar section was edited since release ${standing.release ?? ''} wrote it`
-			: 'its Nightjar section records no release or hash, so it cannot be told from an edited one';
+			: standing.unmarked === 'no-end'
+				? `its Nightjar section has lost its end marker (\`${SECTION_END}\`), so it cannot be told from an edited one`
+				: 'its Nightjar section records no release or hash, so it cannot be told from an edited one';
 	const current = dryRun
 		? 'the current section, as follows:'
 		: 'the current section, which `nightjar init --dry-run` prints';
-	return `${dryRun ? 'would leave' : 'left'} ${file} as it is: ${why}; to update it by hand, replace the text from the begin marker to the end marker with ${current}`;
+	const span =
+		standing.unmarked === 'no-end'
+			? 'the section, from the begin marker to where it ends,'
+			: 'the text from the begin marker to the end marker';
+	return `${dryRun ? 'would leave' : 'left'} ${file} as it is: ${why}; to update it by hand, replace ${span} with ${current}`;
 }
 
 const SECTION_UPDATE_QUESTION = (file: string) => `Update the Nightjar section in ${file}?`;

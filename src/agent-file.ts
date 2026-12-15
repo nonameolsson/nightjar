@@ -121,11 +121,21 @@ export function agentFileOf(root: string): string {
 	return AGENT_FILES.find((name) => existsSync(join(root, name))) ?? AGENT_FILES[0];
 }
 
+// The agent file that holds a Nightjar begin marker, else agentFileOf's: a section in CLAUDE.md is still found once an AGENTS.md is there too.
+export function sectionFileOf(root: string): string {
+	return (
+		AGENT_FILES.find((name) => {
+			const path = join(root, name);
+			return existsSync(path) && readFileSync(path, 'utf8').includes(SECTION_START);
+		}) ?? agentFileOf(root)
+	);
+}
+
 export function planAgentSection(
 	root: string,
 	config: Pick<Config, 'tracker' | 'signals'>
 ): AgentSectionPlan {
-	const file = agentFileOf(root);
+	const file = sectionFileOf(root);
 	const path = join(root, file);
 	const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
 	const keeps = text.includes(SECTION_START) ? 'marker' : HEADING.test(text) ? 'heading' : null;
@@ -135,19 +145,35 @@ export function planAgentSection(
 // How a section stands against the markers it carries: `untouched` when its text still hashes to what its begin marker records, `edited` when it does not, `unmarked` when the marker records nothing (an older release wrote it) or the end marker is gone, so nothing can say whether it was edited.
 export interface Standing {
 	readonly kind: 'untouched' | 'edited' | 'unmarked';
-	// the release the marker records; null when unmarked
+	// the release the marker records; null when it records none
 	readonly release: string | null;
 	// whether that release is older than the one running
 	readonly older: boolean;
+	// whether that release is newer than the one running, whose `init` must not rewrite it
+	readonly newer: boolean;
+	// for an unmarked section, why: the marker records no release or hash, or the end marker is gone
+	readonly unmarked: 'no-stamp' | 'no-end' | null;
 }
 
 function standingOf(found: Found): Standing {
-	if (!found.closed || found.release === null || found.hash === null)
-		return { kind: 'unmarked', release: found.release, older: true };
+	const running = runningRelease();
+	const newer = found.release !== null && isOlder(running, found.release);
+	if (found.release === null || found.hash === null)
+		return { kind: 'unmarked', release: found.release, older: true, newer, unmarked: 'no-stamp' };
+	if (!found.closed)
+		return {
+			kind: 'unmarked',
+			release: found.release,
+			older: !newer,
+			newer,
+			unmarked: 'no-end'
+		};
 	return {
 		kind: hashOf(found.body) === found.hash ? 'untouched' : 'edited',
 		release: found.release,
-		older: isOlder(found.release, runningRelease())
+		older: isOlder(found.release, running),
+		newer,
+		unmarked: null
 	};
 }
 
@@ -175,12 +201,14 @@ export function planSectionUpdate(
 	root: string,
 	config: Pick<Config, 'tracker' | 'signals'>
 ): SectionUpdate {
-	const file = agentFileOf(root);
+	const file = sectionFileOf(root);
 	const path = join(root, file);
 	const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
 	const found = findSection(text);
 	if (found === null) return { kind: 'none' };
 	const standing = standingOf(found);
+	// a newer release wrote it: an older Nightjar's text would drop that release's rules
+	if (standing.newer) return { kind: 'none' };
 	const section = renderAgentSection(config);
 	if (standing.kind === 'untouched') {
 		const old = text.slice(found.start, found.end);
@@ -209,17 +237,23 @@ export function writeSectionUpdate(
 export function sectionLine(
 	root: string
 ): { readonly status: 'ok' | 'warn'; readonly detail: string } | null {
-	const file = agentFileOf(root);
+	const file = sectionFileOf(root);
 	const path = join(root, file);
 	const found = existsSync(path) ? findSection(readFileSync(path, 'utf8')) : null;
 	if (found === null) return null;
 	const standing = standingOf(found);
 	const running = runningRelease();
 	const byHand = `to update it by hand, replace the text from the begin marker to the end marker with the current section, which \`nightjar init --dry-run\` prints`;
+	if (standing.unmarked === 'no-end') {
+		return {
+			status: 'warn',
+			detail: `the Nightjar section in ${file} has lost its end marker (\`${SECTION_END}\`), so it cannot be told from an edited one; to update it by hand, replace the section, from the begin marker to where it ends, with the current section, which \`nightjar init --dry-run\` prints, end marker included`
+		};
+	}
 	if (standing.kind === 'unmarked') {
 		return {
 			status: 'warn',
-			detail: `the Nightjar section in ${file} records no release or hash (an older release wrote it, or its end marker is gone), so it cannot be told from an edited one; ${byHand}`
+			detail: `the Nightjar section in ${file} records no release or hash (an older release wrote it), so it cannot be told from an edited one; ${byHand}`
 		};
 	}
 	const edited = standing.kind === 'edited';
