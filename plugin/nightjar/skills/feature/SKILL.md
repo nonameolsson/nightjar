@@ -7,6 +7,10 @@ description: Write an idea onto the repo's Tracker as a Nightjar Feature and its
 
 Turn the idea agreed in this conversation, or one or more existing issues on the Tracker, into one Feature file and make it on the Tracker with `nightjar create`. Nightjar builds each Ticket as one commit, in Build order, on one branch.
 
+## The runner
+
+Use `nightjar` when `command -v nightjar` finds it, else `npx --no-install nightjar` when `npx --no-install nightjar --version` prints a version. Use that runner for every command in this skill: where a command below says `nightjar`, run `npx --no-install nightjar` in its place. When neither works, tell the person Nightjar is not installed in this repo or globally, and stop.
+
 ## 1. Read the repo's setup
 
 Read `factory.json` at the repo's root. Note the Tracker, and on Azure DevOps whether `tracker.ticketType` is set: without it `nightjar create` refuses, so ask the person which work item type a Ticket is (such as `User Story`) and add it to `factory.json` before step 6. Note the names under `workflows`, each one's `description`, `model` and `effort`, Steps and prompt, and `defaultWorkflow`, for step 2; note `model` and `effort`, the repo's default, for the Tickets. Read the repo's `CLAUDE.md` or `AGENTS.md` and its glossary, if any, so titles use the repo's own words.

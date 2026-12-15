@@ -7,6 +7,10 @@ description: Find why a Nightjar Feature is stuck (stopped, handed back, red, or
 
 A Feature's build ran on the person's machine, and most of what it knew stays there. `nightjar diagnose <id>` gathers it, with what the Tracker and the Code host say, into one Markdown document, the **Case file**. Diagnose from that, never from a screenshot or a guess.
 
+## The runner
+
+Use `nightjar` when `command -v nightjar` finds it, else `npx --no-install nightjar` when `npx --no-install nightjar --version` prints a version. Use that runner for every command in this skill: where a command below says `nightjar`, run `npx --no-install nightjar` in its place. When neither works, take the third route of step 1.
+
 ## 1. Get the Case file
 
 `<id>` is the Feature's number on the Tracker, from the argument or the conversation; ask if there is none.

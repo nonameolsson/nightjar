@@ -13,11 +13,11 @@ Work from the repo's root. Say what each command is about to do before you run i
 
 ## 1. Find `nightjar`
 
-Run `command -v nightjar`. When it prints a path, go on.
+Pick the runner: use `nightjar` when `command -v nightjar` finds it, else `npx --no-install nightjar` when `npx --no-install nightjar --version` prints a version. Use that runner for every command in this skill: where a command below says `nightjar`, run `npx --no-install nightjar` in its place. A repo that already has `@nonameolsson/nightjar` as a dev dependency needs no global install, and `npx --no-install` never downloads the unrelated npm package named `nightjar`.
 
-When it prints nothing, tell the person `nightjar` is not installed (it needs Node 24) and ask to run `npm i -g @nonameolsson/nightjar`. Run it on their yes, then `command -v nightjar` again. When the install is refused or fails, give the person that command for a terminal, and wait for them to say it is done.
+When neither works, tell the person `nightjar` is not installed (it needs Node 24) and ask to run `npm i -g @nonameolsson/nightjar`. Run it on their yes, then `command -v nightjar` again. When the install is refused or fails, give the person that command for a terminal, and wait for them to say it is done.
 
-Done when `command -v nightjar` prints a path.
+Done when `command -v nightjar` prints a path or `npx --no-install nightjar --version` prints a version.
 
 ## 2. Check the machine
 

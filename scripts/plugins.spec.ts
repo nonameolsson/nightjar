@@ -46,6 +46,25 @@ describe('the nightjar plugin', () => {
 		expect(readdirSync(skills).sort()).toEqual(['diagnose', 'feature', 'setup']);
 	});
 
+	it.each(['setup', 'feature', 'diagnose'])(
+		'states the runner rule once in the %s skill, before its first command',
+		(folder) => {
+			const text = readFileSync(join(skills, folder, 'SKILL.md'), 'utf8').replace(
+				/^---\n[\s\S]*?\n---\n/,
+				''
+			);
+			const rule =
+				/use `nightjar` when `command -v nightjar` finds it, else `npx --no-install nightjar`/gi;
+			const found = [...text.matchAll(rule)];
+			expect(found).toHaveLength(1);
+			// The intro names commands to say what the skill is for; the steps run them.
+			const steps = text.indexOf('\n## ');
+			const firstCommand = steps + text.slice(steps).search(/`nightjar [a-z-]/);
+			expect(firstCommand).toBeGreaterThan(found[0]?.index ?? Infinity);
+			expect(text).toContain('npx --no-install nightjar --version');
+		}
+	);
+
 	describe('diagnose skill', () => {
 		const text = readFileSync(join(skills, 'diagnose', 'SKILL.md'), 'utf8');
 
@@ -85,6 +104,14 @@ describe('the nightjar plugin', () => {
 				'nightjar --once'
 			])
 				expect(text).toContain(command);
+		});
+
+		it('asks for a global install only when neither runner works', () => {
+			const step = /## 1\. Find `nightjar`([\s\S]*?)## 2\./.exec(text)?.[1] ?? '';
+			expect(step).toContain('`npx --no-install nightjar --version` prints a version');
+			expect(step).toContain('needs no global install');
+			expect(step).toMatch(/When neither works, [^\n]*`npm i -g @nonameolsson\/nightjar`/);
+			expect(step).not.toMatch(/^When it prints nothing/m);
 		});
 
 		it('leaves the Go to the person', () => {
