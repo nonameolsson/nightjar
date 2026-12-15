@@ -62,6 +62,17 @@ li.task { list-style: none; margin-left: -20px; }
 .pager small { display: block; color: var(--muted); }
 .pager .next { grid-column: 2; text-align: right; }
 .meta { margin: 16px 0 0; color: var(--muted); font-size: 13px; display: flex; gap: 16px; flex-wrap: wrap; }
+.nav .more { margin-top: 16px; }
+.entry { margin-top: 28px; }
+.entry h3 { margin: 4px 0 2px; }
+.kind-line, .entry .date, .entry .lead { margin: 0; }
+.kind { display: inline-block; padding: 0 8px; font-size: 12px; font-weight: 600; line-height: 20px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--kind-edge, var(--line-strong)); border-radius: var(--radius); }
+.kind-added { --kind-edge: var(--built); }
+.kind-improved { --kind-edge: var(--blue); }
+.kind-fixed { --kind-edge: var(--ask); }
+.entry .date { color: var(--muted); font-size: 13px; }
+.entry .lead { margin-top: 8px; font-weight: 600; }
+.entry .pointer { color: var(--muted); font-size: 13px; }
 .lost { max-width: 520px; margin: 20vh auto; padding: 0 24px; }
 [hidden] { display: none !important; }
 .search-open { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 12px; padding: 6px 10px; font: inherit; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }

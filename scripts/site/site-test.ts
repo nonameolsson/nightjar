@@ -13,6 +13,7 @@ import {
 	type Block,
 	type Index
 } from '../../src/handbook/reader.js';
+import { CHANGELOG } from '../../src/handbook/handbook.js';
 import { rank, type SearchEntry } from '../../src/handbook/search.js';
 import { BASE, serveSite } from './serve.js';
 
@@ -23,12 +24,14 @@ export interface SitePage {
 	readonly file: string;
 }
 
-// The Articles the index lists, in its order, each with the page the site builds for it.
+// The Articles the index lists, in its order, each with the page the site builds for it. The Changelog it links is a page of its own, not an Article.
 export function articlePages(index: Index): SitePage[] {
 	return index.groups.flatMap((g) =>
-		g.articles.map((a) => {
+		g.articles.flatMap((a) => {
 			const file = posix.normalize(posix.join(ARTICLES, a.href));
-			return { folder: posix.basename(file, '.md'), title: plain(a.title), file };
+			return file === CHANGELOG
+				? []
+				: [{ folder: posix.basename(file, '.md'), title: plain(a.title), file }];
 		})
 	);
 }
@@ -114,6 +117,36 @@ async function until(ready: () => Promise<boolean>, what: string): Promise<void>
 	}
 }
 
+// Opens ⌘K on the home page, types the entry's words, picks its result with the arrow keys, and checks that Enter lands on its anchor, in view.
+async function searchTo(
+	site: Site,
+	entries: readonly SearchEntry[],
+	target: SearchEntry
+): Promise<void> {
+	const at = rank(entries, target.text).findIndex((e) => e.url === target.url);
+	assert.ok(at >= 0 && at < 30, `search ranks ${target.url} out of its 30 results`);
+	const page = await newPage(site);
+	await page.goto(site.url(''));
+	await page.keyboard.press('ControlOrMeta+k');
+	const dialog = page.locator('dialog.search-dialog');
+	await dialog.waitFor({ state: 'visible' });
+	await page.keyboard.type(target.text);
+	const options = dialog.locator('li[role="option"]');
+	await until(async () => (await options.count()) > at, `${String(at + 1)} results`);
+	for (let k = 0; k < at; k++) await page.keyboard.press('ArrowDown');
+	const chosen = dialog.locator('li[aria-selected="true"]');
+	// the result's own text; its <small> draws the Article's title in a span of its own
+	assert.equal(await chosen.locator(':scope > span').textContent(), target.text);
+	assert.equal(await chosen.locator(':scope > small').textContent(), target.article);
+	await page.keyboard.press('Enter');
+	const landing = new URL(target.url, site.url('')).href;
+	await page.waitForURL(landing);
+	const anchor = decodeURIComponent(new URL(landing).hash.slice(1));
+	const box = await page.locator(`[id="${anchor}"]`).boundingBox();
+	const height = page.viewportSize()?.height ?? 0;
+	assert.ok(box !== null && box.y >= 0 && box.y < height, `the heading #${anchor} is not in view`);
+}
+
 const CHECKS: readonly Check[] = [
 	{
 		name: 'the sidebar opens every Article in the index',
@@ -138,31 +171,35 @@ const CHECKS: readonly Check[] = [
 			);
 			const target = lonelyHeading(entries);
 			assert.ok(target !== undefined, 'search.json has no heading of its own words');
-			const at = rank(entries, target.text).findIndex((e) => e.url === target.url);
-			assert.ok(at >= 0 && at < 30, `search ranks ${target.url} out of its 30 results`);
+			await searchTo(site, entries, target);
+		}
+	},
+	{
+		name: 'the Changelog opens from the sidebar, ⌘K finds an entry by its name, and the entry is at its anchor',
+		run: async (site) => {
 			const page = await newPage(site);
 			await page.goto(site.url(''));
-			await page.keyboard.press('ControlOrMeta+k');
-			const dialog = page.locator('dialog.search-dialog');
-			await dialog.waitFor({ state: 'visible' });
-			await page.keyboard.type(target.text);
-			const options = dialog.locator('li[role="option"]');
-			await until(async () => (await options.count()) > at, `${String(at + 1)} results`);
-			for (let k = 0; k < at; k++) await page.keyboard.press('ArrowDown');
-			const chosen = dialog.locator('li[aria-selected="true"]');
-			// the result's own text; its <small> draws the Article's title in a span of its own
-			assert.equal(await chosen.locator(':scope > span').textContent(), target.text);
-			assert.equal(await chosen.locator(':scope > small').textContent(), target.article);
-			await page.keyboard.press('Enter');
-			const landing = new URL(target.url, site.url('')).href;
-			await page.waitForURL(landing);
-			const anchor = decodeURIComponent(new URL(landing).hash.slice(1));
-			const box = await page.locator(`[id="${anchor}"]`).boundingBox();
-			const height = page.viewportSize()?.height ?? 0;
-			assert.ok(
-				box !== null && box.y >= 0 && box.y < height,
-				`the heading #${anchor} is not in view`
+			await page.locator('.sidebar').getByRole('link', { name: 'Changelog', exact: true }).click();
+			await page.waitForURL(site.url('changelog/'));
+			assert.equal((await page.locator('main.article h1').textContent())?.trim(), 'Changelog');
+			const entries = SearchEntries.parse(
+				JSON.parse(readFileSync(join(OUT, 'search.json'), 'utf8'))
 			);
+			const first = entries.find((e) => e.kind === 'heading' && e.article === 'Changelog');
+			if (first === undefined) {
+				// no entry yet: the page says so
+				assert.match((await page.locator('main.article').textContent()) ?? '', /Nothing is listed/);
+				return;
+			}
+			await searchTo(site, entries, first);
+			await page.goto(site.url(first.url));
+			const anchor = decodeURIComponent(new URL(site.url(first.url)).hash.slice(1));
+			assert.equal(
+				(await page.locator(`h3[id="${anchor}"]`).textContent())?.startsWith(first.text),
+				true,
+				`#${anchor} is not the heading of ${first.text}`
+			);
+			assert.equal(await page.locator('.kind').first().isVisible(), true, 'no kind tag shows');
 		}
 	},
 	{
@@ -346,9 +383,10 @@ const CHECKS: readonly Check[] = [
 			const found: string[] = [];
 			for (const scheme of ['light', 'dark'] as const) {
 				const page = await newPage(site, { colorScheme: scheme, reducedMotion: 'reduce' });
-				const paths = [site.home, ...site.articles].map((a) =>
-					a.folder === '' ? '' : `${a.folder}/`
-				);
+				const paths = [
+					...[site.home, ...site.articles].map((a) => (a.folder === '' ? '' : `${a.folder}/`)),
+					'changelog/'
+				];
 				for (const path of [...paths, 'no-such-page/']) {
 					await page.goto(site.url(path));
 					const samples = Samples.parse(await page.evaluate(SAMPLE));

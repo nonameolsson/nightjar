@@ -56,6 +56,18 @@ describe('the Handbook', () => {
 		expect(book.terms).toEqual([]);
 	});
 
+	it('leaves out the Changelog an index item links: the docs site gives it a page of its own', () => {
+		const root = repo();
+		writeFileSync(
+			join(root, 'docs/articles/README.md'),
+			'# Docs\n\n## Start\n\n- [Install](install.md)\n\n## Help\n\n- [Changelog](../../CHANGELOG.md): what changed\n'
+		);
+		const book = readHandbook(root);
+		// a group that held only the Changelog is gone with it
+		expect(book.groups.map((g) => [g.name, g.items.length])).toEqual([['Start', 1]]);
+		expect([...book.articles.keys()]).toEqual(['', 'install']);
+	});
+
 	it("reads the terms Words you'll meet defines, and knows its slug", () => {
 		const book = readHandbook(process.cwd());
 		expect(book.words).toBe('words');
