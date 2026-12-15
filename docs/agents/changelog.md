@@ -2,6 +2,12 @@
 
 `CHANGELOG.md` at the repo root tells a person who upgrades what they can now do. Each Feature adds one entry, in its own pull request. Whoever writes it, a person or the `changelog` Step, follows this page. The decision is ADR 0056 (`docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md`).
 
+## Who writes it
+
+In a Feature the factory builds, the `changelog` Step writes the entry. Nightjar's own `factory.json` has it in the `release` Workflow, the `defaultWorkflow`, and last in `design-review`, so every Feature has one. It runs after all Tickets, reads the Feature's diff and Tickets, adds one entry at the top of `CHANGELOG.md` with `Feature: #<n>.` in its pointer line, and changes no other file. When the Feature already has an entry, or none is due, it changes nothing and says why in its final answer.
+
+A branch built by hand has no Step: its author writes the entry, or the `Changelog: none, <why>` line, following this page.
+
 ## When an entry is due
 
 Write one when the Feature changes what a person can do or see: a command, a flag, a `factory.json` key, a Signal, a page or view of `nightjar ui`, an Article's advice, or a fix to something that behaved wrongly.
