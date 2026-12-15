@@ -111,6 +111,9 @@ const RefsSchema = z.looseObject({
 // `aheadCount` is how many commits the target has that the base lacks
 const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
+// how far a commit is from a branch: `behindCount` counts the branch's commits the commit lacks
+const BehindSchema = z.looseObject({ behindCount: z.int() });
+
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
 
 // a repo, by the name Azure Repos spells it with
@@ -152,6 +155,8 @@ const DraftSchema = PullSchema.extend({
 	creationDate: z.string().nullish(),
 	repository: z.looseObject({ id: z.string(), project: z.looseObject({ id: z.string() }) }),
 	lastMergeSourceCommit: z.looseObject({ commitId: z.string() }).nullish(),
+	// the branch it merges into, as `refs/heads/main`
+	targetRefName: z.string().nullish(),
 	reviewers: z.array(ReviewerSchema).nullish()
 });
 
@@ -1108,9 +1113,37 @@ export class AzureReposCodeHost implements CodeHost {
 				DraftSchema
 			);
 			const { headCommit, checks } = await this.headChecks(raw);
-			found.push({ pull: this.toPull(raw), title: raw.title ?? '', branch, headCommit, checks });
+			const behind = await this.behindOf(raw.targetRefName, headCommit);
+			found.push({
+				pull: this.toPull(raw),
+				title: raw.title ?? '',
+				branch,
+				headCommit,
+				checks,
+				...behind
+			});
 		}
 		return found;
+	}
+
+	// Whether the base branch holds commits the head lacks; left out when the base or the head is unknown, so the pull request counts as up to date.
+	private async behindOf(
+		target: string | null | undefined,
+		head: string
+	): Promise<{ behind?: boolean }> {
+		const base = target?.replace(/^refs\/heads\//, '') ?? '';
+		if (base === '' || head === '') return {};
+		const diff = await this.api.parse(
+			`compare ${head.slice(0, 7)} with ${base}`,
+			{
+				method: 'GET',
+				url: this.at(
+					`diffs/commits?baseVersion=${encodeURIComponent(base)}&baseVersionType=branch&targetVersion=${encodeURIComponent(head)}&targetVersionType=commit&${API}`
+				)
+			},
+			BehindSchema
+		);
+		return { behind: diff.behindCount > 0 };
 	}
 
 	// The latest status of each name, on the head push or on the pull request itself.

@@ -173,6 +173,8 @@ export interface BotPull {
 	// the commit its head branch points at, which its Pull checks ran on
 	readonly headCommit: string;
 	readonly checks: PullChecks;
+	// whether its base branch holds commits its head lacks, as when the bot branched before a fix reached the base; optional, so a Code host module written before it still loads, and its pull requests then count as up to date
+	readonly behind?: boolean;
 }
 
 // Whether a pull request conflicts with its base branch; unknown while the host has not worked it out.

@@ -1255,6 +1255,8 @@ interface BotWorld {
 	readonly drafts: DraftsWorld;
 	// the bot opens a pull request from `branch`, ready for review
 	readonly open: (branch: string, title: string) => Promise<Pull>;
+	// the bot rebases the pull request's branch onto its base, a push of a new head commit
+	readonly rebase: (pull: Pull, branch: string) => Promise<void>;
 }
 
 const noGit = () => Promise.reject(new Error('this spec runs no git'));
@@ -1274,6 +1276,10 @@ const BOT_WORLDS: readonly (readonly [string, () => BotWorld])[] = [
 					const pull = await codeHost.createDraft({ title, head: branch, base: 'main', body: '' });
 					codeHost.markReady(pull);
 					return pull;
+				},
+				rebase: async (_pull, branch) => {
+					// this fake names a commit by the folder it was pushed from
+					await codeHost.push(`/rebased/${branch}`, branch);
 				}
 			};
 		}
@@ -1293,6 +1299,11 @@ const BOT_WORLDS: readonly (readonly [string, () => BotWorld])[] = [
 					const pull = await codeHost.createDraft({ title, head: branch, base: 'main', body: '' });
 					github.markReady(pull.id);
 					return pull;
+				},
+				rebase: (_pull, branch) => {
+					pushed += 1;
+					github.pushed(branch, String(pushed).padStart(40, 'a'));
+					return Promise.resolve();
 				}
 			};
 		}
@@ -1319,6 +1330,11 @@ const BOT_WORLDS: readonly (readonly [string, () => BotWorld])[] = [
 					ado.pushed(branch, String(pushed).padStart(40, '0'));
 					ado.markReady(pull.id);
 					return pull;
+				},
+				rebase: (_pull, branch) => {
+					pushed += 1;
+					ado.pushed(branch, String(pushed).padStart(40, '0'));
+					return Promise.resolve();
 				}
 			};
 		}
@@ -1449,6 +1465,28 @@ describe.each(BOT_WORLDS)('intake over a botPulls Source on %s', (_name, makeWor
 		await startBots();
 		await poll();
 		expect(features()).toEqual([]);
+	});
+
+	it('makes nothing for a red pull request behind its base, logs it once, and makes one once the bot rebases it', async () => {
+		const pull = await red();
+		await world.drafts.behind?.(pull);
+		await startBots();
+		await poll();
+		await poll();
+		expect(features()).toEqual([]);
+		expect(logLines()).toEqual([
+			expect.objectContaining({
+				source: 'deps',
+				delivery: `pull-${String(pull.id)}`,
+				answer: 200,
+				outcome: 'behind base'
+			})
+		]);
+		await world.rebase(pull, LEFT_PAD);
+		await world.drafts.checks(pull, { pending: false, failed: [TEST_FAILED] });
+		await poll();
+		expect(features()).toHaveLength(1);
+		expect(logLines().at(-1)).toMatchObject({ outcome: 'made' });
 	});
 
 	it('makes nothing for a pull request whose checks never started', async () => {

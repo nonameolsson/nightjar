@@ -241,6 +241,9 @@ const RefsSchema = z.array(
 // whether a branch holds a commit: `ahead` or `identical` says it does, `behind` or `diverged` that it does not
 const CompareSchema = z.looseObject({ status: z.string() });
 
+// how far a pull request's head is from its base branch: `behind_by` counts the base's commits the head lacks
+const BehindSchema = z.looseObject({ behind_by: z.int() });
+
 const BranchCommitsSchema = z.array(
 	z.looseObject({ sha: z.string(), commit: z.looseObject({ message: z.string() }) })
 );
@@ -261,7 +264,9 @@ const ListedPullSchema = PullSchema.extend({
 		sha: z.string(),
 		// null when the fork it came from is gone
 		repo: z.looseObject({ full_name: z.string() }).nullable().optional()
-	})
+	}),
+	// the branch it merges into
+	base: z.looseObject({ ref: z.string() }).optional()
 });
 
 // a closed pull request as the list of them gives it: merged when it has a merge time
@@ -1228,10 +1233,23 @@ export class GitHubCodeHost implements CodeHost {
 				title: p.title ?? '',
 				branch: p.head.ref,
 				headCommit: p.head.sha,
-				checks: (await this.pullChecks(p.head.sha, glanceAt(p))).checks
+				checks: (await this.pullChecks(p.head.sha, glanceAt(p))).checks,
+				...(await this.behindOf(p.base?.ref, p.head.sha))
 			});
 		}
 		return found;
+	}
+
+	// Whether the base branch holds commits the head lacks, by the compare API; left out when GitHub cannot compare them (404), so the pull request counts as up to date.
+	private async behindOf(base: string | undefined, head: string): Promise<{ behind?: boolean }> {
+		if (base === undefined || base === '') return {};
+		const at = base.split('/').map(encodeURIComponent).join('/');
+		const compared = await this.api.find(
+			`compare ${head.slice(0, 7)} with ${base}`,
+			[`repos/${this.repo}/compare/${at}...${head}?per_page=1`],
+			BehindSchema
+		);
+		return compared === null ? {} : { behind: compared.behind_by > 0 };
 	}
 
 	// GitHub lists at most 250 commits of a pull request, oldest first; each is dated by its committer.

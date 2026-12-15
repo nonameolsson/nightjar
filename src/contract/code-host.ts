@@ -170,6 +170,8 @@ export interface DraftsWorld {
 	readonly closePull: (pull: Pull) => Promise<void>;
 	// the pull request's head branch moves to a fork of the repo, as one opened from a fork has it; the botPulls suite needs it
 	readonly fork?: (pull: Pull) => Promise<void>;
+	// the base branch gains a commit the pull request's head lacks, as when a fix reaches it after the bot branched; the botPulls suite needs it
+	readonly behind?: (pull: Pull) => Promise<void>;
 	// a person merges it, which closes it; the pullState suite needs it
 	readonly merge?: (pull: Pull) => Promise<void>;
 	// the Code host's own checks on a commit reach `state`, as `commitChecks` reads them; the commitChecks suite needs it
