@@ -38,6 +38,10 @@
 	#panels { padding: var(--space-3) var(--space-3) var(--space-10); }
 	.scroll table { min-width: 36rem; }
 	/* the Table stacks each row as a block: the id before the title, then its Outcome with time and cost at the end, then its Progress and its links, each a line across the phone; the column heads stay as a row of sort buttons */
+	/* the filters fold behind one Filters button that says how many are on, so the first Feature is in the first screen */
+	.table .ffold { align-items: center; display: inline-flex; gap: var(--space-2); margin-bottom: var(--space-2); min-height: 44px; }
+	.table .ffold span { color: var(--muted); font-size: var(--text-xs); }
+	.table .filters:not([data-open="true"]) { display: none; }
 	.table .scroll table { min-width: 0; }
 	.table :is(table, thead, tbody) { display: block; }
 	.table thead tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 var(--space-3_5); padding: var(--space-0_5) var(--space-2); }
@@ -53,7 +57,7 @@
 	.table tbody td.col-time { grid-area: time; }
 	.table tbody td.cost { grid-area: cost; }
 	.table tbody td.col-outcome { font-size: var(--text-sm); grid-area: out; width: auto; }
-	.table tbody td.progress { grid-area: prog; }
+	.table tbody td.progress { grid-area: prog; width: auto; }
 	.table td.progress .cell:empty { display: none; }
 	.table td.progress { display: flex; flex-direction: column; gap: var(--space-1); }
 	.table td.progress:not(:has(.cell:not(:empty))):not(:has(.ra)) { display: none; }

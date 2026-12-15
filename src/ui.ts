@@ -1024,6 +1024,12 @@ interface ShelfCard extends FeatureCard {
 
 const estimateHtml = (ms: number | null) =>
 	ms === null ? html`` : html`<time class="est">${escape(elapsed(ms))}</time> <small>est.</small>`;
+
+// An estimate in the Table's Time column: a "~" and Muted text say it, so its figure ends on the column's right edge with the run times (Laws of UX: Aesthetic-Usability Effect); its tooltip and a screen reader say "estimated"
+const tableEstimateHtml = (ms: number | null) =>
+	ms === null
+		? html``
+		: html`<time class="est" title="estimated"><span aria-hidden="true">~</span>${escape(elapsed(ms))}</time><span class="sr">, estimated</span>`;
 interface BuildingCard extends FeatureCard {
 	readonly state: 'building';
 	readonly doing: Building;
@@ -1259,7 +1265,8 @@ const ticketsRing = (tickets: readonly TicketProgress[]) =>
 	progressRing(tickets.filter((t) => t.state === 'built').length, tickets.length);
 
 // `k of N` and what it counts under a row of eggs, one per Ticket; "?" and no eggs without a count
-function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): Html {
+// `said`: the words a narrow cell shows in place of the full count (the Table's), which then stays in the line's tooltip and the eggs' label
+function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[], said?: Html): Html {
 	if (p === null) return html`<p class="meta progress">count unknown</p>`;
 	const slots: Egg[] =
 		tickets !== undefined && tickets.length > 0
@@ -1270,7 +1277,8 @@ function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): 
 	const eggs = joinHtml(
 		slots.slice(0, EGGS_SHOWN).map((s) => html`<i class="slot"><i class="egg ${s}"></i></i>`)
 	);
-	return html`<span class="eggs" role="img" aria-label="${escape(progressText(p))}">${eggs}${more}</span><p class="meta progress">${escape(progressText(p))}</p>`;
+	const full = escape(progressText(p));
+	return html`<span class="eggs" role="img" aria-label="${full}">${eggs}${more}</span>${said === undefined ? html`<p class="meta progress">${full}</p>` : html`<p class="meta progress" title="${full}">${said}</p>`}`;
 }
 
 // What a Steps bar segment says, in its tooltip and to a screen reader: the stage, how it went, its Sessions and their cost
@@ -3147,6 +3155,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		readonly progress: Progress | null;
 		// a Pull request row's open pull request, worst first
 		readonly health?: PullHealth;
+		// in the person's move, as the run header counts it: every Waiting on you row, and a Pull request row handed back or whose pull request asks more than a review
+		readonly yours?: boolean;
 	}
 	// the cell's dollars, opening into the split when there is one
 	const costCell = (r: Row) => {
@@ -3181,7 +3191,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			card,
 			state: 'queue',
 			time: card.estimateMs,
-			timeText: estimateHtml(card.estimateMs),
+			timeText: tableEstimateHtml(card.estimateMs),
 			cost: null,
 			outcome: notesOf(card).join(', '),
 			outcomeText: html`${joinHtml(notesOf(card), html`, `)}${earlierHtml(card)}`,
@@ -3222,7 +3232,14 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		};
 	};
 	for (const card of all.waiting) {
-		const said = [waitingSaid(card, ': '), ...notesOf(card)].join(', ');
+		// a recorded Cause says why the build stopped in Today's and the Board's words ("Machine problem"), so the Signal's name and "last build failed" are not said beside it (Laws of UX: Mental Model)
+		const cause = card.handBack?.cause;
+		const said = [
+			cause === undefined
+				? waitingSaid(card, ': ')
+				: `${causeWords(cause).label}: ${card.handBack?.why ?? ''}`,
+			...notesOf(card, false, cause !== undefined)
+		].join(', ');
 		rows.push({
 			card,
 			state: 'waiting',
@@ -3230,7 +3247,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			outcome: said,
 			outcomeText: html`${escape(said)}${earlierHtml(card)}`,
 			action: waitingAction(card, unblock(card, links), links, { opens: false }),
-			progress: card.progress
+			progress: card.progress,
+			yours: true
 		});
 	}
 	for (const card of all.pull) {
@@ -3255,7 +3273,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			outcome: said,
 			outcomeText: html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`,
 			link: pullCardLink(card),
-			progress: card.progress
+			progress: card.progress,
+			yours: card.back !== undefined || asksOfYou(card)
 		});
 	}
 	for (const card of typeof all.merged === 'string' ? [] : all.merged) {
@@ -3272,6 +3291,33 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			progress: null
 		});
 	}
+	// what a row's Progress says in its narrow cell (Laws of UX: Cognitive Load): the stage in flight beside the Steps bar, as the Board's row names it, since the eggs count the Tickets; else the count alone, its full words in the tooltip
+	const runningNow = (card: Card): Html | '' => {
+		const run =
+			'stages' in card && card.stages !== undefined
+				? card.stages.find((s) => s.state === 'running')
+				: undefined;
+		return run === undefined
+			? ''
+			: html`<span class="steprun">${escape(STAGE_TEXT[run.stage])} now</span>`;
+	};
+	const progressSaid = (card: Card, p: Progress): Html => {
+		const now = runningNow(card);
+		return now === ''
+			? html`${p.built} of ${p.total} ${p.total === 1 ? 'Ticket' : 'Tickets'}`
+			: now;
+	};
+	// a row's Progress: its eggs and their words, else, with no Ticket count, the stage in flight alone after its Steps bar
+	const progressCell = (r: Row): Html => {
+		if (r.state === 'shelf' || r.state === 'merged') return html`${stepsBar(r.card)}`;
+		if (r.progress === null) {
+			const now = runningNow(r.card);
+			return html`${stepsBar(r.card)}${now === '' ? html`` : html`<p class="meta progress">${now}</p>`}`;
+		}
+		const tickets =
+			r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined;
+		return html`${progressHtml(r.progress, tickets, progressSaid(r.card, r.progress))}${stepsBar(r.card)}`;
+	};
 	const label = (state: Standing) => STANDING_WORDS[state];
 	const chips = joinHtml(
 		STATES.map(([s, name]) => html`<button type="button" data-chip="${s}">${name}</button>`)
@@ -3316,8 +3362,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		rows.map((r, i) =>
 			joinHtml([
 				i > 0 && rows[i - 1]?.state === r.state ? html`` : groupHead(r.state, i === 0),
-				html`<tr data-state="${r.state}"${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><i class="gm" title="${escape(label(r.state))}"></i><span class="sr">${escape(label(r.state))}: </span><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span></div></td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell">${moverCell(r)}<span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.progress === null || r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div>${rowLinks(r)}</td></tr>`
+				html`<tr data-state="${r.state}"${r.health === undefined ? html`` : html` data-health="${r.health}"`}${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'}${r.yours === true ? ' data-yours="true"' : ''} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><i class="gm" title="${escape(label(r.state))}"></i><span class="sr">${escape(label(r.state))}: </span><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span></div></td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell">${moverCell(r)}<span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${progressCell(r)}</div>${rowLinks(r)}</td></tr>`
 			])
 		)
 	);
@@ -3328,7 +3374,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			note = html`${note}<p class="empty">Waiting on you is not available from this Tracker</p>`;
 		if (all.shelfCannotList) note = html`${note}<p class="empty">${SHELF_CANNOT}</p>`;
 	}
-	return html`<div class="table"><div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? html`<p class="empty">no Features</p>` : ''}${shelfMore(all, lists, links)}</div>`;
+	// on a phone the filters fold behind one button that says how many are on, so the first Feature is in the first screen (Laws of UX: Pareto Principle); a filter that matches nothing offers the way back (Choice Overload)
+	return html`<div class="table"><button type="button" class="act ffold" data-ffold aria-expanded="false" aria-controls="table-filters">Filters <span data-fon>none on</span></button><div class="filters" id="table-filters" data-filters><div class="chips" role="group" aria-label="Standing"><span class="chips-label">Standing</span>${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div><p class="empty" data-none hidden>No Feature matches these filters. <button type="button" class="act" data-clear>Clear filters</button></p>${rows.length === 0 ? html`<p class="empty">no Features</p>` : ''}${shelfMore(all, lists, links)}</div>`;
 }
 
 const sessionsText = (n: number) => (n === 1 ? html`1 Session` : html`${n} Sessions`);
