@@ -130,6 +130,7 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		});
 		note({ kind: 'standingGo', source: 'alerts', owner: 'bob' });
 		note({ kind: 'happenedAgain', source: 'alerts', times: 2 });
+		note({ kind: 'resolved', source: 'alerts' });
 		note({
 			kind: 'feedbackRound',
 			end: 'answered',
@@ -152,10 +153,11 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			'madeBySource',
 			'standingGo',
 			'happenedAgain',
+			'resolved',
 			'feedbackRound',
 			'pullFix'
 		]);
-		expect(entries?.[3]).toMatchObject({ left: [{ id: 'review:2' }], session: 'session-4' });
+		expect(entries?.[4]).toMatchObject({ left: [{ id: 'review:2' }], session: 'session-4' });
 	});
 
 	it('dates what a writer for one Feature notes, and files it under that Feature', () => {

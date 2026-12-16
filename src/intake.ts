@@ -33,7 +33,9 @@ import {
 	againSentence,
 	NOT_BUILT,
 	readAgain,
+	readResolved,
 	readStatusNote,
+	resolvedSentence,
 	statusNoteText,
 	withEarlier,
 	type EarlierRun
@@ -60,6 +62,9 @@ const SEARCH_LAG_MS = 60 * 60 * 1000;
 
 // the hidden mark on the "happened again" comment, by which the next delivery finds when the last one was
 export const AGAIN_MARKER = '<!-- nightjar:again -->';
+
+// the hidden mark on the "resolved" comment an alertmanager Source writes on a Tracker without a Status note
+export const RESOLVED_MARKER = '<!-- nightjar:resolved -->';
 
 export const intakeLogPath = (root: string) => join(root, '.factory', 'intake.log');
 
@@ -165,6 +170,7 @@ type Outcome =
 	| 'made'
 	| 'made without the go'
 	| 'again'
+	| 'resolved'
 	| 'still open'
 	| 'day limit'
 	| 'behind base'
@@ -413,25 +419,15 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		}
 	};
 
-	// "happened again" in the history of the open Feature's Status note: its count and since when, written over on each delivery. An edit notifies no one, so it is not held to once a day. A Feature no build has touched has no note yet, and gets one that says it waits for the Go, with no state word: it carries no Signal, so none of the Board's words fits it. Returns true, as the comment did: the delivery said it, so the log counts it as said.
-	const againInNote = async (
-		name: string,
+	// Sets the history of the open Feature's Status note to what `change` makes of it. A Feature no build has touched has no note yet, and gets one that says it waits for the Go, with no state word: it carries no Signal, so none of the Board's words fits it.
+	const inHistory = async (
 		open: SourcedFeature,
-		statusNote: NonNullable<Tracker['statusNote']>
-	): Promise<boolean> => {
+		statusNote: NonNullable<Tracker['statusNote']>,
+		change: (earlier: readonly EarlierRun[], at: string) => EarlierRun[]
+	): Promise<void> => {
 		const at = now().toISOString();
 		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me(), tracker.owner);
-		const read = found === undefined ? null : readStatusNote(found.body, at);
-		const earlier = read?.earlier ?? [];
-		const saying = earlier.map(readAgain);
-		const prior = saying.findIndex((a) => a !== null);
-		const before = saying[prior] ?? null;
-		const times = (before?.times ?? 0) + 1;
-		const line: EarlierRun = {
-			at,
-			sentence: againSentence(times, before?.since ?? localTime(new Date(open.at)))
-		};
-		const lines = prior < 0 ? [...earlier, line] : earlier.with(prior, line);
+		const lines = change(found === undefined ? [] : readStatusNote(found.body, at).earlier, at);
 		await statusNote(
 			open.id,
 			found === undefined
@@ -446,14 +442,36 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 					})
 				: withEarlier(found.body, lines)
 		);
+	};
+
+	// "happened again" in the history of the open Feature's Status note: its count and since when, written over on each delivery. An edit notifies no one, so it is not held to once a day. `moved` moves the line to the end of the history, as an alert group's is, so it reads as said after the resolved line before it; it is false for any other Source. Returns true, as the comment did: the delivery said it, so the log counts it as said.
+	const againInNote = async (
+		name: string,
+		open: SourcedFeature,
+		statusNote: NonNullable<Tracker['statusNote']>,
+		moved: boolean
+	): Promise<boolean> => {
+		let times = 0;
+		await inHistory(open, statusNote, (earlier, at) => {
+			const saying = earlier.map(readAgain);
+			const prior = saying.findIndex((a) => a !== null);
+			const before = saying[prior] ?? null;
+			times = (before?.times ?? 0) + 1;
+			const line: EarlierRun = {
+				at,
+				sentence: againSentence(times, before?.since ?? localTime(new Date(open.at)))
+			};
+			if (prior < 0) return [...earlier, line];
+			return moved ? [...earlier.toSpliced(prior, 1), line] : earlier.with(prior, line);
+		});
 		note(name, open.id, { kind: 'happenedAgain', source: name, times });
 		return true;
 	};
 
 	// "happened again" on the open Feature: in its Status note's history when the Tracker keeps one, else a comment, unless it was said there today
-	const again = async (name: string, open: SourcedFeature): Promise<boolean> => {
+	const again = async (name: string, open: SourcedFeature, moved = false): Promise<boolean> => {
 		if (tracker.statusNote !== undefined) {
-			return againInNote(name, open, tracker.statusNote.bind(tracker));
+			return againInNote(name, open, tracker.statusNote.bind(tracker), moved);
 		}
 		const said = (await tracker.comments(open.id)).filter((c) => c.body.includes(AGAIN_MARKER));
 		const last = said.at(-1);
@@ -465,6 +483,44 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			`Happened again, ${String(times)} ${times === 1 ? 'time' : 'times'} since ${localTime(new Date(since))}.\n\n${AGAIN_MARKER}`
 		);
 		note(name, open.id, { kind: 'happenedAgain', source: name, times });
+		return true;
+	};
+
+	// Whether the last word an alertmanager Source said on its open Feature is that its alert group resolved: a resolved line after its last "happened again" in the Status note's history, or, on a Tracker without a Status note, a resolved comment after its last "happened again" comment.
+	const saidResolved = async (open: SourcedFeature): Promise<boolean> => {
+		const comments = await tracker.comments(open.id);
+		if (tracker.statusNote === undefined) {
+			const last = comments
+				.filter((c) => c.body.includes(AGAIN_MARKER) || c.body.includes(RESOLVED_MARKER))
+				.at(-1);
+			return last?.body.includes(RESOLVED_MARKER) === true;
+		}
+		const found = statusNoteOf(comments, await tracker.me(), tracker.owner);
+		if (found === undefined) return false;
+		const said = readStatusNote(found.body, now().toISOString())
+			.earlier.filter((l) => readAgain(l) !== null || readResolved(l) !== null)
+			.at(-1);
+		return said !== undefined && readResolved(said) !== null;
+	};
+
+	// "resolved at <time>" on the open Feature whose alert group a poll found gone, once until the group fires again: the line in its Status note's history, one line written over as "happened again" is and moved to the end; else a comment, unless one was said there today. No Signal changes and nothing closes (docs/adr/0002). Whether it said it.
+	const resolve = async (name: string, open: SourcedFeature): Promise<boolean> => {
+		if (await saidResolved(open)) return false;
+		const sentence = resolvedSentence(localTime(now()));
+		if (tracker.statusNote !== undefined) {
+			await inHistory(open, tracker.statusNote.bind(tracker), (earlier, at) => [
+				...earlier.filter((l) => readResolved(l) === null),
+				{ at, sentence }
+			]);
+		} else {
+			const said = (await tracker.comments(open.id)).filter((c) =>
+				c.body.includes(RESOLVED_MARKER)
+			);
+			const last = said.at(-1);
+			if (last !== undefined && day(new Date(last.at)) === day(now())) return false;
+			await tracker.comment(open.id, `${sentence}\n\n${RESOLVED_MARKER}`);
+		}
+		note(name, open.id, { kind: 'resolved', source: name });
 		return true;
 	};
 
@@ -534,6 +590,11 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			const found = withRecent(name, await tracker.featuresFrom(name));
 			const open = found.filter((f) => f.open && f.key === filled.key).at(-1);
 			if (filled.key !== '' && open !== undefined) {
+				// an alert group that fires again after its resolved line says so once; one that keeps firing says nothing
+				if (kind === 'alertGroup' && (await saidResolved(open))) {
+					const commented = await again(name, open, true);
+					if (commented) return { status: 200, outcome: 'again', feature: open.id, commented };
+				}
 				if (kind !== 'webhook') return { status: 200, outcome: 'still open', feature: open.id };
 				const commented = await again(name, open);
 				return { status: 200, outcome: 'again', feature: open.id, commented };
@@ -699,11 +760,41 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			readFailed(name, read.why);
 			return;
 		}
+		const firing = new Set<string>();
 		for (const group of read.groups) {
 			const key = alertGroupKey(group);
+			firing.add(key);
 			const payload = alertGroupPayload(group);
 			const made = await inTurn(name, () => make(name, source, payload, 'alertGroup', [], key));
 			if (made.outcome !== 'still open') record(name, groupId(key), made);
+		}
+		await inTurn(name, () => resolveGone(name, firing));
+	};
+
+	// After a read that succeeded, and only then: each open Feature of the Source whose group was not among those read says it resolved, once. A Tracker that fails is said and logged, and the next poll tries again.
+	const resolveGone = async (name: string, firing: ReadonlySet<string>): Promise<void> => {
+		let gone: SourcedFeature[];
+		try {
+			gone = withRecent(name, await tracker.featuresFrom(name)).filter(
+				(f) => f.open && f.key !== '' && !firing.has(f.key)
+			);
+		} catch (fault) {
+			say(`Source ${name}: the Tracker failed: ${why(fault)}`);
+			return;
+		}
+		for (const open of gone) {
+			try {
+				if (await resolve(name, open)) {
+					record(name, groupId(open.key), { status: 200, outcome: 'resolved', feature: open.id });
+				}
+			} catch (fault) {
+				say(`Source ${name}: the Tracker failed: ${why(fault)}`);
+				record(name, groupId(open.key), {
+					status: 503,
+					outcome: 'tracker failed',
+					feature: open.id
+				});
+			}
 		}
 	};
 

@@ -133,7 +133,13 @@ Set it up once through Grafana:
 
 ### What intake makes
 
-Intake makes one Feature for each alert group that is firing, and neither silenced nor inhibited. Alertmanager's routing makes the groups, so a crash-looping Deployment with five pods is one Feature. A group's key is its receiver and its group labels. While its Feature is open, the group makes no second Feature and nothing is written on it. `maxPerDay`, `go` and `owner` hold as for any Source.
+Intake makes one Feature for each alert group that is firing, and neither silenced nor inhibited. Alertmanager's routing makes the groups, so a crash-looping Deployment with five pods is one Feature. A group's key is its receiver and its group labels. While its Feature is open, the group makes no second Feature, and nothing is written on it while it keeps firing. `maxPerDay`, `go` and `owner` hold as for any Source.
+
+### When an alert resolves and returns
+
+When a read finds a group no longer firing, intake writes "Resolved at" and the time into the history of its open Feature's Status note, under Earlier runs. It writes it once: later reads with the group still gone write nothing more. If the group fires again while the Feature is open, intake writes "Happened again" there, with how many times it came back and since when. Each line is kept to one: the next resolve or return writes it over and moves it last, so the last line says where the alert stands now.
+
+Neither line changes a Signal or closes the Feature, whether it waits, has the Go or is building: whether to build, keep or close it stays your call. Only a read that worked can say a group is gone, so a failed read writes no resolved line. On a Tracker without a Status note, intake comments instead, at most once a day each. The Feature's Logbook, and `nightjar logbook`, record each resolve and each return.
 
 The Feature carries the group's receiver and labels, and up to 10 of its alerts: their labels, annotations, start time, rule link and fingerprint. It counts the alerts left out. The shipped `alertmanager` template titles it with the alert name and namespace (`{{ labels.alertname }}`, `{{ labels.namespace }}`). Its one Ticket asks for findings, not a fix: the likely causes, what to check outside the repo, and whether a code change here would help. For a repo whose alerts are code bugs, point `template` at your own template that asks for a fix.
 

@@ -303,6 +303,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('madeBySource'), source: z.string(), key: z.string().optional() }),
 	// the Source's event came again while the Feature was open, and intake said so on it: the count of events since its last comment
 	z.object({ kind: z.literal('happenedAgain'), source: z.string(), times: z.number() }),
+	// the alert group of an alertmanager Source's open Feature was gone from a poll that read, and intake said it resolved on the Feature; no Signal changed and nothing closed
+	z.object({ kind: z.literal('resolved'), source: z.string() }),
 	// the Source assigned the Feature to `owner` and gave it the Go
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
 	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were

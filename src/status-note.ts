@@ -388,3 +388,14 @@ export function readAgain(line: EarlierRun): { times: number; since: string } | 
 	const m = AGAIN.exec(line.sentence);
 	return line.state === undefined && m !== null ? { times: Number(m[1]), since: m[2] ?? '' } : null;
 }
+
+const RESOLVED = /^Resolved at (.+)\.$/;
+
+// An alertmanager Source's "resolved" as the line under Earlier runs says it: when a poll first found its alert group no longer firing.
+export const resolvedSentence = (at: string): string => `Resolved at ${at}.`;
+
+// The time a "resolved" line says, or null for any other line.
+export function readResolved(line: EarlierRun): { at: string } | null {
+	const m = RESOLVED.exec(line.sentence);
+	return line.state === undefined && m !== null ? { at: m[1] ?? '' } : null;
+}

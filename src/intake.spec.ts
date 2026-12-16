@@ -33,6 +33,7 @@ import {
 	AGAIN_MARKER,
 	BODY_LIMIT,
 	FAILED_SIGNATURES,
+	RESOLVED_MARKER,
 	SENTRY_KEY,
 	startIntake,
 	type AlertmanagerSource,
@@ -41,7 +42,7 @@ import {
 	type ScheduledSource,
 	type ServedSource
 } from './intake.js';
-import { parseCron } from './cron.js';
+import { localTime, parseCron } from './cron.js';
 import { runNightjar } from './main.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, waitingOfNote } from './status-note.js';
 import type { SourcedFeature } from './tracker.js';
@@ -1871,6 +1872,189 @@ describe('intake over an alertmanager Source', () => {
 		expect(more).toEqual([]);
 		expect(tracker.said(made?.id ?? '')).toEqual([]);
 		expect(logLines()).toHaveLength(1);
+	});
+
+	it('writes one "resolved at" line in the Status note when a poll finds its group gone, and no more while it stays gone', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']), crashLoopGroup(['cart-1'], { namespace: 'cart' }));
+		await startAlerts();
+		await poll();
+		const [shop, cart] = features();
+		const id = shop?.id ?? '';
+		am.fire(crashLoopGroup(['cart-1'], { namespace: 'cart' }));
+		await poll();
+		const note = tracker.note(id) ?? '';
+		// no build has touched the Feature, so its note is made, and says it waits for the Go
+		expect(note).toMatch(
+			/^<!-- nightjar:status -->\nNightjar has not built this Feature yet; it waits for the Go\.\n/
+		);
+		expect(note).toContain(`**Earlier runs**\n\n- ${today()} · Resolved at ${localTime(clock)}.`);
+		// the group still firing gets nothing
+		expect(tracker.note(cart?.id ?? '')).toBeUndefined();
+		await poll();
+		await poll();
+		expect(tracker.note(id)).toBe(note);
+		expect(tracker.said(id)).toEqual([]);
+		expect(logbook.read(id)?.filter((e) => e.kind === 'resolved')).toMatchObject([
+			{ source: 'cluster' }
+		]);
+		expect(logLines().filter((l) => l.outcome === 'resolved')).toEqual([
+			expect.objectContaining({ source: 'cluster', answer: 200, feature: id })
+		]);
+		expect(features()).toHaveLength(2);
+	});
+
+	it('says "happened again" when the group fires after its resolved line, nothing while it keeps firing, and resolved again when it goes', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		const id = features()[0]?.id ?? '';
+		const made = localTime(clock);
+		am.fire();
+		await poll();
+		const first = localTime(clock);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		const back = tracker.note(id) ?? '';
+		expect(back).toContain(
+			`- ${today()} · Resolved at ${first}.\n- ${today()} · Happened again, 1 time since ${made}.`
+		);
+		// it keeps firing: nothing more is written
+		await poll();
+		await poll();
+		expect(tracker.note(id)).toBe(back);
+		am.fire();
+		await poll();
+		const second = localTime(clock);
+		// one resolved line, its time the last, after the "happened again" before it
+		expect(tracker.note(id)).toContain(
+			`- ${today()} · Happened again, 1 time since ${made}.\n- ${today()} · Resolved at ${second}.`
+		);
+		expect(tracker.note(id)).not.toContain(first);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(tracker.note(id)).toContain(
+			`- ${today()} · Resolved at ${second}.\n- ${today()} · Happened again, 2 times since ${made}.`
+		);
+		expect(features()).toHaveLength(1);
+		expect(tracker.said(id)).toEqual([]);
+		expect(logbook.read(id)?.map((e) => e.kind)).toEqual([
+			'madeBySource',
+			'resolved',
+			'happenedAgain',
+			'resolved',
+			'happenedAgain'
+		]);
+		expect(logLines().map((l) => l.outcome)).toEqual([
+			'made',
+			'resolved',
+			'again',
+			'resolved',
+			'again'
+		]);
+	});
+
+	it.each(['refused', 'unauthorized', 'unreachable', 'bad json'] as const)(
+		'writes no resolved line when a poll fails (%s): only a read that succeeded says a group is gone',
+		async (failure) => {
+			am.fire(crashLoopGroup(['shop-api-1']));
+			await startAlerts();
+			await poll();
+			const id = features()[0]?.id ?? '';
+			am.failure = failure;
+			await poll();
+			await poll();
+			expect(tracker.note(id)).toBeUndefined();
+			expect(tracker.said(id)).toEqual([]);
+			expect(logbook.read(id)?.map((e) => e.kind)).toEqual(['madeBySource']);
+			am.failure = null;
+			am.fire();
+			await poll();
+			expect(tracker.note(id)).toContain(`Resolved at ${localTime(clock)}.`);
+		}
+	);
+
+	it('changes no Signal and closes nothing when it writes resolved or happened again, and keeps the note a build wrote', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts({ owner: 'bob' });
+		await poll();
+		const id = features()[0]?.id ?? '';
+		await tracker.addSignal(id, 'working');
+		await tracker.statusNote(
+			id,
+			statusNoteText({
+				state: 'building',
+				sentence: 'Ticket 1 of 1: Look into it',
+				tickets: [{ id: '1', title: 'Look into it', state: 'building' }],
+				pull: null,
+				next: null,
+				earlier: [{ at: '2026-10-30T10:00:00.000Z', state: 'stopped', sentence: 'A person.' }],
+				logbook: { feature: id, session: null }
+			})
+		);
+		am.fire();
+		await poll();
+		const note = tracker.note(id) ?? '';
+		expect(note).toContain('**Building**: Ticket 1 of 1: Look into it');
+		expect(note).toContain(
+			`- 2026-10-30 · **Stopped**: A person.\n- ${today()} · Resolved at ${localTime(clock)}.`
+		);
+		expect(tracker.signalsOf(id)).toEqual(['go', 'working']);
+		expect(tracker.items.get(id)?.open).toBe(true);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(tracker.note(id)).toContain('Happened again, 1 time since');
+		expect(tracker.signalsOf(id)).toEqual(['go', 'working']);
+		expect(tracker.items.get(id)?.open).toBe(true);
+		expect(features()).toHaveLength(1);
+	});
+
+	it('writes nothing on a Feature a person closed, and makes a new one when its group fires again', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		const id = features()[0]?.id ?? '';
+		tracker.close(id);
+		am.fire();
+		await poll();
+		expect(tracker.items.get(id)?.comments).toEqual([]);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(features()).toHaveLength(2);
+	});
+
+	it('comments "resolved" at most once a day on a Tracker without a Status note, and "happened again" when the group returns', async () => {
+		Object.assign(tracker, { statusNote: undefined });
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		const id = features()[0]?.id ?? '';
+		am.fire();
+		await poll();
+		expect(tracker.said(id)).toEqual([`Resolved at ${localTime(clock)}.\n\n${RESOLVED_MARKER}`]);
+		await poll();
+		expect(tracker.said(id)).toHaveLength(1);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(tracker.said(id)).toHaveLength(2);
+		expect(tracker.said(id)[1]).toMatch(/^Happened again, 1 time since 2026-11-03 \d\d:\d\d\./);
+		expect(tracker.said(id)[1]).toContain(AGAIN_MARKER);
+		await poll();
+		expect(tracker.said(id)).toHaveLength(2);
+		// gone again the same day: the day's resolved comment is said, so it waits for the next day
+		am.fire();
+		await poll();
+		expect(tracker.said(id)).toHaveLength(2);
+		later(24 * 60);
+		await poll();
+		expect(tracker.said(id)).toHaveLength(3);
+		expect(tracker.said(id)[2]).toBe(`Resolved at ${localTime(clock)}.\n\n${RESOLVED_MARKER}`);
+		expect(tracker.note(id)).toBeUndefined();
+		expect(logbook.read(id)?.map((e) => e.kind)).toEqual([
+			'madeBySource',
+			'resolved',
+			'happenedAgain',
+			'resolved'
+		]);
 	});
 
 	it('makes no more Features in a day than maxPerDay', async () => {
