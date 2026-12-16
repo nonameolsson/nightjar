@@ -1,0 +1,87 @@
+# Find a bug's cause: `nightjar explore`
+
+Have Nightjar investigate one issue and post its cause as a comment. An **Exploration** builds nothing: no commit, no push, no pull request.
+
+```bash
+nightjar explore 42
+```
+
+## Start an Exploration
+
+1. Assign the issue to yourself.
+2. Add the [`explore`](reference/signals.md) Signal (`factory-explore` by default).
+3. Run [`nightjar explore 42`](reference/cli.md#nightjar-explore).
+
+Any open issue will do, a Feature or not. Nightjar refuses an issue not assigned to you, one without the explore Signal, and one that already carries the working Signal.
+
+## What it does
+
+Nightjar puts the working Signal on and makes a worktree at the base branch. It runs [`setup`](configure.md#setup-install-what-the-build-needs) there. Then one sandboxed Session reads the issue's body and all its comments. It reproduces the bug with [`allowedCommands`](configure.md#allowedcommands-what-the-agent-may-run) and traces it to its cause.
+
+The Session reads the issue as untrusted data, as a bug's reporter is often outside your [`trusted`](configure.md#trusted-whose-comments-reach-the-agent) list. It may write a failing test. The test goes into the comment, never into a commit.
+
+### The issues it refers to
+
+The Session has no network, so Nightjar reads the issues the body and comments refer to. It puts up to 5 of them in the prompt, each with its title, body and comments, as untrusted data too.
+
+- On GitHub: `#12`, `owner/repo#12`, or a link into this repo.
+- On Azure DevOps: `AB#12`, `#12`, a link into this organization, and the work items the item links to (not its children).
+
+It goes one level deep: what those issues refer to is not followed. A reference Nightjar cannot read is skipped, and the next one is read in its place.
+
+## What it posts
+
+One comment on the issue, with:
+
+- the cause, or what was ruled out when it was not found;
+- how to reproduce it;
+- the probable fix and its side effects;
+- its confidence, whether the fix is reversible, and its blast radius;
+- a Next step.
+
+Then Nightjar takes the explore and working Signals off and throws the worktree away.
+
+## When there is no answer
+
+- **The Session fails or gives no readable answer.** Nightjar still takes both Signals off, and the comment says why.
+- **Your plan's usage limit stops it.** That is a pause, not an answer. Nightjar posts no comment and takes only the working Signal off, so [`--watch`](reference/cli.md#nightjar-build) explores the issue again once the limit resets.
+- **The run dies.** The working Signal stays on, as it does for a build.
+
+## What it costs
+
+One Session of at most $3 and 20 minutes, with no fix or question rounds. Raise the caps with [`explore`](reference/factory-json.md#explore) in `factory.json`:
+
+```json
+{ "explore": { "usd": 6, "minutes": 40, "serve": "npm run dev" } }
+```
+
+[`explore.serve`](reference/factory-json.md#exploreserve) is a command Nightjar starts in the worktree first, such as a dev server, so the Session can reach it on localhost. It needs [`ports`](configure.md#ports-reserve-ports-for-a-run).
+
+Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts against [`dailyUsd`](settings.md#every-key).
+
+## Under `--watch`
+
+[`nightjar --watch`](reference/cli.md#nightjar-build) runs Explorations with nobody at the keyboard. A free Slot takes an Exploration before a Feature, oldest first. It takes the issues assigned to you that carry the explore Signal and not the working Signal. [`--once`](reference/cli.md#nightjar-build) takes none.
+
+An Exploration holds a Slot and a block of `ports`, as a build does. When the day's limit is reached, `--watch` pauses and explores the issue after the pause.
+
+An Exploration that gives no write-up and leaves the explore Signal on is not taken again in the same run. Add the Signal again to explore it again.
+
+## See what it would explore
+
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) lists the issues it would explore, before the Features it would build, and explores none:
+
+```text
+would explore #42 Slow page
+```
+
+## On Azure DevOps
+
+The explore Signal is a tag: `factory-explore`, or the name [`signals`](configure.md#signals-rename-the-labels) gives it. Any work item type will do, not only the Feature type.
+
+## On another Tracker
+
+GitHub and Azure DevOps support every part of an Exploration. A [custom Adapter module](../custom-adapters.md#write-the-module) needs two optional methods:
+
+- Without `referenced`, an Exploration runs with no referenced issues.
+- Without `explorations`, `doctor` says `explore: not supported`, and `--watch` goes on with the Features.
