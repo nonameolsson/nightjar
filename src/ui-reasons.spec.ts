@@ -61,6 +61,11 @@ describe('why a Feature stands where it does, in words', () => {
 		expect(reasonText({ standing: null, because: 'mergedLongAgo', at: 'not a date' })).toBe(
 			'its pull request merged on not a date'
 		);
+		// a merge with no day says the day is not known, never "merged on " and nothing
+		expect(reasonText({ standing: null, because: 'mergedLongAgo', at: '' })).toBe(
+			'its pull request merged, on a day not known'
+		);
+		expect(REASON_WORDS.merged({})).toBe('its pull request merged, on a day not known');
 	});
 
 	it('says why a Feature is on no Mat when the Tracker lists it nowhere, or is not read', () => {

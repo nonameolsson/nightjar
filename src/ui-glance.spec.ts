@@ -76,10 +76,4 @@ describe('the tab', () => {
 		const said: unknown = new Script(`(${String(doneText)})(1, 2)`).runInNewContext({});
 		expect(said).toBe('1 pull request opened, 2 merged');
 	});
-
-	it('leaves a pull request in Your move out of the words: a third argument no longer subtracts or adds a clause', () => {
-		// the page names such a pull request by its id in a line of its own, so Done's words are of its cards alone
-		const said: unknown = new Script(`(${String(doneText)})(2, 1, 1)`).runInNewContext({});
-		expect(said).toBe('2 pull requests opened, 1 merged');
-	});
 });

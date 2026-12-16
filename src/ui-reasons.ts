@@ -26,6 +26,12 @@ function dayText(iso: string): string {
 		: when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+// that its pull request merged, and on which day where the page knows it
+const mergedOn = (at: string | undefined) =>
+	at === undefined || at === ''
+		? 'its pull request merged, on a day not known'
+		: `its pull request merged on ${dayText(at)}`;
+
 // what a phrase reads of the Feature beyond its reason: the Signal it carries, and when its pull request merged
 interface Said {
 	readonly asks?: Asks | undefined;
@@ -44,10 +50,10 @@ export const REASON_WORDS = {
 	openDraft: () => 'its draft is open and nothing waits on it',
 	openPublished: () => 'its pull request is open and nothing waits on it',
 	logbookOnly: () => "its draft's state is not read yet",
-	merged: (s) => `its pull request merged on ${dayText(s.at ?? '')}`,
+	merged: (s) => mergedOn(s.at),
 	noSignal: () => 'it has no Signal yet',
 	closedPull: () => 'its pull request closed without merging',
-	mergedLongAgo: (s) => `its pull request merged on ${dayText(s.at ?? '')}`,
+	mergedLongAgo: (s) => mergedOn(s.at),
 	unlisted: () => 'the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)',
 	unknown: () => 'the Tracker is not read yet'
 } as const satisfies Readonly<Record<StandingReason | OffBoardReason, (s: Said) => string>>;
