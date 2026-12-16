@@ -56,7 +56,7 @@ The skills in `.claude/skills/` change only through a reviewed pull request; Imp
 
 ### UI work
 
-Before you write or change the `nightjar ui` page (`src/ui*.ts`, `src/browser/`, `src/styles/`), read the `laws-of-ux` skill and build in its Apply mode, alongside `DESIGN.md`. When a person asks to check a page against the Laws of UX, law by law, use its Audit mode; Impeccable stays the skill for design critique and polish. To audit a page of `nightjar ui`, run it with `npm run ui:dev` as `docs/agents/dev-loop.md` says.
+Before you write or change the `nightjar ui` page (`src/ui*.ts`, `src/browser/`, `src/styles/`), read the `laws-of-ux` skill (from the `laws-of-ux` plugin, which `.claude/settings.json` installs from `nonameolsson/laws-of-ux`) and build in its Apply mode, alongside `DESIGN.md`. When a person asks to check a page against the Laws of UX, law by law, use its Audit mode; Impeccable stays the skill for design critique and polish. To audit a page of `nightjar ui`, run it with `npm run ui:dev` as `docs/agents/dev-loop.md` says.
 
 ### Nightjar's drafts
 

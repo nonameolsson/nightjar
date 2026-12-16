@@ -1,4 +1,15 @@
 {
+	"extraKnownMarketplaces": {
+		"laws-of-ux": {
+			"source": {
+				"source": "github",
+				"repo": "nonameolsson/laws-of-ux"
+			}
+		}
+	},
+	"enabledPlugins": {
+		"laws-of-ux@laws-of-ux": true
+	},
 	"hooks": {
 		"PostToolUse": [
 			{
