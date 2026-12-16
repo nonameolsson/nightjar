@@ -104,6 +104,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],
 	['limits.md', 'LIMITS.ticketUsd', `| $${String(LIMITS.ticketUsd)} | \`limits.ticketUsd\` |`],
 	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
+	[
+		'limits.md',
+		'DEFAULT_VERIFIER',
+		`| Spend and minutes per Verifier | $${String(DEFAULT_VERIFIER.usd)}, ${String(DEFAULT_VERIFIER.minutes)} | \`verifier.usd\`, \`verifier.minutes\` |`
+	],
 	['going-further.md', 'SURVEY_USD', `one folder. Costs at most $${String(SURVEY_USD)}.`],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['configure.md', 'DEFAULT_MARK', `\`${DEFAULT_MARK}\` unless you rename it`],
