@@ -18,5 +18,17 @@
 			"talk-to-nightjar-from-claude-code-nightjar-mcp": "articles/mcp.md",
 			"nightjar-in-your-claude-code-status-line": "articles/status-line.md"
 		}
+	},
+	"logbook": {
+		"anchors": {
+			"the-header": "articles/logbook.md#a-sessions-page",
+			"context-and-results": "articles/logbook.md#a-sessions-page",
+			"unreadable-lines": "articles/logbook.md"
+		}
+	},
+	"ui": {
+		"anchors": {
+			"running": "articles/ui.md#building"
+		}
 	}
 }

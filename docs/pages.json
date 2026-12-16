@@ -271,6 +271,7 @@
 		"the-fleet",
 		"the-health-strip-and-filters",
 		"what-a-line-shows",
+		"what-each-build-state-leads-to",
 		"what-the-page-says-about-a-press",
 		"why-a-build-ended-and-what-to-do"
 	],
@@ -330,12 +331,14 @@
 		"compare-two-tries",
 		"context-and-results",
 		"on-a-terminal-nightjar-logbook",
+		"open-it",
 		"refused-tool-calls",
 		"the-header",
 		"the-logbook",
 		"the-timeline-and-the-pane",
 		"unreadable-lines",
 		"when-a-build-hands-a-feature-back-and-when-it-merges",
+		"when-the-logbook-is-not-enough",
 		"where-a-build-ended"
 	],
 	"many-repos": [
@@ -344,6 +347,7 @@
 		"one-feature-many-repos",
 		"one-run-for-every-repo-of-an-owner-github",
 		"one-run-many-repos-azure-repos",
+		"what-each-repo-needs",
 		"which-repo-a-feature-builds-in"
 	],
 	"mcp": [
@@ -718,12 +722,15 @@
 		"troubleshooting"
 	],
 	"ui": [
+		"a-card-with-an-open-pull-request-outside-pull-request",
 		"a-features-page-copy-case-file",
 		"a-pull-request-row",
 		"a-waiting-on-you-card",
+		"building",
 		"changelog",
 		"done-today",
 		"its-marks",
+		"last-build",
 		"measures",
 		"nightjar-ui",
 		"running",
