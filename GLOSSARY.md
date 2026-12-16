@@ -42,6 +42,10 @@ _Avoid_: attempt (a failed build's side branch), Try (one Session after a Passin
 The order a Feature's Tickets are built in: their blocking links, then the Feature's own child order.
 _Avoid_: dependency graph, queue
 
+**Frontier**:
+A Feature's Tickets that could be built now: each open, ready Ticket whose blockers are closed or already built on the Feature's branch. Only blocking links decide who is on it, never a guess from the files a Ticket touches; when the repo switches it on, the Frontier's Tickets build side by side, each in a Slot of its own.
+_Avoid_: ready set, wave, batch
+
 **Blocking Feature**:
 Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature the Ticket itself is blocked by. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges. Only a Ticket's blocking links are read: a link on the Feature itself blocks nothing, bar a Lone issue's, which is its own Ticket.
 _Avoid_: dependency, upstream Feature, parent Feature, prerequisite
@@ -55,7 +59,7 @@ The open Features assigned to a person that carry no Signal yet, a stray ready a
 _Avoid_: backlog, drafts, upcoming, icebox
 
 **Slot**:
-One of a run's places for work on one Feature at a time: its build, a Pull-check fix, a Conflict fix or a Feedback round. A run has as many as the person sets, one unless they say more, and a Feature is never in two at once.
+One of a run's places for work on one Feature at a time: its build, a Pull-check fix, a Conflict fix or a Feedback round. A run has as many as the person sets, one unless they say more. A Feature holds one, or, when its repo builds a Frontier side by side, one for each of its Tickets building at once.
 _Avoid_: lane, worker, runner, thread
 
 ### Workflows
