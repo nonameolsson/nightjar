@@ -187,6 +187,30 @@ describe('makeCandidate', () => {
 		expect(tracker.items.size).toBe(0);
 	});
 
+	it('says which factory.json value to fix, and that a press after the fix needs no restart', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'make check',
+				allowedCommands: [],
+				review: { fixRounds: 10 }
+			})
+		);
+		const tracker = new FakeTracker('ann', () => at);
+		const { deps } = world(tracker);
+		const answer = await makeCandidate(deps, NAME, '1');
+		expect(answer).toEqual({
+			status: 409,
+			body: {
+				ok: false,
+				why: `factory.json: review.fixRounds: 10 is too big; it can be at most 5, so set it to 5 or less. Nothing was made: fix factory.json in ${root} and press again, with no restart`
+			}
+		});
+		expect(tracker.items.size).toBe(0);
+	});
+
 	it('keeps a failed Tracker write for the card to say, records nothing, and forgets it once a press makes the Feature', async () => {
 		const tracker = new FakeTracker('ann', () => at);
 		const { deps } = world(tracker);
