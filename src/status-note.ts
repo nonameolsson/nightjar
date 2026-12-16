@@ -52,6 +52,8 @@ export interface StatusNote {
 	readonly sentence: string;
 	// why the Feature waits on a person (cause.ts), on a Waiting on you note, or why the run tries it again, on a Paused note after a passing fault (docs/adr/0038); left out on any other, and on one written before Causes were
 	readonly cause?: Cause;
+	// what a Lone issue lacks against the Ticket contract, each fault as `ticketFaults` words it, listed under the Cause; left out of any other note
+	readonly faults?: readonly string[];
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
 	readonly pull: { readonly url: string } | null;
@@ -251,6 +253,9 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 			: headline(note.state, note.sentence, note.until, zone);
 	const parts = [`${STATUS_MARKER}\n${top}${written}${named}`];
 	if (note.cause !== undefined) parts.push(causeText(note.cause));
+	if (note.faults !== undefined && note.faults.length > 0) {
+		parts.push(note.faults.map((f) => `- ${f}`).join('\n'));
+	}
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}

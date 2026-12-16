@@ -38,7 +38,7 @@ Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs y
 
 | Family | Colour | Causes |
 |---|---|---|
-| Answer or decide | amber | Question to answer, Out of reach, Review not satisfied, Changes requested, Note to read |
+| Answer or decide | amber | Question to answer, Out of reach, Ticket to fix, Review not satisfied, Changes requested, Note to read |
 | Fix the code | red | Check failed, Pull checks red, Merge conflict |
 | Fix the machine | blue | Machine problem, Passing fault, Stranded |
 | Held for safety | purple | Tripwire, Secret found |
@@ -51,7 +51,7 @@ Each row's buttons, at its right end:
 | Cause | Buttons |
 |---|---|
 | Question to answer | Answer, on the Tracker |
-| Out of reach | Open on the Tracker (as Open on GitHub) |
+| Out of reach, Ticket to fix | Open on the Tracker (as Open on GitHub) |
 | Review not satisfied, Pull checks red, Note to read | Open pull request |
 | Changes requested | Open pull request, Give the Go |
 | Check failed, Merge conflict | Give the Go, then Open pull request when there is one |

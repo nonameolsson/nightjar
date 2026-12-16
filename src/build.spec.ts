@@ -83,6 +83,7 @@ import { memoryWorktrees, type MemoryWorktrees } from './fakes/worktree.js';
 import {
 	faultStep,
 	featureAfterRunStep,
+	loneContractStep,
 	nextStepText,
 	noteStep,
 	pausedStep,
@@ -13151,6 +13152,176 @@ describe('a Feature with a **Base:** line, as a botPulls Source makes one', () =
 		expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause: 'outOfReach' });
 		expect(handedCauses(world)).toEqual(['outOfReach']);
 		expect(world.tracker.note('1')).toContain('**Cause**: Out of reach');
+	});
+});
+
+describe('a Ticket that fails the Ticket contract', () => {
+	const waitingOn = (world: World, id: string) =>
+		world.tracker.said(id).filter((c) => c.startsWith('**Waiting on you**'));
+	// a body with no "Acceptance criteria" heading
+	const bodyless = (world: World, id: string) => {
+		const item = world.tracker.items.get(id);
+		if (item) world.tracker.items.set(id, { ...item, body: 'Just do it.' });
+	};
+	const FAULT = 'It has no "Acceptance criteria" heading with a checklist under it';
+	const preflightOn = (world: World) => setup(world, { preflight: { enabled: true } });
+	// a lone issue: no sub-issues, so its body is its own Ticket
+	const lone = (world: World, body = 'Just do it.') => {
+		world.tracker.add({
+			id: '9',
+			title: 'Fix the typo',
+			assignees: ['ann'],
+			signals: ['go'],
+			body
+		});
+	};
+
+	it('is handed back with the Cause contract, labelled Ticket to fix, in the event, the Logbook and the Status note', async () => {
+		const world = makeWorld();
+		bodyless(world, '2');
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(world.happened).toContainEqual(
+			expect.objectContaining({ kind: 'needs-info', ticket: '2', cause: 'contract' })
+		);
+		expect(world.happened.at(-1)).toMatchObject({
+			kind: 'needs-info',
+			ticket: null,
+			cause: 'contract'
+		});
+		expect(handedCauses(world)).toEqual(['contract', 'contract']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Ticket to fix');
+		expect(world.tracker.note('1')).not.toContain('Out of reach');
+	});
+
+	it('gives a Ticket of a Feature its own hand-back, and names the Ticket and its fault in the Feature’s comment, which tells the person to fix the Ticket’s body', async () => {
+		const world = makeWorld();
+		bodyless(world, '2');
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [own = ''] = waitingOn(world, '2');
+		expect(own).toContain('Nightjar did not start this Ticket');
+		expect(own).toContain(FAULT);
+		const comments = world.tracker.said('1');
+		expect(comments).toHaveLength(1);
+		const [comment = ''] = comments;
+		expect(comment).toContain('- #2 Share the function: needs info');
+		expect(comment).toContain(FAULT);
+		expect(comment).toContain('Fix the body of #2 above');
+		expect(comment).not.toContain('answer its comments');
+		expect(comment).not.toContain('Deal with');
+	});
+
+	it('keeps "answer its comments" for a Ticket handed back with a question', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'ask';
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [comment = ''] = world.tracker.said('1');
+		expect(comment).toContain('Deal with #2 above: answer its comments');
+		expect(comment).not.toContain('Fix the body');
+		expect(handedCauses(world)).toContain('question');
+		expect(handedCauses(world)).not.toContain('contract');
+	});
+
+	it('keeps Out of reach for a Session that changed no file', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'empty';
+		await buildFeature(deps(world), setup(world), '1');
+		expect(handedCauses(world)).toContain('outOfReach');
+		expect(handedCauses(world)).not.toContain('contract');
+	});
+
+	describe('on a lone issue', () => {
+		it('gets one hand-back comment, which lists each fault and tells the person to edit the body, then remove needs-info and add the Go', async () => {
+			const world = makeWorld();
+			lone(world, '**Model:**\nJust do it.');
+			await buildFeature(deps(world), setup(world), '9');
+
+			const comments = world.tracker.said('9');
+			expect(comments).toHaveLength(1);
+			const [comment = ''] = comments;
+			expect(comment).toMatch(/^\*\*Waiting on you\*\*: /);
+			expect(comment).toContain(FAULT);
+			expect(comment).toContain('Its **Model:** line has no value');
+			expect(comment).toContain('**Next step**');
+			expect(comment).toContain('Edit this issue’s body to fix each fault above.');
+			expect(comment).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+			for (const said of [
+				'answer its comments',
+				'Deal with',
+				'ready-for-agent',
+				'Out of reach',
+				'on this Ticket'
+			]) {
+				expect(comment).not.toContain(said);
+			}
+		});
+
+		it('says the same in the Status note, with the Cause Ticket to fix', async () => {
+			const world = makeWorld();
+			lone(world);
+			await buildFeature(deps(world), setup(world), '9');
+
+			const note = world.tracker.note('9') ?? '';
+			expect(note).toContain('**Waiting on you**: ');
+			expect(note).toContain('**Cause**: Ticket to fix');
+			expect(note).toContain(FAULT);
+			expect(note).toContain('Edit this issue’s body to fix each fault above.');
+			expect(note).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+			expect(note).not.toContain('answer its comments');
+			expect(note).not.toContain('Deal with');
+			expect(note).not.toContain('ready-for-agent');
+			// the one comment holds what the note holds: the fault and the Next step
+			const [comment = ''] = world.tracker.said('9');
+			expect(comment).toContain(nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES)));
+			expect(note).toContain(nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES)));
+		});
+
+		it('starts no Session, hands the issue to a person with needs info, and records the Cause once', async () => {
+			const world = makeWorld();
+			lone(world);
+			const got = await buildFeature(deps(world), setup(world), '9');
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(world.asked).toEqual([]);
+			expect(world.tracker.signalsOf('9')).toEqual(['needsInfo']);
+			expect(handedCauses(world, '9')).toEqual(['contract']);
+			expect(world.happened.filter((e) => e.kind === 'needs-info')).toEqual([
+				expect.objectContaining({ feature: '9', ticket: null, cause: 'contract' })
+			]);
+		});
+	});
+
+	describe('before the Preflight', () => {
+		it('hands a Feature back with no Preflight Session when every Ticket the run would start fails', async () => {
+			const world = makeWorld();
+			bodyless(world, '2');
+			bodyless(world, '3');
+			const got = await buildFeature(deps(world), preflightOn(world), '1');
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(askedOf(world, 'preflight')).toEqual([]);
+			expect(world.asked).toEqual([]);
+			expect(ledger(world).filter((e) => e.step === 'preflight')).toEqual([]);
+			expect(handedCauses(world)).toContain('contract');
+		});
+
+		it('runs the Preflight as before when one Ticket meets the contract', async () => {
+			const world = makeWorld();
+			// #3 waits for #2, so #2 is the one Ticket the run would start, and it meets the contract
+			bodyless(world, '3');
+			await buildFeature(deps(world), preflightOn(world), '1');
+
+			expect(askedOf(world, 'preflight')).toHaveLength(1);
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2']);
+		});
+
+		it('runs the Preflight as before when every Ticket meets the contract', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), preflightOn(world), '1');
+			expect(askedOf(world, 'preflight')).toHaveLength(1);
+		});
 	});
 });
 

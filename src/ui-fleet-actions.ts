@@ -121,6 +121,7 @@ export function offeredActions(
 export const CAUSE_ACTION: Readonly<Record<Cause, FleetAction | null>> = {
 	question: 'giveGo',
 	outOfReach: 'takeOver',
+	contract: 'giveGo',
 	review: null,
 	check: 'giveGo',
 	pullChecks: null,

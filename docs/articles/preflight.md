@@ -16,4 +16,8 @@ It prints the answer: buildable exits 0; questions (numbered) and out of reach (
 
 To have every build run it first, set [`preflight.enabled`](reference/factory-json.md#preflightenabled) in [`factory.json`](configure.md#every-key); what each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
 
+## Before the Preflight
+
+A build checks each Ticket against the [Ticket contract](../ticket-contract.md) before it runs the Preflight, and the check costs no Session. When every Ticket the run would start fails it, the build skips the Preflight and hands each Ticket back with the Cause Ticket to fix ([the Go](the-go.md#a-ticket-whose-body-fails-the-contract)). When at least one Ticket meets the contract, the Preflight runs as before. `nightjar preflight` runs the Preflight alone and does not check the contract.
+
 Next: [Learn from failures](retro.md)

@@ -94,7 +94,7 @@ import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
-import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
+import { buildOrder, nextTicket, progress, startable, waiting, type Waiting } from './plan.js';
 import {
 	type ConflictFix,
 	hasConflictFixes,
@@ -157,6 +157,7 @@ import {
 	featureAfterRunStep,
 	featureStopStep,
 	feedbackStep,
+	loneContractStep,
 	mergedStep,
 	nextStepText,
 	noteStep,
@@ -1219,13 +1220,16 @@ interface Asking {
 	readonly cause: Cause;
 	readonly tickets: readonly NoteTicket[];
 	readonly session: string | null;
+	// what a Lone issue lacks against the Ticket contract, which its note lists under the Cause
+	readonly faults?: readonly string[];
 }
 
 // The Status note of a Feature that needs a person: Waiting on you, with the same sentence and Next step as the comment that asked, and its Cause.
-const waitingNote = ({ ask, cause, tickets, session }: Asking): NoteWrite => ({
+const waitingNote = ({ ask, cause, tickets, session, faults }: Asking): NoteWrite => ({
 	state: 'waiting',
 	sentence: ask.sentence,
 	cause,
+	...(faults === undefined ? {} : { faults }),
 	tickets,
 	pull: ask.pull === undefined ? null : { url: ask.pull.url },
 	next: ask.next.length > 0 ? ask.next : null,
@@ -1770,6 +1774,8 @@ class FeatureRun {
 	private readonly handBackLinks = new Map<ItemId, string>();
 	// the Cause of each Ticket handed back this run, which the Feature's Cause comes from when it ends with Tickets waiting
 	private readonly ticketCauses = new Map<ItemId, Cause>();
+	// the Tickets handed back this run for failing the Ticket contract, with each one's faults, which the Feature's comment names; a Lone issue's is held for the run's end, which posts its one comment
+	private readonly contractFaults = new Map<ItemId, readonly string[]>();
 	// what a Feedback round that was thrown away asked of a person, whose comment is posted; the Status note at the end of the run says it
 	private feedbackAsk: Ask | null = null;
 	// where in the build the run is, which a fault that escapes it names
@@ -1987,6 +1993,9 @@ class FeatureRun {
 	private async runPreflight(): Promise<Step | PreflightStop> {
 		const on = this.setup.preflight;
 		if (on?.enabled !== true || this.built.size > 0) return NEXT;
+		// the Ticket contract is checked first, as it costs no Session: when every Ticket the run would start fails it, the loop hands each back, and no Preflight Session is paid for a Feature nothing of which is built
+		const toStart = startable(this.tickets, this.built);
+		if (toStart.length > 0 && toStart.every((t) => ticketFaults(t.body).length > 0)) return NEXT;
 		// a `buildable` this machine's ledger holds for the branch is not asked for twice, so a Go after a pause at the day's limit goes on to the Tickets
 		if (preflightRemembered(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch)) {
 			return NEXT;
@@ -2319,6 +2328,16 @@ class FeatureRun {
 		};
 	}
 
+	// A Lone issue that fails the Ticket contract: it is its own Feature, so the run's end hands it back in one comment that lists each fault, and its Status note says the same (`finish`). It gets no comment as a Ticket, and none asks for the ready Signal, which a Lone issue does not need. Here it only stops being built, and is counted as waiting on a person.
+	private holdLone(ticket: Ticket): void {
+		this.ticketCauses.set(ticket.id, 'contract');
+		const i = this.tickets.indexOf(ticket);
+		this.tickets[i] = {
+			...ticket,
+			signals: [...ticket.signals.filter((s) => s !== 'ready'), 'needsInfo']
+		};
+	}
+
 	// Takes the branch back to `before`; what the Ticket's work left is kept on an attempt branch, which the Logbook names with `why`.
 	private async throwAway(before: string, ticket: ItemId, why: string): Promise<string | null> {
 		const side = await this.tree.discard(before, ticket);
@@ -2441,6 +2460,11 @@ class FeatureRun {
 		takes: TakesPlan | null
 	): Promise<Step> {
 		if (faults.length > 0) {
+			this.contractFaults.set(ticket.id, faults);
+			if (ticket.id === this.feature.id) {
+				this.holdLone(ticket);
+				return NEXT;
+			}
 			await this.handBack(
 				ticket,
 				before,
@@ -2448,9 +2472,9 @@ class FeatureRun {
 					sentence: 'Nightjar did not start this Ticket: it does not meet the Ticket contract.',
 					cause: faults.map((f) => `- ${f}`).join('\n')
 				},
-				'retry',
-				// Nightjar cannot build the Ticket as it stands
-				'outOfReach',
+				'contract',
+				// the Ticket's body is what to fix
+				'contract',
 				`it fails the Ticket contract: ${faults.join(' ')}`,
 				null
 			);
@@ -3545,13 +3569,28 @@ class FeatureRun {
 				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused)));
 				return { kind: 'paused', ...paused };
 			}
-			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left,
-				red: false
-			});
+			// a Lone issue that fails the Ticket contract is its own Feature: the one comment names its faults, and its Next step is an edit of its body
+			const loneFaults = this.feature.lone === true ? this.contractFaults.get(id) : undefined;
+			const next =
+				loneFaults === undefined
+					? featureAfterRunStep(this.setup.signals, {
+							waiting: left,
+							red: false,
+							contract: [...this.contractFaults.keys()]
+						})
+					: loneContractStep(this.setup.signals);
 			const why =
-				last.kind === 'repeated' ? `Tickets keep failing: ${last.why}` : 'it built nothing';
-			const cause = last.kind === 'repeated' ? REPEATED_CAUSE : this.ticketsCause(left);
+				last.kind === 'repeated'
+					? `Tickets keep failing: ${last.why}`
+					: loneFaults === undefined
+						? 'it built nothing'
+						: `it fails the Ticket contract: ${loneFaults.join(' ')}`;
+			const cause: Cause =
+				last.kind === 'repeated'
+					? REPEATED_CAUSE
+					: loneFaults === undefined
+						? this.ticketsCause(left)
+						: 'contract';
 			const outside = this.blockedOf(left);
 			const blocking = this.blockingRecord(left, {
 				red: false,
@@ -3568,15 +3607,22 @@ class FeatureRun {
 			});
 			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
 			const waitsOn = last.kind === 'repeated' ? null : blockingHeadline(outside, hash);
-			const nothing: Ask = {
-				sentence:
-					last.kind === 'repeated'
-						? 'Nightjar stopped building this Feature and built nothing.'
-						: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
-				cause: `${repeated}${waitingList(left, hash, this.blocked)}`,
-				next
-			};
-			await this.letGo(this.askEnd('needsInfo', nothing, cause));
+			const nothing: Ask =
+				loneFaults === undefined
+					? {
+							sentence:
+								last.kind === 'repeated'
+									? 'Nightjar stopped building this Feature and built nothing.'
+									: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
+							cause: `${repeated}${waitingList(left, hash, this.blocked, this.contractFaults)}`,
+							next
+						}
+					: {
+							sentence: 'Nightjar built nothing: this issue does not meet the Ticket contract.',
+							cause: loneFaults.map((f) => `- ${f}`).join('\n'),
+							next
+						};
+			await this.letGo(this.askEnd('needsInfo', nothing, cause, loneFaults));
 			return { kind: 'nothing', waiting: left };
 		}
 
@@ -3814,6 +3860,7 @@ class FeatureRun {
 				waiting: left,
 				red: red !== null,
 				broken: red?.broken === true,
+				contract: [...this.contractFaults.keys()],
 				check: { command: this.setup.check, branch }
 			});
 			const why = red
@@ -3858,7 +3905,9 @@ class FeatureRun {
 						});
 			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
 			const waitingPart =
-				red === null || left.length > 0 ? waitingList(left, hash, this.blocked) : '';
+				red === null || left.length > 0
+					? waitingList(left, hash, this.blocked, this.contractFaults)
+					: '';
 			ask = {
 				signal: 'needsInfo',
 				cause,
@@ -3962,20 +4011,26 @@ class FeatureRun {
 	}
 
 	// The Status note of a Feature this run hands to a person, its sentence with why the Preflight gave no answer, and its Cause.
-	private waitingNote(ask: Ask, cause: Cause): NoteWrite {
+	private waitingNote(ask: Ask, cause: Cause, faults?: readonly string[]): NoteWrite {
 		return waitingNote({
 			ask: { ...ask, sentence: this.said(ask.sentence) },
 			cause,
 			tickets: this.listed(),
-			session: this.session
+			session: this.session,
+			...(faults === undefined ? {} : { faults })
 		});
 	}
 
-	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks.
-	private askEnd(signal: 'needsInfo' | 'human', ask: Ask, cause: Cause): FeatureEnd {
+	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks. `faults`, of a Lone issue that fails the Ticket contract, the note lists under its Cause as the comment does.
+	private askEnd(
+		signal: 'needsInfo' | 'human',
+		ask: Ask,
+		cause: Cause,
+		faults?: readonly string[]
+	): FeatureEnd {
 		return {
 			signal,
-			note: this.waitingNote(ask, cause),
+			note: this.waitingNote(ask, cause, faults),
 			comment: askText(this.feature.id, ask, this.session, this.deps.tracker.owner)
 		};
 	}
@@ -6490,19 +6545,27 @@ function whatFailed(o: {
 }
 
 // `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host. `blocked`, what the Blocking Features reader found, names the Blocking Feature of a Ticket that waits outside the Feature; with none found for it, the line says only that its blocker is outside.
+// `contract`, the faults of each Ticket this run handed back for failing the Ticket contract, are listed under its line, so the comment alone names what to fix.
 function waitingList(
 	left: readonly Waiting[],
 	name: (id: ItemId) => string,
-	blocked: readonly BlockedTicket[]
+	blocked: readonly BlockedTicket[],
+	contract: ReadonlyMap<ItemId, readonly string[]> = new Map()
 ): string {
 	if (left.length === 0) return 'No Ticket is waiting.';
+	const faultsOf = (w: Waiting) => {
+		const faults = contract.get(w.id);
+		return faults === undefined
+			? ''
+			: `, it fails the Ticket contract:\n${faults.map((f) => `  - ${f}`).join('\n')}`;
+	};
 	const outside = (w: Waiting) =>
 		blockingLine(
 			blocked.find((b) => b.ticket.id === w.id && b.blocker === w.blocker),
 			name
 		);
 	const line = (w: Waiting) =>
-		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}`;
+		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}${faultsOf(w)}`;
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 

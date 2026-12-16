@@ -98,6 +98,49 @@ describe('next steps', () => {
 		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 	});
 
+	it('tells a person to fix the body of a Ticket handed back for the Ticket contract, and to answer the comments of one handed back with a question', () => {
+		const got = featureAfterRunStep(names, {
+			waiting: [asks, human],
+			red: false,
+			contract: ['14']
+		});
+		expect(got).toContain('Fix the body of #14 above');
+		expect(got).toContain(
+			'then on it remove `needs-info` or `ready-for-human` and add `ready-for-agent`'
+		);
+		expect(got).toContain('Deal with #12 above: answer its comments');
+		expect(got.match(/#14/g)).toHaveLength(1);
+		const alone = featureAfterRunStep(names, { waiting: [asks], red: false, contract: ['12'] });
+		expect(alone).not.toContain('answer its comments');
+		expect(alone).not.toContain('Deal with');
+		expect(alone).toContain('Fix the body of #12 above');
+		const both = featureAfterRunStep(names, {
+			waiting: [asks, human],
+			red: false,
+			contract: ['12', '14']
+		});
+		expect(both).toContain('Fix the bodies of #12 and #14 above');
+	});
+
+	it('tells a person to edit a lone issue’s body, then remove needs-info and add the Go, and never to answer comments or give the ready Signal', () => {
+		const got = text(next.loneContractStep(names));
+		expect(got).toContain('1. Edit this issue’s body to fix each fault above.');
+		expect(got).toContain(
+			'2. Then hand it back: on this Feature, remove `needs-info` and add `factory-go`'
+		);
+		for (const said of ['answer', 'Deal with', 'ready-for-agent', 'on this Ticket']) {
+			expect(got).not.toContain(said);
+		}
+		expect(text(next.loneContractStep(renamed))).toContain('remove `stuck` and add `run-it`');
+	});
+
+	it('tells a person to fix a Ticket whose body fails the contract, then hand it back', () => {
+		const got = ticketStep(names, 'contract');
+		expect(got).toContain('1. Edit this Ticket’s body to fix each fault above.');
+		expect(got).toContain('remove `needs-info` and add `ready-for-agent`');
+		expect(got).toContain('on its Feature, remove `needs-info` and add `factory-go`');
+	});
+
 	it('names every Ticket that needs a person in the step', () => {
 		const got = featureAfterRunStep(names, { waiting: [asks, human], red: false });
 		expect(got).toContain('Deal with #12 and #14 above: answer their comments');
