@@ -16,7 +16,7 @@ describe('why a Feature stands where it does, in words', () => {
 		expect(say('lastFailed')).toBe('its last Build failed and it has no Go');
 		expect(say('go')).toBe('it has the Go');
 		expect(say('unlistedOpen')).toBe(
-			'its pull request is open, though its issue is closed or not yours'
+			'its pull request is open, though the Feature is closed or not yours'
 		);
 		expect(say('openDraft')).toBe('its draft is open and nothing waits on it');
 		expect(say('openPublished')).toBe('its pull request is open and nothing waits on it');
