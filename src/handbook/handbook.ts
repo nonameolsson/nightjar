@@ -17,6 +17,8 @@ import { WORDS, readTerms, type Term } from './terms.js';
 export const ARTICLES = 'docs/articles';
 export const INDEX = `${ARTICLES}/README.md`;
 export const HANDBOOK_PATH = '/handbook';
+// the Changelog's file: the index may list it (its Help group does), but it is no Article, so the Handbook leaves it out and the docs site writes its page apart
+export const CHANGELOG = 'CHANGELOG.md';
 
 // the package's own folder: this module sits one folder under src/ (or dist/), which sits under it
 export const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -48,18 +50,22 @@ export function readHandbook(root: string = PACKAGE_ROOT): Handbook {
 	const index = readIndex(INDEX, read(INDEX));
 	const articles = new Map<string, Article>([['', index.article]]);
 	const slugs = new Map<string, string>([[INDEX, '']]);
-	const groups = index.groups.map((g) => ({
-		name: g.name,
-		items: g.articles.map((a): Listed => {
-			const path = posix.normalize(posix.join(ARTICLES, a.href));
-			if (!path.endsWith('.md') || a.href.includes('#') || /^[a-z][a-z0-9+.-]*:/i.test(a.href))
-				throw new ArticleError(INDEX, a.line, `${a.href} is not an Article: list a .md file`);
-			const slug = posix.basename(path, '.md');
-			if (!articles.has(slug)) articles.set(slug, readArticle(path, read(path)));
-			slugs.set(path, slug);
-			return { slug, title: plain(a.title), name: a.title, when: plain(a.when) };
-		})
-	}));
+	const groups = index.groups
+		.map((g) => ({
+			name: g.name,
+			items: g.articles.flatMap((a): Listed[] => {
+				const path = posix.normalize(posix.join(ARTICLES, a.href));
+				// the Changelog is no Article: the docs site gives it a page of its own
+				if (path === CHANGELOG) return [];
+				if (!path.endsWith('.md') || a.href.includes('#') || /^[a-z][a-z0-9+.-]*:/i.test(a.href))
+					throw new ArticleError(INDEX, a.line, `${a.href} is not an Article: list a .md file`);
+				const slug = posix.basename(path, '.md');
+				if (!articles.has(slug)) articles.set(slug, readArticle(path, read(path)));
+				slugs.set(path, slug);
+				return [{ slug, title: plain(a.title), name: a.title, when: plain(a.when) }];
+			})
+		}))
+		.filter((g) => g.items.length > 0);
 	const words = slugs.get(WORDS) ?? null;
 	const dictionary = words === null ? undefined : articles.get(words);
 	const terms = dictionary === undefined ? [] : readTerms(dictionary);

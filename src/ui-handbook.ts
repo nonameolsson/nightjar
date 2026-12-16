@@ -21,7 +21,8 @@ import {
 import { TERM_HREF, itemTerm, linkedTerms, markArticle } from './handbook/terms.js';
 import { EXTERNAL } from './ui-links.js';
 
-const GITHUB = 'https://github.com/nonameolsson/nightjar';
+// Nightjar's own repo, where a file no Article is opens and a `#N` of the Changelog leads
+export const GITHUB = 'https://github.com/nonameolsson/nightjar';
 
 // what Search's field asks for, by the things a reader comes with
 const SEARCH_PLACEHOLDER = 'Search for a command, key, Signal or question';
@@ -42,7 +43,8 @@ export const HOW_VIEWS = [
 	'measures',
 	'survey'
 ] as const;
-export type HowPlace = (typeof HOW_VIEWS)[number] | 'workflows' | 'logbook' | 'session' | 'compare';
+export type HowPlace =
+	(typeof HOW_VIEWS)[number] | 'workflows' | 'changelog' | 'logbook' | 'session' | 'compare';
 
 interface HowAt {
 	// the Article and its heading that says what the place is for; '' for the whole Article
@@ -61,6 +63,7 @@ export const HOW_AT: Readonly<Record<HowPlace, HowAt>> = {
 	measures: { slug: 'measures', anchor: '', said: 'Measures' },
 	survey: { slug: 'survey', anchor: 'the-survey-tab', said: 'the Survey tab' },
 	workflows: { slug: 'workflows', anchor: '', said: 'the Workflows page' },
+	changelog: { slug: 'ui', anchor: 'changelog', said: 'the Changelog' },
 	logbook: { slug: 'logbook', anchor: '', said: 'the Logbook' },
 	session: { slug: 'logbook', anchor: 'a-sessions-page', said: "a Session's page" },
 	compare: { slug: 'logbook', anchor: 'compare-two-tries', said: 'comparing two tries' }
@@ -83,6 +86,7 @@ function backPlace(from: string): string {
 	const named = HOW_VIEWS.find((v) => v === view);
 	if (named !== undefined) return HOW_AT[named].said.replace(/^the /, '');
 	if (from.startsWith('/workflows')) return 'Workflows';
+	if (/^\/changelog(?:[?#]|$)/.test(from)) return 'the Changelog';
 	const feature = /^\/features\/(\d+)/.exec(from)?.[1];
 	if (feature !== undefined) return `Feature #${feature}`;
 	if (from.startsWith('/features/')) return 'the Logbook';
@@ -98,9 +102,33 @@ const withFrom = (href: string, from: string): string => {
 	return `${path}?from=${encodeURIComponent(from)}${anchor}`;
 };
 
+/** A link written in the repo's file `file`, as the page leads it: an address with a scheme as written; another Article into the Handbook, keeping the way back to `from`; any other file of the repo on GitHub. `own` leads a link to `file` itself, given its anchor, where the page shows that file; none leads it to GitHub too. */
+export function repoLink(
+	handbook: Handbook | null,
+	file: string,
+	from: string,
+	own?: (anchor: string) => string
+): (href: string) => string {
+	return (href) => {
+		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
+		const hash = href.indexOf('#');
+		const target = hash < 0 ? href : href.slice(0, hash);
+		const anchor = hash < 0 ? '' : href.slice(hash + 1);
+		const path =
+			target === ''
+				? file
+				: posix.normalize(posix.join(posix.dirname(file), target)).replace(/\/+$/, '');
+		if (path === file && own !== undefined) return own(anchor);
+		const slug = handbook?.slugs.get(path);
+		if (slug !== undefined) return withFrom(handbookHref(slug, anchor), from);
+		return `${GITHUB}/blob/main/${path}${anchor === '' ? '' : `#${anchor}`}`;
+	};
+}
+
 // How one Article's links read in the Handbook: another Article stays in it, keeping the way back, as does a term's link to its definition; any other file of the repo opens on GitHub; a picture opens the docs site's copy. On the dictionary's own page each definition carries its anchor.
 function handbookRender(handbook: Handbook, article: Article, from: string): Render {
 	const words = handbook.words;
+	const link = repoLink(handbook, article.file, from);
 	return {
 		resolve: (href) => {
 			if (words !== null && href.startsWith(TERM_HREF)) {
@@ -110,17 +138,7 @@ function handbookRender(handbook: Handbook, article: Article, from: string): Ren
 					? `#${anchor}`
 					: withFrom(handbookHref(words, anchor), from);
 			}
-			if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
-			const hash = href.indexOf('#');
-			const target = hash < 0 ? href : href.slice(0, hash);
-			const anchor = hash < 0 ? '' : href.slice(hash + 1);
-			const path =
-				target === ''
-					? article.file
-					: posix.normalize(posix.join(posix.dirname(article.file), target)).replace(/\/+$/, '');
-			const slug = handbook.slugs.get(path);
-			if (slug !== undefined) return withFrom(handbookHref(slug, anchor), from);
-			return `${GITHUB}/blob/main/${path}${anchor === '' ? '' : `#${anchor}`}`;
+			return link(href);
 		},
 		picture: (b) =>
 			html`<p class="hb-picture"><a href="${escape(`${PICTURES_URL}${pictureFiles(b.picture.name).light}`)}" ${EXTERNAL}>Picture: ${escape(b.alt)}</a></p>`,
@@ -148,7 +166,7 @@ export const howButton = (place: HowPlace, view = false): Html =>
 export const articleName = (title: string): string =>
 	/^the /i.test(title) ? `the ${title.slice(4)} Article` : `the ${title} Article`;
 
-// A place with an icon and a hue of its own: a view, or the Workflows page
+// A place with an icon and a hue of its own: a view, the Workflows page or the Changelog
 const placed = (place: HowPlace): boolean =>
 	place !== 'logbook' && place !== 'session' && place !== 'compare';
 

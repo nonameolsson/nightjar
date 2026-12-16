@@ -1,29 +1,15 @@
 // Fails a branch whose diff changes the generated reference (docs/articles/reference/) and no other Article, unless a commit says why with a `Docs: none, <why>` trailer.
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { branchSince, git, runAsScript, tryGit, type Verdict } from './branch-base.js';
+
+export type { Verdict };
 
 export const REFERENCE = 'docs/articles/reference/';
 // the Articles that live outside docs/articles/, as code and the npm package name their paths
 const OTHER_ARTICLES = new Set(['docs/ticket-contract.md', 'docs/custom-adapters.md']);
 
-export interface Verdict {
-	readonly ok: boolean;
-	readonly message: string;
-}
-
-const git = (cwd: string, args: readonly string[]) =>
-	execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-
-const tryGit = (cwd: string, args: readonly string[]): string | null => {
-	try {
-		return git(cwd, args);
-	} catch {
-		return null;
-	}
-};
-
-const isReference = (path: string) => path.startsWith(REFERENCE) && path.endsWith('.md');
+export const isReference = (path: string) => path.startsWith(REFERENCE) && path.endsWith('.md');
 
 export const isArticle = (path: string) =>
 	OTHER_ARTICLES.has(path) ||
@@ -47,26 +33,9 @@ export function headings(text: string): string[] {
 // The base is the merge base of HEAD with origin/main, or with the branch DOCS_BASE names; the diff runs from it to the working tree, so a change not yet committed counts.
 export function docsCheck(cwd: string, against = 'origin/main'): Verdict {
 	const pass = (message: string): Verdict => ({ ok: true, message: `docs check: ${message}` });
-	if (tryGit(cwd, ['rev-parse', '--verify', '--quiet', `${against}^{commit}`]) === null) {
-		const shallow = tryGit(cwd, ['rev-parse', '--is-shallow-repository'])?.trim() === 'true';
-		return pass(
-			`no ${against} to compare with${shallow ? ' in this shallow clone' : ''}, so there is no base and nothing to check.`
-		);
-	}
-	const base = tryGit(cwd, ['merge-base', 'HEAD', against])?.trim();
-	if (base === undefined || base === '') {
-		return pass(
-			`HEAD shares no commit with ${against} in this clone (a shallow one?), so there is no base and nothing to check.`
-		);
-	}
-	const head = git(cwd, ['rev-parse', 'HEAD']).trim();
-	const changed = [
-		...git(cwd, ['diff', '--name-only', '--no-renames', '-z', base, '--']).split('\0'),
-		...git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0')
-	].filter(Boolean);
-	if (base === head && changed.length === 0) {
-		return pass(`HEAD is ${against} itself, with no branch on it, so there is nothing to check.`);
-	}
+	const since = branchSince(cwd, against);
+	if ('nothing' in since) return pass(since.nothing);
+	const { base, changed } = since;
 	const reference = [...new Set(changed.filter(isReference))].sort();
 	if (reference.length === 0) return pass('this branch leaves the reference as it was.');
 	if (changed.some(isArticle)) return pass('this branch changes the reference and an Article.');
@@ -117,12 +86,4 @@ export function docsCheck(cwd: string, against = 'origin/main'): Verdict {
 	return { ok: false, message: lines.join('\n') };
 }
 
-if (import.meta.filename === process.argv[1]) {
-	const base = process.env['DOCS_BASE'];
-	const verdict = docsCheck(process.cwd(), base === undefined || base === '' ? undefined : base);
-	if (verdict.ok) console.log(verdict.message);
-	else {
-		console.error(verdict.message);
-		process.exit(1);
-	}
-}
+if (import.meta.filename === process.argv[1]) runAsScript(docsCheck, 'DOCS_BASE');

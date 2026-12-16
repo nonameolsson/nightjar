@@ -8,6 +8,7 @@ import { memorySpend } from './fakes/spend.js';
 import type { Env } from './git.js';
 import type { Ticket } from './tracker.js';
 import {
+	beforeChangelog,
 	chooseWorkflow,
 	onWorkflow,
 	openWorkflow,
@@ -27,6 +28,24 @@ import {
 const flow: WorkflowConfig = {
 	steps: [{ name: 'critique', prompt: 'look', point: 'afterAllTickets' }]
 };
+
+describe('beforeChangelog', () => {
+	const lint: StepConfig = { name: 'lint', prompt: 'lint', point: 'afterEachTicket' };
+	const critique: StepConfig = { name: 'critique', prompt: 'look', point: 'afterAllTickets' };
+	const changelog: StepConfig = { name: 'changelog', prompt: 'write', point: 'afterAllTickets' };
+	const tidy: StepConfig = { name: 'tidy', prompt: 'tidy', point: 'afterAllTickets' };
+
+	it('holds for a Step that runs before the changelog Step, and not for it or one after it', () => {
+		const steps = [lint, critique, changelog, tidy];
+		expect(steps.map((s) => beforeChangelog(steps, s))).toEqual([true, true, false, false]);
+	});
+
+	it('holds for no Step of a Workflow with no changelog Step after all Tickets', () => {
+		const each: StepConfig = { ...changelog, point: 'afterEachTicket' };
+		expect(beforeChangelog([critique, tidy], critique)).toBe(false);
+		expect(beforeChangelog([critique, each], critique)).toBe(false);
+	});
+});
 
 describe('workflowDefaults', () => {
 	it('gives the model and effort a Workflow sets, each on its own', () => {
@@ -409,6 +428,52 @@ describe('the Steps of a Workflow', () => {
 		expect(b.said).toEqual(['w/critique: session session-1', 'w/polish: session session-2']);
 		const section = steps.section([], ref);
 		expect(section).toBe('## Workflow `w`\n\n- `critique`: done\n- `polish`: done');
+	});
+
+	describe('a Step that ends its answer `Changelog: none, <why>`', () => {
+		const changelog = { name: 'changelog', prompt: 'write it', point: 'afterAllTickets' } as const;
+		const excused = (b: Bench) => {
+			b.agent = (req) =>
+				stepDone(req, { summary: 'No entry is due.\n\nChangelog: none, a typo in install.md' });
+		};
+
+		it('commits the excuse, empty, before the check runs, so the check reads it', async () => {
+			const b = bench();
+			excused(b);
+			const checked: number[] = [];
+			b.fixer = (work) => {
+				checked.push(b.commits.length);
+				return { check: { ok: true, tail: '' }, spent: work.spent, summaries: [] };
+			};
+			const steps = await open(b, { steps: [changelog] });
+			expect(await steps.runAt('afterAllTickets', null)).toEqual({ kind: 'next' });
+			// one commit stood when the check ran; the Step's own commit follows, with no file to hold it
+			expect(checked).toEqual([1]);
+			expect(b.commits).toHaveLength(2);
+			expect(b.commits[0]).toMatchObject({
+				key: 'w/changelog',
+				empty: true,
+				summary: 'No entry is due.\n\nChangelog: none, a typo in install.md'
+			});
+			expect(b.commits[1]?.empty).toBeUndefined();
+		});
+
+		it('takes the excuse away with the Step when its check stays red', async () => {
+			const b = bench();
+			excused(b);
+			b.checkOk = false;
+			const steps = await open(b, { steps: [changelog] });
+			await steps.runAt('afterAllTickets', null);
+			expect(b.commits).toHaveLength(1);
+			expect(b.reverts).toEqual(['head-0']);
+		});
+
+		it('leaves an answer with no such line as it was: no empty commit', async () => {
+			const b = bench();
+			const steps = await open(b, { steps: [changelog] });
+			await steps.runAt('afterAllTickets', null);
+			expect(b.commits.map((c) => c.empty)).toEqual([undefined]);
+		});
 	});
 
 	it('gives a Step whose prompt is an @file the text of the file in the worktree', async () => {

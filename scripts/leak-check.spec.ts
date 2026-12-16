@@ -51,8 +51,9 @@ describe('Nightjar', () => {
 		expect(leaks(packed, GUARDED)).toEqual([]);
 	});
 
-	it('ships the plugin and not the guard list', () => {
+	it('ships the plugin and the Changelog, and not the guard list', () => {
 		const names = packedFiles().map((f) => f.path);
+		expect(names).toContain('CHANGELOG.md');
 		expect(names).toContain('.claude-plugin/marketplace.json');
 		expect(names).toContain('plugin/nightjar/skills/feature/SKILL.md');
 		expect(names).toContain('plugin/nightjar/skills/setup/SKILL.md');

@@ -36,7 +36,7 @@ nightjar init
 
 ## Docs
 
-Everything else, from your first Feature to every command, `factory.json` key and Signal, is on the docs site: **<https://nonameolsson.github.io/nightjar/>**. The site is built from the Articles in [`docs/articles/`](docs/articles/README.md), which read on GitHub too. Start with [Install](docs/articles/install.md) and [Your first Feature](docs/articles/first-feature.md); what a Ticket must hold is [the Ticket contract](docs/ticket-contract.md).
+Everything else, from your first Feature to every command, `factory.json` key and Signal, is on the docs site: **<https://nonameolsson.github.io/nightjar/>**. The site is built from the Articles in [`docs/articles/`](docs/articles/README.md), which read on GitHub too. Start with [Install](docs/articles/install.md) and [Your first Feature](docs/articles/first-feature.md); what a Ticket must hold is [the Ticket contract](docs/ticket-contract.md). What each release added, improved and fixed is in the [Changelog](CHANGELOG.md), which the site shows at <https://nonameolsson.github.io/nightjar/changelog/>.
 
 ## Develop
 

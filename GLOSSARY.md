@@ -426,3 +426,11 @@ _Avoid_: help center, docs page, manual
 **How this works**:
 The box a page's **?** button opens: what that view or page is for, the first sentence of its section of an Article, a link to each part under that section, and Read more, which opens the section in the Handbook. Read from the Articles, never written apart from them; the page explains none of its marks in place (ADR 0045).
 _Avoid_: help, tooltip, Key, legend
+
+**Changelog**:
+`CHANGELOG.md` at the repo root, shipped with Nightjar: what each release added, improved and fixed, as one Changelog entry per Feature, newest first. The docs site and `nightjar ui` show it grouped by release, Unreleased first (ADR 0057).
+_Avoid_: release notes, history, news, what's new
+
+**Changelog entry**:
+One Feature's `##` section of the Changelog, written in the Feature's own pull request: a heading of its date, its kind (Added, Improved or Fixed) and its name, a one-sentence lead, one to five sentences more, and an optional line pointing to the Feature and its decision. The release workflow adds its `Version:` line when a release ships it; until then it is Unreleased, and once it has one it is never edited. `docs/agents/changelog.md` is the rule for writing one.
+_Avoid_: changelog item, note, release note, change

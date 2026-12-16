@@ -1,4 +1,4 @@
-// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths. A term "Words you'll meet" defines links to its definition the first time a section uses it, with the definition beside it (src/handbook/terms.ts, ADR 0053).
+// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/; and the Changelog's page, from CHANGELOG.md (src/changelog.ts), grouped by release, each entry a result of the search. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths. A term "Words you'll meet" defines links to its definition the first time a section uses it, with the definition beside it (src/handbook/terms.ts, ADR 0053).
 import {
 	existsSync,
 	mkdirSync,
@@ -15,7 +15,12 @@ import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
 import { browserScript } from '../../src/browser-script.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
-import { HELP_GROUP, articleEntries, withoutCommonTerms } from '../../src/handbook/handbook.js';
+import {
+	CHANGELOG,
+	HELP_GROUP,
+	articleEntries,
+	withoutCommonTerms
+} from '../../src/handbook/handbook.js';
 import {
 	ArticleError,
 	markdownAnchors,
@@ -24,6 +29,16 @@ import {
 	readIndex,
 	type Article
 } from '../../src/handbook/reader.js';
+import type { SearchEntry } from '../../src/handbook/search.js';
+import {
+	byRelease,
+	linkIssues,
+	readChangelog,
+	releaseAnchor,
+	releaseName,
+	type ChangelogEntry,
+	type ChangelogRelease
+} from '../../src/changelog.js';
 import {
 	blocksHtml,
 	inlineHtml,
@@ -73,6 +88,8 @@ export function buildSite(
 	for (const group of index.groups) {
 		for (const { href, line } of group.articles) {
 			const path = posix.normalize(posix.join(ARTICLES, href));
+			// the Changelog has a page of its own, below
+			if (path === CHANGELOG) continue;
 			if (!path.endsWith('.md') || href.includes('#') || /^[a-z][a-z0-9+.-]*:/i.test(href))
 				throw new ArticleError(INDEX, line, `${href} is not an Article: list a .md file`);
 			if (!existsSync(join(root, path)))
@@ -84,6 +101,8 @@ export function buildSite(
 				throw new ArticleError(INDEX, line, `${href} would have the page of ${clash}`);
 			if (folder === PICTURES_DIR)
 				throw new ArticleError(INDEX, line, `${href} would have the pictures' folder`);
+			if (folder === CHANGELOG_DIR)
+				throw new ArticleError(INDEX, line, `${href} would have the Changelog's page`);
 			folders.set(folder, path);
 			entries.set(path, { folder, article: readArticle(path, read(path)) });
 		}
@@ -93,16 +112,30 @@ export function buildSite(
 		if (!entries.has(path))
 			throw new ArticleError(path, 1, 'an Article the index does not list: add it to a group');
 	}
-	const groups = index.groups.map((g) => ({
-		name: g.name,
-		items: g.articles.map((a): Listed => {
-			const path = posix.normalize(posix.join(ARTICLES, a.href));
-			const entry = entries.get(path);
-			if (entry === undefined) throw new ArticleError(INDEX, a.line, `${a.href} is not read`);
-			return { folder: entry.folder, title: plain(a.title), article: entry.article };
-		})
-	}));
+	const groups = index.groups
+		.map((g) => ({
+			name: g.name,
+			items: g.articles.flatMap((a): Listed[] => {
+				const path = posix.normalize(posix.join(ARTICLES, a.href));
+				// the sidebar links the Changelog after the groups
+				if (path === CHANGELOG) return [];
+				const entry = entries.get(path);
+				if (entry === undefined) throw new ArticleError(INDEX, a.line, `${a.href} is not read`);
+				return [{ folder: entry.folder, title: plain(a.title), article: entry.article }];
+			})
+		}))
+		.filter((g) => g.items.length > 0);
 	const layout: Layout = { groups, order: groups.flatMap((g) => g.items) };
+	const log = readChangelogFile(root);
+	const releases = byRelease(log);
+	// where each file of the repo that is a page of the site goes, and the anchors it holds
+	const targets = new Map<string, Target>([
+		...[...entries].map(([path, e]): [string, Target] => [
+			path,
+			{ folder: e.folder, anchors: e.article.anchors }
+		]),
+		[CHANGELOG, { folder: CHANGELOG_DIR, anchors: new Set(log.map((e) => e.anchor)) }]
+	]);
 	// the dictionary, when the index lists it: every other page links its terms to it
 	const words = entries.get(WORDS);
 	const dictionary: Dictionary | null =
@@ -127,10 +160,19 @@ export function buildSite(
 			entry,
 			layout,
 			updated(entry.article.file),
-			resolver(root, entry.article, entry.folder, entries, dictionary),
+			resolver(root, entry.article.file, entry.folder, targets, dictionary),
 			dictionary
 		)
 	}));
+	const changelog: Page = {
+		path: `${CHANGELOG_DIR}/index.html`,
+		html: changelogPage(
+			releases,
+			layout,
+			updated(CHANGELOG),
+			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null))
+		)
+	};
 	// each Article's situation, as the index gives it after its link
 	const whens = new Map(
 		index.groups.flatMap((g) =>
@@ -145,8 +187,8 @@ export function buildSite(
 				: []
 		)
 	);
-	const found = withoutCommonTerms(
-		[...entries].flatMap(([path, entry]) => {
+	const found = withoutCommonTerms([
+		...[...entries].flatMap(([path, entry]) => {
 			const base = entry.folder === '' ? './' : `${entry.folder}/`;
 			return articleEntries(
 				entry.article,
@@ -154,10 +196,12 @@ export function buildSite(
 				whens.get(path) ?? '',
 				helps.has(path)
 			);
-		})
-	);
+		}),
+		...changelogSearch(log, whens.get(CHANGELOG) ?? '', helps.has(CHANGELOG))
+	]);
 	return [
 		...pages,
+		changelog,
 		{ path: '404.html', html: notFound() },
 		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
 		{ path: 'search.js', html: searchScript() },
@@ -173,12 +217,18 @@ interface Dictionary {
 	readonly terms: readonly Term[];
 }
 
-// How one page's links resolve: to an Article's page, relative to this one; to a file of the repo on GitHub; a term to its definition on the dictionary's page; or as written, for an address with a scheme.
+// A file of the repo that is a page of the site: its page's folder ('' for the index) and the anchors it holds.
+interface Target {
+	readonly folder: string;
+	readonly anchors: ReadonlySet<string>;
+}
+
+// How the links of the page made from `file` resolve: to the page of an Article or the Changelog, relative to this one; to a file of the repo on GitHub; a term to its definition on the dictionary's page; or as written, for an address with a scheme.
 function resolver(
 	root: string,
-	article: Article,
+	file: string,
 	folder: string,
-	entries: ReadonlyMap<string, Entry>,
+	targets: ReadonlyMap<string, Target>,
 	dictionary: Dictionary | null
 ): Resolve {
 	const home = folder === '' ? '' : '../';
@@ -188,37 +238,37 @@ function resolver(
 		// a `nightjar ui` picture is served from this deploy (the reader checked its name)
 		if (href.startsWith(PICTURES_URL)) return `${home}pictures/${href.slice(PICTURES_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
-		const fail = (why: string) => new ArticleError(article.file, line, why);
+		const fail = (why: string) => new ArticleError(file, line, why);
 		const hash = href.indexOf('#');
 		const target = hash < 0 ? href : href.slice(0, hash);
 		const anchor = hash < 0 ? '' : href.slice(hash + 1);
 		const path =
 			target === ''
-				? article.file
-				: posix.normalize(posix.join(posix.dirname(article.file), target)).replace(/\/+$/, '');
+				? file
+				: posix.normalize(posix.join(posix.dirname(file), target)).replace(/\/+$/, '');
 		if (path === '..' || path.startsWith('../') || posix.isAbsolute(path))
 			throw fail(`a link to ${href}, outside the repo`);
-		const entry = entries.get(path);
-		if (entry !== undefined) {
-			if (anchor !== '' && !entry.article.anchors.has(anchor))
+		const known = targets.get(path);
+		if (known !== undefined) {
+			if (anchor !== '' && !known.anchors.has(anchor))
 				throw fail(`a link to ${href}, a heading ${path} does not have`);
 			const page =
-				entry.folder === folder
+				known.folder === folder
 					? ''
-					: entry.folder === ''
+					: known.folder === ''
 						? home || './'
-						: `${home}${entry.folder}/`;
+						: `${home}${known.folder}/`;
 			return `${page}${anchor === '' ? '' : `#${anchor}`}`;
 		}
-		const file = join(root, path);
-		if (!existsSync(file)) throw fail(`a link to ${href}, which does not exist`);
+		const found = join(root, path);
+		if (!existsSync(found)) throw fail(`a link to ${href}, which does not exist`);
 		if (
 			anchor !== '' &&
 			path.endsWith('.md') &&
-			!markdownAnchors(readFileSync(file, 'utf8')).has(anchor)
+			!markdownAnchors(readFileSync(found, 'utf8')).has(anchor)
 		)
 			throw fail(`a link to ${href}, a heading ${path} does not have`);
-		const kind = statSync(file).isDirectory() ? 'tree' : 'blob';
+		const kind = statSync(found).isDirectory() ? 'tree' : 'blob';
 		return `${GITHUB}/${kind}/main/${path}${anchor === '' ? '' : `#${anchor}`}`;
 	};
 }
@@ -260,6 +310,7 @@ ${layout.groups.map(
 	(g) => html`<p class="group">${escape(g.name)}</p>
 <ul>${g.items.map((i) => html`<li><a href="${pageHref(open, i.folder)}"${mark(i.folder)}>${escape(i.title)}</a>${under(i.folder, i.article)}</li>`)}</ul>`
 )}
+<ul class="more"><li><a href="${pageHref(open, CHANGELOG_DIR)}"${mark(CHANGELOG_DIR)}>Changelog</a></li></ul>
 </nav>`;
 }
 
@@ -302,16 +353,55 @@ function page(
 		to === undefined
 			? ''
 			: html`<a class="${dir}" href="${pageHref(folder, to.folder)}" rel="${dir}"><small>${dir === 'prev' ? 'Previous' : 'Next'}</small>${escape(to.title)}</a>`;
-	const side = nav(layout, folder);
+	return shell({
+		title: folder === '' ? title : `${title} · Nightjar`,
+		folder,
+		layout,
+		terms: linked.length > 0,
+		content: html`<h1 id="${escape(anchor)}">${inlineHtml(article.title, render)}</h1>
+${blocksHtml(body, render)}
+<footer class="foot">
+<div class="pager">${pager(prev, 'prev')}${pager(next, 'next')}</div>
+${meta(article.file, updated)}
+</footer>`,
+		toc: onThisPage(article),
+		definitions: dictionary === null ? '' : termDefinitions(linked, dictionary.terms)
+	});
+}
+
+// A foot's line: where to edit the page's file, and the date git last changed it.
+const meta = (file: string, updated: string | null): Html =>
+	html`<p class="meta"><a href="${GITHUB}/blob/main/${escape(file)}">Edit on GitHub</a>${updated === null ? '' : html`<span>Updated <time datetime="${escape(updated)}">${escape(updated)}</time></span>`}</p>`;
+
+interface Shell {
+	// the document's title
+	readonly title: string;
+	// the page's folder, '' for the index
+	readonly folder: string;
+	readonly layout: Layout;
+	// whether the page links a term, so it loads terms.js
+	readonly terms: boolean;
+	// what the page's `<main>` holds
+	readonly content: Html;
+	// the column of on-page headings, or nothing
+	readonly toc: Html | '';
+	// the hidden definitions of the terms the page links, or nothing
+	readonly definitions: Html | '';
+}
+
+// The page around its content: the sidebar, the stylesheet and the scripts.
+function shell(s: Shell): string {
+	const { folder } = s;
+	const side = nav(s.layout, folder);
 	return html`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(folder === '' ? title : `${title} · Nightjar`)}</title>
+<title>${escape(s.title)}</title>
 ${styleElement(SITE_STYLE)}
 <script src="${folder === '' ? '' : '../'}search.js" defer></script>
-${linked.length === 0 ? '' : html`<script src="${folder === '' ? '' : '../'}terms.js" defer></script>`}
+${s.terms ? html`<script src="${folder === '' ? '' : '../'}terms.js" defer></script>` : ''}
 </head>
 <body>
 <div class="layout">
@@ -320,21 +410,129 @@ ${linked.length === 0 ? '' : html`<script src="${folder === '' ? '' : '../'}term
 <details class="contents"><summary>Contents</summary>${side}</details>
 <div class="main">
 <main class="article">
-<h1 id="${escape(anchor)}">${inlineHtml(article.title, render)}</h1>
-${blocksHtml(body, render)}
-<footer class="foot">
-<div class="pager">${pager(prev, 'prev')}${pager(next, 'next')}</div>
-<p class="meta"><a href="${GITHUB}/blob/main/${escape(article.file)}">Edit on GitHub</a>${updated === null ? '' : html`<span>Updated <time datetime="${escape(updated)}">${escape(updated)}</time></span>`}</p>
-</footer>
+${s.content}
 </main>
-${onThisPage(article)}
+${s.toc}
 </div>
 </div>
 </div>
-${dictionary === null ? '' : termDefinitions(linked, dictionary.terms)}
+${s.definitions}
 </body>
 </html>
 `;
+}
+
+// The Changelog's page, a folder of its own under site-dist/.
+export const CHANGELOG_DIR = 'changelog';
+const CHANGELOG_TITLE = 'Changelog';
+
+// CHANGELOG.md read from the repo at `root`, its entries in file order; a fault in its form fails with the file and line.
+function readChangelogFile(root: string): ChangelogEntry[] {
+	const file = join(root, CHANGELOG);
+	if (!existsSync(file)) throw new ArticleError(CHANGELOG, 1, 'no CHANGELOG.md at the repo root');
+	return readChangelog(CHANGELOG, readFileSync(file, 'utf8'));
+}
+
+// One entry: its kind as a tag, its name as a heading at its anchor (with the link button the Articles' headings have), its date, its lead, its rest, and its pointer line, muted.
+function entryHtml(e: ChangelogEntry, r: Render): Html {
+	const heading = blocksHtml(
+		[
+			{
+				kind: 'heading',
+				line: e.line,
+				level: 3,
+				text: [{ kind: 'text', text: e.name }],
+				anchor: e.anchor
+			}
+		],
+		r
+	);
+	const pointer =
+		e.pointer === null
+			? ''
+			: html`<p class="pointer">${inlineHtml(linkIssues(e.pointer, e.line, `${GITHUB}/issues`), r)}</p>`;
+	return html`<article class="entry">
+<p class="kind-line"><span class="kind kind-${escape(e.kind.toLowerCase())}">${escape(e.kind)}</span></p>
+${heading}
+<p class="date"><time datetime="${escape(e.date)}">${escape(e.date)}</time></p>
+<p class="lead">${inlineHtml(e.lead, r)}</p>
+${blocksHtml(e.rest, r)}
+${pointer}
+</article>`;
+}
+
+// The Changelog's page: a section for each group of `byRelease`, Unreleased first and then each version, each entry in it at its anchor.
+function changelogPage(
+	releases: readonly ChangelogRelease[],
+	layout: Layout,
+	updated: string | null,
+	render: Render
+): string {
+	const sections = releases.map((release) => {
+		const name = releaseName(release.version);
+		const heading = blocksHtml(
+			[
+				{
+					kind: 'heading',
+					line: 1,
+					level: 2,
+					text: [{ kind: 'text', text: name }],
+					anchor: releaseAnchor(release.version)
+				}
+			],
+			render
+		);
+		return html`<section class="release">
+${heading}
+${joinHtml(
+	release.entries.map((e) => entryHtml(e, render)),
+	html`\n`
+)}
+</section>`;
+	});
+	const toc = html`<nav class="toc" aria-label="On this page"><p>On this page</p><ul>${releases.map(
+		(r) =>
+			html`<li><a href="#${escape(releaseAnchor(r.version))}">${escape(releaseName(r.version))}</a></li>`
+	)}</ul></nav>`;
+	return shell({
+		title: `${CHANGELOG_TITLE} · Nightjar`,
+		folder: CHANGELOG_DIR,
+		layout,
+		terms: false,
+		content: html`<h1>${CHANGELOG_TITLE}</h1>
+<p>What each release of Nightjar added, improved and fixed, newest first. An entry under Unreleased is on <code>main</code> and in no release yet.</p>
+${releases.length === 0 ? html`<p>Nothing is listed yet.</p>` : joinHtml(sections, html`\n`)}
+<footer class="foot">
+${meta(CHANGELOG, updated)}
+</footer>`,
+		toc: releases.length === 0 ? '' : toc,
+		definitions: ''
+	});
+}
+
+// The Changelog in the docs' search: its page, and each entry as a result of its own, found by a word of its name. Where the index lists it in the Help group, its title and every entry are marked `help`, as an Article's lines are: the dialog lifts the Help group's lines after a question, and an entry left out would rank below its own page's title.
+function changelogSearch(
+	log: readonly ChangelogEntry[],
+	when: string,
+	help: boolean
+): SearchEntry[] {
+	return [
+		{
+			kind: 'title',
+			text: CHANGELOG_TITLE,
+			article: CHANGELOG_TITLE,
+			url: `${CHANGELOG_DIR}/`,
+			...(when === '' ? {} : { when }),
+			...(help ? { help: true } : {})
+		},
+		...log.map((e): SearchEntry => ({
+			kind: 'heading',
+			text: e.name,
+			article: CHANGELOG_TITLE,
+			url: `${CHANGELOG_DIR}/#${e.anchor}`,
+			...(help ? { help: true } : {})
+		}))
+	];
 }
 
 // The page shown for an address the site does not have.

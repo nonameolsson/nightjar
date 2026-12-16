@@ -53,7 +53,8 @@
 		"plugin/nightjar-status",
 		"plugin/nightjar-session",
 		"!plugin/**/*.spec.ts",
-		"src/status-shape.ts"
+		"src/status-shape.ts",
+		"CHANGELOG.md"
 	],
 	"engines": {
 		"node": ">=24"
@@ -61,7 +62,7 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json && tsc -p src/browser/tsconfig.json && node -e \"require('node:fs').cpSync('src/styles', 'dist/styles', { recursive: true })\"",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p plugin && npm run typecheck:browser",
-		"typecheck:browser": "tsc -p src/browser/tsconfig.board.json && tsc -p src/browser/tsconfig.logbook.json && tsc -p src/browser/tsconfig.workflows.json && tsc -p src/browser/tsconfig.session.json && tsc -p src/browser/tsconfig.theme.json && tsc -p src/browser/tsconfig.handbook.json",
+		"typecheck:browser": "tsc -p src/browser/tsconfig.board.json && tsc -p src/browser/tsconfig.logbook.json && tsc -p src/browser/tsconfig.workflows.json && tsc -p src/browser/tsconfig.session.json && tsc -p src/browser/tsconfig.theme.json && tsc -p src/browser/tsconfig.handbook.json && tsc -p src/browser/tsconfig.whats-new.json",
 		"lint": "eslint .",
 		"quick": "npm run typecheck && npm run lint",
 		"format": "prettier --write .",
@@ -76,10 +77,12 @@
 		"self": "npm run build && node dist/cli.js",
 		"leaks": "tsx scripts/leak-check.ts",
 		"pack:check": "tsx scripts/pack-install.ts",
+		"changelog:check": "tsx scripts/changelog-check.ts",
+		"changelog:release": "tsx scripts/changelog-release.ts",
 		"docs:check": "tsx scripts/docs-check.ts",
 		"specs:check": "tsx scripts/specs-changed.ts",
 		"design:check": "tsx scripts/design-moves.ts",
-		"check": "npm run quick && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check && npm run docs:check && npm run specs:check && npm run design:check",
+		"check": "npm run quick && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check && npm run changelog:check && npm run docs:check && npm run specs:check && npm run design:check",
 		"prepack": "npm run build",
 		"prepare": "husky"
 	},

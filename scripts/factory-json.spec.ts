@@ -29,19 +29,40 @@ describe("this repo's factory.json", () => {
 
 	it('captures the nightjar ui page in the default Workflow and in design-review alike', () => {
 		const config = loadConfig('.');
+		const release = config.workflows?.release;
 		const evidence = config.workflows?.['ui-evidence'];
 		const review = config.workflows?.['design-review'];
-		expect(config.defaultWorkflow).toBe('ui-evidence');
+		expect(config.defaultWorkflow).toBe('release');
 		expect(evidence?.steps).toEqual([]);
-		expect(evidence?.serve).toBe('npm run ui:dev');
+		expect(release?.serve).toBe('npm run ui:dev');
 		expect(review?.serve).toBe('npm run ui:dev');
-		expect(evidence?.capture).toBeDefined();
-		expect(evidence?.capture?.changed).toEqual(['src/ui*.ts', 'scripts/ui-dev*.ts']);
-		expect(review?.capture).toEqual(evidence?.capture);
+		expect(release?.capture).toBeDefined();
+		expect(release?.capture?.changed).toEqual(['src/ui*.ts', 'scripts/ui-dev*.ts']);
+		expect(review?.capture).toEqual(release?.capture);
+		expect(evidence?.capture).toEqual(release?.capture);
+	});
+
+	it('writes each Feature’s Changelog entry in the default Workflow and, last, in design-review', () => {
+		const config = loadConfig('.');
+		const release = config.workflows?.release;
+		const review = config.workflows?.['design-review'];
+		expect(release?.steps.map((step) => step.name)).toEqual(['changelog']);
+		const step = release?.steps[0];
+		expect(step).toMatchObject({
+			name: 'changelog',
+			point: 'afterAllTickets',
+			model: 'sonnet',
+			effort: 'medium',
+			budgetUsd: 2
+		});
+		expect(review?.steps.at(-1)).toEqual(step);
+		expect(step?.prompt).toContain('docs/agents/changelog.md');
+		expect(step?.prompt).toContain('Change no file but CHANGELOG.md.');
+		expect(step?.prompt).toContain('change nothing and say why');
 	});
 
 	it('captures only routes that `npm run ui:dev` serves as HTML in its default scenario', () => {
-		const paths = loadConfig('.').workflows?.['ui-evidence']?.capture?.paths ?? [];
+		const paths = loadConfig('.').workflows?.release?.capture?.paths ?? [];
 		expect(paths).not.toEqual([]);
 		for (const path of paths) {
 			const got = uiDevGet(path);

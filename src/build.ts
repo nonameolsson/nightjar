@@ -32,6 +32,7 @@ import {
 	type FaultRun
 } from './fault.js';
 import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
+import { checkEnv } from './ticket-check.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import {
 	shownOnBranch,
@@ -4472,6 +4473,13 @@ const inChange = (test: string, changed: ReadonlySet<string>): boolean => {
 	return file === undefined || changed.has(file);
 };
 
+// The environment the check runs in on a piece of work: the run's, and for a Ticket's own (its build and fix rounds, and a Step after it) or a Step after all Tickets that runs before the Workflow's `changelog` Step (`ticketCheck`), the mark that tells the repo's check no Step has yet written the Feature's Changelog entry (src/ticket-check.ts).
+const checkEnvOf = (setup: Setup, o: Pick<FixWork, 'ticket' | 'of' | 'ticketCheck'>) =>
+	checkEnv(
+		envOf(setup),
+		o.ticketCheck === true || (o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
+	);
+
 // The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, on the Feature's commit. `failing` are the tests it asks about, the check's own but for the Base failures already known. `outside` is the re-run's failing tests outside the change when it stays red, which the fix rounds tell the Session, and `all` says every one of them is; `flaky` when it is green.
 async function rerunBeforeFixing(
 	ctx: FixContext,
@@ -4491,7 +4499,7 @@ async function rerunBeforeFixing(
 	if (failing.some((test) => inChange(test, changed))) return { check, outside: [] };
 	deps.say(`${o.name}: the check fails outside the Feature's change, running it again`);
 	ctx.rerunning(o.ticket, o.sessionId);
-	const again = await deps.runCheck(setup.check, tree.at.folder, envOf(setup));
+	const again = await deps.runCheck(setup.check, tree.at.folder, checkEnvOf(setup, o));
 	if (setup.signal?.aborted === true)
 		return { check: again, outside: [], halt: { kind: 'aborted' } };
 	if (again.ok) {
@@ -4672,7 +4680,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		assumptions.push(...quick.assumptions);
 		if (quick.halt !== undefined) return { check: NOT_RUN, halt: quick.halt };
 		lead = quickLead(quick, setup.quickCheck);
-		return { check: await deps.runCheck(command, tree.at.folder, envOf(setup)) };
+		return { check: await deps.runCheck(command, tree.at.folder, checkEnvOf(setup, o)) };
 	};
 	let check: CheckResult;
 	if (o.check !== undefined) {

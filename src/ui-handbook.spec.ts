@@ -68,7 +68,14 @@ describe('How this works', () => {
 	});
 
 	it('is nothing where the Handbook could not be read', () => {
-		const places: HowPlace[] = [...HOW_VIEWS, 'workflows', 'logbook', 'session', 'compare'];
+		const places: HowPlace[] = [
+			...HOW_VIEWS,
+			'workflows',
+			'changelog',
+			'logbook',
+			'session',
+			'compare'
+		];
 		expect(places.sort()).toEqual(Object.keys(HOW_AT).sort());
 		for (const place of places) expect(howBox(null, place, '/')).toBe('');
 	});

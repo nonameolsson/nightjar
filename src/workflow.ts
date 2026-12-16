@@ -1,5 +1,6 @@
 // Workflows (GLOSSARY.md): which one a Feature picks, how its Steps run, and what they leave for the pull request.
 import type { BaseFailures } from './base-run.js';
+import { excuseIn } from './changelog.js';
 import type { CheckResult } from './check.js';
 import {
 	envOf,
@@ -25,6 +26,16 @@ import type { Worktree } from './worktree.js';
 export type WorkflowConfig = NonNullable<Config['workflows']>[string];
 export type StepConfig = WorkflowConfig['steps'][number];
 export type StepPoint = StepConfig['point'];
+
+// The name of the Step after all Tickets that writes the Feature's Changelog entry (docs/agents/changelog.md).
+export const CHANGELOG_STEP = 'changelog';
+
+// Whether `step` runs before its Workflow's `changelog` Step, which writes the Feature's Changelog entry: an afterEachTicket Step, or an afterAllTickets Step listed ahead of it. Its check is then a Ticket's (src/ticket-check.ts), as the entry is not written yet.
+export function beforeChangelog(steps: readonly StepConfig[], step: StepConfig): boolean {
+	const at = steps.findIndex((s) => s.name === CHANGELOG_STEP && s.point === 'afterAllTickets');
+	if (at < 0) return false;
+	return step.point === 'afterEachTicket' || steps.indexOf(step) < at;
+}
 
 // A Feature's own `**Workflow:**` line, as written; the bold is optional.
 export function workflowLine(body: string): string | undefined {
@@ -211,6 +222,8 @@ export interface FixWork {
 	readonly stepRound?: StepRound;
 	// on a piece of work whose Session the usage limit cut off and the build resumed, the fix rounds and Quick rounds that began on it before the cut: the counts go on from them, so the resumed Session spends none
 	readonly resumed?: { readonly rounds: number; readonly quickRounds: number };
+	// set on a Step after all Tickets that runs before its Workflow's `changelog` Step: its check is marked as a Ticket's is (src/ticket-check.ts), as no entry is written yet
+	readonly ticketCheck?: true;
 }
 
 // Which Step a ledger line is from, as `workflow/step`, and which of its rounds, for the pull request's Cost section.
@@ -475,6 +488,8 @@ export class WorkflowRun {
 		let left: readonly string[] = [];
 		let holds = step.until === undefined;
 		let ran = 0;
+		// whether the Step's `Changelog: none, <why>` line is committed already
+		let excused = false;
 		const first = resumed?.round ?? 1;
 		for (let round = first; round <= rounds && !(round > first && holds); round += 1) {
 			const { usd: budget, enough } = run.allowance(cap, spent);
@@ -581,6 +596,19 @@ export class WorkflowRun {
 					break;
 			}
 			summaries.push(got.summary);
+			// A Step with no entry to write ends its answer `Changelog: none, <why>` (docs/agents/changelog.md). The branch check reads the branch's commit messages, so the excuse is committed before the check runs, as an empty commit when the Step changed no file; a Step thrown away (`revert`) takes it along.
+			if (!excused && excuseIn(got.summary) !== null) {
+				await tree.commitStep({
+					workflow: name,
+					step: step.name,
+					key,
+					after,
+					summary: got.summary,
+					session: sessionId,
+					empty: true
+				});
+				excused = true;
+			}
 			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({
 				ticket: after,
@@ -590,6 +618,7 @@ export class WorkflowRun {
 				spent,
 				of: { kind: 'step', step: runs, extras },
 				stepRound,
+				...(beforeChangelog(workflow.steps, step) ? { ticketCheck: true as const } : {}),
 				...(cut === null ? {} : { resumed: { rounds: cut.rounds, quickRounds: cut.quickRounds } })
 			});
 			spent = checked.spent;
