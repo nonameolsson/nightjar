@@ -160,7 +160,7 @@ The same marks show on the Board, in Done today, on the Overview and on the Flee
 
 ## The Overview
 
-The Overview (`/#overview`) is the whole run on one page: the last seven days and the last 30 days' measures (each under a heading that names its window), what waits on you, what is **Building**, the Queue, the open pull requests, and every Logbook. A count of the last seven days reads **opened a draft**, **failed** or **handed back**, the Build words. Click one to open the Table filtered to that outcome, from any day, not only the week's.
+The Overview (`/#overview`) is the whole run on one page: the last seven days and the last 30 days' measures (each under a heading that names its window), what waits on you, what is **Building**, the Queue, the open pull requests, what merged in the last 7 days (its heading says so), and every Logbook. A count of the last seven days reads **opened a draft**, **failed** or **handed back**, the Build words. Click one to open the Table filtered to that outcome, from any day, not only the week's.
 
 ## The Fleet
 

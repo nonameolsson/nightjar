@@ -829,7 +829,8 @@ function overviewMerged(all: Features, links: Links): Html {
 		typeof merged === 'string' || merged.length === 0
 			? mergedBody(all, links)
 			: html`<ul>${joinHtml(merged.map(li))}</ul>`;
-	return overviewSection('merged', mergedTally(all), body);
+	// its count is a window's, so the heading names it, as every figure on the Overview does
+	return overviewSection('merged', mergedTally(all), body, html` <small>last 7 days</small>`);
 }
 
 function overviewPull(all: Features, links: Links): Html {
@@ -3043,7 +3044,9 @@ function yourRow(
 				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span>${facts}</p>`;
 	// Done's line names a pull request in Your move by its id and links here
 	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
-	return html`<article class="yrow"${id} data-cause="${cause}"${anchor}><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}</p>${line}${act}</article>`;
+	// its latest Build's mark and word after the title, as every Feature card shows it; nothing for one with no Build
+	const last = card.lastBuild === undefined ? html`` : html` ${lastBuildHtml(card, links, 'span')}`;
+	return html`<article class="yrow"${id} data-cause="${cause}"${anchor}><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}${last}</p>${line}${act}</article>`;
 }
 
 // What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of

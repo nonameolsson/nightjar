@@ -207,6 +207,31 @@ describe('Today', () => {
 		);
 	});
 
+	it('shows on a Your move row its Feature’s Last Build after its title, linked to that Build in its Logbook', async () => {
+		// #4, which carries needs info, was handed back by its one Build
+		fileLogbook(root).write({
+			at: hoursAgo(2),
+			feature: '4',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/4',
+			base: 'main',
+			workflow: null
+		});
+		fileLogbook(root).write({
+			at: hoursAgo(1),
+			feature: '4',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'which export format?'
+		});
+		const yours = bandOf(await page(), 'yours');
+		const row = yours.split('<article class="yrow" data-id="4"')[1]?.split('</article>')[0] ?? '';
+		expect(row).toMatch(
+			/<p class="who">[^]*?<span class="lastbuild"><span class="sr">Last Build: <\/span><a class="lb" href="\/features\/4[^"#]*#build-1" title="Open the Logbook at the 1st Build"><i class="bmark" data-bstate="handedBack" aria-hidden="true"><\/i>Handed back<\/a><\/span><\/p>/
+		);
+	});
+
 	describe('Your move, grouped by Cause family', () => {
 		const GITHUB: Links = {
 			...NO_LINKS,

@@ -3261,6 +3261,12 @@ describe('nightjar ui last seven days', () => {
 		expect(weekOf()).toContain('<li><b>$3.00</b> spent</li>');
 	});
 
+	it('names the window of the Overview’s Merged count beside it, as the week’s heading names its own', () => {
+		const overview = panels().split('<div class="overview">')[1] ?? '';
+		const merged = overview.split('<section id="merged">')[1]?.split('</section>')[0] ?? '';
+		expect(merged).toMatch(/^<h2>Merged[^]*? <small>last 7 days<\/small><\/h2>/);
+	});
+
 	it('draws the week in a hand-made view that has none as zeros', () => {
 		const { week: _week, ...view } = readFactory(root, { alive: () => true, now: () => at });
 		expect(renderPanels(root, view)).toContain('<li><b>$0.00</b> spent</li>');
