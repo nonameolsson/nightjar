@@ -76,6 +76,8 @@ What counts as feedback:
 - a review with a body;
 - a failed check on the head commit.
 
+A comment in a resolved Review thread is not feedback, the one that starts the thread and every reply in it. So a reply such as "fixed in abc1234" in a resolved thread costs no round. This holds for a thread Nightjar resolved too: a later build's Review resolves the earlier Review's threads that no person replied in, and a reply in one of them afterwards is not feedback. Reopen the thread and its comments count again. A reply that [picks a Choice](#pick-a-choice) counts even in a resolved thread. A plain reply in a thread you left open, or in the conversation, is still feedback and starts a round on the next Go.
+
 Only trusted people's feedback reaches the agent: the [`trusted`](configure.md#every-key) list when set, else people with write access (on Azure Repos, the project's Contributors group).
 
 The round runs the check and its fix rounds. Its commit has a `Factory-Feedback:` trailer naming what it answered. You resolve the threads.
@@ -86,7 +88,7 @@ A Code host module without `feedback` and `reply` skips Feedback rounds.
 
 ### Without a Go
 
-Under `--watch` and `--once`, a **Request changes** review starts a round on its own. It does so when no Feature with the Go is waiting, and the Feature is assigned to you and carries neither working nor needs info. The commit also gets a `Factory-Feedback-Asked:` trailer. On Azure Repos, the request is a vote of **Waiting for author**.
+Under `--watch` and `--once`, a **Request changes** review starts a round on its own. It does so when no Feature with the Go is waiting, and the Feature is assigned to you and carries neither working nor needs info. The commit also gets a `Factory-Feedback-Asked:` trailer. A Feature that carries `ready-for-human` loses it when the round starts, as your request answers what it waited on. On Azure Repos, the request is a vote of **Waiting for author**.
 
 After 5 such rounds on one pull request, a request starts no round. The Feature gets `ready-for-human`, and only a new Go starts another. `nightjar doctor` lists these Features as `would answer feedback on #N`. This needs a Code host with `openPulls`; GitHub and Azure Repos have it.
 

@@ -52,6 +52,9 @@ export interface FeedbackBench {
 	readonly give: (pull: Pull, given: Given) => Promise<string>;
 	// the bodies of the replies in the thread of line comment `id`, oldest first
 	readonly thread: (pull: Pull, id: string) => Promise<readonly string[]>;
+	// Optional, both or neither, so a harness written before them still loads and the cases that need them are left out. A person resolves, or reopens, the Review thread that holds the line comment `id` (the one that starts it or a reply), as the Code host lets them: the thread's own state, not a comment on it.
+	readonly resolve?: (pull: Pull, id: string) => Promise<void>;
+	readonly reopen?: (pull: Pull, id: string) => Promise<void>;
 }
 
 // A file of a pull request's diff: the lines of its new side that its hunks hold, `from` to `to`.

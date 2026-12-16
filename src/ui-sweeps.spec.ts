@@ -146,6 +146,9 @@ describe('reading the Sweeps', () => {
 		expect(rowOf(sweep, '50')).toMatchObject({ draft: 'draft', checks: 'running', release: null });
 		expect(rowOf(sweep, '51')).toMatchObject({ draft: 'draft', checks: 'green', release: null });
 		expect(rowOf(sweep, '53')).toMatchObject({ draft: 'published', checks: 'red', release: null });
+		// each with its address, so the grid links it whichever machine built it
+		expect(rowOf(sweep, '50')?.url).toBe(pending.url);
+		expect(rowOf(sweep, '53')?.url).toBe(red.url);
 	});
 
 	it('reads what else stands in an open draft’s way: a conflict with its base and a trusted request for changes', async () => {
@@ -193,6 +196,8 @@ describe('reading the Sweeps', () => {
 		});
 		expect(rowOf(sweep, '51')).toMatchObject({ draft: 'merged', release: 'not yet' });
 		expect(rowOf(sweep, '53')).toMatchObject({ draft: 'merged', release: 'no release branch' });
+		// a merged one keeps the address its Logbook gave
+		expect(rowOf(sweep, '50')?.url).toBe(merged.url);
 	});
 
 	it('reads a pull request closed without merging as closed, with no release to speak of', async () => {

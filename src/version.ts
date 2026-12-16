@@ -25,8 +25,8 @@ export function releaseOf(version: string): string | null {
 // Whether `running` is older than `needed`, compared on X.Y.Z as numbers (`0.10.0` is newer than `0.9.9`).
 // A version with no X.Y.Z is never older.
 export function isOlder(running: string, needed: string): boolean {
-	const have = parts(running);
-	const want = parts(needed);
+	const have = versionParts(running);
+	const want = versionParts(needed);
 	if (have === null || want === null) return false;
 	for (const [i, number] of have.entries()) {
 		const other = want[i] ?? 0;
@@ -35,5 +35,9 @@ export function isOlder(running: string, needed: string): boolean {
 	return false;
 }
 
-const parts = (version: string): number[] | null =>
+// The three numbers of a version's X.Y.Z; null when it has none.
+const versionParts = (version: string): number[] | null =>
 	releaseOf(version)?.split('.').map(Number) ?? null;
+
+/** `isOlder` and what it calls, by name, for `serverValues`: What's new (src/browser/whats-new.ts) runs them in the browser as written, so the page compares versions by the server's own rule. */
+export const VERSION_FUNCTIONS = { releaseOf, versionParts, isOlder };

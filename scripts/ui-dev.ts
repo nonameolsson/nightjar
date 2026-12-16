@@ -635,6 +635,8 @@ entry('271', 20, {
 	answered: ['r-901', 'r-902'],
 	left: [{ id: 'r-903', why: 'it asks for a new Feature, not a change to this one' }]
 });
+// the round pushed its answer and wrote the draft's body again, as a run does, which ends its Build as Draft opened
+entry('271', 20, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/298', created: false });
 
 // #262's Logbook: the commit failed, so it waits on the person
 entry('262', 31, {

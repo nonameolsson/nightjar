@@ -42,6 +42,10 @@ _Avoid_: attempt (a failed build's side branch), Try (one Session after a Passin
 The order a Feature's Tickets are built in: their blocking links, then the Feature's own child order.
 _Avoid_: dependency graph, queue
 
+**Frontier**:
+A Feature's Tickets that could be built now: each open, ready Ticket whose blockers are closed or already built on the Feature's branch. Only blocking links decide who is on it, never a guess from the files a Ticket touches; when the repo switches it on, the Frontier's Tickets build side by side, each in a Slot of its own.
+_Avoid_: ready set, wave, batch
+
 **Blocking Feature**:
 Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature the Ticket itself is blocked by. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges. Only a Ticket's blocking links are read: a link on the Feature itself blocks nothing, bar a Lone issue's, which is its own Ticket.
 _Avoid_: dependency, upstream Feature, parent Feature, prerequisite
@@ -55,7 +59,7 @@ The open Features assigned to a person that carry no Signal yet, a stray ready a
 _Avoid_: backlog, drafts, upcoming, icebox
 
 **Slot**:
-One of a run's places for work on one Feature at a time: its build, a Pull-check fix, a Conflict fix or a Feedback round. A run has as many as the person sets, one unless they say more, and a Feature is never in two at once.
+One of a run's places for work on one Feature at a time: its build, a Pull-check fix, a Conflict fix or a Feedback round. A run has as many as the person sets, one unless they say more. A Feature holds one, or, when its repo builds a Frontier side by side, one for each of its Tickets building at once.
 _Avoid_: lane, worker, runner, thread
 
 ### Workflows
@@ -158,7 +162,7 @@ The view of `nightjar ui`, beside the Board, the Table and the Overview, that li
 _Avoid_: fleet view, control room, dashboard, runs view
 
 **To look at**:
-The Fleet's count of its Features in play that want the person now, which its health strip, its repos in the sidebar and the sidebar's Fleet entry show beside Waiting on you's amber diamond, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. It is not the run header's "your move", which is the one count of what needs the person: to look at adds Stuck and Costly Builds and a Failed one Your move has not placed, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
+The Fleet's count of its Features in play that want the person now, which its health strip shows beside Waiting on you's amber diamond and the sidebar shows as a plain number on its Fleet entry and its repos, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. It is not the run header's "your move", which is the one count of what needs the person: to look at adds Stuck and Costly Builds and a Failed one of a Feature the page cannot place, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
 _Avoid_: need you, needs attention, attention, problems, alerts
 
 **Standing**:
@@ -280,7 +284,7 @@ The merge of the base into a Feature's branch that a build run makes before its 
 _Avoid_: sync, update branch, catch-up (the merge of a merged pull request's base, docs/adr/0017), rebase
 
 **Feedback**:
-What a person or a check said on a Feature's draft pull request that Nightjar may answer: a review comment, on a line or in the conversation, a review with a body, or a failed check on the head commit. Its id carries its kind (`comment:123`, `review:45`, `check:678`). Feedback from an author Nightjar does not trust never reaches the Coding agent, and Nightjar's own words, which end with its footer, are never feedback. It is answered once a `Factory-Feedback` trailer on the branch names it.
+What a person or a check said on a Feature's draft pull request that Nightjar may answer: a review comment, on a line or in the conversation, a review with a body, or a failed check on the head commit. Its id carries its kind (`comment:123`, `review:45`, `check:678`). Feedback from an author Nightjar does not trust never reaches the Coding agent, and Nightjar's own words, which end with its footer, are never feedback. A comment in a resolved Review thread is not Feedback, the one that starts the thread and every reply in it, unless it is a trusted reply that picks a Choice. Who resolved the thread does not matter: a thread a later Review resolved counts as one a person resolved, as the host does not say which. Reopen the thread and its unanswered comments are Feedback again. It is answered once a `Factory-Feedback` trailer on the branch names it.
 _Avoid_: review notes, PR comments, change requests
 
 **Feedback round**:
@@ -304,7 +308,7 @@ The Review's axis that holds the diff to the Feature and its Tickets: does the c
 _Avoid_: intent review, correctness review, acceptance check
 
 **Review thread**:
-A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
+A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback while the thread is open; once it is resolved, by a person or by Nightjar, a plain reply in it is not. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation
 
 **Choice**:
@@ -422,3 +426,11 @@ _Avoid_: help center, docs page, manual
 **How this works**:
 The box a page's **?** button opens: what that view or page is for, the first sentence of its section of an Article, a link to each part under that section, and Read more, which opens the section in the Handbook. Read from the Articles, never written apart from them; the page explains none of its marks in place (ADR 0045).
 _Avoid_: help, tooltip, Key, legend
+
+**Changelog**:
+`CHANGELOG.md` at the repo root, shipped with Nightjar: what each release added, improved and fixed, as one Changelog entry per Feature, newest first. The docs site and `nightjar ui` show it grouped by release, Unreleased first (ADR 0057).
+_Avoid_: release notes, history, news, what's new
+
+**Changelog entry**:
+One Feature's `##` section of the Changelog, written in the Feature's own pull request: a heading of its date, its kind (Added, Improved or Fixed) and its name, a one-sentence lead, one to five sentences more, and an optional line pointing to the Feature and its decision. The release workflow adds its `Version:` line when a release ships it; until then it is Unreleased, and once it has one it is never edited. `docs/agents/changelog.md` is the rule for writing one.
+_Avoid_: changelog item, note, release note, change

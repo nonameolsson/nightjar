@@ -131,7 +131,7 @@ describe('the repos’ counts an event carries, drawn without the server', () =>
 		expect(by.get(`repo:${WEB}`)).toEqual({
 			heard: ', 2 to look at',
 			seen: '2',
-			mark: 'held-mark',
+			mark: null,
 			empty: false
 		});
 		expect(by.get(`repo:${BILLING}`)).toMatchObject({ heard: ', 1 to look at', seen: '1' });

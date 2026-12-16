@@ -93,6 +93,12 @@ Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts ag
 claude mcp add nightjar -- nightjar mcp
 ```
 
+With Nightjar as a dev dependency and no global install, add it through `npx --no-install` ([In Claude Code](install.md#in-claude-code) says why):
+
+```bash
+claude mcp add nightjar -- npx --no-install nightjar mcp
+```
+
 The client starts it as a process in the repo and talks to it over stdio; it stops when the client closes it. It serves one repo, the one it starts in, as `nightjar logbook` and `nightjar diagnose` do. Its tools:
 
 | Tool | What it does |

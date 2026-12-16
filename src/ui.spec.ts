@@ -29,6 +29,7 @@ import { StatusFile, type Building } from './status.js';
 import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import {
+	changelogPage,
 	logbookPage,
 	logbookSection,
 	renderPanels,
@@ -293,8 +294,11 @@ describe('nightjar ui page', () => {
 			expect(cardOf(page, 'Exports')).not.toContain('est.');
 			expect(cardOf(page, 'Reports')).not.toContain('est.');
 			const rows = (page.split('<tbody>')[1] ?? '').split('<tr');
-			expect(rows.find((r) => r.includes('Saved filters'))).toContain('est.');
-			expect(rows.find((r) => r.includes('Exports'))).not.toContain('est.');
+			// the Table's row says it by a "~" and words for a screen reader, so its figure lines up with the run times
+			expect(rows.find((r) => r.includes('Saved filters'))).toContain(
+				'<time class="est" title="estimated"><span aria-hidden="true">~</span>13m 30s</time><span class="sr">, estimated</span>'
+			);
+			expect(rows.find((r) => r.includes('Exports'))).not.toContain('estimated');
 		});
 
 		it('counts only the Tickets not built yet, and gives none when all are', async () => {
@@ -1068,6 +1072,16 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).toContain('<p class="causelabel">Machine problem</p>');
 			expect(card).toContain('<i class="egg need"></i><span>what to do</span></button>');
 			expect(card).not.toContain('last build failed');
+			// the Table's row says it in the same words, not the Signal's name
+			const row =
+				(await read())
+					.split('<div class="table">')[1]
+					?.split('data-id="4"')[1]
+					?.split('</tr>')[0] ?? '';
+			expect(row).toContain(
+				'<span class="clip" title="Machine problem: git commit failed: error: 1Password: agent returned an error">'
+			);
+			expect(row).not.toContain('needs info');
 			expect(card).toContain(
 				'<li>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox).</li>'
 			);
@@ -2883,6 +2897,9 @@ describe('nightjar ui Table', () => {
 		}));
 		// the line under the filters that says how many rows show
 		const shown = { textContent: '' };
+		// the line a filter that matches nothing shows, and the folded filters' count of what is on
+		const none = { hidden: true };
+		const fon = { textContent: '' };
 		let message: ((e: { data: string }) => void) | undefined;
 		const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
 		// the page's URL, whose # names the view
@@ -2894,6 +2911,8 @@ describe('nightjar ui Table', () => {
 			chips,
 			picks,
 			shown,
+			none,
+			fon,
 			focused: () => focused,
 			panels,
 			location,
@@ -2914,7 +2933,11 @@ describe('nightjar ui Table', () => {
 											? picks
 											: sel === '[data-shown]'
 												? [shown]
-												: []
+												: sel === '[data-none]'
+													? [none]
+													: sel === '[data-fon]'
+														? [fon]
+														: []
 					},
 					localStorage: {
 						getItem: (k: string) => store[k] ?? null,
@@ -2933,7 +2956,7 @@ describe('nightjar ui Table', () => {
 			},
 			click: (
 				item: { dataset: Record<string, string> },
-				attr: 'sort' | 'chip' | 'pick' | 'goto' | 'gfold'
+				attr: 'sort' | 'chip' | 'pick' | 'goto' | 'gfold' | 'clear'
 			) =>
 				panels.onclick?.({
 					target: {
@@ -3117,6 +3140,38 @@ describe('nightjar ui Table', () => {
 		// Draft opened is no row's Last Build here, so none shows, though 31 stands in Pull request
 		s.click(defined(s.picks[1], 'Draft opened'), 'pick');
 		expect(ids()).not.toContain('31');
+	});
+
+	it('says when the filters match nothing, clears them from there, and counts what is on for the folded filters', async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		const table = await tableHtml();
+		expect(table).toContain(
+			'<p class="empty" data-none hidden>No Feature matches these filters. <button type="button" class="act" data-clear>Clear filters</button></p>'
+		);
+		expect(table).toContain(
+			'<div class="chips" role="group" aria-label="Standing"><span class="chips-label">Standing</span>'
+		);
+		const store: Record<string, string> = {};
+		const s = sandbox(page, store);
+		s.load();
+		expect(s.none.hidden).toBe(true);
+		expect(s.fon.textContent).toBe('none on');
+		// Merged and Failed together match no row
+		s.click(defined(s.chips[5], 'chip'), 'chip');
+		s.click(defined(s.picks[2], 'outcome button'), 'pick');
+		expect(s.rows().every((r) => r.hidden)).toBe(true);
+		expect(s.none.hidden).toBe(false);
+		expect(s.fon.textContent).toBe('2 on');
+		s.click({ dataset: { clear: '' } }, 'clear');
+		expect(s.rows().some((r) => r.hidden)).toBe(false);
+		expect(s.none.hidden).toBe(true);
+		expect(s.fon.textContent).toBe('none on');
+		expect(JSON.parse(store['nightjar-table'] ?? '{}')).toMatchObject({
+			states: [],
+			outcome: 'any'
+		});
 	});
 
 	it('ignores a stored outcome it does not know, and one stored by an older page', async () => {
@@ -4424,6 +4479,71 @@ describe('nightjar ui guidance and links', () => {
 		});
 		// its Build was Handed back, but nothing on the pull request waits on the person
 		expect(line((await get('/')).text)).not.toContain(' data-look');
+	});
+
+	it('puts a Feature in Pull request whose latest Build Failed in Your move, under the Cause its Logbook gives, as the Fleet counts it', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm run check',
+				allowedCommands: ['npm run check']
+			})
+		);
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Twelve',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		const book = fileLogbook(root);
+		const note = (minute: number, decision: Decision) =>
+			book.write({
+				at: new Date(at.getTime() - (60 - minute) * 60_000).toISOString(),
+				feature: '12',
+				...decision
+			});
+		note(0, {
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/12-x',
+			base: 'main',
+			workflow: null
+		});
+		note(10, { kind: 'pullOpened', url: pull.url, created: true });
+		// a Feedback round on the draft whose run was lost before it wrote an end: Stranded, a Failed Build
+		note(20, {
+			kind: 'buildStarted',
+			by: 'feedback',
+			asked: 'r-1',
+			branch: 'factory/12-x',
+			base: 'main',
+			workflow: null
+		});
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'] });
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		const line = (page: string) =>
+			/<tr class="fline"[^>]*data-feature="12"[^>]*>/.exec(page)?.[0] ?? '';
+		await vi.waitFor(async () => {
+			expect(line((await get('/')).text)).toContain('data-standing="pull"');
+		});
+		const page = (await get('/')).text;
+		expect(line(page)).toContain(' data-look');
+		// Today's Your move holds it too, under its Cause, and the header counts it
+		const yours = /<section class="band" data-band="yours".*?<\/section>/s.exec(page)?.[0] ?? '';
+		expect(yours).toContain('<article class="yrow" data-id="12" data-cause="stranded"');
+		expect(page).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
 	});
 
 	it('counts no move of the person while nothing waits on them', async () => {
@@ -8299,7 +8419,9 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '272')).toContain(
 			'</ol><span class="steprun" aria-hidden="true">Review now</span>'
 		);
-		expect(rowOf(page, '272')).not.toContain('steprun');
+		// the Table's row names it in its Progress words, as the eggs count the Tickets
+		expect(rowOf(page, '272')).toContain('<span class="steprun">Review now</span></p>');
+		expect(rowOf(page, '7')).not.toContain('steprun');
 		// a finished build names none
 		expect(cardOf(page, '7')).toContain('<ol class="stepsbar"');
 		expect(cardOf(page, '7')).not.toContain('segname');
@@ -8530,7 +8652,9 @@ describe('nightjar ui Steps bar', () => {
 		line('7', 'build', 'a', 'built');
 		pulled('7');
 		const page = panels();
-		expect(tableOf(page).startsWith('<div class="filters">')).toBe(true);
+		expect(tableOf(page)).toMatch(
+			/^<button type="button" class="act ffold" data-ffold[^>]*>Filters <span data-fon>none on<\/span><\/button><div class="filters"/
+		);
 		expect(page).not.toContain('stepslegend');
 		const article = readFileSync('docs/articles/ui.md', 'utf8');
 		for (const word of [
@@ -8630,14 +8754,16 @@ describe('a pull request’s facts on every view', () => {
 			undefined,
 			code
 		);
-		const chip = /<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/;
-		const table =
-			page.split('<div class="table">')[1]?.split('<tr data-state="pull"')[1]?.split('</tr>')[0] ??
-			'';
+		const mark = /<span class="pf cf">(<svg class="fm"[^]*?<\/svg>)/;
+		const table = page.split('<div class="table">')[1] ?? '';
+		const head = table.split('data-group="pull"')[1]?.split('</tr>')[0] ?? '';
+		const row = table.split('<tr data-state="pull"')[1]?.split('</tr>')[0] ?? '';
 		const fleet = page.split('<tr class="fline" ')[1]?.split('</tr>')[0] ?? '';
-		const onTable = chip.exec(table)?.[0];
+		// the Table's Pull request head counts it by the chip's mark; its row, the person's move, names the conflict as its Cause
+		const onTable = mark.exec(head)?.[1];
 		expect(onTable).toBeDefined();
-		expect(chip.exec(fleet)?.[0]).toBe(onTable);
+		expect(mark.exec(fleet)?.[1]).toBe(onTable);
+		expect(row).toContain('<b class="causelabel">Merge conflict</b>');
 	});
 
 	// a Fleet line's Standing cell, by its Feature
@@ -8656,7 +8782,7 @@ describe('a pull request’s facts on every view', () => {
 		const page = renderPanels(root, view, NO_LINKS, undefined, false, undefined, code);
 		// with no Tracker read the page does not know its Signal, so its open draft places it
 		expect(standingCell(page, '7')).toMatch(
-			/^<td class="col-state"><span class="sword">Pull request<\/span>(?: <span class="pfs">[^]*?<\/span>)? <small class="sreason">· its draft is open and nothing waits on it<\/small>/
+			/^<td class="col-state"><span class="sword">(?:Pull request|<a class="ext"[^>]*>Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>)<\/span>(?: <span class="pfs">[^]*?<\/span>)? <small class="sreason">· its draft is open and nothing waits on it<\/small>/
 		);
 	});
 
@@ -8694,7 +8820,7 @@ describe('a pull request’s facts on every view', () => {
 		const view = readFactory(root, { alive: () => true, now: () => at });
 		const page = renderPanels(root, view, NO_LINKS, tracker, false, undefined, code);
 		expect(standingCell(page, '7')).toMatch(
-			/<span class="sword">Pull request<\/span>(?: <span class="pfs">[^]*?<\/span>)? <small class="sreason">· it carries needs a person and its pull request is open<\/small>/
+			/<span class="sword">(?:Pull request|<a class="ext"[^>]*>Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>)<\/span>(?: <span class="pfs">[^]*?<\/span>)? <small class="sreason">· it carries needs a person and its pull request is open<\/small>/
 		);
 		expect(standingCell(page, '8')).toBe(
 			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)</small></td>'
@@ -8996,6 +9122,16 @@ describe('nightjar ui Workflow template page', () => {
 		expect(page).toContain('<title>nightjar: security template</title>');
 		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
 		expect(page).toContain('<h1>security</h1> <span class="wf-pill">template</span>');
+	});
+
+	it('draws the Changelog in the page’s shell, with the Changelog marked in the sidebar, its title, its ? button and What’s new', () => {
+		const page = changelogPage(NO_LINKS, undefined, '# Changelog\n\nWhat each release added.\n');
+		expect(page).toContain('<title>nightjar: Changelog</title>');
+		expect(page).toMatch(/<li><a href="\/changelog" data-running="[^"]+" aria-current="page">/);
+		expect(page).toContain('<li><a href="/workflows">Workflows</a></li>');
+		expect(page).toContain('popovertarget="how-changelog"');
+		expect(page).toContain('There are no entries yet.');
+		expect(page).toContain("'nightjar-seen-version'");
 	});
 
 	it('answers 404 with the way back to the templates for a name Nightjar ships no template by', async () => {

@@ -28,6 +28,7 @@ const INDEX =
 
 const docs = (run: string) => ({
 	'README.md': '# Nightjar\n\n## Install\n\nnpm i\n',
+	'CHANGELOG.md': '# Changelog\n\nWhat changed.\n',
 	'docs/ticket-contract.md': '# The Ticket contract\n\n## Acceptance criteria\n',
 	'docs/articles/README.md': INDEX,
 	'docs/articles/install.md': '# Install\n\n## Node\n\nThen [run it](run.md#the-page).\n',
@@ -45,6 +46,7 @@ describe('buildSite', () => {
 			'install/index.html',
 			'run/index.html',
 			'ticket-contract/index.html',
+			'changelog/index.html',
 			'404.html',
 			'search.json',
 			'search.js'
@@ -71,7 +73,8 @@ describe('buildSite', () => {
 			['The page', 'run/#the-page'],
 			['Deeper', 'run/#deeper'],
 			['The Ticket contract', 'ticket-contract/'],
-			['Acceptance criteria', 'ticket-contract/#acceptance-criteria']
+			['Acceptance criteria', 'ticket-contract/#acceptance-criteria'],
+			['Changelog', 'changelog/']
 		]);
 	});
 
@@ -261,6 +264,7 @@ describe('terms', () => {
 	const INDEXED =
 		'# The guide\n\nA Feature is work.\n\n## Get started\n\n- [Words](words.md)\n- [Run it](run.md)\n';
 	const files = {
+		'CHANGELOG.md': '# Changelog\n',
 		'docs/articles/README.md': INDEXED,
 		'docs/articles/words.md':
 			'# Words\n\n## The work\n\n- **Feature**: one piece of work.\n- **Go**: the Signal that says "build this" to a Feature.\n',
@@ -313,6 +317,249 @@ describe('terms', () => {
 		const plain = buildSite(repo(docs('# Run it\n\n## The page\n\nGive the Feature the Go.\n')));
 		expect(pageAt(plain, 'run/index.html')).not.toContain('class="term"');
 		expect(plain.map((p) => p.path)).not.toContain('terms.js');
+	});
+});
+
+describe('the Changelog', () => {
+	const run = '# Run it\n\n## The page\n';
+	const log = (...entries: string[]) => `# Changelog\n\nWhat changed.\n\n${entries.join('\n')}`;
+	// an entry with a lead and one sentence after it, its version line where one is given
+	const entry = (date: string, kind: string, name: string, version?: string, extra = '') =>
+		`## ${date} — ${kind} — ${name}\n\n${version === undefined ? '' : `Version: ${version}\n\n`}Lead of ${name}.\n\nA sentence of the rest.${extra}\n`;
+	const build = (changelog: string) => buildSite(repo({ ...docs(run), 'CHANGELOG.md': changelog }));
+	const idsOf = (page: string) => [...page.matchAll(/<h[23] id="([^"]+)"/g)].map((m) => m[1]);
+
+	it('writes a page with its title and no entry for an empty Changelog', () => {
+		const page = pageAt(build('# Changelog\n\nWhat changed.\n'), 'changelog/index.html');
+		expect(page).toContain('<title>Changelog · Nightjar</title>');
+		expect(page).toContain('<h1>Changelog</h1>');
+		expect(page).toContain('<p>Nothing is listed yet.</p>');
+		expect(page).not.toContain('<article');
+		expect(page).not.toContain('<section');
+	});
+
+	it('groups entries Unreleased only, each entry at its anchor with its parts', () => {
+		const page = pageAt(
+			build(
+				log(
+					entry(
+						'2026-12-11',
+						'Added',
+						'The Changelog',
+						undefined,
+						'\n\nFeature: #1086. Decision: `docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`.'
+					)
+				)
+			),
+			'changelog/index.html'
+		);
+		expect(idsOf(page)).toEqual(['unreleased', '2026-12-11-the-changelog']);
+		expect(page).toContain(
+			'<h2 id="unreleased" aria-label="Unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to Unreleased">#</a></h2>'
+		);
+		expect(page).toContain('<span class="kind kind-added">Added</span>');
+		expect(page).toContain(
+			'<h3 id="2026-12-11-the-changelog" aria-label="The Changelog">The Changelog<a class="anchor" href="#2026-12-11-the-changelog" aria-label="Link to The Changelog">#</a></h3>'
+		);
+		expect(page).toContain('<time datetime="2026-12-11">2026-12-11</time>');
+		expect(page).toContain('<p class="lead">Lead of The Changelog.</p>');
+		expect(page).toContain('<p>A sentence of the rest.</p>');
+		expect(page).toContain(
+			'<p class="pointer">Feature: <a href="https://github.com/nonameolsson/nightjar/issues/1086">#1086</a>. Decision: <code>docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md</code>.</p>'
+		);
+		expect(page.match(/<article/g)).toHaveLength(1);
+	});
+
+	it('groups two versions newest first, Unreleased above them, each entry under its own', () => {
+		const page = pageAt(
+			build(
+				log(
+					entry('2026-12-14', 'Fixed', 'A fix'),
+					entry('2026-12-11', 'Added', 'The Changelog', '0.11.0'),
+					entry('2026-12-01', 'Improved', 'Older work', '0.9.0'),
+					entry('2026-11-20', 'Added', 'Oldest work', '0.9.0')
+				)
+			),
+			'changelog/index.html'
+		);
+		expect(idsOf(page)).toEqual([
+			'unreleased',
+			'2026-12-14-a-fix',
+			'v0-11-0',
+			'2026-12-11-the-changelog',
+			'v0-9-0',
+			'2026-12-01-older-work',
+			'2026-11-20-oldest-work'
+		]);
+		expect(page).toContain(
+			'<h2 id="v0-11-0" aria-label="0.11.0">0.11.0<a class="anchor" href="#v0-11-0"'
+		);
+		expect(page).toContain('<span class="kind kind-fixed">Fixed</span>');
+		expect(page).toContain('<span class="kind kind-improved">Improved</span>');
+		// the sidebar's column of headings lists the releases
+		expect(page).toContain(
+			'<nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#unreleased">Unreleased</a></li><li><a href="#v0-11-0">0.11.0</a></li><li><a href="#v0-9-0">0.9.0</a></li></ul></nav>'
+		);
+	});
+
+	it('links the page from the sidebar of every page, marked on its own', () => {
+		const pages = build(log(entry('2026-12-11', 'Added', 'The Changelog')));
+		for (const p of pages.filter(
+			(q) => q.path.endsWith('index.html') && q.path !== 'changelog/index.html'
+		))
+			expect(p.html).toContain(
+				`<ul class="more"><li><a href="${p.path === 'index.html' ? '' : '../'}changelog/">Changelog</a></li></ul>`
+			);
+		expect(pageAt(pages, 'changelog/index.html')).toContain(
+			'<ul class="more"><li><a href="../changelog/" aria-current="page">Changelog</a></li></ul>'
+		);
+	});
+
+	it('puts each entry in the search index as a result of its own, by its name', () => {
+		const pages = build(
+			log(
+				entry('2026-12-14', 'Fixed', 'A fix'),
+				entry('2026-12-11', 'Added', 'The Changelog', '0.11.0')
+			)
+		);
+		const found = z
+			.array(z.object({ kind: z.string(), text: z.string(), article: z.string(), url: z.string() }))
+			.parse(JSON.parse(pageAt(pages, 'search.json')));
+		expect(found.filter((e) => e.article === 'Changelog')).toEqual([
+			{ kind: 'title', text: 'Changelog', article: 'Changelog', url: 'changelog/' },
+			{ kind: 'heading', text: 'A fix', article: 'Changelog', url: 'changelog/#2026-12-14-a-fix' },
+			{
+				kind: 'heading',
+				text: 'The Changelog',
+				article: 'Changelog',
+				url: 'changelog/#2026-12-11-the-changelog'
+			}
+		]);
+	});
+
+	it('resolves a link in an entry as an Article does: to a page, or to a file on GitHub', () => {
+		const html = pageAt(
+			build(
+				log(
+					entry(
+						'2026-12-11',
+						'Added',
+						'The Changelog',
+						undefined,
+						' See [Install](docs/articles/install.md#node), [the guide](docs/articles/README.md) and [the contract](docs/ticket-contract.md).'
+					)
+				)
+			),
+			'changelog/index.html'
+		);
+		expect(html).toContain('<a href="../install/#node">Install</a>');
+		expect(html).toContain('<a href="../">the guide</a>');
+		expect(html).toContain('<a href="../ticket-contract/">the contract</a>');
+	});
+
+	it('fails a link in an entry to a file that does not exist, with CHANGELOG.md and its line', () => {
+		expect(() =>
+			build(
+				log(entry('2026-12-11', 'Added', 'The Changelog', undefined, ' See [gone](docs/gone.md).'))
+			)
+		).toThrow('CHANGELOG.md:9: a link to docs/gone.md, which does not exist');
+		expect(() =>
+			build(
+				log(
+					entry(
+						'2026-12-11',
+						'Added',
+						'The Changelog',
+						undefined,
+						' See [Node](docs/articles/install.md#nope).'
+					)
+				)
+			)
+		).toThrow('CHANGELOG.md:9: a link to docs/articles/install.md#nope');
+	});
+
+	it('fails an entry out of form with its line, and a repo with no CHANGELOG.md', () => {
+		expect(() => build(log('## Added — The Changelog\n\nA lead.\n\nOne more.\n'))).toThrow(
+			"CHANGELOG.md:5: an entry's heading is"
+		);
+		const without: Record<string, string> = { ...docs(run) };
+		delete without['CHANGELOG.md'];
+		expect(() => buildSite(repo(without))).toThrow('CHANGELOG.md:1: no CHANGELOG.md');
+	});
+
+	it('is no Article where the index lists it, and has one sidebar link', () => {
+		const pages = buildSite(
+			repo({
+				...docs(run),
+				'docs/articles/README.md': `${INDEX}\n## Help\n\n- [Changelog](../../CHANGELOG.md): you want what changed\n`
+			})
+		);
+		expect(pages.map((p) => p.path).filter((p) => p.includes('hangelog'))).toEqual([
+			'changelog/index.html'
+		]);
+		const home = pageAt(pages, 'index.html');
+		const side = /<aside class="sidebar">(.*?)<\/aside>/s.exec(home)?.[1] ?? 'none';
+		expect(side.match(/changelog\//g)).toHaveLength(1);
+		expect(side).not.toContain('<p class="group">Help</p>');
+		// the index's own list links it as the page
+		expect(home).toContain('<a href="changelog/">Changelog</a>');
+		const found = z
+			.array(
+				z.object({
+					kind: z.string(),
+					text: z.string(),
+					article: z.string(),
+					url: z.string(),
+					when: z.string().optional()
+				})
+			)
+			.parse(JSON.parse(pageAt(pages, 'search.json')));
+		expect(found).toContainEqual({
+			kind: 'title',
+			text: 'Changelog',
+			article: 'Changelog',
+			url: 'changelog/',
+			when: 'you want what changed'
+		});
+	});
+
+	it("marks its title and every entry `help` where the index lists it in the Help group, as an Article's lines are", () => {
+		// the `help` of each line of the Changelog in search.json: its title, then its two entries
+		const search = (index: string) => {
+			const pages = buildSite(
+				repo({
+					...docs(run),
+					'CHANGELOG.md': log(
+						entry('2026-12-14', 'Fixed', 'A fix'),
+						entry('2026-12-11', 'Added', 'The Changelog')
+					),
+					'docs/articles/README.md': index
+				})
+			);
+			return z
+				.array(z.object({ article: z.string(), help: z.boolean().optional() }))
+				.parse(JSON.parse(pageAt(pages, 'search.json')))
+				.filter((e) => e.article === 'Changelog')
+				.map((e) => e.help);
+		};
+		expect(
+			search(`${INDEX}\n## Help\n\n- [Changelog](../../CHANGELOG.md): you want what changed\n`)
+		).toEqual([true, true, true]);
+		expect(
+			search(`${INDEX}\n## Other\n\n- [Changelog](../../CHANGELOG.md): you want it\n`)
+		).toEqual([undefined, undefined, undefined]);
+	});
+
+	it('refuses an Article that would have its page', () => {
+		expect(() =>
+			buildSite(
+				repo({
+					...docs(run),
+					'docs/articles/README.md': `${INDEX}- [Changelog](changelog.md)\n`,
+					'docs/articles/changelog.md': '# Changelog\n'
+				})
+			)
+		).toThrow("docs/articles/README.md:13: changelog.md would have the Changelog's page");
 	});
 });
 

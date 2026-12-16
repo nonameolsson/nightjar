@@ -31,6 +31,15 @@ describe('the feature skill of the nightjar plugin', () => {
 		expect(text).not.toMatch(/\/[a-z]+-[a-z-]+|Skill tool|invoke the/i);
 	});
 
+	it('finds its runner before its first command, global or local', () => {
+		const text = readFileSync(SKILL, 'utf8');
+		const rule = text.indexOf('## The runner');
+		expect(rule).toBeGreaterThan(-1);
+		expect(rule).toBeLessThan(text.indexOf('## 1. Read the repo'));
+		expect(text).toContain('`command -v nightjar`');
+		expect(text).toContain('`npx --no-install nightjar`');
+	});
+
 	it('can start from existing Tracker issues and replace them', () => {
 		const text = readFileSync(SKILL, 'utf8');
 		expect(text).toMatch(/^description: .*existing issues/m);

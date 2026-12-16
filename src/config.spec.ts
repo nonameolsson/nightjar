@@ -53,6 +53,17 @@ const refusal = (): string => {
 };
 
 describe('loadConfig', () => {
+	it('names a number out of range with the value it has and the value to set', () => {
+		write({ ...VALID, review: { fixRounds: 10 } });
+		expect(refusal()).toBe(
+			'factory.json: review.fixRounds: 10 is too big; it can be at most 5, so set it to 5 or less'
+		);
+		write({ ...VALID, pullChecks: { fixRounds: 0 } });
+		expect(refusal()).toBe(
+			'factory.json: pullChecks.fixRounds: 0 is too small; it must be at least 1, so set it to 1 or more'
+		);
+	});
+
 	it('reads the plugin directories of plugins', () => {
 		write({ ...VALID, plugins: ['.claude'] });
 		expect(loadConfig(root).plugins).toEqual(['.claude']);
@@ -793,7 +804,97 @@ describe('sources', () => {
 		one({ type: 'schedule', template: 't' });
 		expect(refusal()).toMatch(/^factory\.json: sources\.a\.cron: missing: /m);
 		one({ type: 'webhook', template: 't', cron: '@daily' });
-		expect(refusal()).toMatch(/^factory\.json: sources\.a\.cron: only a schedule or a botPulls/m);
+		expect(refusal()).toMatch(
+			/^factory\.json: sources\.a\.cron: only a schedule, a botPulls or an alertmanager/m
+		);
+	});
+
+	describe('an alertmanager Source', () => {
+		const ALERTS = {
+			type: 'alertmanager',
+			url: 'https://grafana.example.com/api/alertmanager/abc123',
+			tokenEnv: 'GRAFANA_TOKEN',
+			cron: '*/5 * * * *',
+			receiver: 'critical',
+			matchers: ['namespace="shop"', 'namespace!~"preview-.*"'],
+			template: 'alertmanager',
+			maxPerDay: 2,
+			go: true,
+			owner: 'o'
+		};
+
+		it('loads with its url, tokenEnv, cron, receiver and matchers as written', () => {
+			one(ALERTS);
+			expect(loadConfig(root).sources?.a).toEqual(ALERTS);
+		});
+
+		it('loads with a receiver alone, or matchers alone', () => {
+			const { matchers: _m, ...receiverOnly } = ALERTS;
+			one(receiverOnly);
+			expect(loadConfig(root).sources?.a).toEqual(receiverOnly);
+			const { receiver: _r, ...matchersOnly } = ALERTS;
+			one(matchersOnly);
+			expect(loadConfig(root).sources?.a).toEqual(matchersOnly);
+		});
+
+		it('refuses one with neither a receiver nor matchers, so it never takes every alert', () => {
+			const { receiver: _r, matchers: _m, ...neither } = ALERTS;
+			one(neither);
+			expect(refusal()).toMatch(
+				/^factory\.json: sources\.a\.receiver: missing: an alertmanager Source names a receiver, matchers, or both/m
+			);
+			one({ ...neither, matchers: [] });
+			expect(refusal()).toMatch(/^factory\.json: sources\.a\.matchers: /m);
+		});
+
+		it('refuses one with a key, as its key is the alert group', () => {
+			one({ ...ALERTS, key: 'labels.alertname' });
+			expect(refusal()).toMatch(/^factory\.json: sources\.a\.key: .*take key off/m);
+		});
+
+		it('refuses one missing its url, its tokenEnv or its cron time', () => {
+			const { url: _u, ...noUrl } = ALERTS;
+			one(noUrl);
+			expect(refusal()).toMatch(/^factory\.json: sources\.a\.url: missing: /m);
+			const { tokenEnv: _t, ...noToken } = ALERTS;
+			one(noToken);
+			expect(refusal()).toMatch(/^factory\.json: sources\.a\.tokenEnv: missing: /m);
+			const { cron: _c, ...noCron } = ALERTS;
+			one(noCron);
+			expect(refusal()).toMatch(/^factory\.json: sources\.a\.cron: missing: /m);
+		});
+
+		it('refuses a url that is no http address, holds a query, or holds a user and password', () => {
+			for (const url of [
+				'grafana.example.com',
+				'ftp://grafana.example.com',
+				'https://grafana.example.com/api/alertmanager/abc123?x=1',
+				'https://viewer:pass@grafana.example.com'
+			]) {
+				one({ ...ALERTS, url });
+				expect(refusal()).toMatch(/^factory\.json: sources\.a\.url: /m);
+			}
+		});
+
+		it('refuses a tokenEnv that is no variable name', () => {
+			one({ ...ALERTS, tokenEnv: 'GRAFANA TOKEN' });
+			expect(refusal()).toMatch(/^factory\.json: sources\.a\.tokenEnv: not a valid variable name/m);
+		});
+
+		it('keeps url, tokenEnv, receiver and matchers to an alertmanager Source', () => {
+			const schedule = { type: 'schedule', cron: '@daily', template: 't' };
+			for (const [key, value] of Object.entries({
+				url: ALERTS.url,
+				tokenEnv: ALERTS.tokenEnv,
+				receiver: ALERTS.receiver,
+				matchers: ALERTS.matchers
+			})) {
+				one({ ...schedule, [key]: value });
+				expect(refusal()).toMatch(
+					new RegExp(`^factory\\.json: sources\\.a\\.${key}: only an alertmanager Source`, 'm')
+				);
+			}
+		});
 	});
 
 	it('loads a botPulls Source with its branch prefixes and cron time', () => {

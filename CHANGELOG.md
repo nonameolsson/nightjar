@@ -1,0 +1,11 @@
+# Changelog
+
+What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
+
+## 2026-12-16 — Added — The Changelog
+
+See what each release of Nightjar added, improved and fixed, on the docs site and in `nightjar ui`.
+
+You open it from the Changelog link in the sidebar of `nightjar ui`. After you upgrade, that link is marked New until you open it, and the entries of the releases you have not seen are marked New there.
+
+Feature: #1086. Decision: `docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`.

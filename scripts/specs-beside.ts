@@ -30,6 +30,8 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 		'#612 only dropped the `recorded` field from RunRepos.reach; recordedRepos still serves known() and the ledger read, and the decision moved to manyRepos, held by src/repo-line.spec.ts and src/many-repos.spec.ts.',
 	'src/limit.ts':
 		'#1214 added only the optional `LimitWarning.login` type; the wording and the standing of a reading are unchanged, and src/status.spec.ts (a run keeps only its own login’s readings) and src/run-banner.spec.ts (a Pause hides its window’s warning) hold the new behaviour.',
+	'src/adapters.ts':
+		'#768 added only the optional `Seams.alertmanager` type, which makeAdapters never reads: intake passes it to the alertmanager module, and src/intake.spec.ts and src/alertmanager.spec.ts hold what it carries.',
 	'src/proof.ts':
 		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
 };

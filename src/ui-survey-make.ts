@@ -1,5 +1,5 @@
 // The Survey tab's one write (docs/adr/0044): Make this the Feature, `POST /survey/make?survey=<name>&rank=<n>`, which makes a candidate's Feature file a Feature and its Tickets on the Tracker, as `nightjar create` would, with no Signal, so the Go stays with the person. The press names the Survey and the candidate's rank, never a file: the Feature file is read from the newest Survey file, and the Feature made is recorded there. The page refuses a press from another site before it calls this (`fromAnotherSite`, src/ui-fleet-actions.ts).
-import { ConfigError, loadConfig } from './config.js';
+import { CONFIG_FILE, ConfigError, loadConfig } from './config.js';
 import { featureWorkflow, makeFeature } from './create.js';
 import { readFeatureFile, type FeaturePlan } from './feature-file.js';
 import { why } from './say.js';
@@ -49,20 +49,20 @@ const refused = (status: number, said: string): MakeAnswer => ({
 	body: { ok: false, why: said }
 });
 
-// The candidate's Feature file as `nightjar create` reads it, with its Workflow line checked against factory.json; the words that refuse it otherwise.
+// The candidate's Feature file as `nightjar create` reads it, with its Workflow line checked against factory.json; the words that refuse it otherwise, which end saying nothing was made. A factory.json fault says to fix it and press again: each press reads factory.json afresh, so the fix needs no restart.
 export function candidatePlan(root: string, featureFile: string): FeaturePlan | string {
 	let plan: FeaturePlan;
 	try {
 		plan = readFeatureFile(featureFile);
 	} catch (fault) {
-		return `its Feature file is one nightjar create refuses: ${why(fault).split('\n').join('; ')}`;
+		return `its Feature file is one nightjar create refuses: ${why(fault).split('\n').join('; ')}, so nothing was made`;
 	}
 	try {
 		const workflow = featureWorkflow(loadConfig(root), plan.feature.body);
-		if ('fault' in workflow) return workflow.fault;
+		if ('fault' in workflow) return `${workflow.fault}, so nothing was made`;
 	} catch (fault) {
 		if (!(fault instanceof ConfigError)) throw fault;
-		return fault.message;
+		return `${fault.message.split('\n').join('; ')}. Nothing was made: fix ${CONFIG_FILE} in ${root} and press again, with no restart`;
 	}
 	return plan;
 }
@@ -93,7 +93,7 @@ export async function makeCandidate(
 	if (d.presses.making.has(key))
 		return refused(409, 'a press is making this Feature already, so nothing more was made');
 	const plan = candidatePlan(d.root, candidate.featureFile);
-	if (typeof plan === 'string') return refused(409, `${plan}, so nothing was made`);
+	if (typeof plan === 'string') return refused(409, plan);
 	d.presses.making.add(key);
 	try {
 		let maker: FeatureMaker | string;

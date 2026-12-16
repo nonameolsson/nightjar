@@ -1,7 +1,8 @@
 {
 	"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",
 	"tracker": {
-		"type": "github"
+		"type": "github",
+		"reach": "owner"
 	},
 	"codeHost": {
 		"type": "github"
@@ -23,8 +24,8 @@
 	"model": "sonnet",
 	"effort": "high",
 	"plugins": [".claude"],
-	"conflicts": { "enabled": true },
-	"pullChecks": { "enabled": true },
+	"conflicts": { "enabled": true, "fixRounds": 3 },
+	"pullChecks": { "enabled": true, "fixRounds": 3 },
 	"review": { "enabled": true, "model": "opus" },
 	"tests": [
 		{
@@ -46,8 +47,27 @@
 			"owner": "nonameolsson"
 		}
 	},
-	"defaultWorkflow": "ui-evidence",
+	"defaultWorkflow": "release",
 	"workflows": {
+		"release": {
+			"prompt": "Build the Ticket as it asks.",
+			"serve": "npm run ui:dev",
+			"capture": {
+				"paths": ["/", "/features/264", "/sessions/dev"],
+				"changed": ["src/ui*.ts", "scripts/ui-dev*.ts"]
+			},
+			"steps": [
+				{
+					"name": "changelog",
+					"description": "Reads the Feature's diff and Tickets and adds its entry at the top of CHANGELOG.md, following docs/agents/changelog.md.",
+					"prompt": "Read docs/agents/changelog.md and follow it: read the Feature's diff and its Tickets, and add one entry at the top of CHANGELOG.md, dated today, with no Version: line, with `Feature: #<n>.` in its pointer line, where <n> is the Feature's number. When the Feature already has an entry in CHANGELOG.md, change nothing and say why in your final answer. When no entry is due, change nothing and end your final answer with one line `Changelog: none, <why>`, the reason in a few words: Nightjar commits that line, which the branch check reads as the excuse. Change no file but CHANGELOG.md.",
+					"point": "afterAllTickets",
+					"model": "sonnet",
+					"effort": "medium",
+					"budgetUsd": 2
+				}
+			]
+		},
 		"ui-evidence": {
 			"prompt": "Build the Ticket as it asks.",
 			"serve": "npm run ui:dev",
@@ -84,6 +104,15 @@
 					"until": "the critique's list is empty or only things a person must decide remain",
 					"maxRounds": 3,
 					"budgetUsd": 8
+				},
+				{
+					"name": "changelog",
+					"description": "Reads the Feature's diff and Tickets and adds its entry at the top of CHANGELOG.md, following docs/agents/changelog.md.",
+					"prompt": "Read docs/agents/changelog.md and follow it: read the Feature's diff and its Tickets, and add one entry at the top of CHANGELOG.md, dated today, with no Version: line, with `Feature: #<n>.` in its pointer line, where <n> is the Feature's number. When the Feature already has an entry in CHANGELOG.md, change nothing and say why in your final answer. When no entry is due, change nothing and end your final answer with one line `Changelog: none, <why>`, the reason in a few words: Nightjar commits that line, which the branch check reads as the excuse. Change no file but CHANGELOG.md.",
+					"point": "afterAllTickets",
+					"model": "sonnet",
+					"effort": "medium",
+					"budgetUsd": 2
 				}
 			]
 		}

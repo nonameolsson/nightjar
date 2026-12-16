@@ -1,0 +1,7 @@
+{
+	// Every page's What's new: the sidebar's New mark on the Changelog link, and the New entries on the Changelog (`WHATS_NEW_SCRIPT` in src/ui.ts): the version functions the server writes ahead of it, then its own closure.
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": ["whats-new-values.d.ts", "whats-new.ts"]
+}

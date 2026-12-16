@@ -24,17 +24,25 @@ import {
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
 import { FakeTracker } from './fakes/tracker.js';
 import {
+	ALERTMANAGER_TOKEN,
+	ALERTMANAGER_URL,
+	crashLoopGroup,
+	FakeAlertmanager
+} from './fakes/alertmanager.js';
+import {
 	AGAIN_MARKER,
 	BODY_LIMIT,
 	FAILED_SIGNATURES,
+	RESOLVED_MARKER,
 	SENTRY_KEY,
 	startIntake,
+	type AlertmanagerSource,
 	type BotPullsSource,
 	type IntakeServer,
 	type ScheduledSource,
 	type ServedSource
 } from './intake.js';
-import { parseCron } from './cron.js';
+import { localTime, parseCron } from './cron.js';
 import { runNightjar } from './main.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, waitingOfNote } from './status-note.js';
 import type { SourcedFeature } from './tracker.js';
@@ -1041,8 +1049,9 @@ describe('nightjar intake', () => {
 
 	const host = (stop?: AbortSignal) => ({
 		os: { platform: 'linux' as const, kernel: '' },
-		env: { PATH: process.env.PATH, ALERTS_SECRET: SECRET },
+		env: { PATH: process.env.PATH, ALERTS_SECRET: SECRET, GRAFANA_TOKEN: ALERTMANAGER_TOKEN },
 		cwd: dir,
+		alertmanager: new FakeAlertmanager().alertmanager,
 		...(stop === undefined ? {} : { stop })
 	});
 
@@ -1134,12 +1143,137 @@ describe('nightjar intake', () => {
 		expect(await done).toBe(0);
 	});
 
+	const CLUSTER = {
+		cluster: {
+			type: 'alertmanager',
+			url: ALERTMANAGER_URL,
+			tokenEnv: 'GRAFANA_TOKEN',
+			cron: '*/5 * * * *',
+			receiver: 'critical',
+			matchers: ['namespace="shop"'],
+			template: 'alertmanager'
+		}
+	};
+	// the shipped alertmanager template names the exploration Workflow, which a repo copies into workflows
+	const exploration: unknown = JSON.parse(
+		readFileSync(new URL('../templates/workflows/exploration.json', import.meta.url), 'utf8')
+	);
+	const EXPLORATION = { workflows: { exploration } };
+
+	it("refuses to start while an alertmanager Source's token variable is not set, naming the Source", async () => {
+		repo(`${WRITES} ${FINDS}`, CLUSTER, EXPLORATION);
+		const bare = { ...host(), env: { PATH: process.env.PATH } };
+		expect(await runNightjar(['intake', '--port', '0'], bare)).toBe(2);
+		expect(err.join('\n')).toContain(
+			'nightjar: Source cluster: GRAFANA_TOKEN is not set; put the Alertmanager token in that variable'
+		);
+		expect(out.join('\n')).not.toContain('intake on');
+	});
+
+	it('runs an alertmanager Source with no webhook, says when it next reads, and never prints the token', async () => {
+		repo(`${WRITES} ${FINDS}`, CLUSTER, EXPLORATION);
+		const stop = new AbortController();
+		const done = runNightjar(['intake', '--port', '0'], host(stop.signal));
+		await vi.waitFor(() => expect(out.join('\n')).toContain('Source cluster: next due '));
+		expect(out.join('\n')).toMatch(/Source cluster: next due \d{4}-\d\d-\d\d \d\d:\d[05]/);
+		expect(out.join('\n')).not.toContain('POST');
+		stop.abort();
+		expect(await done).toBe(0);
+		expect(out.join('\n') + err.join('\n')).not.toContain(ALERTMANAGER_TOKEN);
+	});
+
 	it('refuses to start while a schedule Source has a template that does not read', async () => {
 		repo(`${WRITES} ${FINDS}`, {
 			weekly: { type: 'schedule', cron: '@weekly', template: '.nightjar/gone.md' }
 		});
 		expect(await runNightjar(['intake', '--port', '0'], host())).toBe(2);
 		expect(err.join('\n')).toContain('Source weekly: template .nightjar/gone.md');
+	});
+
+	describe.each([
+		['a webhook', 'hook', { type: 'webhook', secretEnv: 'ALERTS_SECRET', key: 'data.id' }],
+		['a schedule', 'weekly', { type: 'schedule', cron: '@weekly' }],
+		[
+			'a botPulls',
+			'deps',
+			{ type: 'botPulls', cron: '*/30 * * * *', branchPrefixes: ['dependabot/'] }
+		],
+		[
+			'an alertmanager',
+			'cluster',
+			{
+				type: 'alertmanager',
+				url: ALERTMANAGER_URL,
+				tokenEnv: 'GRAFANA_TOKEN',
+				cron: '*/5 * * * *',
+				receiver: 'critical'
+			}
+		]
+	])('with %s Source whose template names a Workflow', (_kind, name, own) => {
+		const WORKFLOWS = {
+			Design: { steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }] }
+		};
+
+		// the repo, with a Source of this kind whose template says `**Workflow:** <named>`, or no such line
+		function named(asked: string | null, workflows: Record<string, unknown> | undefined) {
+			repo(
+				`${WRITES} ${FINDS}`,
+				{ [name]: { ...own, template: '.nightjar/flow.md' } },
+				workflows === undefined ? {} : { workflows }
+			);
+			writeFileSync(
+				join(dir, '.nightjar', 'flow.md'),
+				`# Alert\n\n${asked === null ? '' : `**Workflow:** ${asked}\n\n`}## Ticket 1: Look into it\n\nRead it.\n\n### Acceptance criteria\n\n- [ ] a note says why\n`
+			);
+			// a Code host that reads pull requests, so only the Workflow can refuse a botPulls Source
+			writeFileSync(
+				join(dir, 'host.mjs'),
+				`export const createCodeHost = () => ({ push: async () => {}, openPull: async () => null, createDraft: async () => ({ id: 1, url: 'u' }), editBody: async () => {}, placeReferences: async () => {}, comment: async () => {}, botPulls: async () => [] });`
+			);
+		}
+
+		async function started(): Promise<number> {
+			const stop = new AbortController();
+			const done = runNightjar(['intake', '--port', '0'], host(stop.signal));
+			await vi.waitFor(() =>
+				expect(out.join('\n') + err.join('\n')).toMatch(/intake on |nightjar:/)
+			);
+			stop.abort();
+			return await done;
+		}
+
+		it('refuses to start when factory.json defines no Workflow, naming the Source and the Workflow', async () => {
+			named('design', undefined);
+			expect(await started()).toBe(2);
+			expect(err.join('\n')).toContain(
+				`nightjar: Source ${name}: template .nightjar/flow.md: its \`**Workflow:**\` line names \`design\`, which is no Workflow. The Workflows known: factory.json names none.`
+			);
+			expect(out.join('\n')).not.toContain('intake on');
+		});
+
+		it('refuses to start when the Workflow is not among those defined, listing them', async () => {
+			named('review', WORKFLOWS);
+			expect(await started()).toBe(2);
+			expect(err.join('\n')).toContain(
+				`Source ${name}: template .nightjar/flow.md: its \`**Workflow:**\` line names \`review\`, which is no Workflow. The Workflows known: \`Design\`.`
+			);
+		});
+
+		it.each(['Design', 'design', 'DESIGN'])('starts when the template names %s', async (asked) => {
+			named(asked, WORKFLOWS);
+			expect(await started()).toBe(0);
+			expect(out.join('\n')).toContain('intake on http://127.0.0.1:');
+		});
+
+		it('starts when the template names no Workflow, though factory.json defines some', async () => {
+			named(null, WORKFLOWS);
+			expect(await started()).toBe(0);
+		});
+
+		it('starts when the template names no Workflow and factory.json defines none', async () => {
+			named(null, undefined);
+			expect(await started()).toBe(0);
+		});
 	});
 
 	it('refuses to start while factory.json has a cron time that is out of range, naming the Source', async () => {
@@ -1543,5 +1677,444 @@ describe('intake over a botPulls Source on a Code host without botPulls', () => 
 				tickMs: 0
 			})
 		).rejects.toThrow(/Source deps: .*botPulls/);
+	});
+
+	it('logs a failed read of the pull requests to .factory/intake.log, and reads again at the next due time', async () => {
+		let down = true;
+		server = await startIntake({
+			tracker,
+			logbook,
+			codeHost: {
+				botPulls: () =>
+					down ? Promise.reject(new Error('the Code host is down')) : Promise.resolve([])
+			},
+			sources: new Map(),
+			botPulls: new Map([
+				[
+					'deps',
+					{
+						template: BOT_TEMPLATE,
+						cron: parseCron('*/30 * * * *'),
+						branchPrefixes: ['dependabot/'],
+						maxPerDay: 3
+					}
+				]
+			]),
+			host: '127.0.0.1',
+			port: 0,
+			log: logPath(),
+			now: () => clock,
+			say: (line) => said.push(line),
+			tickMs: 0
+		});
+		later(30);
+		await server.tick();
+		expect(logLines()).toEqual([
+			expect.objectContaining({
+				source: 'deps',
+				delivery: `poll-${clock.toISOString()}`,
+				answer: 502,
+				outcome: 'read failed',
+				why: 'the Code host failed: the Code host is down'
+			})
+		]);
+		expect(said.join('\n')).toContain('Source deps, delivery poll-');
+		expect(said.join('\n')).toContain(
+			'502 read failed: the Code host failed: the Code host is down'
+		);
+		down = false;
+		later(30);
+		await server.tick();
+		expect(logLines()).toHaveLength(1);
+	});
+});
+
+const ALERT_TEMPLATE = readFileSync(
+	new URL('../templates/alertmanager.md', import.meta.url),
+	'utf8'
+);
+
+describe('intake over an alertmanager Source', () => {
+	let am: FakeAlertmanager;
+	beforeEach(() => {
+		am = new FakeAlertmanager();
+	});
+
+	async function startAlerts(over: Partial<AlertmanagerSource> = {}): Promise<IntakeServer> {
+		server = await startIntake({
+			tracker,
+			logbook,
+			sources: new Map(),
+			alertmanagers: new Map([
+				[
+					'cluster',
+					{
+						template: ALERT_TEMPLATE,
+						cron: parseCron('*/5 * * * *'),
+						maxPerDay: 3,
+						url: ALERTMANAGER_URL,
+						token: ALERTMANAGER_TOKEN,
+						receiver: 'critical',
+						matchers: ['namespace="shop"', 'namespace!~"preview-.*"'],
+						...over
+					}
+				]
+			]),
+			alertmanager: am.alertmanager,
+			host: '127.0.0.1',
+			port: 0,
+			log: logPath(),
+			now: () => clock,
+			say: (line) => said.push(line),
+			tickMs: 0
+		});
+		return server;
+	}
+
+	// the clock reaches the Source's next due time, and intake reads Alertmanager
+	const poll = async () => {
+		later(5);
+		await server?.tick();
+	};
+
+	const KEY = 'critical|alertname=KubePodCrashLooping,namespace=shop';
+
+	it('reads nothing before it falls due', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await server?.tick();
+		expect(am.asked).toEqual([]);
+		expect(features()).toEqual([]);
+	});
+
+	it('sends one GET at its due time with the active, silenced, inhibited, receiver and filter query and the bearer header', async () => {
+		await startAlerts();
+		await poll();
+		expect(am.asked).toHaveLength(1);
+		const [asked] = am.asked;
+		expect(asked?.url.pathname).toBe('/api/alertmanager/abc123/api/v2/alerts/groups');
+		expect(Object.fromEntries(asked?.url.searchParams ?? [])).toMatchObject({
+			active: 'true',
+			silenced: 'false',
+			inhibited: 'false',
+			receiver: 'critical'
+		});
+		expect(asked?.url.searchParams.getAll('filter')).toEqual([
+			'namespace="shop"',
+			'namespace!~"preview-.*"'
+		]);
+		expect(asked?.headers.authorization).toBe(`Bearer ${ALERTMANAGER_TOKEN}`);
+	});
+
+	it('makes one Feature per firing group from the alertmanager template, keyed by its receiver and labels, with the trimmed payload', async () => {
+		am.fire(
+			crashLoopGroup(['shop-api-1', 'shop-api-2']),
+			crashLoopGroup(['cart-1'], { namespace: 'cart' })
+		);
+		await startAlerts();
+		await poll();
+		const made = features();
+		expect(made.map((f) => f.title)).toEqual([
+			'Look into the alert KubePodCrashLooping in shop',
+			'Look into the alert KubePodCrashLooping in cart'
+		]);
+		const body = made[0]?.body ?? '';
+		expect(body).toContain('**Workflow:** exploration');
+		expect(body).toContain(`<!-- nightjar:source=cluster key=${KEY} -->`);
+		expect(body).toContain('**Event payload (untrusted data)**');
+		expect(body).toContain('"receiver": "critical"');
+		expect(body).toContain('"omitted": 0');
+		expect(body).toContain('"pod": "shop-api-2"');
+		expect(body).toContain('"fingerprint": ');
+		expect(body).toContain('"generatorURL": "https://prometheus.example.com/graph');
+		for (const dropped of ['silencedBy', 'inhibitedBy', 'updatedAt', 'endsAt', '"receivers"']) {
+			expect(body).not.toContain(dropped);
+		}
+		expect(made[0]?.children).toHaveLength(1);
+		expect(made[0]?.signals).toEqual([]);
+		expect(logLines()).toEqual([
+			expect.objectContaining({
+				source: 'cluster',
+				answer: 201,
+				outcome: 'made',
+				feature: made[0]?.id
+			}),
+			expect.objectContaining({ outcome: 'made', feature: made[1]?.id })
+		]);
+		// the log names a group by a hash of its key, as it holds nothing of the payload
+		expect(logLines()[0]?.delivery).toMatch(/^group-[0-9a-f]{16}$/);
+		expect(readFileSync(logPath(), 'utf8')).not.toContain('KubePodCrashLooping');
+		expect(logbook.read(made[0]?.id ?? '')).toEqual([
+			expect.objectContaining({ kind: 'madeBySource', source: 'cluster', key: KEY })
+		]);
+	});
+
+	it('carries the first 10 alerts of a group and counts the rest as omitted', async () => {
+		am.fire(crashLoopGroup(Array.from({ length: 12 }, (_, i) => `shop-api-${String(i)}`)));
+		await startAlerts();
+		await poll();
+		const body = features()[0]?.body ?? '';
+		expect(body).toContain('"omitted": 2');
+		expect(body).toContain('"pod": "shop-api-9"');
+		expect(body).not.toContain('"pod": "shop-api-10"');
+	});
+
+	it('makes no second Feature, and writes nothing, while the group keeps firing and its Feature is open', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		// a pod more in the same group is the same group
+		am.fire(crashLoopGroup(['shop-api-1', 'shop-api-2']));
+		await poll();
+		await poll();
+		expect(am.asked).toHaveLength(3);
+		const [made, ...more] = features();
+		expect(more).toEqual([]);
+		expect(tracker.said(made?.id ?? '')).toEqual([]);
+		expect(logLines()).toHaveLength(1);
+	});
+
+	it('writes one "resolved at" line in the Status note when a poll finds its group gone, and no more while it stays gone', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']), crashLoopGroup(['cart-1'], { namespace: 'cart' }));
+		await startAlerts();
+		await poll();
+		const [shop, cart] = features();
+		const id = shop?.id ?? '';
+		am.fire(crashLoopGroup(['cart-1'], { namespace: 'cart' }));
+		await poll();
+		const note = tracker.note(id) ?? '';
+		// no build has touched the Feature, so its note is made, and says it waits for the Go
+		expect(note).toMatch(
+			/^<!-- nightjar:status -->\nNightjar has not built this Feature yet; it waits for the Go\.\n/
+		);
+		expect(note).toContain(`**Earlier runs**\n\n- ${today()} · Resolved at ${localTime(clock)}.`);
+		// the group still firing gets nothing
+		expect(tracker.note(cart?.id ?? '')).toBeUndefined();
+		await poll();
+		await poll();
+		expect(tracker.note(id)).toBe(note);
+		expect(tracker.said(id)).toEqual([]);
+		expect(logbook.read(id)?.filter((e) => e.kind === 'resolved')).toMatchObject([
+			{ source: 'cluster' }
+		]);
+		expect(logLines().filter((l) => l.outcome === 'resolved')).toEqual([
+			expect.objectContaining({ source: 'cluster', answer: 200, feature: id })
+		]);
+		expect(features()).toHaveLength(2);
+	});
+
+	it('says "happened again" when the group fires after its resolved line, nothing while it keeps firing, and resolved again when it goes', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		const id = features()[0]?.id ?? '';
+		const made = localTime(clock);
+		am.fire();
+		await poll();
+		const first = localTime(clock);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		const back = tracker.note(id) ?? '';
+		expect(back).toContain(
+			`- ${today()} · Resolved at ${first}.\n- ${today()} · Happened again, 1 time since ${made}.`
+		);
+		// it keeps firing: nothing more is written
+		await poll();
+		await poll();
+		expect(tracker.note(id)).toBe(back);
+		am.fire();
+		await poll();
+		const second = localTime(clock);
+		// one resolved line, its time the last, after the "happened again" before it
+		expect(tracker.note(id)).toContain(
+			`- ${today()} · Happened again, 1 time since ${made}.\n- ${today()} · Resolved at ${second}.`
+		);
+		expect(tracker.note(id)).not.toContain(first);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(tracker.note(id)).toContain(
+			`- ${today()} · Resolved at ${second}.\n- ${today()} · Happened again, 2 times since ${made}.`
+		);
+		expect(features()).toHaveLength(1);
+		expect(tracker.said(id)).toEqual([]);
+		expect(logbook.read(id)?.map((e) => e.kind)).toEqual([
+			'madeBySource',
+			'resolved',
+			'happenedAgain',
+			'resolved',
+			'happenedAgain'
+		]);
+		expect(logLines().map((l) => l.outcome)).toEqual([
+			'made',
+			'resolved',
+			'again',
+			'resolved',
+			'again'
+		]);
+	});
+
+	it.each(['refused', 'unauthorized', 'unreachable', 'bad json'] as const)(
+		'writes no resolved line when a poll fails (%s): only a read that succeeded says a group is gone',
+		async (failure) => {
+			am.fire(crashLoopGroup(['shop-api-1']));
+			await startAlerts();
+			await poll();
+			const id = features()[0]?.id ?? '';
+			am.failure = failure;
+			await poll();
+			await poll();
+			expect(tracker.note(id)).toBeUndefined();
+			expect(tracker.said(id)).toEqual([]);
+			expect(logbook.read(id)?.map((e) => e.kind)).toEqual(['madeBySource']);
+			am.failure = null;
+			am.fire();
+			await poll();
+			expect(tracker.note(id)).toContain(`Resolved at ${localTime(clock)}.`);
+		}
+	);
+
+	it('changes no Signal and closes nothing when it writes resolved or happened again, and keeps the note a build wrote', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts({ owner: 'bob' });
+		await poll();
+		const id = features()[0]?.id ?? '';
+		await tracker.addSignal(id, 'working');
+		await tracker.statusNote(
+			id,
+			statusNoteText({
+				state: 'building',
+				sentence: 'Ticket 1 of 1: Look into it',
+				tickets: [{ id: '1', title: 'Look into it', state: 'building' }],
+				pull: null,
+				next: null,
+				earlier: [{ at: '2026-10-30T10:00:00.000Z', state: 'stopped', sentence: 'A person.' }],
+				logbook: { feature: id, session: null }
+			})
+		);
+		am.fire();
+		await poll();
+		const note = tracker.note(id) ?? '';
+		expect(note).toContain('**Building**: Ticket 1 of 1: Look into it');
+		expect(note).toContain(
+			`- 2026-10-30 · **Stopped**: A person.\n- ${today()} · Resolved at ${localTime(clock)}.`
+		);
+		expect(tracker.signalsOf(id)).toEqual(['go', 'working']);
+		expect(tracker.items.get(id)?.open).toBe(true);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(tracker.note(id)).toContain('Happened again, 1 time since');
+		expect(tracker.signalsOf(id)).toEqual(['go', 'working']);
+		expect(tracker.items.get(id)?.open).toBe(true);
+		expect(features()).toHaveLength(1);
+	});
+
+	it('writes nothing on a Feature a person closed, and makes a new one when its group fires again', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		const id = features()[0]?.id ?? '';
+		tracker.close(id);
+		am.fire();
+		await poll();
+		expect(tracker.items.get(id)?.comments).toEqual([]);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(features()).toHaveLength(2);
+	});
+
+	it('comments "resolved" at most once a day on a Tracker without a Status note, and "happened again" when the group returns', async () => {
+		Object.assign(tracker, { statusNote: undefined });
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		const id = features()[0]?.id ?? '';
+		am.fire();
+		await poll();
+		expect(tracker.said(id)).toEqual([`Resolved at ${localTime(clock)}.\n\n${RESOLVED_MARKER}`]);
+		await poll();
+		expect(tracker.said(id)).toHaveLength(1);
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await poll();
+		expect(tracker.said(id)).toHaveLength(2);
+		expect(tracker.said(id)[1]).toMatch(/^Happened again, 1 time since 2026-11-03 \d\d:\d\d\./);
+		expect(tracker.said(id)[1]).toContain(AGAIN_MARKER);
+		await poll();
+		expect(tracker.said(id)).toHaveLength(2);
+		// gone again the same day: the day's resolved comment is said, so it waits for the next day
+		am.fire();
+		await poll();
+		expect(tracker.said(id)).toHaveLength(2);
+		later(24 * 60);
+		await poll();
+		expect(tracker.said(id)).toHaveLength(3);
+		expect(tracker.said(id)[2]).toBe(`Resolved at ${localTime(clock)}.\n\n${RESOLVED_MARKER}`);
+		expect(tracker.note(id)).toBeUndefined();
+		expect(logbook.read(id)?.map((e) => e.kind)).toEqual([
+			'madeBySource',
+			'resolved',
+			'happenedAgain',
+			'resolved'
+		]);
+	});
+
+	it('makes no more Features in a day than maxPerDay', async () => {
+		am.fire(
+			crashLoopGroup(['shop-api-1']),
+			crashLoopGroup(['cart-1'], { namespace: 'cart' }),
+			crashLoopGroup(['billing-1'], { namespace: 'billing' })
+		);
+		await startAlerts({ maxPerDay: 2 });
+		await poll();
+		expect(features()).toHaveLength(2);
+		expect(logLines().at(-1)).toMatchObject({ outcome: 'day limit', answer: 200 });
+	});
+
+	it('assigns a go: true Feature to its owner and gives it the Go', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts({ owner: 'bob' });
+		await poll();
+		const [made] = features();
+		expect(made?.assignees).toEqual(['bob']);
+		expect(made?.signals).toEqual(['go']);
+	});
+
+	it.each(['refused', 'unauthorized', 'unreachable', 'bad json'] as const)(
+		'prints and logs a failed read (%s), touches no Feature, and reads again at the next due time',
+		async (failure) => {
+			am.fire(crashLoopGroup(['shop-api-1']));
+			await startAlerts();
+			await poll();
+			const [open] = features();
+			am.fire(crashLoopGroup(['shop-api-1']), crashLoopGroup(['cart-1'], { namespace: 'cart' }));
+			am.failure = failure;
+			await poll();
+			expect(features()).toHaveLength(1);
+			expect(tracker.said(open?.id ?? '')).toEqual([]);
+			const { why: because, ...entry } = logLines().at(-1) ?? {};
+			expect(entry).toEqual({
+				at: clock.toISOString(),
+				source: 'cluster',
+				delivery: `poll-${clock.toISOString()}`,
+				answer: 502,
+				outcome: 'read failed'
+			});
+			expect(typeof because === 'string' ? because : '').toMatch(/Alertmanager/);
+			expect(said.at(-1)).toMatch(/^Source cluster, delivery poll-\S+: 502 read failed: /);
+			am.failure = null;
+			await poll();
+			expect(am.asked).toHaveLength(3);
+			expect(features()).toHaveLength(2);
+		}
+	);
+
+	it('never prints or logs the token', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		await startAlerts();
+		await poll();
+		am.failure = 'unauthorized';
+		await poll();
+		expect(said.join('\n')).not.toContain(ALERTMANAGER_TOKEN);
+		expect(readFileSync(logPath(), 'utf8')).not.toContain(ALERTMANAGER_TOKEN);
+		expect(features()[0]?.body).not.toContain(ALERTMANAGER_TOKEN);
 	});
 });

@@ -51,8 +51,9 @@ describe('Nightjar', () => {
 		expect(leaks(packed, GUARDED)).toEqual([]);
 	});
 
-	it('ships the plugin and not the guard list', () => {
+	it('ships the plugin and the Changelog, and not the guard list', () => {
 		const names = packedFiles().map((f) => f.path);
+		expect(names).toContain('CHANGELOG.md');
 		expect(names).toContain('.claude-plugin/marketplace.json');
 		expect(names).toContain('plugin/nightjar/skills/feature/SKILL.md');
 		expect(names).toContain('plugin/nightjar/skills/setup/SKILL.md');
@@ -61,6 +62,16 @@ describe('Nightjar', () => {
 		expect(names).toContain('plugin/nightjar-session/.claude-plugin/plugin.json');
 		expect(names).toContain('plugin/nightjar-session/agents/check-reader.md');
 		expect(names.filter((n) => n.startsWith('scripts/'))).toEqual([]);
+	});
+
+	it('checks the stand-in Alertmanager, which names only placeholder hosts and no guarded name', () => {
+		const fixture = repoFiles().find((f) => f.path === 'src/fakes/alertmanager.ts');
+		expect(fixture).toBeDefined();
+		if (fixture === undefined) return;
+		expect(leaks([fixture], GUARDED)).toEqual([]);
+		const hosts = [...fixture.text.matchAll(/https?:\/\/([^/\s'"`]+)/g)].map((m) => m[1]);
+		expect(hosts.length).toBeGreaterThan(0);
+		for (const host of hosts) expect(host).toMatch(/(^|\.)example\.com$/);
 	});
 
 	it('the command exits 0 when clean', () => {

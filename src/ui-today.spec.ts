@@ -232,6 +232,30 @@ describe('Today', () => {
 		);
 	});
 
+	it('names the Cause the Logbook recorded for a waiting Feature whose Status note says none, as the Fleet does', async () => {
+		const book = fileLogbook(root);
+		book.write({
+			at: hoursAgo(2),
+			feature: '4',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/4-x',
+			base: 'main',
+			workflow: null
+		});
+		book.write({
+			at: hoursAgo(1),
+			feature: '4',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'Which currency do invoices use?',
+			cause: 'question'
+		});
+		const yours = bandOf(await page(), 'yours');
+		expect(groupsOf(yours).find((g) => g.ids.includes('4'))?.cause).toBe('question');
+		expect(yours).toContain('<article class="yrow" data-id="4" data-cause="question"');
+	});
+
 	describe('Your move, grouped by Cause family', () => {
 		const GITHUB: Links = {
 			...NO_LINKS,

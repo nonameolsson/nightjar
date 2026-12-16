@@ -78,3 +78,4 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 - [Troubleshooting](troubleshooting.md): something stopped or did not start
 - [Diagnose a stuck Feature](diagnose.md): you want its Case file, or to repair an older ledger
+- [Changelog](../../CHANGELOG.md): you want what each release added, improved and fixed

@@ -85,6 +85,8 @@ try {
 		};
 	}
 } catch {}
+// whether the Table's filters are unfolded on a phone, for this visit
+let filtersOpen = false;
 function saveTable() {
 	try {
 		localStorage.setItem('nightjar-table', JSON.stringify(tableState));
@@ -137,7 +139,7 @@ function outcomeOf(row: HTMLElement, outcome: string) {
 	if (d.lstate !== undefined) return d.lstate === outcome;
 	if (outcome === 'draftOpened') return (d.state === 'pull' || d.state === 'merged') && !d.failed;
 	if (outcome === 'failed') return !!d.failed;
-	if (outcome === 'handedBack') return d.state === 'waiting';
+	if (outcome === 'handedBack') return d.state === 'waiting' || d.yours === 'true';
 	return true;
 }
 function applyTable() {
@@ -183,11 +185,22 @@ function applyTable() {
 		const fold = 'querySelector' in head ? head.querySelector('[data-gfold]') : null;
 		attr(fold, 'aria-expanded', String(!on));
 	}
-	const filtered = tableState.states.length > 0 || tableState.outcome !== 'any';
+	const on = tableState.states.length + (tableState.outcome === 'any' ? 0 : 1);
+	const filtered = on > 0;
 	for (const n of document.querySelectorAll('[data-shown]'))
 		n.textContent = filtered
 			? 'Showing ' + String(shown) + ' of ' + String(rows.length) + ' Features'
 			: '';
+	// a filter that matches nothing says so and offers the way back
+	for (const n of document.querySelectorAll<HTMLElement>('[data-none]'))
+		n.hidden = !(filtered && shown === 0 && rows.length > 0);
+	// on a phone the filters fold behind one button, which says how many are on
+	for (const n of document.querySelectorAll('[data-fon]'))
+		n.textContent = on === 0 ? 'none on' : String(on) + ' on';
+	for (const b of document.querySelectorAll('button[data-ffold]'))
+		attr(b, 'aria-expanded', String(filtersOpen));
+	for (const f of document.querySelectorAll('[data-filters]'))
+		attr(f, 'data-open', String(filtersOpen));
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-pick]')) {
 		b.dataset.on = String(b.dataset.pick === tableState.outcome);
 		attr(b, 'aria-pressed', b.dataset.on);
@@ -499,6 +512,19 @@ panels.onclick = (e: MouseEvent) => {
 	const copy = t && t.closest<HTMLElement>('[data-copy]');
 	const fold = t && t.closest<HTMLElement>('button[data-mat]');
 	const gfold = t && t.closest<HTMLElement>('button[data-gfold]');
+	const ffold = t && t.closest<HTMLElement>('button[data-ffold]');
+	const clear = t && t.closest<HTMLElement>('button[data-clear]');
+	if (ffold) {
+		filtersOpen = !filtersOpen;
+		applyTable();
+		return;
+	}
+	if (clear) {
+		tableState = { ...tableState, states: [], outcome: 'any' };
+		saveTable();
+		applyTable();
+		return;
+	}
 	if (gfold) {
 		const state = gfold.dataset.gfold;
 		if (state !== undefined) foldGroup(state);

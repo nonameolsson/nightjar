@@ -341,6 +341,20 @@ function drafting() {
 	return { ado, host, open, push, one };
 }
 
+describe('AzureReposCodeHost.feedback and resolved threads', () => {
+	it('leaves out the comments of a resolved Review thread and reads them again once reopened', async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		const line = ado.sayOnPull(pull.id, ado.person, 'Rename it.', {
+			on: { path: 'src/a.ts', line: 3 }
+		});
+		ado.resolveThread(pull.id, line.thread, 'closed');
+		expect(await host.feedback(pull)).toEqual([]);
+		ado.reopenThread(pull.id, line.thread);
+		expect((await host.feedback(pull)).map((f) => f.body)).toEqual(['Rename it.']);
+	});
+});
+
 const stamped = (line: string) => `2026-11-04T06:53:39.1234567Z ${line}`;
 
 describe('AzureReposCodeHost.conflicts', () => {

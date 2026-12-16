@@ -10,7 +10,9 @@ import {
 	headline,
 	logbookLine,
 	readAgain,
+	readResolved,
 	readStatusNote,
+	resolvedSentence,
 	statusNoteText,
 	strandedSentence,
 	ticketsOfNote,
@@ -633,6 +635,24 @@ describe('reading a Status note back', () => {
 		it('is no run of the build: a run with a state word is never one', () => {
 			expect(readAgain({ at, state: 'stopped', sentence: againSentence(2, 'x') })).toBeNull();
 			expect(readAgain({ at, sentence: 'Something else.' })).toBeNull();
+		});
+	});
+
+	describe('a "resolved" line', () => {
+		it('says when, with no state word, and reads back the same', () => {
+			const line = { at, sentence: resolvedSentence('2026-11-22 09:15') };
+			expect(line.sentence).toBe('Resolved at 2026-11-22 09:15.');
+			const back = readStatusNote(text({ earlier: [line] }), at).earlier;
+			expect(back).toEqual([{ at: '2026-11-22', sentence: line.sentence }]);
+			expect(back[0] === undefined ? null : readResolved(back[0])).toEqual({
+				at: '2026-11-22 09:15'
+			});
+		});
+
+		it('is neither a run of the build nor a "happened again" line', () => {
+			expect(readResolved({ at, state: 'stopped', sentence: resolvedSentence('x') })).toBeNull();
+			expect(readResolved({ at, sentence: againSentence(1, 'x') })).toBeNull();
+			expect(readAgain({ at, sentence: resolvedSentence('x') })).toBeNull();
 		});
 	});
 });

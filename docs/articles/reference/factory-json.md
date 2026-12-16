@@ -34,7 +34,7 @@ Type: `string`
 
 owner/name on GitHub; when left out, read from the origin remote
 
-### `tracker.reach` Unreleased
+### `tracker.reach`
 
 Type: `"repo" | "owner"`
 
@@ -746,17 +746,41 @@ Makes Features with nobody writing them: a schedule or a signed webhook, each fr
 
 ### `sources.<name>.type`
 
-Type: `"schedule" | "webhook" | "sentry" | "botPulls"`
+Type: `"schedule" | "webhook" | "sentry" | "botPulls" | "alertmanager"`
 
 Required.
 
-schedule fires from a cron time, webhook takes a signed webhook of the Standard Webhooks scheme, sentry takes a Sentry alert, botPulls reads the red pull requests of a dependency bot at a cron time
+schedule fires from a cron time, webhook takes a signed webhook of the Standard Webhooks scheme, sentry takes a Sentry alert, botPulls reads the red pull requests of a dependency bot at a cron time, alertmanager reads Alertmanager's firing alert groups at a cron time
 
 ### `sources.<name>.cron`
 
 Type: `string`
 
-When a schedule fires, or a botPulls Source reads the pull requests, in the machine's local time zone: five cron fields, @daily or @weekly. A schedule and a botPulls Source need it; a webhook has none.
+When a schedule fires, or a botPulls or alertmanager Source reads, in the machine's local time zone: five cron fields, @daily or @weekly. A schedule, a botPulls and an alertmanager Source need it; a webhook has none.
+
+### `sources.<name>.url`
+
+Type: `string`
+
+For alertmanager: Alertmanager's base URL, the address its /api/v2 hangs off, such as https://grafana.example.com/api/alertmanager/abc123 through Grafana's proxy, where abc123 is the uid of Grafana's Alertmanager data source. An alertmanager Source needs it.
+
+### `sources.<name>.tokenEnv`
+
+Type: `string`
+
+For alertmanager: the environment variable that holds the read-only token, sent as a bearer token; the token is never in factory.json. An alertmanager Source needs it.
+
+### `sources.<name>.receiver`
+
+Type: `string`
+
+For alertmanager: a pattern the receiver Alertmanager routes an alert group to must match, such as critical. An alertmanager Source needs it, matchers, or both.
+
+### `sources.<name>.matchers`
+
+Type: `array of string`
+
+For alertmanager: Alertmanager label matchers an alert group must match, such as ["namespace=\"shop\"", "severity=~\"critical|warning\""]. An alertmanager Source needs them, a receiver, or both.
 
 ### `sources.<name>.branchPrefixes`
 

@@ -12,6 +12,7 @@ export const SHEETS = [
 	'sidebar', // the sidebar: its entries and their drawn icons, the mark, counts, the theme switch and the Repos
 	'panel', // the content panel and the head of a page of its own
 	'handbook', // the Handbook's Articles
+	'changelog', // the Changelog page's releases and entries, in the Handbook's prose
 	'trail', // the trail back to where the person came from
 	'compact', // below 1100px: the sidebar as a top bar, and the Handbook's Contents
 	'header', // the run header, a held run, the case file dialog and the page's small type

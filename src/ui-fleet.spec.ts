@@ -142,7 +142,8 @@ const FIRST_REASON = {
 const standingText = (line: string): string | undefined =>
 	/<td class="col-state">([^]*?)<\/td>/
 		.exec(line)?.[1]
-		?.replace(/<[^>]+>/g, '')
+		?.replace(/<span class="sr">[^<]*<\/span>/g, '')
+		.replace(/<[^>]+>/g, '')
 		.replace(/&#39;/g, "'")
 		.replace(/\s+/g, ' ')
 		.trim();
@@ -333,9 +334,12 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		expect(lineOf(page, '7')).toContain(
-			'<small class="why open-issue" title="Spec: The empty case is missing +2 more">Spec: The empty case is missing +2 more</small>'
+			'<small class="why open-issue" title="Spec: The empty case is missing +2 more"><b>Cause unknown:</b> Spec: The empty case is missing +2 more</small>'
 		);
-		expect(lineOf(page, '8')).toContain(`<small class="why" title="${reason}">${reason}</small>`);
+		// a hand-back that recorded no Cause says Cause unknown and where to look, as every reason row says what to do
+		expect(lineOf(page, '8')).toContain(
+			`<small class="why" title="${reason}"><b>Cause unknown:</b> ${reason}</small><small class="fmove">Open its Logbook to see what failed, fix it, then give the Go again.</small>`
+		);
 		expect(lineOf(page, '8')).not.toContain('open-issue');
 	});
 
@@ -361,7 +365,7 @@ describe('the Fleet', () => {
 				page
 			)?.[1];
 		expect(why).toBe(
-			'<td colspan="2"></td><td colspan="5"><div class="whyline"><small class="why" title="gh could not add the label">gh could not add the label</small></div></td>'
+			'<td colspan="2"></td><td colspan="5"><div class="whyline"><small class="why" title="gh could not add the label"><b>Cause unknown:</b> gh could not add the label</small><small class="fmove">Open its Logbook to see what failed, fix it, then give the Go again.</small></div></td>'
 		);
 	});
 
@@ -578,10 +582,10 @@ describe('the Fleet', () => {
 		const titleCell = (f: string) =>
 			/<td class="col-title">(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';
 		expect(titleCell('2')).toContain(
-			'<small class="why" title="out of budget">out of budget</small>'
+			'<small class="why" title="out of budget"><b>Cause unknown:</b> out of budget</small>'
 		);
 		expect(titleCell('3')).toContain(
-			'<small class="why" title="the Preflight asked 2 questions">the Preflight asked 2 questions</small>'
+			'<small class="why" title="the Preflight asked 2 questions"><b>Cause unknown:</b> the Preflight asked 2 questions</small>'
 		);
 		// a later Build names its kind; a first Build from the Go says nothing the run of marks does not
 		expect(titleCell('1')).toContain('<small>Pull-check fix, 2nd Build</small>');
@@ -645,8 +649,9 @@ describe('the Fleet', () => {
 		// with no Tracker read, a Handed back or Stopped Feature is on no Mat, and its line says so and why, never a blank cell
 		expect(standing('3')).toBe('Not on the Board · the Tracker is not read yet');
 		expect(standing('4')).toBe('Not on the Board · the Tracker is not read yet');
-		expect(lineOf(page, '1')).toContain(
-			'<td class="col-state"><span class="sword">Pull request</span> <small class="sreason">· its draft&#39;s state is not read yet</small></td>'
+		// Pull request links its draft, the newest a Build names, so a move made on it is one click from the line
+		expect(/<td class="col-state">(.*?)<\/td>/.exec(lineOf(page, '1'))?.[1]).toMatch(
+			/^<span class="sword"><a class="ext" href="[^"]+" target="_blank" rel="noreferrer noopener" title="Open the pull request">Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a><\/span> <small class="sreason">· its draft&#39;s state is not read yet<\/small>$/
 		);
 		// where the Standing says what the state says already (Building, Queue) its cell is blank, so the column says only what differs
 		expect(standing('5')).toBeUndefined();
@@ -771,8 +776,8 @@ describe('the Fleet', () => {
 		});
 		const cell = /<td class="col-state">[^]*?<\/td>/.exec(lineOf(await get(), '12'))?.[0] ?? '';
 		expect(cell).toMatch(
-			// what stands in the pull request's way comes straight after the word, before the prose of why
-			/^<td class="col-state"><span class="sword">Pull request<\/span> <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span> <small class="sreason">· its draft is open and nothing waits on it<\/small><\/td>$/
+			// what stands in the pull request's way comes straight after the word, before the prose of why; the word links its draft
+			/^<td class="col-state"><span class="sword">(?:Pull request|<a class="ext"[^>]*>Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>)<\/span> <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span> <small class="sreason">· its draft is open and nothing waits on it<\/small><\/td>$/
 		);
 	});
 
@@ -914,7 +919,7 @@ describe('the Fleet', () => {
 			'<small class="why fsteps" title="lint done on 1 of 1 Tickets, docs running now"><span class="wfrow wf-live"><svg class="wf-mark"'
 		);
 		expect(line).toContain(
-			'docs</span>, Step 2 of 2<span class="sr">: lint done on 1 of 1 Tickets, docs running now</span></small>'
+			'docs</span>, <span class="stepof">Step 2 of 2</span><span class="sr">: lint done on 1 of 1 Tickets, docs running now</span></small>'
 		);
 		// in the Standing cell, which says nothing of a Building Feature, so the title keeps its room
 		expect(line).toContain('<td class="col-steps"><small class="why fsteps"');

@@ -3,6 +3,21 @@ import prettier from 'eslint-config-prettier';
 import { defineConfig } from 'eslint/config';
 import ts from 'typescript-eslint';
 
+// only the GitHub adapters call gh (ticket N1)
+const GH = {
+	selector: "Literal[value='gh']",
+	message: 'Only the GitHub adapters in src/github/ call gh.'
+};
+
+// only src/alertmanager.ts calls Alertmanager (docs/adr/0028): its API's path is named nowhere else. esquery's regex takes no slash, so a dot stands for each.
+const ALERTMANAGER = [
+	{ selector: 'Literal[value=/api.v2.alerts/]' },
+	{ selector: 'TemplateElement[value.raw=/api.v2.alerts/]' }
+].map((s) => ({
+	...s,
+	message: 'Only src/alertmanager.ts calls Alertmanager: read alert groups through readAlertGroups.'
+}));
+
 export default defineConfig(
 	{ ignores: ['dist/', 'node_modules/', '.factory/', '.agents/', '.claude/', 'site-dist/'] },
 	js.configs.recommended,
@@ -23,19 +38,26 @@ export default defineConfig(
 			]
 		}
 	},
+	// One block for each mix of the two doors, as a later block's no-restricted-syntax replaces an earlier one's: a spec, the stand-in machine and the stand-in Alertmanager may name what they stand in for.
 	{
-		// only the GitHub adapters call gh (ticket N1); a spec, or the stand-in machine, may name its stand-in
 		files: ['src/**/*.ts'],
-		ignores: ['src/github/**', 'src/**/*.spec.ts', 'src/fakes/machine.ts'],
-		rules: {
-			'no-restricted-syntax': [
-				'error',
-				{
-					selector: "Literal[value='gh']",
-					message: 'Only the GitHub adapters in src/github/ call gh.'
-				}
-			]
-		}
+		ignores: [
+			'src/github/**',
+			'src/**/*.spec.ts',
+			'src/fakes/machine.ts',
+			'src/alertmanager.ts',
+			'src/fakes/alertmanager.ts'
+		],
+		rules: { 'no-restricted-syntax': ['error', GH, ...ALERTMANAGER] }
+	},
+	{
+		files: ['src/github/**/*.ts', 'src/fakes/machine.ts'],
+		ignores: ['src/**/*.spec.ts'],
+		rules: { 'no-restricted-syntax': ['error', ...ALERTMANAGER] }
+	},
+	{
+		files: ['src/alertmanager.ts', 'src/fakes/alertmanager.ts'],
+		rules: { 'no-restricted-syntax': ['error', GH] }
 	},
 	{
 		// src/fakes/ and src/contract/ are packed into dist for an Adapter's own suite, which installs none of our devDependencies; src/fakes/login.ts, a vitest helper only specs import, is left out of the build

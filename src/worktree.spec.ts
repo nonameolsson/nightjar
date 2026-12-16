@@ -704,6 +704,22 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.built()).toEqual(new Set());
 	});
 
+	it('commits a Step that left nothing when it asks for an empty commit, so its message and key stay on the branch', async () => {
+		const { world, tree } = await fresh();
+		const step = {
+			workflow: 'w',
+			step: 'changelog',
+			key: 'w/changelog',
+			after: null,
+			summary: 'No entry.\n\nChangelog: none, a typo',
+			session: 's'
+		};
+		expect(await tree.commitStep({ ...step, empty: true })).toBe(true);
+		expect(world.subjects(tree)).toEqual(['w: changelog']);
+		expect(world.message(tree)).toContain('Changelog: none, a typo');
+		expect(await tree.stepsDone()).toEqual(new Set(['w/changelog']));
+	});
+
 	it('keeps a Take on a side branch, counts the lines it changes, and moves the branch to it', async () => {
 		const { world, branch, tree } = await fresh();
 		const before = await tree.head();

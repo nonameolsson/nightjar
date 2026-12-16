@@ -18,7 +18,7 @@ The views are down a sidebar at the left. At its foot, a switch picks the theme:
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then pages such as **Workflows**. Each has its own icon and colour, which it keeps wherever the page names it. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
@@ -34,7 +34,7 @@ Today (`/#today`, the page that opens) is what needs you now, what builds, and w
 
 ### Your move
 
-**Your move** lists the Features waiting on you, grouped by the kind of **Cause**:
+**Your move** lists the Features waiting on you, grouped by the kind of **Cause**. It also lists each pull request that asks more of you than a review, or whose latest Build failed:
 
 | Family | Colour | Causes |
 |---|---|---|
@@ -61,7 +61,7 @@ Each row's buttons, at its right end:
 | Secret found | Give the Go |
 | Cause unknown | Answer, where `needs-info` or `ready-for-human` asks you |
 
-A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason.
+A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
 ### Building
 
@@ -125,6 +125,9 @@ The Table (`/#table`) lists every Feature as one row, grouped under a head for e
 
 - **Folding.** Click a head to fold its rows; the page remembers.
 - **Sorting.** Sort by a column to mix the Standings. Each row then shows its Standing's mark.
+- **Filtering.** Pick Standings, an Outcome, or both; the page remembers. **Needs a person** keeps every Feature in your move, as the header counts it: those in Waiting on you, and those in Pull request handed back to you or whose pull request has a conflict, red Pull checks or changes requested. When nothing matches, **Clear filters** shows every row again. On a phone the filters fold behind one **Filters** button, which says how many are on.
+- **Outcome.** A Feature that waits on you names its Cause, such as Machine problem, as Today does. So does a Feature in Pull request that waits on you, handed back or with a conflict, red Pull checks or changes requested: its row leads with Waiting on you's diamond, its Cause and its move, with Answer or Give the Go, as on the Board. Waiting on you's head counts them ("+2 waiting on you, in Pull request"), so the Table adds up to the header's your move.
+- **Progress.** A row counts its Tickets built ("2 of 4 Tickets"; point at it for the whole sentence). A row that is building names the stage in flight instead, such as "Tickets now". An estimated time starts with `~`.
 - **Quiet rows.** A row repeats nothing its head says. Who moves next shows only when it is unusual for that Standing.
 - **Controls.** At rest a row shows only Answer or Give the Go. Its pull request and Logbook links appear when you point at the row.
 
@@ -185,6 +188,16 @@ The button copies the entry, such as `"qa": { … }`, to paste into `workflows`.
 A template's name opens its page (`/workflows/templates/<name>`): its map, drawn with your repo's budgets and models, and its full entry.
 
 The page never writes `factory.json`: you paste the entry and commit it yourself. It all works with JavaScript off, except the copy button. If the browser refuses the copy, the button selects the entry for you to copy by hand.
+
+## Changelog
+
+The **Changelog** page (`/changelog`) shows what each release of Nightjar added, improved and fixed. It reads the Changelog installed with the Nightjar you run, so it needs no network.
+
+Entries are grouped by release: **Unreleased** first, then each version, newest first. Each entry shows its kind (**Added**, **Improved** or **Fixed**), its name, its date and what you can now do. A link to an Article opens it in [the Handbook](#the-handbook).
+
+**New** marks what changed since you last looked. After you upgrade, the sidebar's Changelog link shows **New** until you open the page. There, each entry of a release newer than the one you last saw is marked **New**. An Unreleased entry is never marked.
+
+Each browser keeps its own place, so another browser or a cleared one starts fresh. The first time a browser opens any page, it marks nothing.
 
 ## A Feature's page: Copy Case file
 

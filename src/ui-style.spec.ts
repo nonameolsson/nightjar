@@ -165,6 +165,7 @@ describe('the page stylesheet', () => {
 			'measures',
 			'survey',
 			'workflows',
+			'changelog',
 			'tracker',
 			'pull'
 		];
@@ -690,10 +691,10 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.fleetstrip \.spend ul \{[^}]*position: absolute;/m);
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toContain('button.stat,');
-		// a line's open button and its marks are 44px tall to a finger, as is its id
+		// a line's open button and its marks are 44px tall to a finger, as are its id and its Pull request link
 		expect(touch).toMatch(/button\.fopen, \.fleet \.buildrun \.bhit \{[^}]*height: 44px;/);
 		expect(touch).toMatch(
-			/\.fleet td\.col-id a\.ext, \.fleet button\.fbatch, [^{]*\{ min-height: 44px; \}/
+			/\.fleet td:is\(\.col-id, \.col-state\) a\.ext, \.fleet button\.fbatch, [^{]*\{ min-height: 44px; \}/
 		);
 		// every action one width, Stop as wide as the rest
 		expect(STYLE).not.toMatch(/\.fleet td\.col-act button\.fact\.stop \{[^}]*width: auto/);

@@ -32,12 +32,20 @@ td.progress .cell { gap: var(--space-2_5); }
 td.progress .eggs { flex: none; flex-wrap: nowrap; gap: 3px; }
 td.progress .stepsbar { flex: none; margin: 0; order: 1; }
 td.progress p { color: var(--muted); font-size: var(--text-xs); margin: 0; order: 2; }
-/* the Table's rows: 32px, not 40, on 4px by 8px cells; the Title gives room to the Outcome, which says why a Feature stands where it does */
+/* the Table's rows: 32px, not 40, on 4px by 8px cells */
 .table :is(th, td) { padding: var(--space-1) var(--space-2); }
 .table thead th { padding-block: var(--space-0_5); }
 .table tbody tr { height: 32px; }
+/* Title, Outcome and Progress share the row so that a title and a row's Progress words are not cut at 1280px (Laws of UX: Cognitive Load); a long Outcome ends in an ellipsis and keeps its words in its tooltip */
 .table td.col-title { width: 22%; }
-.table td.col-outcome { width: 34%; }
+.table td.progress { width: 28%; }
+.table td.progress .steprun { color: var(--blue-ink); display: inline; font-weight: 500; }
+/* an estimate is told by its "~" and Muted text, so its figure ends on the column's edge with the run times */
+.table td.col-time time.est { color: var(--muted); }
+.table td.col-outcome { width: 30%; }
+/* a Pull request row in the person's move leads with Waiting on you's diamond and its Cause in Ink, its why or move in Muted after it; Waiting on you's head counts them */
+.table td.col-outcome .causelabel { color: var(--ink); font-weight: 500; }
+.table tr.group .also { color: var(--ink); font-weight: 500; }
 /* Answer or Give the Go, the one thing a row asks of the person, is the only control a row shows at rest, 24px tall */
 .table td.col-outcome a.act { height: 24px; padding: 0 var(--space-2); }
 /* a row's mark stands in for its Standing only while a column's sort mixes the Standings and their heads hide */
@@ -60,6 +68,8 @@ td.progress p { color: var(--muted); font-size: var(--text-xs); margin: 0; order
 	.table tr:has(td.col-title button.open) .ra:not(:has(> :not(.book-link))) { display: none; }
 }
 .table .filters { gap: 0 var(--space-4); margin-bottom: var(--space-2); }
+/* the one button the filters fold behind, on a phone only */
+.table .ffold { display: none; }
 .table .chips { gap: var(--space-1); margin: 0; }
 .table .chips button { padding: 1px var(--space-2_5); }
 th button { align-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: var(--text-xs); font-weight: 500; min-height: 24px; padding: 0; }

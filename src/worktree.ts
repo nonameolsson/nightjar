@@ -280,6 +280,8 @@ export interface StepCommit {
 	readonly after: string | null;
 	readonly summary: string;
 	readonly session: string;
+	// commit even when the Step changed no file, so its message (a `Changelog: none, <why>` line) and its trailer stay on the branch
+	readonly empty?: boolean;
 }
 
 export function stepCommitMessage(o: StepCommit): string {
@@ -384,7 +386,7 @@ export interface Worktree {
 	stepsDone(): Promise<Set<string>>;
 	// The Feature's diff against its base, cut at `limit` characters.
 	diff(limit: number): Promise<{ text: string; truncated: boolean }>;
-	// One commit of what a Step left; false when it changed no file.
+	// One commit of what a Step left; false when it changed no file, unless the commit says `empty`.
 	commitStep(o: StepCommit): Promise<boolean>;
 	// Everything in the worktree now, committed or not, as an opaque mark `restore` goes back to; a try of a fix round starts from what the build left, which no commit holds.
 	snapshot(): Promise<string>;
@@ -826,11 +828,12 @@ export class GitWorktree implements Worktree {
 			: { text, truncated: false };
 	}
 
-	// One commit of what a Step left, naming the Workflow and the Step; false when it changed no file.
+	// One commit of what a Step left, naming the Workflow and the Step; false when it changed no file, unless `o.empty` asks for the commit all the same.
 	async commitStep(o: StepCommit): Promise<boolean> {
 		await this.git(['add', '-A']);
-		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(stepCommitMessage(o));
+		const empty = o.empty === true;
+		if (!empty && (await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
+		await this.commit(stepCommitMessage(o), empty);
 		return true;
 	}
 
