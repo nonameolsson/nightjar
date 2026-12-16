@@ -91,11 +91,7 @@ Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card
 
 ### Last Build
 
-A Standing says where a Feature is now. A Build says how Nightjar's last piece of work on it ended. A card of a Feature that has a Build shows a line, **Last Build**, with that Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. A Feature with no Build, as most of the Shelf, shows no line. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title.
-
-A Build's mark is a line shape, never a filled one, so a filled shape always means a Standing. Which Standing each Build state leads to depends on the Signal the Feature carries and on its pull request: [What each Build state leads to](fleet.md#what-each-build-state-leads-to) lists them with each state's mark.
-
-The Fleet's lines say the same of each Feature, with the rule that put it where it stands ([What a line shows](fleet.md#what-a-line-shows)).
+A card of a Feature that has a Build shows a line, **Last Build**, with its latest Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. A Feature with no Build, as most of the Shelf, shows no line. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title. How a Build differs from a Standing: [What a line shows](fleet.md#what-a-line-shows). Each Build state's mark, and the Standings it leads to: [What each Build state leads to](fleet.md#what-each-build-state-leads-to).
 
 The Table's Outcome filter reads the same Last Build word as its rows do: **Draft opened**, **Failed** or **Handed back** shows the rows whose Last Build says so, whatever Mat they stand in.
 
@@ -154,9 +150,7 @@ The Overview (`/#overview`) is the whole run on one page: the last seven days an
 
 ## The Fleet
 
-The Fleet (`/#fleet`) finds a stuck or failing Build and acts on it: Stop, Give the Go, Take over. See [The Fleet](fleet.md).
-
-Each line shows its latest Build's state and the Feature's Standing. Where the two do not plainly agree, a short phrase after the Standing says why the Feature stands there, such as "Queue · it has the Go". A Feature on no Mat reads **Not on the Board**, with why. See [What a line shows](fleet.md#what-a-line-shows).
+The Fleet (`/#fleet`) finds a stuck or failing Build and acts on it: Stop, Give the Go, Take over. See [The Fleet](fleet.md), and [What a line shows](fleet.md#what-a-line-shows) for why a Feature stands where it does, or is **Not on the Board**.
 
 ## Measures
 
