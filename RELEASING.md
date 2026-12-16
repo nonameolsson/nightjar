@@ -24,7 +24,7 @@ From a green `main`:
 
    `CHANGELOG.md` is stamped twice: `npm run changelog:release -- --stamp X.Y.Z` writes `Version: X.Y.Z` under the heading of each entry the tag holds that has no `Version:` line. First on the tag's checkout, after the check and before `npm publish`, so the package ships its own entries stamped and `nightjar ui` marks them New after an upgrade. Then the same entries on `main`, in the `Release X.Y.Z` commit. Only the entries read from the tag are stamped, so an entry merged after the tag stays Unreleased for the next release. A prerelease stamps nothing.
 
-   For every release, a prerelease too, the workflow also puts those entries at the top of the release's notes, one `### <kind> — <name>` section each (Added, then Improved, then Fixed), above the list GitHub generated: it sets the body with `gh api -X PATCH` on the release. A release with no Unreleased entry keeps the notes as GitHub generated them. A re-run of the workflow does not add the entries twice.
+   For every release, a prerelease too, the workflow also puts those entries at the top of the release's notes, one `### <kind> — <name>` section each (Added, then Improved, then Fixed), above the list GitHub generated, with an entry's link to a file of the repo leading to that file on GitHub at the tag: it sets the body with `gh api -X PATCH` on the release. A release with no Unreleased entry keeps the notes as GitHub generated them. A re-run of the workflow does not add the entries twice.
 3. In an empty folder: `npx @nonameolsson/nightjar --help` prints the usage.
 
 ### Notes owed to the next release

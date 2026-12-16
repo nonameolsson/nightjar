@@ -1,9 +1,10 @@
 // What the release workflow does with CHANGELOG.md (RELEASING.md, "Each release"): lists the entries no release holds yet, stamps `Version: X.Y.Z` under the heading of the ones a release ships, and writes their Markdown release notes. The workflow lists the anchors on the release's tag, then stamps those anchors only on main, so an entry merged after the tag stays Unreleased.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { CHANGE_KINDS, readChangelog, type ChangelogEntry } from '../src/changelog.js';
+import { GITHUB } from '../src/ui-handbook.js';
 import { RELEASE_VERSION } from '../src/version.js';
 
 const CHANGELOG = 'CHANGELOG.md';
@@ -41,14 +42,46 @@ function body(lines: readonly string[], entry: ChangelogEntry, end: number | und
 	return paragraphs.join('\n\n').trim();
 }
 
-// The release notes of the listed entries: a `### <kind> — <name>` section each, with its lead and the rest, Added first, then Improved, then Fixed, each kind in file order. Empty when no entry is listed.
-export function notes(text: string, anchors: readonly string[]): string {
+// A release's tag, as the workflow takes it: vX.Y.Z, or a prerelease's vX.Y.Z-rc.1
+const TAG = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+// A link written in CHANGELOG.md, as a release's page on GitHub must lead it: an address with a scheme as written; a file of the repo, or an anchor of the Changelog itself, to that file at the tag, since a path read from under /releases/ leads nowhere.
+function atTag(href: string, tag: string): string {
+	if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
+	const hash = href.indexOf('#');
+	const target = hash < 0 ? href : href.slice(0, hash);
+	const anchor = hash < 0 ? '' : href.slice(hash);
+	const path = target === '' ? CHANGELOG : posix.normalize(target).replace(/\/+$/, '');
+	return `${GITHUB}/blob/${tag}/${path}${anchor}`;
+}
+
+// `markdown` with the address of each inline link and image led to the file at the tag; a code span is left as written, as a `](` in it is no link.
+function linksAtTag(markdown: string, tag: string): string {
+	return markdown
+		.split(/(`+[\s\S]*?`+)/)
+		.map((part, i) =>
+			i % 2 === 1
+				? part
+				: part.replace(/\]\((\s*)(<[^>\n]*>|[^)\s]+)/g, (_, space: string, href: string) =>
+						href.startsWith('<')
+							? `](${space}<${atTag(href.slice(1, -1), tag)}>`
+							: `](${space}${atTag(href, tag)}`
+					)
+		)
+		.join('');
+}
+
+// The release notes of the listed entries: a `### <kind> — <name>` section each, with its lead and the rest, Added first, then Improved, then Fixed, each kind in file order. A link to a file of the repo leads to it on GitHub at `tag`. Empty when no entry is listed.
+export function notes(text: string, anchors: readonly string[], tag: string): string {
+	if (!TAG.test(tag)) throw new Error(`a tag is vX.Y.Z: "${tag}" is not`);
 	const entries = read(text);
 	const lines = text.split('\n');
 	const sections = CHANGE_KINDS.flatMap((kind) =>
 		entries.flatMap((entry, i) =>
 			entry.kind === kind && anchors.includes(entry.anchor)
-				? [`### ${entry.kind} — ${entry.name}\n\n${body(lines, entry, entries[i + 1]?.line)}`]
+				? [
+						`### ${entry.kind} — ${entry.name}\n\n${linksAtTag(body(lines, entry, entries[i + 1]?.line), tag)}`
+					]
 				: []
 		)
 	);
@@ -66,7 +99,7 @@ export const USAGE = [
 	'usage: npm run changelog:release -- <mode>',
 	'  --unreleased                           print, as JSON, the anchors of the entries with no Version: line',
 	'  --stamp X.Y.Z --anchors <file>         write Version: X.Y.Z under each listed entry that has none',
-	'  --notes --anchors <file>               print Markdown release notes for the listed entries'
+	'  --notes --anchors <file> --tag vX.Y.Z  print Markdown release notes for the listed entries, their links to the repo at the tag'
 ].join('\n');
 
 // Runs one mode over CHANGELOG.md in `cwd`; what it prints, or throws a message.
@@ -77,7 +110,8 @@ export function run(argv: readonly string[], cwd = process.cwd()): string {
 			unreleased: { type: 'boolean' },
 			stamp: { type: 'string' },
 			notes: { type: 'boolean' },
-			anchors: { type: 'string' }
+			anchors: { type: 'string' },
+			tag: { type: 'string' }
 		},
 		strict: true
 	});
@@ -95,7 +129,8 @@ export function run(argv: readonly string[], cwd = process.cwd()): string {
 		if (stamped !== text) writeFileSync(file, stamped);
 		return '';
 	}
-	return notes(text, anchors);
+	if (values.tag === undefined) throw new Error(`--tag vX.Y.Z is needed\n${USAGE}`);
+	return notes(text, anchors, values.tag);
 }
 
 if (import.meta.filename === process.argv[1]) {

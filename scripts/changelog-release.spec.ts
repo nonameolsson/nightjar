@@ -101,7 +101,7 @@ describe('--stamp', () => {
 
 describe('--notes', () => {
 	it('prints a section per listed entry, Added, then Improved, then Fixed', () => {
-		const out = notes(FILE, unreleased(FILE));
+		const out = notes(FILE, unreleased(FILE), 'v0.11.0');
 		expect(out).toBe(
 			[
 				'### Added — The mop\n\nYou see The mop.\n\nIt works. It reads well.',
@@ -113,7 +113,7 @@ describe('--notes', () => {
 	});
 
 	it('prints only the listed entries, with no Version: line and no pointer line', () => {
-		const out = notes(FILE, ['2026-12-01-the-sweep', '2026-12-08-the-mop']);
+		const out = notes(FILE, ['2026-12-01-the-sweep', '2026-12-08-the-mop'], 'v0.11.0');
 		expect(out).toBe(
 			[
 				'### Added — The mop\n\nYou see The mop.\n\nIt works. It reads well.',
@@ -125,7 +125,25 @@ describe('--notes', () => {
 	});
 
 	it('prints nothing for an empty list', () => {
-		expect(notes(FILE, [])).toBe('');
+		expect(notes(FILE, [], 'v0.11.0')).toBe('');
+	});
+
+	it('leads a link to a file of the repo to that file on GitHub at the tag', () => {
+		const text =
+			INTRO +
+			'## 2026-12-10 — Added — The links\n\n' +
+			'You read [Run](docs/articles/run.md#flags) and [the top](#2026-12-10-the-links).\n\n' +
+			'The [site](https://example.com/a.md) stays, as does `[code](docs/x.md)` and [Install](<./docs/articles/install.md>).\n';
+		expect(notes(text, ['2026-12-10-the-links'], 'v0.11.0')).toBe(
+			'### Added — The links\n\n' +
+				'You read [Run](https://github.com/nonameolsson/nightjar/blob/v0.11.0/docs/articles/run.md#flags) and [the top](https://github.com/nonameolsson/nightjar/blob/v0.11.0/CHANGELOG.md#2026-12-10-the-links).\n\n' +
+				'The [site](https://example.com/a.md) stays, as does `[code](docs/x.md)` and [Install](<https://github.com/nonameolsson/nightjar/blob/v0.11.0/docs/articles/install.md>).\n'
+		);
+	});
+
+	it('refuses a tag that is not vX.Y.Z', () => {
+		expect(() => notes(FILE, [], '0.11.0')).toThrow('vX.Y.Z');
+		expect(notes(FILE, ['2026-12-09-the-leak'], 'v0.11.0-rc.1')).toContain('### Fixed — The leak');
 	});
 });
 
@@ -144,7 +162,7 @@ describe('the command', () => {
 		expect(JSON.parse(printed)).toEqual(unreleased(FILE));
 
 		writeFileSync(anchorsFile, JSON.stringify(['2026-12-05-the-bucket']));
-		expect(run(['--notes', '--anchors', anchorsFile], root)).toBe(
+		expect(run(['--notes', '--anchors', anchorsFile, '--tag', 'v0.11.0'], root)).toBe(
 			'### Improved — The bucket\n\nYou see The bucket.\n\nIt works. It reads well.\n'
 		);
 		expect(run(['--stamp', '0.11.0', '--anchors', anchorsFile], root)).toBe('');
@@ -158,6 +176,11 @@ describe('the command', () => {
 		expect(() => run([], root)).toThrow('usage:');
 		expect(() => run(['--unreleased', '--notes'], root)).toThrow('usage:');
 		expect(() => run(['--notes'], root)).toThrow('--anchors <file> is needed');
+		const anchorsFile = join(root, 'anchors.json');
+		writeFileSync(anchorsFile, '[]');
+		expect(() => run(['--notes', '--anchors', anchorsFile], root)).toThrow(
+			'--tag vX.Y.Z is needed'
+		);
 	});
 
 	it('refuses an anchors file that is not a list of anchors', () => {

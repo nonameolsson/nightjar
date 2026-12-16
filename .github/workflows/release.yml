@@ -58,7 +58,8 @@ jobs:
           npm run reference -- --released
           cp docs/articles/reference/released.json "$RUNNER_TEMP/released.json"
           # The entries are the tag's too (listed by "Stamp the Changelog"): one merged after the tag is in no release yet and stays Unreleased.
-          npm run --silent changelog:release -- --notes --anchors "$RUNNER_TEMP/anchors.json" > "$RUNNER_TEMP/notes.md"
+          # An entry's link to a file of the repo leads to it at the tag, as a path read from the release's page leads nowhere.
+          npm run --silent changelog:release -- --notes --anchors "$RUNNER_TEMP/anchors.json" --tag "$TAG" > "$RUNNER_TEMP/notes.md"
           # The notes go ahead of the list GitHub generated; with no entry the body stays as it is. A re-run finds its notes already there and adds none.
           if [ -s "$RUNNER_TEMP/notes.md" ]; then
             gh api "repos/${{ github.repository }}/releases/${{ github.event.release.id }}" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
