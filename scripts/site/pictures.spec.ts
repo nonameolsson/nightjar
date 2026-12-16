@@ -41,7 +41,7 @@ describe('the pictures list', () => {
 		});
 	});
 
-	// the light and dark shots that show the Fleet's Build marks (line glyphs) and Merged's check with their words, as #823 asks; the site job of CI shoots them on each pull request
+	// the light and dark shots that show the Fleet's Build marks (line glyphs) and Merged's check with their words; the site job of CI shoots them on each pull request
 	it('shoots the Fleet from the fleet scenario, which has a Build of each state, in light and dark', () => {
 		expect(PICTURES.find((p) => p.name === 'fleet')).toEqual({
 			name: 'fleet',

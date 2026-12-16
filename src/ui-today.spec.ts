@@ -535,7 +535,7 @@ describe('Today', () => {
 		expect(done).not.toContain('data-id="2"');
 		// Done's own line names it by its id, linked to its row in Your move, and the page script shows it when it sits inside the window
 		expect(done).toContain(
-			`<p class="meta said" data-done-yours hidden><a class="open" href="#yrow-2" data-to="yrow-2" title="Feature #2: Alerts" data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden>#2</a> <span data-yours-verb>is</span> in Your move</p>`
+			`<p class="meta said" data-done-yours hidden><span data-yours-sep hidden>, </span><a class="open" href="#yrow-2" data-to="yrow-2" title="Feature #2: Alerts" data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden>#2</a> <span data-yours-verb>is</span> in Your move</p>`
 		);
 		expect(done).toContain('<i class="tally" data-done-count>2</i>');
 		// the link lands on the row it names
@@ -838,7 +838,13 @@ describe("Today's window, in the browser", () => {
 	});
 	const node = () => ({ textContent: '', hidden: true });
 
-	function run(html: string, kept: unknown, now: number, cards: ReturnType<typeof card>[]) {
+	function run(
+		html: string,
+		kept: unknown,
+		now: number,
+		cards: ReturnType<typeof card>[],
+		seps: ReturnType<typeof node>[] = []
+	) {
 		const glance =
 			html
 				.split('<script>')
@@ -857,7 +863,13 @@ describe("Today's window, in the browser", () => {
 		};
 		const band = {
 			querySelectorAll: (sel: string) =>
-				sel === '[data-at]' ? cards : sel === '[data-since]' ? since : [],
+				sel === '[data-at]'
+					? cards
+					: sel === '[data-since]'
+						? since
+						: sel === '[data-yours-sep]'
+							? seps
+							: [],
 			querySelector: (sel: string) => new Map(Object.entries(parts)).get(sel) ?? null
 		};
 		const element = () => ({ append: () => {} });
@@ -951,6 +963,27 @@ describe("Today's window, in the browser", () => {
 		const none = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, old);
 		expect(old[0]?.hidden).toBe(true);
 		expect(none.parts['[data-done-yours]'].hidden).toBe(true);
+	});
+
+	it('puts ", " between the ids it names in Your move, and none before the first or beside one outside the window', async () => {
+		const html = await served();
+		const now = at.getTime();
+		// the first (#0) opened before the person left, the next two inside the window: "#1, #2 are in Your move"
+		const three = [
+			card(hoursAgo(5), 'opened', ''),
+			card(hoursAgo(1), 'opened', ''),
+			card(hoursAgo(1.2), 'opened', '')
+		];
+		const seps = [node(), node(), node()];
+		const { parts } = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, three, seps);
+		expect(three.map((c) => c.hidden)).toEqual([true, false, false]);
+		expect(seps.map((s) => s.hidden)).toEqual([true, true, false]);
+		expect(parts['[data-yours-verb]'].textContent).toBe('are');
+		// the line as a reader takes it, from the ids and separators shown
+		const said = three
+			.flatMap((c, i) => [seps[i]?.hidden === false ? ', ' : '', c.hidden ? '' : `#${String(i)}`])
+			.join('');
+		expect(said).toBe('#1, #2');
 	});
 
 	it('says nothing finished, and keeps the band, when nothing did', async () => {

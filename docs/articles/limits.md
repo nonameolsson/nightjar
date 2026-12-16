@@ -75,7 +75,7 @@ A build that a passing fault stops (GitHub or the network unreachable, a service
 - **When the tries run out.** The third passing fault in a row hands the Feature back with needs info and the Cause Passing fault, and its comment says the tries ran out. A build that ends any other way starts the count again.
 - **Where the count lives.** The count and the next try are `retry` entries in the Feature's Logbook under `.factory/logbook/`, so a restarted run on the same machine keeps them. `nightjar <id>` builds the Feature at once, whatever they say, and taking the Go off keeps Nightjar off it.
 - **Not retried this way.** A fault in a Pull-check fix or a Conflict fix: the next pass takes another fix.
-- **In `nightjar ui`.** A Feature waiting for a retry is outside Your move, since nothing waits on you. Today's Running lists it beside the Queue with its Cause (Passing fault), the fault's first line, the try that comes (`next try 2 of 3`) and a countdown. The Board's Queue card and the Table's row carry the same line in place of "last build failed". Once the third try fails too, the Feature sits in Your move under Passing fault, and its Logbook page lists each try with its fault and the time of the next.
+- **In `nightjar ui`.** A Feature waiting for a retry is outside Your move, since nothing waits on you. Today's Building lists it beside the Queue with its Cause (Passing fault), the fault's first line, the try that comes (`next try 2 of 3`) and a countdown. The Board's Queue card and the Table's row carry the same line in place of "last build failed". Once the third try fails too, the Feature sits in Your move under Passing fault, and its Logbook page lists each try with its fault and the time of the next.
 
 ## What no setting changes
 

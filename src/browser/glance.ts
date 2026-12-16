@@ -168,12 +168,14 @@ function applyToday() {
 	let merged = 0;
 	// the opened pull requests that sit in Your move: no card here, so no part of the count; each is named by its id, linked to its row there
 	let yours = 0;
+	const yoursShown: boolean[] = [];
 	let cards = 0;
 	for (const card of band.querySelectorAll<HTMLElement>('[data-at]')) {
 		const at = card.dataset.at;
 		const inside = !(at !== undefined && Date.parse(at) < since);
 		if (card.dataset.yours !== undefined) {
 			card.hidden = !inside;
+			yoursShown.push(inside);
 			if (inside) yours += 1;
 			continue;
 		}
@@ -192,6 +194,13 @@ function applyToday() {
 	if (said) said.textContent = doneText(opened, merged);
 	const inYours = band.querySelector<HTMLElement>('[data-done-yours]');
 	if (inYours) inYours.hidden = yours === 0;
+	// each id in Your move has a ", " before it, in the order of the ids: shown only where a shown id came before it
+	let named = 0;
+	band.querySelectorAll<HTMLElement>('[data-yours-sep]').forEach((sep, i) => {
+		const shown = yoursShown[i] === true;
+		sep.hidden = !shown || named === 0;
+		if (shown) named += 1;
+	});
 	const verb = band.querySelector('[data-yours-verb]');
 	if (verb) verb.textContent = yours === 1 ? 'is' : 'are';
 	const none = band.querySelector<HTMLElement>('[data-done-none]');

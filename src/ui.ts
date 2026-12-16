@@ -3160,8 +3160,8 @@ function todayDone(all: Features, links: Links): Html {
 			html` data-done-count`
 		),
 		html`<p class="meta said" data-done-said></p>`,
-		// the pull requests that ask the person for more sit in Your move, with no card here: named by id, each linked to its row there
-		html`<p class="meta said" data-done-yours hidden>${joinHtml(items.filter((i) => !i.row).map((i) => i.html))} <span data-yours-verb>is</span> in Your move</p>${unknown}`,
+		// the pull requests that ask the person for more sit in Your move, with no card here: named by id, each linked to its row there; each id has a ", " before it, which the page script shows only between the ids inside the window
+		html`<p class="meta said" data-done-yours hidden>${joinHtml(items.filter((i) => !i.row).map((i) => html`<span data-yours-sep hidden>, </span>${i.html}`))} <span data-yours-verb>is</span> in Your move</p>${unknown}`,
 		html`<div class="lines">${joinHtml(items.filter((i) => i.row).map((i) => i.html))}<p class="empty" data-done-none hidden>Nothing finished <span data-since>today</span>.</p></div>`,
 		html`<p class="more" data-done-more hidden><a class="count" href="#table" data-goto="draftOpened"></a></p>`,
 		html`</section>`
