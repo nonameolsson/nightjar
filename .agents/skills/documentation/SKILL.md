@@ -33,7 +33,7 @@ To audit or restructure the docs site as a whole (which pages exist, where each 
 - **Leave out what the reader cannot act on.** Internal field names, how Nightjar counts a resumed Session's cost, what a ledger written by an older version holds: link to Reference, a Troubleshooting entry or the ADR instead.
 - **Use `GLOSSARY.md`'s terms exactly**, and no more of them than the sentence needs. Link a term the first time a page uses it if the reader may not know it.
 - **Write each fact once** (`CODING_STANDARDS.md`). Link to its home, with at most a one-line gloss.
-- **Link every mention of a command, flag, `factory.json` key or Signal** in inline code to its entry in `docs/articles/reference/`: every mention, not only the first. `scripts/docs-links.spec.ts` holds this, and its fault gives the link to write. It reads a key that is one ordinary word (`check`, `model`) as a key only right beside `factory.json` ("`factory.json`'s `trusted`"), so link those yourself.
+- **Link every mention of a command, flag, `factory.json` key, Signal or view address (`/#fleet`)** in inline code to its entry in `docs/articles/reference/`: every mention, not only the first. `scripts/docs-links.spec.ts` holds this, and its fault gives the link to write. It reads a key that is one ordinary word (`check`, `model`) as a key only right beside `factory.json` ("`factory.json`'s `trusted`"), so link those yourself.
 - **Give every code block its language**: `bash` for a command, `json` for `factory.json`, `text` for output. A `factory.json` block holds keys and values the schema accepts. Show a nested key under its parent (`"sources": { "deps": { ... } }`), not on its own. A `json` block that is another file says so after its language, with why: ```` ```json not factory.json: your own settings, config.json ````. `scripts/docs-examples.spec.ts` holds all of this. A number the code defines (a limit, a port, a default) is pinned by `scripts/guide-values.spec.ts`; add it there when you quote a new one.
 
 ## Phrases that make a page read as machine-written
@@ -66,4 +66,4 @@ The rest (failed checks, the side branch, the trailers) goes in Reference or Tro
 2. Count the long sentences: no sentence over 35 words, and few over 25.
 3. `npm run site` builds, and `npx vitest run scripts/` passes (links, pictures, the default values the guide quotes).
 4. Grep the docs for the old name or behaviour and update every hit (`CLAUDE.md`, "Keeping docs current").
-5. Every inline mention of a command, flag, key or Signal on the pages you changed links to its Reference entry.
+5. Every inline mention of a command, flag, key, Signal or view address (`/#fleet`) on the pages you changed links to its Reference entry.

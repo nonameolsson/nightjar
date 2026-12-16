@@ -13,7 +13,10 @@
 	"another-tracker": ["another-tracker-or-code-host"],
 	"changelog": [],
 	"cli": [
+		"board",
 		"cli-commands",
+		"fleet",
+		"measures",
 		"nightjar---help",
 		"nightjar-app",
 		"nightjar-build",
@@ -31,7 +34,11 @@
 		"nightjar-retro",
 		"nightjar-survey",
 		"nightjar-sweep",
-		"nightjar-ui"
+		"nightjar-ui",
+		"overview",
+		"survey",
+		"table",
+		"today"
 	],
 	"client": [
 		"before-you-start",

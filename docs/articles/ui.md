@@ -30,7 +30,7 @@ Tracker text shows as Markdown with its HTML stripped, so a body can't run anyth
 
 ## Today
 
-Today (`/#today`, the page that opens) is what needs you now, what builds, and what got done today.
+Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
 
 ### Your move
 
@@ -77,7 +77,7 @@ The header over every view says whether Nightjar is watching, when the Tracker a
 
 ## The Board
 
-The Board (`/#board`) puts each Feature on the Mat of its **Standing**, the one place it stands now.
+The Board ([`/#board`](reference/cli.md#board)) puts each Feature on the Mat of its **Standing**, the one place it stands now.
 
 
 - **Shelf**: yours, with no Go yet. Give the Go to build it.
@@ -111,7 +111,7 @@ A Feature handed back while its pull request is open stays here, not in Waiting 
 
 ## The Table
 
-The Table (`/#table`) lists every Feature as one row, grouped under a head for each Standing with its count.
+The Table ([`/#table`](reference/cli.md#table)) lists every Feature as one row, grouped under a head for each Standing with its count.
 
 - **Folding.** Click a head to fold its rows; the page remembers.
 - **Sorting.** Sort by a column to mix the Standings. Each row then shows its Standing's mark.
@@ -139,19 +139,19 @@ The same marks show on the Board, in Done today, on the Overview and on the Flee
 
 ## The Overview
 
-The Overview (`/#overview`) is the whole run on one page: the current build, what waits on you, the Queue, the open pull requests, the last seven days, and every Logbook. Click a count of the last seven days to open the Table filtered to it.
+The Overview ([`/#overview`](reference/cli.md#overview)) is the whole run on one page: the current build, what waits on you, the Queue, the open pull requests, the last seven days, and every Logbook. Click a count of the last seven days to open the Table filtered to it.
 
 ## The Fleet
 
-The Fleet (`/#fleet`) finds a stuck or failing Build and acts on it: Stop, Give the Go, Take over. See [The Fleet](fleet.md).
+The Fleet ([`/#fleet`](reference/cli.md#fleet)) finds a stuck or failing Build and acts on it: Stop, Give the Go, Take over. See [The Fleet](fleet.md).
 
 ## Measures
 
-**Measures** (`/#measures`) says how well the factory has worked over the last 7, 30 or 90 days: what it lost or reworked, what to change first, cost and time. See [Measures](measures.md).
+**Measures** ([`/#measures`](reference/cli.md#measures)) says how well the factory has worked over the last 7, 30 or 90 days: what it lost or reworked, what to change first, cost and time. See [Measures](measures.md).
 
 ## Survey
 
-The **Survey** tab (`/#survey`) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature** creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
+The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature** creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
 
 ## The Workflows page
 
