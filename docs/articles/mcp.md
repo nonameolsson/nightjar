@@ -23,9 +23,9 @@ The client starts it in the repo and talks to it over stdio. It stops when the c
 | Tool | What it does |
 | --- | --- |
 | `status` | Whether the run is going, the latest Build of each Feature (Queued, Building, Handed back, Draft opened, Failed or Stopped, with why and its draft), and what waits on you, from `.factory/` alone |
-| `case_file` | A Feature's Case file, as `nightjar diagnose` prints it; `offline` makes no Tracker or Code host call |
-| `logbook` | A Feature's Logbook, as `nightjar logbook 42` prints it |
-| `session` | One Session, as `nightjar logbook --session ID` prints it; `full` adds each tool result |
+| `case_file` | A Feature's Case file, as [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints it; `offline` makes no Tracker or Code host call |
+| `logbook` | A Feature's Logbook, as [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) prints it |
+| `session` | One Session, as [`nightjar logbook --session ID`](reference/cli.md#nightjar-logbook) prints it; `full` adds each tool result |
 | `give_go` | Give the Go again, as the page's button does |
 | `take_over` | Take over, as the page's button does |
 | `stop` | Stop a running Build, as the page's button does |
@@ -45,4 +45,4 @@ Give the Go and Take over write a Signal on the Tracker in the name of the login
 
 ## Who can reach it
 
-`nightjar mcp` has no sign-in of its own. It can do what you can do in a terminal in the repo, and no more. It listens on no port, so only the client that started it reaches it.
+[`nightjar mcp`](reference/cli.md#nightjar-mcp) has no sign-in of its own. It can do what you can do in a terminal in the repo, and no more. It listens on no port, so only the client that started it reaches it.

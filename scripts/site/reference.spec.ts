@@ -42,9 +42,9 @@ describe('the reference Articles', () => {
 		const keys = keysOf(schema);
 		expect(keys.size).toBeGreaterThan(50);
 		for (const [path, key] of keys) {
-			// a key the latest release lacks has its heading marked Unreleased, as main holds it
+			// a key the latest release lacks is marked Unreleased under its heading, which keeps its anchor
 			const heading = body.match(
-				new RegExp(`^#+ \`${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`( Unreleased)?\n`, 'm')
+				new RegExp(`^#+ \`${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`\n`, 'm')
 			);
 			const at = heading?.index ?? -1;
 			expect(at, path).toBeGreaterThan(-1);
@@ -112,23 +112,23 @@ describe('the reference Articles', () => {
 		const article = (all: Record<string, string>, name: string) =>
 			all[`docs/articles/reference/${name}.md`] ?? '';
 
-		it('a factory.json key, after its heading', () => {
+		it('a factory.json key, under its heading', () => {
 			const body = article(without('keys', 'review.usd'), 'factory-json');
-			expect(body).toContain('### `review.usd` Unreleased\n');
+			expect(body).toContain('### `review.usd`\n\nUnreleased.\n');
 			expect(body).toContain('### `review.model`\n');
 			expect(marks(body)).toBe(1);
 		});
 
-		it('a command, after its heading', () => {
+		it('a command, under its heading', () => {
 			const body = article(without('commands', 'sweep'), 'cli');
-			expect(body).toContain('## `nightjar sweep` Unreleased\n');
+			expect(body).toContain('## `nightjar sweep`\n\nUnreleased.\n');
 			expect(body).toContain('## `nightjar init`\n');
 			expect(marks(body)).toBe(1);
 		});
 
-		it('a command the overview names too, after its own heading only', () => {
+		it('a command the overview names too, under its own heading only', () => {
 			const body = article(without('commands', 'preflight'), 'cli');
-			expect(body).toContain('## `nightjar preflight` Unreleased\n');
+			expect(body).toContain('## `nightjar preflight`\n\nUnreleased.\n');
 			expect(body).toContain('## `nightjar --help`\n');
 			expect(marks(body)).toBe(1);
 		});

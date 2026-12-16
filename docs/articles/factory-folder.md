@@ -10,7 +10,7 @@ A Feature's folder there that git no longer knows as a worktree (its `.git` file
 
 - **`status.json`**: what Nightjar is doing now and what it did last. It is rewritten at every change.
 - **`base-runs.json`**: the run's Base runs, one per base commit, while the run lasts.
-- **`replies.json`**: each reply `nightjar ui`'s Send posted on a Feature's Open issues, so its page says it was sent ([The Logbook](logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges)).
+- **`replies.json`**: each reply [`nightjar ui`](reference/cli.md#nightjar-ui)'s Send posted on a Feature's Open issues, so its page says it was sent ([The Logbook](logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges)).
 - **`logbook/<id>.jsonl`**: each Feature's Logbook, the decisions Nightjar made between its Sessions ([The Logbook](logbook.md)).
 - **`logs/`**: each Session's Transcript, what Claude Code printed. Its first line is Nightjar's own (`"type": "nightjar"`) and holds the prompt, since Claude Code does not print it.
 
@@ -24,7 +24,7 @@ A ledger written before this counts each round's Session again. [`nightjar repai
 
 ## Measures, Retros and Surveys
 
-- **`measures.json`**: what the Code host last said of each pull request opened in the last 180 days: merged or not, when, and its commits. `nightjar ui` writes it at most once an hour for its [Measures](measures.md) tab, and `nightjar retro` before its Session, for the Corrections.
+- **`measures.json`**: what the Code host last said of each pull request opened in the last 180 days: merged or not, when, and its commits. [`nightjar ui`](reference/cli.md#nightjar-ui) writes it at most once an hour for its [Measures](measures.md) tab, and [`nightjar retro`](reference/cli.md#nightjar-retro) before its Session, for the Corrections.
 - **`plans/retro-<date>.md`**: the Feature file a Retro proposes ([Learn from failures](retro.md)).
 - **`retros/retro-<date>.json`**: what each Retro found, whether it proposed a change or not. It holds the summary, each piece of evidence with its category, the proposals, the For Nightjar text, the Feature made from it, and whether the last merged Retro Feature helped.
 - **`plans/survey-<date>.md`**: the Feature file of the top candidate a Survey proposes ([Find code that is hard to change](survey.md)).

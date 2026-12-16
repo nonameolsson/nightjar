@@ -9,7 +9,7 @@ nightjar explore 42
 ## Start an Exploration
 
 1. Assign the issue to yourself.
-2. Add the [`explore`](reference/signals.md) Signal (`factory-explore` by default).
+2. Add the [`explore`](reference/signals.md) Signal ([`factory-explore`](reference/signals.md) by default).
 3. Run [`nightjar explore 42`](reference/cli.md#nightjar-explore).
 
 Any open issue will do, a Feature or not. Nightjar refuses an issue not assigned to you, one without the explore Signal, and one that already carries the working Signal.
@@ -64,7 +64,7 @@ Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts ag
 
 [`nightjar --watch`](reference/cli.md#nightjar-build) runs Explorations with nobody at the keyboard. A free Slot takes an Exploration before a Feature, oldest first. It takes the issues assigned to you that carry the explore Signal and not the working Signal. [`--once`](reference/cli.md#nightjar-build) takes none.
 
-An Exploration holds a Slot and a block of `ports`, as a build does. When the day's limit is reached, `--watch` pauses and explores the issue after the pause.
+An Exploration holds a Slot and a block of `ports`, as a build does. When the day's limit is reached, [`--watch`](reference/cli.md#nightjar-build) pauses and explores the issue after the pause.
 
 An Exploration that gives no write-up and leaves the explore Signal on is not taken again in the same run. Add the Signal again to explore it again.
 
@@ -78,11 +78,11 @@ would explore #42 Slow page
 
 ## On Azure DevOps
 
-The explore Signal is a tag: `factory-explore`, or the name [`signals`](configure.md#signals-rename-the-labels) gives it. Any work item type will do, not only the Feature type.
+The explore Signal is a tag: [`factory-explore`](reference/signals.md), or the name [`signals`](configure.md#signals-rename-the-labels) gives it. Any work item type will do, not only the Feature type.
 
 ## On another Tracker
 
 GitHub and Azure DevOps support every part of an Exploration. A [custom Adapter module](../custom-adapters.md#write-the-module) needs two optional methods:
 
 - Without `referenced`, an Exploration runs with no referenced issues.
-- Without `explorations`, `doctor` says `explore: not supported`, and `--watch` goes on with the Features.
+- Without `explorations`, `doctor` says `explore: not supported`, and [`--watch`](reference/cli.md#nightjar-build) goes on with the Features.
