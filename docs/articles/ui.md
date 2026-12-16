@@ -59,7 +59,7 @@ Each row's buttons, at its right end:
 | Stranded | Give the Go |
 | Tripwire | Open pull request, Give the Go |
 | Secret found | Give the Go |
-| Cause unknown | Answer, where [`needs-info`](reference/signals.md) or [`ready-for-human`](reference/signals.md) asks you |
+| Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
@@ -165,7 +165,7 @@ Each Workflow shows:
 
 Open a box on the map for its budget, time limit, model and effort, and a Step's own description. The line under the map gives the check's fix rounds once, as every box that runs the check gets them.
 
-**Where a person comes in** lists the Go and a request for changes. **Where it hands the Feature back** lists what leads to [`needs-info`](reference/signals.md) and [`ready-for-human`](reference/signals.md).
+**Where a person comes in** lists the Go and a request for changes. **Where it hands the Feature back** lists what leads to [`needs-info`](reference/signals.md#needs-info) and [`ready-for-human`](reference/signals.md#ready-for-human).
 
 On a phone the page opens on the table; **Map** brings the drawing back.
 

@@ -44,6 +44,7 @@ const feature = (
 	{ key: `${key}-ticket`, title: `Ticket of ${key}` }
 ];
 
+// The cases a Tracker with the optional `featuresFrom` meets.
 export const sourcesContract: readonly ContractCase<TrackerHarness>[] = [
 	sourcesCase(
 		"finds the Features that carry a Source's marker, open or closed, with their key, oldest first",

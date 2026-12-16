@@ -15,7 +15,7 @@ Workflows live in `factory.json` under `workflows`. A Feature picks one with a l
 **Workflow:** bug
 ```
 
-A Feature with no such line gets [`defaultWorkflow`](reference/factory-json.md#defaultworkflow), if you set one. Otherwise it builds as usual. A name no Workflow has gets the Feature [`needs-info`](reference/signals.md), with a comment listing the Workflows that exist.
+A Feature with no such line gets [`defaultWorkflow`](reference/factory-json.md#defaultworkflow), if you set one. Otherwise it builds as usual. A name no Workflow has gets the Feature [`needs-info`](reference/signals.md#needs-info), with a comment listing the Workflows that exist.
 
 To see a Workflow, open the Workflows page of [`nightjar ui`](reference/cli.md#nightjar-ui) (`/workflows`). It draws the build loop as a map of boxes; open a box for its detail. Each box's mark says who does it: the **Coding agent**, **Nightjar, no agent**, or **a person**. A tinted box is a Step of this Workflow, a grey one is off in `factory.json`, and a loop goes round again.
 
@@ -361,7 +361,7 @@ A Step cannot stop a Feature: if it fails, the draft still opens. So a scan that
 }
 ```
 
-A finding then fails the check like a failing test. The fix rounds work on it. If it stays red, the run stops and the Feature gets [`needs-info`](reference/signals.md) with what failed. Steps' changes go through the same check, so a Step can't bring a finding in either.
+A finding then fails the check like a failing test. The fix rounds work on it. If it stays red, the run stops and the Feature gets [`needs-info`](reference/signals.md#needs-info) with what failed. Steps' changes go through the same check, so a Step can't bring a finding in either.
 
 Nightjar runs the check itself, outside the sandbox, so a scanner there can reach the network for its advisories.
 
@@ -412,7 +412,7 @@ To check, [`nightjar create --dry-run`](reference/cli.md#nightjar-create) prints
 
 ## Findings, not code: `output: "note"`
 
-With `output: "note"`, as `exploration` has, each Ticket's Session may write only under `docs/research/`. A Session that writes no note is handed back. Once built, the draft holds the note and the Feature gets [`ready-for-human`](reference/signals.md), so you read it and close the Feature or follow up.
+With `output: "note"`, as `exploration` has, each Ticket's Session may write only under `docs/research/`. A Session that writes no note is handed back. Once built, the draft holds the note and the Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), so you read it and close the Feature or follow up.
 
 A note Workflow can't have Steps, since a Step can edit code anywhere.
 

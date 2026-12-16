@@ -42,7 +42,7 @@ Two things trip one:
 A Tripwire refuses nothing. The push goes up and the Review runs. Then:
 
 - The draft's **Tripwires** section lists each one, with the file and why it is guarded, or the line that tripped it.
-- The Feature gets [`ready-for-human`](reference/signals.md) with the Cause **Tripwire**.
+- The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Tripwire**.
 - `publish` never takes the draft out of draft while one holds.
 - The Logbook records a `tripwire` entry for each.
 
@@ -61,7 +61,7 @@ An edit to an existing test is never a Tripwire. It is listed under **Tests no T
 Nightjar does not scan for secrets. The Code host's push protection (on GitHub, secret scanning) does. When it refuses a push of a Feature's branch:
 
 - Nothing is pushed. Nightjar keeps its work on the local `-attempt-secret` side branch.
-- The Feature gets [`ready-for-human`](reference/signals.md) with the Cause **Secret found**. Its comment names each file and line the Code host gave, never the secret's value. Nothing Nightjar writes holds the value.
+- The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Secret found**. Its comment names each file and line the Code host gave, never the secret's value. Nothing Nightjar writes holds the value.
 - A Pull-check fix or Conflict fix that was refused is set aside, and the body is left as it was.
 
 **What to do.** Remove the secret from every commit of the branch in the checkout Nightjar runs in. Revoke the secret where it was issued, as it has left your hands. Then give the Go again.
@@ -82,15 +82,15 @@ Only trusted people's feedback reaches the agent: the [`trusted`](configure.md#e
 
 The round runs the check and its fix rounds. Its commit has a `Factory-Feedback:` trailer naming what it answered. You resolve the threads.
 
-If the round's check stays red, it reports itself blocked, or it answers nothing, Nightjar throws it away. It keeps the work on the `-attempt-feedback` side branch, gives the Feature [`needs-info`](reference/signals.md) and comments on what it left unanswered. The body's Feedback section lists the rounds, their cost and what is still unanswered.
+If the round's check stays red, it reports itself blocked, or it answers nothing, Nightjar throws it away. It keeps the work on the `-attempt-feedback` side branch, gives the Feature [`needs-info`](reference/signals.md#needs-info) and comments on what it left unanswered. The body's Feedback section lists the rounds, their cost and what is still unanswered.
 
 A Code host module without `feedback` and `reply` skips Feedback rounds.
 
 ### Without a Go
 
-Under [`--watch`](reference/cli.md#nightjar-build) and [`--once`](reference/cli.md#nightjar-build), a **Request changes** review starts a round on its own. It does so when no Feature with the Go is waiting, and the Feature is assigned to you and carries neither working nor needs info. The commit also gets a `Factory-Feedback-Asked:` trailer. A Feature that carries [`ready-for-human`](reference/signals.md) loses it when the round starts, as your request answers what it waited on. On Azure Repos, the request is a vote of **Waiting for author**.
+Under [`--watch`](reference/cli.md#nightjar-build) and [`--once`](reference/cli.md#nightjar-build), a **Request changes** review starts a round on its own. It does so when no Feature with the Go is waiting, and the Feature is assigned to you and carries neither working nor needs info. The commit also gets a `Factory-Feedback-Asked:` trailer. A Feature that carries [`ready-for-human`](reference/signals.md#ready-for-human) loses it when the round starts, as your request answers what it waited on. On Azure Repos, the request is a vote of **Waiting for author**.
 
-After 5 such rounds on one pull request, a request starts no round. The Feature gets [`ready-for-human`](reference/signals.md), and only a new Go starts another. [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists these Features as `would answer feedback on #N`. This needs a Code host with `openPulls`; GitHub and Azure Repos have it.
+After 5 such rounds on one pull request, a request starts no round. The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and only a new Go starts another. [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists these Features as `would answer feedback on #N`. This needs a Code host with `openPulls`; GitHub and Azure Repos have it.
 
 ## Pick a Choice
 

@@ -129,6 +129,7 @@ function countOf(raw: RawIssue): TicketCount | null {
 	return { total: summary.total, closed: summary.completed };
 }
 
+// The built-in Tracker for GitHub Issues, through the `gh` command: a Feature is an issue, its Tickets are its sub-issues, and Signals are labels.
 export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	private readonly api: GitHubApi;
 	readonly loneIssues = true;

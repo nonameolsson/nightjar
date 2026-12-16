@@ -31,6 +31,7 @@ function pushProtectionCase(
 	};
 }
 
+// The cases a Code host with the optional `pushProtection` meets.
 export const pushProtectionContract: readonly ContractCase<CodeHostHarness>[] = [
 	pushProtectionCase(
 		'says yes for a repo whose push protection is on',

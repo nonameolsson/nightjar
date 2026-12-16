@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
 import { VIEWS } from '../../src/ui-views.js';
 import { buildSite } from './build.js';
+import { markdownAnchors, slug } from '../../src/handbook/reader.js';
+import { entryPoints, packageExports } from './package-exports.js';
 import {
 	COMMANDS,
 	type Surface,
 	commandNames,
 	currentSurface,
 	keysOf,
+	packagePage,
 	readReleased,
 	referenceFiles,
 	toNode
@@ -75,10 +78,12 @@ describe('the reference Articles', () => {
 		for (const [view, word] of VIEWS) expect(body).toContain(`- ${word}: \`/#${view}\``);
 	});
 
-	it('holds every Signal with its default name, and the reserved names, in signals.md', () => {
+	it('gives every Signal a heading of its default name, naming its key, and holds the reserved names, in signals.md', () => {
 		const body = text('signals');
-		for (const s of SIGNALS)
-			expect(body).toContain(`| \`${s}\` | \`${DEFAULT_SIGNAL_NAMES[s]}\` |`);
+		for (const s of SIGNALS) {
+			expect(body).toContain(`## \`${DEFAULT_SIGNAL_NAMES[s]}\`\n\nThe \`${s}\` Signal.`);
+			expect(body).toContain(`(factory-json.md#signals${s.toLowerCase()})`);
+		}
 		for (const name of RESERVED_NAMES) expect(body).toContain(`- \`${name}\``);
 	});
 
@@ -108,7 +113,7 @@ describe('the reference Articles', () => {
 	describe('marks an item released.json lacks as Unreleased, and not one it holds', () => {
 		const now = currentSurface();
 		const without = (part: keyof Surface, item: string): Record<string, string> =>
-			referenceFiles({ ...now, [part]: now[part].filter((i) => i !== item) });
+			referenceFiles({ ...now, [part]: (now[part] ?? []).filter((i) => i !== item) });
 		const article = (all: Record<string, string>, name: string) =>
 			all[`docs/articles/reference/${name}.md`] ?? '';
 
@@ -139,28 +144,122 @@ describe('the reference Articles', () => {
 			expect(body).toContain('- Board: `/#board`\n');
 		});
 
+		it('an export of the package, on the line under its heading, so its anchor stays its name', () => {
+			const body = article(without('exports', './run#watchRun'), 'package-run');
+			expect(body).toContain('### `watchRun`\n\nUnreleased.\n');
+			expect(body).toContain('### `readRun`\n\nThe run state');
+			expect(marks(body)).toBe(1);
+		});
+
+		it('no export, while released.json is from before it listed them', () => {
+			const all = referenceFiles({ ...now, exports: null });
+			for (const page of ['package', 'package-run', 'package-tickets'])
+				expect(marks(article(all, page))).toBe(0);
+		});
+
 		it('a Signal, by its default name', () => {
 			const body = article(without('signals', 'factory-go'), 'signals');
-			expect(body).toContain('| `go` Unreleased | `factory-go` |');
-			expect(body).toContain('| `ready` | `ready-for-agent` |');
+			expect(body).toContain('## `factory-go`\n\nUnreleased.\n');
+			expect(body).toContain('## `ready-for-agent`\n\nThe `ready` Signal.');
 			expect(marks(body)).toBe(1);
 		});
 	});
 
 	it('reads released.json, and keeps no item there twice', () => {
 		const released = readReleased();
-		for (const list of [released.keys, released.commands, released.signals, released.views])
+		for (const list of [
+			released.keys,
+			released.commands,
+			released.signals,
+			released.views,
+			released.exports ?? []
+		])
 			expect(new Set(list).size).toBe(list.length);
 		expect(released.keys.length).toBeGreaterThan(50);
 	});
 
 	it('is listed under Reference in the index, and the site builds', () => {
 		expect(existsSync('docs/articles/README.md')).toBe(true);
-		expect(readFileSync('docs/articles/README.md', 'utf8')).toMatch(
+		const index = readFileSync('docs/articles/README.md', 'utf8');
+		expect(index).toMatch(
 			/^## Reference\n[\s\S]*reference\/cli\.md[\s\S]*reference\/factory-json\.md[\s\S]*reference\/signals\.md/m
 		);
+		const from = index.indexOf('\n## Reference\n');
+		const reference = index.slice(from, index.indexOf('\n## ', from + 1));
+		for (const { subpath } of entryPoints())
+			expect(reference).toContain(`(reference/${packagePage(subpath)}.md)`);
 		const pages = buildSite('.', () => null);
-		for (const page of ['cli', 'factory-json', 'signals'])
+		for (const page of [
+			'cli',
+			'factory-json',
+			'signals',
+			...entryPoints().map((e) => packagePage(e.subpath))
+		])
 			expect(pages.map((p) => p.path)).toContain(`${page}/index.html`);
 	});
+});
+
+// The export each entry heading of a package page names: a `### ` heading in a group of exports.
+const entryHeadings = (body: string): string[] =>
+	[...body.matchAll(/^### `([^`]+)`$/gm)].map((m) => m[1] ?? '');
+
+describe("the package's Reference: every export of every entry point, and nothing else", () => {
+	const all = packageExports();
+	const committed = (subpath: string) =>
+		readFileSync(`docs/articles/reference/${packagePage(subpath)}.md`, 'utf8');
+
+	it('reads the three entry points package.json publishes, with their exports', () => {
+		expect(entryPoints().map((e) => e.specifier)).toEqual([
+			'@nonameolsson/nightjar',
+			'@nonameolsson/nightjar/run',
+			'@nonameolsson/nightjar/tickets'
+		]);
+		expect(all.get('./run')?.map((e) => e.name)).toEqual(
+			expect.arrayContaining(['readRun', 'watchRun', 'readRepos', 'runBanners', 'RunView'])
+		);
+		expect(all.get('./tickets')?.map((e) => e.name)).toEqual(
+			expect.arrayContaining(['checkTickets', 'buildOrder'])
+		);
+		expect(all.get('.')?.map((e) => e.name)).toEqual(
+			expect.arrayContaining(['Tracker', 'CodeHost', 'AdapterContext', 'trackerContract'])
+		);
+	});
+
+	it.each(entryPoints().map((e) => e.subpath))(
+		'%s: every export has an entry, with what it does and its signature',
+		(subpath) => {
+			const body = committed(subpath);
+			const missing = (all.get(subpath) ?? []).filter((e) => !entryHeadings(body).includes(e.name));
+			expect(
+				missing.map((e) => e.name),
+				'an export with no entry: run npm run reference'
+			).toEqual([]);
+			const undescribed = (all.get(subpath) ?? []).filter((e) => e.description === '');
+			expect(
+				undescribed.map((e) => `${e.name} (${e.file})`),
+				'an export with no doc comment above its declaration: write one'
+			).toEqual([]);
+			for (const e of all.get(subpath) ?? []) {
+				const at = body.indexOf(`### \`${e.name}\`\n`);
+				const section = body.slice(at, body.indexOf('\n### ', at + 1) + 1 || undefined);
+				expect(section, e.name).toContain(`\`\`\`ts\n${e.signature}\n\`\`\``);
+			}
+		}
+	);
+
+	it.each(entryPoints().map((e) => e.subpath))(
+		'%s: every entry names an export, at an anchor that is its name',
+		(subpath) => {
+			const names = new Set((all.get(subpath) ?? []).map((e) => e.name));
+			const headings = entryHeadings(committed(subpath));
+			expect(
+				headings.filter((h) => !names.has(h)),
+				'an entry that names no export'
+			).toEqual([]);
+			expect(new Set(headings).size).toBe(headings.length);
+			// an anchor ignores case: of `causeWords` and `CauseWords`, the function comes first and holds `#causewords`
+			const anchors = markdownAnchors(committed(subpath));
+			for (const name of names) expect(anchors.has(slug(name)), name).toBe(true);
+		}
+	);
 });

@@ -113,6 +113,7 @@ const WORLD: readonly WorldItem[] = [
 const shown = (items: readonly ReferencedItem[]) =>
 	items.map((i) => [i.id, i.title, i.body, i.comments.map((c) => [c.author, c.body])]);
 
+// The cases a Tracker with the optional `referenced` meets.
 export const referencedContract: readonly ContractCase<TrackerHarness>[] = [
 	referCase(
 		'gives the items the body and the comments refer to, in the order they are first referred to, each once and open or closed, with its title, body and comments',

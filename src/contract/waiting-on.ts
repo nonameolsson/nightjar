@@ -30,6 +30,7 @@ function waitingCase(
 	};
 }
 
+// The cases a Tracker with the optional `waitingOn` meets.
 export const waitingOnContract: readonly ContractCase<TrackerHarness>[] = [
 	waitingCase(
 		'lists the open Features assigned to a person that carry needs info or needs a person, oldest first',
