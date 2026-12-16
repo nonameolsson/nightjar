@@ -3619,16 +3619,20 @@ function fleetRepos(
 		at: string | null,
 		problem: 'missing' | 'unreadable' | 'unfetched',
 		queue: typeof queued
-	): FleetRepo => ({
-		name,
-		root: at,
-		home: false,
-		problem,
-		compare: () => null,
-		builds: queuedOnly(queue),
-		spentTodayUsd: 0,
-		standingOf
-	});
+	): FleetRepo => {
+		// the Home repo's answers hold none of this repo's Features: each one it lists is in the Queue, as the Tracker's Queue named it, so it stands there by the Go
+		const ids = new Set(queue.map((q) => q.id));
+		return {
+			name,
+			root: at,
+			home: false,
+			problem,
+			compare: () => null,
+			builds: queuedOnly(queue),
+			spentTodayUsd: 0,
+			standingOf: (id) => (ids.has(id) ? { standing: 'queue', because: 'go' } : standingOf(id))
+		};
+	};
 	const repos = known.map((k, i): FleetRepo => {
 		const queue = queues[i] ?? [];
 		if (k.home) {

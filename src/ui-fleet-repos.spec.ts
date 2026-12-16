@@ -354,6 +354,11 @@ describe('the Fleet over several repos', () => {
 		const page = await get();
 		expect(rowOf(page, WEB, '30')).toContain('Queued');
 		expect(rowOf(page, WEB, '31')).toContain('Queued');
+		// each stands in the Queue, by the Go, so a Queued Build's Standing cell is left blank: never "Not on the Board"
+		for (const id of ['30', '31']) {
+			expect(rowOf(page, WEB, id), id).not.toContain('Not on the Board');
+			expect(rowOf(page, WEB, id), id).not.toContain('col-state');
+		}
 		expect(page).toContain(`data-problem="unfetched"`);
 		// a repo of another project is one the run skips, so the Fleet has no row for it
 		expect(page).not.toContain('elsewhere/other/repo');
@@ -376,6 +381,9 @@ describe('the Fleet over several repos', () => {
 		expect(page).toContain(`data-repo="${API}" data-problem="missing"`);
 		expect(page).toContain('is missing');
 		expect(rowOf(page, API, '10')).toContain('Queued');
+		// it stands in the Queue, by the Go, as the Tracker's Queue names it
+		expect(rowOf(page, API, '10')).not.toContain('Not on the Board');
+		expect(rowOf(page, API, '10')).not.toContain('col-state');
 		// its spend is not a number it can give
 		expect(page).toContain(
 			`<li data-repo="${API}"><span class="clip" title="${API}">${API}</span> <b>missing</b></li>`

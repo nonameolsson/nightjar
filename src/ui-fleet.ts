@@ -453,19 +453,16 @@ function runHtml(s: Shelved): Html {
 const sameAsState = (state: BuildState, standing: Standing | null): boolean =>
 	(state === 'queued' && standing === 'queue') || (state === 'building' && standing === 'building');
 
-// Whether a line's Standing follows plainly from its latest Build's state, so the reason it stands there goes unsaid: a Queued Build in the Queue, a Building one in Building, a Handed back one waiting on the person for the Signal it carries, and a Draft opened one whose draft is open in Pull request
-export const plainlyAgrees = (state: BuildState, p: Placed): boolean =>
-	sameAsState(state, p.standing) ||
-	(state === 'handedBack' && p.standing === 'waiting' && p.because === 'signal') ||
-	(state === 'draftOpened' && p.standing === 'pull' && p.because === 'openDraft');
+// Whether a drawn Standing cell's reason goes unsaid, as the Standing follows plainly from the latest Build's state: a Handed back Build of a Feature waiting on the person for the Signal it carries. The other plain pairs never reach the cell: a Queued Build in the Queue and a Building one in Building leave it blank (sameAsState), and a Draft opened Build has left the Fleet (inPlay).
+const plainlyAgrees = (state: BuildState, p: Placed): boolean =>
+	state === 'handedBack' && p.standing === 'waiting' && p.because === 'signal';
 
 // A line's Standing in its word, or "Not on the Board" for a Feature on no Mat, then why it stands there in Muted after a middle dot, wherever that does not follow plainly from its latest Build's state; the reason wraps under the word where the cell is narrow, never cut off
 function standingHtml(state: BuildState, p: Placed, input: FleetInput, facts: Html): Html {
 	const word = p.standing === null ? NOT_ON_BOARD : input.standingWords[p.standing];
-	const why =
-		p.standing !== null && plainlyAgrees(state, p)
-			? html``
-			: html` <small class="sreason">· ${escape(reasonText(p))}</small>`;
+	const why = plainlyAgrees(state, p)
+		? html``
+		: html` <small class="sreason">· ${escape(reasonText(p))}</small>`;
 	// what stands in a pull request's way comes straight after the word, so the person reads it before the prose
 	return html`<span class="sword">${escape(word)}</span>${facts}${why}`;
 }

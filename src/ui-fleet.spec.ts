@@ -17,7 +17,6 @@ import {
 	DEFAULT_FLEET_LIMITS,
 	fleetPanel,
 	toLookAtOf,
-	plainlyAgrees,
 	stampHtml,
 	stampText,
 	type FleetRepo
@@ -1456,15 +1455,37 @@ describe('the Fleet’s lines, as drawn', () => {
 		expect(lineIn(handed, '1')).toContain(
 			'<td class="col-state"><span class="sword">Waiting on you</span></td>'
 		);
-		expect(plainlyAgrees('queued', { standing: 'queue', because: 'go' })).toBe(true);
-		expect(plainlyAgrees('building', { standing: 'building', because: 'held' })).toBe(true);
-		expect(plainlyAgrees('handedBack', { standing: 'waiting', because: 'signal' })).toBe(true);
-		expect(plainlyAgrees('draftOpened', { standing: 'pull', because: 'openDraft' })).toBe(true);
-		// anything else says why
-		expect(plainlyAgrees('handedBack', { standing: 'waiting', because: 'stranded' })).toBe(false);
-		expect(plainlyAgrees('failed', { standing: 'queue', because: 'go' })).toBe(false);
-		expect(plainlyAgrees('draftOpened', { standing: 'pull', because: 'logbookOnly' })).toBe(false);
-		expect(plainlyAgrees('queued', { standing: null, because: 'unknown' })).toBe(false);
+		// a Queued Build in the Queue and a Building one in Building leave the cell blank: no word, no reason
+		for (const [state, placed] of [
+			['queued', { standing: 'queue', because: 'go' }],
+			['building', { standing: 'building', because: 'held' }]
+		] as const) {
+			const line = lineIn(draw([build('1', { state })], placed), '1');
+			expect(line, state).not.toContain('col-state');
+			expect(line, state).not.toContain('sreason');
+		}
+		// a Draft opened Build has left the Fleet, so it draws no line to say anything on
+		const opened = draw([build('1', { state: 'draftOpened' })], {
+			standing: 'pull',
+			because: 'openDraft'
+		});
+		expect(opened).not.toContain('data-feature="1"');
+	});
+
+	it('says why where the Standing does not follow plainly from the latest Build', () => {
+		// a Handed back Build of a Stranded Feature
+		const stranded = draw([build('1', { state: 'handedBack' })], {
+			standing: 'waiting',
+			because: 'stranded'
+		});
+		expect(standingText(lineIn(stranded, '1'))).toBe(
+			'Waiting on you · the run that took it ended without an outcome'
+		);
+		// a Queued Build of a Feature the page cannot place
+		const unknown = draw([build('1', { state: 'queued' })], { standing: null, because: 'unknown' });
+		expect(standingText(lineIn(unknown, '1'))).toBe(
+			'Not on the Board · the Tracker is not read yet'
+		);
 	});
 
 	it('says a Failed Feature with the Go stands in the Queue because it has the Go', () => {
