@@ -2,7 +2,7 @@
 
 See your Fleet, and give the Go, from your phone.
 
-`nightjar ui` listens on 127.0.0.1, so only the machine it runs on can open it. `--allow-host` lets one more name in, and Tailscale carries your phone to that name. Nightjar still listens on 127.0.0.1 only.
+[`nightjar ui`](reference/cli.md#nightjar-ui) listens on 127.0.0.1, so only the machine it runs on can open it. [`--allow-host`](reference/cli.md#nightjar-ui) lets one more name in, and Tailscale carries your phone to that name. Nightjar still listens on 127.0.0.1 only.
 
 ## Before you start
 
@@ -32,7 +32,7 @@ See your Fleet, and give the Go, from your phone.
    tailscale serve --bg 4545
    ```
 
-   Use the port `nightjar ui` printed if you gave `--port`.
+   Use the port [`nightjar ui`](reference/cli.md#nightjar-ui) printed if you gave `--port`.
 
 4. **Open `https://my-mac.tail1234.ts.net` on your phone.**
 
@@ -40,16 +40,16 @@ See your Fleet, and give the Go, from your phone.
 
 - Use `tailscale serve`, never `tailscale funnel`: Funnel opens the page to the whole internet.
 - If other people or shared devices are on your tailnet, limit who may reach this machine with Tailscale's access rules.
-- To stop sharing, run `tailscale serve reset`, and stop `nightjar ui`.
+- To stop sharing, run `tailscale serve reset`, and stop [`nightjar ui`](reference/cli.md#nightjar-ui).
 
 ## If the page does not open
 
 | You see                              | Because                                                                                    |
 | ------------------------------------ | ------------------------------------------------------------------------------------------ |
-| A blank page, or `403`               | The name in the address is not the one you gave `--allow-host`. They must match exactly.  |
-| The page loads but a button says "the request came from another site" | The address is not `https://` plus the name you gave `--allow-host`, with nothing else. |
-| Nothing loads                        | `nightjar ui` or `tailscale serve` is not running, or the phone is off the tailnet.       |
+| A blank page, or `403`               | The name in the address is not the one you gave [`--allow-host`](reference/cli.md#nightjar-ui). They must match exactly.  |
+| The page loads but a button says "the request came from another site" | The address is not `https://` plus the name you gave [`--allow-host`](reference/cli.md#nightjar-ui), with nothing else. |
+| Nothing loads                        | [`nightjar ui`](reference/cli.md#nightjar-ui) or `tailscale serve` is not running, or the phone is off the tailnet.       |
 
-`nightjar ui` says what it also answers when it starts. More: [`nightjar ui`](ui.md#start-it) and ADR 0031.
+[`nightjar ui`](reference/cli.md#nightjar-ui) says what it also answers when it starts. More: [`nightjar ui`](ui.md#start-it) and ADR 0031.
 
 Next: [The Logbook](logbook.md)

@@ -29,7 +29,8 @@ const daily = String(DEFAULT_DAILY_USD);
 const poll = String(DEFAULT_POLL_SECONDS);
 const maxParallel = String(MAX_PARALLEL);
 const ticket = `$${String(LIMITS.ticketUsd)} and ${String(LIMITS.ticketMinutes)} minutes`;
-const label = (signal: Signal) => `\`${DEFAULT_SIGNAL_NAMES[signal]}\``;
+// A Signal's default name as the Articles write it: linked to the Signals page (scripts/docs-links.ts)
+const label = (signal: Signal) => `[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](reference/signals.md)`;
 // The Case file's cap: its sections' shares added up, in whole KB.
 const caseFileKb = String(
 	Math.round(Object.values(SECTION_BYTES).reduce((sum, bytes) => sum + bytes, 0) / 1024)
@@ -97,7 +98,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],
-	['limits.md', 'LIMITS.ticketUsd', `| $${String(LIMITS.ticketUsd)} | \`limits.ticketUsd\` |`],
+	[
+		'limits.md',
+		'LIMITS.ticketUsd',
+		`| $${String(LIMITS.ticketUsd)} | [\`limits.ticketUsd\`](reference/factory-json.md#limitsticketusd) |`
+	],
 	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
 	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
 	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],
@@ -121,7 +126,12 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['write-a-feature.md', 'DEFAULT_SIGNAL_NAMES.ready', `the label ${label('ready')} on each`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.ready', `carry ${label('ready')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.ready', `Put ${label('ready')} back`],
-	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `came back with ${label('needsInfo')}`],
+	// a heading, which links nothing
+	[
+		'troubleshooting.md',
+		'DEFAULT_SIGNAL_NAMES.needsInfo',
+		`came back with \`${DEFAULT_SIGNAL_NAMES.needsInfo}\``
+	],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
