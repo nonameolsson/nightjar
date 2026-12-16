@@ -10,6 +10,14 @@ When the latest Build of a closed Feature Failed, was Handed back or Stopped, it
 
 Feature: #1247.
 
+## 2026-12-16 — Added — The package's Reference and a client quick start
+
+Read a run or check Tickets from your own code, with a quick start and a Reference entry for every export of the package.
+
+Start with Read a run from your own code in the guide. Each entry point, `@nonameolsson/nightjar`, `@nonameolsson/nightjar/run` and `@nonameolsson/nightjar/tickets`, has a Reference page with each export's signature and what it does.
+
+Decision: `docs/adr/0015-a-client-reads-run-state-through-the-exported-reader.md`.
+
 ## 2026-12-16 — Added — The Changelog
 
 See what each release of Nightjar added, improved and fixed, on the docs site and in `nightjar ui`.

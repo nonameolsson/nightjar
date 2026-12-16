@@ -41,6 +41,7 @@ const TICKET_BODY = [
 	'- [ ] a "quoted" value stays quoted'
 ].join('\n');
 
+// The cases a Tracker that can make Features and Tickets meets (docs/ticket-contract.md): what it makes is read back through its own methods.
 export const featureWriterContract: readonly ContractCase<TrackerHarness>[] = [
 	writerCase(
 		'makes a Feature with its title and body, and each Ticket its last child, in the order made',

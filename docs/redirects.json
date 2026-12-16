@@ -1,0 +1,22 @@
+{
+	"going-further": {
+		"to": "articles/README.md#go-further",
+		"anchors": {
+			"going-further": "articles/README.md#go-further",
+			"make-features-automatically-sources": "articles/sources.md",
+			"check-a-feature-or-learn-from-failures": "articles/preflight.md",
+			"find-code-that-is-hard-to-change-nightjar-survey": "articles/survey.md",
+			"tune-the-review": "articles/configure.md#review",
+			"let-nightjar-fix-its-own-red-pull-requests-pullchecks": "articles/configure.md#pullchecks-fix-red-ci-on-the-drafts",
+			"take-ready-pull-requests-out-of-draft-publish": "articles/configure.md#publish-take-ready-drafts-out-of-draft",
+			"build-several-features-at-once": "articles/settings.md#every-key",
+			"many-repos-azure-devops": "articles/many-repos.md",
+			"see-the-hierarchy-in-a-github-project": "articles/github-project.md",
+			"another-tracker-or-code-host": "articles/another-tracker.md",
+			"find-a-bugs-cause-nightjar-explore": "articles/explore.md",
+			"under---watch-and-in-doctor": "articles/explore.md#under---watch",
+			"talk-to-nightjar-from-claude-code-nightjar-mcp": "articles/mcp.md",
+			"nightjar-in-your-claude-code-status-line": "articles/status-line.md"
+		}
+	}
+}

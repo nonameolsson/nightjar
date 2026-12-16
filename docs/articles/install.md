@@ -8,7 +8,7 @@ Get your machine ready and install Nightjar once. It takes a few minutes.
 - `gh` (GitHub) or `az` (Azure DevOps), signed in.
 - `claude` (Claude Code), signed in.
 
-`nightjar init` checks the rest. Every requirement, with the platforms Nightjar runs on and what each Tracker's sign-in needs, is in the README's [Platforms and requirements](../../README.md#platforms-and-requirements).
+[`nightjar init`](reference/cli.md#nightjar-init) checks the rest. Every requirement, with the platforms Nightjar runs on and what each Tracker's sign-in needs, is in the README's [Platforms and requirements](../../README.md#platforms-and-requirements).
 
 ## Steps
 
@@ -24,7 +24,7 @@ Get your machine ready and install Nightjar once. It takes a few minutes.
    nightjar --version
    ```
 
-Not sure which install fits? [Which install](#which-install) below says. That's it otherwise: Nightjar is a tool on your machine, like `gh` or `claude`. Installing it changes nothing in your repo; `nightjar init` does that, in the next step.
+Not sure which install fits? [Which install](#which-install) below says. That's it otherwise: Nightjar is a tool on your machine, like `gh` or `claude`. Installing it changes nothing in your repo; [`nightjar init`](reference/cli.md#nightjar-init) does that, in the next step.
 
 ## Which install
 
@@ -73,7 +73,7 @@ npm i -g /path/to/nonameolsson-nightjar-0.0.0.tgz
 
 Prefer to stay in Claude Code? Install the plugin and let it walk you through setup:
 
-```
+```text
 /plugin marketplace add nonameolsson/nightjar
 /plugin install nightjar@nightjar
 /nightjar:setup
@@ -81,7 +81,7 @@ Prefer to stay in Claude Code? Install the plugin and let it walk you through se
 
 Start a new Claude Code session after `/plugin install`: the plugin's skills and its MCP server load when a session starts, not in the one that installed it.
 
-`/nightjar:setup` drives `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)).
+`/nightjar:setup` drives [`nightjar init`](reference/cli.md#nightjar-init), `create`, `doctor` and [`--once`](reference/cli.md#nightjar-build), and never gives the Go itself ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)).
 
 The plugin works with a global install and with a dev dependency, so a repo that has `@nonameolsson/nightjar` in `node_modules` needs no global one. The skills run `nightjar` when `command -v nightjar` finds it, and `npx --no-install nightjar` when it does not. The MCP server always starts as `npx --no-install nightjar mcp`, which runs the copy in the repo's `node_modules` when there is one, even with a global install too, and the global one otherwise. In a repo with a dev dependency, run the CLI yourself as `npx nightjar …`.
 
@@ -93,7 +93,7 @@ claude plugin install nightjar@nightjar --scope project
 
 `--scope` takes `user`, `project` or `local`; `user` is the default. A teammate must have the `nightjar` marketplace too. Add it to the project's `.claude/settings.json` under `extraKnownMarketplaces`, and Claude Code offers it when they trust the folder:
 
-```json
+```json not factory.json: Claude Code's .claude/settings.json
 {
   "extraKnownMarketplaces": {
     "nightjar": {
@@ -117,7 +117,7 @@ To work on Nightjar itself, run this repo's [`scripts/cloud-setup.sh`](../../scr
 if [ -d nightjar ]; then bash nightjar/scripts/cloud-setup.sh; fi
 ```
 
-The setup script runs only when a session's container is built fresh, so a change to it reaches your next new session, not the one open now. `nightjar doctor` then passes its `sandbox` line.
+The setup script runs only when a session's container is built fresh, so a change to it reaches your next new session, not the one open now. [`nightjar doctor`](reference/cli.md#nightjar-doctor) then passes its `sandbox` line.
 
 ## What `init` adds to your repo
 
@@ -127,6 +127,6 @@ The setup script runs only when a session's container is built fresh, so a chang
 
 ## What you'll see
 
-`nightjar --version` prints a version number. If something on the list above is missing, the next step, `nightjar init`, tells you what and how to fix it before it writes anything.
+[`nightjar --version`](reference/cli.md#nightjar---help) prints a version number. If something on the list above is missing, the next step, [`nightjar init`](reference/cli.md#nightjar-init), tells you what and how to fix it before it writes anything.
 
 Next: [Your first Feature](first-feature.md). Stuck? See [Troubleshooting](troubleshooting.md).

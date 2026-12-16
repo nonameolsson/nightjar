@@ -37,6 +37,7 @@ const unassigned: TrackerWorld['items'] = [
 	{ key: 'made-ticket', title: 'Ticket of the Feature' }
 ];
 
+// The cases a Tracker with the optional `assign` meets: how a `go: true` Source gives the Go in its owner's name.
 export const assignContract: readonly ContractCase<TrackerHarness>[] = [
 	assignCase(
 		'assigns a Feature to a person, so that with the Go it is among their assigned Features',

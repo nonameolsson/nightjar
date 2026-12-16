@@ -66,6 +66,7 @@ const SWEEP_WORLD: TrackerWorld['items'] = [
 const byTitle = <T extends { readonly title: string }>(list: readonly T[]): T[] =>
 	[...list].sort((a, b) => a.title.localeCompare(b.title));
 
+// The cases a Tracker that reads and makes Sweeps meets (docs/adr/0023): each read back through its own methods.
 export const sweepMakerContract: readonly ContractCase<TrackerHarness>[] = [
 	sweepCase(
 		'reads a Sweep: its title and body, its Tickets with their blockers and Signals, and the Features under it, open or closed, apart from its Tickets',

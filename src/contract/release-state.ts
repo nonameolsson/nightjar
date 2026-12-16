@@ -52,6 +52,7 @@ function releaseCase(
 	};
 }
 
+// The cases a Code host with the optional `releaseState` meets, run with a harness that gives `release`.
 export const releaseStateContract: readonly ContractCase<CodeHostHarness>[] = [
 	releaseCase(
 		'says no release branch for a merged pull request when the repo has none',

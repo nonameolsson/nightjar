@@ -16,6 +16,7 @@ export const azRunner =
 	(args) =>
 		run('az', args, cwd, env);
 
+// How Nightjar signs in to Azure DevOps: the Azure CLI's token or a personal access token, as `openAzureDevOps` picks.
 export interface AzureDevOpsSignIn {
 	// the Authorization header every call carries
 	authorization(): Promise<string>;

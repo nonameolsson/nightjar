@@ -1,6 +1,6 @@
 # Custom Adapter modules
 
-Nightjar reads Tickets from a Tracker and opens pull requests on a Code host through an Adapter for each. GitHub is built in. A team on another Tracker or host writes its own Adapter as a module, names it in `factory.json`, and checks it with `nightjar contract` before trusting it with a build. The words are defined in [GLOSSARY.md](../GLOSSARY.md); the two Adapters are separate on purpose ([ADR 0001](adr/0001-tracker-and-code-host-are-separate-adapters.md)), so you can write one and keep GitHub for the other.
+Nightjar reads Tickets from a Tracker and opens pull requests on a Code host through an Adapter for each. GitHub is built in. A team on another Tracker or host writes its own Adapter as a module, names it in `factory.json`, and checks it with [`nightjar contract`](articles/reference/cli.md#nightjar-contract) before trusting it with a build. The words are defined in [GLOSSARY.md](../GLOSSARY.md); the two Adapters are separate on purpose ([ADR 0001](adr/0001-tracker-and-code-host-are-separate-adapters.md)), so you can write one and keep GitHub for the other.
 
 ## Name the module
 
@@ -13,7 +13,7 @@ Nightjar reads Tickets from a Tracker and opens pull requests on a Code host thr
 }
 ```
 
-`codeHost` takes the same `{ "type": "module", "path": ... }`. The path is resolved from the repo's root. `options` is optional and is handed to the module as written, for its own settings; keep secrets out of it and read them from the environment.
+[`codeHost`](articles/reference/factory-json.md#codehost) takes the same `{ "type": "module", "path": ... }`. The path is resolved from the repo's root. `options` is optional and is handed to the module as written, for its own settings; keep secrets out of it and read them from the environment.
 
 Nightjar loads the module when it starts and refuses to go on if the module cannot be loaded, if it lacks the export below, or if what it builds lacks a method of the interface. The message names the field and what is missing.
 
@@ -26,8 +26,8 @@ A Tracker module exports `createTracker`, a Code host module exports `createCode
 | `root`        | The repo's root.                                                                              |
 | `options`     | `options` from `factory.json`, or `{}`.                                                       |
 | `signals`     | The name each Signal has on your Tracker (`go`, `ready`, `working`, `needsInfo`, `human`).    |
-| `mark`        | The name of the Nightjar mark, from `factory.json`'s `mark` (`nightjar` when left out).       |
-| `trusted`     | `trusted` from `factory.json`. Left out, your Tracker's own default applies.                 |
+| `mark`        | The name of the Nightjar mark, from `factory.json`'s [`mark`](articles/reference/factory-json.md#mark) (`nightjar` when left out).       |
+| `trusted`     | [`trusted`](articles/reference/factory-json.md#trusted) from `factory.json`. Left out, your Tracker's own default applies.                 |
 
 The interfaces are `Tracker` and `CodeHost`, exported as types from `@nonameolsson/nightjar` (`dist/tracker.d.ts` and `dist/code-host.d.ts` hold each method's meaning). A minimal Tracker module, to be filled in with calls to your system:
 
@@ -69,7 +69,7 @@ export function createTracker({ options, signals, trusted }) {
 }
 ```
 
-To let `nightjar create` make Features on your Tracker ([ticket-contract.md](ticket-contract.md)), give it the three methods of the optional `FeatureWriter` interface too. A Tracker with none of them builds as before; one with some and not all is refused at start.
+To let [`nightjar create`](articles/reference/cli.md#nightjar-create) make Features on your Tracker ([ticket-contract.md](ticket-contract.md)), give it the three methods of the optional `FeatureWriter` interface too. A Tracker with none of them builds as before; one with some and not all is refused at start.
 
 ```js
 		// a Feature that carries no Signal and is assigned to no one; resolves to its id
@@ -80,7 +80,7 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
-To let `nightjar sweep` make a Sweep's Features on your Tracker ([One change for many repos](articles/many-repos.md#one-change-for-many-repos-a-sweep)), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid. `sweepMakerContract`, exported beside the other suites, checks them: in its worlds a Sweep is an item with a `**Repos:**` line and a Feature under it one with a `**Repo:**` line naming `r`, the repo your harness's Tracker reads, so a Tracker that tells a Sweep by more, such as its type, gives the world's Sweeps that type. The built-in GitHub Tracker meets it, and the Feature `createFeatureUnder` makes there is opened in the repo its `**Repo:**` line names.
+To let [`nightjar sweep`](articles/reference/cli.md#nightjar-sweep) make a Sweep's Features on your Tracker ([One change for many repos](articles/many-repos.md#one-change-for-many-repos-a-sweep)), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and [`nightjar sweep`](articles/reference/cli.md#nightjar-sweep) refuses with the reason; the Fleet in [`nightjar ui`](articles/reference/cli.md#nightjar-ui) draws no Sweep grid. `sweepMakerContract`, exported beside the other suites, checks them: in its worlds a Sweep is an item with a `**Repos:**` line and a Feature under it one with a `**Repo:**` line naming `r`, the repo your harness's Tracker reads, so a Tracker that tells a Sweep by more, such as its type, gives the world's Sweeps that type. The built-in GitHub Tracker meets it, and the Feature `createFeatureUnder` makes there is opened in the repo its `**Repo:**` line names.
 
 ```js
 		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it
@@ -101,7 +101,7 @@ To let Waiting on you in the live views list Features, give the Tracker one more
 		waitingOn: todo('waitingOn'),
 ```
 
-To let a Source's Features be found again on your Tracker, give it one more optional method. Without it, `nightjar doctor` still reads the Sources, but intake cannot tell what a Source made before.
+To let a Source's Features be found again on your Tracker, give it one more optional method. Without it, [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) still reads the Sources, but intake cannot tell what a Source made before.
 
 ```js
 		// the Features, open or closed, whose body holds the marker `<!-- nightjar:source=NAME key=KEY -->`
@@ -111,11 +111,11 @@ To let a Source's Features be found again on your Tracker, give it one more opti
 		featuresFrom: todo('featuresFrom'),
 ```
 
-Have `standing` say `closed: true` for an item closed on your Tracker: the Case file of `nightjar diagnose` says so first. Without it the Case file says nothing of it.
+Have `standing` say `closed: true` for an item closed on your Tracker: the Case file of [`nightjar diagnose`](articles/reference/cli.md#nightjar-diagnose) says so first. Without it the Case file says nothing of it.
 
 To let a Tracker build a lone issue (an issue with no sub-issues, open or closed, and no parent) as a Feature of one Ticket, set `loneIssues: true` on it. Then `assignedFeatures` and `feature` list such an issue with `lone: true`; `tickets` returns the issue itself as its one Ticket, ready whether or not it carries the ready Signal; and `standing` gives `parent` for an item with no Tickets of its own that is a Ticket of another. Without `loneIssues` the Tracker lists no such issue and builds nothing for one: say it only when the Tracker can tell whether an issue has sub-issues.
 
-To let a Source with `"go": true` give its Features the Go ([ADR 0003](adr/0003-a-source-may-give-a-standing-go.md)), give the Tracker two more optional methods. Without `assign`, intake and `nightjar doctor` refuse such a Source and name the method. Without `trusts`, they take the owner only from `factory.json`'s `trusted` list.
+To let a Source with `"go": true` give its Features the Go ([ADR 0003](adr/0003-a-source-may-give-a-standing-go.md)), give the Tracker two more optional methods. Without `assign`, intake and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) refuse such a Source and name the method. Without `trusts`, they take the owner only from `factory.json`'s [`trusted`](articles/reference/factory-json.md#trusted) list.
 
 ```js
 		// assigns the Feature to `person`, so that with the Go it is among assignedFeatures(person)
@@ -125,7 +125,7 @@ To let a Source with `"go": true` give its Features the Go ([ADR 0003](adr/0003-
 		trusts: todo('trusts'),
 ```
 
-To let `nightjar ui` show a person's Shelf, the open Features assigned to them that carry no Signal, a stray ready counting as none (`featureSignals` in `src/signals.ts`) ([ADR 0009](adr/0009-the-page-reads-the-tracker.md)), give the Tracker one more optional method. A Tracker without it builds as before, and the page says the Tracker cannot list the Shelf.
+To let [`nightjar ui`](articles/reference/cli.md#nightjar-ui) show a person's Shelf, the open Features assigned to them that carry no Signal, a stray ready counting as none (`featureSignals` in `src/signals.ts`) ([ADR 0009](adr/0009-the-page-reads-the-tracker.md)), give the Tracker one more optional method. A Tracker without it builds as before, and the page says the Tracker cannot list the Shelf.
 
 ```js
 		// the open Features assigned to `person` that carry no Signal, a stray ready counting as none (read the names from
@@ -200,7 +200,7 @@ To show the Nightjar mark on each Feature a build takes (the label or tag a pers
 		addMark: todo('addMark'),
 ```
 
-To show where Nightjar is with each Feature in your Tracker's own status, for a repo that turns `factory.json`'s [`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue) on, give the Tracker one more optional method. A Tracker without it builds as before and writes no status, whatever `issueStatus` says. The status is a mirror for people: Nightjar never reads it, so there is no method to read it ([ADR 0043](adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
+To show where Nightjar is with each Feature in your Tracker's own status, for a repo that turns `factory.json`'s [`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue) on, give the Tracker one more optional method. A Tracker without it builds as before and writes no status, whatever [`issueStatus`](articles/reference/factory-json.md#issuestatus) says. The status is a mirror for people: Nightjar never reads it, so there is no method to read it ([ADR 0043](adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 ```js
 		// writes the Feature's Standing to the item's own status, mapped to your Tracker's names:
@@ -227,7 +227,7 @@ To let an Exploration read the issues its subject refers to (the agent has no ne
 
 Its suite writes references into a world by `reference(id).text`, so it makes each world twice, once to learn the ids: a harness must give an item the same id each time it makes the same world. The built-in Trackers also read what your Tracker links items by (Azure DevOps: the links of a work item, but not its children), ahead of the references in the texts; the suite does not ask for that.
 
-To let `--watch` run Explorations and `nightjar doctor` list them, give the Tracker one more optional method. A Tracker without it is said by `doctor` to have no explore support (`explore: not supported`), and `--watch` goes on with Features there.
+To let [`--watch`](articles/reference/cli.md#nightjar-build) run Explorations and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) list them, give the Tracker one more optional method. A Tracker without it is said by `doctor` to have no explore support (`explore: not supported`), and [`--watch`](articles/reference/cli.md#nightjar-build) goes on with Features there.
 
 ```js
 		// the open items assigned to `person` that carry the explore Signal and not the working
@@ -237,7 +237,7 @@ To let `--watch` run Explorations and `nightjar doctor` list them, give the Trac
 		explorations: todo('explorations'),
 ```
 
-To let `nightjar doctor FEATURE`, and a build's comment, Status note and draft pull request, name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, bar one thing: a Feature whose every open Ticket waits outside it is still handed back before any Session. `doctor` and the build then name only the blocking item.
+To let [`nightjar doctor FEATURE`](articles/reference/cli.md#nightjar-doctor), and a build's comment, Status note and draft pull request, name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, bar one thing: a Feature whose every open Ticket waits outside it is still handed back before any Session. `doctor` and the build then name only the blocking item.
 
 ```js
 		// the Feature that owns the item `id`, as { id, title, body }, read now: the item itself
@@ -249,7 +249,7 @@ To let `nightjar doctor FEATURE`, and a build's comment, Status note and draft p
 
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.
 
-To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
+To let Nightjar fix the failed Pull checks of its own draft pull requests ([`pullChecks.enabled`](articles/reference/factory-json.md#pullchecksenabled) in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
 
 A Pull-check fix reads each failed check's `logTail`, cut from the middle to the report's budget. When a check also gives its whole `log`, Nightjar saves it to a file of its own in the Feature's worktree (`.factory/check/pull/<n>.log`, a folder no commit holds), names the file in that check's section of the report, and, where the report cut the log, offers the Session the check reader Helper for that file ([Helpers](articles/workflows.md#helpers-a-sessions-own-help)). A Code host that gives only `logTail` works as before: no file, no offer.
 
@@ -279,7 +279,7 @@ A Pull-check fix reads each failed check's `logTail`, cut from the middle to the
 		nightjarDrafts: todo('nightjarDrafts'),
 ```
 
-For the Conflict fix, give the Code host one more optional method beside `nightjarDrafts`, which says whether one pull request conflicts; its answer is what a draft's `conflicts` in `nightjarDrafts` holds. A Code host without it builds as before, and `nightjar doctor` warns when `conflicts.enabled` is on.
+For the Conflict fix, give the Code host one more optional method beside `nightjarDrafts`, which says whether one pull request conflicts; its answer is what a draft's `conflicts` in `nightjarDrafts` holds. A Code host without it builds as before, and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) warns when [`conflicts.enabled`](articles/reference/factory-json.md#conflictsenabled) is on.
 
 ```js
 		// 'yes' when the pull request conflicts with its base branch, 'no' when it merges cleanly,
@@ -288,7 +288,7 @@ For the Conflict fix, give the Code host one more optional method beside `nightj
 		conflicts: todo('conflicts'),
 ```
 
-The draft pull request's body never says whether it conflicts: your Code host's own page shows that, and stays current once a person merges the base ([ADR 0049](adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)). When `factory.json` sets `conflicts.enabled` and the Code host also has `nightjarDrafts`, `--watch` runs a Conflict fix on a draft whose listing says `conflicts: 'yes'` and that no person has engaged with: Nightjar merges the base into the Feature's branch (the base branch the draft opens against, even when the Feature's `**Base:**` line names another branch to build on), never a rebase, and a Session resolves the conflicts ([ADR 0011](adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md)). Each fix adds a `### Conflict fix N` block under a `## Conflicts` heading in the body. Without `conflicts.enabled`, Nightjar leaves the conflict to a person.
+The draft pull request's body never says whether it conflicts: your Code host's own page shows that, and stays current once a person merges the base ([ADR 0049](adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)). When `factory.json` sets [`conflicts.enabled`](articles/reference/factory-json.md#conflictsenabled) and the Code host also has `nightjarDrafts`, [`--watch`](articles/reference/cli.md#nightjar-build) runs a Conflict fix on a draft whose listing says `conflicts: 'yes'` and that no person has engaged with: Nightjar merges the base into the Feature's branch (the base branch the draft opens against, even when the Feature's `**Base:**` line names another branch to build on), never a rebase, and a Session resolves the conflicts ([ADR 0011](adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md)). Each fix adds a `### Conflict fix N` block under a `## Conflicts` heading in the body. Without [`conflicts.enabled`](articles/reference/factory-json.md#conflictsenabled), Nightjar leaves the conflict to a person.
 
 To let Nightjar answer feedback on a draft pull request, give the Code host two more optional methods. A Code host without them builds as before and gets no Feedback rounds; one with only one of them is refused at start.
 
@@ -319,13 +319,13 @@ What `feedback` returns: line comments, comments in the pull request's conversat
 
 **Nightjar's own words are never feedback.** Every comment and reply Nightjar posts ends with its footer (`FOOTER`, exported from `@nonameolsson/nightjar`: a blank line, `---`, then `_Built by Nightjar._`). Nightjar posts as the person signed in, often the same login as the reviewer, so the author cannot tell its words from theirs. Leave out every comment and review that ends with the footer, whoever its author. Your own `reply` must end its body with the footer too, or Nightjar would read its answers as new feedback.
 
-Trust follows the Tracker's rule: the logins of `trusted` in `factory.json` when it is set, else your host's own default (write access on GitHub). A check's author is the app that ran it; the GitHub Code host trusts GitHub Actions, and the apps named in `codeHost.trustedChecks`.
+Trust follows the Tracker's rule: the logins of [`trusted`](articles/reference/factory-json.md#trusted) in `factory.json` when it is set, else your host's own default (write access on GitHub). A check's author is the app that ran it; the GitHub Code host trusts GitHub Actions, and the apps named in [`codeHost.trustedChecks`](articles/reference/factory-json.md#codehosttrustedchecks).
 
 `reply(pull, feedbackId, body)` answers a line comment in its thread. Anything else it answers as a comment on the pull request's conversation, which quotes the start of what it answers so the reader can tell which piece it is for. It fails when the host has no such feedback.
 
-A Code host's branches start with `factory/`. When `factory.json` sets `branchPrefix`, a module that should find its drafts under it gives the Code host an optional `branchPrefixes` property, such as `['nightjar/', 'factory/']`: `nightjarDrafts` lists the drafts under any of them, and Nightjar calls `openPulls` once for each. Without it, Nightjar looks under `factory/` alone.
+A Code host's branches start with `factory/`. When `factory.json` sets [`branchPrefix`](articles/reference/factory-json.md#branchprefix), a module that should find its drafts under it gives the Code host an optional `branchPrefixes` property, such as `['nightjar/', 'factory/']`: `nightjarDrafts` lists the drafts under any of them, and Nightjar calls `openPulls` once for each. Without it, Nightjar looks under `factory/` alone.
 
-To let a trusted request for changes start a Feedback round under `--watch` with no Go, give a Code host that has `feedback` and `reply` one more optional method. Without it, only a new Go starts a round.
+To let a trusted request for changes start a Feedback round under [`--watch`](articles/reference/cli.md#nightjar-build) with no Go, give a Code host that has `feedback` and `reply` one more optional method. Without it, only a new Go starts a round.
 
 ```js
 		// the open pull requests, draft or not, from this repo's own branches that start with
@@ -342,9 +342,9 @@ To let a trusted request for changes start a Feedback round under `--watch` with
 
 Nightjar compares the times: a trusted request later than the last commit with a `Factory-Feedback` trailer starts a round. A commit's time and a review's must be on one clock, so that a request made before a commit is earlier than it and one made after its push is later.
 
-A Code host that also has `questions(pull)` (each person's issue with Choices of the last Review, with its latest trusted pick as `pick` and every trusted pick, oldest first, as `picks`) starts a round on picks too: once every issue it returns has a pick, and one pick no round answered has an `at` later than the last commit with a `Factory-Feedback` trailer, the Queue takes the Feature with no Go, and the round's `Factory-Feedback-Asked` trailer names the last pick's id. Once a round's trailer names a pick on an issue, a later reply in its place is new Feedback, not a pick, even when it starts with a letter: Nightjar tells this from the trailers and `picks`, so return every pick, not only the latest. A Code host that gives no `picks` is read by its `pick` alone. Without `questions`, only a request for changes starts a round. Give each question its `url`, where a person replies in a browser (its thread, or the Decision comment that asks it), and, for a Decision, its `decision` number: the Logbook page links each person's issue there and says what to write. Both are optional; without them the page links the pull request. Add `answer(pull, question, body)` too, and `nightjar ui` can post a person's pick from the Feature page (docs/adr/0054): post `body` exactly as given, with no footer, as the signed-in account, in the Review thread of the question `questions` names by `question`, or, for a Decision, as a comment on the pull request. The signed-in account must be the person's own, since that is whose pick it is. Without `answer`, the page only links where to reply.
+A Code host that also has `questions(pull)` (each person's issue with Choices of the last Review, with its latest trusted pick as `pick` and every trusted pick, oldest first, as `picks`) starts a round on picks too: once every issue it returns has a pick, and one pick no round answered has an `at` later than the last commit with a `Factory-Feedback` trailer, the Queue takes the Feature with no Go, and the round's `Factory-Feedback-Asked` trailer names the last pick's id. Once a round's trailer names a pick on an issue, a later reply in its place is new Feedback, not a pick, even when it starts with a letter: Nightjar tells this from the trailers and `picks`, so return every pick, not only the latest. A Code host that gives no `picks` is read by its `pick` alone. Without `questions`, only a request for changes starts a round. Give each question its `url`, where a person replies in a browser (its thread, or the Decision comment that asks it), and, for a Decision, its `decision` number: the Logbook page links each person's issue there and says what to write. Both are optional; without them the page links the pull request. Add `answer(pull, question, body)` too, and [`nightjar ui`](articles/reference/cli.md#nightjar-ui) can post a person's pick from the Feature page (docs/adr/0054): post `body` exactly as given, with no footer, as the signed-in account, in the Review thread of the question `questions` names by `question`, or, for a Decision, as a comment on the pull request. The signed-in account must be the person's own, since that is whose pick it is. Without `answer`, the page only links where to reply.
 
-To let Nightjar publish its own draft pull request (`publish: true` in `factory.json`, [ADR 0006](adr/0006-nightjar-may-publish-its-own-pull-request.md)), give a Code host that has `nightjarDrafts` one more optional method. Without it, or without `nightjarDrafts`, every pull request stays a draft and `nightjar doctor` warns.
+To let Nightjar publish its own draft pull request (`publish: true` in `factory.json`, [ADR 0006](adr/0006-nightjar-may-publish-its-own-pull-request.md)), give a Code host that has `nightjarDrafts` one more optional method. Without it, or without `nightjarDrafts`, every pull request stays a draft and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) warns.
 
 ```js
 		// takes the draft pull request out of draft, as a person marking it ready for review does;
@@ -353,11 +353,11 @@ To let Nightjar publish its own draft pull request (`publish: true` in `factory.
 		publish: todo('publish'),
 ```
 
-Nightjar decides when to publish; `publish` only does it. It reads whether the Feature was complete and the last Review approved from a hidden mark in the body Nightjar wrote, so your Code host stores nothing more. Under `--watch` it publishes the oldest draft from `nightjarDrafts` that was complete, whose last Review approved, whose Pull checks finished green (a head commit with none counts as green 10 minutes after the pull request opened) and that no person engaged with, then writes its mark into the body with `editBody`.
+Nightjar decides when to publish; `publish` only does it. It reads whether the Feature was complete and the last Review approved from a hidden mark in the body Nightjar wrote, so your Code host stores nothing more. Under [`--watch`](articles/reference/cli.md#nightjar-build) it publishes the oldest draft from `nightjarDrafts` that was complete, whose last Review approved, whose Pull checks finished green (a head commit with none counts as green 10 minutes after the pull request opened) and that no person engaged with, then writes its mark into the body with `editBody`.
 
 Ids are strings, spelled as your Tracker spells them (`42`, `PROJ-123`); Nightjar reads no meaning into them. It names a branch after the Feature id, with any character a git branch name cannot hold turned into a dash.
 
-To serve a `botPulls` Source (red dependency-bot pull requests; see [Red dependency-bot pull requests](articles/sources.md#red-dependency-bot-pull-requests)), give the Code host one more optional method. Without it, `nightjar intake` refuses to start that Source and `nightjar doctor` says why.
+To serve a `botPulls` Source (red dependency-bot pull requests; see [Red dependency-bot pull requests](articles/sources.md#red-dependency-bot-pull-requests)), give the Code host one more optional method. Without it, [`nightjar intake`](articles/reference/cli.md#nightjar-intake) refuses to start that Source and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) says why.
 
 ```js
 		// The open pull requests, draft or not, of this repo's own branches that start with any of
@@ -370,7 +370,7 @@ To serve a `botPulls` Source (red dependency-bot pull requests; see [Red depende
 
 Intake decides what is red; `botPulls` only lists. Give a failed check that ran its `job`, `step` or `logTail`: a failed check with none of them counts as one that never started, and makes nothing. A red pull request with `behind: true` makes nothing either, until its branch is brought up to date. Leave `behind` out when your host cannot tell: the pull request then counts as up to date, as it did before `behind`.
 
-To give `nightjar ui`'s Measures tab its Autonomy, its merges and its spend per merged pull request, give the Code host one more optional method. Without it the tab shows the other measures and says this Code host cannot say which pull requests merged. Fill `mergedAt` too, and the tab's Time to merge figure says how long a draft waited for its merge.
+To give [`nightjar ui`](articles/reference/cli.md#nightjar-ui)'s Measures tab its Autonomy, its merges and its spend per merged pull request, give the Code host one more optional method. Without it the tab shows the other measures and says this Code host cannot say which pull requests merged. Fill `mergedAt` too, and the tab's Time to merge figure says how long a draft waited for its merge.
 
 ```js
 		// Whether the pull request was merged, and its commits, read now whatever its state:
@@ -381,7 +381,7 @@ To give `nightjar ui`'s Measures tab its Autonomy, its merges and its spend per 
 
 Nightjar commits under the person's own git identity, so an author's name cannot tell its commits from a person's: a commit is Nightjar's when its message carries a `Factory-` trailer. Autonomy is the share of merged pull requests whose commits all do. The contract suite for `pullState` has a person merge a pull request, so the harness's `drafts` world needs `merge(pull)` ([Test the module](#test-the-module)).
 
-`pullState` also feeds the Board: with `openPulls`, it is how `nightjar ui` knows a pull request merged, so its Feature stands in Merged for 7 days. Add `mergedAt`, an ISO time, to the answer of a merged pull request to date the merge; without it the page dates a merge by the read that found it. Without `openPulls` or `pullState` the Board knows a pull request only from a Logbook, shows it in Pull request with its state unknown, and says Merged is not available from this Code host.
+`pullState` also feeds the Board: with `openPulls`, it is how [`nightjar ui`](articles/reference/cli.md#nightjar-ui) knows a pull request merged, so its Feature stands in Merged for 7 days. Add `mergedAt`, an ISO time, to the answer of a merged pull request to date the merge; without it the page dates a merge by the read that found it. Without `openPulls` or `pullState` the Board knows a pull request only from a Logbook, shows it in Pull request with its state unknown, and says Merged is not available from this Code host.
 
 When a person squash-merges a draft and gives the Feature the Go again, the next build goes on from the same branch. Give the Code host one more optional method, and the build first takes in the base that holds the merged pull request, so the new draft holds only the new work (ADR 0017). Without it the build goes on from the old commits.
 
@@ -432,7 +432,7 @@ To tell whether the Code host's own checks pass on one commit, give the Code hos
 
 Its absence means "can't tell": a caller never reads a Code host without `commitChecks` as having green checks, and a read that rejects counts the same. Azure Repos leaves it out. GitHub answers from the commit's check runs (the latest of each) and its commit statuses, with the red conclusions its Pull checks show: `failure`, `timed_out`, `cancelled`, `startup_failure` and `action_required`, and a status of `failure` or `error`. The contract suite for `commitChecks` has the Code host's checks reach each state, so the harness's `drafts` world needs `commitChecks(commit, state)` ([Test the module](#test-the-module)).
 
-To let `nightjar doctor` warn when the repo does not refuse secrets on push, give the Code host one more optional method (ADR 0050). Nightjar leaves secrets to the Code host's own push protection, and doctor says when it is off.
+To let [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) warn when the repo does not refuse secrets on push, give the Code host one more optional method (ADR 0050). Nightjar leaves secrets to the Code host's own push protection, and doctor says when it is off.
 
 ```js
 		// Whether the repo's push protection is on, read now:
@@ -443,7 +443,7 @@ To let `nightjar doctor` warn when the repo does not refuse secrets on push, giv
 		pushProtection: todo('pushProtection'),
 ```
 
-`nightjar doctor` warns on `'no'`, naming the setting to turn on, and says nothing on `'unknown'`, on a read that rejects, or when the method is missing. It is a warning, never a failure. GitHub reads the repo's `security_and_analysis` settings (shown only to a token that may administer the repo, so any other token gets `'unknown'`); Azure Repos answers `'unknown'`. The contract suite for `pushProtection` has the setting reach each answer, so the harness's `drafts` world needs `pushProtection(state)`.
+[`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) warns on `'no'`, naming the setting to turn on, and says nothing on `'unknown'`, on a read that rejects, or when the method is missing. It is a warning, never a failure. GitHub reads the repo's `security_and_analysis` settings (shown only to a token that may administer the repo, so any other token gets `'unknown'`); Azure Repos answers `'unknown'`. The contract suite for `pushProtection` has the setting reach each answer, so the harness's `drafts` world needs `pushProtection(state)`.
 
 To post the build's last Review as a code review, with a Review thread on the line of each issue, give the Code host one more optional method. Without it, Nightjar posts the Review as one plain comment, as it always has.
 
@@ -497,7 +497,7 @@ To show a Workflow's Evidence (its `capture` screenshots) in the draft pull requ
 		attachEvidence: todo('attachEvidence'),
 ```
 
-Nightjar calls it once per build, after the capture and the push of the Feature's branch, before it writes the draft, and only when the capture took a screenshot. A Code host that attaches to the pull request itself has nothing to attach to before the build's first draft opens: it answers `[]`, attaching nothing, and Nightjar calls it again once the draft is open and rewrites the body's Evidence section with the links. A failure leaves the build's outcome as it is: the draft lists each screenshot as taken but not attached, with its `why`. GitHub pushes the images as one commit with no parent, holding only them, to `factory-evidence/<the branch's name after factory/>`, force-pushed on each build, and links each as `https://github.com/<owner>/<repo>/blob/<commit>/<file>?raw=true` (ADR 0025). Keep such a ref out of `factory/`: `nightjarDrafts`, `openPulls` and `nightjar ui` read every branch under it as a Feature's. Azure Repos pushes no ref: it uploads each PNG as an attachment of the branch's open pull request (`POST .../pullRequests/{id}/attachments/{fileName}`, under a name of its own for each upload) and links the `url` the API answers. The contract suite for it opens a draft for each branch it pushes, reads each link back and checks the worktree, so the harness gives `evidence` ([Test the module](#test-the-module)).
+Nightjar calls it once per build, after the capture and the push of the Feature's branch, before it writes the draft, and only when the capture took a screenshot. A Code host that attaches to the pull request itself has nothing to attach to before the build's first draft opens: it answers `[]`, attaching nothing, and Nightjar calls it again once the draft is open and rewrites the body's Evidence section with the links. A failure leaves the build's outcome as it is: the draft lists each screenshot as taken but not attached, with its `why`. GitHub pushes the images as one commit with no parent, holding only them, to `factory-evidence/<the branch's name after factory/>`, force-pushed on each build, and links each as `https://github.com/<owner>/<repo>/blob/<commit>/<file>?raw=true` (ADR 0025). Keep such a ref out of `factory/`: `nightjarDrafts`, `openPulls` and [`nightjar ui`](articles/reference/cli.md#nightjar-ui) read every branch under it as a Feature's. Azure Repos pushes no ref: it uploads each PNG as an attachment of the branch's open pull request (`POST .../pullRequests/{id}/attachments/{fileName}`, under a name of its own for each upload) and links the `url` the API answers. The contract suite for it opens a draft for each branch it pushes, reads each link back and checks the worktree, so the harness gives `evidence` ([Test the module](#test-the-module)).
 
 `placeIssues(issues, onDiff)`, `reviewText`, `threadText` and `resolvedByLaterReview` are exported from `@nonameolsson/nightjar`, so your Code host sorts, words and resolves the Review as the built-in ones do; so are `readQuestion`, `readPick`, `pickedIn` and `questionsWith(asked, feedback)`, which reads `questions` from the threads' first comments and the feedback as the built-in ones do, and `decisionText`, `readDecision` and `pickedInDecision` for a person's issue with no line on the diff. The Review threads suite checks `questions` and the pick on `feedback` when your Code host has `questions`, and, when the harness's `reviews` bench has `decisions` and `decide`, that an issue with Choices and no line gets a place to be answered, that a reply in it picks, and that a later Review leaves the earlier places as they were. Both texts end with the footer, so `feedback` leaves them out; a person's reply in a thread is a line comment like any other, and counts as a person engaging in `nightjarDrafts`. `resolvedByLaterReview` takes a thread's comments, oldest first, each `{ author, body }`: it holds for a Review thread (the signed-in account started it with a comment that ends with the footer) in which no person replied (no later comment is by another login or lacks the footer). A thread a person started is never one, even after Nightjar answered in it, so it is never resolved; nor is a Review thread a person replied in, which stays open until a person resolves it.
 
@@ -567,7 +567,7 @@ nightjar contract ./tools/my-tracker.contract.js
 
 The module may export `trackerHarness`, `codeHostHarness` or both; the suite of each runs, and the creation suite (`featureWriterContract`) too when the harness's Tracker has the `FeatureWriter` methods, the `waitingOn` suite (`waitingOnContract`) when it has `waitingOn`, the `featuresFrom` suite (`sourcesContract`) when it has `featuresFrom`, the `assign` suite (`assignContract`, which checks `trusts` too when it is there) when it has `assign`, the `ticketCounts` suite (`ticketCountsContract`) when it has `ticketCounts`, the `shelf` suite (`shelfContract`) when it has `shelf`, the `statusNote` suite (`statusNoteContract`) when it has `statusNote`, the `referenced` suite (`referencedContract`) when it has `referenced`, the `explorations` suite (`explorationsContract`) when it has `explorations`, the `nightjarDrafts` suite (`nightjarDraftsContract`) when the harness's Code host has `nightjarDrafts`, the feedback suite (`feedbackContract`) when it has `feedback` and `reply`, the `openPulls` suite (`openPullsContract`) when it has `openPulls`, the `publish` suite (`publishContract`) when it has `publish`, the `botPulls` suite (`botPullsContract`) when it has `botPulls`, the `pullState` suite (`pullStateContract`) when it has `pullState`, the Review threads suite (`reviewThreadsContract`) when it has `postReview`, the `commitChecks` suite (`commitChecksContract`) when it has `commitChecks`, the `releaseState` suite (`releaseStateContract`) when it has `releaseState` and the harness gives `release`, the `pushProtection` suite (`pushProtectionContract`) when it has `pushProtection`, the evidence suite (`evidenceContract`) when it has `attachEvidence`, and the `mergedNightjarPulls` suite (`mergedPullsContract`) when it has `mergedNightjarPulls`. The creation suite makes Features and Tickets on an empty world and reads them back through the Tracker's own methods. The command needs no test runner. It prints each behaviour and, for a failing one, why. Run over the minimal module above, whose methods are not written yet:
 
-```
+```text
 Tracker contract
   FAIL  names the signed-in person
         my-tracker: me is not written yet

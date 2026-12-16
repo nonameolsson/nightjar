@@ -6,6 +6,7 @@ import { readMarker } from './template.js';
 // An item's id as its Tracker spells it (`42`, `PROJ-123`); Nightjar never reads meaning into it.
 export type ItemId = string;
 
+// A Feature (GLOSSARY.md): what Nightjar builds into one draft pull request, from its Tickets.
 export interface Feature {
 	readonly id: ItemId;
 	readonly title: string;
@@ -47,6 +48,7 @@ export function sourcedFrom(
 	);
 }
 
+// A Ticket (GLOSSARY.md): one piece of a Feature, which one Session builds.
 export interface Ticket {
 	readonly id: ItemId;
 	readonly title: string;
@@ -57,11 +59,13 @@ export interface Ticket {
 	readonly blockedBy: readonly Blocker[];
 }
 
+// An item a Ticket is blocked by, and whether it is still open.
 export interface Blocker {
 	readonly id: ItemId;
 	readonly open: boolean;
 }
 
+// A comment on an item: who wrote it, what it says, when, and whether its author is trusted.
 export interface Comment {
 	readonly author: string;
 	readonly body: string;
@@ -102,6 +106,7 @@ export interface Account {
 	readonly id: string | null;
 }
 
+// Where Nightjar reads Features and Tickets and sets Signals (GLOSSARY.md: Tracker). Each method is one thing the build loop asks of it; an optional one may be left out, and Nightjar skips what needs it.
 export interface Tracker {
 	// true when the Tracker can tell whether an issue has sub-issues, so an issue with none and no parent is a lone issue, a Feature of one Ticket; left out, it lists no such issue and builds nothing for one
 	readonly loneIssues?: boolean;
@@ -266,6 +271,7 @@ const hasMethods = (tracker: Tracker, names: readonly string[]) =>
 
 export const FEATURE_WRITER_METHODS = keysOf(WRITER_METHODS);
 
+// Whether a Tracker can make Features and Tickets too, as `nightjar create` and an Exploration need: true when it has every method of `FeatureWriter`.
 export function canCreate(tracker: Tracker): tracker is Tracker & FeatureWriter {
 	return hasMethods(tracker, FEATURE_WRITER_METHODS);
 }
@@ -304,6 +310,7 @@ const SWEEP_METHODS: Record<keyof SweepMaker, true> = {
 	sweeps: true
 };
 
+// Whether a Tracker can read and make Sweeps, as `nightjar sweep` needs: true when it has every method of `SweepMaker`.
 export function canSweep(tracker: Tracker): tracker is Tracker & SweepMaker {
 	return hasMethods(tracker, keysOf(SWEEP_METHODS));
 }

@@ -141,6 +141,7 @@ export function checkTickets(
 	return { tickets: checked, feature: across.feature };
 }
 
+// How many of the checked Tickets meet the Ticket contract (`meet`), of how many (`of`).
 export interface Tally {
 	readonly meet: number;
 	readonly of: number;
