@@ -88,7 +88,7 @@ A Code host module without `feedback` and `reply` skips Feedback rounds.
 
 ### Without a Go
 
-Under `--watch` and `--once`, a **Request changes** review starts a round on its own. It does so when no Feature with the Go is waiting, and the Feature is assigned to you and carries neither working nor needs info. The commit also gets a `Factory-Feedback-Asked:` trailer. On Azure Repos, the request is a vote of **Waiting for author**.
+Under `--watch` and `--once`, a **Request changes** review starts a round on its own. It does so when no Feature with the Go is waiting, and the Feature is assigned to you and carries neither working nor needs info. The commit also gets a `Factory-Feedback-Asked:` trailer. A Feature that carries `ready-for-human` loses it when the round starts, as your request answers what it waited on. On Azure Repos, the request is a vote of **Waiting for author**.
 
 After 5 such rounds on one pull request, a request starts no round. The Feature gets `ready-for-human`, and only a new Go starts another. `nightjar doctor` lists these Features as `would answer feedback on #N`. This needs a Code host with `openPulls`; GitHub and Azure Repos have it.
 
