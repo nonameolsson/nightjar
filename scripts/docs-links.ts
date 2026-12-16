@@ -1,10 +1,11 @@
-// The docs' cross-links, held to the code: every inline mention of a command, a flag, a `factory.json` key or a Signal in an Article links to its entry in docs/articles/reference/.
+// The docs' cross-links, held to the code: every inline mention of a command, a flag, a `factory.json` key, a Signal or a view of `nightjar ui` in an Article links to its entry in docs/articles/reference/.
 // The surface comes from the code, as scripts/site/reference.ts reads it, so no list here is kept by hand. A mention is inline code only; fenced blocks, headings, code already inside a link and the reference Articles are left alone.
 // A name that is also an ordinary word is matched only where nothing else could be meant (see `mentionOf`), so a correct sentence never fails: a few mentions are missed instead.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { slug } from '../src/handbook/reader.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS } from '../src/signals.js';
+import { VIEWS } from '../src/ui-views.js';
 import { COMMANDS, REFERENCE, commandNames, keysOf, toNode } from './site/reference.js';
 import { configJsonSchemaText } from '../src/config.js';
 
@@ -26,6 +27,8 @@ export interface LinkSurface {
 	readonly keys: ReadonlyMap<string, Target>;
 	// a Signal's default name (`factory-go`) to its entry
 	readonly signals: ReadonlyMap<string, Target>;
+	// a view's address (`/#fleet`) to its entry under `nightjar ui`
+	readonly views: ReadonlyMap<string, Target>;
 	// the top-level keys a nested key also ends with (`allowedCommands`, as `workflows.<name>.allowedCommands`)
 	readonly nested: ReadonlySet<string>;
 }
@@ -68,7 +71,10 @@ export function linkSurface(): LinkSurface {
 			{ page: 'signals.md', anchor: slug(`\`${DEFAULT_SIGNAL_NAMES[s]}\``) }
 		])
 	);
-	return { commands, flags, keys, signals, nested };
+	const views = new Map<string, Target>(
+		VIEWS.map(([view, word]) => [`/#${view}`, { page: 'cli.md', anchor: slug(word) }])
+	);
+	return { commands, flags, keys, signals, views, nested };
 }
 
 // A bare top-level key that is one ordinary word (`check`, `setup`, `model`), or that a nested key also ends with (`allowedCommands`, which a Workflow has too), counts only right beside factory.json: "`factory.json`'s `trusted`", or "`sources` in `factory.json`" when no other key comes before it with "and" or "or" (a Workflow's "`model` and `effort` in `factory.json`" is not the top-level `effort`).
@@ -82,6 +88,7 @@ const LISTED = /(?:\band|\bor|,)\s+$/;
 // - `nightjar <command> ...` is that command; `nightjar --watch` is the flag's command; `nightjar 42` is `nightjar build`.
 // - A flag alone (`--watch`, `--poll 60`) is its command's, when only one command has it.
 // - A Signal by its default name (`factory-go`), unless the word after it is "event".
+// - A view of `nightjar ui` by its address (`/#fleet`).
 // - A key by its full path (`limits.ticketUsd`, `explore.serve`), or a top-level key that is neither one ordinary word nor a nested key's name too (`defaultWorkflow`, `$schema`). Any other top-level key (`check`, `allowedCommands`) counts only right beside factory.json (`ORDINARY`), and a leaf on its own (`ticketUsd`) never does.
 export function mentionOf(
 	code: string,
@@ -102,6 +109,8 @@ export function mentionOf(
 	if (first.startsWith('--') && words.length <= 2)
 		return surface.flags.get(first.split('=')[0] ?? '') ?? null;
 	if (words.length > 1) return null;
+	const view = surface.views.get(text);
+	if (view !== undefined) return view;
 	const signal = surface.signals.get(text);
 	// "the `needs-info` event" is the ledger's event of that name, not the Signal
 	if (signal !== undefined) return /^\s+event\b/.test(after) ? null : signal;

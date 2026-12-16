@@ -19,7 +19,7 @@ const key = (anchor: string): Target => ({ page: 'factory-json.md', anchor });
 const GO: Target = { page: 'signals.md', anchor: 'factory-go' };
 const NEEDS_INFO: Target = { page: 'signals.md', anchor: 'needs-info' };
 
-describe('the docs link every mention of a command, flag, key or Signal to its Reference entry', () => {
+describe('the docs link every mention of a command, flag, key, Signal or view to its Reference entry', () => {
 	it('reads the pages: every Article outside the reference, the Ticket contract and the adapter guide', () => {
 		expect(pages).toContain('docs/articles/run.md');
 		expect(pages).toContain('docs/ticket-contract.md');
@@ -33,7 +33,7 @@ describe('the docs link every mention of a command, flag, key or Signal to its R
 });
 
 describe('linkSurface', () => {
-	it('reads commands, flags, keys and Signals from the code', () => {
+	it('reads commands, flags, keys, Signals and views from the code', () => {
 		expect(surface.commands.get('build')).toEqual(cli('nightjar-build'));
 		expect(surface.commands.get('repair-ledger')).toEqual(cli('nightjar-repair-ledger'));
 		expect(surface.flags.get('--watch')).toEqual(cli('nightjar-build'));
@@ -44,6 +44,8 @@ describe('linkSurface', () => {
 			key('workflowsnamestepspoint')
 		);
 		expect(surface.signals.get('factory-go')).toEqual(GO);
+		expect(surface.views.get('/#fleet')).toEqual(cli('fleet'));
+		expect(surface.views.get('/#today')).toEqual(cli('today'));
 	});
 
 	it('gives no flag that several commands have to any one of them', () => {
@@ -57,7 +59,8 @@ describe('linkSurface', () => {
 			...surface.commands.values(),
 			...surface.flags.values(),
 			...surface.keys.values(),
-			...surface.signals.values()
+			...surface.signals.values(),
+			...surface.views.values()
 		];
 		for (const t of targets) {
 			const text = files[`${REFERENCE}/${t.page}`];
@@ -104,6 +107,13 @@ describe('mentionOf', () => {
 		expect(of('needs-info', 'gets ', ' and a comment')).toEqual(NEEDS_INFO);
 		expect(of('needs-info', 'on the ', ' event in the ledger')).toBeNull();
 		expect(of('go')).toBeNull();
+	});
+
+	it('reads a view by its address, and nothing else that starts with /#', () => {
+		expect(of('/#measures')).toEqual(cli('measures'));
+		expect(of('/#nowhere')).toBeNull();
+		expect(of('/#fleet?from=board')).toBeNull();
+		expect(of('fleet')).toBeNull();
 	});
 
 	it('reads a key by its full path', () => {
