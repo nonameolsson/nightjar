@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILD_STATE_WORDS } from '../../src/ui-fleet.js';
 import { UI_NOW_ENV } from '../ui-dev-clock.js';
+import { type Rgba, ratio } from './contrast.js';
 import { PICTURES, PICTURES_URL, PICTURE_NOW, byScenario, pictureFiles } from './pictures.js';
 
 const PACKAGE = join(import.meta.dirname, '..', '..');
@@ -93,13 +94,29 @@ describe('the pictures list', () => {
 		expect(states).toContain('building');
 		const words = new Map<string, string>(Object.entries(BUILD_STATE_WORDS));
 		for (const [state, word] of drawn) expect(word, state).toBe(words.get(state));
-		// the page's own sheet draws every state's glyph, in the one hue token both schemes define
-		for (const state of Object.keys(BUILD_STATE_WORDS))
-			expect(page).toMatch(
-				new RegExp(
-					`\\.bmark\\[data-bstate="${state}"\\] \\{ --bh: var\\(--[a-z]+\\); --glyph: url\\(`
-				)
-			);
+		// a theme's colour token, read from the block the theme switch holds in the page's sheet
+		const token = (theme: 'light' | 'dark', name: string): Rgba | undefined => {
+			const block = new RegExp(`:root\\[data-theme="${theme}"\\] \\{([^}]*)\\}`).exec(page)?.[1];
+			const hex = new RegExp(`--${name}: #([0-9a-f]{6});`).exec(block ?? '')?.[1];
+			if (hex === undefined) return undefined;
+			const [r = 0, g = 0, b = 0] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+			return [r, g, b, 1];
+		};
+		// the page's own sheet draws every state's glyph in one hue token, which the light and the dark shot each define, at AA's 3:1 for a mark against Paper (WCAG 1.4.11)
+		for (const state of Object.keys(BUILD_STATE_WORDS)) {
+			const hue = new RegExp(
+				`\\.bmark\\[data-bstate="${state}"\\] \\{ --bh: var\\(--([a-z]+)\\); --glyph: url\\(`
+			).exec(page)?.[1];
+			expect(hue, state).toBeDefined();
+			for (const theme of ['light', 'dark'] as const) {
+				const mark = token(theme, hue ?? '');
+				const paper = token(theme, 'bg');
+				expect(mark, `${state} ${theme}`).toBeDefined();
+				expect(paper, theme).toBeDefined();
+				if (mark !== undefined && paper !== undefined)
+					expect(ratio(mark, paper), `${state} ${theme}`).toBeGreaterThanOrEqual(3);
+			}
+		}
 	}, 120_000);
 
 	it('stands at a fixed instant', () => {
