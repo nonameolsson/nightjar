@@ -1,7 +1,8 @@
 {
 	"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",
 	"tracker": {
-		"type": "github"
+		"type": "github",
+		"reach": "owner"
 	},
 	"codeHost": {
 		"type": "github"
