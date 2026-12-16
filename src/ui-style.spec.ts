@@ -383,6 +383,7 @@ describe('the page stylesheet', () => {
 				'overview'
 			],
 			['.stage[data-shape="merged"] .shape', '.shape', 'measures'],
+			['.track .here.merged .tm', '.track .here .tm', 'drawer'],
 			['.prk.merged', '.prk', 'fleet']
 		];
 		for (const [selector, disc, sheet] of merged) {

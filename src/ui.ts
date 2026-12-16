@@ -2504,13 +2504,14 @@ function moveHtml(card: Card, links: Links): Html {
 	return html`<div class="move">${head}${moveAction(card, links)}</div>`;
 }
 
-// "Where it is": the six Standings in the order a Feature moves, the current one marked. The ones passed and the ones ahead differ in form (a checked disc, a dashed ring) as well as in hue; a screen reader hears each one's place.
+// "Where it is": the six Standings in the order a Feature moves, the current one marked. The ones passed and the ones ahead differ in form (a checked disc, a dashed ring) as well as in hue; a screen reader hears each one's place. A merged Feature's current step is Merged's own bare check in Ink (`here merged`), not the accent diamond, as its Mat's tab is.
 function trackHtml(standing: Standing): Html {
 	const here = STANDINGS.indexOf(standing);
 	const item = (s: Standing, i: number) => {
 		const place = i < here ? 'passed' : i === here ? 'here' : 'ahead';
 		const said = place === 'passed' ? 'passed' : place === 'here' ? 'where it is now' : 'ahead';
-		return html`<li class="${place}"${place === 'here' ? ' aria-current="step"' : ''}><i class="tm"></i>${escape(STANDING_WORDS[s])}<span class="sr">: ${said}</span></li>`;
+		const cls = place === 'here' && s === 'merged' ? 'here merged' : place;
+		return html`<li class="${cls}"${place === 'here' ? ' aria-current="step"' : ''}><i class="tm"></i>${escape(STANDING_WORDS[s])}<span class="sr">: ${said}</span></li>`;
 	};
 	return html`<section class="where"><h3>Where it is</h3><ol class="track" aria-label="Where it is">${joinHtml(STANDINGS.map(item))}</ol></section>`;
 }

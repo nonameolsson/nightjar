@@ -50,14 +50,18 @@ describe('the pictures list', () => {
 		});
 	});
 
-	// the light and dark shots that show the Fleet's Build marks (line glyphs) and Merged's check with their words; the site job of CI shoots them on each pull request
-	it('shoots the Fleet from the fleet scenario, which has a Build of each state, in light and dark', () => {
+	// the light and dark shots that show the Fleet's Build marks (line glyphs) with their words; the site job of CI shoots them on each pull request and keeps them as its `pictures` artifact
+	it('shoots the Fleet from the fleet scenario, in light and dark, and CI keeps the shots for a reviewer', () => {
 		expect(PICTURES.find((p) => p.name === 'fleet')).toEqual({
 			name: 'fleet',
 			scenario: 'fleet',
 			route: '/#fleet'
 		});
 		expect(pictureFiles('fleet')).toEqual({ light: 'fleet.png', dark: 'fleet-dark.png' });
+		const ci = readFileSync(join(PACKAGE, '.github', 'workflows', 'check.yml'), 'utf8');
+		expect(ci).toMatch(
+			/- run: npm run pictures -- --out site-dist\/pictures\n(?:\s*#.*\n)?\s*- uses: actions\/upload-artifact@v\d+\n\s*with:\n\s*name: pictures\n\s*path: site-dist\/pictures\n/
+		);
 	});
 
 	// what the fleet shots are taken of: the page `ui:dev fleet` serves, which draws each Build's line glyph with its word beside it and inlines the glyphs for both schemes
