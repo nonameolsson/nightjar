@@ -14,7 +14,7 @@ import {
 	type Index
 } from '../../src/handbook/reader.js';
 import { CHANGELOG } from '../../src/handbook/handbook.js';
-import { rank, type SearchEntry } from '../../src/handbook/search.js';
+import { searchFor, type SearchEntry } from '../../src/handbook/search.js';
 import { BASE, serveSite } from './serve.js';
 
 // A page of the site: its folder under site-dist/ ('' for the index), its title, and the Markdown it is built from.
@@ -123,7 +123,8 @@ async function searchTo(
 	entries: readonly SearchEntry[],
 	target: SearchEntry
 ): Promise<void> {
-	const at = rank(entries, target.text).findIndex((e) => e.url === target.url);
+	// the order the dialog lists them in: `searchFor` drops a question's words ("the") and lifts the Help group's lines, which `rank` alone does not
+	const at = searchFor(entries, target.text, 30).hits.findIndex((h) => h.entry.url === target.url);
 	assert.ok(at >= 0 && at < 30, `search ranks ${target.url} out of its 30 results`);
 	const page = await newPage(site);
 	await page.goto(site.url(''));

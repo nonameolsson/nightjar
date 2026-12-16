@@ -510,7 +510,7 @@ ${meta(CHANGELOG, updated)}
 	});
 }
 
-// The Changelog in the docs' search: its page, and each entry as a result of its own, found by a word of its name.
+// The Changelog in the docs' search: its page, and each entry as a result of its own, found by a word of its name. Where the index lists it in the Help group, its title and every entry are marked `help`, as an Article's lines are: the dialog lifts the Help group's lines after a question, and an entry left out would rank below its own page's title.
 function changelogSearch(
 	log: readonly ChangelogEntry[],
 	when: string,
@@ -529,7 +529,8 @@ function changelogSearch(
 			kind: 'heading',
 			text: e.name,
 			article: CHANGELOG_TITLE,
-			url: `${CHANGELOG_DIR}/#${e.anchor}`
+			url: `${CHANGELOG_DIR}/#${e.anchor}`,
+			...(help ? { help: true } : {})
 		}))
 	];
 }

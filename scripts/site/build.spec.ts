@@ -523,6 +523,33 @@ describe('the Changelog', () => {
 		});
 	});
 
+	it("marks its title and every entry `help` where the index lists it in the Help group, as an Article's lines are", () => {
+		// the `help` of each line of the Changelog in search.json: its title, then its two entries
+		const search = (index: string) => {
+			const pages = buildSite(
+				repo({
+					...docs(run),
+					'CHANGELOG.md': log(
+						entry('2026-12-14', 'Fixed', 'A fix'),
+						entry('2026-12-11', 'Added', 'The Changelog')
+					),
+					'docs/articles/README.md': index
+				})
+			);
+			return z
+				.array(z.object({ article: z.string(), help: z.boolean().optional() }))
+				.parse(JSON.parse(pageAt(pages, 'search.json')))
+				.filter((e) => e.article === 'Changelog')
+				.map((e) => e.help);
+		};
+		expect(
+			search(`${INDEX}\n## Help\n\n- [Changelog](../../CHANGELOG.md): you want what changed\n`)
+		).toEqual([true, true, true]);
+		expect(
+			search(`${INDEX}\n## Other\n\n- [Changelog](../../CHANGELOG.md): you want it\n`)
+		).toEqual([undefined, undefined, undefined]);
+	});
+
 	it('refuses an Article that would have its page', () => {
 		expect(() =>
 			buildSite(
