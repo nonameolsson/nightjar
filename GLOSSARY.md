@@ -424,7 +424,7 @@ The box a page's **?** button opens: what that view or page is for, the first se
 _Avoid_: help, tooltip, Key, legend
 
 **Changelog**:
-`CHANGELOG.md` at the repo root, shipped with Nightjar: what each release added, improved and fixed, as one Changelog entry per Feature, newest first. The docs site and `nightjar ui` show it grouped by release, Unreleased first (ADR 0056).
+`CHANGELOG.md` at the repo root, shipped with Nightjar: what each release added, improved and fixed, as one Changelog entry per Feature, newest first. The docs site and `nightjar ui` show it grouped by release, Unreleased first (ADR 0057).
 _Avoid_: release notes, history, news, what's new
 
 **Changelog entry**:

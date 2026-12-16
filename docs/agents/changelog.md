@@ -1,6 +1,6 @@
 # Writing a Changelog entry
 
-`CHANGELOG.md` at the repo root tells a person who upgrades what they can now do. Each Feature adds one entry, in its own pull request. Whoever writes it, a person or the `changelog` Step, follows this page. The decision is ADR 0056 (`docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md`).
+`CHANGELOG.md` at the repo root tells a person who upgrades what they can now do. Each Feature adds one entry, in its own pull request. Whoever writes it, a person or the `changelog` Step, follows this page. The decision is ADR 0057 (`docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`).
 
 ## Who writes it
 
@@ -41,7 +41,7 @@ See what each release of Nightjar added, improved and fixed, on the docs site an
 
 You open it from the sidebar's Changelog link. After an upgrade, the link is marked New until you open it.
 
-Feature: #1086. Decision: `docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md`.
+Feature: #1086. Decision: `docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`.
 ```
 
 - **The heading** is `## <YYYY-MM-DD> — <Added|Improved|Fixed> — <name>`, with em dashes (`—`) and a space each side. The date is the day you write the entry. The name is the Feature's, in a few words.

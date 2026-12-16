@@ -38,13 +38,14 @@ describe('VERSION_FUNCTIONS', () => {
 	it('runs on its own as serverValues writes it for the browser, comparing as isOlder does', () => {
 		const shipped = `${serverValues(VERSION_FUNCTIONS).source}isOlder(have, want)`;
 		const older = (have: string, want: string): unknown => runInNewContext(shipped, { have, want });
-		for (const [have, want] of [
-			['0.9.9', '0.10.0'],
-			['0.10.0', '0.9.9'],
-			['0.9.3-rc.1', '0.9.3'],
-			['dev', '0.9.1']
+		for (const [have, want, answer] of [
+			['0.9.9', '0.10.0', true],
+			['0.10.0', '0.9.9', false],
+			['0.9.3-rc.1', '0.9.3', false],
+			['0.9.3-rc.1', '0.9.4', true],
+			['dev', '0.9.1', false]
 		] as const)
-			expect(older(have, want)).toBe(isOlder(have, want));
+			expect(older(have, want)).toBe(answer);
 	});
 });
 

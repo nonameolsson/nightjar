@@ -29,7 +29,7 @@ See what each release of Nightjar added.
 
 You open it from the sidebar. It is marked New after an upgrade.
 
-Feature: #1086. Decision: \`docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md\`.
+Feature: #1086. Decision: \`docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md\`.
 
 ## 2026-12-01 — Improved — Faster checks
 
@@ -117,7 +117,7 @@ describe('the Changelog page', () => {
 		);
 		expect(issue?.getAttribute('target')).toBe('_blank');
 		expect(entry?.querySelector('.cl-pointer code')?.textContent).toBe(
-			'docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md'
+			'docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md'
 		);
 	});
 

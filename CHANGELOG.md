@@ -8,4 +8,4 @@ See what each release of Nightjar added, improved and fixed, on the docs site an
 
 You open it from the Changelog link in the sidebar of `nightjar ui`. After you upgrade, that link is marked New until you open it, and the entries of the releases you have not seen are marked New there.
 
-Feature: #1086. Decision: `docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md`.
+Feature: #1086. Decision: `docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`.

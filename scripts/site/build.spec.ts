@@ -347,7 +347,7 @@ describe('the Changelog', () => {
 						'Added',
 						'The Changelog',
 						undefined,
-						'\n\nFeature: #1086. Decision: `docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md`.'
+						'\n\nFeature: #1086. Decision: `docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`.'
 					)
 				)
 			),
@@ -365,7 +365,7 @@ describe('the Changelog', () => {
 		expect(page).toContain('<p class="lead">Lead of The Changelog.</p>');
 		expect(page).toContain('<p>A sentence of the rest.</p>');
 		expect(page).toContain(
-			'<p class="pointer">Feature: <a href="https://github.com/nonameolsson/nightjar/issues/1086">#1086</a>. Decision: <code>docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md</code>.</p>'
+			'<p class="pointer">Feature: <a href="https://github.com/nonameolsson/nightjar/issues/1086">#1086</a>. Decision: <code>docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md</code>.</p>'
 		);
 		expect(page.match(/<article/g)).toHaveLength(1);
 	});

@@ -1,4 +1,4 @@
-// CHANGELOG.md read as data: one entry per Feature, newest first, each held to the form docs/agents/changelog.md sets (docs/adr/0056-a-changelog-entry-per-feature-stamped-with-its-release.md). The one reader of the file, for the docs site, `nightjar ui`, the branch check and the release workflow. It reads the file with the Articles' own reader, so the Markdown is read once, the same way; a fault in the form throws `ArticleError` with the file and line.
+// CHANGELOG.md read as data: one entry per Feature, newest first, each held to the form docs/agents/changelog.md sets (docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md). The one reader of the file, for the docs site, `nightjar ui`, the branch check and the release workflow. It reads the file with the Articles' own reader, so the Markdown is read once, the same way; a fault in the form throws `ArticleError` with the file and line.
 import {
 	ArticleError,
 	plain,
