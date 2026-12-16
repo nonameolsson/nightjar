@@ -98,6 +98,25 @@ describe('the way back from the Handbook', () => {
 	});
 });
 
+describe('a gone Article of the Handbook', () => {
+	it('leads on to where its address and each old heading went, keeping the way back', () => {
+		const got = handbookPage(book, 'going-further', '/#board');
+		expect(got.status).toBe(200);
+		expect(got.title).toBe('nightjar: Moved');
+		expect(got.main).toContain('data-moved-to="/handbook?from=%2F%23board#go-further"');
+		expect(got.main).toContain(
+			'&#34;tune-the-review&#34;:&#34;/handbook/configure?from=%2F%23board#review&#34;'
+		);
+		expect(got.main).toContain(
+			'<a href="/handbook?from=%2F%23board#go-further">Go to where it went</a>'
+		);
+	});
+
+	it('is not every missing name: one docs/redirects.json does not list is still not in the Handbook', () => {
+		expect(handbookPage(book, 'no-such-page', '/').status).toBe(404);
+	});
+});
+
 describe('a page of the Handbook', () => {
 	it('shows the Article, its links staying in the Handbook and other files opening on GitHub', () => {
 		const got = handbookPage(book, 'ui', '/#board');

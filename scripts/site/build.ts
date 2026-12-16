@@ -13,14 +13,8 @@ import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
-import {
-	REDIRECTS,
-	REDIRECT_SCRIPT,
-	lineOf,
-	readRedirects,
-	redirectPage,
-	redirectScript
-} from './redirects.js';
+import { REDIRECT_SCRIPT, redirectPage, redirectScript } from './redirects.js';
+import { REDIRECTS, lineOf, readRedirects } from '../../src/handbook/redirects.js';
 import { browserScript } from '../../src/browser-script.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import {

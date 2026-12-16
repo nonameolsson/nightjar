@@ -289,6 +289,22 @@ export function handbookPage(
 							(hash < 0 ? '' : e.url.slice(hash))
 					};
 				});
+	// a gone Article (docs/redirects.json): a page that src/browser/handbook.ts leaves at once, for where the address's anchor went, or for the Article's own target; the link is the way on without the script
+	const moved = article === undefined ? handbook?.moved.get(slug) : undefined;
+	if (moved !== undefined) {
+		const to = withFrom(moved.to, back);
+		const anchors = Object.fromEntries(
+			Object.entries(moved.anchors).map(([a, href]) => [a, withFrom(href, back)])
+		);
+		return {
+			status: 200,
+			title: 'nightjar: Moved',
+			side,
+			dialog,
+			main: html`<article class="prose" data-moved-to="${escape(to)}" data-moved-anchors="${escape(JSON.stringify(anchors))}"><h1>This page has moved</h1><p>Its topics now have pages of their own. <a href="${escape(to)}">Go to where it went</a>.</p></article>`,
+			search: found
+		};
+	}
 	// the words of an Article's name nobody wrote: the missing page shows what Search finds for them, and offers Search for more
 	const asked = slug.replace(/[-_/.]+/g, ' ').trim();
 	if (handbook === null || article === undefined) {
