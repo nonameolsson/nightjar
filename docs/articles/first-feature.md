@@ -35,7 +35,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 7. **Give the Go.** `init` prints a link to the new Feature. Open it on GitHub and:
    - assign it to yourself;
-   - add the label [`factory-go`](reference/signals.md).
+   - add the label [`factory-go`](reference/signals.md#factory-go).
 
    `init` waits, and notices within a few seconds.
 

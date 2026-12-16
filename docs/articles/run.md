@@ -6,7 +6,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
 1. **Give the Go.** On the Feature (say `#42`, "Add a dark mode toggle"):
    - assign it to yourself;
-   - add the label [`factory-go`](reference/signals.md).
+   - add the label [`factory-go`](reference/signals.md#factory-go).
 
    Every rule of the Go, on GitHub and on Azure DevOps Boards, is in [The Go](the-go.md).
 
@@ -70,14 +70,14 @@ A lock left by a run that died, or from before the machine last started, is take
 
 If Nightjar can't finish a Ticket, it comments on the Tracker with a **Next step** and adds one of two Signals:
 
-- **[`needs-info`](reference/signals.md)**: it has a question, or the check stayed red.
-- **[`ready-for-human`](reference/signals.md)**: a person must decide or finish this.
+- **[`needs-info`](reference/signals.md#needs-info)**: it has a question, or the check stayed red.
+- **[`ready-for-human`](reference/signals.md#ready-for-human)**: a person must decide or finish this.
 
 To hand it back:
 
 1. Answer in a comment on the Ticket.
-2. Take [`needs-info`](reference/signals.md) (or [`ready-for-human`](reference/signals.md)) off.
-3. Put [`ready-for-agent`](reference/signals.md) back on the Ticket.
+2. Take [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) off.
+3. Put [`ready-for-agent`](reference/signals.md#ready-for-agent) back on the Ticket.
 4. Give the Feature the Go again.
 
 The next run picks up on the same branch and pull request. Only comments from [trusted](configure.md#every-key) people reach the agent.
@@ -104,7 +104,7 @@ Nightjar takes the Go off a Feature when it starts building it. Put the Go back 
 
 If a build stops because GitHub or the network could not be reached, Nightjar tries again on its own, 5 and then 15 minutes later. The Status note says **Paused** until then. In [`nightjar ui`](reference/cli.md#nightjar-ui), **Running** shows the fault and a countdown to the next try.
 
-If the third try fails too, the Feature gets [`needs-info`](reference/signals.md) and shows in **Your move**. Give it the Go again once the connection is back. More: [Troubleshooting](troubleshooting.md#a-feature-stopped-because-github-or-the-network-was-unreachable).
+If the third try fails too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and shows in **Your move**. Give it the Go again once the connection is back. More: [Troubleshooting](troubleshooting.md#a-feature-stopped-because-github-or-the-network-was-unreachable).
 
 ## What things cost
 

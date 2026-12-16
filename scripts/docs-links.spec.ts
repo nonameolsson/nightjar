@@ -16,7 +16,8 @@ const surface = linkSurface();
 const pages = linkPages();
 const cli = (anchor: string): Target => ({ page: 'cli.md', anchor });
 const key = (anchor: string): Target => ({ page: 'factory-json.md', anchor });
-const SIGNALS_PAGE: Target = { page: 'signals.md', anchor: '' };
+const GO: Target = { page: 'signals.md', anchor: 'factory-go' };
+const NEEDS_INFO: Target = { page: 'signals.md', anchor: 'needs-info' };
 
 describe('the docs link every mention of a command, flag, key or Signal to its Reference entry', () => {
 	it('reads the pages: every Article outside the reference, the Ticket contract and the adapter guide', () => {
@@ -42,7 +43,7 @@ describe('linkSurface', () => {
 		expect(surface.keys.get('workflows.<name>.steps[].point')).toEqual(
 			key('workflowsnamestepspoint')
 		);
-		expect(surface.signals.get('factory-go')).toEqual(SIGNALS_PAGE);
+		expect(surface.signals.get('factory-go')).toEqual(GO);
 	});
 
 	it('gives no flag that several commands have to any one of them', () => {
@@ -99,8 +100,8 @@ describe('mentionOf', () => {
 	});
 
 	it('reads a Signal by its default name, but not the ledger event of that name', () => {
-		expect(of('factory-go')).toEqual(SIGNALS_PAGE);
-		expect(of('needs-info', 'gets ', ' and a comment')).toEqual(SIGNALS_PAGE);
+		expect(of('factory-go')).toEqual(GO);
+		expect(of('needs-info', 'gets ', ' and a comment')).toEqual(NEEDS_INFO);
 		expect(of('needs-info', 'on the ', ' event in the ledger')).toBeNull();
 		expect(of('go')).toBeNull();
 	});
@@ -202,7 +203,7 @@ describe('linkFaults', () => {
 		expect(hrefFrom('docs/ticket-contract.md', key('limitsticketusd'))).toBe(
 			'articles/reference/factory-json.md#limitsticketusd'
 		);
-		expect(hrefFrom('docs/articles/run.md', SIGNALS_PAGE)).toBe('reference/signals.md');
+		expect(hrefFrom('docs/articles/run.md', GO)).toBe('reference/signals.md#factory-go');
 	});
 
 	it('passes a page whose mentions all link', () => {

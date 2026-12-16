@@ -7,7 +7,7 @@ These Articles are the whole of Nightjar's docs: each starts with the short path
 How it works:
 
 1. **You write a Feature**: an issue with a spec, split into small Tickets, each with acceptance criteria.
-2. **You give it the Go**: assign the Feature to yourself and add the [`factory-go`](reference/signals.md) label.
+2. **You give it the Go**: assign the Feature to yourself and add the [`factory-go`](reference/signals.md#factory-go) label.
 3. **Nightjar builds it**: one Ticket at a time, on its own branch, running your repo's check after each one.
 4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
 5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.

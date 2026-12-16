@@ -21,6 +21,7 @@ import { INIT_USAGE } from '../../src/init.js';
 import { LOGBOOK_USAGE } from '../../src/logbook-command.js';
 import { MCP_USAGE } from '../../src/mcp-command.js';
 import { REPAIR_LEDGER_USAGE } from '../../src/repair-ledger-command.js';
+import { slug } from '../../src/handbook/reader.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
 import { SWEEP_USAGE } from '../../src/sweep.js';
 import { UI_USAGE } from '../../src/ui-command.js';
@@ -263,16 +264,24 @@ function cli(released: Surface): string {
 	return `${out.join('\n\n')}\n`;
 }
 
+// Each Signal under a heading of its default name, the name the Articles use, so `signals.md#factory-go` is its anchor; then its key in `signals`, which renames it, and what it means, from the schema.
 function signals(released: Surface): string {
-	const rows = SIGNALS.map((s) => {
-		const mark = released.signals.includes(DEFAULT_SIGNAL_NAMES[s]) ? '' : ` ${UNRELEASED}`;
-		return `| \`${s}\`${mark} | \`${DEFAULT_SIGNAL_NAMES[s]}\` |`;
+	const keys = schemaKeys();
+	const entries = SIGNALS.flatMap((s) => {
+		const name = DEFAULT_SIGNAL_NAMES[s];
+		const meaning = prose(keys.get(`signals.${s}`)?.description ?? '');
+		return [
+			`## \`${name}\``,
+			...(released.signals.includes(name) ? [] : [`${UNRELEASED}.`]),
+			`The \`${s}\` Signal. [\`signals.${s}\`](factory-json.md#${slug(`\`signals.${s}\``)}) gives it another name.`,
+			...(meaning === '' ? [] : [/[.!?]$/.test(meaning) ? meaning : `${meaning}.`])
+		];
 	});
 	return `${[
 		'# Signals',
 		generated('`SIGNALS` in `src/signals.ts`'),
-		'A Signal is shown on a Tracker under a name: a label on GitHub, a tag on Azure DevOps. Each has a default name, which the `signals` key of `factory.json` renames.',
-		['| Signal | Default name |', '| --- | --- |', ...rows].join('\n'),
+		'A Signal is shown on a Tracker under a name: a label on GitHub, a tag on Azure DevOps. Each is listed here by its default name, which the `signals` key of `factory.json` renames.',
+		...entries,
 		'## Reserved names',
 		"No Signal may take these names, as they are triage roles of someone else's process that Nightjar never reads or sets:",
 		RESERVED_NAMES.map((n) => `- \`${n}\``).join('\n')
