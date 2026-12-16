@@ -758,25 +758,25 @@ Type: `string`
 
 When a schedule fires, or a botPulls or alertmanager Source reads, in the machine's local time zone: five cron fields, @daily or @weekly. A schedule, a botPulls and an alertmanager Source need it; a webhook has none.
 
-### `sources.<name>.url` Unreleased
+### `sources.<name>.url`
 
 Type: `string`
 
 For alertmanager: Alertmanager's base URL, the address its /api/v2 hangs off, such as https://grafana.example.com/api/alertmanager/abc123 through Grafana's proxy, where abc123 is the uid of Grafana's Alertmanager data source. An alertmanager Source needs it.
 
-### `sources.<name>.tokenEnv` Unreleased
+### `sources.<name>.tokenEnv`
 
 Type: `string`
 
 For alertmanager: the environment variable that holds the read-only token, sent as a bearer token; the token is never in factory.json. An alertmanager Source needs it.
 
-### `sources.<name>.receiver` Unreleased
+### `sources.<name>.receiver`
 
 Type: `string`
 
 For alertmanager: a pattern the receiver Alertmanager routes an alert group to must match, such as critical. An alertmanager Source needs it, matchers, or both.
 
-### `sources.<name>.matchers` Unreleased
+### `sources.<name>.matchers`
 
 Type: `array of string`
 
