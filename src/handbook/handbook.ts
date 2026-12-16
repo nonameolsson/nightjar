@@ -43,12 +43,13 @@ export interface Handbook {
 	// the terms "Words you'll meet" defines, and its slug, where the index lists it (ADR 0053); none where it does not
 	readonly terms: readonly Term[];
 	readonly words: string | null;
-	// each gone Article by its old slug (docs/redirects.json, src/handbook/redirects.ts): the Handbook address it goes to, and where each of its old heading anchors went
+	// what docs/redirects.json moves (src/handbook/redirects.ts), by slug: for a gone Article, the Handbook address it goes to; for any Article, where each of its old heading anchors went
 	readonly moved: ReadonlyMap<string, Moved>;
 }
 
 export interface Moved {
-	readonly to: string;
+	// null for an Article the Handbook still has, which moves anchors alone
+	readonly to: string | null;
 	readonly anchors: Readonly<Record<string, string>>;
 }
 
@@ -83,7 +84,7 @@ export function readHandbook(root: string = PACKAGE_ROOT): Handbook {
 	return { index: index.article, groups, articles, slugs, terms, words, moved };
 }
 
-// The redirects as Handbook addresses. A link the Handbook has no Article for leads to the Handbook's own page, and an old slug an Article has again is left out: the docs site's build fails both, so neither ships.
+// The redirects as Handbook addresses. A link the Handbook has no Article for leads to the Handbook's own page, a gone Article an Article has again keeps only its anchors, and an Article gone with no target is left out: the docs site's build fails all three, so none ships.
 function movedArticles(
 	redirects: Redirects,
 	slugs: ReadonlyMap<string, string>
@@ -101,11 +102,11 @@ function movedArticles(
 	const taken = new Set(slugs.values());
 	return new Map(
 		Object.entries(redirects)
-			.filter(([slug]) => !taken.has(slug))
+			.filter(([slug, r]) => taken.has(slug) || r.to !== undefined)
 			.map(([slug, r]) => [
 				slug,
 				{
-					to: href(r.to),
+					to: taken.has(slug) || r.to === undefined ? null : href(r.to),
 					anchors: Object.fromEntries(
 						Object.entries(r.anchors).map(([anchor, link]) => [anchor, href(link)])
 					)

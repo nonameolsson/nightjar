@@ -28,12 +28,17 @@ ${styleElement(SITE_STYLE)}
 ` satisfies Html;
 }
 
-// site-dist/redirect.js: sends the reader to where the address's anchor went, or to the page's own target for an anchor it does not list. It runs in the head, before the page draws.
+// site-dist/redirect.js: sends the reader to where the address's anchor went. On a gone page it sends any other anchor to the page's own target; on a page the site still has, it leaves any other anchor be, and listens for one followed later. It runs in the head, before the page draws.
 export const redirectScript = (): string => `(function () {
 	var root = document.documentElement;
 	var anchors = JSON.parse(root.getAttribute('data-anchors') || '{}');
-	var anchor = decodeURIComponent(location.hash.slice(1));
-	var to = Object.prototype.hasOwnProperty.call(anchors, anchor) ? anchors[anchor] : root.getAttribute('data-to');
-	location.replace(to);
+	var to = root.getAttribute('data-to');
+	function go() {
+		var anchor = decodeURIComponent(location.hash.slice(1));
+		if (Object.prototype.hasOwnProperty.call(anchors, anchor)) location.replace(anchors[anchor]);
+		else if (to !== null) location.replace(to);
+	}
+	go();
+	if (to === null) addEventListener('hashchange', go);
 })();
 `;

@@ -9,13 +9,14 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { format, resolveConfig } from 'prettier';
 import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
 import { REDIRECT_SCRIPT, redirectPage, redirectScript } from './redirects.js';
-import { PAGES, checkPages } from './pages.js';
-import { REDIRECTS, lineOf, readRedirects } from '../../src/handbook/redirects.js';
+import { PAGES, checkPages, writePages } from './pages.js';
+import { REDIRECTS, lineOf, readRedirects, type Redirects } from '../../src/handbook/redirects.js';
 import { browserScript } from '../../src/browser-script.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import {
@@ -80,9 +81,11 @@ interface Entry {
 
 // The site's pages, read from the repo at `root`.
 // `updated` gives a file's last-changed date; it is git's, and null where git has none.
+// `pages` 'write' adds the pages and anchors it builds to docs/pages.json (`npm run pages`) in place of checking them against it.
 export function buildSite(
 	root: string,
-	updated: (file: string) => string | null = gitDate(root)
+	updated: (file: string) => string | null = gitDate(root),
+	pages: 'check' | 'write' = 'check'
 ): Page[] {
 	const read = (path: string) => readFileSync(join(root, path), 'utf8');
 	const index = readIndex(INDEX, read(INDEX));
@@ -157,14 +160,20 @@ export function buildSite(
 			unlinked.term.line,
 			`${unlinked.term.name} is never linked, as the Articles write "${unlinked.written}": define it as they write it`
 		);
-	const pages = [...entries.values()].map((entry) => ({
+	const moves = readMoves(root, targets, entries);
+	// no page or heading leaves without a redirect (scripts/site/pages.ts)
+	if (pages === 'write') writePages(join(root, PAGES), siteAnchors(entries));
+	else if (existsSync(join(root, PAGES)))
+		checkPages(read(PAGES), siteAnchors(entries), moves.redirects);
+	const built = [...entries.values()].map((entry) => ({
 		path: entry.folder === '' ? 'index.html' : `${entry.folder}/index.html`,
 		html: page(
 			entry,
 			layout,
 			updated(entry.article.file),
 			resolver(root, entry.article.file, entry.folder, targets, dictionary),
-			dictionary
+			dictionary,
+			moves.aliases.get(entry.folder)
 		)
 	}));
 	const changelog: Page = {
@@ -176,14 +185,7 @@ export function buildSite(
 			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null))
 		)
 	};
-	const moved = redirectPages(root, targets, folders);
-	// no page leaves without a redirect (scripts/site/pages.ts)
-	if (existsSync(join(root, PAGES)))
-		checkPages(
-			read(PAGES),
-			new Set([...folders.keys(), CHANGELOG_DIR]),
-			new Set(moved.map((p) => posix.dirname(p.path)))
-		);
+	const moved = moves.gone;
 	// each Article's situation, as the index gives it after its link
 	const whens = new Map(
 		index.groups.flatMap((g) =>
@@ -211,10 +213,12 @@ export function buildSite(
 		...changelogSearch(log, whens.get(CHANGELOG) ?? '', helps.has(CHANGELOG))
 	]);
 	return [
-		...pages,
+		...built,
 		changelog,
 		...moved,
-		...(moved.length === 0 ? [] : [{ path: REDIRECT_SCRIPT, html: redirectScript() }]),
+		...(moved.length === 0 && moves.aliases.size === 0
+			? []
+			: [{ path: REDIRECT_SCRIPT, html: redirectScript() }]),
 		{ path: '404.html', html: notFound() },
 		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
 		{ path: 'search.js', html: searchScript() },
@@ -224,33 +228,70 @@ export function buildSite(
 	];
 }
 
-// A page for each gone page docs/redirects.json lists (scripts/site/redirects.ts), none when there is no such file. Each target is checked as an Article's link is, and a gone page may not take the folder of a page the site has.
-function redirectPages(
+// Every page the site builds, by its folder ('' for the index), with the heading anchors it holds; the Changelog's entries move with each release, so its page holds none here.
+function siteAnchors(entries: ReadonlyMap<string, Entry>): Map<string, ReadonlySet<string>> {
+	return new Map<string, ReadonlySet<string>>([
+		...[...entries.values()].map((e): [string, ReadonlySet<string>] => [
+			e.folder,
+			e.article.anchors
+		]),
+		[CHANGELOG_DIR, new Set<string>()]
+	]);
+}
+
+// What docs/redirects.json moves (scripts/site/redirects.ts): a page for each gone page, and for each page the site still has, its moved anchors as addresses relative to it. Each target is checked as an Article's link is. A gone page may not take the folder of a page the site has, a page the site still has gives anchors alone, and a moved anchor may not be one its page still holds.
+interface Moves {
+	readonly gone: Page[];
+	readonly aliases: ReadonlyMap<string, Readonly<Record<string, string>>>;
+	readonly redirects: Redirects;
+}
+
+function readMoves(
 	root: string,
 	targets: ReadonlyMap<string, Target>,
-	folders: ReadonlyMap<string, string>
-): Page[] {
-	if (!existsSync(join(root, REDIRECTS))) return [];
+	entries: ReadonlyMap<string, Entry>
+): Moves {
+	if (!existsSync(join(root, REDIRECTS))) return { gone: [], aliases: new Map(), redirects: {} };
 	const text = readFileSync(join(root, REDIRECTS), 'utf8');
-	return Object.entries(readRedirects(text)).map(([folder, r]) => {
+	const redirects = readRedirects(text);
+	const living = new Map([...entries.values()].map((e) => [e.folder, e]));
+	const gone: Page[] = [];
+	const aliases = new Map<string, Record<string, string>>();
+	for (const [folder, r] of Object.entries(redirects)) {
 		const line = lineOf(text, folder);
-		const taken =
-			folders.get(folder) ?? ([PICTURES_DIR, CHANGELOG_DIR].includes(folder) ? folder : undefined);
-		if (taken !== undefined)
+		const resolve = resolver(root, REDIRECTS, folder, targets, null);
+		const entry = living.get(folder);
+		const own = folder === CHANGELOG_DIR || folder === PICTURES_DIR;
+		const anchors = Object.fromEntries(
+			Object.entries(r.anchors).map(([anchor, href]) => {
+				if (entry?.article.anchors.has(anchor) === true)
+					throw new ArticleError(
+						REDIRECTS,
+						lineOf(text, anchor),
+						`${folder}#${anchor} is still a heading of ${entry.article.file}: move only an anchor that is gone`
+					);
+				return [anchor, resolve(href, lineOf(text, anchor))];
+			})
+		);
+		if (r.to === undefined) {
+			if (entry === undefined)
+				throw new ArticleError(
+					REDIRECTS,
+					line,
+					`${folder} is not a page of the site: give it a "to", where its address goes`
+				);
+			aliases.set(folder, anchors);
+			continue;
+		}
+		if (entry !== undefined || own)
 			throw new ArticleError(
 				REDIRECTS,
 				line,
-				`${folder} is the page of ${taken}: a redirect is only for a page that is gone`
+				`${folder} is the page of ${entry?.article.file ?? folder}: a "to" is only for a page that is gone; list its moved anchors alone`
 			);
-		const resolve = resolver(root, REDIRECTS, folder, targets, null);
-		const anchors = Object.fromEntries(
-			Object.entries(r.anchors).map(([anchor, href]) => [
-				anchor,
-				resolve(href, lineOf(text, anchor))
-			])
-		);
-		return { path: `${folder}/index.html`, html: redirectPage(resolve(r.to, line), anchors) };
-	});
+		gone.push({ path: `${folder}/index.html`, html: redirectPage(resolve(r.to, line), anchors) });
+	}
+	return { gone, aliases, redirects };
 }
 
 // The dictionary's page and the terms it defines.
@@ -378,7 +419,8 @@ function page(
 	layout: Layout,
 	updated: string | null,
 	resolve: Resolve,
-	dictionary: Dictionary | null
+	dictionary: Dictionary | null,
+	aliases?: Readonly<Record<string, string>>
 ): string {
 	const { article, folder } = entry;
 	const own = dictionary !== null && dictionary.folder === folder;
@@ -407,7 +449,8 @@ ${blocksHtml(body, render)}
 ${meta(article.file, updated)}
 </footer>`,
 		toc: onThisPage(article),
-		definitions: dictionary === null ? '' : termDefinitions(linked, dictionary.terms)
+		definitions: dictionary === null ? '' : termDefinitions(linked, dictionary.terms),
+		...(aliases === undefined ? {} : { aliases })
 	});
 }
 
@@ -429,18 +472,22 @@ interface Shell {
 	readonly toc: Html | '';
 	// the hidden definitions of the terms the page links, or nothing
 	readonly definitions: Html | '';
+	// where each of the page's moved heading anchors went (docs/redirects.json), which redirect.js sends a reader on to; none where it moved none
+	readonly aliases?: Readonly<Record<string, string>>;
 }
 
 // The page around its content: the sidebar, the stylesheet and the scripts.
 function shell(s: Shell): string {
 	const { folder } = s;
 	const side = nav(s.layout, folder);
+	const up = folder === '' ? '' : '../';
 	return html`<!doctype html>
-<html lang="en">
+<html lang="en"${s.aliases === undefined ? '' : html` data-anchors="${escape(JSON.stringify(s.aliases))}"`}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(s.title)}</title>
+${s.aliases === undefined ? '' : html`<script src="${up}${REDIRECT_SCRIPT}"></script>`}
 ${styleElement(SITE_STYLE)}
 <script src="${folder === '' ? '' : '../'}search.js" defer></script>
 ${s.terms ? html`<script src="${folder === '' ? '' : '../'}terms.js" defer></script>` : ''}
@@ -650,9 +697,20 @@ export function writeSite(out: string, pages: readonly Page[]): void {
 
 if (import.meta.filename === process.argv[1]) {
 	try {
-		const pages = buildSite('.');
-		writeSite(OUT, pages);
-		console.log(`site: ${String(pages.length)} pages in ${OUT}/`);
+		if (process.argv.includes('--pages')) {
+			buildSite('.', gitDate('.'), 'write');
+			// as prettier would write it, so the pre-commit hook takes the file as it is
+			const options = (await resolveConfig(PAGES)) ?? {};
+			writeFileSync(
+				PAGES,
+				await format(readFileSync(PAGES, 'utf8'), { ...options, filepath: PAGES })
+			);
+			console.log(`pages: ${PAGES} holds every page and anchor the site builds`);
+		} else {
+			const pages = buildSite('.');
+			writeSite(OUT, pages);
+			console.log(`site: ${String(pages.length)} pages in ${OUT}/`);
+		}
 	} catch (error) {
 		if (!(error instanceof ArticleError)) throw error;
 		console.error(`site: ${error.message}`);
