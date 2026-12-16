@@ -11,7 +11,7 @@ The Review's Spec axis reads the diff and says whether each criterion is met, bu
 
 ## What it does
 
-Before the Review, after the last Ticket and its Steps, one new Session reads the Tickets' acceptance criteria and the repo, and answers a spec for each criterion a test can show. It has Read, Glob and Grep only, in the sandbox, and writes no file: it answers each spec's path and text. It is given the Tickets and your `tests` entries, and none of the diff, the Review or the Sessions that built the code. `verifier.usd` (default 2) and `verifier.minutes` (default 15) cap it; `model` and `effort` are its own. A Workflow cannot change any of this.
+Before the Review, after the last Ticket and its Steps, one new Session reads the Tickets' acceptance criteria and the repo, and answers a spec for each criterion a test can show. It has Read, Glob and Grep only, in the sandbox, and writes no file: it answers each spec's path and text. It is given the Tickets and your `tests` entries, and none of the diff, the Review or the Sessions that built the code. Its caps, model and effort are in [Configure](configure.md#verifier-test-each-acceptance-criterion). A Workflow cannot change any of this.
 
 Nightjar then runs each spec itself, outside the sandbox, as it runs your check, in the base worktree the [Proof run](proof.md) uses:
 

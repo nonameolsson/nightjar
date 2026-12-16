@@ -2479,7 +2479,10 @@ export const VERIFIER_SCHEMA = {
 			items: {
 				type: 'object',
 				properties: {
-					ticket: { type: 'string', description: "The Ticket's id, as the heading gives it" },
+					ticket: {
+						type: 'string',
+						description: "The Ticket's id, as the heading gives it after the #"
+					},
 					criterion: {
 						type: 'string',
 						description: 'The criterion copied as the Ticket words it, without the checkbox'
@@ -2510,6 +2513,9 @@ export const VERIFIER_SCHEMA = {
 	required: ['specs', 'skipped']
 } as const;
 
+// A Ticket's id as the build holds it: the prompt's headings read `## #2`, so an answer may give `#2` for `2`.
+const bareId = (id: string) => id.trim().replace(/^#/, '');
+
 // The Verifier's answer; null when it is not the two lists. An entry that is not a ticket, a criterion and its file and text (or reason) is dropped alone.
 export function readVerifierAnswer(output: unknown): VerifierAnswer | null {
 	if (!isRecord(output) || !Array.isArray(output.specs) || !Array.isArray(output.skipped)) {
@@ -2521,7 +2527,7 @@ export function readVerifierAnswer(output: unknown): VerifierAnswer | null {
 		typeof s.criterion === 'string' &&
 		typeof s.file === 'string' &&
 		typeof s.content === 'string'
-			? [{ ticket: s.ticket, criterion: s.criterion, file: s.file, content: s.content }]
+			? [{ ticket: bareId(s.ticket), criterion: s.criterion, file: s.file, content: s.content }]
 			: []
 	);
 	const skipped = output.skipped.flatMap((s): VerifierAnswer['skipped'][number][] =>
@@ -2529,7 +2535,7 @@ export function readVerifierAnswer(output: unknown): VerifierAnswer | null {
 		typeof s.ticket === 'string' &&
 		typeof s.criterion === 'string' &&
 		typeof s.reason === 'string'
-			? [{ ticket: s.ticket, criterion: s.criterion, reason: s.reason }]
+			? [{ ticket: bareId(s.ticket), criterion: s.criterion, reason: s.reason }]
 			: []
 	);
 	return { specs, skipped };

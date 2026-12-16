@@ -762,6 +762,18 @@ describe('the Verifier’s answer', () => {
 		});
 	});
 
+	it('reads a Ticket id given as its heading has it, `#2`, as the bare id the build holds', () => {
+		expect(
+			readVerifierAnswer({
+				specs: [{ ticket: '#2', criterion: 'a', file: 'v/a.spec.ts', content: 'x' }],
+				skipped: [{ ticket: ' #3', criterion: 'c', reason: 'prose' }]
+			})
+		).toEqual({
+			specs: [{ ticket: '2', criterion: 'a', file: 'v/a.spec.ts', content: 'x' }],
+			skipped: [{ ticket: '3', criterion: 'c', reason: 'prose' }]
+		});
+	});
+
 	it('reads no answer from anything that is not the two lists', () => {
 		expect(readVerifierAnswer(null)).toBeNull();
 		expect(readVerifierAnswer({ specs: [] })).toBeNull();
