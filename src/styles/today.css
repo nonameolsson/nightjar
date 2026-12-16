@@ -61,6 +61,8 @@
 .entry[hidden], .band [hidden] { display: none; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: var(--space-1_5); width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* Merged's mark is the Mat's check, not the "you" disc; it follows the rule above, which it outranks at equal weight */
+.band .entry.merged .now .label::before { background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 /* Your move: flat rows, as Linear lists issues, in a few families of Cause, each a head of its icon on a tile of its hue, its name and its count pill in that hue, over its rows; each row leads with its own Cause's icon in the family's hue and says its Cause's label in that hue, so a long list reads as a few coloured groups before a word is read */
 .causes { display: grid; gap: var(--space-6); padding: var(--space-1_5) 0 0; }
 .causes:has(.yrow) { margin-top: var(--space-3); padding: 0; }

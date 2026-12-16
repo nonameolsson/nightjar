@@ -367,33 +367,34 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(
 			/\.fleet \.buildrun \[data-last\] \.bmark::after, [^{]*\{[^}]*background: var\(--ink\);[^}]*height: 1\.5px;/
 		);
-		// Merged's mark everywhere a Standing is drawn is one check in Ink, not a disc
-		const merged = [
-			'.mat[data-state="merged"] .tab::before',
-			'tr:is([data-group="merged"], [data-state="merged"]) .gm',
-			'.band .entry.merged .now .label::before',
-			'.overview section#merged > h2::before',
-			'.stage[data-shape="merged"] .shape',
-			'.prk.merged'
+		// Merged's mark everywhere a Standing is drawn is one check in Ink, not a disc: each in its own page's sheet, after that sheet's disc, so it outranks the disc at equal weight
+		const merged: [check: string, disc: string, sheet: string][] = [
+			['.mat[data-state="merged"] .tab::before', '.tab::before', 'cards'],
+			['tr:is([data-group="merged"], [data-state="merged"]) .gm', '.gm', 'cards'],
+			[
+				'.band .entry.merged .now .label::before',
+				'.band .entry:is(.pull, .merged) .now .label::before',
+				'today'
+			],
+			[
+				'.overview section#merged > h2::before',
+				'.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2::before',
+				'overview'
+			],
+			['.stage[data-shape="merged"] .shape', '.shape', 'measures'],
+			['.prk.merged', '.prk', 'fleet']
 		];
-		const check = STYLE.split('\n').find((l) => l.startsWith(`${merged.join(', ')} {`)) ?? '';
-		expect(check).toContain(
-			'background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,'
-		);
-		expect(check).toContain("%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E");
-		expect(check).not.toContain('circle');
-		// it comes after each sheet's own disc, so it outranks them at equal weight
-		for (const disc of [
-			'.tab::before',
-			'.gm',
-			'.band .entry:is(.pull, .merged) .now .label::before',
-			'.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2::before',
-			'.shape',
-			'.prk'
-		]) {
+		for (const [selector, disc, sheet] of merged) {
+			const css = readFileSync(new URL(`./styles/${sheet}.css`, import.meta.url), 'utf8');
+			const check = css.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+			expect(check, selector).toContain(
+				'background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,'
+			);
+			expect(check, selector).toContain("%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E");
+			expect(check, selector).not.toContain('circle');
 			const at = STYLE.indexOf(`\n${disc} {`);
 			expect(at, disc).toBeGreaterThanOrEqual(0);
-			expect(STYLE.indexOf(check), disc).toBeGreaterThan(at);
+			expect(STYLE.indexOf(check), selector).toBeGreaterThan(at);
 		}
 		expect(STYLE).not.toMatch(/\.prk\.merged \{[^}]*border-radius: 50%/);
 		expect(rule('.mover.you .mv')).toContain('background: var(--ink); border-radius: 50%;');

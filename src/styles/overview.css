@@ -17,6 +17,8 @@
 .overview section#current > h2::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* Merged's mark is the Mat's check, not the "you" disc; it follows the shared disc, which it outranks at equal weight */
+.overview section#merged > h2::before { background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 .overview pre { background: var(--bg); }
 /* the Overview's Standings: one washed region each, tighter, whose Features are rows split by a Hairline tinted by its hue, not text floating on the wash; no second box inside */
 .overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) { margin-top: var(--space-3); padding: var(--space-2) var(--space-3_5); }

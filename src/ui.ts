@@ -3029,10 +3029,10 @@ function yourRow(
 ): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
-	// a sentence of the Feature's own stands in place of its Cause's label, which a Blocking Feature's would contradict
 	// its open pull request's facts, which a Stranded Feature's row shows as a Pull request card does, ending the line so the row's grid stays as it is
 	const pullFacts = pullStateHtml(card.pullState);
 	const facts = pullFacts === '' ? html`` : html` <span class="cmove">${pullFacts}</span>`;
+	// a sentence of the Feature's own stands in place of its Cause's label, which a Blocking Feature's would contradict
 	const line =
 		move !== null
 			? html`<p class="move">${escape(move)}${facts}</p>`
