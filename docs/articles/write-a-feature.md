@@ -118,7 +118,7 @@ This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds three
 
 Install them from inside Claude Code:
 
-```
+```text
 /plugin marketplace add nonameolsson/nightjar
 /plugin install nightjar@nightjar
 ```

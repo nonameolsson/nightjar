@@ -188,7 +188,7 @@ On Azure DevOps Boards, `factory.json` names the work item type of a Ticket as `
 
 The `nightjar` Claude Code plugin ships a skill, `/nightjar:feature`, that writes a Feature file from an agreed idea and makes it with `nightjar create`. It needs no other skill. To install it, from inside Claude Code:
 
-```
+```text
 /plugin marketplace add nonameolsson/nightjar
 /plugin install nightjar@nightjar
 ```

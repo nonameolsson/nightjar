@@ -34,7 +34,7 @@ To audit or restructure the docs site as a whole (which pages exist, where each 
 - **Use `GLOSSARY.md`'s terms exactly**, and no more of them than the sentence needs. Link a term the first time a page uses it if the reader may not know it.
 - **Write each fact once** (`CODING_STANDARDS.md`). Link to its home, with at most a one-line gloss.
 - **Link every mention of a command, flag, `factory.json` key or Signal** in inline code to its entry in `docs/articles/reference/`: every mention, not only the first.
-- **Give every code block its language**: `bash` for a command, `json` for `factory.json`, `text` for output. A `factory.json` block holds keys and values the schema accepts. A number the code defines (a limit, a port, a default) is pinned by `scripts/guide-values.spec.ts`; add it there when you quote a new one.
+- **Give every code block its language**: `bash` for a command, `json` for `factory.json`, `text` for output. A `factory.json` block holds keys and values the schema accepts. Show a nested key under its parent (`"sources": { "deps": { ... } }`), not on its own. A `json` block that is another file says so after its language, with why: ```` ```json not factory.json: your own settings, config.json ````. `scripts/docs-examples.spec.ts` holds all of this. A number the code defines (a limit, a port, a default) is pinned by `scripts/guide-values.spec.ts`; add it there when you quote a new one.
 
 ## Phrases that make a page read as machine-written
 

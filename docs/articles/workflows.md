@@ -473,10 +473,17 @@ What `localNetwork` does depends on the machine:
 A Workflow with `serve` can add `capture`: Nightjar screenshots the running app, the Review checks the screenshots, and the draft shows them. This is **Evidence**.
 
 ```json
-"capture": {
-	"paths": ["/", "/settings"],
-	"viewports": [{ "name": "desktop", "width": 1280, "height": 800 }],
-	"changed": ["src/ui/**", "src/**/*.css"]
+"ports": { "count": 1, "env": ["APP_PORT"] },
+"workflows": {
+	"design-review": {
+		"prompt": "This Feature changes screens. Keep them in line with the design system.",
+		"serve": "npm run dev -- --port $APP_PORT",
+		"capture": {
+			"paths": ["/", "/settings"],
+			"viewports": [{ "name": "desktop", "width": 1280, "height": 800 }],
+			"changed": ["src/ui/**", "src/**/*.css"]
+		}
+	}
 }
 ```
 

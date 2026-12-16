@@ -80,7 +80,7 @@ On GitHub, `nightjar sweep` needs `"reach": "owner"` in the Home repo's `factory
 - **Each Feature lives in its repo.** The Feature for `api` is opened as an issue of `o/api` and made a sub-issue of the Sweep. Its copied Tickets are opened in `o/api` too, as its sub-issues, with their blocking links, so a run with `"reach": "owner"` builds the Feature in the repo it lives in.
 - **Checks first.** Before it makes anything, the command reads every listed repo: it must be a repo of the owner that `gh`'s login can see and that is not archived, with a `factory.json` committed on its default branch and the six Signal labels (`nightjar init` in that repo creates them). It also counts the sub-issues the Sweep would hold, its Tickets, open or closed, and its Features, made and to be made: GitHub holds at most 100 under one issue. When any check fails it makes nothing, exits 2, and lists each failure on a line of its own:
 
-```
+```text
 nightjar: nothing was made for #40, which fails these checks:
   #40 would hold 102 sub-issues, its 99 Tickets and 3 Features, 2 more than the 100 the Tracker holds under one issue: split it into Sweeps of fewer repos or Tickets
   o/ghost: no such repo of o that gh's login can see
