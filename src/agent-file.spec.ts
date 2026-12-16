@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	agentFileOf,
+	type AgentSectionSettings,
 	appendAgentSection,
 	planAgentSection,
 	planSectionUpdate,
@@ -112,6 +113,54 @@ describe('the Nightjar section, as a repo`s settings fill it', () => {
 		});
 		expect(text).toContain('your Tracker');
 		expect(text).not.toContain('ticketType');
+	});
+});
+
+describe('the command the section writes', () => {
+	it('is `nightjar` for a global install, and for none said', () => {
+		const text = renderAgentSection(github);
+		expect(renderAgentSection({ ...github, local: false })).toBe(text);
+		expect(text).toContain('`nightjar create --dry-run FILE`, then `nightjar create FILE`');
+		expect(text).toContain('`nightjar init --skills`');
+		expect(text).not.toContain('npx');
+	});
+
+	it('is `npx nightjar` for a local install', () => {
+		const text = renderAgentSection({ ...github, local: true });
+		expect(text).toContain('`npx nightjar create --dry-run FILE`, then `npx nightjar create FILE`');
+		expect(text).toContain('`npx nightjar init --skills`');
+		expect(text).not.toMatch(/`nightjar (create|init)/);
+		expect(text).not.toMatch(/\{\{|\}\}/);
+	});
+
+	it('is `npx nightjar` in the Azure DevOps note too', () => {
+		expect(renderAgentSection({ ...azure(), local: true })).toContain(
+			'`npx nightjar create` needs `tracker.ticketType`'
+		);
+	});
+});
+
+describe('whether the install is local', () => {
+	const inside = () => join(root, 'node_modules', '@nonameolsson', 'nightjar', 'dist', 'cli.js');
+	const outside = () => join(tmpdir(), 'elsewhere', 'node_modules', 'nightjar', 'dist', 'cli.js');
+
+	it('is local for a CLI inside <root>/node_modules', () => {
+		const plan = planAgentSection(root, github, inside());
+		expect(plan.section).toBe(renderAgentSection({ ...github, local: true }));
+		expect(plan.section).toContain('`npx nightjar create FILE`');
+	});
+
+	it.each([
+		['a CLI outside the repo', outside],
+		['a CLI in the repo but not in node_modules', () => join(root, 'dist', 'cli.js')],
+		['a folder that only starts with node_modules', () => join(root, 'node_modules-x', 'cli.js')]
+	])('is not local for %s', (_what, cli) => {
+		const plan = planAgentSection(root, github, cli());
+		expect(plan.section).toBe(renderAgentSection(github));
+	});
+
+	it('is not local for the CLI running these specs, which is not in a repo`s node_modules', () => {
+		expect(planAgentSection(root, github).section).toBe(renderAgentSection(github));
 	});
 });
 
@@ -231,7 +280,7 @@ describe('adding the section', () => {
 });
 
 // the agent file as an older release left it: its own text around a section that release wrote
-const older = (settings: Settings, release = OLD) =>
+const older = (settings: AgentSectionSettings, release = OLD) =>
 	`# Mine\n\nUse tabs.\n\n${renderAgentSection(settings, release)}\nMore of mine.\n`;
 
 describe('bringing an older section up to date', () => {
@@ -261,6 +310,17 @@ describe('bringing an older section up to date', () => {
 		);
 		// once rewritten it is current, and a later run has nothing to do
 		expect(planSectionUpdate(root, github)).toEqual({ kind: 'none' });
+	});
+
+	it('keeps `npx nightjar` in a current section of a local install, and writes it into an older one', () => {
+		const cli = join(root, 'node_modules', 'nightjar', 'dist', 'cli.js');
+		put(older({ ...github, local: true }, running ?? OLD));
+		expect(planSectionUpdate(root, github, cli)).toEqual({ kind: 'none' });
+		put(older(github));
+		const update = planSectionUpdate(root, github, cli);
+		expect(update.kind).toBe('rewrite');
+		if (update.kind !== 'rewrite') return;
+		expect(update.text).toContain('`npx nightjar create FILE`');
 	});
 
 	it('shows the lines that change, and the lines it keeps', () => {

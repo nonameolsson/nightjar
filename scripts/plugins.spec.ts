@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { MCP_USAGE } from '../src/mcp-command.js';
 import { repoFiles } from './leak-check.js';
 
 const Marketplace = z.object({
@@ -46,6 +47,25 @@ describe('the nightjar plugin', () => {
 		expect(readdirSync(skills).sort()).toEqual(['diagnose', 'feature', 'setup']);
 	});
 
+	it.each(['setup', 'feature', 'diagnose'])(
+		'states the runner rule once in the %s skill, before its first command',
+		(folder) => {
+			const text = readFileSync(join(skills, folder, 'SKILL.md'), 'utf8').replace(
+				/^---\n[\s\S]*?\n---\n/,
+				''
+			);
+			const rule =
+				/use `nightjar` when `command -v nightjar` finds it, else `npx --no-install nightjar`/gi;
+			const found = [...text.matchAll(rule)];
+			expect(found).toHaveLength(1);
+			// The intro names commands to say what the skill is for; the steps run them.
+			const steps = text.indexOf('\n## ');
+			const firstCommand = steps + text.slice(steps).search(/`nightjar [a-z-]/);
+			expect(firstCommand).toBeGreaterThan(found[0]?.index ?? Infinity);
+			expect(text).toContain('npx --no-install nightjar --version');
+		}
+	);
+
 	describe('diagnose skill', () => {
 		const text = readFileSync(join(skills, 'diagnose', 'SKILL.md'), 'utf8');
 
@@ -85,6 +105,14 @@ describe('the nightjar plugin', () => {
 				'nightjar --once'
 			])
 				expect(text).toContain(command);
+		});
+
+		it('asks for a global install only when neither runner works', () => {
+			const step = /## 1\. Find `nightjar`([\s\S]*?)## 2\./.exec(text)?.[1] ?? '';
+			expect(step).toContain('`npx --no-install nightjar --version` prints a version');
+			expect(step).toContain('needs no global install');
+			expect(step).toMatch(/When neither works, [^\n]*`npm i -g @nonameolsson\/nightjar`/);
+			expect(step).not.toMatch(/^When it prints nothing/m);
 		});
 
 		it('leaves the Go to the person', () => {
@@ -214,6 +242,46 @@ describe('the nightjar-session plugin', () => {
 			expect(body).toContain('Change nothing');
 			expect(body).toContain('Quote no more of the log than the answer needs');
 		});
+	});
+});
+
+describe('the commands the docs give for the plugin and a local install', () => {
+	const install = readFileSync(join('docs', 'articles', 'install.md'), 'utf8');
+	const further = readFileSync(join('docs', 'articles', 'going-further.md'), 'utf8');
+
+	it('installs at project scope a plugin this marketplace lists, by the marketplace`s name', () => {
+		const [, plugin, market, scope] =
+			/^claude plugin install ([a-z-]+)@([a-z-]+) --scope ([a-z]+)$/m.exec(install) ?? [];
+		expect(entry(plugin ?? '')).toBeDefined();
+		expect(market).toBe(marketplace.name);
+		expect(scope).toBe('project');
+		expect(install).toContain(
+			'`--scope` takes `user`, `project` or `local`; `user` is the default'
+		);
+	});
+
+	it('adds, under extraKnownMarketplaces, the marketplace `/plugin marketplace add` adds', () => {
+		const repo = /^\/plugin marketplace add (\S+)$/m.exec(install)?.[1];
+		const block = /```json\n(\{\n {2}"extraKnownMarketplaces"[\s\S]*?)```/.exec(install)?.[1] ?? '';
+		const settings = z
+			.object({
+				extraKnownMarketplaces: z.record(
+					z.string(),
+					z.object({ source: z.object({ source: z.literal('github'), repo: z.string() }) })
+				)
+			})
+			.parse(JSON.parse(block));
+		expect(settings.extraKnownMarketplaces).toEqual({
+			[marketplace.name]: { source: { source: 'github', repo } }
+		});
+	});
+
+	it('adds the MCP server through npx --no-install, which runs the package`s own bin', () => {
+		expect(further).toContain('\nclaude mcp add nightjar -- nightjar mcp\n');
+		expect(further).toContain('\nclaude mcp add nightjar -- npx --no-install nightjar mcp\n');
+		const pkg = z.object({ bin: z.record(z.string(), z.string()) }).parse(readJson('package.json'));
+		expect(Object.keys(pkg.bin)).toEqual(['nightjar']);
+		expect(MCP_USAGE).toMatch(/^usage: nightjar mcp\b/);
 	});
 });
 
