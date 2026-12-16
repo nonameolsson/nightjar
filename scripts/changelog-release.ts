@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { z } from 'zod';
 import { CHANGE_KINDS, readChangelog, type ChangelogEntry } from '../src/changelog.js';
 import { RELEASE_VERSION } from '../src/version.js';
 
@@ -55,10 +56,10 @@ export function notes(text: string, anchors: readonly string[]): string {
 }
 
 function readAnchors(file: string): string[] {
-	const anchors: unknown = JSON.parse(readFileSync(file, 'utf8'));
-	if (!Array.isArray(anchors) || !anchors.every((a) => typeof a === 'string'))
+	const anchors = z.array(z.string()).safeParse(JSON.parse(readFileSync(file, 'utf8')));
+	if (!anchors.success)
 		throw new Error(`${file} is a JSON array of anchors, as --unreleased prints`);
-	return anchors;
+	return anchors.data;
 }
 
 export const USAGE = [

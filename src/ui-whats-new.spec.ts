@@ -1,14 +1,14 @@
 // What's new (src/browser/whats-new.ts): the script every page runs, over the markup the server draws, with a stubbed localStorage, as the Fleet's filters are run in src/ui-fleet-filters.spec.ts.
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
-import { browserScript } from './browser-script.js';
 import { runInStandIn } from './fakes/browser.js';
-import { changelogPage, noSessionPage } from './ui.js';
+import { changelogPage, noSessionPage, WHATS_NEW_SCRIPT } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
 import { packageVersion } from './version.js';
 
 const KEY = 'nightjar-seen-version';
-const SCRIPT = browserScript('whats-new').source;
+// as every page inlines it: src/version.ts's isOlder, then the script
+const SCRIPT = WHATS_NEW_SCRIPT.source;
 
 // Unreleased, then 0.11.0 and 0.10.3
 const LOG = `# Changelog

@@ -1,4 +1,4 @@
-// What's new: after an upgrade, the sidebar's Changelog link is marked New until the person opens the Changelog, where each entry of a release newer than the one this browser last saw is marked New. The version this browser has seen is kept in it as `nightjar-seen-version`, one person's reading, as the theme is; the running one is the sidebar link's `data-running` (src/ui.ts). A browser that has seen none stores the running version and marks nothing. Every page runs it, after the page is drawn.
+// What's new: after an upgrade, the sidebar's Changelog link is marked New until the person opens the Changelog, where each entry of a release newer than the one this browser last saw is marked New. The version this browser has seen is kept in it as `nightjar-seen-version`, one person's reading, as the theme is; the running one is the sidebar link's `data-running` (src/ui.ts). A browser that has seen none stores the running version and marks nothing. Versions compare by `isOlder` of src/version.ts, which the server writes ahead of this script (`WHATS_NEW_SCRIPT` in src/ui.ts): X.Y.Z as numbers, so 0.10.0 is newer than 0.9.9, and a version with no X.Y.Z is never older. Every page runs it, after the page is drawn.
 (() => {
 	const KEY = 'nightjar-seen-version';
 	// a page stand-in (the specs') may have no document to search, or no element classes
@@ -12,19 +12,6 @@
 	if (!(link instanceof HTMLElement)) return;
 	const running = link.dataset.running ?? '';
 	if (running === '') return;
-	// `isOlder` of src/version.ts, as the browser runs it: X.Y.Z compared as numbers, so 0.10.0 is newer than 0.9.9; a version with no X.Y.Z is never older
-	const parts = (version: string): number[] | null =>
-		/^\d+\.\d+\.\d+/.exec(version)?.[0].split('.').map(Number) ?? null;
-	const isOlder = (have: string, want: string): boolean => {
-		const a = parts(have);
-		const b = parts(want);
-		if (a === null || b === null) return false;
-		for (const [i, n] of a.entries()) {
-			const other = b[i] ?? 0;
-			if (n !== other) return n < other;
-		}
-		return false;
-	};
 	// a browser that keeps nothing (storage off, or a stand-in without it) is told nothing new
 	let seen: string | null;
 	try {

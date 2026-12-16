@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { isOlder, PACKAGE_DIR, packageVersion, releaseOf } from './version.js';
+import { serverValues } from './browser-script.js';
+import { isOlder, PACKAGE_DIR, packageVersion, releaseOf, VERSION_FUNCTIONS } from './version.js';
 
 describe('isOlder', () => {
 	it('compares X.Y.Z as numbers', () => {
@@ -29,6 +31,20 @@ describe('releaseOf', () => {
 		expect(releaseOf('0.9.3')).toBe('0.9.3');
 		expect(releaseOf('0.9.3-rc.1')).toBe('0.9.3');
 		expect(releaseOf('latest')).toBeNull();
+	});
+});
+
+describe('VERSION_FUNCTIONS', () => {
+	it('runs on its own as serverValues writes it for the browser, comparing as isOlder does', () => {
+		const shipped = `${serverValues(VERSION_FUNCTIONS).source}isOlder(have, want)`;
+		const older = (have: string, want: string): unknown => runInNewContext(shipped, { have, want });
+		for (const [have, want] of [
+			['0.9.9', '0.10.0'],
+			['0.10.0', '0.9.9'],
+			['0.9.3-rc.1', '0.9.3'],
+			['dev', '0.9.1']
+		] as const)
+			expect(older(have, want)).toBe(isOlder(have, want));
 	});
 });
 

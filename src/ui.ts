@@ -295,7 +295,7 @@ import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
-import { packageVersion } from './version.js';
+import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
 import {
 	HOW_VIEWS,
@@ -4021,8 +4021,11 @@ const SESSION_SCRIPT = joinScripts(
 	browserScript('session')
 );
 
-// Every page marks what is new in the Changelog since this browser last opened it (src/browser/whats-new.ts), after the sidebar is drawn.
-const WHATS_NEW_SCRIPT = browserScript('whats-new');
+// Every page marks what is new in the Changelog since this browser last opened it (src/browser/whats-new.ts), after the sidebar is drawn, comparing versions by the server's own `isOlder`.
+export const WHATS_NEW_SCRIPT = joinScripts(
+	serverValues(VERSION_FUNCTIONS),
+	browserScript('whats-new')
+);
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, a copy button copies, and What's new marks the Changelog.
 const SHELL_SCRIPT = joinScripts(browserScript('shell'), WHATS_NEW_SCRIPT);
 // the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
