@@ -204,34 +204,52 @@ async function takenOf(
 // How many Features' Tracker standing the page reads at once to learn which are closed
 const CLOSED_READS = 4;
 
-// Whether the Tracker shows each of `ids` as closed, read a few at a time. Like the counts, a nicety: a Feature whose standing cannot be read is left out, as is every Feature when the Tracker has no `standing`.
+// How long the page trusts an answer that a Feature's issue is closed before it asks the Tracker again, so a closed issue costs about one call an hour and not one a minute. A reopened issue comes back to the Fleet within this long.
+export const CLOSED_RECHECK_MS = 60 * 60 * 1000;
+
+// The Features the page found closed on the Tracker, each with when it found so (ms), kept across reads. One lives as long as the page's reads of the lists (`listsFrom`); a read given none asks about every Feature each time.
+export type ClosedMemory = Map<ItemId, number>;
+
+// Whether the Tracker shows each of `ids` as closed, read a few at a time. A Feature `memory` found closed less than CLOSED_RECHECK_MS ago is not asked about: it stays closed. Like the counts, a nicety: a Feature whose standing cannot be read is left out, as is every Feature when the Tracker has no `standing`.
 async function closedOf(
 	tracker: ReadingTracker,
-	ids: readonly ItemId[]
+	ids: readonly ItemId[],
+	memory: ClosedMemory,
+	now: number
 ): Promise<Map<ItemId, boolean>> {
 	const found = new Map<ItemId, boolean>();
 	const { standing } = tracker;
-	if (standing === undefined || ids.length === 0) return found;
+	if (standing === undefined) return found;
+	const stale: ItemId[] = [];
+	for (const id of ids) {
+		const seen = memory.get(id);
+		if (seen !== undefined && now - seen < CLOSED_RECHECK_MS) found.set(id, true);
+		else stale.push(id);
+	}
 	let next = 0;
 	const worker = async () => {
-		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
+		for (let id = stale[next++]; id !== undefined; id = stale[next++]) {
 			try {
-				found.set(id, (await standing.call(tracker, id)).closed === true);
+				const closed = (await standing.call(tracker, id)).closed === true;
+				found.set(id, closed);
+				if (closed) memory.set(id, now);
+				else memory.delete(id);
 			} catch {
-				// left out: the page cannot tell whether it is open
+				// left out: the page cannot tell whether it is open; a remembered answer stays, to be asked again next read
 			}
 		}
 	};
-	await Promise.all(Array.from({ length: Math.min(CLOSED_READS, ids.length) }, worker));
+	await Promise.all(Array.from({ length: Math.min(CLOSED_READS, stale.length) }, worker));
 	return found;
 }
 
-// One read of the lists. Ticket counts are a nicety: a fault there leaves each count unknown, never the lists unread. `candidates` are the Features a run took on this machine and left unended, whose Tracker standing `taken` gives. `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the Fleet lists until the Tracker shows them closed (`closed`); one the lists below hold is open, so it is not asked about.
+// One read of the lists. Ticket counts are a nicety: a fault there leaves each count unknown, never the lists unread. `candidates` are the Features a run took on this machine and left unended, whose Tracker standing `taken` gives. `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the Fleet lists until the Tracker shows them closed (`closed`); one the lists below hold is open, so it is not asked about. `memory` holds the ones found closed, so a closed one is asked about once an hour and not at every read.
 export async function readUpcoming(
 	page: PageTracker,
 	now: () => Date,
 	candidates: readonly ItemId[] = [],
-	ended: readonly ItemId[] = []
+	ended: readonly ItemId[] = [],
+	memory: ClosedMemory = new Map()
 ): Promise<Upcoming> {
 	const { tracker, person } = page;
 	const [features, waitingOn, shelf, pulls] = await Promise.all([
@@ -275,7 +293,9 @@ export async function readUpcoming(
 		blockingOf(page.hosts, subjects),
 		closedOf(
 			tracker,
-			[...new Set(ended)].filter((id) => !openOnLists.has(id))
+			[...new Set(ended)].filter((id) => !openOnLists.has(id)),
+			memory,
+			now().getTime()
 		)
 	]);
 	// left out when the Tracker cannot count, as the run writes it
@@ -458,7 +478,9 @@ export function listsFrom(
 	page: () => Promise<PageTracker>,
 	now: () => Date = () => new Date()
 ): (candidates?: readonly ItemId[], ended?: readonly ItemId[]) => Promise<Upcoming> {
-	return async (candidates, ended) => readUpcoming(await page(), now, candidates, ended);
+	// kept for the life of these reads, so a Feature found closed is asked about again only after CLOSED_RECHECK_MS
+	const memory: ClosedMemory = new Map();
+	return async (candidates, ended) => readUpcoming(await page(), now, candidates, ended, memory);
 }
 
 // The Tracker and the Code host a Feature's Case file reads, through the Tracker `page` gives, the one the lists read; a page that holds neither says so as a read that failed. A fault that opens the Tracker passes on to the Case file, which says it could not read.

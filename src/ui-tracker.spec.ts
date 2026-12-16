@@ -22,6 +22,7 @@ import { fileLogbook, type Decision } from './logbook.js';
 import { logbookMain, renderPanels } from './ui.js';
 import { readLogbook } from './logbook-reader.js';
 import {
+	CLOSED_RECHECK_MS,
 	listsFrom,
 	openOnce,
 	openPageTracker,
@@ -434,6 +435,53 @@ describe('readUpcoming of the Features whose latest Build ended on a person', ()
 		);
 		expect(blind.closed).toBeUndefined();
 		expect((await readUpcoming({ tracker: fake, person: 'ann' }, () => at)).closed).toBeUndefined();
+	});
+});
+
+describe('the closed answers listsFrom remembers', () => {
+	// a Tracker that counts each ask for a Feature's standing, with the clock the page reads moved by hand
+	const setup = () => {
+		const fake = fakeTracker()
+			.add({ id: '30', title: 'Closed', assignees: ['ann'], open: false })
+			.add({ id: '31', title: 'Reopened later', assignees: ['bob'], open: false });
+		const asked: string[] = [];
+		const standing = fake.standing;
+		fake.standing = (id) => {
+			asked.push(id);
+			return standing(id);
+		};
+		let clock = at.getTime();
+		const read = listsFrom(
+			() => Promise.resolve({ tracker: fake, person: 'ann' }),
+			() => new Date(clock)
+		);
+		return { fake, asked, read, advance: (ms: number) => (clock += ms) };
+	};
+
+	it('asks about a Feature found closed once an hour, not at every read', async () => {
+		const { asked, read, advance } = setup();
+		const first = await read([], ['30']);
+		expect(first.closed?.get('30')).toBe(true);
+		expect(asked).toEqual(['30']);
+		advance(TRACKER_EVERY_MS * 10);
+		expect((await read([], ['30'])).closed?.get('30')).toBe(true);
+		expect(asked).toEqual(['30']);
+		advance(CLOSED_RECHECK_MS);
+		expect((await read([], ['30'])).closed?.get('30')).toBe(true);
+		expect(asked).toEqual(['30', '30']);
+	});
+
+	it('shows a reopened issue once the hour is out, and asks about an open one at every read', async () => {
+		const { fake, asked, read, advance } = setup();
+		await read([], ['31']);
+		// reopened: the page still holds the closed answer until the hour is out
+		const item = fake.items.get('31');
+		if (item !== undefined) fake.items.set('31', { ...item, open: true });
+		expect((await read([], ['31'])).closed?.get('31')).toBe(true);
+		advance(CLOSED_RECHECK_MS);
+		expect((await read([], ['31'])).closed?.get('31')).toBe(false);
+		await read([], ['31']);
+		expect(asked).toEqual(['31', '31', '31']);
 	});
 });
 
