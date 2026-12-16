@@ -34,7 +34,7 @@ Type: `string`
 
 owner/name on GitHub; when left out, read from the origin remote
 
-### `tracker.reach` Unreleased
+### `tracker.reach`
 
 Type: `"repo" | "owner"`
 

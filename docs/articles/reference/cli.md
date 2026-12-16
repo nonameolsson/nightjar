@@ -196,7 +196,7 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
   --quick-check is a fast typecheck or lint run before the check; init offers the repo's typecheck and lint scripts
 ```
 
-## `nightjar app` Unreleased
+## `nightjar app`
 
 ```
 usage: nightjar app [--org ORG] [--replace] [--port PORT]

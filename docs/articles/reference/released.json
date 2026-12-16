@@ -103,6 +103,7 @@
 		"tracker.organization",
 		"tracker.path",
 		"tracker.project",
+		"tracker.reach",
 		"tracker.repo",
 		"tracker.ticketType",
 		"tracker.type",
@@ -141,6 +142,7 @@
 		"workflows.<name>.takes"
 	],
 	"commands": [
+		"app",
 		"build",
 		"contract",
 		"create",
