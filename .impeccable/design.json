@@ -1100,7 +1100,7 @@
 			},
 			{
 				"name": "The Flat Rows Rule",
-				"body": "Today's lists (Your move, Running, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. A Cause with two rows or more is a head in Ink semibold over a Hairline, its count in Muted, its fact's mark beside it with no chip or wash; a Cause with one row takes no head, and that row says the Cause's label in Ink semibold. Each Feature is one row of its id, title and Cause, split from the next row by a Hairline; a row says no sentence of what to do, as thirteen rows of \"then give the Go again\" beside a Give the Go button are clutter: the Cause's move is the label's tooltip and the drawer's lead, and only a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, one line cut with an ellipsis. Its actions are quiet text buttons at the right that show only while the row is hovered or holds focus (opacity, so Tab still reaches them), and always on a touch screen (`hover: none`); on a phone the title takes the first line and the Cause and its actions the second, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: its title opens the drawer."
+				"body": "Today's lists (Your move, Building, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. A Cause with two rows or more is a head in Ink semibold over a Hairline, its count in Muted, its fact's mark beside it with no chip or wash; a Cause with one row takes no head, and that row says the Cause's label in Ink semibold. Each Feature is one row of its id, title and Cause, split from the next row by a Hairline; a row says no sentence of what to do, as thirteen rows of \"then give the Go again\" beside a Give the Go button are clutter: the Cause's move is the label's tooltip and the drawer's lead, and only a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, one line cut with an ellipsis. Its actions are quiet text buttons at the right that show only while the row is hovered or holds focus (opacity, so Tab still reaches them), and always on a touch screen (`hover: none`); on a phone the title takes the first line and the Cause and its actions the second, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: its title opens the drawer."
 			},
 			{
 				"name": "The Help Not Legends Rule",
@@ -1202,7 +1202,7 @@
 		],
 		"donts": [
 			"Don't add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)",
-			"Don't fill a card with a hue (it stays on Paper), set body text in a light hue, or draw a coloured left edge, on a card or on a list row (a Board, Running or Done row says its Standing by its mark and words).",
+			"Don't fill a card with a hue (it stays on Paper), set body text in a light hue, or draw a coloured left edge, on a card or on a list row (a Board, Building or Done row says its Standing by its mark and words).",
 			"Don't use uppercase or tracked labels.",
 			"Don't give a Mat, a row or a box a shadow, or a card a wide one: depth is a 1px soft shadow at most, and only the drawer is lifted.",
 			"Don't rely on colour alone for state.",

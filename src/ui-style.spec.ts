@@ -495,7 +495,7 @@ describe('the page stylesheet', () => {
 		);
 	});
 
-	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
+	it('leaves Done’s Tickets and cost split to the Board, so Building starts sooner', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'
 		);
@@ -717,7 +717,7 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.fleet tr\.fline td\.col-title \.whys \{ display: none; \}/m);
 	});
 
-	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
+	it('draws no coloured left edge on a Board, Building or Done row, as DESIGN.md forbids one', () => {
 		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
 		expect(STYLE).toMatch(
 			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border: 1px solid var\(--line\);/m

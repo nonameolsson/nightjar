@@ -497,7 +497,7 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 ### Don't:
 
 - **Don't** add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)
-- **Don't** fill a card with a hue (it stays on Paper), set body text in a light hue, or draw a coloured left edge, on a card or on a list row (a Board, Running or Done row says its Standing by its mark and words).
+- **Don't** fill a card with a hue (it stays on Paper), set body text in a light hue, or draw a coloured left edge, on a card or on a list row (a Board, Building or Done row says its Standing by its mark and words).
 - **Don't** use uppercase or tracked labels.
 - **Don't** give a Mat, a row or a box a shadow, or a card a wide one: depth is a 1px soft shadow at most, and only the drawer is lifted.
 - **Don't** rely on colour alone for state.
