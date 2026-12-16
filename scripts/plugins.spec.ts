@@ -247,7 +247,7 @@ describe('the nightjar-session plugin', () => {
 
 describe('the commands the docs give for the plugin and a local install', () => {
 	const install = readFileSync(join('docs', 'articles', 'install.md'), 'utf8');
-	const further = readFileSync(join('docs', 'articles', 'going-further.md'), 'utf8');
+	const mcp = readFileSync(join('docs', 'articles', 'mcp.md'), 'utf8');
 
 	it('installs at project scope a plugin this marketplace lists, by the marketplace`s name', () => {
 		const [, plugin, market, scope] =
@@ -278,8 +278,8 @@ describe('the commands the docs give for the plugin and a local install', () => 
 	});
 
 	it('adds the MCP server through npx --no-install, which runs the package`s own bin', () => {
-		expect(further).toContain('\nclaude mcp add nightjar -- nightjar mcp\n');
-		expect(further).toContain('\nclaude mcp add nightjar -- npx --no-install nightjar mcp\n');
+		expect(mcp).toContain('\nclaude mcp add nightjar -- nightjar mcp\n');
+		expect(mcp).toContain('\nclaude mcp add nightjar -- npx --no-install nightjar mcp\n');
 		const pkg = z.object({ bin: z.record(z.string(), z.string()) }).parse(readJson('package.json'));
 		expect(Object.keys(pkg.bin)).toEqual(['nightjar']);
 		expect(MCP_USAGE).toMatch(/^usage: nightjar mcp\b/);

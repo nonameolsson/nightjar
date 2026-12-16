@@ -2,6 +2,8 @@
 
 Find a Build that is stuck or failing, and Stop it, Give the Go again or Take it over. This is the one place `nightjar ui` writes to your Tracker.
 
+![The Fleet in nightjar ui](https://nonameolsson.github.io/nightjar/pictures/fleet.png)
+
 ## What a line shows
 
 The Fleet lists each Feature still in play: one whose latest Build Failed, was Handed back, Stopped or Paused, is Building, or is Queued. Each is one line on its repo's shelf, with its Builds drawn as a run of marks. The buttons act on the Feature's latest Build.

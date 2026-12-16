@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
-import { DEFAULT_PREFLIGHT, DEFAULT_REACH } from '../src/config.js';
+import { DEFAULT_EXPLORE, DEFAULT_PREFLIGHT, DEFAULT_REACH } from '../src/config.js';
+import { MAX_REFERENCED } from '../src/explore.js';
 import { RENEW_MS } from '../src/github/app-token.js';
 import {
 	DEFAULT_DAILY_USD,
@@ -57,7 +58,6 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['settings.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
 	['settings.md', 'DEFAULT_PARALLEL', `| \`parallel\` | \`${String(DEFAULT_PARALLEL)}\` |`],
 	['settings.md', 'MAX_PARALLEL', `from \`1\` to \`${maxParallel}\``],
-	['going-further.md', 'MAX_PARALLEL', `up to ${maxParallel} Features`],
 	['settings.md', 'DEFAULT_POLL_SECONDS', `| \`pollSeconds\` | \`${poll}\` |`],
 	['run.md', 'DEFAULT_POLL_SECONDS', `every ${String(DEFAULT_POLL_SECONDS / 60)} minutes`],
 	['run.md', 'LIMITS.ticketUsd, LIMITS.ticketMinutes', `up to ${ticket}`],
@@ -99,7 +99,13 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],
 	['limits.md', 'LIMITS.ticketUsd', `| $${String(LIMITS.ticketUsd)} | \`limits.ticketUsd\` |`],
 	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
-	['going-further.md', 'SURVEY_USD', `one folder. Costs at most $${String(SURVEY_USD)}.`],
+	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
+	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],
+	[
+		'explore.md',
+		'DEFAULT_EXPLORE',
+		`at most $${String(DEFAULT_EXPLORE.usd)} and ${String(DEFAULT_EXPLORE.minutes)} minutes`
+	],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['configure.md', 'DEFAULT_MARK', `\`${DEFAULT_MARK}\` unless you rename it`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],

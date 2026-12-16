@@ -7,7 +7,7 @@ What Nightjar opens for each Feature, what its body tells you, and how to ask fo
 - **One branch** per Feature, named `factory/<id>-<title-slug>` (or under [`branchPrefix`](configure.md#branchprefix-name-nightjars-branches)). It has one commit per Ticket. On GitHub it is pushed to `origin`; on Azure Repos, to the repo `factory.json` names.
 - **One draft pull request** per Feature. When the Review is on, its summary is the first comment.
 
-Nightjar never merges, completes or abandons the pull request. It stays a draft unless you turn on [`publish`](going-further.md#take-ready-pull-requests-out-of-draft-publish).
+Nightjar never merges, completes or abandons the pull request. It stays a draft unless you turn on [`publish`](configure.md#publish-take-ready-drafts-out-of-draft).
 
 ## How it closes your Tickets
 
