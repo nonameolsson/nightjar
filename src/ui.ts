@@ -107,6 +107,7 @@ import {
 	pidAlive,
 	readFactory,
 	unendedRuns,
+	endedFeatures,
 	type BuildView,
 	type Completed,
 	type FactoryView
@@ -349,7 +350,8 @@ export interface UiOptions {
 	readonly alive?: (pid: number) => boolean;
 	// reads the Queue and Waiting on you from the Tracker; left out, the page knows them only from a run's status.json
 	// `candidates` are the Features a run took on this machine and left unended, which the read says what the Tracker shows of
-	readonly tracker?: (candidates: readonly ItemId[]) => Promise<Upcoming>;
+	// `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the read says are closed on the Tracker or not
+	readonly tracker?: (candidates: readonly ItemId[], ended: readonly ItemId[]) => Promise<Upcoming>;
 	// reads one Feature for its detail panel, when the panel opens; left out, no Feature opens one
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Tracker and the Code host a Feature's Case file reads, read-only, as `nightjar diagnose` reads them; a read that throws is a Case file whose Tracker and Pull request sections say it could not read. Left out, those sections say the page holds neither.
@@ -3685,6 +3687,25 @@ function endedInAt(root: string): (build: Build) => EndedIn | null {
 	};
 }
 
+// Whether the Tracker shows a Feature as closed, as the last read that went well says: true closed, false open, undefined where the page cannot tell (no read yet, the last read failed, or the Feature was not asked about). Every repo the Fleet lists shares the Home repo's Tracker (docs/adr/0022), so one answer serves them all.
+function closedFrom(tracker: TrackerLists | undefined): FleetRepo['closedOf'] {
+	if (tracker === undefined || tracker.fault !== null) return () => undefined;
+	return (f) => tracker.last?.closed?.get(f);
+}
+
+// The Features whose latest Build Failed, was Handed back or was Stopped, in the Home repo and each other recorded repo, each once: the ones a Tracker read asks about, so the Fleet can drop those closed. A repo whose .factory/ cannot be read names none, and the Fleet lists it as it can.
+function endedInEvery(root: string, repos: readonly RecordedRepo[]): ItemId[] {
+	const ended = new Set<ItemId>();
+	for (const at of new Set([root, ...repos.map((r) => r.root)])) {
+		try {
+			for (const f of endedFeatures(at)) ended.add(f);
+		} catch {
+			// unreadable: the Fleet says why it lists no more of it
+		}
+	}
+	return [...ended];
+}
+
 // The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
@@ -3771,6 +3792,7 @@ function fleetRepos(
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf,
+				closedOf: closedFrom(tracker),
 				pullFactsOf: factsIn(all.pull),
 				pullAsksOf: asksIn(all.pull),
 				endedIn: endedInAt(k.root)
@@ -3801,6 +3823,7 @@ function fleetRepos(
 				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf: placed.placeOf,
+				closedOf: closedFrom(tracker),
 				pullFactsOf: factsIn(placed.pull),
 				pullAsksOf: asksIn(placed.pull),
 				endedIn: endedInAt(k.root)
@@ -5420,6 +5443,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					read,
 					// the Features no live process holds a run of, which a Tracker read says are Stranded or not
 					strayed: () => [...unendedRuns(o.root, o.alive).keys()],
+					// the Features the Fleet lists as Failed, Handed back or Stopped, in the Home repo and each other repo the runs built in, which the Tracker every repo shares (docs/adr/0022) says are closed or not
+					endedHere: () => endedInEvery(o.root, o.repos?.() ?? []),
 					changed: () => refresh(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })

@@ -1,6 +1,8 @@
 # The Fleet
 
-Find a Build that is stuck or failing, and Stop it, Give the Go again or Take it over. This is the one place `nightjar ui` writes to your Tracker.
+Find a Build that is stuck or failing, and Stop it, Give the Go again or Take it over. This is the one place [`nightjar ui`](reference/cli.md#nightjar-ui) writes to your Tracker.
+
+![The Fleet in nightjar ui](https://nonameolsson.github.io/nightjar/pictures/fleet.png)
 
 ## What a line shows
 
@@ -19,7 +21,7 @@ A line names two states. A Build says how Nightjar's last piece of work on a Fea
 - **Repos.** When the run builds in more than one repo, the sidebar lists them under **Repos**, the Home repo first and then the others by how many of their Features are to look at, with that count beside each. A repo the page cannot read shows Waiting on you's amber diamond and says why. A repo opens the Fleet with its Repo menu set to it (`/?repo=<name>#fleet`), which stays your choice as one made in the menu does; on a phone the repos are one menu. Every repo's lines share their columns.
 - **On a phone** each line stacks as a block instead of a table you scroll sideways: the latest Build's state with when it ended and its cost, then the id and title, then why it ended, then the run of marks and the Standing, then the buttons, packed from the left, the one the Cause's move names first and widest.
 
-A Feature whose latest Build opened its draft, or whose draft merged, is settled: it has left the Fleet. You find it on the Board, the Table and Measures, and its history on its Logbook page. When every Feature is settled, the Fleet says nothing is in play.
+A Feature whose latest Build opened its draft, or whose draft merged, is settled: it has left the Fleet. So is a Feature whose issue is closed on the Tracker, as completed or as not planned, once its latest Build Failed, was Handed back or Stopped: nobody wants it built, so it no longer counts toward **to look at** and offers no Give the Go or Take over. Its Builds stay in Measures and on its Logbook page. A Feature that is Building, Queued or Paused stays even if its issue closes meanwhile, so you can still Stop it. This holds in every repo the Fleet lists, as they all share the Home repo's Tracker. Where the page cannot tell whether an issue is closed, because the Tracker read failed, it keeps listing the Feature. You find a settled Feature on the Board, the Table and Measures, and its history on its Logbook page. When every Feature is settled, the Fleet says nothing is in play.
 
 ## What each Build state leads to
 
@@ -57,7 +59,7 @@ The strip at the top counts the Features **to look at**, **building now** or **q
 
 A Feature is to look at when it waits on you as Today's Your move counts it (in Waiting on you, which a Stop or a Take over puts it in, or in a pull request that asks more of you than a review), when its latest Build Failed and it is not back in the Queue, or when it is Stuck or Costly. Its line is washed: red for a Failed Build, amber otherwise.
 
-So the Fleet's "to look at" and the header's "your move" differ in two ways. The Fleet adds Stuck and Costly Builds, and a Failed one of a Feature the page cannot place. Today adds Features the Fleet does not list: one whose draft opened, or one with no Build on this machine. The sidebar shows the Fleet's count as a plain number, so only Today's carries the amber diamond.
+So the Fleet's "to look at" and the header's "your move" differ in two ways. The Fleet adds Stuck and Costly Builds, and a Failed one of a Feature the page cannot place. Today adds Features the Fleet does not list: one whose draft opened, or one with no Build on this machine. A Feature whose issue is closed has left the Fleet, so the Fleet does not count it. The sidebar shows the Fleet's count as a plain number, so only Today's carries the amber diamond.
 
 - **Order.** The lines to look at come first in each repo, those spending money now first: Costly, Stuck, then Failed, Handed back and the rest that wait on you; then Building, then Queued.
 - **Spend.** After the switches, in plain text, come the Features that failed in the last 24 hours and the spend today. Where the Fleet lists more than one repo, the spend opens each repo's beneath the strip; Escape or a click elsewhere closes it.

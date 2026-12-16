@@ -1,5 +1,5 @@
 // The Handbook: the Articles of docs/articles, shipped with Nightjar and read by its own reader, as `nightjar ui` shows them at /handbook. Each Article is known by its file's name without `.md` (`ui`, `cli`), as the docs site names its page, the index (README.md) by ''. How this works, the dialog a page's ? button opens, is read from it and never written: the page's section of its Article, that section's first paragraph, its headings, and Read more at the section.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -11,6 +11,7 @@ import {
 	type Block,
 	type Inline
 } from './reader.js';
+import { REDIRECTS, readRedirects, type Redirects } from './redirects.js';
 import type { SearchEntry } from './search.js';
 import { WORDS, readTerms, type Term } from './terms.js';
 
@@ -42,6 +43,14 @@ export interface Handbook {
 	// the terms "Words you'll meet" defines, and its slug, where the index lists it (ADR 0053); none where it does not
 	readonly terms: readonly Term[];
 	readonly words: string | null;
+	// what docs/redirects.json moves (src/handbook/redirects.ts), by slug: for a gone Article, the Handbook address it goes to; for any Article, where each of its old heading anchors went
+	readonly moved: ReadonlyMap<string, Moved>;
+}
+
+export interface Moved {
+	// null for an Article the Handbook still has, which moves anchors alone
+	readonly to: string | null;
+	readonly anchors: Readonly<Record<string, string>>;
 }
 
 /** The Handbook read from the repo or package at `root`; fails with an ArticleError where the reader does. Each Article is known by its file's name without `.md`, as the docs site names its page. */
@@ -69,7 +78,41 @@ export function readHandbook(root: string = PACKAGE_ROOT): Handbook {
 	const words = slugs.get(WORDS) ?? null;
 	const dictionary = words === null ? undefined : articles.get(words);
 	const terms = dictionary === undefined ? [] : readTerms(dictionary);
-	return { index: index.article, groups, articles, slugs, terms, words };
+	const moved = existsSync(join(root, REDIRECTS))
+		? movedArticles(readRedirects(read(REDIRECTS)), slugs)
+		: new Map<string, Moved>();
+	return { index: index.article, groups, articles, slugs, terms, words, moved };
+}
+
+// The redirects as Handbook addresses. A link the Handbook has no Article for leads to the Handbook's own page, a gone Article an Article has again keeps only its anchors, and an Article gone with no target is left out: the docs site's build fails all three, so none ships.
+function movedArticles(
+	redirects: Redirects,
+	slugs: ReadonlyMap<string, string>
+): Map<string, Moved> {
+	const href = (link: string) => {
+		const hash = link.indexOf('#');
+		const path = posix.normalize(
+			posix.join(posix.dirname(REDIRECTS), hash < 0 ? link : link.slice(0, hash))
+		);
+		const slug = slugs.get(path);
+		return slug === undefined
+			? HANDBOOK_PATH
+			: handbookHref(slug, hash < 0 ? '' : link.slice(hash + 1));
+	};
+	const taken = new Set(slugs.values());
+	return new Map(
+		Object.entries(redirects)
+			.filter(([slug, r]) => taken.has(slug) || r.to !== undefined)
+			.map(([slug, r]) => [
+				slug,
+				{
+					to: taken.has(slug) || r.to === undefined ? null : href(r.to),
+					anchors: Object.fromEntries(
+						Object.entries(r.anchors).map(([anchor, link]) => [anchor, href(link)])
+					)
+				}
+			])
+	);
 }
 
 let cached: Handbook | null = null;

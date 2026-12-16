@@ -7,7 +7,7 @@ These Articles are the whole of Nightjar's docs: each starts with the short path
 How it works:
 
 1. **You write a Feature**: an issue with a spec, split into small Tickets, each with acceptance criteria.
-2. **You give it the Go**: assign the Feature to yourself and add the `factory-go` label.
+2. **You give it the Go**: assign the Feature to yourself and add the [`factory-go`](reference/signals.md#factory-go) label.
 3. **Nightjar builds it**: one Ticket at a time, on its own branch, running your repo's check after each one.
 4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
 5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
@@ -22,6 +22,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Your first Feature](first-feature.md): you want to see one build end to end
 - [Words you'll meet](words.md): a word like Signal or Go is new to you
 - [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
+- [Read a run from your own code](client.md): your own tool should show what Nightjar is doing, or check Tickets the way it does
 
 ## Write work
 
@@ -37,7 +38,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Run it](run.md): you want Nightjar to build, and to follow along
 - [The draft pull request](pull-request.md): you want to read the draft, or ask for changes on it
 - [Limits](limits.md): you want what a Ticket or a day may spend, and what no setting changes
-- [Run unattended](unattended.md): you want `--watch` to run overnight without the login expiring
+- [Run unattended](unattended.md): you want [`--watch`](reference/cli.md#nightjar-build) to run overnight without the login expiring
 - [When the check is red](red-check.md): the check fails on tests the Feature did not touch
 - [Proof](proof.md): you want each Ticket's new tests shown to fail without the change
 
@@ -47,14 +48,16 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [The Fleet](fleet.md): you want to Stop, Give the Go again or Take over a Build
 - [Measures](measures.md): you want how well the factory has worked, and what to change first
 - [The Logbook](logbook.md): you want to see what a build did, Session by Session
-- [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
+- [Open the page on your phone](phone.md): you want [`nightjar ui`](reference/cli.md#nightjar-ui) on your phone
+- [Talk to Nightjar from Claude Code](mcp.md): you want to ask about the builds, or give the Go, in a Claude conversation
+- [Nightjar in your Claude Code status line](status-line.md): you want what Nightjar builds now in Claude Code's status line
 
 ## Go further
 
 - [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
 - [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
 - [Find code that is hard to change](survey.md): you want Nightjar to propose refactors of your repo, ranked
-- [Going further](going-further.md): you want a bug's cause found, Nightjar in a Claude conversation, many repos and more
+- [Find a bug's cause](explore.md): you want Nightjar to investigate an issue and post its cause, building nothing
 
 ## Configure
 
@@ -72,6 +75,9 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [CLI commands](reference/cli.md): you want every command and its flags
 - [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default
 - [Signals](reference/signals.md): you want each Signal and its default name
+- [`@nonameolsson/nightjar`](reference/package.md): you want every type and contract suite an Adapter module is written with
+- [`@nonameolsson/nightjar/run`](reference/package-run.md): you want every export a client reads a run with
+- [`@nonameolsson/nightjar/tickets`](reference/package-tickets.md): you want every export a client checks Tickets with
 - [The `.factory/` folder](factory-folder.md): you want what Nightjar keeps on disk
 
 ## Help

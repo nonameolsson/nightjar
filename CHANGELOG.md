@@ -12,6 +12,22 @@ The header's "your move" says what it is made of, and the Fleet's "need you" is 
 
 Feature: #821.
 
+## 2026-12-16 — Fixed — A closed Feature leaves the Fleet
+
+A Feature whose issue is closed on the Tracker no longer stays on the Fleet, so "to look at" counts only Features that want you.
+
+When the latest Build of a closed Feature Failed, was Handed back or Stopped, its line goes, with its Give the Go and Take over buttons. Its Builds stay in Measures and its Logbook. A Feature still building or queued stays, so you can Stop it. Where the page cannot tell whether an issue is closed, the Feature stays listed.
+
+Feature: #1247.
+
+## 2026-12-16 — Added — The package's Reference and a client quick start
+
+Read a run or check Tickets from your own code, with a quick start and a Reference entry for every export of the package.
+
+Start with Read a run from your own code in the guide. Each entry point, `@nonameolsson/nightjar`, `@nonameolsson/nightjar/run` and `@nonameolsson/nightjar/tickets`, has a Reference page with each export's signature and what it does.
+
+Decision: `docs/adr/0015-a-client-reads-run-state-through-the-exported-reader.md`.
+
 ## 2026-12-16 — Added — The Changelog
 
 See what each release of Nightjar added, improved and fixed, on the docs site and in `nightjar ui`.

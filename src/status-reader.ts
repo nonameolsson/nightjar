@@ -242,6 +242,14 @@ export function unendedRuns(
 	);
 }
 
+// The Features whose latest Build here Failed, was Handed back or was Stopped, read from the repo root's .factory/: the ones the Fleet lists until the Tracker shows them closed, so the page asks the Tracker about them.
+export function endedFeatures(root: string): ItemId[] {
+	const latest = latestBuilds(foldEvery(everyLogbook(root), spends(ledgerPath(root)), new Map()));
+	return [...latest]
+		.filter(([, b]) => b.state === 'failed' || b.state === 'handedBack' || b.state === 'stopped')
+		.map(([feature]) => feature);
+}
+
 // What a view shows, read from the repo root's .factory/ and nothing else.
 export function readFactory(root: string, options: ReadOptions = {}): FactoryView {
 	const status = readStatus(statusPath(root));

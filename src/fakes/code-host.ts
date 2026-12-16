@@ -80,6 +80,7 @@ export interface FakeLineThread {
 // The login the fake is signed in as: Nightjar's own words are written as it.
 const SIGNED_IN = 'ann';
 
+// A pull request as `FakeCodeHost` holds it: the draft it was opened as, and what happened on it since.
 export interface FakePull extends Pull, DraftRequest {
 	// false once a person marks it ready for review, or Nightjar publishes it
 	readonly draft: boolean;
@@ -117,6 +118,7 @@ const NO_CHECKS: PullChecks = { pending: false, failed: [] };
 // the fake's own clock for when a pull request opens: from 31 October 2026, a minute apart
 const openedAfter = (opened: number) => new Date(Date.UTC(2026, 9, 31, 0, opened)).toISOString();
 
+// A Code host held in memory, which meets the Code host contract: for a spec or a harness that needs one without a network.
 export class FakeCodeHost implements CodeHost {
 	readonly pushes: { readonly folder: string; readonly branch: string }[] = [];
 	pulls: FakePull[] = [];

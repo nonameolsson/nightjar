@@ -42,6 +42,7 @@ import { referencesIn } from './references.js';
 import { plainText } from './text.js';
 import { AzureTrust, IdentityRefSchema, same } from './trust.js';
 
+// What the Azure Boards Tracker reads from `factory.json`'s `tracker`: its project, and the work item types that play a Feature and a Ticket.
 export interface AzureBoardsSettings {
 	readonly project: string;
 	// the work item type that plays the Feature
@@ -149,6 +150,7 @@ const rankOf = (item: Item): number | undefined => {
 
 const quoted = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
+// The built-in Tracker for Azure Boards: Features and Tickets are work items, and Signals are tags.
 export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	private readonly project: string;
 	private readonly trust: AzureTrust;

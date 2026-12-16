@@ -289,6 +289,27 @@ export function handbookPage(
 							(hash < 0 ? '' : e.url.slice(hash))
 					};
 				});
+	// what docs/redirects.json moves here, as this page's addresses keeping the way back: src/browser/handbook.ts sends a reader on to where the address's anchor went
+	const moved = handbook?.moved.get(slug);
+	const anchors = Object.fromEntries(
+		Object.entries(moved?.anchors ?? {}).map(([a, href]) => [a, withFrom(href, back)])
+	);
+	const movedAttr =
+		moved === undefined || Object.keys(anchors).length === 0
+			? ''
+			: html` data-moved-anchors="${escape(JSON.stringify(anchors))}"`;
+	// a gone Article: a page the script leaves at once, for an anchor it does not list to the Article's own target; the link is the way on without the script
+	if (article === undefined && moved !== undefined && moved.to !== null) {
+		const to = withFrom(moved.to, back);
+		return {
+			status: 200,
+			title: 'nightjar: Moved',
+			side,
+			dialog,
+			main: html`<article class="prose" data-moved-to="${escape(to)}"${movedAttr}><h1>This page has moved</h1><p>Its topics now have pages of their own. <a href="${escape(to)}">Go to where it went</a>.</p></article>`,
+			search: found
+		};
+	}
 	// the words of an Article's name nobody wrote: the missing page shows what Search finds for them, and offers Search for more
 	const asked = slug.replace(/[-_/.]+/g, ' ').trim();
 	if (handbook === null || article === undefined) {
@@ -328,7 +349,7 @@ export function handbookPage(
 		title: `nightjar: ${slug === '' ? 'Handbook' : plain(article.title)}`,
 		side,
 		dialog,
-		main: html`<article class="prose"><h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(body, r)}${termDefinitions(described, handbook.terms)}</article>`,
+		main: html`<article class="prose"${movedAttr}><h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(body, r)}${termDefinitions(described, handbook.terms)}</article>`,
 		search: found
 	};
 }

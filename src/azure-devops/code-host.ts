@@ -58,6 +58,7 @@ export type AzureGitRunner = (args: readonly string[], cwd: string, extra: Env) 
 // How a Ticket reference is placed: linked as a work item of the repo's own organization, or as body text.
 export type ReferencesAs = 'work items' | 'text';
 
+// What the Azure Repos Code host reads from `factory.json`'s `codeHost`: its project and repo, and whom and which checks it trusts.
 export interface AzureReposSettings {
 	readonly project: string;
 	readonly repo: string;
@@ -545,6 +546,7 @@ function join(text: string, lines: readonly string[]): string {
 	return `${text.slice(0, Math.max(0, DESCRIPTION_LIMIT - tail.length - CUT.length)).trimEnd()}${CUT}${tail}`;
 }
 
+// The built-in Code host for an Azure Repos repo: draft pull requests, Pull checks from Azure Pipelines, and Feedback from its threads.
 export class AzureReposCodeHost implements CodeHost {
 	private readonly project: string;
 	private readonly repo: string;

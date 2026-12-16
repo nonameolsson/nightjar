@@ -52,7 +52,7 @@ describe('How this works', () => {
 			'<div class="how" id="how-today" popover role="dialog" aria-label="How Today works">'
 		);
 		expect(box).toContain(
-			'<p class="how-lead">Today (<code>/#today</code>, the page that opens) is what needs you now, what builds, and what got done today.</p>'
+			'<p class="how-lead">Today (<a href="/handbook/cli?from=%2F%23today#today"><code>/#today</code></a>, the page that opens) is what needs you now, what builds, and what got done today.</p>'
 		);
 		expect(box).toContain('<a href="/handbook/ui?from=%2F%23today#your-move">Your move</a>');
 		expect(box).toContain(
@@ -95,6 +95,38 @@ describe('the way back from the Handbook', () => {
 			'/a b'
 		])
 			expect(backOf(away), String(away)).toBe('/');
+	});
+});
+
+describe('a gone Article of the Handbook', () => {
+	it('leads on to where its address and each old heading went, keeping the way back', () => {
+		const got = handbookPage(book, 'going-further', '/#board');
+		expect(got.status).toBe(200);
+		expect(got.title).toBe('nightjar: Moved');
+		expect(got.main).toContain('data-moved-to="/handbook?from=%2F%23board#go-further"');
+		expect(got.main).toContain(
+			'&#34;tune-the-review&#34;:&#34;/handbook/configure?from=%2F%23board#review&#34;'
+		);
+		expect(got.main).toContain(
+			'<a href="/handbook?from=%2F%23board#go-further">Go to where it went</a>'
+		);
+	});
+
+	it('marks an Article whose heading moved with where it went, and an Article with none not at all', () => {
+		const moved = {
+			...book,
+			moved: new Map([['ui', { to: null, anchors: { 'old-board': '/handbook/ui#the-board' } }]])
+		};
+		const got = handbookPage(moved, 'ui', '/');
+		expect(got.status).toBe(200);
+		expect(got.main).toContain(
+			'<article class="prose" data-moved-anchors="{&#34;old-board&#34;:&#34;/handbook/ui?from=%2F#the-board&#34;}">'
+		);
+		expect(handbookPage(moved, 'run', '/').main).not.toContain('data-moved');
+	});
+
+	it('is not every missing name: one docs/redirects.json does not list is still not in the Handbook', () => {
+		expect(handbookPage(book, 'no-such-page', '/').status).toBe(404);
 	});
 });
 
