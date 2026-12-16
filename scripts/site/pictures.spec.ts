@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILD_STATE_WORDS } from '../../src/ui-fleet.js';
+import { UI_NOW_ENV } from '../ui-dev-clock.js';
 import { PICTURES, PICTURES_URL, PICTURE_NOW, byScenario, pictureFiles } from './pictures.js';
 
 const PACKAGE = join(import.meta.dirname, '..', '..');
@@ -69,6 +70,8 @@ describe('the pictures list', () => {
 				return spawnSync(TSX, [join(PACKAGE, 'scripts', 'ui-dev.ts'), 'fleet', '--get', '/'], {
 					cwd: PACKAGE,
 					encoding: 'utf8',
+					// the instant and zone the shots stand at, so the page reads no clock of the machine's
+					env: { ...process.env, [UI_NOW_ENV]: PICTURE_NOW, TZ: 'UTC' },
 					stdio: ['ignore', out, 'pipe'],
 					timeout: 60_000
 				});
