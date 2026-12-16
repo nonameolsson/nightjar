@@ -36,7 +36,7 @@ The top candidate Nightjar kept is the Feature file, written as a Retro's is ([L
 
 ## The Survey tab
 
-[`nightjar ui`](reference/cli.md#nightjar-ui) shows the newest Survey on its **Survey** tab (`/#survey`), after Measures, and draws it again when a new one is written while the page is open; older Surveys stay as files in `.factory/plans/`. Nightjar draws every figure from the Survey's file, and the session wrote only the words, which show as text, never as markup.
+[`nightjar ui`](reference/cli.md#nightjar-ui) shows the newest Survey on its **Survey** tab ([`/#survey`](reference/cli.md#survey)), after Measures, and draws it again when a new one is written while the page is open; older Surveys stay as files in `.factory/plans/`. Nightjar draws every figure from the Survey's file, and the session wrote only the words, which show as text, never as markup.
 
 - **The head**: what was surveyed (the whole repo, or `PATH`), the window in days, when, what it cost, how many files were measured and how many candidates there are, then the session's summary.
 - **The scatter**: every measured file by its lines across, on a log scale, and its commits in the window up, with a dashed line at each median. A file no test names is drawn hollow. Each candidate's files are discs numbered by its rank, and a number links to that candidate's card. Any other file a test names is a plain dot. A screen reader hears a sentence of what it shows.

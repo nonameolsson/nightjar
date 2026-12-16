@@ -259,13 +259,14 @@ function cli(released: Surface): string {
 		if (missing.length > 0)
 			out.push(`${UNRELEASED}: ${missing.map((c) => `\`nightjar ${c}\``).join(', ')}.`);
 		if (name === '`nightjar ui`') {
-			out.push(
-				'The page has these views, each at its own address:',
-				VIEWS.map(
-					([view, word]) =>
-						`- ${word}: \`/#${view}\`${released.views.includes(view) ? '' : ` ${UNRELEASED}`}`
-				).join('\n')
-			);
+			// Each view under a heading of its name, so `cli.md#fleet` is its anchor, and an Unreleased one marked under it, which keeps the anchor at release
+			out.push('The page has these views, each at its own address.');
+			for (const [view, word] of VIEWS)
+				out.push(
+					`### ${word}`,
+					...(released.views.includes(view) ? [] : [`${UNRELEASED}.`]),
+					`Its address is \`/#${view}\`.`
+				);
 		}
 	}
 	return `${out.join('\n\n')}\n`;

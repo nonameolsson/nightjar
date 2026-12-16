@@ -75,7 +75,9 @@ describe('the reference Articles', () => {
 		expect([...usages].sort(), 'a *_USAGE constant the generator does not list').toHaveLength(
 			COMMANDS.length - 1
 		);
-		for (const [view, word] of VIEWS) expect(body).toContain(`- ${word}: \`/#${view}\``);
+		// each view under a heading of its own, so its anchor is its name
+		for (const [view, word] of VIEWS)
+			expect(body).toContain(`### ${word}\n\nIts address is \`/#${view}\`.`);
 	});
 
 	it('gives every Signal a heading of its default name, naming its key, and holds the reserved names, in signals.md', () => {
@@ -140,8 +142,9 @@ describe('the reference Articles', () => {
 
 		it('a view of the page', () => {
 			const body = article(without('views', 'fleet'), 'cli');
-			expect(body).toContain('- Fleet: `/#fleet` Unreleased\n');
-			expect(body).toContain('- Board: `/#board`\n');
+			expect(body).toContain('### Fleet\n\nUnreleased.\n\nIts address is `/#fleet`.');
+			expect(body).toContain('### Board\n\nIts address is `/#board`.');
+			expect(marks(body)).toBe(1);
 		});
 
 		it('an export of the package, on the line under its heading, so its anchor stays its name', () => {

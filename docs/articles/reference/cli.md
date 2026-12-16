@@ -272,15 +272,35 @@ usage: nightjar ui [--port PORT] [--allow-host NAME]
   --allow-host NAME  also answer behind a proxy under NAME
 ```
 
-The page has these views, each at its own address:
+The page has these views, each at its own address.
 
-- Today: `/#today`
-- Board: `/#board`
-- Table: `/#table`
-- Overview: `/#overview`
-- Fleet: `/#fleet`
-- Measures: `/#measures`
-- Survey: `/#survey`
+### Today
+
+Its address is `/#today`.
+
+### Board
+
+Its address is `/#board`.
+
+### Table
+
+Its address is `/#table`.
+
+### Overview
+
+Its address is `/#overview`.
+
+### Fleet
+
+Its address is `/#fleet`.
+
+### Measures
+
+Its address is `/#measures`.
+
+### Survey
+
+Its address is `/#survey`.
 
 ## `nightjar sweep`
 
