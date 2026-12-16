@@ -26,6 +26,8 @@ The command Nightjar runs after every Ticket, such as `npm test`, `make check` o
 
 Make it what your CI runs. A check that can't fail, such as `true`, checks nothing.
 
+When the check runs on one Ticket's work (its build, its fix rounds, and a Step after it), Nightjar sets `NIGHTJAR_TICKET_CHECK=1` in its environment. The check of a Step after all Tickets, of a Review or Feedback round, and of your CI runs without it. Your check can read it to wait on a rule only the whole Feature can meet, such as an entry a Step after all Tickets writes.
+
 ### `allowedCommands`: what the agent may run
 
 The commands the Coding agent may run, so it can test its own work:
