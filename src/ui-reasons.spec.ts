@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { STANDING_REASONS } from './standing.js';
 import { NOT_ON_BOARD, REASON_WORDS, reasonText } from './ui-reasons.js';
 
-const day = (iso: string) =>
-	new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
-
 describe('why a Feature stands where it does, in words', () => {
 	it('has a phrase for every rule that places a Feature, and every reason one is on no Mat', () => {
 		for (const reason of [...STANDING_REASONS, 'mergedLongAgo', 'unlisted', 'unknown'] as const)
@@ -47,7 +44,8 @@ describe('why a Feature stands where it does, in words', () => {
 	});
 
 	it('says the day a pull request merged, in Merged and off the Board', () => {
-		const at = '2026-11-03T10:00:00.000Z';
+		// noon on Nov 3 where the spec runs, so the day is Nov 3 in any time zone
+		const at = new Date(2026, 10, 3, 12).toISOString();
 		expect(
 			reasonText({
 				standing: 'merged',
@@ -55,9 +53,9 @@ describe('why a Feature stands where it does, in words', () => {
 				since: at,
 				pull: { url: 'https://code.example/pull/9', at, state: 'merged' }
 			})
-		).toBe(`its pull request merged on ${day(at)}`);
+		).toBe('its pull request merged on Nov 3');
 		expect(reasonText({ standing: null, because: 'mergedLongAgo', at })).toBe(
-			`its pull request merged on ${day(at)}`
+			'its pull request merged on Nov 3'
 		);
 		// a date the page cannot read is said as it was written
 		expect(reasonText({ standing: null, because: 'mergedLongAgo', at: 'not a date' })).toBe(

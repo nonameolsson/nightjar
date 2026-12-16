@@ -1501,7 +1501,8 @@ describe('the Fleet’s lines, as drawn', () => {
 	});
 
 	it('says a Feature whose pull request merged long ago is not on the Board, and when it merged', () => {
-		const merged = '2026-10-01T09:00:00.000Z';
+		// noon on Oct 1 where the spec runs, so the day is Oct 1 in any time zone
+		const merged = new Date(2026, 9, 1, 12).toISOString();
 		const text = standingText(
 			lineIn(
 				draw([build('1', { state: 'stopped' })], {
@@ -1512,9 +1513,7 @@ describe('the Fleet’s lines, as drawn', () => {
 				'1'
 			)
 		);
-		expect(text).toBe(
-			`Not on the Board · its pull request merged on ${new Date(merged).toLocaleDateString([], { month: 'short', day: 'numeric' })}`
-		);
+		expect(text).toBe('Not on the Board · its pull request merged on Oct 1');
 	});
 
 	it('heads the Fleet for a screen reader, and says an id opens the Tracker in a new tab', () => {

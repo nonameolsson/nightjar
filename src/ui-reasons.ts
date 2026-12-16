@@ -18,12 +18,12 @@ const SIGNAL_WORDS = { info: 'needs info', person: 'needs a person' } as const s
 const carries = (asks: Asks | undefined) =>
 	asks === undefined ? 'needs info or needs a person' : SIGNAL_WORDS[asks];
 
-// a day as the phrase says it, such as "Nov 3"; a date the page cannot read is said as it was written
+// a day as the phrase says it, such as "Nov 3", in the page's one English whatever the host's locale; a date the page cannot read is said as it was written
 function dayText(iso: string): string {
 	const when = new Date(iso);
 	return Number.isNaN(when.getTime())
 		? iso
-		: when.toLocaleDateString([], { month: 'short', day: 'numeric' });
+		: when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 // what a phrase reads of the Feature beyond its reason: the Signal it carries, and when its pull request merged
