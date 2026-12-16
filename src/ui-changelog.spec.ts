@@ -159,16 +159,15 @@ describe('the Changelog page', () => {
 		);
 	});
 
-	it('draws the shipped CHANGELOG.md, whose one entry is this Feature’s, Unreleased', () => {
+	it('reads the shipped CHANGELOG.md and draws each of its entries at its anchor', () => {
 		const text = shippedChangelog();
 		expect(text).not.toBeNull();
-		const entries = readChangelog(CHANGELOG, text ?? '');
-		expect(entries.map((e) => [e.kind, e.name, e.version])).toEqual([
-			['Added', 'The Changelog', null]
-		]);
+		const anchors = readChangelog(CHANGELOG, text ?? '').map((e) => e.anchor);
 		const doc = mainOf(text);
-		expect(doc.querySelector('section.cl-release h2')?.id).toBe('unreleased');
-		expect(doc.querySelector('.cl-entry h3')?.getAttribute('aria-label')).toBe('The Changelog');
+		expect(doc.querySelector('[role="alert"]')).toBeNull();
+		expect([...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id).sort()).toEqual(
+			[...anchors].sort()
+		);
 	});
 });
 
@@ -232,6 +231,10 @@ describe('GET /changelog', () => {
 		expect(got.status).toBe(200);
 		const doc = documentOf(await got.text());
 		expect(doc.querySelector('h1')?.textContent).toBe('Changelog');
-		expect(doc.querySelector('section.cl-release h2')?.id).toBe('unreleased');
+		expect(doc.querySelector('[role="alert"]')).toBeNull();
+		const anchors = readChangelog(CHANGELOG, shippedChangelog() ?? '').map((e) => e.anchor);
+		expect([...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id).sort()).toEqual(
+			[...anchors].sort()
+		);
 	});
 });

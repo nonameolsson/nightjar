@@ -5,7 +5,7 @@ import { browserScript } from './browser-script.js';
 import { runInStandIn } from './fakes/browser.js';
 import { changelogPage, noSessionPage } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
-import { isOlder, packageVersion } from './version.js';
+import { packageVersion } from './version.js';
 
 const KEY = 'nightjar-seen-version';
 const SCRIPT = browserScript('whats-new').source;
@@ -128,14 +128,10 @@ describe("What's new", () => {
 		expect(visit(anyPage(), '0.11.0', 'not a version')).toMatchObject({ sidebar: false });
 	});
 
-	it('reads versions by the rule of isOlder: X.Y.Z as numbers', () => {
-		expect(visit(anyPage(), '0.10.0', '0.9.9')).toMatchObject({
-			sidebar: isOlder('0.9.9', '0.10.0')
-		});
+	it('reads versions by the rule of isOlder: X.Y.Z as numbers, a suffix ignored', () => {
+		expect(visit(anyPage(), '0.10.0', '0.9.9')).toMatchObject({ sidebar: true });
 		expect(visit(anyPage(), '1.0.0', '0.99.99')).toMatchObject({ sidebar: true });
-		expect(visit(anyPage(), '0.9.3', '0.9.3-rc.1')).toMatchObject({
-			sidebar: isOlder('0.9.3-rc.1', '0.9.3')
-		});
+		expect(visit(anyPage(), '0.9.3', '0.9.3-rc.1')).toMatchObject({ sidebar: false });
 	});
 
 	it('does nothing where the browser keeps nothing', () => {
