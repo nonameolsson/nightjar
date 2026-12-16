@@ -52,7 +52,7 @@ describe('How this works', () => {
 			'<div class="how" id="how-today" popover role="dialog" aria-label="How Today works">'
 		);
 		expect(box).toContain(
-			'<p class="how-lead">Today (<code>/#today</code>, the page that opens) is what needs you now, what builds, and what got done today.</p>'
+			'<p class="how-lead">Today (<a href="/handbook/cli?from=%2F%23today#today"><code>/#today</code></a>, the page that opens) is what needs you now, what builds, and what got done today.</p>'
 		);
 		expect(box).toContain('<a href="/handbook/ui?from=%2F%23today#your-move">Your move</a>');
 		expect(box).toContain(
