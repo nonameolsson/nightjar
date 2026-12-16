@@ -90,8 +90,9 @@ describe('the pictures list', () => {
 			)
 		].map(([, state = '', word = '']) => [state, word.trim()] as const);
 		const states = new Set(drawn.map(([state]) => state));
-		// the scenario's Building lines (#272 Costly, #283 Stuck) at least, a Stuck or Costly word after the state's
+		// the scenario's Building lines (#272 Costly, #283 Stuck), a Stuck or Costly word after the state's, and its Handed back ones (#262, #270, each handed back for needs info), so the shot holds more than one line glyph
 		expect(states).toContain('building');
+		expect(states).toContain('handedBack');
 		const words = new Map<string, string>(Object.entries(BUILD_STATE_WORDS));
 		for (const [state, word] of drawn) expect(word, state).toBe(words.get(state));
 		// a theme's colour token, read from the block the theme switch holds in the page's sheet
