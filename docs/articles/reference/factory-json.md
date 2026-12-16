@@ -404,6 +404,46 @@ Type: `string`
 
 The Preflight session's own effort; else the default effort
 
+## `verifier` Unreleased
+
+Type: `object`
+
+A session that never saw the build, which writes a spec for each acceptance criterion a test can show, from the Tickets alone. Nightjar runs each spec itself, outside the sandbox, on the base commit and on the branch, and throws it away: red on the base and green on the branch is met, green on both is not verified, red on the branch is not met, and a criterion with no spec is not verified. A not met criterion keeps the Review at changes. The draft pull request's Review section names each spec and its result.
+
+### `verifier.enabled` Unreleased
+
+Type: `boolean`
+
+true has the Verifier write and run a spec for each acceptance criterion before the Review; off by default. It runs the specs with the `tests` entries, so it needs `tests`
+
+### `verifier.usd` Unreleased
+
+Type: `number`
+
+Allowed: more than 0.
+
+The most the Verifier session may cost in dollars; 2 when left out
+
+### `verifier.minutes` Unreleased
+
+Type: `number`
+
+Allowed: more than 0.
+
+The most minutes the Verifier session may run; 15 when left out
+
+### `verifier.model` Unreleased
+
+Type: `string`
+
+The Verifier session's own model; else the default model
+
+### `verifier.effort` Unreleased
+
+Type: `string`
+
+The Verifier session's own effort; else the default effort
+
 ## `survey`
 
 Type: `object`

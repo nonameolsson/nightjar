@@ -473,11 +473,15 @@ const served = async () => {
 	await open(world(), {
 		tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at)
 	});
-	return vi.waitFor(async () => {
-		const html = await get();
-		expect(html).toContain(`data-fline="${WEB} 32"`);
-		return html;
-	});
+	// the first test of the file pays for the server's cold start, which the default 1s can not cover on a loaded machine
+	return vi.waitFor(
+		async () => {
+			const html = await get();
+			expect(html).toContain(`data-fline="${WEB} 32"`);
+			return html;
+		},
+		{ timeout: 10_000 }
+	);
 };
 
 // every Feature, in the order the shelves draw them: app's 11 and 12, api's 21 and 22, web's 31 and 32

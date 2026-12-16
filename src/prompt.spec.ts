@@ -32,6 +32,7 @@ import {
 	readBuildAnswer,
 	readConflictsAnswer,
 	readCriteria,
+	readVerifierAnswer,
 	readReview,
 	joinAxes,
 	SKIPPED_TEXT,
@@ -48,6 +49,7 @@ import { waitingCommentText } from './status-note.js';
 import { readQuestion, threadText } from './review-threads.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
+import type { VerifierResult } from './verifier.js';
 
 describe("the Retro prompt's failed Tool calls by class", () => {
 	const context = (failureCounts: RetroFailureCounts): RetroContext => ({
@@ -663,6 +665,88 @@ describe('joinAxes criteria', () => {
 			verdict: 'approve',
 			issues: []
 		});
+	});
+
+	describe('with the Verifier’s results', () => {
+		const result = (name: VerifierResult['result'], over: Partial<VerifierResult> = {}) =>
+			({
+				ticket: '1',
+				criterion: 'c',
+				result: name,
+				spec: 'v/a.spec.ts',
+				...over
+			}) satisfies VerifierResult;
+		const spec = { ...clean, criteria: [met] } as const;
+
+		it('sets each result beside the criterion it names, and a met or not verified one asks for nothing', () => {
+			for (const name of ['met', 'not verified'] as const) {
+				const review = joinAxes({ standards: clean, spec }, [], [], [result(name)]);
+				expect(review?.verdict).toBe('approve');
+				expect(review?.criteria).toEqual([{ ...met, verified: result(name) }]);
+			}
+		});
+
+		it('turns a not met criterion not met, and gives the Review round an agent issue naming its spec, the criterion and what the spec reported', () => {
+			const failed = result('not met', { reason: 'FAIL v/a.spec.ts > c' });
+			const review = joinAxes({ standards: clean, spec }, [], [], [failed]);
+			expect(review?.verdict).toBe('changes');
+			expect(review?.criteria).toEqual([{ ...met, status: 'not met', verified: failed }]);
+			expect(review?.issues).toHaveLength(1);
+			expect(review?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec', file: '#1' });
+			const problem = review?.issues[0]?.problem ?? '';
+			expect(problem).toContain('`v/a.spec.ts`');
+			expect(problem).toContain('"c"');
+			expect(problem).toContain('FAIL v/a.spec.ts > c');
+		});
+
+		it('matches a result to a criterion by its Ticket and its words, not by order', () => {
+			const other = result('not met', { ticket: '2' });
+			const review = joinAxes({ standards: clean, spec }, [], [], [other]);
+			// no criterion of Ticket 1 is this one: it is kept apart, and still holds the Review back
+			expect(review?.criteria).toEqual([met]);
+			expect(review?.unlisted).toEqual([other]);
+			expect(review?.verdict).toBe('changes');
+		});
+
+		it('keeps the verdict at changes when a Review round declined the not met issue', () => {
+			const [issue] =
+				joinAxes({ standards: clean, spec }, [], [], [result('not met')])?.issues ?? [];
+			if (issue === undefined) throw new Error('no issue');
+			const review = joinAxes(
+				{ standards: clean, spec },
+				[],
+				[{ ...issue, reason: 'it is fine' }],
+				[result('not met')]
+			);
+			expect(review?.issues).toEqual([]);
+			expect(review?.verdict).toBe('changes');
+		});
+	});
+});
+
+describe('the Verifier’s answer', () => {
+	it('reads the specs and the skipped criteria, dropping an entry that is not whole', () => {
+		expect(
+			readVerifierAnswer({
+				specs: [
+					{ ticket: '2', criterion: 'a', file: 'v/a.spec.ts', content: 'x' },
+					{ ticket: 2, criterion: 'b', file: 'v/b.spec.ts', content: 'y' }
+				],
+				skipped: [
+					{ ticket: '2', criterion: 'c', reason: 'prose' },
+					{ ticket: '2', criterion: 'd' }
+				]
+			})
+		).toEqual({
+			specs: [{ ticket: '2', criterion: 'a', file: 'v/a.spec.ts', content: 'x' }],
+			skipped: [{ ticket: '2', criterion: 'c', reason: 'prose' }]
+		});
+	});
+
+	it('reads no answer from anything that is not the two lists', () => {
+		expect(readVerifierAnswer(null)).toBeNull();
+		expect(readVerifierAnswer({ specs: [] })).toBeNull();
+		expect(readVerifierAnswer({ specs: 'a', skipped: [] })).toBeNull();
 	});
 });
 

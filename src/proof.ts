@@ -37,7 +37,7 @@ const matches = (file: string, globs: readonly string[]): boolean =>
 	globs.some((glob) => posix.matchesGlob(file, glob));
 
 // The entry that runs a file: the first whose `files` match it.
-const entryOf = (file: string, tests: readonly TestsConfig[]): TestsConfig | undefined =>
+export const entryOf = (file: string, tests: readonly TestsConfig[]): TestsConfig | undefined =>
 	tests.find((entry) => matches(file, entry.files));
 
 // A Ticket's test files by entry; none when it changed only test and support files, as it makes no change to show.

@@ -228,6 +228,7 @@ Only `tracker`, `codeHost`, `check` and `allowedCommands` are required. Each key
 | `model`, `effort`, `limits` | [Above](#model-and-effort-how-hard-the-agent-works). |
 | `review` | The Review of the whole diff: [below](#review). |
 | `preflight` | Asks whether a Feature can be built, before its first Ticket: [below](#preflight-check-before-the-first-ticket). |
+| `verifier` | Tests each acceptance criterion with a spec Nightjar runs: [below](#verifier-test-each-acceptance-criterion). |
 | `pullChecks` | Fixes the red CI on Nightjar's own drafts: [below](#pullchecks-fix-red-ci-on-the-drafts). |
 | `publish` | Takes a ready draft out of draft: [below](#publish-take-ready-drafts-out-of-draft). |
 | `explore` | Caps an Exploration: [Find a bug's cause](going-further.md#find-a-bugs-cause-nightjar-explore). |
@@ -277,6 +278,10 @@ Reserves `count` (1 to 100) ports per run, so two runs never share one. `env` na
 With `enabled: true`, one read-only Session reads the Feature, its Tickets, its trusted comments and the repo, and says whether the build can work in the sandbox. It runs after `setup` and before the first Ticket, only while no Ticket is built yet. It has Read, Glob and Grep only. `usd` (default 1) and `minutes` (default 10) cap it; `model` and `effort` are its own.
 
 `buildable` goes on to the Tickets. A Preflight that gives no answer lets the build go on, and the draft says why. Off by default, and a Workflow can't change it. To run one by hand: [Check a Feature before the Go](preflight.md).
+
+### `verifier`: test each acceptance criterion
+
+With `enabled: true` and `tests`, one read-only Session that never saw the build writes a spec for each acceptance criterion a test can show, before the Review. Nightjar runs each spec outside the sandbox on the base commit and on the branch, then throws it away. Red on the base and green on the branch is met, green on both is not verified, red on the branch is not met, and a criterion with no spec is not verified. A not met criterion keeps the Review at changes. `usd` (default 2) and `minutes` (default 15) cap the Session; `model` and `effort` are its own. Off by default, and a Workflow can't change it. All of it is in [Verifier](verifier.md).
 
 ### `pullChecks`: fix red CI on the drafts
 

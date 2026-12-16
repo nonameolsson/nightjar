@@ -473,6 +473,7 @@ async function runBuild(
 			defaults: { model: own.model, effort: own.effort },
 			review: own.review,
 			preflight: own.preflight,
+			verifier: own.verifier,
 			...(own.setup === undefined ? {} : { setupCommand: own.setup }),
 			...(own.tests === undefined ? {} : { tests: own.tests }),
 			...(own.gate?.loadFailure === undefined ? {} : { loadFailure: own.gate.loadFailure }),

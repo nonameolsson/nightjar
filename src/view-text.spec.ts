@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { ago, idMark, took } from './view-text.js';
+import { ago, idMark, KIND_TEXT, stepText, took } from './view-text.js';
+
+describe('the Verifier’s words', () => {
+	it('names its step and its ledger kind, so a run in the Verifier reads as one', () => {
+		expect(stepText('verify')).toBe('Verifier');
+		expect(KIND_TEXT.verify).toBe('Verifier');
+	});
+});
 
 describe('idMark', () => {
 	it('puts a # before a number or a key, and none before an id that names its repo', () => {

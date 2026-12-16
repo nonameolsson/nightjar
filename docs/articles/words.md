@@ -64,6 +64,7 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own.
 - **Helper**: a named piece of work the Coding agent may hand off inside a Session, with its own instructions. It stays inside that Session's sandbox.
 - **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Proof](proof.md).
+- **Verifier**: a Session that never saw the build and writes a spec for each acceptance criterion, which Nightjar runs on the base and on the branch and then throws away. Off unless you switch it on. See [Verifier](verifier.md).
 - **Base run**: your check, run once on the code the Feature started from, to tell the Feature's failing tests from ones that already failed. See [When the check is red](red-check.md).
 - **Review**: two Sessions of the Coding agent that read the Feature's whole change after the last Ticket, before the draft opens: one for Standards and one for Spec. What they find goes to a Review round, or to you.
 - **Standards**: the half of the Review that checks the change against your repo's rules, such as `CODING_STANDARDS.md` and `CLAUDE.md`. It never sees the Feature.

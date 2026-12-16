@@ -32,6 +32,16 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 		'#1214 added only the optional `LimitWarning.login` type; the wording and the standing of a reading are unchanged, and src/status.spec.ts (a run keeps only its own login’s readings) and src/run-banner.spec.ts (a Pause hides its window’s warning) hold the new behaviour.',
 	'src/adapters.ts':
 		'#768 added only the optional `Seams.alertmanager` type, which makeAdapters never reads: intake passes it to the alertmanager module, and src/intake.spec.ts and src/alertmanager.spec.ts hold what it carries.',
+	'src/ledger.ts':
+		'#462 added only `verify` to the step names the ledger’s zod enum takes; no other behaviour changed, and src/build.spec.ts (the Verifier) writes and reads a `verify` line through it.',
+	'src/status.ts':
+		'#462 added only `verify` to the step names status.json’s zod enum takes; no other behaviour changed, and src/build.spec.ts (the Verifier) marks the run building in that step.',
+	'src/spend.ts':
+		'#462 added only `verify` to the BuildStep type and its comment; no behaviour changed, and src/build.spec.ts (the Verifier) holds the cost of its Session.',
+	'src/run.ts':
+		'#462 added only `verify` to the SlotKind type and its KINDS list, so a Slot can say it is in the Verifier; src/run-status.spec.ts and src/ui.spec.ts hold how a Slot’s kind reads.',
+	'src/ui-measures-tab.ts':
+		'#462 added only the words `Verifying criteria` for the `verify` step in a table of step names; no behaviour changed.',
 	'src/proof.ts':
 		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
 };

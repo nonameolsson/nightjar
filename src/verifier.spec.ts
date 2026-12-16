@@ -1,0 +1,329 @@
+import { describe, expect, it } from 'vitest';
+import { baseTurns } from './base-turns.js';
+import type { CheckResult } from './check.js';
+import type { TestsConfig } from './config.js';
+import { memoryWorktrees } from './fakes/worktree.js';
+import {
+	criteriaToVerify,
+	namedChecks,
+	NO_SPEC,
+	planSpecs,
+	verifierText,
+	verifyRun,
+	type StageFiles,
+	type VerifierAnswer,
+	type VerifierSeams,
+	type VerifierWork
+} from './verifier.js';
+
+const UNIT: TestsConfig = { files: ['**/*.spec.ts'], run: 'unit {files}' };
+const E2E: TestsConfig = { files: ['e2e/**'], run: 'e2e {files}' };
+
+const CRITERIA = [
+	{ ticket: '2', criterion: 'it escapes' },
+	{ ticket: '2', criterion: 'it reads well' }
+];
+
+const answer = (over: Partial<VerifierAnswer> = {}): VerifierAnswer => ({
+	specs: [{ ticket: '2', criterion: 'it escapes', file: 'v/a.spec.ts', content: 'test()' }],
+	skipped: [{ ticket: '2', criterion: 'it reads well', reason: 'prose about wording' }],
+	...over
+});
+
+describe('criteriaToVerify', () => {
+	it("lists each acceptance criterion of each Ticket, in the Tickets' order", () => {
+		const body = (items: string[]) =>
+			`Do it.\n\n### Acceptance criteria\n\n${items.map((i) => `- [ ] ${i}`).join('\n')}`;
+		expect(
+			criteriaToVerify([
+				{ ticket: '3', title: 'Three', body: body(['c']) },
+				{ ticket: '2', title: 'Two', body: body(['a', 'b']) },
+				{ ticket: '4', title: 'Four', body: 'No criteria here.' }
+			])
+		).toEqual([
+			{ ticket: '3', criterion: 'c' },
+			{ ticket: '2', criterion: 'a' },
+			{ ticket: '2', criterion: 'b' }
+		]);
+	});
+});
+
+describe('namedChecks', () => {
+	it('finds the test files a criterion names in backticks, the ones a test entry runs', () => {
+		expect(
+			namedChecks('`src/a.spec.ts` passes and `README.md` is updated, as does `./e2e/x.ts`', [
+				UNIT,
+				E2E
+			])
+		).toEqual(['src/a.spec.ts', 'e2e/x.ts']);
+	});
+
+	it('leaves out a path that leaves the worktree', () => {
+		expect(namedChecks('`../a.spec.ts` and `/etc/a.spec.ts` pass', [UNIT])).toEqual([]);
+	});
+});
+
+describe('planSpecs', () => {
+	it('keeps a spec for the criterion it names and says why another has none', () => {
+		expect(planSpecs(CRITERIA, answer(), [UNIT])).toEqual({
+			specs: [{ ...CRITERIA[0], file: 'v/a.spec.ts', content: 'test()' }],
+			skipped: [{ ...CRITERIA[1], reason: 'prose about wording' }]
+		});
+	});
+
+	it('matches a criterion as the Ticket words it, whatever its spacing or checkbox', () => {
+		const got = planSpecs(
+			CRITERIA,
+			answer({
+				specs: [
+					{ ticket: '2', criterion: '- [ ]  it   escapes', file: 'v/a.spec.ts', content: 'test()' }
+				]
+			}),
+			[UNIT]
+		);
+		expect(got.specs.map((s) => s.file)).toEqual(['v/a.spec.ts']);
+	});
+
+	it('gives a criterion nobody answered no spec, with the reason that the Session wrote none', () => {
+		expect(
+			planSpecs(CRITERIA, answer({ specs: [], skipped: [] }), [UNIT]).skipped.map((s) => s.reason)
+		).toEqual([NO_SPEC.unwritten, NO_SPEC.unwritten]);
+	});
+
+	it('refuses a spec at a path no test entry runs, one that leaves the worktree, one taken twice and an empty one', () => {
+		const spec = (criterion: string, file: string, content = 'test()') => ({
+			ticket: '2',
+			criterion,
+			file,
+			content
+		});
+		const got = planSpecs(
+			[...CRITERIA, { ticket: '2', criterion: 'third' }, { ticket: '2', criterion: 'fourth' }],
+			{
+				specs: [
+					spec('it escapes', 'notes.md'),
+					spec('it reads well', '../x.spec.ts'),
+					spec('third', 'v/t.spec.ts'),
+					spec('fourth', 'v/t.spec.ts')
+				],
+				skipped: []
+			},
+			[UNIT]
+		);
+		expect(got.specs.map((s) => s.file)).toEqual(['v/t.spec.ts']);
+		expect(got.skipped.map((s) => s.reason)).toEqual([
+			NO_SPEC.unusable,
+			NO_SPEC.unusable,
+			NO_SPEC.taken
+		]);
+		expect(
+			planSpecs(CRITERIA.slice(0, 1), answer({ specs: [spec('it escapes', 'v/e.spec.ts', ' ')] }), [
+				UNIT
+			]).skipped
+		).toEqual([{ ...CRITERIA[0], reason: NO_SPEC.empty }]);
+	});
+
+	it('uses the check a person wrote in the Ticket in place of a spec, with no text', () => {
+		const got = planSpecs(
+			[{ ticket: '2', criterion: '`src/a.spec.ts` passes' }],
+			answer({ specs: [], skipped: [] }),
+			[UNIT]
+		);
+		expect(got.specs).toEqual([
+			{ ticket: '2', criterion: '`src/a.spec.ts` passes', file: 'src/a.spec.ts' }
+		]);
+	});
+
+	it('gives every criterion no spec when the Session gave no answer', () => {
+		expect(planSpecs(CRITERIA, null, [UNIT]).skipped.map((s) => s.reason)).toEqual([
+			NO_SPEC.noAnswer,
+			NO_SPEC.noAnswer
+		]);
+	});
+});
+
+// The run over the in-memory worktrees: the commit each is opened at says the side a spec runs on.
+describe('verifyRun', () => {
+	const WORKTREES = '/w';
+	const FEATURE = '/w/feature';
+	const base = 'origin/main@0';
+	const head = 'abc123';
+	const green: CheckResult = { ok: true, tail: '' };
+	const red = (file: string): CheckResult => ({
+		ok: false,
+		tail: `FAIL ${file}`,
+		failing: [`${file} > works`]
+	});
+
+	function bench(runs: (side: 'base' | 'branch', files: readonly string[]) => CheckResult) {
+		const trees = memoryWorktrees();
+		const state: { side: 'base' | 'branch' } = { side: 'base' };
+		const ran: { side: string; command: string }[] = [];
+		const stage: StageFiles = (files) => {
+			for (const [file, text] of files) trees.write('/stage', file, text);
+			return Promise.resolve({ folder: '/stage', remove: () => Promise.resolve() });
+		};
+		const seams: VerifierSeams = {
+			openBaseWorktree: (root, worktrees, commit, env) => {
+				state.side = commit === base ? 'base' : 'branch';
+				return trees.openBase(root, worktrees, commit, env);
+			},
+			runSetup: () => Promise.resolve(green),
+			runCheck: (command) => {
+				ran.push({ side: state.side, command });
+				const files = [...command.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
+				return Promise.resolve(runs(state.side, files));
+			},
+			turns: baseTurns(),
+			stage,
+			say: () => undefined
+		};
+		return { trees, seams, ran };
+	}
+
+	const work = (
+		plan: ReturnType<typeof planSpecs>,
+		over: Partial<VerifierWork> = {}
+	): VerifierWork => ({
+		criteria: CRITERIA,
+		plan,
+		tests: [UNIT],
+		from: FEATURE,
+		base,
+		head,
+		root: '/r',
+		worktrees: WORKTREES,
+		gitEnv: {},
+		runEnv: {},
+		...over
+	});
+
+	const twoSpecs = planSpecs(
+		CRITERIA,
+		answer({
+			specs: [
+				{ ticket: '2', criterion: 'it escapes', file: 'v/a.spec.ts', content: 'a' },
+				{ ticket: '2', criterion: 'it reads well', file: 'v/b.spec.ts', content: 'b' }
+			],
+			skipped: []
+		}),
+		[UNIT]
+	);
+
+	it('marks a spec red on the base and green on the branch met, and one red on the branch not met', async () => {
+		const { seams, ran } = bench((side, files) =>
+			// the first spec passes on the branch only; the second fails everywhere
+			side === 'base' || files.includes('v/b.spec.ts')
+				? red(files.includes('v/b.spec.ts') ? 'v/b.spec.ts' : 'v/a.spec.ts')
+				: green
+		);
+		const got = await verifyRun(seams, work(twoSpecs));
+		expect(got).toEqual([
+			{ ticket: '2', criterion: 'it escapes', result: 'met', spec: 'v/a.spec.ts' },
+			{
+				ticket: '2',
+				criterion: 'it reads well',
+				result: 'not met',
+				spec: 'v/b.spec.ts',
+				reason: 'FAIL v/b.spec.ts'
+			}
+		]);
+		expect(ran.map((r) => r.side)).toContain('base');
+		expect(ran.map((r) => r.side)).toContain('branch');
+	});
+
+	it('marks a spec green on both sides not verified, saying it shows nothing of the change', async () => {
+		const { seams } = bench(() => green);
+		const got = await verifyRun(seams, work(twoSpecs));
+		expect(got.map((r) => r.result)).toEqual(['not verified', 'not verified']);
+		expect(got[0]?.reason).toBe(
+			'its spec passes on the base too, so it shows nothing of the change'
+		);
+	});
+
+	it('shows a criterion with no spec as not verified, with the Session’s reason, and runs nothing for it', async () => {
+		const { seams, ran } = bench(() => green);
+		const got = await verifyRun(seams, work(planSpecs(CRITERIA, answer(), [UNIT])));
+		expect(got[1]).toEqual({
+			ticket: '2',
+			criterion: 'it reads well',
+			result: 'not verified',
+			reason: 'prose about wording'
+		});
+		// the one spec runs on each side, never the skipped criterion
+		expect(ran.every((r) => !r.command.includes('reads'))).toBe(true);
+	});
+
+	it('runs nothing and opens no worktree when no criterion has a spec', async () => {
+		const { seams, ran } = bench(() => green);
+		const got = await verifyRun(seams, work(planSpecs(CRITERIA, null, [UNIT])));
+		expect(got.map((r) => r.result)).toEqual(['not verified', 'not verified']);
+		expect(ran).toEqual([]);
+	});
+
+	it('runs the file a person named from the Feature’s worktree, and calls it not verified when the branch lacks it', async () => {
+		const { trees, seams } = bench((side) => (side === 'base' ? red('src/a.spec.ts') : green));
+		const plan = planSpecs([{ ticket: '2', criterion: '`src/a.spec.ts` passes' }], null, [UNIT]);
+		const criteria = [{ ticket: '2', criterion: '`src/a.spec.ts` passes' }];
+		// the Feature's worktree holds it: red on the base, green on the branch
+		trees.write(FEATURE, 'src/a.spec.ts', 'test()');
+		expect((await verifyRun(seams, work(plan, { criteria }))).map((r) => r.result)).toEqual([
+			'met'
+		]);
+		// a worktree without it has nothing to run
+		const empty = bench(() => green);
+		const [missing] = await verifyRun(empty.seams, work(plan, { criteria }));
+		expect(missing).toMatchObject({
+			result: 'not verified',
+			reason: 'the check the Ticket names is not on the branch'
+		});
+	});
+
+	it('calls every spec not verified when the base command could not run at all', async () => {
+		const { seams } = bench(() => ({ ok: false, tail: 'sh: unit: not found', broken: true }));
+		const got = await verifyRun(seams, work(twoSpecs));
+		expect(got.map((r) => r.result)).toEqual(['not verified', 'not verified']);
+	});
+
+	it('removes the staged folder and puts the worktree back after the run', async () => {
+		let removed = false;
+		const { trees, seams } = bench(() => green);
+		const stage = seams.stage;
+		const got = await verifyRun(
+			{
+				...seams,
+				stage: async (files) => ({
+					...(await stage(files)),
+					remove: () => {
+						removed = true;
+						return Promise.resolve();
+					}
+				})
+			},
+			work(twoSpecs)
+		);
+		expect(got).toHaveLength(2);
+		expect(removed).toBe(true);
+		expect(trees.left(`${WORKTREES}/.base`)).toEqual([]);
+	});
+});
+
+describe('verifierText', () => {
+	it('names the spec and its result, with a reason cut to one line', () => {
+		expect(
+			verifierText({
+				ticket: '2',
+				criterion: 'c',
+				result: 'not met',
+				spec: 'v/a.spec.ts',
+				reason: 'FAIL v/a.spec.ts\nAssertionError: no'
+			})
+		).toBe('spec `v/a.spec.ts`: not met, FAIL v/a.spec.ts');
+		expect(verifierText({ ticket: '2', criterion: 'c', result: 'met', spec: 'v/a.spec.ts' })).toBe(
+			'spec `v/a.spec.ts`: met'
+		);
+		expect(
+			verifierText({ ticket: '2', criterion: 'c', result: 'not verified', reason: 'prose' })
+		).toBe('no spec: not verified, prose');
+	});
+});

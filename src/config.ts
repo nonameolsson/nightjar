@@ -150,6 +150,9 @@ export const DEFAULT_REVIEW_FIX_ROUNDS = 3;
 // The Preflight's caps when factory.json names none.
 export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
 
+// The Verifier session's caps when factory.json names none.
+export const DEFAULT_VERIFIER = { usd: 2, minutes: 15 } as const;
+
 // An Exploration's caps when factory.json names none.
 export const DEFAULT_EXPLORE = { usd: 3, minutes: 20 } as const;
 
@@ -929,6 +932,38 @@ export const ConfigSchema = z
 			.meta({
 				description:
 					"A read-only session, in the sandbox, that reads a Feature, its Tickets and the repo before the first Ticket is built and says whether the Feature's sessions can build it there. One that gives no answer lets the build go on, and the draft pull request says why."
+			}),
+		verifier: z
+			.strictObject({
+				enabled: z.boolean().optional().meta({
+					description:
+						'true has the Verifier write and run a spec for each acceptance criterion before the Review; off by default. It runs the specs with the `tests` entries, so it needs `tests`'
+				}),
+				usd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most the Verifier session may cost in dollars; ${String(DEFAULT_VERIFIER.usd)} when left out`
+					}),
+				minutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes the Verifier session may run; ${String(DEFAULT_VERIFIER.minutes)} when left out`
+					}),
+				model: modelField.meta({
+					description: "The Verifier session's own model; else the default model"
+				}),
+				effort: effortField.meta({
+					description: "The Verifier session's own effort; else the default effort"
+				})
+			})
+			.optional()
+			.meta({
+				description:
+					"A session that never saw the build, which writes a spec for each acceptance criterion a test can show, from the Tickets alone. Nightjar runs each spec itself, outside the sandbox, on the base commit and on the branch, and throws it away: red on the base and green on the branch is met, green on both is not verified, red on the branch is not met, and a criterion with no spec is not verified. A not met criterion keeps the Review at changes. The draft pull request's Review section names each spec and its result."
 			}),
 		survey: z
 			.strictObject({
