@@ -14,6 +14,7 @@ import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
 import { REDIRECT_SCRIPT, redirectPage, redirectScript } from './redirects.js';
+import { PAGES, checkPages } from './pages.js';
 import { REDIRECTS, lineOf, readRedirects } from '../../src/handbook/redirects.js';
 import { browserScript } from '../../src/browser-script.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
@@ -176,6 +177,13 @@ export function buildSite(
 		)
 	};
 	const moved = redirectPages(root, targets, folders);
+	// no page leaves without a redirect (scripts/site/pages.ts)
+	if (existsSync(join(root, PAGES)))
+		checkPages(
+			read(PAGES),
+			new Set([...folders.keys(), CHANGELOG_DIR]),
+			new Set(moved.map((p) => posix.dirname(p.path)))
+		);
 	// each Article's situation, as the index gives it after its link
 	const whens = new Map(
 		index.groups.flatMap((g) =>

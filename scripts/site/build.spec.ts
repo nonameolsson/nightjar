@@ -644,6 +644,37 @@ describe('redirects', () => {
 	});
 });
 
+describe('docs/pages.json', () => {
+	const site = (pages: readonly string[], redirects?: unknown) =>
+		buildSite(
+			repo({
+				...docs('# Run it\n\n## The page\n'),
+				'docs/pages.json': JSON.stringify(pages),
+				...(redirects === undefined ? {} : { 'docs/redirects.json': JSON.stringify(redirects) })
+			})
+		);
+
+	it('builds when every page it ever had is built or sent on', () => {
+		expect(() =>
+			site(['changelog', 'install', 'old', 'run', 'ticket-contract'], {
+				old: { to: 'articles/run.md' }
+			})
+		).not.toThrow();
+	});
+
+	it('fails an Article removed from the site with no redirect', () => {
+		expect(() => site(['changelog', 'install', 'old', 'run', 'ticket-contract'])).toThrow(
+			'docs/pages.json:1: old was a page of the site and is gone: add it to docs/redirects.json'
+		);
+	});
+
+	it('fails an Article added without its page in the list', () => {
+		expect(() => site(['changelog', 'install', 'ticket-contract'])).toThrow(
+			'docs/pages.json:1: run is a page the list lacks'
+		);
+	});
+});
+
 describe('writeSite', () => {
 	it('writes each page under the folder, emptied first', () => {
 		const out = join(repo({ 'site-dist/stale/index.html': 'old' }), 'site-dist');
