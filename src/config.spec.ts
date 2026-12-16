@@ -53,6 +53,17 @@ const refusal = (): string => {
 };
 
 describe('loadConfig', () => {
+	it('names a number out of range with the value it has and the value to set', () => {
+		write({ ...VALID, review: { fixRounds: 10 } });
+		expect(refusal()).toBe(
+			'factory.json: review.fixRounds: 10 is too big; it can be at most 5, so set it to 5 or less'
+		);
+		write({ ...VALID, pullChecks: { fixRounds: 0 } });
+		expect(refusal()).toBe(
+			'factory.json: pullChecks.fixRounds: 0 is too small; it must be at least 1, so set it to 1 or more'
+		);
+	});
+
 	it('reads the plugin directories of plugins', () => {
 		write({ ...VALID, plugins: ['.claude'] });
 		expect(loadConfig(root).plugins).toEqual(['.claude']);

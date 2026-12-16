@@ -1168,6 +1168,36 @@ const readIfThere = (path: string): string | null => {
 export const where = (path: readonly PropertyKey[]) =>
 	path.length === 0 ? '' : `${path.map(String).join('.')}: `;
 
+// The value at `path` in the parsed file, as the schema met it
+const valueAt = (value: unknown, path: readonly PropertyKey[]): unknown =>
+	path.reduce<unknown>(
+		(at, key) => (typeof at === 'object' && at !== null ? Reflect.get(at, key) : undefined),
+		value
+	);
+
+// One fault of factory.json in words a person can act on: a number out of range names the value it has and the one to set,
+// so "review.fixRounds: 10 is too big; it can be at most 5, so set it to 5 or less"; any other fault is said as the schema says it.
+export function faultText(issue: z.core.$ZodIssue, value: unknown): string {
+	const key = issue.path.map(String).join('.');
+	const had = valueAt(value, issue.path);
+	// a message the schema writes itself is kept: only zod's own "Too big" and "Too small" are reworded
+	if (key !== '' && typeof had === 'number' && /^Too (big|small)\b/.test(issue.message)) {
+		if (issue.code === 'too_big' && issue.origin === 'number') {
+			const most = Number(issue.maximum);
+			return issue.inclusive === false
+				? `${key}: ${String(had)} is too big; it must be below ${String(most)}, so set it lower`
+				: `${key}: ${String(had)} is too big; it can be at most ${String(most)}, so set it to ${String(most)} or less`;
+		}
+		if (issue.code === 'too_small' && issue.origin === 'number') {
+			const least = Number(issue.minimum);
+			return issue.inclusive === false
+				? `${key}: ${String(had)} is too small; it must be above ${String(least)}, so set it higher`
+				: `${key}: ${String(had)} is too small; it must be at least ${String(least)}, so set it to ${String(least)} or more`;
+		}
+	}
+	return `${where(issue.path)}${issue.message}`;
+}
+
 // The line after the list when every fault is a key this Nightjar does not know: the key may only be newer than it.
 // With any other fault in the mix there is none, as a wrong value may be the real fault.
 function newerKeysLine(issues: readonly z.core.$ZodIssue[], version: string): string | null {
@@ -1211,7 +1241,7 @@ export function loadConfig(root: string, version: string = packageVersion()): Co
 	if (tooOld !== null) throw new ConfigError(tooOld);
 	const parsed = ConfigSchema.safeParse(value);
 	if (!parsed.success) {
-		const lines = parsed.error.issues.map((i) => `${CONFIG_FILE}: ${where(i.path)}${i.message}`);
+		const lines = parsed.error.issues.map((i) => `${CONFIG_FILE}: ${faultText(i, value)}`);
 		const newer = newerKeysLine(parsed.error.issues, version);
 		throw new ConfigError((newer === null ? lines : [...lines, newer]).join('\n'));
 	}

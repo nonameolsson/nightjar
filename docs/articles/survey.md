@@ -53,4 +53,6 @@ The page makes the Feature only when you press the button, and refuses a request
 
 When the Tracker fails part way, the card says so in words, with what was made before it, and nothing is recorded, so the button stays. Nothing made is undone: close what you do not want on the Tracker before you press again. A Tracker that cannot make a Feature (a [Tracker module](../custom-adapters.md) without `createFeature`, `createTicket` and `block`) gets no button, and each card says why.
 
+Each press reads `factory.json` afresh, so a fault in it, such as a value out of range, refuses the press with nothing made, and the card names the key, the value it has and the value to set. Fix the file and press again; there is nothing to restart. A running `--watch` keeps the `factory.json` it started with, so it can go on building while the page refuses the file, and it refuses that file the next time it starts.
+
 Next: [Limits](limits.md)
