@@ -244,7 +244,7 @@ function cli(released: Surface): string {
 		const { named, inUsage } = commandsOf(name, usage);
 		// The heading is marked when the release lacks every command it names; otherwise a line names the ones it lacks.
 		const whole = named.length > 0 && named.every(lacks);
-		out.push(`## ${name}${whole ? ` ${UNRELEASED}` : ''}`, `\`\`\`\n${usage}\n\`\`\``);
+		out.push(`## ${name}${whole ? ` ${UNRELEASED}` : ''}`, `\`\`\`text\n${usage}\n\`\`\``);
 		const missing = [...(whole ? [] : named), ...inUsage].filter(lacks);
 		if (missing.length > 0)
 			out.push(`${UNRELEASED}: ${missing.map((c) => `\`nightjar ${c}\``).join(', ')}.`);

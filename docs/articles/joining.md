@@ -24,7 +24,7 @@ Someone on your team already set up Nightjar, so `factory.json` is committed. He
 
 4. **Set your own daily limit** if $60 a day is not right for you, in `~/.config/nightjar/config.json`:
 
-   ```json
+   ```json not factory.json: your own settings, config.json
    { "dailyUsd": 25 }
    ```
 

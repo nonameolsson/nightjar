@@ -8,7 +8,7 @@ Every command, with the usage it prints.
 
 ## `nightjar --help`
 
-```
+```text
 nightjar builds your Features with nobody at the keyboard.
 
 usage: nightjar <command> [options]
@@ -149,7 +149,7 @@ More: docs/articles/ and README.md in the repo.
 
 ## `nightjar build`
 
-```
+```text
 usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel N]
                      [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
@@ -166,7 +166,7 @@ usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel 
 
 ## `nightjar doctor`
 
-```
+```text
 usage: nightjar doctor [FEATURE] [--use-api-key] [--profile NAME]
 
   doctor          check this machine and list the Features it would build, building nothing (--dry-run is the old name)
@@ -177,7 +177,7 @@ usage: nightjar doctor [FEATURE] [--use-api-key] [--profile NAME]
 
 ## `nightjar init`
 
-```
+```text
 usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] [--profile NAME]
                      [--check CMD] [--setup CMD] [--quick-check CMD] [--allowed-commands LIST]
                      [--tracker TYPE] [--tracker-repo R] [--tracker-organization O] [--tracker-project P]
@@ -198,7 +198,7 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
 
 ## `nightjar app`
 
-```
+```text
 usage: nightjar app [--org ORG] [--replace] [--port PORT]
 
   --org ORG    make the App under the organization ORG, which you administer, as for a company's server
@@ -208,7 +208,7 @@ usage: nightjar app [--org ORG] [--replace] [--port PORT]
 
 ## `nightjar preflight`
 
-```
+```text
 usage: nightjar preflight FEATURE [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
   FEATURE  run that Feature's Preflight now, before its Go: setup in the worktree a build would use, then one read-only Session (preflight.usd and preflight.minutes, $1 and 10 by default) that says buildable, questions or out of reach; it changes no Signal and posts no comment, and exits 1 unless buildable
@@ -216,7 +216,7 @@ usage: nightjar preflight FEATURE [--model M] [--effort LEVEL] [--use-api-key] [
 
 ## `nightjar retro`
 
-```
+```text
 usage: nightjar retro [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
   retro     read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/
@@ -225,7 +225,7 @@ usage: nightjar retro [--create] [--model M] [--effort LEVEL] [--use-api-key] [-
 
 ## `nightjar survey`
 
-```
+```text
 usage: nightjar survey [PATH] [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
   survey    measure this repo from git (the largest files, the most changed of the last 90 days, the pairs that change together, the source files no test names), and have one read-only Session (at most $3 and 10 minutes) rank up to five refactors of code that is hard to change, each a Feature file, the top one in .factory/plans/
@@ -235,7 +235,7 @@ usage: nightjar survey [PATH] [--create] [--model M] [--effort LEVEL] [--use-api
 
 ## `nightjar explore`
 
-```
+```text
 usage: nightjar explore ISSUE [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
   ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing
@@ -243,7 +243,7 @@ usage: nightjar explore ISSUE [--model M] [--effort LEVEL] [--use-api-key] [--pr
 
 ## `nightjar create`
 
-```
+```text
 usage: nightjar create [--dry-run] FILE
 
   FILE       a Feature and its Tickets as Markdown, in the shape of docs/ticket-contract.md
@@ -252,7 +252,7 @@ usage: nightjar create [--dry-run] FILE
 
 ## `nightjar logbook`
 
-```
+```text
 usage: nightjar logbook FEATURE [--follow]
        nightjar logbook --session ID [--full] [--follow]
 
@@ -265,7 +265,7 @@ usage: nightjar logbook FEATURE [--follow]
 
 ## `nightjar ui`
 
-```
+```text
 usage: nightjar ui [--port PORT] [--allow-host NAME]
 
   --port PORT        listen on this port, 4545 by default
@@ -284,7 +284,7 @@ The page has these views, each at its own address:
 
 ## `nightjar sweep`
 
-```
+```text
 usage: nightjar sweep ID [--go]
 
   ID    the Sweep, with a **Repos:** line and the Tickets every repo gets: a work item one level above the Feature's type,
@@ -294,7 +294,7 @@ usage: nightjar sweep ID [--go]
 
 ## `nightjar contract`
 
-```
+```text
 usage: nightjar contract MODULE
 
   MODULE  a module, as a path from here, that exports trackerHarness and/or codeHostHarness;
@@ -303,7 +303,7 @@ usage: nightjar contract MODULE
 
 ## `nightjar diagnose`
 
-```
+```text
 usage: nightjar diagnose FEATURE [--out FILE] [--offline]
 
   FEATURE     print that Feature's Case file: one Markdown document of what Nightjar knows of it (where it stands, its Logbook, the last gate report, refused calls, the end of its failed Sessions, faults, cost, its worktree and branch, what the Tracker and the Code host say, versions), sized and cleaned to paste into a conversation
@@ -313,7 +313,7 @@ usage: nightjar diagnose FEATURE [--out FILE] [--offline]
 
 ## `nightjar intake`
 
-```
+```text
 usage: nightjar intake [--port PORT] [--host HOST]
 
   --port PORT  the port to listen on, 4546 by default
@@ -322,7 +322,7 @@ usage: nightjar intake [--port PORT] [--host HOST]
 
 ## `nightjar mcp`
 
-```
+```text
 usage: nightjar mcp
 
   serve this repo's builds to an MCP client over stdio: read the run's status, a Feature's Case file and Logbook, and a Session; Give the Go, Take over and Stop, as the page's buttons do
@@ -331,7 +331,7 @@ usage: nightjar mcp
 
 ## `nightjar repair-ledger`
 
-```
+```text
 usage: nightjar repair-ledger [--dry-run]
 
   Sets each line of .factory/runs.jsonl that counted a resumed Session's earlier runs again

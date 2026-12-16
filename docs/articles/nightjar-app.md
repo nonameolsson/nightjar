@@ -24,7 +24,7 @@ With the App set up, every GitHub read and write of a run goes through it: the T
 3. GitHub shows the App before it makes it, under a name such as `nightjar-3fa2c1`. Change the name if you like, as each App's name is unique on GitHub, then choose **Create GitHub App**.
 4. GitHub sends you back to the page. Nightjar fetches the App's private key, saves it in your Nightjar config folder as `app-<ID>.pem`, readable only by you, and writes the App to your `~/.config/nightjar/config.json` (it keeps your other settings):
 
-   ```json
+   ```json not factory.json: your own settings, config.json
    {
    	"assignee": "ann",
    	"app": { "id": 123456, "keyFile": "/Users/ann/.config/nightjar/app-123456.pem" }
