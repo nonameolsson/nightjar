@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { baseTurns } from './base-turns.js';
 import type { CheckResult } from './check.js';
@@ -8,6 +11,7 @@ import {
 	namedChecks,
 	NO_SPEC,
 	planSpecs,
+	stageFiles,
 	verifierText,
 	verifyRun,
 	type StageFiles,
@@ -251,7 +255,7 @@ describe('verifyRun', () => {
 			reason: 'prose about wording'
 		});
 		// the one spec runs on each side, never the skipped criterion
-		expect(ran.every((r) => !r.command.includes('reads'))).toBe(true);
+		expect(ran.map((r) => r.command)).toEqual(["unit 'v/a.spec.ts'", "unit 'v/a.spec.ts'"]);
 	});
 
 	it('runs nothing and opens no worktree when no criterion has a spec', async () => {
@@ -285,26 +289,66 @@ describe('verifyRun', () => {
 		expect(got.map((r) => r.result)).toEqual(['not verified', 'not verified']);
 	});
 
-	it('removes the staged folder and puts the worktree back after the run', async () => {
-		let removed = false;
-		const { trees, seams } = bench(() => green);
-		const stage = seams.stage;
-		const got = await verifyRun(
-			{
-				...seams,
-				stage: async (files) => ({
-					...(await stage(files)),
-					remove: () => {
-						removed = true;
-						return Promise.resolve();
-					}
-				})
-			},
-			work(twoSpecs)
+	it('names the side a spec could not run on: the branch, when only the branch’s command is broken', async () => {
+		const { seams } = bench((side, files) =>
+			side === 'base'
+				? red(files[0] ?? '')
+				: { ok: false, tail: 'sh: unit: not found', broken: true }
 		);
+		const got = await verifyRun(seams, work(twoSpecs));
+		expect(got.map((r) => r.reason)).toEqual([
+			'its command could not run on the branch',
+			'its command could not run on the branch'
+		]);
+	});
+
+	it('names the side setup failed on, and keeps a base that could not run from reading as the branch', async () => {
+		const setupOn = async (failing: 'base' | 'branch') => {
+			const { trees, seams } = bench((side) => (side === 'base' ? red('v/a.spec.ts') : green));
+			const side: { now: 'base' | 'branch' } = { now: 'base' };
+			const got = await verifyRun(
+				{
+					...seams,
+					openBaseWorktree: (root, worktrees, commit, env) => {
+						side.now = commit === base ? 'base' : 'branch';
+						// the branch's head moves the setup's inputs, so setup runs again there
+						if (side.now === 'branch') trees.moveSetupInputs(`${WORKTREES}/.base`);
+						return seams.openBaseWorktree(root, worktrees, commit, env);
+					},
+					runSetup: () =>
+						Promise.resolve(side.now === failing ? { ok: false, tail: 'npm ci: failed' } : green)
+				},
+				work(twoSpecs, { setupCommand: 'npm ci' })
+			);
+			return got.map((r) => r.reason);
+		};
+		expect(await setupOn('branch')).toEqual([
+			'setup failed on the branch',
+			'setup failed on the branch'
+		]);
+		expect(await setupOn('base')).toEqual(['setup failed on the base', 'setup failed on the base']);
+	});
+
+	it('puts the base worktree back as its commit has it after the run', async () => {
+		const { trees, seams } = bench(() => green);
+		const got = await verifyRun(seams, work(twoSpecs));
 		expect(got).toHaveLength(2);
-		expect(removed).toBe(true);
 		expect(trees.left(`${WORKTREES}/.base`)).toEqual([]);
+	});
+});
+
+describe('stageFiles', () => {
+	it('writes each spec at its path in a folder of its own, and removes the folder', async () => {
+		const staged = await stageFiles(
+			new Map([
+				['v/deep/a.spec.ts', 'test("a")'],
+				['b.spec.ts', 'test("b")']
+			])
+		);
+		expect(await readFile(join(staged.folder, 'v/deep/a.spec.ts'), 'utf8')).toBe('test("a")');
+		expect(await readFile(join(staged.folder, 'b.spec.ts'), 'utf8')).toBe('test("b")');
+		await staged.remove();
+		expect(existsSync(staged.folder)).toBe(false);
 	});
 });
 

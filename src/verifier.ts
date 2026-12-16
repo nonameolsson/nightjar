@@ -6,7 +6,7 @@ import type { BaseTurns } from './base-turns.js';
 import type { CheckResult, RunCheck } from './check.js';
 import type { TestsConfig } from './config.js';
 import type { Env } from './git.js';
-import { commandFor, entryOf, NOT_RUN } from './proof.js';
+import { commandFor, entryOf } from './proof.js';
 import { criterionKey } from './prompt.js';
 import { criteriaOf } from './ticket-contract.js';
 import type { ItemId } from './tracker.js';
@@ -72,6 +72,18 @@ export const NO_SPEC = {
 const ABSENT = {
 	named: 'the check the Ticket names is not on the branch'
 } as const;
+
+// The side a spec runs on: the base commit the branch holds, or the branch's head.
+export type VerifierSide = 'base' | 'branch';
+
+// Why a side ran no spec, naming that side, so a run that failed on the branch never reads as the base's.
+export const notRunOn = (side: VerifierSide) =>
+	({
+		worktree: `the worktree could not open on the ${side}`,
+		setup: `setup failed on the ${side}`,
+		broken: `its command could not run on the ${side}`,
+		fault: `the run failed on the ${side}`
+	}) as const;
 
 // The test files a criterion names in backticks, which a person wrote in the Ticket: each is used in place of a spec written for it.
 export function namedChecks(criterion: string, tests: readonly TestsConfig[]): string[] {
@@ -209,13 +221,15 @@ const reportOf = (check: CheckResult): string => {
 	return text.length <= REPORT_CHARS ? text : `…${text.slice(text.length - REPORT_CHARS)}`;
 };
 
-// The specs run at `commit`, in a turn of the base worktree, which is put back after.
+// The specs run on one side, at its commit, in a turn of the base worktree, which is put back after.
 async function runAt(
 	seams: VerifierSeams,
 	work: VerifierWork,
-	commit: string,
+	side: VerifierSide,
 	staged: Staged | null
 ): Promise<Map<string, Ran>> {
+	const commit = side === 'base' ? work.base : work.head;
+	const NOT_RUN = notRunOn(side);
 	const { specs } = work.plan;
 	const files = [...new Set(specs.map((s) => s.file))];
 	const none = (why: string) =>
@@ -323,7 +337,10 @@ export function resultOf(
 	});
 	if (branch?.state === 'red') return result('not met', branch.report);
 	if (branch?.state !== 'green') {
-		return result('not verified', branch?.state === 'absent' ? branch.why : NOT_RUN.fault);
+		return result(
+			'not verified',
+			branch?.state === 'absent' ? branch.why : notRunOn('branch').fault
+		);
 	}
 	if (base?.state === 'red') return result('met');
 	if (base?.state === 'green') {
@@ -332,7 +349,7 @@ export function resultOf(
 			'its spec passes on the base too, so it shows nothing of the change'
 		);
 	}
-	return result('not verified', `on the base, ${base === undefined ? NOT_RUN.fault : base.why}`);
+	return result('not verified', base === undefined ? notRunOn('base').fault : base.why);
 }
 
 // Runs the plan's specs on the base commit and on the branch, and says how each criterion stands: every criterion has one result. A Verifier with no spec runs nothing. The specs' text is staged in a folder of its own for the run, and the folder removed after it.
@@ -361,8 +378,8 @@ export async function verifyRun(
 	let base: Map<string, Ran>;
 	let branch: Map<string, Ran>;
 	try {
-		base = await runAt(seams, work, work.base, staged);
-		branch = await runAt(seams, work, work.head, staged);
+		base = await runAt(seams, work, 'base', staged);
+		branch = await runAt(seams, work, 'branch', staged);
 	} finally {
 		await staged?.remove();
 	}
