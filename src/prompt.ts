@@ -454,11 +454,20 @@ function unverifiedIssue(c: ReviewCriterion, proofs: readonly ProofResult[]): Re
 	};
 }
 
+// What comes before a not met issue's report: the spec's output, which changes from run to run.
+const REPORTED = ' It reported:\n';
+
+// A not met issue's words without the spec's report, so a decline of it still matches after the output changed (its timings, or the code after a round).
+const withoutReport = (problem: string): string => {
+	const at = problem.indexOf(REPORTED);
+	return at === -1 ? problem : problem.slice(0, at);
+};
+
 // The `agent` issue a criterion the Verifier calls `not met` makes: its spec fails on the branch. The spec is thrown away after the run, so the issue carries what it reported.
 function notMetIssue(r: VerifierResult): ReviewIssue {
 	const where = `#${r.ticket}`;
 	const spec = r.spec === undefined ? 'its spec' : `its spec ${code(r.spec)}`;
-	const report = r.reason === undefined || r.reason === '' ? '' : ` It reported:\n${r.reason}`;
+	const report = r.reason === undefined || r.reason === '' ? '' : `${REPORTED}${r.reason}`;
 	return {
 		file: where,
 		problem: `Acceptance criterion of ${where} is not met: ${spec} fails on the branch: "${criterionKey(r.criterion)}". Nightjar's Verifier wrote that spec from the Ticket alone and throws it away, and runs it again before the next Review. Change the code, or the test that shows it, so the criterion holds.${report}`,
@@ -470,7 +479,7 @@ function notMetIssue(r: VerifierResult): ReviewIssue {
 const sameCriterion = (c: ReviewCriterion, r: VerifierResult): boolean =>
 	String(c.ticket) === r.ticket && criterionKey(c.criterion) === criterionKey(r.criterion);
 
-// The Review of both axes together: every issue, each with its axis. Nightjar approves only when no axis is left unfinished and none found an issue; a skipped axis holds nothing back. A criterion the Spec axis calls unverified, or calls met where every Proof result that names it is not proven, becomes an `agent` issue of its own (`unverifiedIssue`) unless a Review round declined it already, whose decline then stands. The Verifier's results (`verified`, one per criterion when it ran) are set beside the criteria they name; one that is `not met` turns the criterion `not met` and makes an `agent` issue of its own (`notMetIssue`), declinable as the unverified one is, and a criterion the Spec axis did not list is kept in `unlisted`. Null when no axis finished, as a Review that did not finish.
+// The Review of both axes together: every issue, each with its axis. Nightjar approves only when no axis is left unfinished and none found an issue; a skipped axis holds nothing back. A criterion the Spec axis calls unverified, or calls met where every Proof result that names it is not proven, becomes an `agent` issue of its own (`unverifiedIssue`) unless a Review round declined it already, whose decline then stands. The Verifier's results (`verified`, one per criterion when it ran) are set beside the criteria they name; one that is `not met` turns the criterion `not met` and makes an `agent` issue of its own (`notMetIssue`), declinable as the unverified one is but matched without the spec's report, and a criterion the Spec axis did not list is kept in `unlisted`. Null when no axis finished, as a Review that did not finish.
 export function joinAxes(
 	axes: Readonly<Record<ReviewAxis, AxisReview>>,
 	proofs: readonly ProofResult[] = [],
@@ -496,10 +505,18 @@ export function joinAxes(
 		const issue = unverifiedIssue(c, proofs);
 		return issue === null || declinedIssue(issue) ? [] : [issue];
 	});
+	// a not met issue is matched without its spec's report, which differs from run to run
+	const declinedNotMet = (issue: ReviewIssue) =>
+		declined.some(
+			(d) =>
+				d.axis === 'spec' &&
+				d.file === issue.file &&
+				withoutReport(d.problem) === withoutReport(issue.problem)
+		);
 	const failing = verified
 		.filter((r) => r.result === 'not met')
 		.map(notMetIssue)
-		.filter((issue) => !declinedIssue(issue));
+		.filter((issue) => !declinedNotMet(issue));
 	const issues = [...found, ...unverified, ...failing];
 	const unfinished = REVIEW_AXES.some((a) => axes[a].kind === 'unfinished');
 	// a criterion that is not met holds the Review back, whatever issues the axis listed

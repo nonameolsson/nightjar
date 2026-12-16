@@ -41,9 +41,9 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/run.ts':
 		'#462 added only `verify` to the SlotKind type and its KINDS list, so a Slot can say it is in the Verifier; src/run-status.spec.ts and src/ui.spec.ts hold how a Slot’s kind reads.',
 	'src/ui-measures-tab.ts':
-		'#462 added only the words `Verifying criteria` for the `verify` step in a table of step names; no behaviour changed.',
+		'#462 added only the word `Verifier`, the glossary’s name, for the `verify` step in a table of step names; no behaviour changed.',
 	'src/proof.ts':
-		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
+		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper. #462 only exported `entryOf` for src/verifier.ts, which picks the `tests` entry that runs a spec through it; its behaviour is unchanged, `testsToProve` in proof.spec.ts holds it, and src/verifier.spec.ts (`planSpecs`) holds the Verifier’s use of it.'
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.

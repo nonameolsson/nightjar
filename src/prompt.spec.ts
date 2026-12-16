@@ -721,6 +721,25 @@ describe('joinAxes criteria', () => {
 			expect(review?.issues).toEqual([]);
 			expect(review?.verdict).toBe('changes');
 		});
+
+		it('keeps a declined not met issue declined when its spec reports other output on the next run', () => {
+			const [issue] =
+				joinAxes(
+					{ standards: clean, spec },
+					[],
+					[],
+					[result('not met', { reason: 'FAIL in 1.2s' })]
+				)?.issues ?? [];
+			if (issue === undefined) throw new Error('no issue');
+			const review = joinAxes(
+				{ standards: clean, spec },
+				[],
+				[{ ...issue, reason: 'it is fine' }],
+				[result('not met', { reason: 'FAIL in 3.4s' })]
+			);
+			expect(review?.issues).toEqual([]);
+			expect(review?.verdict).toBe('changes');
+		});
 	});
 });
 

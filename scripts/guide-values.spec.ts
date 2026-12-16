@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
-import { DEFAULT_PREFLIGHT, DEFAULT_REACH } from '../src/config.js';
+import { DEFAULT_PREFLIGHT, DEFAULT_REACH, DEFAULT_VERIFIER } from '../src/config.js';
 import { RENEW_MS } from '../src/github/app-token.js';
 import {
 	DEFAULT_DAILY_USD,
@@ -77,6 +77,16 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'configure.md',
 		'DEFAULT_PREFLIGHT',
 		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
+	],
+	[
+		'configure.md',
+		'DEFAULT_VERIFIER',
+		`, and Nightjar runs them. \`usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
+	],
+	[
+		'verifier.md',
+		'DEFAULT_VERIFIER',
+		`\`verifier.usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`verifier.minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],

@@ -281,7 +281,7 @@ With `enabled: true`, one read-only Session reads the Feature, its Tickets, its 
 
 ### `verifier`: test each acceptance criterion
 
-With `enabled: true` and `tests`, one read-only Session that never saw the build writes a spec for each acceptance criterion a test can show, before the Review. Nightjar runs each spec outside the sandbox on the base commit and on the branch, then throws it away. Red on the base and green on the branch is met, green on both is not verified, red on the branch is not met, and a criterion with no spec is not verified. A not met criterion keeps the Review at changes. `usd` (default 2) and `minutes` (default 15) cap the Session; `model` and `effort` are its own. Off by default, and a Workflow can't change it. All of it is in [Verifier](verifier.md).
+With `enabled: true` and `tests`, one read-only Session that never saw the build writes a spec for each acceptance criterion a test can show, before the Review, and Nightjar runs them. `usd` (default 2) and `minutes` (default 15) cap it; `model` and `effort` are its own. Off by default, and a Workflow can't change it. What each result means and what the draft shows: [Verifier](verifier.md).
 
 ### `pullChecks`: fix red CI on the drafts
 
