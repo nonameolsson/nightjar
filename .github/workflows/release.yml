@@ -33,6 +33,14 @@ jobs:
       - run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
       - run: npm ci
       - run: npm run check
+      # The package ships CHANGELOG.md, and `nightjar ui` marks New the entries of a release newer than the one a browser last saw: so the tag's unreleased entries are stamped with this version before they are published.
+      # The anchors are listed first and kept, as the last step stamps the same ones on main and writes the notes from them. After the check, which would fail a stamp on a branch; a prerelease stamps nothing.
+      - name: Stamp the Changelog
+        run: |
+          npm run --silent changelog:release -- --unreleased > "$RUNNER_TEMP/anchors.json"
+          if [[ "$TAG" != *-* ]]; then
+            npm run --silent changelog:release -- --stamp "${TAG#v}" --anchors "$RUNNER_TEMP/anchors.json"
+          fi
       # A prerelease (v1.2.3-rc.1) goes to the `next` dist-tag so `latest` stays stable.
       - name: Publish
         run: |
@@ -41,7 +49,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       # Record the released version on main (pushes with the RELEASE_DEPLOY_KEY deploy key, which the Main ruleset lets bypass),
       # with the release's surface in docs/articles/reference/released.json, and the reference Articles marking what it lacks as Unreleased.
-      # The same commit stamps `Version:` into the CHANGELOG.md entries the tag holds with none (a prerelease stamps nothing), and every release's notes open with those entries.
+      # The same commit stamps `Version:` into the CHANGELOG.md entries the tag held with none, as "Stamp the Changelog" did before publishing (a prerelease stamps nothing), and every release's notes open with those entries.
       - name: Bump package.json on main
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,8 +57,7 @@ jobs:
           # The surface is the tag's, which is what was published: main may already hold what merged after the tag.
           npm run reference -- --released
           cp docs/articles/reference/released.json "$RUNNER_TEMP/released.json"
-          # The entries are the tag's too: one merged after the tag is in no release yet and stays Unreleased.
-          npm run --silent changelog:release -- --unreleased > "$RUNNER_TEMP/anchors.json"
+          # The entries are the tag's too (listed by "Stamp the Changelog"): one merged after the tag is in no release yet and stays Unreleased.
           npm run --silent changelog:release -- --notes --anchors "$RUNNER_TEMP/anchors.json" > "$RUNNER_TEMP/notes.md"
           # The notes go ahead of the list GitHub generated; with no entry the body stays as it is. A re-run finds its notes already there and adds none.
           if [ -s "$RUNNER_TEMP/notes.md" ]; then

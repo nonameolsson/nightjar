@@ -310,6 +310,7 @@ How a Step runs:
 - Each Step sees the Feature's built Tickets, as written, marked as material and not instructions.
 - Nightjar tells it nobody is at the keyboard. A question that truly blocks it goes in its answer, which marks the Step blocked.
 - Its changes go through the check and its fix rounds, then get a commit of their own.
+- If its answer has a line `Changelog: none, <why>`, with a reason after the comma, Nightjar commits it before the check runs, with the line in the commit message. The commit is empty when the Step changed no file. So a Step that writes a changelog and finds no entry due leaves that reason on the branch, for a check that reads the branch's commit messages. If the Step's changes are thrown away, the commit goes with them.
 - It counts toward the daily limit and the pull request's cost.
 - If it runs out of budget or time, can't get the check green, or reports itself blocked, its changes are thrown away. The later Steps still run, and the pull request lists it as not done.
 - A Step the branch already holds does not run again.
