@@ -1,8 +1,10 @@
 // The Signals (GLOSSARY.md): shown under names a Tracker configures, never as tracker states (docs/adr/0002).
 export const SIGNALS = ['go', 'ready', 'working', 'needsInfo', 'human', 'explore'] as const;
 
+// A Signal by its name in the code, whatever the repo calls it on its Tracker (GLOSSARY.md: Signal).
 export type Signal = (typeof SIGNALS)[number];
 
+// The name each Signal goes by on the repo's Tracker: `DEFAULT_SIGNAL_NAMES`, or what `factory.json`'s `signals` renames.
 export type SignalNames = Readonly<Record<Signal, string>>;
 
 // The Signals among an item's marks (labels, tags) under the repo's Signal names, matched ignoring case, in the order of SIGNALS. Other marks are not Signals.

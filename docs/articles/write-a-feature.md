@@ -76,7 +76,7 @@ You can also write it straight on GitHub:
 1. Open an issue for the Feature, with the spec in its body.
 2. Add each Ticket as a **sub-issue**, with acceptance criteria in its body.
 3. Link Tickets that must wait with **blocked by**.
-4. Put the label [`ready-for-agent`](reference/signals.md) on each Ticket.
+4. Put the label [`ready-for-agent`](reference/signals.md#ready-for-agent) on each Ticket.
 
 On Azure DevOps, Tickets are **child** work items, and waiting is a **Predecessor** link. Every step, on both, is in [The Go](the-go.md).
 

@@ -11,7 +11,7 @@ import { configJsonSchemaText } from '../src/config.js';
 // The pages held to this: every Article outside the reference, the Ticket contract and the adapter guide.
 export const LINK_PAGES = ['docs/articles', 'docs/ticket-contract.md', 'docs/custom-adapters.md'];
 
-// Where a mention should link: a reference Article, and the anchor of its entry ('' for the page, as a Signal's row has none).
+// Where a mention should link: a reference Article, and the anchor of its entry.
 export interface Target {
 	readonly page: 'cli.md' | 'factory-json.md' | 'signals.md';
 	readonly anchor: string;
@@ -24,7 +24,7 @@ export interface LinkSurface {
 	readonly flags: ReadonlyMap<string, Target>;
 	// a key's full path (`limits.ticketUsd`) to its entry
 	readonly keys: ReadonlyMap<string, Target>;
-	// a Signal's default name (`factory-go`) to the Signals page
+	// a Signal's default name (`factory-go`) to its entry
 	readonly signals: ReadonlyMap<string, Target>;
 	// the top-level keys a nested key also ends with (`allowedCommands`, as `workflows.<name>.allowedCommands`)
 	readonly nested: ReadonlySet<string>;
@@ -63,7 +63,10 @@ export function linkSurface(): LinkSurface {
 		paths.filter((p) => p.includes('.')).map((p) => p.slice(p.lastIndexOf('.') + 1))
 	);
 	const signals = new Map<string, Target>(
-		SIGNALS.map((s) => [DEFAULT_SIGNAL_NAMES[s], { page: 'signals.md', anchor: '' }])
+		SIGNALS.map((s) => [
+			DEFAULT_SIGNAL_NAMES[s],
+			{ page: 'signals.md', anchor: slug(`\`${DEFAULT_SIGNAL_NAMES[s]}\``) }
+		])
 	);
 	return { commands, flags, keys, signals, nested };
 }

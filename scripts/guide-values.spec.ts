@@ -29,8 +29,9 @@ const daily = String(DEFAULT_DAILY_USD);
 const poll = String(DEFAULT_POLL_SECONDS);
 const maxParallel = String(MAX_PARALLEL);
 const ticket = `$${String(LIMITS.ticketUsd)} and ${String(LIMITS.ticketMinutes)} minutes`;
-// A Signal's default name as the Articles write it: linked to the Signals page (scripts/docs-links.ts)
-const label = (signal: Signal) => `[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](reference/signals.md)`;
+// A Signal's default name as the Articles write it: linked to its entry (scripts/docs-links.ts)
+const label = (signal: Signal) =>
+	`[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](reference/signals.md#${DEFAULT_SIGNAL_NAMES[signal]})`;
 // The Case file's cap: its sections' shares added up, in whole KB.
 const caseFileKb = String(
 	Math.round(Object.values(SECTION_BYTES).reduce((sum, bytes) => sum + bytes, 0) / 1024)

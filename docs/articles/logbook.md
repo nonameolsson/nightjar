@@ -85,6 +85,8 @@ The issues a Session can fix are folded under yours. **Fix it by hand** and **Ac
 
 Once the pull request merges, the Logbook leads with **Merged**, and the earlier hand-back is history under it.
 
+A program can read the hand-back's record as [`HandedReview`](reference/package-run.md#handedreview), from [`@nonameolsson/nightjar/run`](reference/package-run.md).
+
 A Feature handed back because it waits on another Feature is in [Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature).
 
 ## When the Logbook is not enough

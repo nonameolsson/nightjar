@@ -51,6 +51,7 @@ function pullStateCase(
 const BUILT = 'Build #2 Share the function\n\nFactory-Ticket: 2';
 const BY_PERSON = 'Fix a typo';
 
+// The cases a Code host with the optional `pullState` meets.
 export const pullStateContract: readonly ContractCase<CodeHostHarness>[] = [
 	pullStateCase('says a pull request still open is not merged', async ({ codeHost, opened }) => {
 		const pull = await opened('factory/1-a');

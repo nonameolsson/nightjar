@@ -78,6 +78,7 @@ const said = (text: string): string => {
 	return text.trim().split('\n')[0] ?? '';
 };
 
+// Calls to one Azure DevOps organization's REST API, signed in through `signIn`: what the Azure Boards Tracker and the Azure Repos Code host call through.
 export class AzureDevOpsApi {
 	constructor(
 		readonly organization: string,

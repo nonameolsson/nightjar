@@ -368,6 +368,20 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: "a gone page's address lands where its facts went, by anchor, and with JavaScript off on its own target",
+		run: async (site) => {
+			const page = await newPage(site);
+			await page.goto(site.url('going-further/#tune-the-review'));
+			await page.waitForURL(site.url('configure/#review'));
+			await page.goto(site.url('going-further/#no-such-heading'));
+			await page.waitForURL(site.url('#go-further'));
+
+			const off = await newPage(site, { javaScriptEnabled: false });
+			await off.goto(site.url('going-further/#tune-the-review'));
+			await off.waitForURL(site.url('#go-further'));
+		}
+	},
+	{
 		name: "with JavaScript off an Article's full text is there",
 		run: async (site) => {
 			const page = await newPage(site, { javaScriptEnabled: false });

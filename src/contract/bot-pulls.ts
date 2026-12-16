@@ -58,6 +58,7 @@ const one = async ({ codeHost }: Listing, pull: Pull): Promise<BotPull> => {
 	return found;
 };
 
+// The cases a Code host with the optional `botPulls` meets.
 export const botPullsContract: readonly ContractCase<CodeHostHarness>[] = [
 	botPullsCase(
 		'lists the open pull requests of branches under any prefix, oldest first, with their title, branch and head commit',

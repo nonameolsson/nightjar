@@ -30,6 +30,7 @@ function explorationCase(
 	};
 }
 
+// The cases a Tracker with the optional `explorations` meets.
 export const explorationsContract: readonly ContractCase<TrackerHarness>[] = [
 	explorationCase(
 		'lists the open items assigned to a person that carry the explore Signal and not the working Signal, oldest first',
