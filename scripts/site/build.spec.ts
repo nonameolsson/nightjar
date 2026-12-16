@@ -762,11 +762,12 @@ describe('docs/articles', () => {
 			readFileSync('docs/articles/README.md', 'utf8')
 		);
 		const listed = index.groups.flatMap((g) => g.articles).length;
-		const gone = Object.keys(
+		// a gone page has a `to`; a page the site still has may list moved anchors alone, and gets no page of its own
+		const gone = Object.values(
 			z
-				.record(z.string(), z.unknown())
+				.record(z.string(), z.object({ to: z.string().optional() }))
 				.parse(JSON.parse(readFileSync('docs/redirects.json', 'utf8')))
-		).length;
+		).filter((r) => r.to !== undefined).length;
 		// the 404 page, search.json, search.js, terms.js, a page for each gone page, and redirect.js
 		expect(pages).toHaveLength(listed + 5 + gone + 1);
 		expect(pages.map((p) => p.path)).toEqual(
