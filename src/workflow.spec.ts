@@ -7,6 +7,7 @@ import { memorySpend } from './fakes/spend.js';
 import type { Env } from './git.js';
 import type { Ticket } from './tracker.js';
 import {
+	beforeChangelog,
 	chooseWorkflow,
 	onWorkflow,
 	openWorkflow,
@@ -25,6 +26,24 @@ import {
 const flow: WorkflowConfig = {
 	steps: [{ name: 'critique', prompt: 'look', point: 'afterAllTickets' }]
 };
+
+describe('beforeChangelog', () => {
+	const lint: StepConfig = { name: 'lint', prompt: 'lint', point: 'afterEachTicket' };
+	const critique: StepConfig = { name: 'critique', prompt: 'look', point: 'afterAllTickets' };
+	const changelog: StepConfig = { name: 'changelog', prompt: 'write', point: 'afterAllTickets' };
+	const tidy: StepConfig = { name: 'tidy', prompt: 'tidy', point: 'afterAllTickets' };
+
+	it('holds for a Step that runs before the changelog Step, and not for it or one after it', () => {
+		const steps = [lint, critique, changelog, tidy];
+		expect(steps.map((s) => beforeChangelog(steps, s))).toEqual([true, true, false, false]);
+	});
+
+	it('holds for no Step of a Workflow with no changelog Step after all Tickets', () => {
+		const each: StepConfig = { ...changelog, point: 'afterEachTicket' };
+		expect(beforeChangelog([critique, tidy], critique)).toBe(false);
+		expect(beforeChangelog([critique, each], critique)).toBe(false);
+	});
+});
 
 describe('workflowDefaults', () => {
 	it('gives the model and effort a Workflow sets, each on its own', () => {

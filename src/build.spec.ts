@@ -5355,6 +5355,22 @@ describe('Workflows', () => {
 		expect(world.checkEnvs.map(onTicket)).toEqual([true, true, true, true, false]);
 	});
 
+	it('marks the check of an afterAllTickets Step that runs before the Workflow’s changelog Step, and not the changelog Step’s own', async () => {
+		const world = makeWorld();
+		const at = (name: string) => ({ name, prompt: 'go', point: 'afterAllTickets' }) as const;
+		world.stepAgent = (req) => {
+			write(world, req.at.folder, `${req.step.name}.txt`);
+			return stepDone(req);
+		};
+		await buildFeature(
+			deps(world),
+			withFlow(world, { steps: [at('critique'), at('polish'), at('changelog'), at('tidy')] }),
+			'1'
+		);
+		// two Tickets built, critique and polish before the entry is written, then changelog and a Step after it
+		expect(world.checkEnvs.map(onTicket)).toEqual([true, true, true, true, false, false]);
+	});
+
 	it('leaves the afterAllTickets Steps unrun while a Ticket waits, and says so', async () => {
 		const world = makeWorld();
 		world.acts['3'] = 'ask';

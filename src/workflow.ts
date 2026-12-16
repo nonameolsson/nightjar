@@ -26,6 +26,16 @@ export type WorkflowConfig = NonNullable<Config['workflows']>[string];
 export type StepConfig = WorkflowConfig['steps'][number];
 export type StepPoint = StepConfig['point'];
 
+// The name of the Step after all Tickets that writes the Feature's Changelog entry (docs/agents/changelog.md).
+export const CHANGELOG_STEP = 'changelog';
+
+// Whether `step` runs before its Workflow's `changelog` Step, which writes the Feature's Changelog entry: an afterEachTicket Step, or an afterAllTickets Step listed ahead of it. Its check is then a Ticket's (src/ticket-check.ts), as the entry is not written yet.
+export function beforeChangelog(steps: readonly StepConfig[], step: StepConfig): boolean {
+	const at = steps.findIndex((s) => s.name === CHANGELOG_STEP && s.point === 'afterAllTickets');
+	if (at < 0) return false;
+	return step.point === 'afterEachTicket' || steps.indexOf(step) < at;
+}
+
 // A Feature's own `**Workflow:**` line, as written; the bold is optional.
 export function workflowLine(body: string): string | undefined {
 	const match = /^(?:\*\*)?Workflow:(?:\*\*)?[ \t]*([^*\s].*?)\s*$/im.exec(body);
@@ -193,6 +203,8 @@ export interface FixWork {
 	readonly stepRound?: StepRound;
 	// on a piece of work whose Session the usage limit cut off and the build resumed, the fix rounds and Quick rounds that began on it before the cut: the counts go on from them, so the resumed Session spends none
 	readonly resumed?: { readonly rounds: number; readonly quickRounds: number };
+	// set on a Step after all Tickets that runs before its Workflow's `changelog` Step: its check is marked as a Ticket's is (src/ticket-check.ts), as no entry is written yet
+	readonly ticketCheck?: true;
 }
 
 // Which Step a ledger line is from, as `workflow/step`, and which of its rounds, for the pull request's Cost section.
@@ -587,6 +599,7 @@ export class WorkflowRun {
 				spent,
 				of: { kind: 'step', step: runs, extras },
 				stepRound,
+				...(beforeChangelog(workflow.steps, step) ? { ticketCheck: true as const } : {}),
 				...(cut === null ? {} : { resumed: { rounds: cut.rounds, quickRounds: cut.quickRounds } })
 			});
 			spent = checked.spent;

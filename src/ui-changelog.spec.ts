@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readChangelog } from './changelog.js';
 import { CHANGELOG, shippedHandbook } from './handbook/handbook.js';
 import { changelogPage, noSessionPage, startUi, workflowsPage, type Ui } from './ui.js';
 import { changelogMain, CHANGELOG_PATH, shippedChangelog } from './ui-changelog.js';
@@ -39,6 +38,13 @@ The check runs in half the time.
 
 You wait less. See [this entry](CHANGELOG.md#2026-12-11-the-changelog).
 `;
+
+// The anchor of this Feature's own entry, which the shipped file holds for good: a shipped entry is never edited
+const OWN_ANCHOR = '2026-12-16-the-changelog';
+
+// The entries a Changelog's text holds, counted by its `## ` lines rather than by the reader the page uses, so an entry the page drops fails
+const headingsOf = (text: string): number =>
+	text.split('\n').filter((l) => l.startsWith('## ')).length;
 
 const windows: Window[] = [];
 const made: string[] = [];
@@ -162,12 +168,11 @@ describe('the Changelog page', () => {
 	it('reads the shipped CHANGELOG.md and draws each of its entries at its anchor', () => {
 		const text = shippedChangelog();
 		expect(text).not.toBeNull();
-		const anchors = readChangelog(CHANGELOG, text ?? '').map((e) => e.anchor);
 		const doc = mainOf(text);
 		expect(doc.querySelector('[role="alert"]')).toBeNull();
-		expect([...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id).sort()).toEqual(
-			[...anchors].sort()
-		);
+		const ids = [...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id);
+		expect(ids).toHaveLength(headingsOf(text ?? ''));
+		expect(ids).toContain(OWN_ANCHOR);
 	});
 });
 
@@ -232,9 +237,8 @@ describe('GET /changelog', () => {
 		const doc = documentOf(await got.text());
 		expect(doc.querySelector('h1')?.textContent).toBe('Changelog');
 		expect(doc.querySelector('[role="alert"]')).toBeNull();
-		const anchors = readChangelog(CHANGELOG, shippedChangelog() ?? '').map((e) => e.anchor);
-		expect([...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id).sort()).toEqual(
-			[...anchors].sort()
-		);
+		const ids = [...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id);
+		expect(ids).toHaveLength(headingsOf(shippedChangelog() ?? ''));
+		expect(ids).toContain(OWN_ANCHOR);
 	});
 });
