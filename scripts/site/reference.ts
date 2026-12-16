@@ -1,4 +1,4 @@
-// The reference Articles (`npm run reference`): docs/articles/reference/factory-json.md, cli.md and signals.md, written from the code so they cannot drift from it. A spec fails while a file differs from what `referenceFiles` gives.
+// The reference Articles (`npm run reference`): docs/articles/reference/factory-json.md, cli.md, signals.md and a page per entry point of the package (package.md, package-run.md, package-tickets.md), written from the code so they cannot drift from it. A spec fails while a file differs from what `referenceFiles` gives.
 // Each item the latest release lacks, by docs/articles/reference/released.json, is marked Unreleased: a line under its heading, never in it, so the heading's anchor, which the Articles link to (scripts/docs-links.ts), stays the same when it is released. `npm run reference -- --released` writes that file from the code as it stands; the release workflow runs it on each release.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -25,6 +25,13 @@ import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals
 import { SWEEP_USAGE } from '../../src/sweep.js';
 import { UI_USAGE } from '../../src/ui-command.js';
 import { VIEWS } from '../../src/ui-views.js';
+import {
+	type EntryPoint,
+	type ExportKind,
+	type PackageExport,
+	entryPoints,
+	packageExports
+} from './package-exports.js';
 
 export const REFERENCE = 'docs/articles/reference';
 export const RELEASED = `${REFERENCE}/released.json`;
@@ -279,15 +286,69 @@ function signals(released: Surface): string {
 	].join('\n\n')}\n`;
 }
 
-// What a release holds: every `factory.json` key path, command name, Signal's default name and view of `nightjar ui`.
+// What a release holds: every `factory.json` key path, command name, Signal's default name, view of `nightjar ui` and export of the package (`./run#readRun`). `exports` is null in a released.json from before it listed them: no export is marked then.
 export interface Surface {
 	keys: string[];
 	commands: string[];
 	signals: string[];
 	views: string[];
+	exports: string[] | null;
 }
 
 const sorted = (items: Iterable<string>): string[] => [...new Set(items)].sort();
+
+// An export as released.json lists it: its entry point's subpath, then its name.
+export const exportId = (subpath: string, name: string): string => `${subpath}#${name}`;
+
+// The page of an entry point, by its subpath: `package` for `.`, `package-run` for `./run`.
+export const packagePage = (subpath: string): string =>
+	subpath === '.' ? 'package' : `package-${subpath.slice(2).replaceAll('/', '-')}`;
+
+// What each entry point is for, and where a client starts: the line under its page's title.
+const ENTRY_LEADS: Readonly<Record<string, string>> = {
+	'.': 'The types and contract suites a custom Adapter module is written and tested with, and the Adapters Nightjar ships. [Custom Adapter modules](../../custom-adapters.md) shows how to write one.',
+	'./run':
+		"A client's read of a repo's run state: what `nightjar ui` shows, as data. It loads no Adapter. [Read a run from your own code](../client.md) is the quick start.",
+	'./tickets':
+		"A client's check of a Feature's Tickets, the check `nightjar doctor FEATURE` runs. It is pure: it starts no process and reads no file. [Check Tickets from your own code](../client.md#check-a-features-tickets) is the quick start."
+};
+
+// The groups of a package page, in order.
+const GROUPS: readonly (readonly [ExportKind, string])[] = [
+	['function', 'Functions'],
+	['class', 'Classes'],
+	['contract', 'Contract suites'],
+	['constant', 'Constants'],
+	['type', 'Types']
+];
+
+// What a client imports from one entry point: an entry per export, under the heading of its name, with what it does and its signature.
+function packageArticle(
+	entry: EntryPoint,
+	all: readonly PackageExport[],
+	released: Surface
+): string {
+	const lead = ENTRY_LEADS[entry.subpath];
+	const out = [
+		`# \`${entry.specifier}\``,
+		generated(`the exports of \`${entry.source}\` and their doc comments`),
+		...(lead === undefined ? [] : [lead])
+	];
+	for (const [kind, title] of GROUPS) {
+		const group = all.filter((e) => e.kind === kind);
+		if (group.length === 0) continue;
+		out.push(`## ${title}`);
+		for (const e of group) {
+			out.push(`### \`${e.name}\``);
+			// the mark goes under the heading, so the anchor stays the export's name once it is released
+			if (released.exports !== null && !released.exports.includes(exportId(entry.subpath, e.name)))
+				out.push(`${UNRELEASED}.`);
+			if (e.description !== '') out.push(prose(e.description));
+			out.push(`\`\`\`ts\n${e.signature}\n\`\`\``);
+		}
+	}
+	return `${out.join('\n\n')}\n`;
+}
 
 // The surface of the code as it stands, which `--released` writes as released.json.
 export function currentSurface(): Surface {
@@ -295,7 +356,10 @@ export function currentSurface(): Surface {
 		keys: sorted(schemaKeys().keys()),
 		commands: sorted(COMMANDS.flatMap(([name, usage]) => commandNames(`${name}\n${usage}`))),
 		signals: sorted(SIGNALS.map((s) => DEFAULT_SIGNAL_NAMES[s])),
-		views: sorted(VIEWS.map(([view]) => view))
+		views: sorted(VIEWS.map(([view]) => view)),
+		exports: sorted(
+			[...packageExports()].flatMap(([subpath, all]) => all.map((e) => exportId(subpath, e.name)))
+		)
 	};
 }
 
@@ -306,17 +370,30 @@ const strings = (v: unknown): string[] =>
 export function readReleased(path = RELEASED): Surface {
 	const v: unknown = JSON.parse(readFileSync(path, 'utf8'));
 	const at = (k: string) => (isRecord(v) ? strings(v[k]) : []);
-	return { keys: at('keys'), commands: at('commands'), signals: at('signals'), views: at('views') };
+	return {
+		keys: at('keys'),
+		commands: at('commands'),
+		signals: at('signals'),
+		views: at('views'),
+		exports: isRecord(v) && Array.isArray(v['exports']) ? at('exports') : null
+	};
 }
 
 export const surfaceText = (surface: Surface): string => `${JSON.stringify(surface, null, '\t')}\n`;
 
-// The three Articles by their path from the repo's root, marking what `released` lacks.
+// The reference Articles by their path from the repo's root, marking what `released` lacks.
 export function referenceFiles(released: Surface = readReleased()): Record<string, string> {
+	const all = packageExports();
 	return {
 		[`${REFERENCE}/factory-json.md`]: factoryJson(released),
 		[`${REFERENCE}/cli.md`]: cli(released),
-		[`${REFERENCE}/signals.md`]: signals(released)
+		[`${REFERENCE}/signals.md`]: signals(released),
+		...Object.fromEntries(
+			entryPoints().map((entry) => [
+				`${REFERENCE}/${packagePage(entry.subpath)}.md`,
+				packageArticle(entry, all.get(entry.subpath) ?? [], released)
+			])
+		)
 	};
 }
 

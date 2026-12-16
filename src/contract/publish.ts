@@ -38,6 +38,7 @@ function publishCase(
 	};
 }
 
+// The cases a Code host with the optional `publish` meets.
 export const publishContract: readonly ContractCase<CodeHostHarness>[] = [
 	publishCase(
 		'takes a draft pull request out of draft, and leaves it open with its title, body, references and comments',
