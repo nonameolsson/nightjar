@@ -397,6 +397,15 @@ describe('the page stylesheet', () => {
 			expect(STYLE.indexOf(check), selector).toBeGreaterThan(at);
 		}
 		expect(STYLE).not.toMatch(/\.prk\.merged \{[^}]*border-radius: 50%/);
+		// a draft is a folded page and a published pull request a flag, each a mask of its own, never a dashed ring or a rounded square
+		const draft = rule('.prk.draft');
+		const published = rule('.prk.published');
+		expect(draft).toContain('background: var(--gray); border: 0; border-radius: 0; mask: url(');
+		expect(published).toContain(
+			'background: var(--built); border: 0; border-radius: 0; mask: url('
+		);
+		expect(draft).not.toMatch(/dashed|50%/);
+		expect(draft).not.toBe(published);
 		expect(rule('.mover.you .mv')).toContain('background: var(--ink); border-radius: 50%;');
 	});
 
@@ -423,6 +432,15 @@ describe('the page stylesheet', () => {
 		expect(shape('Merged', 'Standing')).toEqual(['bare check']);
 		expect(shape('you', 'Mover')).toEqual(['filled disc']);
 		expect(shape('Merged', 'Pull request')).toEqual(shape('Merged', 'Standing'));
+		// a draft and a published pull request share no shape with any other mark: not Queue's rounded square, not a Ticket not started's dashed ring
+		for (const kind of ['Draft', 'Published']) {
+			const [own] = shape(kind, 'Pull request');
+			expect(own, kind).toBeDefined();
+			expect(
+				rows.filter(([m, k]) => !(m === kind && k === 'Pull request')).map(([, , s]) => s),
+				kind
+			).not.toContain(own);
+		}
 		// every Standing has its row
 		for (const word of ['Shelf', 'Queue', 'Building', 'Waiting on you', 'Pull request', 'Merged'])
 			expect(shape(word, 'Standing'), word).toHaveLength(1);

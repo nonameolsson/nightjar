@@ -271,8 +271,8 @@ Marks: one row per mark, its shape and what it means. Hue never tells a state al
 | Not started | Ticket | dashed ring | Pending Grey | the Ticket has not started |
 | Stuck | Trouble | hourglass | Needs-Person Amber | a Building Build wrote nothing for too long |
 | Costly | Trouble | bordered bar | Needs-Person Amber | a Building Build is near its cap |
-| Draft | Pull request | dashed ring | Shelf Grey | the pull request is a draft |
-| Published | Pull request | filled rounded square | Built Green | the pull request is published |
+| Draft | Pull request | page with a folded corner | Shelf Grey | the pull request is a draft |
+| Published | Pull request | flag on a pole | Built Green | the pull request is published |
 | Merged | Pull request | bare check | Ink | the pull request merged (the Standing's mark: one idea, one mark) |
 | Closed | Pull request | ring with a strike | Shelf Grey | the pull request closed unmerged |
 | Queued | Build | three dots | Queue Violet | waits for a Slot |
@@ -293,7 +293,7 @@ Marks: one row per mark, its shape and what it means. Hue never tells a state al
 | Held | Notice | small diamond | Needs-Person Amber | the run is held until the person acts, or a count waits on them (Waiting on you's diamond: one idea, one mark) |
 | Over the limit | Notice | plus | Needs-Person Amber | a day's spend at or over the Daily limit |
 
-Three pairs of marks share a silhouette and are told apart by hue, size and word: Queue and a published pull request (a rounded square), a draft pull request and a Ticket not started (a dashed ring), and a Stopped Build's short grey bar and a Sweep's In release bar (Built Green and wider, on another view). A new mark takes a shape no row has.
+Apart from the rows that say "one idea, one mark", one pair of marks shares a silhouette and is told apart by hue, size and word: a Stopped Build's short grey bar and a Sweep's In release bar (Built Green and wider, on another view). A new mark takes a shape no row has.
 
 Elevation:
 - Panel: --shadow-panel

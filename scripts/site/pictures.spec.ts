@@ -1,6 +1,13 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { BUILD_STATE_WORDS } from '../../src/ui-fleet.js';
 import { PICTURES, PICTURES_URL, PICTURE_NOW, byScenario, pictureFiles } from './pictures.js';
+
+const PACKAGE = join(import.meta.dirname, '..', '..');
+const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
 
 // the scenarios `npm run ui:dev` knows, read from its SCENARIOS list
 const scenarios = (() => {
@@ -50,6 +57,47 @@ describe('the pictures list', () => {
 		});
 		expect(pictureFiles('fleet')).toEqual({ light: 'fleet.png', dark: 'fleet-dark.png' });
 	});
+
+	// what the fleet shots are taken of: the page `ui:dev fleet` serves, which draws each Build's line glyph with its word beside it and inlines the glyphs for both schemes
+	it('shoots a Fleet that draws each Build state it holds as its line glyph with its word', () => {
+		// the page goes to a file, written whole before the script exits, where a pipe on macOS may be cut at its buffer by the exit
+		const dir = mkdtempSync(join(tmpdir(), 'nightjar-fleet-page-'));
+		const file = join(dir, 'page.html');
+		const out = openSync(file, 'w');
+		const got = (() => {
+			try {
+				return spawnSync(TSX, [join(PACKAGE, 'scripts', 'ui-dev.ts'), 'fleet', '--get', '/'], {
+					cwd: PACKAGE,
+					encoding: 'utf8',
+					stdio: ['ignore', out, 'pipe'],
+					timeout: 60_000
+				});
+			} finally {
+				closeSync(out);
+			}
+		})();
+		const page = readFileSync(file, 'utf8');
+		rmSync(dir, { recursive: true, force: true });
+		expect(got.status, got.stderr).toBe(0);
+		expect(page).toContain('<tr class="fline" ');
+		const drawn = [
+			...page.matchAll(
+				/<span class="bmark" data-bstate="(\w+)" aria-hidden="true"><\/span>([^<]*)/g
+			)
+		].map(([, state = '', word = '']) => [state, word.trim()] as const);
+		const states = new Set(drawn.map(([state]) => state));
+		// the scenario's Building lines (#272 Costly, #283 Stuck) at least, a Stuck or Costly word after the state's
+		expect(states).toContain('building');
+		const words = new Map<string, string>(Object.entries(BUILD_STATE_WORDS));
+		for (const [state, word] of drawn) expect(word, state).toBe(words.get(state));
+		// the page's own sheet draws every state's glyph, in the one hue token both schemes define
+		for (const state of Object.keys(BUILD_STATE_WORDS))
+			expect(page).toMatch(
+				new RegExp(
+					`\\.bmark\\[data-bstate="${state}"\\] \\{ --bh: var\\(--[a-z]+\\); --glyph: url\\(`
+				)
+			);
+	}, 120_000);
 
 	it('stands at a fixed instant', () => {
 		expect(new Date(PICTURE_NOW).toISOString()).toBe(PICTURE_NOW);

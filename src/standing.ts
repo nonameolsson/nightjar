@@ -87,33 +87,33 @@ export interface StandingInput {
 	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 }
 
-// Which rule of `standingIn` placed a Feature, one for each way it can stand where it does:
-// - `held`: Building, a Slot holds it
-// - `stranded`: Waiting on you, the run that took it ended without an outcome
-// - `signal`: Waiting on you, it carries needs info or needs a person
-// - `lastFailed`: Waiting on you, it carries no Signal and its last Build failed
-// - `go`: Queue, it carries the Go
-// - `unlistedOpen`: Pull request, its pull request is open though the Tracker's lists hold it nowhere
-// - `signalOpen`: Pull request, it carries needs info or needs a person and its pull request is open (docs/adr/0039)
-// - `openDraft`: Pull request, its draft is open (or an open pull request the Code host does not say is published)
-// - `openPublished`: Pull request, its pull request is open and out of draft
-// - `logbookOnly`: Pull request, known only from a Logbook's draft, its state not read yet
-// - `merged`: Merged, its pull request merged in the last 7 days
-// - `noSignal`: Shelf, it carries no Signal
-// - `closedPull`: Shelf, its pull request closed without merging
+// Which rule of `standingIn` placed a Feature, one for each way it can stand where it does.
 export const STANDING_REASONS = [
+	// Building: a Slot holds it
 	'held',
+	// Waiting on you: the run that took it ended without an outcome
 	'stranded',
+	// Waiting on you: it carries needs info or needs a person
 	'signal',
+	// Waiting on you: it carries no Signal and its last Build failed
 	'lastFailed',
+	// Queue: it carries the Go
 	'go',
+	// Pull request: its pull request is open though the Tracker's lists hold it nowhere
 	'unlistedOpen',
+	// Pull request: it carries needs info or needs a person and its pull request is open (docs/adr/0039)
 	'signalOpen',
+	// Pull request: its draft is open (or an open pull request the Code host does not say is published)
 	'openDraft',
+	// Pull request: its pull request is open and out of draft
 	'openPublished',
+	// Pull request: known only from a Logbook's draft, its state not read yet
 	'logbookOnly',
+	// Merged: its pull request merged in the last 7 days
 	'merged',
+	// Shelf: it carries no Signal
 	'noSignal',
+	// Shelf: its pull request closed without merging
 	'closedPull'
 ] as const;
 export type StandingReason = (typeof STANDING_REASONS)[number];

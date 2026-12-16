@@ -79,7 +79,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet td.col-state .sword { white-space: nowrap; }
 .fleet td.col-state .sreason { color: var(--muted); font-size: var(--text-xs); }
 .fleet td.col-draft .prk { margin-right: var(--space-1_5); vertical-align: -1px; }
-/* a Build's state is a line glyph on one 1.5 stroke, a mask in the state's hue on the mark's ::before, so a filled shape always says a Standing and an outlined one a Build; the box itself stays 10px and round, so the latest Build's ring (below) is a circle round any glyph. Stopped alone is a short filled bar, a stop button's shape, 9px by 4px, so it never reads as Costly's wide bar */
+/* a Build's state is a line glyph on one 1.5 stroke, a mask in the state's hue on the mark's ::before, so a filled shape always says a Standing and an outlined one a Build; the box stays 10px whatever the glyph, so the marks of a run sit on one grid and the latest Build's underline (below) is one width under each. Stopped alone is a short filled bar, a stop button's shape, 9px by 4px, so it never reads as Costly's wide bar */
 .bmark { --bh: var(--gray); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: var(--space-2); vertical-align: -1px; width: 10px; }
 .bmark::before { background: var(--bh); content: ""; display: block; height: 100%; mask: var(--glyph) center / 100% 100% no-repeat; width: 100%; }
 .bmark[data-bstate="queued"] { --bh: var(--purple); --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='black'%3E%3Ccircle cx='1.6' cy='5' r='1.2'/%3E%3Ccircle cx='5' cy='5' r='1.2'/%3E%3Ccircle cx='8.4' cy='5' r='1.2'/%3E%3C/svg%3E"); }
