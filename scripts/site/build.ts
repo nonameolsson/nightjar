@@ -9,6 +9,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { format, resolveConfig } from 'prettier';
 import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
@@ -698,6 +699,12 @@ if (import.meta.filename === process.argv[1]) {
 	try {
 		if (process.argv.includes('--pages')) {
 			buildSite('.', gitDate('.'), 'write');
+			// as prettier would write it, so the pre-commit hook takes the file as it is
+			const options = (await resolveConfig(PAGES)) ?? {};
+			writeFileSync(
+				PAGES,
+				await format(readFileSync(PAGES, 'utf8'), { ...options, filepath: PAGES })
+			);
 			console.log(`pages: ${PAGES} holds every page and anchor the site builds`);
 		} else {
 			const pages = buildSite('.');
