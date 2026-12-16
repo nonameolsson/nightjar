@@ -79,12 +79,17 @@ export function local(url: string, origin: string): boolean {
 	return protocol === 'data:' || protocol === 'blob:' || protocol === 'about:' || at === origin;
 }
 
+// every field `searchFor` reads, so the test ranks the entries as the dialog does: zod drops a field left out here, and a dropped `help`, `when` or `terms` changes the order
 const SearchEntries = z.array(
 	z.object({
 		kind: z.enum(['title', 'heading']),
 		text: z.string(),
 		article: z.string(),
-		url: z.string()
+		url: z.string(),
+		when: z.string().optional(),
+		terms: z.array(z.string()).optional(),
+		code: z.array(z.tuple([z.number(), z.number()])).optional(),
+		help: z.boolean().optional()
 	})
 );
 
