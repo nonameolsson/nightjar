@@ -8720,8 +8720,8 @@ describe('a pull request’s facts on every view', () => {
 });
 
 describe('the Fleet and a Feature the Tracker shows closed', () => {
-	const failed = (feature: string) => {
-		fileLogbook(root).write({
+	const failed = (feature: string, folder = root) => {
+		fileLogbook(folder).write({
 			kind: 'buildStarted',
 			by: 'go',
 			branch: 'b',
@@ -8730,7 +8730,7 @@ describe('the Fleet and a Feature the Tracker shows closed', () => {
 			feature,
 			at: new Date(at.getTime() - 120_000).toISOString()
 		});
-		fileLogbook(root).write({
+		fileLogbook(folder).write({
 			kind: 'fault',
 			place: 'while building',
 			why: 'no',
@@ -8775,6 +8775,43 @@ describe('the Fleet and a Feature the Tracker shows closed', () => {
 		const stale = fleet(lists(closed, { at: at.toISOString(), why: 'gh is signed out' }));
 		expect(stale).toContain('data-feature="1"');
 		expect(stale).toContain('data-feature="2"');
+	});
+
+	it('drops a closed Feature of another repo too, as every repo shares the Home repo’s Tracker', () => {
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-ui-other-'));
+		try {
+			failed('3', other);
+			failed('4', other);
+			const closed = new Map([
+				['3', true],
+				['4', false]
+			]);
+			const draw = (tracker: TrackerLists) =>
+				renderPanels(
+					root,
+					readFactory(root, { alive: () => true, now: () => at }),
+					NO_LINKS,
+					tracker,
+					false,
+					undefined,
+					undefined,
+					{
+						repos: [
+							{ name: 'o/app', root },
+							{ name: 'o/other', root: other }
+						],
+						now: at,
+						alive: () => true
+					}
+				).split('<div class="fleet">')[1] ?? '';
+			const page = draw(lists(closed, null));
+			expect(page).not.toContain('data-repo="o/other" data-feature="3"');
+			expect(page).toContain('data-repo="o/other" data-feature="4"');
+			const stale = draw(lists(closed, { at: at.toISOString(), why: 'gh is signed out' }));
+			expect(stale).toContain('data-repo="o/other" data-feature="3"');
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
 	});
 });
 

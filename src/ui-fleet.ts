@@ -85,7 +85,7 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
-	// whether a Feature's issue is closed on the Tracker (as completed or as not planned): true closed, false open, undefined where the page cannot tell (the Tracker read failed, or this repo's Tracker is not read). Left out, it cannot tell. Only proof of a closed issue takes a Feature off the Fleet: a Standing of null says nothing of it.
+	// whether a Feature's issue is closed on the Tracker (as completed or as not planned): true closed, false open, undefined where the page cannot tell (no Tracker read has gone well yet, the last one failed, or it did not ask about the Feature). Left out, it cannot tell. Only proof of a closed issue takes a Feature off the Fleet: a Standing of null says nothing of it.
 	readonly closedOf?: (feature: string) => boolean | undefined;
 	// where a Failed or Handed back Build of this repo ended: the Session that ended it and that Session's last unrecovered failure, read from its Transcript on drawing; null for a Build with none to name. Left out, the Fleet names none.
 	readonly endedIn?: (build: Build) => EndedIn | null;

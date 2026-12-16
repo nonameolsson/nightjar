@@ -440,6 +440,36 @@ describe('the Fleet over several repos', () => {
 		expect(stat(page, 'needyou')).toBe('1');
 	});
 
+	it('drops a Failed Feature of another repo once the Tracker every repo shares shows it closed', async () => {
+		const [app, api] = [repo(), repo()];
+		built(app, '1', 60, 10);
+		built(api, '2', 60, 10);
+		built(api, '3', 60, 10);
+		const mine = new FakeTracker('ann', () => at);
+		// #1 of the Home repo and #2 of api are closed; #3 of api is open but another person's, so on none of the lists
+		mine.add({ id: '1', title: 'Closed 1', assignees: ['ann'], open: false });
+		mine.add({ id: '2', title: 'Closed 2', assignees: ['ann'], open: false });
+		mine.add({ id: '3', title: 'Not mine', assignees: ['bob'] });
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			{
+				tracker: (candidates, ended) =>
+					readUpcoming({ tracker: mine, person: 'ann' }, () => at, candidates, ended)
+			}
+		);
+		await vi.waitFor(async () => {
+			expect(rowOf(await get(), API, '2')).toBe('');
+		});
+		const page = await get();
+		expect(rowOf(page, HOME, '1')).toBe('');
+		expect(rowOf(page, API, '3')).toContain('Failed');
+		expect(rows(page)).toHaveLength(1);
+		expect(stat(page, 'needyou')).toBe('1');
+	});
+
 	it('sums the spend of today across repos, and opens into each repo’s', async () => {
 		const [app, api, web] = [repo(), repo(), repo()];
 		spent(app, HOME, '1', 30, 1.5);
