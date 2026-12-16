@@ -2,8 +2,10 @@
 import { AXIS_NAMES } from './prompt.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 
+// Each choice a person has when a Review still asks for changes, by its id.
 export type ReviewChoiceId = 'giveGo' | 'replyThenGo' | 'byHand' | 'accept';
 
+// One choice a person has when a Review still asks for changes: its id, its name, and the one line that says what it starts.
 export interface ReviewChoice {
 	readonly id: ReviewChoiceId;
 	// the choice's name

@@ -54,6 +54,7 @@ const listed = (shelf: Shelf) =>
 
 const order = (shelf: Shelf) => shelf.features.map((f) => f.id);
 
+// The cases a Tracker with the optional `shelf` meets.
 export const shelfContract: readonly ContractCase<TrackerHarness>[] = [
 	shelfCase(
 		'lists the open Features assigned to a person that carry no Signal, each saying whether it has Tickets',

@@ -237,6 +237,7 @@ function at(list: readonly ShownThread[], place: string): ShownThread {
 	);
 }
 
+// The cases a Code host with the optional `postReview` meets: how a Review's threads are posted and read back.
 export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 	reviewCase(
 		'posts the Review as one review whose top text is the verdict and the summary, with a Review thread for each issue on a line of the diff',

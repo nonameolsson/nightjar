@@ -29,6 +29,7 @@ import {
 	type WaitingFeature
 } from '../tracker.js';
 
+// An issue or work item as `FakeTracker` holds it.
 export interface FakeItem {
 	readonly id: ItemId;
 	readonly title: string;
@@ -46,8 +47,10 @@ export interface FakeItem {
 	readonly updated?: string;
 }
 
+// An item to add to a `FakeTracker`: its id and title, and any of the rest; what is left out takes a default.
 export type NewItem = Pick<FakeItem, 'id' | 'title'> & Partial<FakeItem>;
 
+// A Tracker held in memory, which meets the Tracker contract: for a spec or a harness that needs one without a network. `add` puts an item in it.
 export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	readonly loneIssues = true;
 	readonly items = new Map<ItemId, FakeItem>();

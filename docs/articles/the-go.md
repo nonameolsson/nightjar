@@ -1,12 +1,12 @@
 # The Go
 
-Nightjar builds a Feature that is **assigned to you** and carries the **Go** Signal (the label [`factory-go`](reference/signals.md) by default). Nothing else starts a build. A person gives the Go, with one exception: a [Source](sources.md) with `"go": true`, below.
+Nightjar builds a Feature that is **assigned to you** and carries the **Go** Signal (the label [`factory-go`](reference/signals.md#factory-go) by default). Nothing else starts a build. A person gives the Go, with one exception: a [Source](sources.md) with `"go": true`, below.
 
 ## On GitHub
 
 1. Write the Feature as an issue, with its spec in the body.
 2. Add its Tickets as **sub-issues**. Each Ticket holds its acceptance criteria in the body.
-3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready ([`ready-for-agent`](reference/signals.md) by default) is on it and everything blocking it is closed or already built on the branch. Only a Ticket's links are read: a **blocked by** link on the Feature itself holds nothing back (a Lone issue's does, as it is its own Ticket). When a Feature needs another Feature's work, put the link on the Ticket that needs it.
+3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready ([`ready-for-agent`](reference/signals.md#ready-for-agent) by default) is on it and everything blocking it is closed or already built on the branch. Only a Ticket's links are read: a **blocked by** link on the Feature itself holds nothing back (a Lone issue's does, as it is its own Ticket). When a Feature needs another Feature's work, put the link on the Ticket that needs it.
 4. Optionally, give a Ticket its own model and effort, in lines in the body:
 
    ```markdown
@@ -54,7 +54,7 @@ The owner must be trusted: on `factory.json`'s [`trusted`](reference/factory-jso
 
 ## While it works, and when it hands back
 
-While it works, Nightjar puts the working Signal ([`agent-working`](reference/signals.md)) on the Feature, and on the Ticket it is building, from just before that Ticket's Session starts until the Ticket is built (committed, with its `afterEachTicket` Steps done), handed back, or the run pauses or is stopped. When it cannot build a Ticket it takes the ready Signal off, puts on needs info ([`needs-info`](reference/signals.md)) or needs a person ([`ready-for-human`](reference/signals.md)), and comments with why. Answer by commenting on the Ticket, put the ready Signal back on it, and give the Go again: the next run continues on the same branch and pull request. Only Trusted comments reach the agent. Nightjar never closes a Ticket and never sets a tracker state.
+While it works, Nightjar puts the working Signal ([`agent-working`](reference/signals.md#agent-working)) on the Feature, and on the Ticket it is building, from just before that Ticket's Session starts until the Ticket is built (committed, with its `afterEachTicket` Steps done), handed back, or the run pauses or is stopped. When it cannot build a Ticket it takes the ready Signal off, puts on needs info ([`needs-info`](reference/signals.md#needs-info)) or needs a person ([`ready-for-human`](reference/signals.md#ready-for-human)), and comments with why. Answer by commenting on the Ticket, put the ready Signal back on it, and give the Go again: the next run continues on the same branch and pull request. Only Trusted comments reach the agent. Nightjar never closes a Ticket and never sets a tracker state.
 
 ### A Ticket the branch already did
 
@@ -87,10 +87,10 @@ Every hand-back records its **Cause**: why the Feature or Ticket waits. The buil
 Where you see it:
 
 - The Status note names it under its headline (`**Cause**: Merge conflict`), with a hidden line that keeps its key.
-- `status.json` keeps it on the [`needs-info`](reference/signals.md) and `failed` events, and the Logbook on its `handed` and `fault` entries.
+- `status.json` keeps it on the [`needs-info`](reference/signals.md#needs-info) and `failed` events, and the Logbook on its `handed` and `fault` entries.
 - [`nightjar ui`](reference/cli.md#nightjar-ui) heads each Waiting on you card with its label, and groups Today's Your move into families of Cause (Answer or decide, Fix the code, Fix the machine, Held for safety, and Cause unknown last), each under a heading with its icon, colour and count; each row says its own Cause's label and move beside that Cause's icon. Each row is one Feature: a click on it opens the drawer with the Cause's move, the whole reason and the Next step, beside the buttons for where that move is made ([nightjar ui](ui.md#your-move)).
 - A pull request that asks more of you than a review, or one handed back with no Cause recorded, sits in the group of its Code host facts: Merge conflict, else Pull checks red, else Changes requested.
-- A Feature handed back while its pull request is open ([`needs-info`](reference/signals.md) or [`ready-for-human`](reference/signals.md), and the Code host says it is open) stands in the Board's Pull request, not Waiting on you ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). Its row leads with its Cause and gives its own action before Open pull request; Waiting on you's Mat counts it as handed back in Pull request ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)); and Your move keeps it in its Cause's family.
+- A Feature handed back while its pull request is open ([`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human), and the Code host says it is open) stands in the Board's Pull request, not Waiting on you ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). Its row leads with its Cause and gives its own action before Open pull request; Waiting on you's Mat counts it as handed back in Pull request ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)); and Your move keeps it in its Cause's family.
 
 A client says a Cause in the same words with `causeWords(cause)` from `@nonameolsson/nightjar/run`: its `label`, its `move`, and its `acts`, where the move is made (`answer`, `tracker`, `pull`, `go`, `feature`), the main one first. The module also exports `CAUSES`, `causeOf` and the `CauseAct` type.
 
@@ -99,7 +99,7 @@ A client says a Cause in the same words with `causeWords(cause)` from `@nonameol
 Once you merge a Feature's pull request, nothing waits on anyone, so you need not hand it back. The next run of [`--once`](reference/cli.md#nightjar-build), or the next [`--watch`](reference/cli.md#nightjar-build) poll, sees the merge on the Code host and:
 
 - writes **Merged** on the Feature's Status note, with a link to the merged pull request. The note keeps its Tickets, moves the headline it replaces under Earlier runs, and its Next step says there is nothing left to do;
-- takes [`needs-info`](reference/signals.md), [`ready-for-human`](reference/signals.md), [`agent-working`](reference/signals.md) and the Go off the Feature, by the names `factory.json` sets.
+- takes [`needs-info`](reference/signals.md#needs-info), [`ready-for-human`](reference/signals.md#ready-for-human), [`agent-working`](reference/signals.md#agent-working) and the Go off the Feature, by the names `factory.json` sets.
 
 This is the one time Nightjar takes needs info or needs a person off itself. It adds no Signal, and never reopens or closes the Feature: the pull request's `Closes #N` closes it. It counts only a pull request whose body carries Nightjar's `nightjar-feature` marker, and only for the Feature the marker names, when that Feature is assigned to you. A Feature you close without merging is not Merged.
 

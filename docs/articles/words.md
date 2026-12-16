@@ -30,12 +30,12 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 
 | Signal        | Default name      | Who puts it on | What it means                                  |
 | ------------- | ----------------- | -------------- | ---------------------------------------------- |
-| **Go**        | [`factory-go`](reference/signals.md)      | You            | "Build this Feature." Goes on the Feature.      |
-| ready         | [`ready-for-agent`](reference/signals.md) | You, or [`nightjar create`](reference/cli.md#nightjar-create) | "This Ticket may be built."         |
-| working       | [`agent-working`](reference/signals.md)   | Nightjar       | "Building this right now."                     |
-| needs info    | [`needs-info`](reference/signals.md)      | Nightjar       | "I have a question. Answer it, then give the Go again." |
-| needs a person | [`ready-for-human`](reference/signals.md) | Nightjar      | "A person must decide or finish this."         |
-| explore       | [`factory-explore`](reference/signals.md) | You            | "Find this issue's cause, and build nothing." Goes on any issue. |
+| **Go**        | [`factory-go`](reference/signals.md#factory-go)      | You            | "Build this Feature." Goes on the Feature.      |
+| ready         | [`ready-for-agent`](reference/signals.md#ready-for-agent) | You, or [`nightjar create`](reference/cli.md#nightjar-create) | "This Ticket may be built."         |
+| working       | [`agent-working`](reference/signals.md#agent-working)   | Nightjar       | "Building this right now."                     |
+| needs info    | [`needs-info`](reference/signals.md#needs-info)      | Nightjar       | "I have a question. Answer it, then give the Go again." |
+| needs a person | [`ready-for-human`](reference/signals.md#ready-for-human) | Nightjar      | "A person must decide or finish this."         |
+| explore       | [`factory-explore`](reference/signals.md#factory-explore) | You            | "Find this issue's cause, and build nothing." Goes on any issue. |
 
 Nightjar builds a Feature only when it is **assigned to you** and carries the **Go**. Nothing else starts a build.
 

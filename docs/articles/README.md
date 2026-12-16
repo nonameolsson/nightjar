@@ -7,7 +7,7 @@ These Articles are the whole of Nightjar's docs: each starts with the short path
 How it works:
 
 1. **You write a Feature**: an issue with a spec, split into small Tickets, each with acceptance criteria.
-2. **You give it the Go**: assign the Feature to yourself and add the [`factory-go`](reference/signals.md) label.
+2. **You give it the Go**: assign the Feature to yourself and add the [`factory-go`](reference/signals.md#factory-go) label.
 3. **Nightjar builds it**: one Ticket at a time, on its own branch, running your repo's check after each one.
 4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
 5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
@@ -22,6 +22,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Your first Feature](first-feature.md): you want to see one build end to end
 - [Words you'll meet](words.md): a word like Signal or Go is new to you
 - [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
+- [Read a run from your own code](client.md): your own tool should show what Nightjar is doing, or check Tickets the way it does
 
 ## Write work
 
@@ -74,6 +75,9 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [CLI commands](reference/cli.md): you want every command and its flags
 - [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default
 - [Signals](reference/signals.md): you want each Signal and its default name
+- [`@nonameolsson/nightjar`](reference/package.md): you want every type and contract suite an Adapter module is written with
+- [`@nonameolsson/nightjar/run`](reference/package-run.md): you want every export a client reads a run with
+- [`@nonameolsson/nightjar/tickets`](reference/package-tickets.md): you want every export a client checks Tickets with
 - [The `.factory/` folder](factory-folder.md): you want what Nightjar keeps on disk
 
 ## Help

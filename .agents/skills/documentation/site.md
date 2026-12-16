@@ -56,7 +56,7 @@ Each runs in `npm run check` and fails the build:
 1. **Links**: every link reaches a file and heading that exist (`scripts/site/build.ts`).
 2. **Coverage**: every surface item has a Reference entry, and every entry names a surface item (`scripts/site/reference.spec.ts`).
 3. **Values**: every number the code defines reads the same on the page (`scripts/guide-values.spec.ts`).
-4. **Examples**: every `json` block of `factory.json` passes the schema, and every `js` block type-checks against the package's types.
+4. **Examples**: every `json` block of `factory.json` passes the schema (`scripts/docs-examples.spec.ts`), and every `js` block of an Article that imports the package type-checks against its types (`scripts/docs-code.spec.ts`).
 5. **Cross-links**: every inline mention of a surface item in an Article links to its entry (`scripts/docs-links.spec.ts`, for commands, flags, keys and Signals), and every entry links to Learn (not held yet: there is no Learn page).
 6. **URLs**: a page or heading anchor that leaves the site gets an entry in `docs/redirects.json`, sending it to where its facts went (`scripts/site/redirects.ts`). They stay for good. `docs/pages.json` lists every page and anchor the site has had, and the build fails one that leaves without an entry (`scripts/site/pages.ts`); `npm run pages` adds the new ones.
 
