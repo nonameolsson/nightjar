@@ -132,7 +132,7 @@ If your repo already uses other label names, map them:
 "signals": { "go": "build-it", "ready": "agent-ready" }
 ```
 
-Leave out the ones you keep. The defaults are [`factory-go`](reference/signals.md), [`ready-for-agent`](reference/signals.md), [`agent-working`](reference/signals.md), [`needs-info`](reference/signals.md), [`ready-for-human`](reference/signals.md) and [`factory-explore`](reference/signals.md). Names match in any case. `needs-triage` and `wontfix` are refused: Nightjar never reads or sets them.
+Leave out the ones you keep. The defaults are [`factory-go`](reference/signals.md#factory-go), [`ready-for-agent`](reference/signals.md#ready-for-agent), [`agent-working`](reference/signals.md#agent-working), [`needs-info`](reference/signals.md#needs-info), [`ready-for-human`](reference/signals.md#ready-for-human) and [`factory-explore`](reference/signals.md#factory-explore). Names match in any case. `needs-triage` and `wontfix` are refused: Nightjar never reads or sets them.
 
 ### `mark`: the Nightjar mark
 
@@ -285,7 +285,7 @@ With `enabled: true`, [`--watch`](reference/cli.md#nightjar-build) fixes the fai
 - `fixRounds` (1 to 10, default 2) is how many rounds one pull request gets.
 - `fixUsd` (default 5) and `fixMinutes` (default 30) cap each round.
 
-If the rounds give up, the Feature gets [`ready-for-human`](reference/signals.md) with a comment naming the failing checks. Each round is listed in the pull request body.
+If the rounds give up, the Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with a comment naming the failing checks. Each round is listed in the pull request body.
 
 ### `publish`: take ready drafts out of draft
 
@@ -327,7 +327,7 @@ Each axis has its own cap, so a Review costs up to $6.
 
 **Review rounds.** On a complete Feature, an `agent` issue starts a **Review round**: a Session fixes the issues, the check runs, and it lands as a commit with a `Factory-Review:` trailer. Then both axes run again. A round may decline an issue with a reason; the next Review is told, and the pull request lists it. A failed round is kept on the `-attempt-review` side branch, and no more rounds run.
 
-**When rounds run out** with any issue open, the Feature gets [`ready-for-human`](reference/signals.md), and the draft is never published on its own. `person` issues never get a round: they go straight to the draft's **Still open** list and its Review threads. A partial build's Review is advisory.
+**When rounds run out** with any issue open, the Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and the draft is never published on its own. `person` issues never get a round: they go straight to the draft's **Still open** list and its Review threads. A partial build's Review is advisory.
 
 The pull request body lists each Review and round in order. The comment on the pull request carries the last Review.
 

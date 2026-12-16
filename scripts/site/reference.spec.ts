@@ -78,10 +78,12 @@ describe('the reference Articles', () => {
 		for (const [view, word] of VIEWS) expect(body).toContain(`- ${word}: \`/#${view}\``);
 	});
 
-	it('holds every Signal with its default name, and the reserved names, in signals.md', () => {
+	it('gives every Signal a heading of its default name, naming its key, and holds the reserved names, in signals.md', () => {
 		const body = text('signals');
-		for (const s of SIGNALS)
-			expect(body).toContain(`| \`${s}\` | \`${DEFAULT_SIGNAL_NAMES[s]}\` |`);
+		for (const s of SIGNALS) {
+			expect(body).toContain(`## \`${DEFAULT_SIGNAL_NAMES[s]}\`\n\nThe \`${s}\` Signal.`);
+			expect(body).toContain(`(factory-json.md#signals${s.toLowerCase()})`);
+		}
 		for (const name of RESERVED_NAMES) expect(body).toContain(`- \`${name}\``);
 	});
 
@@ -157,8 +159,8 @@ describe('the reference Articles', () => {
 
 		it('a Signal, by its default name', () => {
 			const body = article(without('signals', 'factory-go'), 'signals');
-			expect(body).toContain('| `go` Unreleased | `factory-go` |');
-			expect(body).toContain('| `ready` | `ready-for-agent` |');
+			expect(body).toContain('## `factory-go`\n\nUnreleased.\n');
+			expect(body).toContain('## `ready-for-agent`\n\nThe `ready` Signal.');
 			expect(marks(body)).toBe(1);
 		});
 	});

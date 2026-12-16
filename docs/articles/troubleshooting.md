@@ -33,8 +33,8 @@ nightjar doctor 42
 Check, on the Tracker:
 
 - Is the Feature **assigned to you**?
-- Does the **Feature** (not a Ticket) carry the Go, [`factory-go`](reference/signals.md)?
-- Does each Ticket carry [`ready-for-agent`](reference/signals.md)?
+- Does the **Feature** (not a Ticket) carry the Go, [`factory-go`](reference/signals.md#factory-go)?
+- Does each Ticket carry [`ready-for-agent`](reference/signals.md#ready-for-agent)?
 - Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) names the Feature it waits on, that Feature's pull request, where it stands, and what to do next. See [A Feature that waits on another Feature](#a-feature-that-waits-on-another-feature).
 - Did you stop a run earlier? Nightjar takes the Go off when it starts a Feature: put it back.
 
@@ -44,7 +44,7 @@ Check, on the Tracker:
 
 A Ticket blocked by an open Ticket of another Feature waits for that Feature, its **Blocking Feature**, to merge its pull request, which closes the Ticket. A Ticket blocked by a Feature itself waits for that Feature to close.
 
-- **Every open Ticket waits.** Nightjar hands the Feature back with [`needs-info`](reference/signals.md) as soon as it takes it, before it makes a worktree, runs setup or the Preflight, or starts a Session, so it spends nothing. Its comment and Status note open with the cause, such as "Waits on Feature #471, which has no Go and no pull request yet.", and name every Blocking Feature when there are several. It does not keep the Go and does not take the Feature again by itself: give it the Go once the Blocking Feature merged.
+- **Every open Ticket waits.** Nightjar hands the Feature back with [`needs-info`](reference/signals.md#needs-info) as soon as it takes it, before it makes a worktree, runs setup or the Preflight, or starts a Session, so it spends nothing. Its comment and Status note open with the cause, such as "Waits on Feature #471, which has no Go and no pull request yet.", and name every Blocking Feature when there are several. It does not keep the Go and does not take the Feature again by itself: give it the Go once the Blocking Feature merged.
 - **Only a later Ticket waits.** Nightjar builds every Ticket before it, and its Status note says from the start where the build stops: "The build stops at #511, which waits on Feature #471, …". The draft pull request holds what was built.
 
 Each waiting Ticket's line, in the comment, the Status note and the draft pull request's Waiting section, names the blocking Ticket, its Blocking Feature, that Feature's pull request (linked) or "no pull request yet", where it stands, and the Next step that fits:
@@ -68,7 +68,7 @@ Read Nightjar's comment on it: it ends with a **Next step**. Common reasons:
 - **The agent had a question.** Answer it in a comment.
 - **The check stayed red.** Read the pull request: it shows the failing tests.
 
-Then take [`needs-info`](reference/signals.md) off, put [`ready-for-agent`](reference/signals.md) back on the Ticket, and give the Feature the Go again.
+Then take [`needs-info`](reference/signals.md#needs-info) off, put [`ready-for-agent`](reference/signals.md#ready-for-agent) back on the Ticket, and give the Feature the Go again.
 
 ## A Feature stopped because GitHub or the network was unreachable
 
@@ -76,13 +76,13 @@ Nothing in the Feature is wrong, and you need not do anything yet: Nightjar trie
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your move**. **Running** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
 
-If the third try stops on a passing fault too, the Feature gets [`needs-info`](reference/signals.md) and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run [`nightjar 42`](reference/cli.md#nightjar-build); to stop the retries, take the Go off.
+If the third try stops on a passing fault too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run [`nightjar 42`](reference/cli.md#nightjar-build); to stop the retries, take the Go off.
 
 ## The check stayed red after a Ticket
 
-The Feature gets [`needs-info`](reference/signals.md) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
+The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
 
-Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
+Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
 
 ## The check fails on every Ticket
 

@@ -9,7 +9,7 @@ nightjar explore 42
 ## Start an Exploration
 
 1. Assign the issue to yourself.
-2. Add the [`explore`](reference/signals.md) Signal ([`factory-explore`](reference/signals.md) by default).
+2. Add the [`explore`](reference/signals.md#factory-explore) Signal ([`factory-explore`](reference/signals.md#factory-explore) by default).
 3. Run [`nightjar explore 42`](reference/cli.md#nightjar-explore).
 
 Any open issue will do, a Feature or not. Nightjar refuses an issue not assigned to you, one without the explore Signal, and one that already carries the working Signal.
@@ -78,7 +78,7 @@ would explore #42 Slow page
 
 ## On Azure DevOps
 
-The explore Signal is a tag: [`factory-explore`](reference/signals.md), or the name [`signals`](configure.md#signals-rename-the-labels) gives it. Any work item type will do, not only the Feature type.
+The explore Signal is a tag: [`factory-explore`](reference/signals.md#factory-explore), or the name [`signals`](configure.md#signals-rename-the-labels) gives it. Any work item type will do, not only the Feature type.
 
 ## On another Tracker
 
