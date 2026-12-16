@@ -8719,6 +8719,65 @@ describe('a pull request’s facts on every view', () => {
 	});
 });
 
+describe('the Fleet and a Feature the Tracker shows closed', () => {
+	const failed = (feature: string) => {
+		fileLogbook(root).write({
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'b',
+			base: 'main',
+			workflow: null,
+			feature,
+			at: new Date(at.getTime() - 120_000).toISOString()
+		});
+		fileLogbook(root).write({
+			kind: 'fault',
+			place: 'while building',
+			why: 'no',
+			passing: false,
+			feature,
+			at: new Date(at.getTime() - 60_000).toISOString()
+		});
+	};
+	const lists = (
+		closed: ReadonlyMap<string, boolean>,
+		fault: TrackerLists['fault']
+	): TrackerLists => ({
+		last: {
+			queue: [],
+			waiting: [],
+			trackerCannotList: false,
+			shelf: { features: [], total: 0 },
+			person: 'ann',
+			at: at.toISOString(),
+			closed
+		},
+		fault
+	});
+	const fleet = (tracker: TrackerLists) =>
+		renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			tracker
+		).split('<div class="fleet">')[1] ?? '';
+
+	it('lists a Failed Feature until the Tracker says it is closed, and keeps it where the last read failed', () => {
+		failed('1');
+		failed('2');
+		const closed = new Map([
+			['1', true],
+			['2', false]
+		]);
+		const page = fleet(lists(closed, null));
+		expect(page).not.toContain('data-feature="1"');
+		expect(page).toContain('data-feature="2"');
+		const stale = fleet(lists(closed, { at: at.toISOString(), why: 'gh is signed out' }));
+		expect(stale).toContain('data-feature="1"');
+		expect(stale).toContain('data-feature="2"');
+	});
+});
+
 describe('the "Waits on Feature" line on the Board’s cards', () => {
 	// the Shelf's #1, the Queue's #2 and #4 (which a build has claimed), and Waiting on you's #3, as the Tracker read them
 	const lists = (blocking?: ReadonlyMap<string, readonly string[]>): TrackerLists => ({

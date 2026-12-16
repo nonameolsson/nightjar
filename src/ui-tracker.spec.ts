@@ -396,6 +396,47 @@ describe('readUpcoming of the Features a run took and left unended', () => {
 	});
 });
 
+describe('readUpcoming of the Features whose latest Build ended on a person', () => {
+	const tracker = () =>
+		fakeTracker()
+			.add({ id: '30', title: 'Closed', assignees: ['ann'], open: false })
+			.add({ id: '31', title: 'Not mine', assignees: ['bob'] });
+
+	it('says which the Tracker shows closed and which open, and asks about none the lists hold', async () => {
+		const asked: string[] = [];
+		const fake = tracker();
+		const standing = fake.standing;
+		fake.standing = (id) => {
+			asked.push(id);
+			return standing(id);
+		};
+		// #1 has the Go and #4 waits, so both are open on the lists; #99 is no issue of this Tracker
+		const got = await readUpcoming(
+			{ tracker: fake, person: 'ann' },
+			() => at,
+			[],
+			['30', '31', '1', '4', '99']
+		);
+		expect(asked.sort()).toEqual(['30', '31', '99']);
+		// a Feature the Tracker cannot read is left out, so the page can tell "cannot tell" from "open"
+		expect(got.closed?.size).toBe(2);
+		expect(got.closed?.get('30')).toBe(true);
+		expect(got.closed?.get('31')).toBe(false);
+	});
+
+	it('gives no answer where the Tracker cannot read a Feature, or none was asked about', async () => {
+		const fake = tracker();
+		const blind = await readUpcoming(
+			{ tracker: { assignedFeatures: (p) => fake.assignedFeatures(p) }, person: 'ann' },
+			() => at,
+			[],
+			['30']
+		);
+		expect(blind.closed).toBeUndefined();
+		expect((await readUpcoming({ tracker: fake, person: 'ann' }, () => at)).closed).toBeUndefined();
+	});
+});
+
 describe('openOnce', () => {
 	it('opens the Tracker once, and again after an open that failed', async () => {
 		let opens = 0;

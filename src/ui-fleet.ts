@@ -1,4 +1,4 @@
-// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Features still in play in every repo the person's run builds in (a settled one, whose draft opened or merged, has left it), under a health strip whose need you, building now and queued are its filters, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
+// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Features still in play in every repo the person's run builds in (a settled one, whose draft opened or merged or whose issue is closed on the Tracker, has left it), under a health strip whose need you, building now and queued are its filters, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import { causeWords, type Cause } from './cause.js';
@@ -85,6 +85,8 @@ export interface FleetRepo {
 	readonly spentTodayUsd: number;
 	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
+	// whether a Feature's issue is closed on the Tracker (as completed or as not planned): true closed, false open, undefined where the page cannot tell (the Tracker read failed, or this repo's Tracker is not read). Left out, it cannot tell. Only proof of a closed issue takes a Feature off the Fleet: a Standing of null says nothing of it.
+	readonly closedOf?: (feature: string) => boolean | undefined;
 	// where a Failed or Handed back Build of this repo ended: the Session that ended it and that Session's last unrecovered failure, read from its Transcript on drawing; null for a Build with none to name. Left out, the Fleet names none.
 	readonly endedIn?: (build: Build) => EndedIn | null;
 	// the facts of a Feature's open pull request, worst first, as the other views draw them; none where the page knows none
@@ -310,9 +312,12 @@ function shelve(lines: readonly Line[]): Shelved[] {
 	return shelved.sort((a, b) => order.indexOf(a.latest) - order.indexOf(b.latest));
 }
 
-// Whether a Feature is still in play on the Fleet: its latest Build did not open its draft, and its draft has not merged. A settled Feature has nothing left for the Fleet to stop or start, so the Fleet leaves it to the Board, the Table and Measures.
-const inPlay = (s: Shelved): boolean =>
-	s.latest.build.state !== 'draftOpened' && s.repo.standingOf(s.latest.build.feature) !== 'merged';
+// Whether a Feature is still in play on the Fleet: its latest Build did not open its draft, its draft has not merged, and its issue is not closed on the Tracker. A Feature whose latest Build ended on a person (Failed, Handed back or Stopped) is settled once the Tracker shows its issue closed; one that is queued, building or paused stays, so the person can still Stop it. A settled Feature has nothing left for the Fleet to stop or start, so the Fleet leaves it to the Board, the Table and Measures.
+const inPlay = (s: Shelved): boolean => {
+	const { feature, state } = s.latest.build;
+	if (state === 'draftOpened' || s.repo.standingOf(feature) === 'merged') return false;
+	return !(WAITS_ON_YOU.includes(state) && s.repo.closedOf?.(feature) === true);
+};
 
 // The Features the Fleet lists, in the problems-first order of their latest Builds
 const shelvedInPlay = (lines: readonly Line[]): Shelved[] => shelve(lines).filter(inPlay);
