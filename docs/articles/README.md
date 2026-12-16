@@ -24,6 +24,10 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
 - [Read a run from your own code](client.md): your own tool should show what Nightjar is doing, or check Tickets the way it does
 
+## Learn
+
+- [Features and Tickets](learn/features-and-tickets.md): you want to know how to cut work so an agent builds it well
+
 ## Write work
 
 - [Write a Feature](write-a-feature.md): you are writing real work for Nightjar

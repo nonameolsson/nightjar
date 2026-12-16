@@ -255,6 +255,17 @@
 		"workflowsnamestepsuntil",
 		"workflowsnametakes"
 	],
+	"features-and-tickets": [
+		"a-feature-at-work",
+		"a-feature-split-into-tickets",
+		"a-harder-ticket-model-and-effort",
+		"a-lone-issue-for-a-small-job",
+		"acceptance-criteria",
+		"features-and-tickets",
+		"the-build-order",
+		"what-it-unlocks",
+		"where-the-work-lives-the-tracker-and-the-code-host"
+	],
 	"first-feature": [
 		"before-you-start",
 		"if-you-stop-halfway",

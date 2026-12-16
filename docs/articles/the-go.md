@@ -4,9 +4,11 @@ Nightjar builds a Feature that is **assigned to you** and carries the **Go** Sig
 
 ## On GitHub
 
+On GitHub a Feature is an issue and its Tickets are sub-issues, built in their Build order ([Features and Tickets](learn/features-and-tickets.md)).
+
 1. Write the Feature as an issue, with its spec in the body.
 2. Add its Tickets as **sub-issues**. Each Ticket holds its acceptance criteria in the body.
-3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready ([`ready-for-agent`](reference/signals.md#ready-for-agent) by default) is on it and everything blocking it is closed or already built on the branch. Only a Ticket's links are read: a **blocked by** link on the Feature itself holds nothing back (a Lone issue's does, as it is its own Ticket). When a Feature needs another Feature's work, put the link on the Ticket that needs it.
+3. Mark the dependencies between Tickets with GitHub's **blocked by** links, on the Ticket that waits. A Ticket is built only when the Signal ready ([`ready-for-agent`](reference/signals.md#ready-for-agent) by default) is on it and everything blocking it is closed or already built on the branch.
 4. Optionally, give a Ticket its own model and effort, in lines in the body:
 
    ```markdown
@@ -20,14 +22,16 @@ Nightjar builds a Feature that is **assigned to you** and carries the **Go** Sig
 
 ## A lone issue
 
-A piece of work that is one Ticket needs no parent. An issue that is assigned to you, carries the Go and has **no sub-issues, open or closed** is built as a Feature of one Ticket. Its body is both the spec and the Ticket: put the acceptance criteria in it, and optional `**Model:**`, `**Effort:**` and `**Workflow:**` lines. `nightjar <id>`, [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) and `doctor` find it with no new flag. It gets one branch, one commit and one draft pull request that says `Closes #<id>`. The Go alone is enough; a ready Signal on it changes nothing. It waits until every issue blocking it is closed, and the run names each open blocker.
+A [Lone issue](learn/features-and-tickets.md#a-lone-issue-for-a-small-job), an issue with no sub-issues, is built once it is assigned to you and carries the Go. Put the acceptance criteria in its body, and optional `**Model:**`, `**Effort:**` and `**Workflow:**` lines. `nightjar <id>`, [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) and `doctor` find it with no new flag. It gets one branch, one commit and one draft pull request that says `Closes #<id>`. The Go alone is enough; a ready Signal on it changes nothing. It waits until every issue blocking it is closed, and the run names each open blocker.
 
 An issue that is a sub-issue of a Feature is never built alone: `nightjar <id>` refuses it and names the parent, and [`--once`](reference/cli.md#nightjar-build) and [`--watch`](reference/cli.md#nightjar-build) skip it. An issue whose sub-issues are all closed stays a Feature and builds nothing. A sub-issue that was **removed** rather than closed leaves no trace on GitHub, so Nightjar cannot tell its parent from a lone issue and will build the parent's own body. Close sub-issues; do not remove them. A lone issue is a GitHub feature of Nightjar for now: on Azure DevOps Boards a work item with no children builds nothing.
 
 ## On Azure DevOps Boards
 
+On Azure DevOps Boards a Feature is a work item and its Tickets are child work items, built in their Build order ([Features and Tickets](learn/features-and-tickets.md)).
+
 1. Write the Feature as a work item of the type `featureType` names, with its spec in the Description.
-2. Add its Tickets as **child** work items. The Build order is: Predecessor links first (step 3), then backlog rank (the Stack Rank or Backlog Priority your process keeps), then, for the children nobody has ranked, the order they were linked to the Feature.
+2. Add its Tickets as **child** work items. After Predecessor links (step 3), their backlog rank orders them: the Stack Rank or Backlog Priority your process keeps. Children nobody has ranked go in the order they were linked.
 3. Mark the dependencies with **Predecessor** and **Successor** links: a Ticket waits for its Predecessors.
 4. The `**Model:**` and `**Effort:**` lines work in the Markdown and the HTML editor alike.
 5. Assign the Feature to yourself and add the Go tag. Signals are tags, which appear on first use, so there is nothing to create first.

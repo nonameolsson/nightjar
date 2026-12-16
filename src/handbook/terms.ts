@@ -268,6 +268,7 @@ function markBlock(b: Block, m: Marking): Block {
 				})
 			};
 		case 'quote':
+		case 'details':
 			return { ...b, blocks: b.blocks.map((inner) => markBlock(inner, m)) };
 		case 'table':
 			return {
@@ -325,7 +326,7 @@ export function linkedTerms(blocks: readonly Block[]): string[] {
 		for (const b of list) {
 			if (b.kind === 'paragraph') inlines(b.text);
 			if (b.kind === 'list') for (const item of b.items) walk(item.blocks);
-			if (b.kind === 'quote') walk(b.blocks);
+			if (b.kind === 'quote' || b.kind === 'details') walk(b.blocks);
 			if (b.kind === 'table') for (const cell of [...b.head, ...b.rows.flat()]) inlines(cell);
 		}
 	};
@@ -353,6 +354,7 @@ function prose(blocks: readonly Block[]): string {
 				case 'list':
 					return b.items.map((item) => prose(item.blocks)).join('\n');
 				case 'quote':
+				case 'details':
 					return prose(b.blocks);
 				case 'table':
 					return [...b.head, ...b.rows.flat()].map(inlines).join('\n');

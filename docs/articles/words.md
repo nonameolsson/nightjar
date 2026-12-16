@@ -8,16 +8,16 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 
 ## The work
 
-- **Feature**: one piece of work you want built, written as an issue (or an Azure DevOps work item) with a spec. It becomes one branch and one draft pull request.
-- **Ticket**: one small step of a Feature, written as a sub-issue (a child work item on Azure DevOps). Nightjar builds each Ticket as one commit.
-- **Lone issue**: an issue with no sub-issues. Nightjar builds it as a Feature of one Ticket. Handy for small jobs.
-- **Build order**: the order Nightjar builds a Feature's Tickets in. Tickets that block others come first.
+- **Feature**: one piece of work you want built, written as an issue (or an Azure DevOps work item) with a spec. It becomes one branch and one draft pull request. See [Features and Tickets](learn/features-and-tickets.md).
+- **Ticket**: one small step of a Feature, written as a sub-issue (a child work item on Azure DevOps). Nightjar builds each Ticket as one commit. See [Features and Tickets](learn/features-and-tickets.md).
+- **Lone issue**: an issue with no sub-issues. Nightjar builds it as a Feature of one Ticket. Handy for small jobs. See [Features and Tickets](learn/features-and-tickets.md).
+- **Build order**: the order Nightjar builds a Feature's Tickets in. Tickets that block others come first. See [Features and Tickets](learn/features-and-tickets.md).
 - **Sweep**: one change meant for many repos, written as an issue one level above a Feature. Nightjar makes one Feature under it for each repo it lists. See [One Feature, many repos](many-repos.md).
 
 ## Where things are
 
-- **Tracker**: where your Features and Tickets live: GitHub Issues or Azure DevOps Boards.
-- **Code host**: where the branch is pushed and the draft pull request opens: GitHub or Azure Repos. It can differ from the Tracker.
+- **Tracker**: where your Features and Tickets live: GitHub Issues or Azure DevOps Boards. See [Features and Tickets](learn/features-and-tickets.md).
+- **Code host**: where the branch is pushed and the draft pull request opens: GitHub or Azure Repos. It can differ from the Tracker. See [Features and Tickets](learn/features-and-tickets.md).
 - **Coding agent**: the program that writes the code. Today that is Claude Code.
 - **Session**: one run of the Coding agent on one piece of work, such as one Ticket.
 - **check**: your repo's own command, such as `make check` or `npm test`, that says whether the work is good. Nightjar runs it after every Ticket.
