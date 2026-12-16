@@ -1,4 +1,4 @@
-// The Key of Build states: the table in the Board's and the Fleet's Handbook entries that says which Standings each Build state can lead to. It is held to `standingOf`, the one rule, so it cannot drift: it claims no pair the rule never gives and leaves out none it does.
+// The Key of Build states: the table in the Fleet's Article (the Board's links to it) that says which Standings each Build state can lead to. It is held to `standingOf`, the one rule, so it cannot drift: it claims no pair the rule never gives and leaves out none it does.
 import { describe, expect, it } from 'vitest';
 import { BUILD_STATE_WORDS } from '../ui-fleet.js';
 import { STANDING_WORDS } from '../ui.js';
@@ -12,7 +12,7 @@ import {
 	type StandingInput
 } from '../standing.js';
 import { readHandbook } from './handbook.js';
-import { plain, type Article, type Block, type Inline } from './reader.js';
+import { links, plain, type Article, type Block, type Inline } from './reader.js';
 
 const NOW = '2026-10-30T12:00:00.000Z';
 const URL = 'https://code.example/pull/9';
@@ -122,10 +122,8 @@ const rowsOf = (table: Table) =>
 		leads: strong(r[2] ?? [])
 	}));
 
-const entries = [
-	['the Board', 'ui', 'the-board'],
-	['the Fleet', 'fleet', '']
-] as const;
+// The Key is written once, in the Fleet's Article; the Board's Article links to it
+const KEY = { slug: 'fleet', anchor: 'what-each-build-state-leads-to' } as const;
 
 // every Build state, in the order the Key lists them
 const states: readonly BuildState[] = [
@@ -138,8 +136,8 @@ const states: readonly BuildState[] = [
 	'paused'
 ];
 
-describe.each(entries)('the Build-state Key in the Handbook entry of %s', (_name, slug, anchor) => {
-	const key = rowsOf(keyOf(slug, anchor));
+describe('the Build-state Key in the Fleet Article', () => {
+	const key = rowsOf(keyOf(KEY.slug, KEY.anchor));
 
 	it('has one row for each Build state, in its word, with a mark of its own', () => {
 		expect(Object.keys(BUILD_STATE_WORDS)).toEqual(states);
@@ -157,9 +155,14 @@ describe.each(entries)('the Build-state Key in the Handbook entry of %s', (_name
 });
 
 describe('the Build-state Key', () => {
-	it('is the same table in the Board entry and the Fleet entry', () => {
-		const text = (t: Table) => t.rows.map((r) => r.map((c) => plain(c)).join(' | ')).join('\n');
-		expect(text(keyOf('fleet', ''))).toBe(text(keyOf('ui', 'the-board')));
+	it('is written once: the Board Article holds no copy and links to the Fleet Article’s', () => {
+		const board = readHandbook().articles.get('ui');
+		if (board === undefined) throw new Error('no Article ui');
+		const blocks = sectionBlocks(board, 'the-board');
+		expect(blocks.some((b) => b.kind === 'table' && plain(b.head[0] ?? []) === 'Build state')).toBe(
+			false
+		);
+		expect(links(blocks).map((l) => l.href)).toContain(`${KEY.slug}.md#${KEY.anchor}`);
 	});
 
 	it('reads every Standing out of the rule, so a Build state cannot lead to a Standing it never gives', () => {

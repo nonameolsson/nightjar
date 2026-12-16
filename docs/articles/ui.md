@@ -93,17 +93,7 @@ Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card
 
 A Standing says where a Feature is now. A Build says how Nightjar's last piece of work on it ended. A card of a Feature that has a Build shows a line, **Last Build**, with that Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. A Feature with no Build, as most of the Shelf, shows no line. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title.
 
-A Build's mark is a line shape, never a filled one, so a filled shape always means a Standing. Which Standing a Build state leads to depends on the Signal the Feature carries and on its pull request:
-
-| Build state | Mark | Standings it can lead to |
-|---|---|---|
-| Queued | three dots in a row | **Queue** while it carries the Go |
-| Building | an open arc | **Building** while a Slot holds it |
-| Handed back | a return arrow | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
-| Draft opened | an arrow up from a line | **Pull request** while its draft is open; **Merged** once it merges; **Waiting on you** when a Signal asks for you and no pull request is open; **Queue** once it carries the Go; **Shelf** once its pull request closed unmerged |
-| Failed | a cross | **Waiting on you** while it has no Go; **Queue** once it carries the Go; **Pull request** when a Signal asks for you and its pull request is open; **Merged** once its pull request merges |
-| Stopped | a short bar | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
-| Paused | two strokes | **Waiting on you** while a Signal asks for you and no pull request is open; **Pull request** while its pull request is open; **Queue** once it carries the Go; **Merged** once its pull request merges; **Shelf** when no Signal is on it |
+A Build's mark is a line shape, never a filled one, so a filled shape always means a Standing. Which Standing each Build state leads to depends on the Signal the Feature carries and on its pull request: [What each Build state leads to](fleet.md#what-each-build-state-leads-to) lists them with each state's mark.
 
 The Fleet's lines say the same of each Feature, with the rule that put it where it stands ([What a line shows](fleet.md#what-a-line-shows)).
 
@@ -160,7 +150,7 @@ The same marks show on the Board, in Done today, on the Overview and on the Flee
 
 ## The Overview
 
-The Overview (`/#overview`) is the whole run on one page: the last seven days and the last 30 days' measures (each under a heading that names its window), what waits on you, what is **Building**, the Queue, the open pull requests, what merged in the last 7 days (its heading says so), and every Logbook. A count of the last seven days reads **opened a draft**, **failed** or **handed back**, the Build words. Click one to open the Table filtered to that outcome, from any day, not only the week's.
+The Overview (`/#overview`) is the whole run on one page: the last seven days and the last 30 days' measures (each under a heading that names its window), what waits on you, what is **Building**, the Queue, the open pull requests, what merged in the last 7 days (its heading says so), and every Logbook. A count of the last seven days reads **opened a draft**, **failed** or **handed back**, the Build words. Click one to open the Table filtered to that Build word, read from each Feature's latest Build, from any day, not only the week's.
 
 ## The Fleet
 

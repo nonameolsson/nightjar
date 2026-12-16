@@ -3230,16 +3230,18 @@ describe('nightjar ui last seven days', () => {
 		expect(week.match(/<a /g)).toHaveLength(3);
 		// each link says what the Table will show, which is not the week's alone
 		expect(week).toContain(
-			'<span class="sr">, show every Feature that opened a draft, from any day in the Table</span>'
+			'<span class="sr">, show every Feature whose latest Build opened a draft, from any day in the Table</span>'
 		);
 		expect(week).toContain(
-			'<span class="sr">, show every Feature that failed, from any day in the Table</span>'
+			'<span class="sr">, show every Feature whose latest Build failed, from any day in the Table</span>'
 		);
 		expect(week).toContain(
-			'<span class="sr">, show every Feature that was handed back, from any day in the Table</span>'
+			'<span class="sr">, show every Feature whose latest Build was handed back, from any day in the Table</span>'
 		);
 		// how they are counted is a tooltip on the heading, not a paragraph
-		expect(week).toContain('A count opens the Table filtered by its outcome, of any day.');
+		expect(week).toContain(
+			'A count opens the Table filtered by the same Build word, read from the latest Build of each Feature, of any day.'
+		);
 		expect(week).not.toContain('<p class="meta">');
 		// words carry the meaning, not a colour
 		expect(week).toContain('Features opened a draft');

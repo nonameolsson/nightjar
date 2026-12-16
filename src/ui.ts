@@ -621,25 +621,30 @@ const OUTCOMES = [
 ] as const;
 
 // The last seven local days, which the Overview opens with. A count of Features is a link to the Table's outcome filter; the dollars are not, as no Feature is one.
-// The filter shows the Table's rows with that outcome, of any date (and those that need a person now), not the week's, so each link says so rather than promise the same number.
+// The filter shows the Table's rows whose latest Build (their Last Build word) has that outcome, of any date, not the week's, so each link says so rather than promise the same number.
 function week(view: FactoryView): Html {
 	const w = view.week ?? NO_WEEK;
 	const count = (n: number, pick: (typeof OUTCOMES)[number][0], what: Html, shows: Html) =>
 		html`<li><a class="count" href="#panels" data-goto="${pick}"><b>${n}</b> ${n === 1 ? 'Feature' : 'Features'} ${what}<span class="sr">, show ${shows} in the Table</span></a></li>`;
 	return joinHtml([
-		html`<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">`,
+		html`<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by the same Build word, read from the latest Build of each Feature, of any day.">Last seven days</h2><ul class="week">`,
 		count(
 			w.completed,
 			'draftOpened',
 			html`opened a draft`,
-			html`every Feature that opened a draft, from any day`
+			html`every Feature whose latest Build opened a draft, from any day`
 		),
-		count(w.failed, 'failed', html`failed`, html`every Feature that failed, from any day`),
+		count(
+			w.failed,
+			'failed',
+			html`failed`,
+			html`every Feature whose latest Build failed, from any day`
+		),
 		count(
 			w.handed,
 			'handedBack',
 			html`handed back`,
-			html`every Feature that was handed back, from any day`
+			html`every Feature whose latest Build was handed back, from any day`
 		),
 		html`<li><b>${escape(dollars(w.spentUsd))}</b> spent</li></ul></section>`
 	]);
