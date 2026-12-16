@@ -1266,7 +1266,7 @@ describe('the Fleet puts problems first', () => {
 		live(file, '75', { began: 170, logged: 178, spent: 14 });
 		await open();
 		const page = await get();
-		// Stuck an hourglass, so it never reads as Paused's two bars
+		// Stuck an hourglass, so it never reads as Paused's two strokes
 		expect(page).toContain('.tmark[data-trouble="stuck"] { clip-path: polygon(');
 		expect(page).toContain('.tmark[data-trouble="costly"] { background: linear-gradient(90deg');
 		const state = (f: string) =>
