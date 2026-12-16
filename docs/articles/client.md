@@ -53,7 +53,7 @@ The package is ES modules only: name your file `.mjs`, or set `"type": "module"`
 
    In a repo where Nightjar has not run yet, it prints `Run: never`.
 
-[`readRun`](reference/package-run.md#readrun) reads the repo's `.factory/` and `factory.json`, and never throws. Check [`supported`](reference/package-run.md#runread) first: a `.factory/` written by a newer Nightjar is one this reader does not know. The rest is a [`RunView`](reference/package-run.md#runview): the run's [`state`](reference/package-run.md#runlife), the busy [Slots](words.md), each building one Feature, and the repo's [Builds](reference/package-run.md#repobuild). [`runBanners`](reference/package-run.md#runbanners) says a Pause or a warning in the words `nightjar ui` uses.
+[`readRun`](reference/package-run.md#readrun) reads the repo's `.factory/` and `factory.json`, and never throws. Check [`supported`](reference/package-run.md#runread) first: a `.factory/` written by a newer Nightjar is one this reader does not know. The rest is a [`RunView`](reference/package-run.md#runview): the run's [`state`](reference/package-run.md#runlife), the busy [Slots](words.md), each building one Feature, and the repo's [Builds](reference/package-run.md#repobuild). [`runBanners`](reference/package-run.md#runbanners) says a Pause or a warning in the words [`nightjar ui`](reference/cli.md#nightjar-ui) uses.
 
 ## Follow a run as it changes
 
@@ -87,7 +87,7 @@ for (const repo of readRepos()) {
 
 ## Check a Feature's Tickets
 
-[`checkTickets`](reference/package-tickets.md#checktickets) holds a Feature's Tickets to the [Ticket contract](../ticket-contract.md), as `nightjar doctor` does. It is pure: you read the Feature and its Tickets from your Tracker, and pass them in.
+[`checkTickets`](reference/package-tickets.md#checktickets) holds a Feature's Tickets to the [Ticket contract](../ticket-contract.md), as [`nightjar doctor`](reference/cli.md#nightjar-doctor) does. It is pure: you read the Feature and its Tickets from your Tracker, and pass them in.
 
 1. Save this as `tickets.mjs`:
 

@@ -1,6 +1,6 @@
 # Words you'll meet
 
-Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in `nightjar ui`, so here they are in plain language. On the docs site and in the Handbook of `nightjar ui`, each of these words has a dotted underline the first time a section uses it: point at it, focus it or tap it to see what it means, and follow it to land on its entry here. Your browser's Back button returns you to where you were reading. A word you have looked up before turns quieter, so the new ones stand out. The full list is in [GLOSSARY.md](../../GLOSSARY.md).
+Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in [`nightjar ui`](reference/cli.md#nightjar-ui), so here they are in plain language. On the docs site and in the Handbook of [`nightjar ui`](reference/cli.md#nightjar-ui), each of these words has a dotted underline the first time a section uses it: point at it, focus it or tap it to see what it means, and follow it to land on its entry here. Your browser's Back button returns you to where you were reading. A word you have looked up before turns quieter, so the new ones stand out. The full list is in [GLOSSARY.md](../../GLOSSARY.md).
 
 ## The story in one paragraph
 
@@ -30,12 +30,12 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 
 | Signal        | Default name      | Who puts it on | What it means                                  |
 | ------------- | ----------------- | -------------- | ---------------------------------------------- |
-| **Go**        | `factory-go`      | You            | "Build this Feature." Goes on the Feature.      |
-| ready         | `ready-for-agent` | You, or `nightjar create` | "This Ticket may be built."         |
-| working       | `agent-working`   | Nightjar       | "Building this right now."                     |
-| needs info    | `needs-info`      | Nightjar       | "I have a question. Answer it, then give the Go again." |
-| needs a person | `ready-for-human` | Nightjar      | "A person must decide or finish this."         |
-| explore       | `factory-explore` | You            | "Find this issue's cause, and build nothing." Goes on any issue. |
+| **Go**        | [`factory-go`](reference/signals.md)      | You            | "Build this Feature." Goes on the Feature.      |
+| ready         | [`ready-for-agent`](reference/signals.md) | You, or [`nightjar create`](reference/cli.md#nightjar-create) | "This Ticket may be built."         |
+| working       | [`agent-working`](reference/signals.md)   | Nightjar       | "Building this right now."                     |
+| needs info    | [`needs-info`](reference/signals.md)      | Nightjar       | "I have a question. Answer it, then give the Go again." |
+| needs a person | [`ready-for-human`](reference/signals.md) | Nightjar      | "A person must decide or finish this."         |
+| explore       | [`factory-explore`](reference/signals.md) | You            | "Find this issue's cause, and build nothing." Goes on any issue. |
 
 Nightjar builds a Feature only when it is **assigned to you** and carries the **Go**. Nothing else starts a build.
 
@@ -50,9 +50,9 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Tool call**: one thing the Coding agent did in a Session, such as running a command or editing a file, with what came back.
 - **Daily limit**: how much Nightjar may spend in a day in one repo. $60 unless you set another. See [Limits](limits.md).
 - **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own. See [Limits](limits.md#when-the-run-pauses).
-- **Fleet**: the view of `nightjar ui` that lists your Features still in play, in every repo, with each one's Builds. See [The Fleet](fleet.md).
-- **Measures**: the view of `nightjar ui` that says how well the factory has worked over the last days, and what to change first. See [Measures](measures.md).
-- **Steps bar**: the row of segments on a Feature's card in `nightjar ui`, one for each stage of its latest build, from the Preflight to the Feedback, each marked passed, failed, running or not reached.
+- **Fleet**: the view of [`nightjar ui`](reference/cli.md#nightjar-ui) that lists your Features still in play, in every repo, with each one's Builds. See [The Fleet](fleet.md).
+- **Measures**: the view of [`nightjar ui`](reference/cli.md#nightjar-ui) that says how well the factory has worked over the last days, and what to change first. See [Measures](measures.md).
+- **Steps bar**: the row of segments on a Feature's card in [`nightjar ui`](reference/cli.md#nightjar-ui), one for each stage of its latest build, from the Preflight to the Feedback, each marked passed, failed, running or not reached.
 - **Retry**: Nightjar trying again on its own when a build stopped because GitHub or the network could not be reached. It puts the Go back on and tries again on its own, 5 and then 15 minutes later, and tells you on the Feature. After the third such stop in a row it hands the Feature to you with needs info.
 
 ## Building and checking
@@ -74,8 +74,8 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Feedback**: what you or a check said on the draft pull request: a review comment, a review, or a failed check.
 - **Feedback round**: a Session that answers the Feedback on the draft when you give the Go again.
 - **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check.
-- **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under `--watch`, where you turn it on.
-- **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under `--watch`, where you turn it on.
+- **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on.
+- **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on.
 
 ## Extras
 
@@ -89,7 +89,7 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 
 ## AI-coding words
 
-These are not Nightjar's own words, but these Articles and `nightjar ui` use them. For the rest of the field's vocabulary, see Matt Pocock's [AI Coding Dictionary](https://www.aihero.dev/ai-coding-dictionary).
+These are not Nightjar's own words, but these Articles and [`nightjar ui`](reference/cli.md#nightjar-ui) use them. For the rest of the field's vocabulary, see Matt Pocock's [AI Coding Dictionary](https://www.aihero.dev/ai-coding-dictionary).
 
 - **Model**: the AI that the Coding agent runs on, such as `sonnet` or `opus`. You set one for every Session, and a Ticket can pick its own.
 - **Effort**: how hard the model thinks before it answers. More effort costs more and works better on hard Tickets.

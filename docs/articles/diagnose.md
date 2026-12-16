@@ -2,7 +2,7 @@
 
 When a Feature is stuck, print everything Nightjar knows of it as one Markdown document, to paste into a conversation with Claude Code.
 
-When a Feature is stuck (stopped, handed back, red, or left on the working Signal), `nightjar diagnose` prints its **Case file**: one Markdown document with everything Nightjar knows of it, from this machine and from the Tracker and the Code host, to paste into a conversation with Claude Code in place of a ticket, a pull request, a Logbook and a transcript pasted one at a time.
+When a Feature is stuck (stopped, handed back, red, or left on the working Signal), [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints its **Case file**: one Markdown document with everything Nightjar knows of it, from this machine and from the Tracker and the Code host, to paste into a conversation with Claude Code in place of a ticket, a pull request, a Logbook and a transcript pasted one at a time.
 
 ```bash
 nightjar diagnose 42                 # print the Case file of Feature 42
@@ -10,14 +10,14 @@ nightjar diagnose 42 --out case.md   # write it to case.md, and print the file's
 nightjar diagnose 42 --offline       # make no Tracker or Code host call
 ```
 
-Like `nightjar logbook`, it runs from anywhere inside the repo. It reads `.factory/` and the Feature's worktree and branch with git on this machine, which needs no login and fetches nothing; and, through the Tracker and Code host in `factory.json`, the Feature, its Tickets, its comments and its pull request, which need the login a build needs. Those reads only read. A read that fails (a missing login, a Tracker that is down, no `factory.json`) writes `could not read: <reason>` in its place, every other section still prints, and the command still exits 0. `--offline` makes no Tracker or Code host call at all, so a Case file can be made without a network, or when the login is the problem, and says so in the `Tracker` and `Pull request` sections. It posts nothing anywhere; where the Case file goes is up to you.
+Like [`nightjar logbook`](reference/cli.md#nightjar-logbook), it runs from anywhere inside the repo. It reads `.factory/` and the Feature's worktree and branch with git on this machine, which needs no login and fetches nothing; and, through the Tracker and Code host in `factory.json`, the Feature, its Tickets, its comments and its pull request, which need the login a build needs. Those reads only read. A read that fails (a missing login, a Tracker that is down, no `factory.json`) writes `could not read: <reason>` in its place, every other section still prints, and the command still exits 0. [`--offline`](reference/cli.md#nightjar-diagnose) makes no Tracker or Code host call at all, so a Case file can be made without a network, or when the login is the problem, and says so in the `Tracker` and `Pull request` sections. It posts nothing anywhere; where the Case file goes is up to you.
 
 Its sections are level-2 headings, always these, in this order; a section with nothing to say says so in one line:
 
 | Section | What it holds |
 | --- | --- |
-| `Where it stands` | First, with the Tracker and Code host read, whether the Feature is closed and whether a pull request of its branch merged. Then the latest Build's state and why (as the Fleet shows it), whether the last run here ended or was left with no live process, and with the Tracker read whether that makes it a Stranded Feature (with `--offline` or a failed read it says it cannot tell), the last thing that run recorded, the Slot that holds the Feature now, and whether the run is running or paused |
-| `Logbook` | The Feature's Logbook, as `nightjar logbook 42` prints it |
+| `Where it stands` | First, with the Tracker and Code host read, whether the Feature is closed and whether a pull request of its branch merged. Then the latest Build's state and why (as the Fleet shows it), whether the last run here ended or was left with no live process, and with the Tracker read whether that makes it a Stranded Feature (with [`--offline`](reference/cli.md#nightjar-diagnose) or a failed read it says it cannot tell), the last thing that run recorded, the Slot that holds the Feature now, and whether the run is running or paused |
+| `Logbook` | The Feature's Logbook, as [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) prints it |
 | `Last gate report` | The last gate report a fix round or Quick round was handed, whole |
 | `Refused calls` | Each tool call a session's settings refused, with its session |
 | `Failed Sessions` | The end of the transcript of the three latest sessions that failed or were handed back, latest first |
@@ -29,13 +29,13 @@ Its sections are level-2 headings, always these, in this order; a section with n
 | `Pull request` | The pull request's link, whether it is open (a draft, or out of draft) or merged, and its commits with their `Factory-` trailers; a commit with none is a person's |
 | `Versions` | Nightjar's and Node's |
 
-It is safe to paste: GitHub tokens (`ghp_`, `gho_`, `ghs_`, `github_pat_`), Anthropic keys (`sk-ant-`), credentials in a URL (such as an Azure DevOps PAT) and `Authorization:` and `Bearer` values become `[redacted]`, and your home folder is written `~`. Each section has its own share of the cap; a section cut to its share says how much was left out and the command that shows it whole, such as `nightjar logbook --session SESSION_ID --full` for a transcript.
+It is safe to paste: GitHub tokens (`ghp_`, `gho_`, `ghs_`, `github_pat_`), Anthropic keys (`sk-ant-`), credentials in a URL (such as an Azure DevOps PAT) and `Authorization:` and `Bearer` values become `[redacted]`, and your home folder is written `~`. Each section has its own share of the cap; a section cut to its share says how much was left out and the command that shows it whole, such as [`nightjar logbook --session SESSION_ID --full`](reference/cli.md#nightjar-logbook) for a transcript.
 
 Nightjar's own comments are told apart from people's by the marks it writes: the Status note opens with its hidden marker, and every other comment of Nightjar's ends with the `_Built by Nightjar._` signature. A comment by a person is counted and left out. The Case file asks only what a Tracker and a Code host must answer, and the optional methods it reads with are `pullState`, `nightjarDrafts` (to tell a draft from a pull request taken out of draft) and `mergedPulls`; an Adapter without one gets a line saying so in its place, and the rest of the section prints. The `Tracker` and `Pull request` sections are capped like the others and cleaned the same way.
 
-`nightjar diagnose` for a Feature nothing was recorded for on this machine prints a message and exits 1; a wrong argument exits 2.
+[`nightjar diagnose`](reference/cli.md#nightjar-diagnose) for a Feature nothing was recorded for on this machine prints a message and exits 1; a wrong argument exits 2.
 
-Working from `nightjar ui` instead, press **Copy Case file** on the Feature's page: it copies the Case file `nightjar diagnose 42` would print, with the Tracker and the Code host the page holds, so you need no terminal. The page serves it at `/features/42/case-file.md`.
+Working from [`nightjar ui`](reference/cli.md#nightjar-ui) instead, press **Copy Case file** on the Feature's page: it copies the Case file [`nightjar diagnose 42`](reference/cli.md#nightjar-diagnose) would print, with the Tracker and the Code host the page holds, so you need no terminal. The page serves it at `/features/42/case-file.md`.
 
 ## Repair an older ledger: `nightjar repair-ledger`
 

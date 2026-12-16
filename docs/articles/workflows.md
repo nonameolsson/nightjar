@@ -15,15 +15,15 @@ Workflows live in `factory.json` under `workflows`. A Feature picks one with a l
 **Workflow:** bug
 ```
 
-A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise it builds as usual. A name no Workflow has gets the Feature `needs-info`, with a comment listing the Workflows that exist.
+A Feature with no such line gets [`defaultWorkflow`](reference/factory-json.md#defaultworkflow), if you set one. Otherwise it builds as usual. A name no Workflow has gets the Feature [`needs-info`](reference/signals.md), with a comment listing the Workflows that exist.
 
-To see a Workflow, open the Workflows page of `nightjar ui` (`/workflows`). It draws the build loop as a map of boxes; open a box for its detail. Each box's mark says who does it: the **Coding agent**, **Nightjar, no agent**, or **a person**. A tinted box is a Step of this Workflow, a grey one is off in `factory.json`, and a loop goes round again.
+To see a Workflow, open the Workflows page of [`nightjar ui`](reference/cli.md#nightjar-ui) (`/workflows`). It draws the build loop as a map of boxes; open a box for its detail. Each box's mark says who does it: the **Coding agent**, **Nightjar, no agent**, or **a person**. A tinted box is a Step of this Workflow, a grey one is off in `factory.json`, and a loop goes round again.
 
 ## Use a shipped Workflow
 
 Nightjar ships fifteen, in [`templates/workflows/`](../../templates/workflows/): the six below, and nine [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket.
 
-To use one, copy its entry into `factory.json`'s `workflows` and name it in a Feature. The Workflows page lists the ones your repo lacks, each with a **Copy JSON** button ([Templates](ui.md#templates)).
+To use one, copy its entry into `factory.json`'s [`workflows`](reference/factory-json.md#workflows) and name it in a Feature. The Workflows page lists the ones your repo lacks, each with a **Copy JSON** button ([Templates](ui.md#templates)).
 
 Each has a one-line `description`, which `/nightjar:feature` reads to suggest one. Only `security` sets its own `model` (`opus`); the rest build on your repo's defaults.
 
@@ -224,7 +224,7 @@ Every build already ends with the [Review](configure.md#review). `code-review` d
 - **It reads the Feature as one change.** It catches two Tickets that named one thing twice, or wrote the same helper twice.
 - **It is a second opinion.** It runs on `opus` while Tickets build on `sonnet` by default, as a different model finds different issues. If your Tickets build on `opus`, give it another model.
 
-If your repo has its own review skill, such as `/code-review`, name it in the `review` prompt. Then run `nightjar doctor` to check that a headless Session loads it.
+If your repo has its own review skill, such as `/code-review`, name it in the `review` prompt. Then run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check that a headless Session loads it.
 
 ### `design-review` needs the running app
 
@@ -237,13 +237,13 @@ If your repo has its own review skill, such as `/code-review`, name it in the `r
 
 Change `serve` to the command that starts your app, and `capture.paths` to the screens worth a screenshot. Add `capture.changed` with your UI's globs, so a Feature that changes no screen takes none.
 
-It works on macOS. On Linux and WSL2 its Steps may not reach the app, and `nightjar doctor` warns about it. Then `critique` judges the screens from their code alone. To use a design skill such as Impeccable instead of the inline prompts, see the [example below](#serve-the-app-and-reach-localhost).
+It works on macOS. On Linux and WSL2 its Steps may not reach the app, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns about it. Then `critique` judges the screens from their code alone. To use a design skill such as Impeccable instead of the inline prompts, see the [example below](#serve-the-app-and-reach-localhost).
 
-Nightjar's own `factory.json` gives `design-review` a `capture` of `/`, `/features/264` and `/sessions/dev` (routes `npm run ui:dev` serves), with `changed` set to `src/ui*.ts` and `scripts/ui-dev*.ts`. It also sets `defaultWorkflow` to `release`, a Workflow with the same `serve` and `capture`, the prompt `Build the Ticket as it asks.` and one Step, `changelog`, so any Feature that changes the page gets screenshots in its draft's Evidence, and every Feature gets its entry in `CHANGELOG.md`. `design-review` ends with the same `changelog` Step. `ui-evidence` is the same Workflow without Steps, for a Feature that picks it.
+Nightjar's own `factory.json` gives `design-review` a `capture` of `/`, `/features/264` and `/sessions/dev` (routes `npm run ui:dev` serves), with `changed` set to `src/ui*.ts` and `scripts/ui-dev*.ts`. It also sets [`defaultWorkflow`](reference/factory-json.md#defaultworkflow) to `release`, a Workflow with the same `serve` and `capture`, the prompt `Build the Ticket as it asks.` and one Step, `changelog`, so any Feature that changes the page gets screenshots in its draft's Evidence, and every Feature gets its entry in `CHANGELOG.md`. `design-review` ends with the same `changelog` Step. `ui-evidence` is the same Workflow without Steps, for a Feature that picks it.
 
 ### Put several in one Workflow
 
-A Feature picks one Workflow. To run several recipes on every Feature, copy their Steps into one Workflow's `steps` and make it your `defaultWorkflow`. Steps run in the order listed. One order that works:
+A Feature picks one Workflow. To run several recipes on every Feature, copy their Steps into one Workflow's `steps` and make it your [`defaultWorkflow`](reference/factory-json.md#defaultworkflow). Steps run in the order listed. One order that works:
 
 1. `gaps`, `cover` (tests), so what follows runs under the new tests;
 2. `simplify`;
@@ -299,7 +299,7 @@ A Step has:
 | Key | What it does |
 | --- | --- |
 | `name`, `prompt` | The Step's name, used in its commit and the pull request; and what the agent is told. The prompt may name a skill, such as `/impeccable critique`. |
-| `description` | Optional. What the Step does, for a person. `nightjar ui` shows it; the agent never sees it. |
+| `description` | Optional. What the Step does, for a person. [`nightjar ui`](reference/cli.md#nightjar-ui) shows it; the agent never sees it. |
 | `point` | `afterEachTicket` runs after each Ticket is built and checked. `afterAllTickets` runs once, after every Ticket is built, with the whole Feature's diff. |
 | `model`, `effort` | The Step's own; else the [Workflow's](#a-workflows-model-and-effort); else the repo's. `--model` and `--effort` win. |
 | `budgetUsd` | The most one run of the Step may cost; a Ticket's budget when left out. |
@@ -317,7 +317,7 @@ How a Step runs:
 
 Steps share one notes folder, `.factory/notes/` in the worktree, which is never committed. It is the only way to pass findings from one Step to the next.
 
-Run `nightjar doctor` after you name a `/skill` in a prompt. It checks that a headless Session loads it. A missing skill stops only the Features on that Workflow.
+Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) after you name a `/skill` in a prompt. It checks that a headless Session loads it. A missing skill stops only the Features on that Workflow.
 
 ## Helpers: a Session's own help
 
@@ -325,7 +325,7 @@ A **Helper** is a named piece of work a Session hands off, with its own instruct
 
 Nightjar ships one, `nightjar-session:check-reader`. It reads a red check's saved output and answers with the failing tests and the likely cause, on the smallest model. A Step can name it in its prompt. Nightjar also offers it to a fix round, a Quick round or a Pull-check fix when the check's output was too long to show whole. The Pull-check fix saves each failed job's log under `.factory/check/pull/` for it.
 
-To add your own, put an `agents/` folder of Helper definitions in a plugin that `factory.json`'s `plugins` lists. A Helper's name starts with its plugin's (`<plugin>:<helper>`), so yours never replace Nightjar's.
+To add your own, put an `agents/` folder of Helper definitions in a plugin that `factory.json`'s [`plugins`](reference/factory-json.md#plugins) lists. A Helper's name starts with its plugin's (`<plugin>:<helper>`), so yours never replace Nightjar's.
 
 Helpers reach every building Session: a Ticket's build and its rounds, Steps, and Feedback, Review, Pull-check and Conflict fix rounds. The Preflight, the Review, the Retro, the Survey and the judge of Takes load none, so the branch under review has no say in how it is reviewed.
 
@@ -344,7 +344,7 @@ A Workflow can give its Tickets **Takes**: Nightjar builds each Ticket several t
 }
 ```
 
-- It applies to every Ticket on that Workflow. To use it everywhere, set it on your `defaultWorkflow`.
+- It applies to every Ticket on that Workflow. To use it everywhere, set it on your [`defaultWorkflow`](reference/factory-json.md#defaultworkflow).
 - A Ticket's own `**Takes:**` line wins; `**Takes:** 1` opts out.
 - A Ticket with a `**Model:**` line builds every Take on that model.
 - A Workflow with `"output": "note"` can't have Takes.
@@ -361,7 +361,7 @@ A Step cannot stop a Feature: if it fails, the draft still opens. So a scan that
 }
 ```
 
-A finding then fails the check like a failing test. The fix rounds work on it. If it stays red, the run stops and the Feature gets `needs-info` with what failed. Steps' changes go through the same check, so a Step can't bring a finding in either.
+A finding then fails the check like a failing test. The fix rounds work on it. If it stays red, the run stops and the Feature gets [`needs-info`](reference/signals.md) with what failed. Steps' changes go through the same check, so a Step can't bring a finding in either.
 
 Nightjar runs the check itself, outside the sandbox, so a scanner there can reach the network for its advisories.
 
@@ -369,7 +369,7 @@ Nightjar runs the check itself, outside the sandbox, so a scanner there can reac
 
 A Step's `prompt` that starts with `@` is a path to a Markdown file from the repo's root, such as `"prompt": "@factory/steps/design-review.md"`. Nightjar reads it from the Feature's worktree when the Step runs, so a Feature can change it.
 
-A path outside the repo is refused when `factory.json` loads. A missing file leaves the Step not done, and `nightjar doctor` reports it. Keep the files in `factory/steps/`, not `.factory/`, which holds run output.
+A path outside the repo is refused when `factory.json` loads. A missing file leaves the Step not done, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) reports it. Keep the files in `factory/steps/`, not `.factory/`, which holds run output.
 
 ## A Workflow's own prompt
 
@@ -408,11 +408,11 @@ Effort is picked the same way, on its own.
 
 The Review, its rounds, the judge of Takes, the Preflight and the Retro never use the Workflow's model. They use `review` or `preflight` settings, else the repo's.
 
-To check, `nightjar create --dry-run` prints the model and effort (`on the Workflow security, on opus at high`). The [Workflows page](ui.md#the-workflows-page) shows them as **Runs on**, and the draft's `## Workflow` section names them.
+To check, [`nightjar create --dry-run`](reference/cli.md#nightjar-create) prints the model and effort (`on the Workflow security, on opus at high`). The [Workflows page](ui.md#the-workflows-page) shows them as **Runs on**, and the draft's `## Workflow` section names them.
 
 ## Findings, not code: `output: "note"`
 
-With `output: "note"`, as `exploration` has, each Ticket's Session may write only under `docs/research/`. A Session that writes no note is handed back. Once built, the draft holds the note and the Feature gets `ready-for-human`, so you read it and close the Feature or follow up.
+With `output: "note"`, as `exploration` has, each Ticket's Session may write only under `docs/research/`. A Session that writes no note is handed back. Once built, the draft holds the note and the Feature gets [`ready-for-human`](reference/signals.md), so you read it and close the Feature or follow up.
 
 A note Workflow can't have Steps, since a Step can edit code anywhere.
 
@@ -420,7 +420,7 @@ A note Workflow can't have Steps, since a Step can edit code anywhere.
 
 A Workflow can start your app for its Steps:
 
-- `serve`: a command started in the worktree before the Steps and stopped after. It reads its port from `ports.env`, so `ports` is required.
+- `serve`: a command started in the worktree before the Steps and stopped after. It reads its port from [`ports.env`](reference/factory-json.md#portsenv), so `ports` is required.
 - `localNetwork`: lets its Steps reach localhost and nothing else.
 - `allowedCommands` and `allowedTools`: what its Steps may use besides the usual.
 
@@ -465,7 +465,7 @@ What `localNetwork` does depends on the machine:
 | Machine | What `localNetwork` does |
 | --- | --- |
 | macOS | Commands reach localhost, including `serve`, and nothing else. The example above works here. |
-| Linux, WSL2 | A sandboxed command has its own loopback, so it may not reach `serve`. `nightjar doctor` warns about it. |
+| Linux, WSL2 | A sandboxed command has its own loopback, so it may not reach `serve`. [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns about it. |
 | WSL1, native Windows | Claude Code cannot sandbox here, so Nightjar builds nothing. |
 
 ## Screenshots as Evidence: `capture`
@@ -494,7 +494,7 @@ A Workflow with `serve` can add `capture`: Nightjar screenshots the running app,
 | `capture.viewports` | Screen sizes, each a `name` and a `width` and `height` from 200 to 4000. Left out: `desktop` (1280×800) and `phone` (390×844). |
 | `capture.changed` | Globs for your UI files. Nightjar captures only when the branch changes one. Left out, every build captures; `[]` is refused. |
 
-**What it needs.** Chrome or Chromium on the machine: `CHROME_PATH`, else the usual names on the PATH, else Chrome's usual place on macOS. `nightjar doctor` warns when it finds none. Nightjar takes the screenshots itself, outside the sandbox. A `capture` with no `serve`, or on a note Workflow, is refused.
+**What it needs.** Chrome or Chromium on the machine: `CHROME_PATH`, else the usual names on the PATH, else Chrome's usual place on macOS. [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns when it finds none. Nightjar takes the screenshots itself, outside the sandbox. A `capture` with no `serve`, or on a note Workflow, is refused.
 
 **What it captures.** Each Ticket's Session may name up to 5 pages that show its acceptance criteria. Nightjar keeps them as `Factory-Page:` trailers on the Ticket's commit. After the Steps and before the Review, Nightjar opens `capture.paths`, then the named pages, up to 12 in all, each at every viewport. Each page gets 30 seconds. It only captures a complete Feature: every Ticket built, the check green, the run not paused.
 

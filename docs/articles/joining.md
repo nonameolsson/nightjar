@@ -34,7 +34,7 @@ Someone on your team already set up Nightjar, so `factory.json` is committed. He
 
 - **You only build your own Features.** Nightjar builds Features assigned to the person who runs it. A teammate's Features with the Go are theirs; your run leaves them alone.
 - **Your spend is your own.** Nightjar bills the Claude plan of whoever runs it, and the daily limit is per person.
-- **Change `factory.json` like any code.** It is shared, so open a pull request for it. Run `nightjar doctor` before you commit.
+- **Change `factory.json` like any code.** It is shared, so open a pull request for it. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) before you commit.
 - **Old issues are safe.** Nightjar ignores every issue until a person gives it the Go, so nothing already in the Tracker gets built by accident.
 
 More detail: [Onboard a repo](onboard.md).
