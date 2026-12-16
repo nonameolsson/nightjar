@@ -8719,6 +8719,102 @@ describe('a pull request’s facts on every view', () => {
 	});
 });
 
+describe('the Fleet and a Feature the Tracker shows closed', () => {
+	const failed = (feature: string, folder = root) => {
+		fileLogbook(folder).write({
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'b',
+			base: 'main',
+			workflow: null,
+			feature,
+			at: new Date(at.getTime() - 120_000).toISOString()
+		});
+		fileLogbook(folder).write({
+			kind: 'fault',
+			place: 'while building',
+			why: 'no',
+			passing: false,
+			feature,
+			at: new Date(at.getTime() - 60_000).toISOString()
+		});
+	};
+	const lists = (
+		closed: ReadonlyMap<string, boolean>,
+		fault: TrackerLists['fault']
+	): TrackerLists => ({
+		last: {
+			queue: [],
+			waiting: [],
+			trackerCannotList: false,
+			shelf: { features: [], total: 0 },
+			person: 'ann',
+			at: at.toISOString(),
+			closed
+		},
+		fault
+	});
+	const fleet = (tracker: TrackerLists) =>
+		renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			tracker
+		).split('<div class="fleet">')[1] ?? '';
+
+	it('lists a Failed Feature until the Tracker says it is closed, and keeps it where the last read failed', () => {
+		failed('1');
+		failed('2');
+		const closed = new Map([
+			['1', true],
+			['2', false]
+		]);
+		const page = fleet(lists(closed, null));
+		expect(page).not.toContain('data-feature="1"');
+		expect(page).toContain('data-feature="2"');
+		const stale = fleet(lists(closed, { at: at.toISOString(), why: 'gh is signed out' }));
+		expect(stale).toContain('data-feature="1"');
+		expect(stale).toContain('data-feature="2"');
+	});
+
+	it('drops a closed Feature of another repo too, as every repo shares the Home repo’s Tracker', () => {
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-ui-other-'));
+		try {
+			failed('3', other);
+			failed('4', other);
+			const closed = new Map([
+				['3', true],
+				['4', false]
+			]);
+			const draw = (tracker: TrackerLists) =>
+				renderPanels(
+					root,
+					readFactory(root, { alive: () => true, now: () => at }),
+					NO_LINKS,
+					tracker,
+					false,
+					undefined,
+					undefined,
+					{
+						repos: [
+							{ name: 'o/app', root },
+							{ name: 'o/other', root: other }
+						],
+						now: at,
+						alive: () => true
+					}
+				).split('<div class="fleet">')[1] ?? '';
+			const page = draw(lists(closed, null));
+			expect(page).not.toContain('data-repo="o/other" data-feature="3"');
+			expect(page).toContain('data-repo="o/other" data-feature="4"');
+			const stale = draw(lists(closed, { at: at.toISOString(), why: 'gh is signed out' }));
+			expect(stale).toContain('data-repo="o/other" data-feature="3"');
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
+	});
+});
+
 describe('the "Waits on Feature" line on the Board’s cards', () => {
 	// the Shelf's #1, the Queue's #2 and #4 (which a build has claimed), and Waiting on you's #3, as the Tracker read them
 	const lists = (blocking?: ReadonlyMap<string, readonly string[]>): TrackerLists => ({
