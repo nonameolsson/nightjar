@@ -17,6 +17,7 @@ import {
 import { CHECK_OUTPUT, QUICK_OUTPUT, runCheck } from './check.js';
 import { checkMachine, Refusal, type Ready } from './checks.js';
 import { codingAgent } from './coding-agent.js';
+import type { AlertmanagerFetch } from './alertmanager.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import type { GhRunner } from './github/api.js';
 import type { Ask } from './ask.js';
@@ -156,6 +157,8 @@ export interface Host {
 	readonly request?: AzureDevOpsRequest;
 	// runs every `gh` call; a spec passes a fake GitHub
 	readonly gh?: GhRunner;
+	// reads Alertmanager for `nightjar intake` and `nightjar doctor`; fetch unless a spec passes a fake Alertmanager
+	readonly alertmanager?: AlertmanagerFetch;
 	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's unless a spec passes its own
 	readonly appClock?: () => number;
 	// where init's questions are put; standard input unless a spec passes its own
@@ -268,7 +271,7 @@ export async function runNightjar(
 	}
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };
 	if (args.mode === 'doctor') {
-		const { cwd, request, gh, appClock } = host;
+		const { cwd, request, gh, appClock, alertmanager } = host;
 		if (args.feature !== undefined) {
 			return runFeatureDoctor({
 				feature: args.feature,
@@ -286,6 +289,7 @@ export async function runNightjar(
 			cwd,
 			...(request ? { request } : {}),
 			...(gh ? { gh } : {}),
+			...(alertmanager ? { alertmanager } : {}),
 			...(appClock ? { appClock } : {})
 		});
 	}

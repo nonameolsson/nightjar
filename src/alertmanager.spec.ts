@@ -4,6 +4,7 @@ import {
 	ALERTS_KEPT,
 	alertGroupKey,
 	alertGroupPayload,
+	alertGroupSummary,
 	readAlertGroups,
 	type AlertGroup,
 	type AlertmanagerReader
@@ -124,6 +125,21 @@ const group = (over: Partial<AlertGroup> = {}): AlertGroup => ({
 	labels: { namespace: 'shop', alertname: 'KubePodCrashLooping' },
 	alerts: [],
 	...over
+});
+
+describe('alertGroupSummary', () => {
+	it('lists the group labels sorted by name, with the alert count', () => {
+		expect(alertGroupSummary(group())).toBe(
+			'alertname=KubePodCrashLooping, namespace=shop (0 alerts)'
+		);
+	});
+
+	it('says so for a group with no labels, and keeps a label value to one line', () => {
+		expect(alertGroupSummary(group({ labels: {} }))).toBe('(no group labels) (0 alerts)');
+		expect(alertGroupSummary(group({ labels: { alertname: 'a\nb' } }))).toBe(
+			'alertname=a b (0 alerts)'
+		);
+	});
 });
 
 describe('alertGroupKey', () => {

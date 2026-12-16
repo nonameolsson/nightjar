@@ -157,6 +157,18 @@ export function alertGroupKey(group: Pick<AlertGroup, 'receiver' | 'labels'>): s
 		.replace(/[&<>]/g, (c) => HTML[c] ?? c);
 }
 
+// A group as `doctor` lists it: its labels sorted by name, as `alertname=KubePodCrashLooping, namespace=shop`, and its alert count, on one line. Alertmanager's text is cut to one line, as a key is.
+export function alertGroupSummary(group: Pick<AlertGroup, 'labels' | 'alerts'>): string {
+	const labels = Object.entries(group.labels)
+		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+		.map(([name, value]) => `${name}=${value}`)
+		.join(', ');
+	const count = group.alerts.length;
+	return `${labels === '' ? '(no group labels)' : labels} (${String(count)} alert${count === 1 ? '' : 's'})`
+		.replace(UNSAFE, ' ')
+		.replace(/\s+/g, ' ');
+}
+
 // A short id of a group for intake's log, which holds nothing of the payload: the start of the key's SHA-256.
 export const groupId = (key: string): string =>
 	`group-${createHash('sha256').update(key).digest('hex').slice(0, 16)}`;

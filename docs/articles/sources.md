@@ -130,6 +130,15 @@ Set it up once through Grafana:
 2. In Grafana, under Administration, Service accounts, add a service account with the **Viewer** role, and add a token to it. Viewer reads alerts and nothing more.
 3. Put the token in the variable `tokenEnv` names, where intake runs: `GRAFANA_TOKEN=... nightjar intake`. It is sent as a bearer token, and never written to `factory.json`, the log or a Feature.
 4. Copy the `exploration` Workflow into `workflows` in `factory.json`, from the [Workflows page](workflows.md). The shipped `alertmanager` template names it, and intake refuses to start without it.
+5. Run `nightjar doctor`, with the token variable set. It reads Alertmanager once and lists the alert groups the Source takes now, each by its labels and its alert count, so you can tune `receiver` and `matchers` before a Feature is made. It also prints the Source's next read, and says whether its template is in shape. It writes nothing, and never prints the token.
+
+```text
+  ok    Source cluster: alertmanager at https://grafana.example.com/api/alertmanager/abc123, next read 2026-11-03 12:05, template alertmanager is in shape
+        1 group match now:
+          alertname=KubePodCrashLooping, namespace=shop (3 alerts)
+```
+
+When no group fires that the Source takes, `doctor` says `none match now`. It fails the Source, with the reason, when the token variable is not set, when Alertmanager refuses the token (401 or 403: check the token and that its Grafana service account has the Viewer role), when Alertmanager cannot be reached, or when its answer is not a list of alert groups.
 
 ### What intake makes
 
@@ -143,7 +152,7 @@ Neither line changes a Signal or closes the Feature, whether it waits, has the G
 
 The Feature carries the group's receiver and labels, and up to 10 of its alerts: their labels, annotations, start time, rule link and fingerprint. It counts the alerts left out. The shipped `alertmanager` template titles it with the alert name and namespace (`{{ labels.alertname }}`, `{{ labels.namespace }}`). Its one Ticket asks for findings, not a fix: the likely causes, what to check outside the repo, and whether a code change here would help. For a repo whose alerts are code bugs, point `template` at your own template that asks for a fix.
 
-A read that fails is printed and written to `.factory/intake.log` as `read failed`, with why: Alertmanager unreachable, the token refused, or an answer that is not a list of groups. It touches no Feature, and intake reads again at the next due time. Intake refuses to start while the `tokenEnv` variable is not set, and `nightjar doctor` fails the Source. Both print its next read.
+A read that fails is printed and written to `.factory/intake.log` as `read failed`, with why: Alertmanager unreachable, the token refused, or an answer that is not a list of groups. It touches no Feature, and intake reads again at the next due time. Intake refuses to start while the `tokenEnv` variable is not set, and `nightjar doctor` fails the Source. Both print its next read. `doctor` also lists the groups the Source takes now (step 5 above).
 
 ### Choose the alerts a repo takes
 

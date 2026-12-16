@@ -9,6 +9,12 @@ import {
 	profileEnv,
 	withKeychainToken
 } from './account.js';
+import {
+	alertGroupSummary,
+	readAlertGroups,
+	type AlertGroup,
+	type AlertmanagerFetch
+} from './alertmanager.js';
 import { apiKeyProblem } from './args.js';
 import { sectionLine } from './agent-file.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
@@ -86,6 +92,8 @@ export interface CheckOptions {
 	readonly skills?: LoadedSkills;
 	// the clock a schedule's next due time is counted from; a spec passes its own
 	readonly now?: () => Date;
+	// what reaches Alertmanager when an alertmanager Source is read; fetch unless a spec passes its FakeAlertmanager's
+	readonly alertmanager?: AlertmanagerFetch;
 	// what the sandbox check reads of the machine
 	readonly os: Os;
 }
@@ -855,18 +863,50 @@ const sourcesCheck = check({
 					"a botPulls Source reads the open pull requests through the Code host's botPulls, which this Code host lacks (docs/custom-adapters.md)"
 				);
 			}
-			lines.push(sourceLine(said, source, faults, o));
+			// one read of the groups the Source takes now, which writes nothing; with no token there is nothing to read with
+			let groups: readonly AlertGroup[] | null = null;
+			const token = source.tokenEnv === undefined ? '' : (o.env[source.tokenEnv] ?? '');
+			if (source.type === 'alertmanager' && token !== '') {
+				const read = await readAlertGroups(
+					{
+						url: source.url ?? '',
+						token,
+						...(source.receiver === undefined ? {} : { receiver: source.receiver }),
+						...(source.matchers === undefined ? {} : { matchers: source.matchers })
+					},
+					o.alertmanager
+				);
+				if (read.ok) groups = read.groups;
+				else faults.push(read.why);
+			}
+			lines.push(sourceLine(said, source, faults, o, groups));
 		}
 		return { lines };
 	}
 });
+
+// the most groups doctor lists by name
+const GROUPS_LISTED = 20;
+
+// What an alertmanager Source takes now, one group to a line.
+function groupsDetail(groups: readonly AlertGroup[]): string {
+	if (groups.length === 0) return 'none match now';
+	const listed = groups.slice(0, GROUPS_LISTED).map((g) => `  ${alertGroupSummary(g)}`);
+	const more = groups.length - listed.length;
+	return [
+		`${String(groups.length)} group${groups.length === 1 ? '' : 's'} match now:`,
+		...listed,
+		...(more > 0 ? [`  and ${String(more)} more`] : [])
+	].join('\n');
+}
 
 // The line of one Source: its faults, or what it is and when a schedule is next due.
 function sourceLine(
 	said: Pick<Line, 'name' | 'summary' | 'source'>,
 	source: NonNullable<Config['sources']>[string],
 	faults: readonly string[],
-	o: CheckOptions
+	o: CheckOptions,
+	groups: readonly AlertGroup[] | null
 ): Line {
 	const all = [...faults];
 	if (source.type === 'webhook' || source.type === 'sentry') {
@@ -908,7 +948,7 @@ function sourceLine(
 		return {
 			...said,
 			status: 'ok',
-			detail: `alertmanager at ${source.url ?? ''}, next read ${when}, template ${source.template} is in shape${go}`
+			detail: `alertmanager at ${source.url ?? ''}, next read ${when}, template ${source.template} is in shape${go}${groups === null ? '' : `\n${groupsDetail(groups)}`}`
 		};
 	}
 	return {
