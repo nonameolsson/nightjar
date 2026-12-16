@@ -75,7 +75,7 @@ Then take [`needs-info`](reference/signals.md#needs-info) off, put [`ready-for-a
 
 Nothing in the Feature is wrong, and you need not do anything yet: Nightjar tries it again by itself. A build that stops on a **passing fault** (the network, a service that is overloaded or unreachable) gets the Go back, a Status note that says **Paused** until its next try, and a comment that names the fault and the time. It takes the Feature again on its own, 5 and then 15 minutes later, three tries in all.
 
-In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your move**. **Running** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
+In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your move**. **Building** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
 
 If the third try stops on a passing fault too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run [`nightjar 42`](reference/cli.md#nightjar-build); to stop the retries, take the Go off.
 

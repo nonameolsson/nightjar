@@ -27,22 +27,14 @@ export function sinceText(since: number, now: number): string {
 	return `since ${then.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
 }
 
-// What Done holds, in words: the pull requests opened and those merged; nothing when neither. `yours` of the opened ones sit in Your move, not in Done's rows, so they are said after the rest, and the band's count, of its rows alone, agrees with what it shows.
-export function doneText(opened: number, merged: number, yours = 0): string {
+// What Done holds, in words: the cards it shows, the pull requests opened and those merged; nothing when neither. A pull request that sits in Your move has no card here, so it is no part of these counts: the band names it by its id, in a line of its own.
+export function doneText(opened: number, merged: number): string {
 	const parts: string[] = [];
-	const here = opened - yours;
 	// no helper function: the page runs this function's own source, where a bundler's name wrapper is undefined
-	if (here > 0)
-		parts.push(`${String(here)} ${here === 1 ? 'pull request' : 'pull requests'} opened`);
+	if (opened > 0)
+		parts.push(`${String(opened)} ${opened === 1 ? 'pull request' : 'pull requests'} opened`);
 	if (merged > 0) parts.push(`${String(merged)} merged`);
-	const said = parts.join(', ');
-	if (yours === 0) return said;
-	// the pull requests that ask the person for more sit in Your move, so the band's count leaves them out and its line says where they are
-	const more =
-		said === ''
-			? `${String(yours)} ${yours === 1 ? 'pull request' : 'pull requests'} opened, in Your move`
-			: `${String(yours)} more opened, in Your move`;
-	return said === '' ? more : `${said}; ${more}`;
+	return parts.join(', ');
 }
 
 // The tab's title: the count of Features waiting on the person first, so a pinned tab says it, then the repo.

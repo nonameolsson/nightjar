@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CAUSE_FAMILIES, CAUSES } from './cause.js';
+import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { VIEWS } from './ui-views.js';
 import { SHEETS, STYLE } from './ui-style.js';
 
@@ -349,6 +350,104 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('draws a Build’s state as a line glyph and Merged as a bare check, so a filled shape says a Standing and no Standing wears the “you” disc', () => {
+		const rule = (selector: string) =>
+			STYLE.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+		// the glyph is a mask on the mark's ::before, so the box keeps the latest Build's underline on its ::after
+		expect(rule('.bmark::before')).toContain('mask: var(--glyph) center / 100% 100% no-repeat;');
+		const glyphs = Object.keys(BUILD_STATE_WORDS).map((state) => {
+			const line = rule(`.bmark[data-bstate="${state}"]`);
+			// a Standing is told by a gradient, a clip or a turn; a Build's mark by its stroke
+			expect(line, state).not.toMatch(/gradient|clip-path|rotate\(|border/);
+			return /--glyph: (url\("data:image\/svg\+xml,[^"]*"\))/.exec(line)?.[1];
+		});
+		expect(glyphs.every((g) => g !== undefined)).toBe(true);
+		expect(new Set(glyphs).size).toBe(Object.keys(BUILD_STATE_WORDS).length);
+		// the latest Build's mark is underlined in Ink, never ringed: a ringed cross is the red Pull checks fact's silhouette
+		expect(STYLE).not.toMatch(/\[data-last\][^{]*\.bmark \{[^}]*outline/);
+		expect(STYLE).toMatch(
+			/\.fleet \.buildrun \[data-last\] \.bmark::after, [^{]*\{[^}]*background: var\(--ink\);[^}]*height: 1\.5px;/
+		);
+		// Merged's mark everywhere a Standing is drawn is one check in Ink, not a disc: each in its own page's sheet, after that sheet's disc, so it outranks the disc at equal weight
+		const merged: [check: string, disc: string, sheet: string][] = [
+			['.mat[data-state="merged"] .tab::before', '.tab::before', 'cards'],
+			['tr:is([data-group="merged"], [data-state="merged"]) .gm', '.gm', 'cards'],
+			[
+				'.band .entry.merged .now .label::before',
+				'.band .entry:is(.pull, .merged) .now .label::before',
+				'today'
+			],
+			[
+				'.overview section#merged > h2::before',
+				'.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2::before',
+				'overview'
+			],
+			['.stage[data-shape="merged"] .shape', '.shape', 'measures'],
+			['.track .here.merged .tm', '.track .here .tm', 'drawer'],
+			['.prk.merged', '.prk', 'fleet']
+		];
+		for (const [selector, disc, sheet] of merged) {
+			const css = readFileSync(new URL(`./styles/${sheet}.css`, import.meta.url), 'utf8');
+			const check = css.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+			expect(check, selector).toContain(
+				'background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,'
+			);
+			expect(check, selector).toContain("%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E");
+			expect(check, selector).not.toContain('circle');
+			const at = STYLE.indexOf(`\n${disc} {`);
+			expect(at, disc).toBeGreaterThanOrEqual(0);
+			expect(STYLE.indexOf(check), selector).toBeGreaterThan(at);
+		}
+		expect(STYLE).not.toMatch(/\.prk\.merged \{[^}]*border-radius: 50%/);
+		// a draft is a folded page and a published pull request a flag, each a mask of its own, never a dashed ring or a rounded square
+		const draft = rule('.prk.draft');
+		const published = rule('.prk.published');
+		expect(draft).toContain('background: var(--gray); border: 0; border-radius: 0; mask: url(');
+		expect(published).toContain(
+			'background: var(--built); border: 0; border-radius: 0; mask: url('
+		);
+		expect(draft).not.toMatch(/dashed|50%/);
+		expect(draft).not.toBe(published);
+		expect(rule('.mover.you .mv')).toContain('background: var(--ink); border-radius: 50%;');
+	});
+
+	it('lists every Build state once in DESIGN.md’s Marks table, with a shape that no other mark has, and Merged’s check apart from the “you” disc', () => {
+		const design = readFileSync(new URL('../DESIGN.md', import.meta.url), 'utf8');
+		const rows = design
+			.split('\n')
+			.filter((l) => /^\| .* \|$/.test(l) && !l.startsWith('| ---') && !l.startsWith('| Mark |'))
+			.map((l) =>
+				l
+					.split('|')
+					.slice(1, -1)
+					.map((c) => c.trim())
+			);
+		const shape = (mark: string, kind: string) =>
+			rows.filter(([m, k]) => m === mark && k === kind).map(([, , s]) => s);
+		const others = (kind: string) => rows.filter(([, k]) => k !== kind).map(([, , s]) => s);
+		const builds = Object.values(BUILD_STATE_WORDS).map((word) => shape(word, 'Build'));
+		for (const found of builds) expect(found).toHaveLength(1);
+		const buildShapes = builds.map(([s]) => s);
+		expect(new Set(buildShapes).size).toBe(buildShapes.length);
+		// each Build state's shape differs from every Standing, mover, Ticket, trouble and pull request mark
+		for (const s of buildShapes) expect(others('Build')).not.toContain(s);
+		expect(shape('Merged', 'Standing')).toEqual(['bare check']);
+		expect(shape('you', 'Mover')).toEqual(['filled disc']);
+		expect(shape('Merged', 'Pull request')).toEqual(shape('Merged', 'Standing'));
+		// a draft and a published pull request share no shape with any other mark: not Queue's rounded square, not a Ticket not started's dashed ring
+		for (const kind of ['Draft', 'Published']) {
+			const [own] = shape(kind, 'Pull request');
+			expect(own, kind).toBeDefined();
+			expect(
+				rows.filter(([m, k]) => !(m === kind && k === 'Pull request')).map(([, , s]) => s),
+				kind
+			).not.toContain(own);
+		}
+		// every Standing has its row
+		for (const word of ['Shelf', 'Queue', 'Building', 'Waiting on you', 'Pull request', 'Merged'])
+			expect(shape(word, 'Standing'), word).toHaveLength(1);
+	});
+
 	it('sets a pull request’s facts that stand in the way on their hue’s wash in Ink, the mark in the hue, and gives each Standing’s head row in the Table its own mark', () => {
 		expect(STYLE).toMatch(
 			/^\.pf:is\(\.cf, \.red, \.ask\) \{ --f: var\(--fault\); background: color-mix\(in oklab, var\(--f\) var\(--wash-strong\), var\(--bg\)\);[^}]*color: var\(--ink\);/m
@@ -398,7 +497,7 @@ describe('the page stylesheet', () => {
 		);
 	});
 
-	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
+	it('leaves Done’s Tickets and cost split to the Board, so Building starts sooner', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'
 		);
@@ -589,7 +688,7 @@ describe('the page stylesheet', () => {
 			/^button\.stat \{[^}]*border: 1px solid var\(--line\);[^}]*border-radius: 9999px;/m
 		);
 		expect(STYLE).not.toMatch(/button\.stat b \{[^}]*underline/);
-		expect(STYLE).toMatch(/^button\.stat\.need b \{[^}]*font-size: var\(--text-xl\);/m);
+		expect(STYLE).toMatch(/^button\.stat\.look b \{[^}]*font-size: var\(--text-xl\);/m);
 		expect(STYLE).toMatch(/^\.fleetstrip \.spend ul \{[^}]*position: absolute;/m);
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toContain('button.stat,');
@@ -620,7 +719,7 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.fleet tr\.fline td\.col-title \.whys \{ display: none; \}/m);
 	});
 
-	it('draws no coloured left edge on a Board, Running or Done row, as DESIGN.md forbids one', () => {
+	it('draws no coloured left edge on a Board, Building or Done row, as DESIGN.md forbids one', () => {
 		expect(STYLE).not.toMatch(/inset \d+px 0 0 var\(--h\)/);
 		expect(STYLE).toMatch(
 			/^\.mat\[data-state\] \.entry, [^{]*\{[^}]*border: 1px solid var\(--line\);/m

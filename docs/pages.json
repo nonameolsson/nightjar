@@ -271,6 +271,7 @@
 		"the-fleet",
 		"the-health-strip-and-filters",
 		"what-a-line-shows",
+		"what-each-build-state-leads-to",
 		"what-the-page-says-about-a-press",
 		"why-a-build-ended-and-what-to-do"
 	],
@@ -721,12 +722,15 @@
 		"troubleshooting"
 	],
 	"ui": [
+		"a-card-with-an-open-pull-request-outside-pull-request",
 		"a-features-page-copy-case-file",
 		"a-pull-request-row",
 		"a-waiting-on-you-card",
+		"building",
 		"changelog",
 		"done-today",
 		"its-marks",
+		"last-build",
 		"measures",
 		"nightjar-ui",
 		"running",

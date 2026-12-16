@@ -135,9 +135,11 @@ describe('a page of the Handbook', () => {
 		const got = handbookPage(book, 'ui', '/#board');
 		expect(got.status).toBe(200);
 		expect(got.title).toBe('nightjar: nightjar ui');
-		expect(got.main).toContain(
-			'<article class="prose"><h1 id="nightjar-ui"><code>nightjar ui</code></h1>'
+		expect(got.main).toMatch(
+			/<article class="prose"[^>]*><h1 id="nightjar-ui"><code>nightjar ui<\/code><\/h1>/
 		);
+		// docs/redirects.json moves the old Running heading to Building
+		expect(got.main).toMatch(/data-moved-anchors="[^"]*&#34;running&#34;:&#34;[^"]*#building&#34;/);
 		expect(got.main).toContain('href="/handbook/phone?from=%2F%23board"');
 		expect(got.main).toContain(
 			'href="https://github.com/nonameolsson/nightjar/blob/main/docs/adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md" target="_blank" rel="noreferrer noopener"'

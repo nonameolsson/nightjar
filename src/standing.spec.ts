@@ -5,11 +5,14 @@ import {
 	draftsOf,
 	moverOf,
 	NO_HISTORY,
+	offBoardOf,
+	STANDING_REASONS,
 	standingOf,
 	type BuildEnd,
 	type History,
 	type PullFact,
-	type StandingInput
+	type StandingInput,
+	type StandingReason
 } from './standing.js';
 
 const at = (minute: number) => `2026-10-30T08:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -52,6 +55,7 @@ describe('standingOf', () => {
 	it('says in words that the reason is not known for a failed last build that gives none, so it still counts as failed', () => {
 		expect(standingOf(input({ history: { last: ended('failed'), pull: null } }))).toEqual({
 			standing: 'waiting',
+			because: 'lastFailed',
 			next: 'you',
 			failed: 'the reason is not known'
 		});
@@ -60,11 +64,13 @@ describe('standingOf', () => {
 	it('puts a failed last build with no Signal in Waiting on you, and with the Go in the Queue, saying it failed', () => {
 		expect(standingOf(input({ history: failed }))).toEqual({
 			standing: 'waiting',
+			because: 'lastFailed',
 			next: 'you',
 			failed: 'check red'
 		});
 		expect(standingOf(input({ signal: 'go', history: failed }))).toEqual({
 			standing: 'queue',
+			because: 'go',
 			next: 'nightjar',
 			failed: 'check red'
 		});
@@ -77,16 +83,19 @@ describe('standingOf', () => {
 		const paused: History = { last: ended('paused', 'limit'), pull: null };
 		expect(standingOf(input({ signal: 'go', history: paused }))).toEqual({
 			standing: 'queue',
+			because: 'go',
 			next: 'nightjar'
 		});
 		expect(standingOf(input({ signal: 'go', history: paused, pause: { until: null } }))).toEqual({
 			standing: 'queue',
+			because: 'go',
 			next: 'nightjar',
 			paused: { until: null }
 		});
 		const pause = { until: at(50) };
 		expect(standingOf(input({ signal: 'go', history: paused, pause }))).toEqual({
 			standing: 'queue',
+			because: 'go',
 			next: 'nightjar',
 			paused: { until: at(50) }
 		});
@@ -95,6 +104,7 @@ describe('standingOf', () => {
 	it('puts a draft with no Signal and no Slot in Pull request, since it opened, its state unknown', () => {
 		expect(standingOf(input({ history: draft }))).toEqual({
 			standing: 'pull',
+			because: 'logbookOnly',
 			next: 'you',
 			since: at(10),
 			pull: { url: 'https://code.example/pull/9', at: at(10), state: 'unknown' }
@@ -111,6 +121,7 @@ describe('standingOf', () => {
 		});
 		expect(standingOf(input({ history: { last: stopped, pull: null } }))).toEqual({
 			standing: 'shelf',
+			because: 'noSignal',
 			next: 'you',
 			stopped: true
 		});
@@ -163,6 +174,7 @@ describe('standingOf with what the Code host says of the pull request', () => {
 	it('puts an open pull request in Pull request, since it opened, whatever the Logbook says', () => {
 		expect(standingOf(input({ pull: open, now }))).toEqual({
 			standing: 'pull',
+			because: 'openDraft',
 			next: 'you',
 			since: at(10),
 			pull: { url, at: at(10), state: 'open' }
@@ -181,6 +193,7 @@ describe('standingOf with what the Code host says of the pull request', () => {
 		// a Signal the Shelf leaves out, or a Feature closed while its pull request stays open: the Code host gives a Feature an open pull request only when it is the person's
 		expect(standingOf(input({ pull: open, listed: false, now }))).toEqual({
 			standing: 'pull',
+			because: 'unlistedOpen',
 			next: 'you',
 			since: at(10),
 			pull: { url, at: at(10), state: 'open' }
@@ -207,6 +220,7 @@ describe('standingOf with what the Code host says of the pull request', () => {
 	it('puts a Feature with needs info or needs a person in Pull request while the Code host says its pull request is open, waiting on the person', () => {
 		expect(standingOf(input({ pull: open, signal: 'waiting', now }))).toEqual({
 			standing: 'pull',
+			because: 'signalOpen',
 			next: 'you',
 			since: at(10),
 			waitsOnYou: true,
@@ -226,6 +240,7 @@ describe('standingOf with what the Code host says of the pull request', () => {
 	it('puts a pull request merged in the last 7 days in Merged, since it merged', () => {
 		expect(standingOf(input({ pull: merged(3), now }))).toEqual({
 			standing: 'merged',
+			because: 'merged',
 			since: daysAgo(3),
 			pull: { url, at: daysAgo(3), state: 'merged' }
 		});
@@ -253,12 +268,75 @@ describe('standingOf with what the Code host says of the pull request', () => {
 	it('sends a Feature whose pull request closed unmerged back to the Shelf, saying so', () => {
 		expect(standingOf(input({ pull: closed, history: draft, now }))).toEqual({
 			standing: 'shelf',
+			because: 'closedPull',
 			next: 'you',
 			pull: { url, at: draft.pull?.at, state: 'closed' }
 		});
 		expect(stands({ pull: closed, listed: false })).toBeNull();
 		// with the Go again it is a Feature in the Queue like any other
 		expect(stands({ pull: closed, signal: 'go' })).toBe('queue');
+	});
+});
+
+describe('which rule placed a Feature, and why one is on no Mat', () => {
+	const now = '2026-11-10T09:00:00.000Z';
+	const daysAgo = (days: number) =>
+		new Date(Date.parse(now) - days * 24 * 60 * 60_000).toISOString();
+	const url = 'https://code.example/pull/9';
+	const open: PullFact = { state: 'open', url, at: at(10) };
+	const because = (over: Partial<StandingInput>) => standingOf(input({ now, ...over }))?.because;
+	const off = (over: Partial<StandingInput>) => offBoardOf(input({ now, ...over }));
+
+	it('names a rule for every Standing it answers, one per way a Feature stands there', () => {
+		const cases: readonly [StandingReason, Partial<StandingInput>][] = [
+			['held', { held: at(30), signal: 'waiting' }],
+			['stranded', { stranded: { startedAt: at(5), reason: 'killed' }, history: draft }],
+			['signal', { signal: 'waiting', history: draft }],
+			['lastFailed', { history: failed }],
+			['go', { signal: 'go', history: failed }],
+			['unlistedOpen', { pull: open, listed: false }],
+			['signalOpen', { pull: open, signal: 'waiting' }],
+			['openDraft', { pull: { ...open, draft: true } }],
+			// an open pull request the Code host does not say is published is the draft Nightjar opened
+			['openDraft', { pull: open }],
+			['openPublished', { pull: { ...open, draft: false } }],
+			['logbookOnly', { history: draft }],
+			['merged', { pull: { state: 'merged', url, at: daysAgo(3) }, listed: false }],
+			['noSignal', {}],
+			['closedPull', { pull: { state: 'closed', url }, history: draft }]
+		];
+		for (const [reason, over] of cases) expect(because(over), reason).toBe(reason);
+		expect(new Set(cases.map(([reason]) => reason))).toEqual(new Set(STANDING_REASONS));
+	});
+
+	it('says why a Feature it leaves off the Board is there: an old merge with its date, the whole lists holding it nowhere, or lists it cannot read', () => {
+		const old = daysAgo(8);
+		expect(off({ pull: { state: 'merged', url, at: old }, listed: false })).toEqual({
+			standing: null,
+			because: 'mergedLongAgo',
+			at: old
+		});
+		expect(off({ pull: { state: 'merged', url, at: old }, listed: undefined })).toMatchObject({
+			because: 'mergedLongAgo'
+		});
+		expect(off({ listed: false, history: failed })).toEqual({
+			standing: null,
+			because: 'unlisted'
+		});
+		expect(off({ listed: false, pull: { state: 'closed', url } })).toMatchObject({
+			because: 'unlisted'
+		});
+		expect(off({ listed: undefined })).toEqual({ standing: null, because: 'unknown' });
+		expect(off({ listed: undefined, history: { last: ended('handedBack'), pull: null } })).toEqual({
+			standing: null,
+			because: 'unknown'
+		});
+	});
+
+	it('answers no off-Board reason for a Feature the rule places', () => {
+		expect(off({})).toBeNull();
+		expect(off({ pull: open, listed: false })).toBeNull();
+		expect(off({ pull: { state: 'merged', url, at: daysAgo(8) }, listed: true })).toBeNull();
 	});
 });
 

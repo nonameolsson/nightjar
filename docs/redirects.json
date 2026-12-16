@@ -25,5 +25,10 @@
 			"context-and-results": "articles/logbook.md#a-sessions-page",
 			"unreadable-lines": "articles/logbook.md"
 		}
+	},
+	"ui": {
+		"anchors": {
+			"running": "articles/ui.md#building"
+		}
 	}
 }

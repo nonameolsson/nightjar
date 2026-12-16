@@ -1,4 +1,4 @@
-// The counts of the sidebar of `nightjar ui`: Today's Your move and the Fleet's need you, as the page and each event draw them, and as a page of its own shows them as of its request.
+// The counts of the sidebar of `nightjar ui`: Today's Your move and the Fleet's to look at, as the page and each event draw them, and as a page of its own shows them as of its request.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -132,7 +132,7 @@ const headerMoves = (panels: string) =>
 const bandMoves = (panels: string) =>
 	/<h2 id="band-yours">Your move<\/h2><i class="tally">(\d+)<\/i>/.exec(panels)?.[1];
 const stripNeed = (panels: string) =>
-	/data-stat="needyou"[^>]*><span>need you<\/span> <b>(?:<i[^>]*><\/i>)?(\d+)<\/b>/.exec(
+	/data-stat="lookat"[^>]*><span>to look at<\/span> <b>(?:<i[^>]*><\/i>)?(\d+)<\/b>/.exec(
 		panels
 	)?.[1];
 
@@ -152,13 +152,13 @@ describe('the counts of the sidebar, as an event draws them', () => {
 		});
 	});
 
-	it('count the Fleet by the need you number the health strip shows, as a plain number without Today’s amber diamond, with words for a screen reader and the same words as its tooltip', () => {
+	it('count the Fleet by the to look at number the health strip shows, as a plain number without Today’s amber diamond, with words for a screen reader and the same words as its tooltip', () => {
 		failedBuild('8');
 		const panels = panelsNow();
 		const need = stripNeed(panels);
 		expect(need).toBe('1');
 		expect(slotOf(partOf(panels), 'fleet')).toEqual({
-			heard: ', 1 need you',
+			heard: ', 1 to look at',
 			seen: '1',
 			hidden: 'true',
 			mark: null,
@@ -166,7 +166,7 @@ describe('the counts of the sidebar, as an event draws them', () => {
 		});
 		// each count says what it counts on hover, and the Fleet's is Muted, so Today's and the Fleet's side by side are told apart
 		expect(partOf(panels)).toContain(
-			'<span class="cnt plain" aria-hidden="true" title="1 need you">'
+			'<span class="cnt plain" aria-hidden="true" title="1 to look at">'
 		);
 	});
 
@@ -192,13 +192,13 @@ describe('the counts of the sidebar, as an event draws them', () => {
 
 describe('the counts of the sidebar, on a page of its own', () => {
 	const links = () => linksFor(root, null);
-	const COUNTS: SideCounts = { moves: 3, need: 2 };
+	const COUNTS: SideCounts = { moves: 3, look: 2 };
 	const nav = (page: string) => /<nav class="side"[^>]*>.*?<\/nav>/s.exec(page)?.[0] ?? '';
 
 	it('name each count on its entry for a screen reader, as the entry’s words and then the count', () => {
 		const side = nav(noSessionPage('s-404', links(), COUNTS));
 		expect(slotOf(side, 'today')).toMatchObject({ heard: ', 3 waiting on you', seen: '3' });
-		expect(slotOf(side, 'fleet')).toMatchObject({ heard: ', 2 need you', seen: '2' });
+		expect(slotOf(side, 'fleet')).toMatchObject({ heard: ', 2 to look at', seen: '2' });
 		// the counts sit on the Today and Fleet entries, whose words come first
 		expect(side).toMatch(/<a href="\/#today" data-view="today">Today<span data-count="today">/);
 		expect(side).toMatch(/<a href="\/#fleet" data-view="fleet">Fleet<span data-count="fleet">/);

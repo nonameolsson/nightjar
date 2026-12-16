@@ -1,7 +1,7 @@
 // the filters, the opened Features and the switch that opens them all, as local storage keeps them
 type FleetState = {
 	states: string[];
-	need: boolean;
+	look: boolean;
 	range: string;
 	repo: string;
 	feature: string;
@@ -94,7 +94,7 @@ let fleetFocus: { line: string; action: string; next: string | null } | { notice
 	null;
 let fleetState: FleetState = {
 	states: [],
-	need: false,
+	look: false,
 	range: 'any',
 	repo: '',
 	feature: '',
@@ -114,7 +114,7 @@ try {
 		const range = field('range');
 		fleetState = {
 			states: texts(field('states')).filter((s) => FLEET_STATES.includes(s)),
-			need: field('need') === true,
+			look: field('look') === true,
 			range: typeof range === 'string' && Object.hasOwn(FLEET_RANGES, range) ? range : 'any',
 			repo: text(field('repo')),
 			feature: text(field('feature')),
@@ -170,11 +170,11 @@ function applyFleet() {
 			saveFleet();
 		}
 	}
-	// the strip's switches look alike, so they add up alike: a line shows when it is any pressed switch's (it needs you, or its latest Build's state is one pressed), and every line shows with none pressed
-	const switched = fleetState.states.length > 0 || fleetState.need;
+	// the strip's switches look alike, so they add up alike: a line shows when it is any pressed switch's (it is to look at, or its latest Build's state is one pressed), and every line shows with none pressed
+	const switched = fleetState.states.length > 0 || fleetState.look;
 	const picked = (d: DOMStringMap) =>
 		!switched ||
-		(fleetState.need && d.need !== undefined) ||
+		(fleetState.look && d.look !== undefined) ||
 		(d.lstate !== undefined && fleetState.states.includes(d.lstate));
 	// a Feature whose latest Build is in a Slot, or waiting for one, is current, so no range hides it
 	const shows = (d: DOMStringMap) =>
@@ -221,7 +221,7 @@ function applyFleet() {
 		g.hidden = fleetState.sweep !== '' && g.dataset.sweepgrid !== fleetState.sweep;
 	const filtered =
 		fleetState.states.length > 0 ||
-		fleetState.need ||
+		fleetState.look ||
 		fleetState.range !== 'any' ||
 		fleetState.repo !== '' ||
 		fleetState.feature !== '' ||
@@ -251,8 +251,8 @@ function applyFleet() {
 		const words = fleetState.all ? FLEET_ALL.hide : FLEET_ALL.show;
 		if (b.textContent !== words) b.textContent = words;
 	}
-	for (const b of document.querySelectorAll<HTMLElement>('button[data-fneed]'))
-		on(b, fleetState.need);
+	for (const b of document.querySelectorAll<HTMLElement>('button[data-flook]'))
+		on(b, fleetState.look);
 	showFleetResults();
 	if (fleetArmed !== null) showArmed();
 	seeLeft();
@@ -604,21 +604,21 @@ function fleetClick(t: Element | null): boolean {
 	const chip = t && t.closest<HTMLElement>('[data-fchip]');
 	const opener = t && t.closest<HTMLElement>('[data-fopen]');
 	const all = t && t.closest('[data-fall]');
-	const need = t && t.closest('[data-fneed]');
+	const look = t && t.closest('[data-flook]');
 	const clear = t && t.closest('[data-fclear]');
 	if (clear) {
 		fleetState = {
 			...fleetState,
 			states: [],
-			need: false,
+			look: false,
 			range: 'any',
 			repo: '',
 			feature: '',
 			base: '',
 			sweep: ''
 		};
-	} else if (need) {
-		fleetState = { ...fleetState, need: !fleetState.need };
+	} else if (look) {
+		fleetState = { ...fleetState, look: !fleetState.look };
 	} else if (chip) {
 		// the selector holds the attribute, so it is there
 		const s = chip.dataset.fchip ?? '';
