@@ -282,6 +282,8 @@ export async function readUpcoming(
 	];
 	// the Queue, Waiting on you and the Shelf list open Features alone, so a Feature on one is never asked about
 	const openOnLists = new Set([...listed, ...(shelf?.features ?? []).map((f) => f.id)]);
+	// and one a list shows is open now: a closed answer `memory` held for it is stale, so a Feature reopened and then taken off the lists is asked about again and not dropped
+	for (const id of openOnLists) memory.delete(id);
 	const [counts, taken, blocking, closed] = await Promise.all([
 		countsOf(tracker, [...queue, ...waiting]),
 		takenOf(

@@ -483,6 +483,21 @@ describe('the closed answers listsFrom remembers', () => {
 		await read([], ['31']);
 		expect(asked).toEqual(['31', '31', '31']);
 	});
+
+	it('forgets a closed answer once a list shows the Feature open, so it is asked about again when it leaves the lists', async () => {
+		const { fake, asked, read } = setup();
+		expect((await read([], ['31'])).closed?.get('31')).toBe(true);
+		// reopened with the Go for ann: on the Queue, so open and not asked about
+		const item = fake.items.get('31');
+		if (item === undefined) throw new Error('no #31');
+		fake.items.set('31', { ...item, open: true, assignees: ['ann'], signals: ['go'] });
+		expect((await read([], ['31'])).closed?.get('31')).toBeUndefined();
+		expect(asked).toEqual(['31']);
+		// the Go taken off, still open, within the hour: asked again, and open
+		fake.items.set('31', { ...item, open: true });
+		expect((await read([], ['31'])).closed?.get('31')).toBe(false);
+		expect(asked).toEqual(['31', '31']);
+	});
 });
 
 describe('openOnce', () => {

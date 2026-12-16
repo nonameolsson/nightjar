@@ -19,6 +19,7 @@ import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src
 import { MERGED_DAYS } from '../src/standing.js';
 import { SURVEY_USD } from '../src/survey.js';
 import { UI_PORT } from '../src/ui.js';
+import { CLOSED_RECHECK_MS } from '../src/ui-tracker.js';
 
 const ARTICLES = 'docs/articles';
 
@@ -42,6 +43,9 @@ const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
 ).join(' and then ');
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
 const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
+// How long the page trusts a closed issue, as fleet.md says it: "an hour", else in minutes
+const recheck =
+	CLOSED_RECHECK_MS === 60 * 60_000 ? 'an hour' : `${String(CLOSED_RECHECK_MS / 60_000)} minutes`;
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default an Article quotes: the Article, the constant, and the words it quotes it in.
@@ -98,6 +102,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`($${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} by default)`
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
+	[
+		'fleet.md',
+		'CLOSED_RECHECK_MS',
+		`asks the Tracker about it again after ${recheck}, so an issue you reopen returns to the Fleet within about ${recheck}`
+	],
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],
 	[
 		'limits.md',
