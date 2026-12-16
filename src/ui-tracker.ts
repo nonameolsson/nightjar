@@ -128,6 +128,8 @@ export interface Upcoming {
 	readonly taken?: ReadonlyMap<ItemId, Taken>;
 	// the Blocking Features each Feature of the Queue, Waiting on you, the Shelf and the open pull requests waits on, by its id and each once, as the Blocking Features reader (src/blocking-features.ts) found them; a Feature that waits on none, or whose Tickets could not be read, is left out. Absent when there is none, when the page holds no Tracker and Code host whole, and in a hand-made read.
 	readonly blocking?: ReadonlyMap<ItemId, readonly ItemId[]>;
+	// whether the Tracker shows each Feature the read asked about as closed (as completed or as not planned): true closed, false open. A Feature the Tracker could not say is left out, so the page can tell "open" from "cannot tell". Absent when none was asked about, and in a hand-made read.
+	readonly closed?: ReadonlyMap<ItemId, boolean>;
 }
 
 // A Feature as the Tracker shows it to the page, when a run took it and left it: its title with the Signals and the Status note `strandedOf` judges.
@@ -199,11 +201,37 @@ async function takenOf(
 	return taken;
 }
 
-// One read of the lists. Ticket counts are a nicety: a fault there leaves each count unknown, never the lists unread. `candidates` are the Features a run took on this machine and left unended, whose Tracker standing `taken` gives.
+// How many Features' Tracker standing the page reads at once to learn which are closed
+const CLOSED_READS = 4;
+
+// Whether the Tracker shows each of `ids` as closed, read a few at a time. Like the counts, a nicety: a Feature whose standing cannot be read is left out, as is every Feature when the Tracker has no `standing`.
+async function closedOf(
+	tracker: ReadingTracker,
+	ids: readonly ItemId[]
+): Promise<Map<ItemId, boolean>> {
+	const found = new Map<ItemId, boolean>();
+	const { standing } = tracker;
+	if (standing === undefined || ids.length === 0) return found;
+	let next = 0;
+	const worker = async () => {
+		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
+			try {
+				found.set(id, (await standing.call(tracker, id)).closed === true);
+			} catch {
+				// left out: the page cannot tell whether it is open
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(CLOSED_READS, ids.length) }, worker));
+	return found;
+}
+
+// One read of the lists. Ticket counts are a nicety: a fault there leaves each count unknown, never the lists unread. `candidates` are the Features a run took on this machine and left unended, whose Tracker standing `taken` gives. `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the Fleet lists until the Tracker shows them closed (`closed`); one the lists below hold is open, so it is not asked about.
 export async function readUpcoming(
 	page: PageTracker,
 	now: () => Date,
-	candidates: readonly ItemId[] = []
+	candidates: readonly ItemId[] = [],
+	ended: readonly ItemId[] = []
 ): Promise<Upcoming> {
 	const { tracker, person } = page;
 	const [features, waitingOn, shelf, pulls] = await Promise.all([
@@ -234,7 +262,9 @@ export async function readUpcoming(
 			...pulls.keys()
 		])
 	];
-	const [counts, taken, blocking] = await Promise.all([
+	// the Queue, Waiting on you and the Shelf list open Features alone, so a Feature on one is never asked about
+	const openOnLists = new Set([...listed, ...(shelf?.features ?? []).map((f) => f.id)]);
+	const [counts, taken, blocking, closed] = await Promise.all([
 		countsOf(tracker, [...queue, ...waiting]),
 		takenOf(
 			tracker,
@@ -242,7 +272,11 @@ export async function readUpcoming(
 			candidates.filter((id) => !listed.has(id)),
 			now
 		),
-		blockingOf(page.hosts, subjects)
+		blockingOf(page.hosts, subjects),
+		closedOf(
+			tracker,
+			[...new Set(ended)].filter((id) => !openOnLists.has(id))
+		)
 	]);
 	// left out when the Tracker cannot count, as the run writes it
 	const withCount = <T extends { readonly id: ItemId }>(item: T): T =>
@@ -259,7 +293,8 @@ export async function readUpcoming(
 		person,
 		at: now().toISOString(),
 		...(taken.size === 0 ? {} : { taken }),
-		...(blocking.size === 0 ? {} : { blocking })
+		...(blocking.size === 0 ? {} : { blocking }),
+		...(closed.size === 0 ? {} : { closed })
 	};
 }
 
@@ -422,8 +457,8 @@ export function openOnce<P>(open: () => Promise<P>): () => Promise<P> {
 export function listsFrom(
 	page: () => Promise<PageTracker>,
 	now: () => Date = () => new Date()
-): (candidates?: readonly ItemId[]) => Promise<Upcoming> {
-	return async (candidates) => readUpcoming(await page(), now, candidates);
+): (candidates?: readonly ItemId[], ended?: readonly ItemId[]) => Promise<Upcoming> {
+	return async (candidates, ended) => readUpcoming(await page(), now, candidates, ended);
 }
 
 // The Tracker and the Code host a Feature's Case file reads, through the Tracker `page` gives, the one the lists read; a page that holds neither says so as a read that failed. A fault that opens the Tracker passes on to the Case file, which says it could not read.
@@ -562,10 +597,12 @@ function sweepCodeHosts(
 }
 
 export interface WatchOptions {
-	// reads the lists; `candidates` are the Features a run took here and left unended, from `strayed`
-	readonly read: (candidates: readonly ItemId[]) => Promise<Upcoming>;
+	// reads the lists; `candidates` are the Features a run took here and left unended, from `strayed`; `ended` the Features whose latest Build here Failed, was Handed back or was Stopped, from `endedHere`
+	readonly read: (candidates: readonly ItemId[], ended: readonly ItemId[]) => Promise<Upcoming>;
 	// the Features a run took on this machine and left unended, asked at each read; none when left out
 	readonly strayed?: () => readonly ItemId[];
+	// the Features whose latest Build here Failed, was Handed back or was Stopped, asked at each read so the Tracker says which are closed; none when left out
+	readonly endedHere?: () => readonly ItemId[];
 	// told after each read, whether it went well or not
 	readonly changed: () => void;
 	// calls `tick` every `ms` and gives back how to stop; setInterval unless a spec passes its own
@@ -597,7 +634,7 @@ export function watchTracker(o: WatchOptions): TrackerWatch {
 	const tick = () => {
 		if (inFlight !== null || stopped) return;
 		inFlight = Promise.resolve()
-			.then(() => o.read(o.strayed?.() ?? []))
+			.then(() => o.read(o.strayed?.() ?? [], o.endedHere?.() ?? []))
 			.then(
 				(last) => {
 					lists = { last, fault: null };

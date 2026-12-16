@@ -15,9 +15,11 @@ import type { Standing } from './standing.js';
 import {
 	DEFAULT_FLEET_LIMITS,
 	fleetPanel,
+	needYouByRepo,
 	needYouOf,
 	stampHtml,
 	stampText,
+	type FleetInput,
 	type FleetRepo
 } from './ui-fleet.js';
 import type { SweepRead } from './ui-sweeps.js';
@@ -1484,5 +1486,176 @@ describe('the Fleet’s Sweeps fault', () => {
 		expect(note?.[0]).toContain(
 			'title="gh could not list the Sweeps: Get &#34;https://api.github.com'
 		);
+	});
+});
+
+describe('a Feature closed on the Tracker', () => {
+	const now = new Date(Date.UTC(2026, 9, 30, 12, 0));
+	const build = (feature: string, state: Build['state']): Build => ({
+		feature,
+		title: `Feature ${feature}`,
+		kind: 'build',
+		state,
+		nth: 1,
+		startedAt: new Date(Date.UTC(2026, 9, 30, 11, 0)).toISOString(),
+		durationMs: 60_000,
+		costUsd: 1,
+		base: 'main',
+		branch: null,
+		lastStep: null,
+		reason: 'why',
+		pullUrl: null,
+		lastActivityAt: null,
+		sessionUsd: null,
+		capUsd: null
+	});
+	const words = {
+		shelf: 'Shelf',
+		queue: 'Queue',
+		building: 'Building',
+		waiting: 'Waiting on you',
+		pull: 'Pull request',
+		merged: 'Merged'
+	} as const;
+	// one repo whose Tracker answers `closed` for the Features it names: true closed, false open, none where it cannot tell
+	// `closed` left out, the repo has no closedOf at all
+	const input = (builds: Build[], closed?: Record<string, boolean>): FleetInput => ({
+		repos: [
+			{
+				name: 'o/app',
+				root: null,
+				home: true,
+				problem: null,
+				compare: () => null,
+				builds,
+				spentTodayUsd: 0,
+				standingOf: () => null,
+				...(closed === undefined ? {} : { closedOf: (f: string) => closed[f] })
+			}
+		],
+		standingWords: words,
+		links: NO_LINKS,
+		now,
+		limits: DEFAULT_FLEET_LIMITS
+	});
+	const lines = (page: string) => page.split('<tr class="fline" ').length - 1;
+	const needYou = (page: string) =>
+		/data-stat="needyou"[^>]*>.*?<b>(?:<i[^>]*><\/i>)?(\d+)<\/b>/.exec(page)?.[1];
+
+	it('leaves the Fleet when its latest Build Failed, and no longer counts toward need you', () => {
+		const given = input([build('1', 'failed'), build('2', 'failed')], { '1': true, '2': false });
+		const page = String(fleetPanel(given));
+		expect(page).not.toContain('data-feature="1"');
+		expect(page).toContain('data-feature="2"');
+		expect(lines(page)).toBe(1);
+		expect(needYou(page)).toBe('1');
+		expect(needYouOf(given)).toBe(1);
+		expect(needYouByRepo(given).get('o/app')).toBe(1);
+	});
+
+	it('leaves the Fleet when its latest Build was Handed back, or Stopped', () => {
+		const given = input([build('1', 'handedBack'), build('2', 'stopped')], {
+			'1': true,
+			'2': true
+		});
+		const page = String(fleetPanel(given));
+		expect(lines(page)).toBe(0);
+		expect(page).toContain('Nothing in play');
+		expect(needYou(page)).toBe('0');
+		expect(needYouOf(given)).toBe(0);
+		expect(needYouByRepo(given).size).toBe(0);
+	});
+
+	it('stays while it is building, queued or paused, so the person can still Stop it', () => {
+		const given = input([build('1', 'building'), build('2', 'queued'), build('3', 'paused')], {
+			'1': true,
+			'2': true,
+			'3': true
+		});
+		const page = String(fleetPanel(given));
+		for (const f of ['1', '2', '3']) expect(page).toContain(`data-feature="${f}"`);
+		expect(lines(page)).toBe(3);
+	});
+
+	it('stays where the page cannot tell whether it is open, as it does without the Tracker’s word', () => {
+		const given = input([build('1', 'failed'), build('2', 'handedBack')], { '2': false });
+		const page = String(fleetPanel(given));
+		expect(lines(page)).toBe(2);
+		expect(needYou(page)).toBe('2');
+		// a repo that names no closedOf at all cannot tell either
+		const blind = input([build('1', 'failed'), build('2', 'handedBack')]);
+		expect(lines(String(fleetPanel(blind)))).toBe(2);
+		expect(needYouOf(blind)).toBe(2);
+	});
+});
+
+describe('the Fleet over the Tracker, for a Feature closed on it', () => {
+	// the Tracker the page reads, asked as the page asks it: the Features the lists hold, and the Features whose latest Build ended here
+	const reads = (mine: FakeTracker) => (candidates: readonly string[], ended: readonly string[]) =>
+		readUpcoming({ tracker: mine, person: 'ann' }, () => at, candidates, ended);
+	const fail = (feature: string) => {
+		started(feature, 0);
+		log(feature, 12, { kind: 'fault', place: 'while building', why: 'no', passing: false });
+	};
+
+	it('drops a Feature whose issue is closed, whatever its latest Build, and keeps what is open or unknown', async () => {
+		// 20 and 22: closed, Failed and Handed back; 21: closed as not planned, Stopped
+		fail('20');
+		started('21', 0);
+		log('21', 6, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON });
+		started('22', 0);
+		log('22', 5, { kind: 'handed', to: 'human', why: 'the Preflight asked 2 questions' });
+		// 23: open but another person's, so on none of the lists; 24: the Tracker knows no such issue
+		fail('23');
+		fail('24');
+		// 25: closed while its Build runs
+		started('25', 90);
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 20
+		});
+		file.doing(building('25', null));
+		const mine = new FakeTracker('ann', () => at);
+		for (const id of ['20', '21', '22', '25'])
+			mine.add({ id, title: `Closed ${id}`, assignees: ['ann'], open: false });
+		mine.add({ id: '23', title: 'Not mine', assignees: ['bob'] });
+		await open({ tracker: reads(mine) });
+		await vi.waitFor(async () => {
+			expect(lineOf(await get(), '23')).not.toBe('');
+		});
+		const page = await get();
+		for (const f of ['20', '21', '22']) expect(lineOf(page, f)).toBe('');
+		for (const f of ['23', '24', '25']) expect(lineOf(page, f)).not.toBe('');
+		expect(page).toContain('<p class="meta">3 Features in play</p>');
+	});
+
+	it('lists a Feature again while the Tracker read fails, and as the Tracker says once it reads', async () => {
+		fail('20');
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '20', title: 'Closed 20', assignees: ['ann'], open: false });
+		let reading = true;
+		let tick = () => {};
+		await open({
+			tracker: (c, e) =>
+				reading ? reads(mine)(c, e) : Promise.reject(new Error('gh is signed out')),
+			every: (_ms, run) => {
+				tick = run;
+				return () => {};
+			}
+		});
+		await vi.waitFor(async () => {
+			expect(await get()).toContain('Nothing in play');
+		});
+		expect(lineOf(await get(), '20')).toBe('');
+		// the next read fails: the lists stay as they were, but the page can no longer say the issue is closed
+		reading = false;
+		tick();
+		await ui?.trackerRead();
+		await vi.waitFor(async () => {
+			expect(lineOf(await get(), '20')).not.toBe('');
+		});
 	});
 });

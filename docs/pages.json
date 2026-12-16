@@ -330,12 +330,14 @@
 		"compare-two-tries",
 		"context-and-results",
 		"on-a-terminal-nightjar-logbook",
+		"open-it",
 		"refused-tool-calls",
 		"the-header",
 		"the-logbook",
 		"the-timeline-and-the-pane",
 		"unreadable-lines",
 		"when-a-build-hands-a-feature-back-and-when-it-merges",
+		"when-the-logbook-is-not-enough",
 		"where-a-build-ended"
 	],
 	"many-repos": [
@@ -344,6 +346,7 @@
 		"one-feature-many-repos",
 		"one-run-for-every-repo-of-an-owner-github",
 		"one-run-many-repos-azure-repos",
+		"what-each-repo-needs",
 		"which-repo-a-feature-builds-in"
 	],
 	"mcp": [
