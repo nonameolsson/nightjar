@@ -532,6 +532,7 @@ const join = (text: string, lines: readonly string[]) =>
 
 const RepoNameSchema = z.looseObject({ name: z.string() });
 
+// The built-in Code host for a GitHub repo, through the `gh` command: draft pull requests, Pull checks and Feedback.
 export class GitHubCodeHost implements CodeHost {
 	private readonly api: GitHubApi;
 	// a finished job's failure never changes, so its log is read once

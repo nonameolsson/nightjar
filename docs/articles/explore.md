@@ -52,7 +52,10 @@ Then Nightjar takes the explore and working Signals off and throws the worktree 
 One Session of at most $3 and 20 minutes, with no fix or question rounds. Raise the caps with [`explore`](reference/factory-json.md#explore) in `factory.json`:
 
 ```json
-{ "explore": { "usd": 6, "minutes": 40, "serve": "npm run dev" } }
+{
+  "explore": { "usd": 6, "minutes": 40, "serve": "npm run dev" },
+  "ports": { "count": 1, "env": ["PORT"] }
+}
 ```
 
 [`explore.serve`](reference/factory-json.md#exploreserve) is a command Nightjar starts in the worktree first, such as a dev server, so the Session can reach it on localhost. It needs [`ports`](configure.md#ports-reserve-ports-for-a-run).

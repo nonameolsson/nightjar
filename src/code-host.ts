@@ -10,11 +10,13 @@ export interface PostedReview {
 	readonly url: string;
 }
 
+// A pull request, by its number on the Code host and its address.
 export interface Pull {
 	readonly id: number;
 	readonly url: string;
 }
 
+// A draft pull request to open: its title, its head and base branches, and its body.
 export interface DraftRequest {
 	readonly title: string;
 	readonly head: string;
@@ -73,11 +75,13 @@ export interface NightjarDraft {
 	readonly conflicts?: ConflictState;
 }
 
+// How `nightjarDrafts` lists Nightjar's drafts.
 export interface DraftsListing {
 	// list each draft's commits too, which costs the Code host a read per draft
 	readonly commits?: boolean;
 }
 
+// What a piece of Feedback is: a comment, a review with a body, or a failed check on the head commit.
 export type FeedbackKind = 'comment' | 'review' | 'check';
 
 // Something said on a pull request that a Coding agent may be asked to answer.
@@ -216,6 +220,7 @@ export interface MergedNightjarPull {
 export type EvidenceLink =
 	{ readonly file: string; readonly url: string } | { readonly file: string; readonly why: string };
 
+// Where Nightjar pushes a Feature's branch and opens its draft pull request (GLOSSARY.md: Code host). Each method is one thing the build loop asks of it; an optional one may be left out, and Nightjar skips what needs it.
 export interface CodeHost {
 	// pushes the worktree's HEAD in `folder` to `branch` on the host; a push the host refuses because it holds a secret is thrown as a SecretRefused (src/secret-refused.ts), as a Rate limit is a RateLimit; any other failure is an Error
 	push(folder: string, branch: string): Promise<void>;

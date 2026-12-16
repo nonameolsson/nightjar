@@ -82,6 +82,7 @@ const failing = (output = '1 test failed', trusted = true): Given => ({
 	trusted
 });
 
+// The cases a Code host with the optional `feedback` and `reply` meets.
 export const feedbackContract: readonly ContractCase<CodeHostHarness>[] = [
 	feedbackCase(
 		'reads line comments, conversation comments, reviews with a body and failed checks, each id prefixed with its kind',

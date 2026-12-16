@@ -42,6 +42,7 @@ const WORLD: TrackerWorld['items'] = [
 const open = async (tracker: Tracker): Promise<ItemId[]> =>
 	(await tracker.assignedFeatures(ANN)).map((f) => f.id);
 
+// The cases a Tracker with the optional `closeFeature` meets (docs/adr/0029).
 export const closeFeatureContract: readonly ContractCase<TrackerHarness>[] = [
 	closeCase(
 		'closes the Feature, so it is no longer among the open Features assigned to a person',
