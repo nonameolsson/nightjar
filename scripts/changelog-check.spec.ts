@@ -2,11 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TICKET_CHECK } from '../src/ticket-check.js';
 import { changelogCheck, excuses } from './changelog-check.js';
 
 const roots: string[] = [];
+// a spec runs as the check does, whatever check ran it: not on a Ticket's work unless it says so
+beforeEach(() => {
+	vi.stubEnv(TICKET_CHECK, '');
+});
 afterEach(() => {
+	vi.unstubAllEnvs();
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -75,6 +81,51 @@ describe('changelogCheck', () => {
 		expect(ok).toBe(false);
 		expect(message).toContain('docs/articles/run.md');
 		expect(message).toContain('`Changelog: none, <why>`');
+	});
+
+	describe('on a Ticket in a Nightjar build', () => {
+		it('passes a branch that changes an Article and no entry yet, as the changelog Step writes it later', () => {
+			const root = repo();
+			commit(root, RUN);
+			const verdict = changelogCheck(root, 'main', true);
+			expect(verdict.ok).toBe(true);
+			expect(verdict.message).toContain('changelog Step');
+		});
+
+		it('reads the mark from the environment by default', () => {
+			const root = repo();
+			commit(root, RUN);
+			expect(changelogCheck(root, 'main').ok).toBe(false);
+			vi.stubEnv(TICKET_CHECK, '1');
+			expect(changelogCheck(root, 'main').ok).toBe(true);
+		});
+
+		it('still fails an entry that adds a Version: line', () => {
+			const root = repo();
+			commit(root, {
+				...RUN,
+				'CHANGELOG.md': changelog(entry('The dust', '2026-12-06', '0.11.0'), UNRELEASED, SHIPPED)
+			});
+			const { ok, message } = changelogCheck(root, 'main', true);
+			expect(ok).toBe(false);
+			expect(message).toContain('only the release workflow writes');
+		});
+
+		it('still fails an entry that shipped at the base and is edited', () => {
+			const root = repo();
+			commit(root, {
+				'CHANGELOG.md': changelog(UNRELEASED, entry('The sweep', '2026-12-01', '0.10.0', 'Edited.'))
+			});
+			const { ok, message } = changelogCheck(root, 'main', true);
+			expect(ok).toBe(false);
+			expect(message).toContain('shipped in 0.10.0');
+		});
+
+		it('does not hold a CHANGELOG.md out of form any looser', () => {
+			const root = repo();
+			commit(root, { ...RUN, 'CHANGELOG.md': 'not a changelog\n\n## nonsense\n' });
+			expect(changelogCheck(root, 'main', true).ok).toBe(false);
+		});
 	});
 
 	it('names a changed reference Article too', () => {

@@ -70,6 +70,7 @@ import type { Session, SessionRequest } from './session.js';
 import type { Env } from './git.js';
 import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
 import { gateReport } from './gate.js';
+import { onTicket, TICKET_CHECK } from './ticket-check.js';
 import type { Choice, CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost, type FakeLineThread } from './fakes/code-host.js';
 import { fakeCapture, type FakeCapture } from './fakes/capture.js';
@@ -1047,11 +1048,11 @@ describe('reserved ports', () => {
 		for (const e of world.checkEnvs) expect(e).toMatchObject(PORTS);
 	});
 
-	it('adds nothing to the environment when none are reserved', async () => {
+	it("adds nothing to the environment when none are reserved, but the mark of a Ticket's check", async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
 		expect(world.checkEnvs.length).toBeGreaterThan(0);
-		for (const e of world.checkEnvs) expect(e).toEqual(world.env);
+		for (const e of world.checkEnvs) expect(e).toEqual({ ...world.env, [TICKET_CHECK]: '1' });
 	});
 });
 
@@ -5339,6 +5340,19 @@ describe('Workflows', () => {
 		// an afterEachTicket Step runs without the Feature's diff
 		expect(askedOf(world, 'step').map((s) => s.diff)).toEqual([undefined, undefined]);
 		expect(body(world)).toContain('- `lint` (after #2): done\n- `lint` (after #3): done');
+	});
+
+	it("marks the check of a Ticket's work, and of a Step after it, for the repo's check, and the check of an afterAllTickets Step not", async () => {
+		const world = makeWorld();
+		const lint = { name: 'lint', prompt: 'lint it', point: 'afterEachTicket' } as const;
+		const critique = { name: 'critique', prompt: 'look', point: 'afterAllTickets' } as const;
+		world.stepAgent = (req) => {
+			write(world, req.at.folder, `${req.step.name}-${req.ticket?.id ?? 'all'}.txt`);
+			return stepDone(req);
+		};
+		await buildFeature(deps(world), withFlow(world, { steps: [lint, critique] }), '1');
+		// two Tickets, each built and then linted, and then the Feature's own Step
+		expect(world.checkEnvs.map(onTicket)).toEqual([true, true, true, true, false]);
 	});
 
 	it('leaves the afterAllTickets Steps unrun while a Ticket waits, and says so', async () => {
@@ -14512,7 +14526,10 @@ describe('Quick rounds', () => {
 		expect(run.order).toEqual(['quick', 'check', 'quick', 'check']);
 		expect(world.quicks.map((q) => q.command)).toEqual([QUICK, QUICK]);
 		expect(world.quicks.map((q) => q.cwd)).toEqual(world.checks.map((c) => c.cwd));
-		expect(world.quicks.map((q) => q.env)).toEqual(world.checkEnvs);
+		// the quick command's environment is the check's, but for the mark of a Ticket's check
+		expect(world.quicks.map((q) => q.env)).toEqual(
+			world.checkEnvs.map((e) => ({ ...e, [TICKET_CHECK]: undefined }))
+		);
 		expect(askedOf(world, 'fix')).toEqual([]);
 		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
 	});

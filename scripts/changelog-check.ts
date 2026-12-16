@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readChangelog, type ChangelogEntry } from '../src/changelog.js';
 import { branchSince, git, runAsScript, tryGit, type Verdict } from './branch-base.js';
+import { onTicket } from '../src/ticket-check.js';
 import { isArticle, isReference } from './docs-check.js';
 
 const CHANGELOG = 'CHANGELOG.md';
@@ -69,7 +70,12 @@ function versionFaults(before: Read, after: Read): string[] {
 	return faults;
 }
 
-export function changelogCheck(cwd: string, against = 'origin/main'): Verdict {
+// `ticket` says the check runs on a Ticket's work in a Nightjar build (`TICKET_CHECK`, src/ticket-check.ts): the `changelog` Step writes the Feature's entry only after all Tickets, so the missing-entry fault waits for it, and the Version faults hold at once. CI and a branch built by hand get the whole check.
+export function changelogCheck(
+	cwd: string,
+	against = 'origin/main',
+	ticket = onTicket(process.env)
+): Verdict {
 	const pass = (message: string): Verdict => ({ ok: true, message: `changelog check: ${message}` });
 	const since = branchSince(cwd, against);
 	if ('nothing' in since) return pass(since.nothing);
@@ -95,7 +101,7 @@ export function changelogCheck(cwd: string, against = 'origin/main'): Verdict {
 	const lines = git(cwd, ['log', '--format=%B', `${base}..HEAD`]).split('\n');
 	const excuse = lines.find(excuses);
 	const touched = changed.includes(CHANGELOG);
-	if (articles.length > 0 && !touched && excuse === undefined) {
+	if (articles.length > 0 && !touched && excuse === undefined && !ticket) {
 		faults.push(
 			`  this branch changes ${articles.length === 1 ? 'an Article' : 'Articles'} and not ${CHANGELOG}:`,
 			...articles.map((p) => `    ${p}`),
@@ -122,6 +128,11 @@ export function changelogCheck(cwd: string, against = 'origin/main'): Verdict {
 				...faults
 			].join('\n')
 		};
+	}
+	if (articles.length > 0 && !touched && ticket && excuse === undefined) {
+		return pass(
+			'this branch changes an Article and no entry yet; the changelog Step writes it after all Tickets.'
+		);
 	}
 	if (articles.length > 0 && !touched) {
 		return pass(
