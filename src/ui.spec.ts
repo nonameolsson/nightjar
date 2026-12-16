@@ -8867,6 +8867,35 @@ describe('the Last Build line of a Feature’s card', () => {
 			'lastbuild'
 		);
 	});
+
+	it('says it on the Overview’s Building section, after the busy Slot’s Feature', () => {
+		fileLogbook(root).write({
+			at: minute(5),
+			feature: '9',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/9',
+			base: 'main',
+			workflow: null
+		});
+		status().doing({
+			kind: 'building',
+			feature: '9',
+			title: 'Nine',
+			ticket: '1',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: 'nine',
+			startedAt: minute(5),
+			tickets: [{ id: '1', title: 'Only', state: 'building' }]
+		});
+		const current = page().split('<section id="current">')[1]?.split('</section>')[0] ?? '';
+		expect(current).toContain('Nine');
+		expect(current).toContain(
+			'<span class="lastbuild"><span class="sr">Last Build: </span><a class="lb" href="/features/9?from=overview#build-1" title="Open the Logbook at the 1st Build"><i class="bmark" data-bstate="building" aria-hidden="true"></i>Building</a></span>'
+		);
+	});
 });
 
 describe('the "Waits on Feature" line on the Board’s cards', () => {

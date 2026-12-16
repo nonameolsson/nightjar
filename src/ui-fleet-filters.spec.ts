@@ -473,11 +473,15 @@ const served = async () => {
 	await open(world(), {
 		tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at)
 	});
-	return vi.waitFor(async () => {
-		const html = await get();
-		expect(html).toContain(`data-fline="${WEB} 32"`);
-		return html;
-	});
+	// each try draws the whole page and waits for the Tracker's first read, which on a busy machine (the whole suite at once) takes longer than waitFor's default second
+	return vi.waitFor(
+		async () => {
+			const html = await get();
+			expect(html).toContain(`data-fline="${WEB} 32"`);
+			return html;
+		},
+		{ timeout: 30_000, interval: 100 }
+	);
 };
 
 // every Feature, in the order the shelves draw them: app's 11 and 12, api's 21 and 22, web's 31 and 32

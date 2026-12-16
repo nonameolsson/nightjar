@@ -975,7 +975,7 @@
 			"kind": "chip",
 			"refersTo": "chip",
 			"description": "A 6px-radius chip on Paper in a Hairline; pressed it sits on Surface 3 in Ink. A Standing's chip keeps the Hairline at rest, takes its hue's wash on hover and, pressed, its strong wash and full-hue edge.",
-			"html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-st\" style=\"--h:var(--ask)\" data-on=\"true\">Waiting on you</button><button class=\"ds-chip ds-st\" style=\"--h:var(--blue)\">Building</button><button class=\"ds-chip\">Failed</button><button class=\"ds-chip\" data-on=\"true\">Completed</button></div>",
+			"html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-st\" style=\"--h:var(--ask)\" data-on=\"true\">Waiting on you</button><button class=\"ds-chip ds-st\" style=\"--h:var(--blue)\">Building</button><button class=\"ds-chip\">Failed</button><button class=\"ds-chip\" data-on=\"true\">Draft opened</button></div>",
 			"css": ".ds-chips{display:flex;flex-wrap:wrap;gap:6px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-chip{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;min-height:24px;padding:2px 12px;transition:background-color 120ms ease-out,border-color 120ms ease-out}.ds-chip:hover{background:var(--surface-2)}.ds-chip[data-on=true]{background:var(--surface-3);border-color:var(--surface-3);color:var(--ink);font-weight:500}.ds-st{color:var(--ink)}.ds-st:hover{background:color-mix(in oklab,var(--h) var(--wash),var(--bg))}.ds-st[data-on=true]{background:color-mix(in oklab,var(--h) var(--wash-strong),var(--bg));border-color:var(--h)}.ds-chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},
 		{

@@ -745,7 +745,8 @@ function ticketItems(tickets: readonly TicketProgress[], links: Links): Html {
 	);
 }
 
-function current(view: FactoryView, links: Links): Html {
+// `cards` are the Building Mat's cards, so each busy Slot's Feature names its latest Build as the Overview's other rows do
+function current(view: FactoryView, links: Links, cards: readonly FeatureCard[] = []): Html {
 	const builds = running(view) ? buildViews(view) : [];
 	const paused = pauseOf(view) !== null;
 	// one block per busy Slot, oldest first, each with the end of its own Session's Transcript
@@ -756,8 +757,11 @@ function current(view: FactoryView, links: Links): Html {
 			html`
 `
 		);
+		const card = cards.find((c) => c.id === doing.feature);
+		const last =
+			card?.lastBuild === undefined ? html`` : html` ${lastBuildHtml(card, links, 'span')}`;
 		return joinHtml([
-			html`<p>${idHtml(doing.feature, links)}${doing.title === undefined ? html`` : html` ${escape(doing.title)}`} <small><time data-since="${escape(featureStart(doing))}"></time> ${escape(dollars(costUsd))}</small></p>`,
+			html`<p>${idHtml(doing.feature, links)}${doing.title === undefined ? html`` : html` ${escape(doing.title)}`}${last} <small><time data-since="${escape(featureStart(doing))}"></time> ${escape(dollars(costUsd))}</small></p>`,
 			html`<p>${finishingText(paused)}${stepLine(doing)}</p>`,
 			progress === '' ? html`` : html`<ul>${progress}</ul>`,
 			lines === '' ? html`` : html`<pre>${lines}</pre>`
@@ -3758,7 +3762,7 @@ function drawPanels(
 			...(measures === undefined ? [] : [measuresLine(measures)]),
 			// what needs the person first, as the stacked Board (PERSON_FIRST)
 			overviewWaiting(all, lists, overviewLinks),
-			current(view, overviewLinks),
+			current(view, overviewLinks, all.building),
 			overviewPull(all, overviewLinks),
 			overviewQueue(all, lists, overviewLinks),
 			overviewShelf(all, lists, overviewLinks),
