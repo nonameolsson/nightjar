@@ -13,6 +13,14 @@ import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
 import { searchScript } from './search-dialog.js';
+import {
+	REDIRECTS,
+	REDIRECT_SCRIPT,
+	lineOf,
+	readRedirects,
+	redirectPage,
+	redirectScript
+} from './redirects.js';
 import { browserScript } from '../../src/browser-script.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import {
@@ -173,6 +181,7 @@ export function buildSite(
 			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null))
 		)
 	};
+	const moved = redirectPages(root, targets, folders);
 	// each Article's situation, as the index gives it after its link
 	const whens = new Map(
 		index.groups.flatMap((g) =>
@@ -202,6 +211,8 @@ export function buildSite(
 	return [
 		...pages,
 		changelog,
+		...moved,
+		...(moved.length === 0 ? [] : [{ path: REDIRECT_SCRIPT, html: redirectScript() }]),
 		{ path: '404.html', html: notFound() },
 		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
 		{ path: 'search.js', html: searchScript() },
@@ -209,6 +220,35 @@ export function buildSite(
 			? []
 			: [{ path: 'terms.js', html: browserScript('term-popover').source }])
 	];
+}
+
+// A page for each gone page docs/redirects.json lists (scripts/site/redirects.ts), none when there is no such file. Each target is checked as an Article's link is, and a gone page may not take the folder of a page the site has.
+function redirectPages(
+	root: string,
+	targets: ReadonlyMap<string, Target>,
+	folders: ReadonlyMap<string, string>
+): Page[] {
+	if (!existsSync(join(root, REDIRECTS))) return [];
+	const text = readFileSync(join(root, REDIRECTS), 'utf8');
+	return Object.entries(readRedirects(text)).map(([folder, r]) => {
+		const line = lineOf(text, folder);
+		const taken =
+			folders.get(folder) ?? ([PICTURES_DIR, CHANGELOG_DIR].includes(folder) ? folder : undefined);
+		if (taken !== undefined)
+			throw new ArticleError(
+				REDIRECTS,
+				line,
+				`${folder} is the page of ${taken}: a redirect is only for a page that is gone`
+			);
+		const resolve = resolver(root, REDIRECTS, folder, targets, null);
+		const anchors = Object.fromEntries(
+			Object.entries(r.anchors).map(([anchor, href]) => [
+				anchor,
+				resolve(href, lineOf(text, anchor))
+			])
+		);
+		return { path: `${folder}/index.html`, html: redirectPage(resolve(r.to, line), anchors) };
+	});
 }
 
 // The dictionary's page and the terms it defines.
