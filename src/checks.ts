@@ -94,6 +94,8 @@ export interface CheckOptions {
 	readonly now?: () => Date;
 	// what reaches Alertmanager when an alertmanager Source is read; fetch unless a spec passes its FakeAlertmanager's
 	readonly alertmanager?: AlertmanagerFetch;
+	// read each alertmanager Source's groups once, as `nightjar doctor` does; a build, which never reads a Source, leaves it off (docs/adr/0028: only intake and doctor hold the token)
+	readonly readsSources?: boolean;
 	// what the sandbox check reads of the machine
 	readonly os: Os;
 }
@@ -863,10 +865,10 @@ const sourcesCheck = check({
 					"a botPulls Source reads the open pull requests through the Code host's botPulls, which this Code host lacks (docs/custom-adapters.md)"
 				);
 			}
-			// one read of the groups the Source takes now, which writes nothing; with no token there is nothing to read with
+			// for doctor alone, one read of the groups the Source takes now, which writes nothing; with no token there is nothing to read with
 			let groups: readonly AlertGroup[] | null = null;
 			const token = source.tokenEnv === undefined ? '' : (o.env[source.tokenEnv] ?? '');
-			if (source.type === 'alertmanager' && token !== '') {
+			if (source.type === 'alertmanager' && o.readsSources === true && token !== '') {
 				const read = await readAlertGroups(
 					{
 						url: source.url ?? '',

@@ -553,7 +553,11 @@ describe('the Sources check and an alertmanager Source', () => {
 		am = new FakeAlertmanager();
 	});
 
-	async function lineOf(env: Record<string, string>, fetch: AlertmanagerFetch = am.alertmanager) {
+	async function lineOf(
+		env: Record<string, string>,
+		fetch: AlertmanagerFetch = am.alertmanager,
+		readsSources = true
+	) {
 		const config = fromPartial<Config>({
 			sources: {
 				cluster: {
@@ -572,7 +576,13 @@ describe('the Sources check and an alertmanager Source', () => {
 		});
 		const { lines } = await runChecks(
 			sourcesCheck ? [sourcesCheck] : [],
-			options({ cwd: dir, env, alertmanager: fetch, now: () => new Date(2026, 10, 3, 12, 0) }),
+			options({
+				cwd: dir,
+				env,
+				alertmanager: fetch,
+				readsSources,
+				now: () => new Date(2026, 10, 3, 12, 0)
+			}),
 			false,
 			{ root: dir, loaded: { config, rules: null } }
 		);
@@ -592,6 +602,13 @@ describe('the Sources check and an alertmanager Source', () => {
 		expect(line?.detail).toBe(
 			`${NOW}\n2 groups match now:\n  alertname=KubePodCrashLooping, namespace=shop (3 alerts)\n  alertname=KubePodCrashLooping, namespace=blog (1 alert)`
 		);
+	});
+
+	it("reads nothing for a build's checks, which leave readsSources off, and still says where it reads and when", async () => {
+		am.fire(crashLoopGroup(['api-1']));
+		const line = await lineOf(WITH_TOKEN, am.alertmanager, false);
+		expect(am.asked).toEqual([]);
+		expect(line).toMatchObject({ status: 'ok', detail: NOW });
 	});
 
 	it('says none match now, and still passes', async () => {

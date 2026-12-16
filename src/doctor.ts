@@ -87,7 +87,8 @@ export async function signalLines(adapters: Adapters): Promise<readonly Line[]> 
 }
 
 export async function runDoctor(options: Omit<CheckOptions, 'failFast'>): Promise<number> {
-	const checked = await checkMachine({ ...options, failFast: false });
+	// doctor alone reads each alertmanager Source, to list the groups it takes now
+	const checked = await checkMachine({ ...options, failFast: false, readsSources: true });
 	printLines(checked.lines);
 	if (checked.adapters !== null && checked.trackerOk) {
 		printLines(await signalLines(checked.adapters));

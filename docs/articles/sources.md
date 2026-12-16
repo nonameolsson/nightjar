@@ -138,7 +138,7 @@ Set it up once through Grafana:
           alertname=KubePodCrashLooping, namespace=shop (3 alerts)
 ```
 
-When no group fires that the Source takes, `doctor` says `none match now`. It fails the Source, with the reason, when the token variable is not set, when Alertmanager refuses the token (401 or 403: check the token and that its Grafana service account has the Viewer role), when Alertmanager cannot be reached, or when its answer is not a list of alert groups.
+When no group fires that the Source takes, `doctor` says `none match now`. It fails the Source, with the reason, when the token variable is not set or holds a space or line break inside the token, when Alertmanager refuses the token (401 or 403: check the token and that its Grafana service account has the Viewer role), when Alertmanager cannot be reached, or when its answer is not a list of alert groups.
 
 ### What intake makes
 

@@ -96,17 +96,30 @@ function refused(status: number): string {
 	return `Alertmanager answered ${String(status)}`;
 }
 
+// A token a header can carry: visible ASCII only. fetch refuses a line break, carriage return or NUL with a message that quotes the whole header, token and all, so such a token is refused here first, in words that never say it.
+const HEADER_SAFE = /^[\x21-\x7E]+$/;
+
 // The Source's firing alert groups, or why they could not be read; it never throws. Neither the token nor the answer's text is in `why`.
 export async function readAlertGroups(
 	source: AlertmanagerReader,
 	call: AlertmanagerFetch = fetchAlertmanager
 ): Promise<GroupsRead> {
+	// fetch trims a header's ends itself, so a token read with a trailing line break still reads
+	const token = source.token.trim();
+	if (!HEADER_SAFE.test(token)) {
+		return {
+			ok: false,
+			why: "the token in the Source's tokenEnv holds a space, a line break or another character a bearer token cannot; set the variable to the token alone"
+		};
+	}
+	// a fault's words never carry the token, whatever quotes it
+	const said = (fault: unknown) => why(fault).split(token).join('<token>');
 	let status: number;
 	let text: string;
 	try {
 		const res = await call(groupsUrl(source), {
 			method: 'GET',
-			headers: { accept: 'application/json', authorization: `Bearer ${source.token}` }
+			headers: { accept: 'application/json', authorization: `Bearer ${token}` }
 		});
 		status = res.status;
 		text = await res.text();
@@ -114,7 +127,7 @@ export async function readAlertGroups(
 		const cause = fault instanceof Error && fault.cause instanceof Error ? fault.cause : null;
 		return {
 			ok: false,
-			why: `could not reach Alertmanager: ${why(fault)}${cause === null ? '' : ` (${why(cause)})`}`
+			why: `could not reach Alertmanager: ${said(fault)}${cause === null ? '' : ` (${said(cause)})`}`
 		};
 	}
 	if (status !== 200) return { ok: false, why: refused(status) };

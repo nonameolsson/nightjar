@@ -101,6 +101,43 @@ describe('readAlertGroups', () => {
 		expect(JSON.stringify(got)).not.toContain('a-wrong-token');
 	});
 
+	it.each([
+		['a line break', 'glsa_abc\ndef'],
+		['a carriage return', 'glsa_abc\rdef'],
+		['a NUL', 'glsa_abc\0def'],
+		['a space', 'glsa_abc def']
+	])(
+		'refuses a token with %s inside it before it sends anything, and never says the token',
+		async (_, token) => {
+			const got = await read({ ...SOURCE, token });
+			expect(got.ok).toBe(false);
+			expect(got.ok ? '' : got.why).toContain("the token in the Source's tokenEnv holds");
+			expect(JSON.stringify(got)).not.toContain('glsa_abc');
+			expect(am.asked).toEqual([]);
+		}
+	);
+
+	it('reads with a token whose only line break ends it, as fetch trims a header', async () => {
+		am.fire(crashLoopGroup(['shop-api-1']));
+		const got = await read({ ...SOURCE, token: `${ALERTMANAGER_TOKEN}\n` });
+		expect(got.ok).toBe(true);
+		expect(am.asked[0]?.headers.authorization).toBe(`Bearer ${ALERTMANAGER_TOKEN}`);
+	});
+
+	it('keeps the token out of why when the fault that ends the read quotes it', async () => {
+		const got = await readAlertGroups(SOURCE, () =>
+			Promise.reject(
+				new TypeError('fetch failed', {
+					cause: new Error(`"Bearer ${ALERTMANAGER_TOKEN}" is an invalid header value`)
+				})
+			)
+		);
+		expect(got).toEqual({
+			ok: false,
+			why: 'could not reach Alertmanager: fetch failed ("Bearer <token>" is an invalid header value)'
+		});
+	});
+
 	it('says the url is wrong when Alertmanager has no groups there', async () => {
 		const got = await readAlertGroups(SOURCE, () =>
 			Promise.resolve({ status: 404, text: () => Promise.resolve('') })
