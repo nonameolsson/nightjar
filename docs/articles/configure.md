@@ -230,7 +230,7 @@ Only `tracker`, `codeHost`, `check` and `allowedCommands` are required. Each key
 | `preflight` | Asks whether a Feature can be built, before its first Ticket: [below](#preflight-check-before-the-first-ticket). |
 | `pullChecks` | Fixes the red CI on Nightjar's own drafts: [below](#pullchecks-fix-red-ci-on-the-drafts). |
 | `publish` | Takes a ready draft out of draft: [below](#publish-take-ready-drafts-out-of-draft). |
-| `explore` | Caps an Exploration: [Find a bug's cause](going-further.md#find-a-bugs-cause-nightjar-explore). |
+| `explore` | Caps an Exploration: [Find a bug's cause](explore.md). |
 | `survey` | Which files `nightjar survey` counts as source and tests: [Find code that is hard to change](survey.md). |
 | `workflows`, `defaultWorkflow` | Work added to the build: [Workflows](workflows.md). |
 | `sources` | What makes Features for you: [Make Features from Sources](sources.md). |

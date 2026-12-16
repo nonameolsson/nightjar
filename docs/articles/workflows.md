@@ -266,7 +266,7 @@ Some bots work on the whole repo, not one Feature. Nightjar does those jobs else
 | Moving off deprecated APIs on a schedule | A `schedule` Source with the [`weekly-deps` template](sources.md#shipped-templates) |
 | A vulnerability audit | A scanner in the [`check` command](#a-scan-that-must-pass-doesnt-go-in-a-step), with the [`deps`](#deps-and-the-network) recipe |
 | Turning alerts into issues | A `sentry` or `webhook` [Source](sources.md) |
-| Fixing failed CI checks | [`pullChecks`](going-further.md#let-nightjar-fix-its-own-red-pull-requests-pullchecks) |
+| Fixing failed CI checks | [`pullChecks`](configure.md#pullchecks-fix-red-ci-on-the-drafts) |
 | Issue triage | [`nightjar preflight`](preflight.md) |
 | A migration bot | A Feature on the [`migrate`](#migrate-move-the-code-to-a-new-library-version-or-api) Workflow |
 | A refactor finder | [`nightjar survey`](survey.md), with the [`refactor`](#refactor-change-the-structure-prove-nothing-else-changed) Workflow |

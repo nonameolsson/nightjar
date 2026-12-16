@@ -48,13 +48,15 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Measures](measures.md): you want how well the factory has worked, and what to change first
 - [The Logbook](logbook.md): you want to see what a build did, Session by Session
 - [Open the page on your phone](phone.md): you want `nightjar ui` on your phone
+- [Talk to Nightjar from Claude Code](mcp.md): you want to ask about the builds, or give the Go, in a Claude conversation
+- [Nightjar in your Claude Code status line](status-line.md): you want what Nightjar builds now in Claude Code's status line
 
 ## Go further
 
 - [Check a Feature before the Go](preflight.md): you want to know a Feature can be built before it spends
 - [Learn from failures](retro.md): you want Nightjar to propose fixes to your repo's guidance
 - [Find code that is hard to change](survey.md): you want Nightjar to propose refactors of your repo, ranked
-- [Going further](going-further.md): you want a bug's cause found, Nightjar in a Claude conversation, many repos and more
+- [Find a bug's cause](explore.md): you want Nightjar to investigate an issue and post its cause, building nothing
 
 ## Configure
 
