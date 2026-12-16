@@ -3,11 +3,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EXAMPLE_PAGES, codeBlocks, fileFaults, parseExample } from './docs-examples.js';
 
-// Pages another pull request is removing, each with the reason; left out so the two do not conflict.
-const LEFT_OUT: Readonly<Record<string, string>> = {
-	'docs/articles/going-further.md': 'being deleted in its own pull request'
-};
-
 const markdown = (path: string): string[] =>
 	statSync(path).isDirectory()
 		? readdirSync(path)
@@ -17,7 +12,7 @@ const markdown = (path: string): string[] =>
 			? [path]
 			: [];
 
-const pages = EXAMPLE_PAGES.flatMap(markdown).filter((page) => !(page in LEFT_OUT));
+const pages = EXAMPLE_PAGES.flatMap(markdown);
 
 const page = (...blocks: string[]) => `# A page\n\n${blocks.join('\n\nSome words.\n\n')}\n`;
 
