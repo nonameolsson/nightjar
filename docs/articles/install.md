@@ -52,7 +52,7 @@ The guide writes its commands as `nightjar …`; with `npx`, put `npx @nonameols
 npm i -D @nonameolsson/nightjar
 ```
 
-The plugin, its skills and its MCP server work with this install too: they run `nightjar` when it is on your `PATH`, and `npx --no-install nightjar` when it is not, which finds `node_modules/.bin` and never downloads anything ([In Claude Code](#in-claude-code)).
+The plugin, its skills and its MCP server work with this install too. `npx --no-install nightjar` finds `node_modules/.bin` and never downloads anything ([In Claude Code](#in-claude-code)).
 
 Whichever you pick, commit `factory.json`, with `.factory/` in `.gitignore` (`init` adds it when run on a terminal).
 
@@ -83,7 +83,7 @@ Start a new Claude Code session after `/plugin install`: the plugin's skills and
 
 `/nightjar:setup` drives `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)).
 
-The plugin works with a global install and with a dev dependency, so a repo that has `@nonameolsson/nightjar` in `node_modules` needs no global one. The skills run `nightjar` when `command -v nightjar` finds it, and `npx --no-install nightjar` when it does not. In a repo with a dev dependency, run the CLI yourself as `npx nightjar …`.
+The plugin works with a global install and with a dev dependency, so a repo that has `@nonameolsson/nightjar` in `node_modules` needs no global one. The skills run `nightjar` when `command -v nightjar` finds it, and `npx --no-install nightjar` when it does not. The MCP server always starts as `npx --no-install nightjar mcp`, which runs the copy in the repo's `node_modules` when there is one, even with a global install too, and the global one otherwise. In a repo with a dev dependency, run the CLI yourself as `npx nightjar …`.
 
 To install it for this repo, so the install is recorded in the repo's `.claude/settings.json` for everyone who uses it, run this in a terminal, in the repo:
 
