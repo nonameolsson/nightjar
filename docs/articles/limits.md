@@ -24,6 +24,7 @@ Each has a default, and the key that changes it: in the repo's [`factory.json`](
 | Spend and minutes per Retro | $5, 15 | none: fixed |
 | Spend and minutes per Survey | as per review: $3, 10 | `review.usd`, `review.minutes` |
 | Spend and minutes per Preflight | $1, 10 | `preflight.usd`, `preflight.minutes` |
+| Spend and minutes per Verifier | $2, 15 | `verifier.usd`, `verifier.minutes` |
 | Spend and minutes per Exploration | $3, 20 | `explore.usd`, `explore.minutes` |
 | Spend, minutes and rounds per Pull-check fix | $5, 30, 2 | `pullChecks.fixUsd`, `fixMinutes`, `fixRounds` |
 | Spend, minutes and rounds per Conflict fix | $5, 30, 2 | `conflicts.fixUsd`, `fixMinutes`, `fixRounds` |
@@ -49,9 +50,9 @@ A Passing fault is one of these:
 
 How the Tries are counted:
 
-- **Work covered.** A Ticket's build and each of its Takes, the Takes' judge, a fix round, a Quick round, a Step round, each axis of the Review, a Feedback round, a Review round, a Pull-check fix, a Conflict fix, the Preflight and the Retro.
-- **Minutes are shared.** A Ticket's build and its Takes, the Takes' judge, each axis of the Review and a Step round share their work's minutes across their Tries (`limits.ticketMinutes`, or `review.minutes` for the judge and the Review), so three Tries never run three times as long. Each Try is given the minutes left of its work, where the work has a time cap.
-- **Preflight.** It starts a retry with a quarter of `preflight.usd` left, as a Preflight costs cents, where other work needs $1.
+- **Work covered.** A Ticket's build and each of its Takes, the Takes' judge, a fix round, a Quick round, a Step round, each axis of the Review, a Feedback round, a Review round, a Pull-check fix, a Conflict fix, the Preflight, the Verifier and the Retro.
+- **Minutes are shared.** A Ticket's build and its Takes, the Takes' judge, each axis of the Review, the Verifier and a Step round share their work's minutes across their Tries (`limits.ticketMinutes`, `review.minutes` for the judge and the Review, or `verifier.minutes`), so three Tries never run three times as long. Each Try is given the minutes left of its work, where the work has a time cap.
+- **Preflight and Verifier.** Each starts a retry with a quarter of its cap left (`preflight.usd`, `verifier.usd`), as each costs cents to dollars, where other work needs $1.
 - **Each Try is its own line** in `.factory/runs.jsonl`. A fresh Session gets a new Session id each Try; one that resumes a Session resumes the same one.
 - **Pull-check and Conflict fixes** try again from the commit before the round, within their pass's `fixUsd` and `fixMinutes` (`pullChecks` or `conflicts`). A Conflict fix's Try is a new Session each time and merges the base again first. A Pull-check fix that resumes the head commit's Session resumes it again, and one that starts fresh starts a new Session each Try. The fix rounds after it resume the Session its last Try ran under.
 
@@ -82,7 +83,7 @@ A build that a passing fault stops (GitHub or the network unreachable, a service
 - Claude Code is the only Coding agent.
 - GitHub Issues and Azure DevOps Boards are the Trackers built in, and GitHub and Azure Repos the Code hosts; others are [custom Adapter modules](another-tracker.md).
 - The agent never commits, pushes, switches branches, reaches the network, or runs `gh`. Nightjar does that, and `factory.json` cannot loosen it.
-- Every Session runs in Claude Code's sandbox (Seatbelt on macOS, bubblewrap on Linux and WSL2): the Preflight, builds and their fix rounds, Steps and their fix rounds, Feedback rounds, the review, Review rounds, Pull-check fixes, the Retro and the Survey. The agent's commands reach no network at all, a Step of a `localNetwork` Workflow reaches localhost and nothing else, and no key in `factory.json` opens it further, not even a list of domains. The sandbox fails closed: a command it cannot hold does not run, and is never retried outside it. No hooks run in a Session. `setup`, the check and `serve` run outside the sandbox, by Nightjar itself. See [ADR 0005](../adr/0005-every-session-runs-in-the-sandbox-with-no-network.md).
+- Every Session runs in Claude Code's sandbox (Seatbelt on macOS, bubblewrap on Linux and WSL2): the Preflight, builds and their fix rounds, Steps and their fix rounds, Feedback rounds, the Verifier, the review, Review rounds, Pull-check fixes, the Retro and the Survey. The agent's commands reach no network at all, a Step of a `localNetwork` Workflow reaches localhost and nothing else, and no key in `factory.json` opens it further, not even a list of domains. The sandbox fails closed: a command it cannot hold does not run, and is never retried outside it. No hooks run in a Session. `setup`, the check and `serve` run outside the sandbox, by Nightjar itself. See [ADR 0005](../adr/0005-every-session-runs-in-the-sandbox-with-no-network.md).
 - One run builds one Feature at a time.
 - On Azure DevOps Boards a Removed work item counts as open, because it has no Closed Date and Nightjar never reads a state (see [On Azure DevOps Boards](the-go.md#on-azure-devops-boards)).
 - When every Ticket of a Feature is built and the check passes, even if it is red on the base too, its draft pull request references the Feature as well as its Tickets: on GitHub `Closes #N` closes it on merge too. A draft that holds only some of the Tickets leaves the Feature open.

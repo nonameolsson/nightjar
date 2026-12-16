@@ -138,6 +138,24 @@ describe('planSpecs', () => {
 		]);
 	});
 
+	it('refuses a spec at the path of a check a person wrote, even for an earlier criterion', () => {
+		const got = planSpecs(
+			[
+				{ ticket: '2', criterion: 'it escapes' },
+				{ ticket: '2', criterion: '`src/a.spec.ts` passes' }
+			],
+			answer({
+				specs: [{ ticket: '2', criterion: 'it escapes', file: 'src/a.spec.ts', content: 'test()' }],
+				skipped: []
+			}),
+			[UNIT]
+		);
+		expect(got.specs).toEqual([
+			{ ticket: '2', criterion: '`src/a.spec.ts` passes', file: 'src/a.spec.ts' }
+		]);
+		expect(got.skipped).toEqual([{ ticket: '2', criterion: 'it escapes', reason: NO_SPEC.taken }]);
+	});
+
 	it('gives every criterion no spec when the Session gave no answer', () => {
 		expect(planSpecs(CRITERIA, null, [UNIT]).skipped.map((s) => s.reason)).toEqual([
 			NO_SPEC.noAnswer,

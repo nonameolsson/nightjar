@@ -271,7 +271,7 @@ Reserves `count` (1 to 100) ports per run, so two runs never share one. `env` na
 
 `rules` is a text file added to the agent's prompt. Conventions usually live in `CLAUDE.md` or `AGENTS.md` instead.
 
-`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](workflows.md#helpers-a-sessions-own-help). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Review, Retro and Survey load none.
+`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](workflows.md#helpers-a-sessions-own-help). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Verifier, Review, Retro and Survey load none.
 
 ### `preflight`: check before the first Ticket
 

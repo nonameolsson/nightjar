@@ -111,7 +111,7 @@ export interface VerifierPlan {
 	readonly skipped: readonly (VerifierCriterion & { readonly reason: string })[];
 }
 
-// Nightjar's reading of the Session's answer against the criteria: a criterion that names a check a person wrote uses that file; otherwise it takes the answer's first spec for it whose file is a path the repo runs as a test and that no earlier criterion took. The answer's `skipped` reason, or `unwritten`, says why a criterion has none.
+// Nightjar's reading of the Session's answer against the criteria: a criterion that names a check a person wrote uses that file; otherwise it takes the answer's first spec for it whose file is a path the repo runs as a test, that no check a person wrote holds and that no earlier criterion took. The answer's `skipped` reason, or `unwritten`, says why a criterion has none.
 export function planSpecs(
 	criteria: readonly VerifierCriterion[],
 	answer: VerifierAnswer | null,
@@ -119,11 +119,13 @@ export function planSpecs(
 ): VerifierPlan {
 	const specs: VerifierSpec[] = [];
 	const skipped: (VerifierCriterion & { readonly reason: string })[] = [];
-	const taken = new Set<string>();
 	const same = (a: VerifierCriterion, b: VerifierCriterion) =>
 		a.ticket === b.ticket && criterionKey(a.criterion) === criterionKey(b.criterion);
-	for (const c of criteria) {
-		const [named] = namedChecks(c.criterion, tests);
+	const namedOf = criteria.map((c) => namedChecks(c.criterion, tests)[0]);
+	// a check a person wrote holds its path first: a written spec there would be copied over by that file and never run
+	const taken = new Set(namedOf.filter((f) => f !== undefined));
+	for (const [i, c] of criteria.entries()) {
+		const named = namedOf[i];
 		if (named !== undefined) {
 			specs.push({ ...c, file: named });
 			continue;
