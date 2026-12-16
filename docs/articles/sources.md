@@ -74,7 +74,9 @@ Intake checks `Sentry-Hook-Signature`, the HMAC SHA-256 of the raw body with the
 Name one in a Source's `template`. `sentry` is the one above. `weekly-deps` goes with a schedule, and has one Ticket: move the code off the APIs that the installed versions of its dependencies mark as deprecated, so the next update has less to change:
 
 ```json
-"weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps" }
+"sources": {
+	"weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps" }
+}
 ```
 
 It updates no dependency. A Session has no network, so it can't fetch a new version, and a lockfile edited by hand does not install. `setup` installs from the lockfile on the branch, outside the sandbox, once before a run's first Ticket, never between two Tickets ([`setup`](configure.md#setup-install-what-the-build-needs)). Its Ticket works from the versions already installed: the deprecation warnings the check prints, and the deprecated tags, changelogs and docs of the packages under `node_modules` or the vendor directory. It leaves the manifest and the lockfile as they are. A week with nothing to replace hands the Feature back as a Session that changed no file: close it.
@@ -90,11 +92,13 @@ Intake fires each `schedule` Source at its due time, through the same path as a 
 A dependency bot (Dependabot, Renovate) finds new versions and opens a pull request for each; when its check goes red, a `botPulls` Source has Nightjar fix the code on top of it. The bot keeps the network; Nightjar only repairs what the bump broke.
 
 ```json
-"deps": {
-	"type": "botPulls",
-	"branchPrefixes": ["dependabot/", "renovate/"],
-	"cron": "*/30 * * * *",
-	"template": "bot-pull"
+"sources": {
+	"deps": {
+		"type": "botPulls",
+		"branchPrefixes": ["dependabot/", "renovate/"],
+		"cron": "*/30 * * * *",
+		"template": "bot-pull"
+	}
 }
 ```
 

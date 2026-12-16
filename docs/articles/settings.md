@@ -2,7 +2,7 @@
 
 What is yours rather than the repo's, such as how much Nightjar may spend a day or how many Features it builds at once, lives outside the repo, in `config.json` under `$XDG_CONFIG_HOME/nightjar/` (`~/.config/nightjar/` when `XDG_CONFIG_HOME` is not set). The file is optional, and so is each key:
 
-```json
+```json not factory.json: your own settings, config.json
 {
 	"dailyUsd": 25,
 	"parallel": 2

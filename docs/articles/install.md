@@ -73,7 +73,7 @@ npm i -g /path/to/nonameolsson-nightjar-0.0.0.tgz
 
 Prefer to stay in Claude Code? Install the plugin and let it walk you through setup:
 
-```
+```text
 /plugin marketplace add nonameolsson/nightjar
 /plugin install nightjar@nightjar
 /nightjar:setup
@@ -93,7 +93,7 @@ claude plugin install nightjar@nightjar --scope project
 
 `--scope` takes `user`, `project` or `local`; `user` is the default. A teammate must have the `nightjar` marketplace too. Add it to the project's `.claude/settings.json` under `extraKnownMarketplaces`, and Claude Code offers it when they trust the folder:
 
-```json
+```json not factory.json: Claude Code's .claude/settings.json
 {
   "extraKnownMarketplaces": {
     "nightjar": {
