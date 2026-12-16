@@ -47,6 +47,13 @@ const MAX_SENTENCES = 5;
 // An entry's anchor: its date, a hyphen, and GitHub's slug of its name (`2026-12-11-the-changelog`).
 export const entryAnchor = (date: string, name: string): string => `${date}-${slug(name)}`;
 
+// `Changelog: none, <why>`: a line of a commit message that excuses a branch which changes an Article and adds no entry; the reason after the comma is what excuses it.
+export const excuses = (line: string): boolean => /^\s*Changelog:\s*none\s*,\s*\S/i.test(line);
+
+// The first line of `text` that excuses, as written, or null when none does. The `changelog` Step ends its answer with one when no entry is due, and Nightjar commits it.
+export const excuseIn = (text: string): string | null =>
+	text.split('\n').find(excuses)?.trim() ?? null;
+
 // A date that names a real day of the calendar.
 const realDay = (date: string): boolean => {
 	const day = new Date(`${date}T00:00:00Z`);

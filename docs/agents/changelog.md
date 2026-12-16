@@ -4,7 +4,7 @@
 
 ## Who writes it
 
-In a Feature the factory builds, the `changelog` Step writes the entry. Nightjar's own `factory.json` has it in the `release` Workflow, the `defaultWorkflow`, and last in `design-review`, so every Feature has one. It runs after all Tickets, reads the Feature's diff and Tickets, adds one entry at the top of `CHANGELOG.md` with `Feature: #<n>.` in its pointer line, and changes no other file. When the Feature already has an entry, or none is due, it changes nothing and says why in its final answer.
+In a Feature the factory builds, the `changelog` Step writes the entry. Nightjar's own `factory.json` has it in the `release` Workflow, the `defaultWorkflow`, and last in `design-review`, so every Feature has one. It runs after all Tickets, reads the Feature's diff and Tickets, adds one entry at the top of `CHANGELOG.md` with `Feature: #<n>.` in its pointer line, and changes no other file. When the Feature already has an entry, it changes nothing and says why in its final answer. When none is due, it changes nothing and ends its final answer with one line, `Changelog: none, <why>`. Nightjar commits that line as an empty commit of the Step (the commit has no file in it), so the excuse the check below wants is on the branch with nobody to push it. Any Step whose answer ends so is committed the same way.
 
 A branch built by hand has no Step: its author writes the entry, or the `Changelog: none, <why>` line, following this page.
 

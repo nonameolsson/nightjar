@@ -378,6 +378,52 @@ describe('the Steps of a Workflow', () => {
 		expect(section).toBe('## Workflow `w`\n\n- `critique`: done\n- `polish`: done');
 	});
 
+	describe('a Step that ends its answer `Changelog: none, <why>`', () => {
+		const changelog = { name: 'changelog', prompt: 'write it', point: 'afterAllTickets' } as const;
+		const excused = (b: Bench) => {
+			b.agent = (req) =>
+				stepDone(req, { summary: 'No entry is due.\n\nChangelog: none, a typo in install.md' });
+		};
+
+		it('commits the excuse, empty, before the check runs, so the check reads it', async () => {
+			const b = bench();
+			excused(b);
+			const checked: number[] = [];
+			b.fixer = (work) => {
+				checked.push(b.commits.length);
+				return { check: { ok: true, tail: '' }, spent: work.spent, summaries: [] };
+			};
+			const steps = await open(b, { steps: [changelog] });
+			expect(await steps.runAt('afterAllTickets', null)).toEqual({ kind: 'next' });
+			// one commit stood when the check ran; the Step's own commit follows, with no file to hold it
+			expect(checked).toEqual([1]);
+			expect(b.commits).toHaveLength(2);
+			expect(b.commits[0]).toMatchObject({
+				key: 'w/changelog',
+				empty: true,
+				summary: 'No entry is due.\n\nChangelog: none, a typo in install.md'
+			});
+			expect(b.commits[1]?.empty).toBeUndefined();
+		});
+
+		it('takes the excuse away with the Step when its check stays red', async () => {
+			const b = bench();
+			excused(b);
+			b.checkOk = false;
+			const steps = await open(b, { steps: [changelog] });
+			await steps.runAt('afterAllTickets', null);
+			expect(b.commits).toHaveLength(1);
+			expect(b.reverts).toEqual(['head-0']);
+		});
+
+		it('leaves an answer with no such line as it was: no empty commit', async () => {
+			const b = bench();
+			const steps = await open(b, { steps: [changelog] });
+			await steps.runAt('afterAllTickets', null);
+			expect(b.commits.map((c) => c.empty)).toEqual([undefined]);
+		});
+	});
+
 	it('gives a Step whose prompt is an @file the text of the file in the worktree', async () => {
 		const b = bench();
 		b.files['factory/steps/x.md'] = '# Critique\n\n/design-critic the screens\n';

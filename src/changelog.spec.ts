@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	byRelease,
 	entryAnchor,
+	excuseIn,
 	linkIssues,
 	readChangelog,
 	releaseAnchor,
@@ -251,6 +252,21 @@ describe('entryAnchor', () => {
 		expect(entryAnchor('2026-12-11', 'The `nightjar ui` Changelog, at last!')).toBe(
 			'2026-12-11-the-nightjar-ui-changelog-at-last'
 		);
+	});
+});
+
+describe('excuseIn', () => {
+	it('gives the line of an answer that excuses the branch, as written', () => {
+		expect(excuseIn('No entry is due.\n\n  Changelog: none, a typo in install.md  \n')).toBe(
+			'Changelog: none, a typo in install.md'
+		);
+	});
+
+	it('gives none for a line with no reason, or an answer with no such line', () => {
+		expect(excuseIn('Changelog: none')).toBeNull();
+		expect(excuseIn('Changelog: none,')).toBeNull();
+		expect(excuseIn('The entry exists already.')).toBeNull();
+		expect(excuseIn('See Changelog: none, in the middle of a line')).toBeNull();
 	});
 });
 

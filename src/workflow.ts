@@ -1,5 +1,6 @@
 // Workflows (GLOSSARY.md): which one a Feature picks, how its Steps run, and what they leave for the pull request.
 import type { BaseFailures } from './base-run.js';
+import { excuseIn } from './changelog.js';
 import type { CheckResult } from './check.js';
 import {
 	envOf,
@@ -456,6 +457,8 @@ export class WorkflowRun {
 		let left: readonly string[] = [];
 		let holds = step.until === undefined;
 		let ran = 0;
+		// whether the Step's `Changelog: none, <why>` line is committed already
+		let excused = false;
 		const first = resumed?.round ?? 1;
 		for (let round = first; round <= rounds && !(round > first && holds); round += 1) {
 			const { usd: budget, enough } = run.allowance(cap, spent);
@@ -562,6 +565,19 @@ export class WorkflowRun {
 					break;
 			}
 			summaries.push(got.summary);
+			// A Step with no entry to write ends its answer `Changelog: none, <why>` (docs/agents/changelog.md). The branch check reads the branch's commit messages, so the excuse is committed before the check runs, as an empty commit when the Step changed no file; a Step thrown away (`revert`) takes it along.
+			if (!excused && excuseIn(got.summary) !== null) {
+				await tree.commitStep({
+					workflow: name,
+					step: step.name,
+					key,
+					after,
+					summary: got.summary,
+					session: sessionId,
+					empty: true
+				});
+				excused = true;
+			}
 			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({
 				ticket: after,

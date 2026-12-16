@@ -1,15 +1,15 @@
 // Holds a branch to the Changelog (docs/agents/changelog.md): a branch that changes an Article changes CHANGELOG.md too, or says why in a `Changelog: none, <why>` line of a commit message; and only the release workflow writes a `Version:` line, so a branch adds none and never edits an entry that has one.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readChangelog, type ChangelogEntry } from '../src/changelog.js';
+import { excuses, readChangelog, type ChangelogEntry } from '../src/changelog.js';
 import { branchSince, git, runAsScript, tryGit, type Verdict } from './branch-base.js';
 import { onTicket } from '../src/ticket-check.js';
 import { isArticle, isReference } from './docs-check.js';
 
 const CHANGELOG = 'CHANGELOG.md';
 
-// `Changelog: none, <why>`: the reason after the comma is what excuses the branch
-export const excuses = (line: string) => /^\s*Changelog:\s*none\s*,\s*\S/i.test(line);
+// `Changelog: none, <why>`: the reason after the comma is what excuses the branch (src/changelog.ts, which the `changelog` Step's commit reads too)
+export { excuses };
 
 // A line that starts like the excuse but gives no reason, to tell the author what is missing.
 const attempts = (line: string) => /^\s*Changelog:\s*none/i.test(line);

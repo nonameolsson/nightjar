@@ -397,7 +397,9 @@ class MemoryWorktree implements Worktree {
 	}
 
 	commitStep(o: StepCommit) {
-		return Promise.resolve(this.commit({ message: stepCommitMessage(o), step: o.key }));
+		return Promise.resolve(
+			this.commit({ message: stepCommitMessage(o), step: o.key }, o.empty === true)
+		);
 	}
 
 	private reset(before: string) {
