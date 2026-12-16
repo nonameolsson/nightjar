@@ -73,6 +73,7 @@
 		"ui:dev": "tsx scripts/ui-dev.ts",
 		"reference": "tsx scripts/site/reference.ts",
 		"site": "tsx scripts/site/build.ts",
+		"pages": "tsx scripts/site/build.ts --pages",
 		"pictures": "tsx scripts/site/pictures.ts",
 		"site:test": "tsx scripts/site/site-test.ts",
 		"self": "npm run build && node dist/cli.js",

@@ -12,10 +12,13 @@ describe('readRedirects', () => {
 		expect(() => readRedirects('{')).toThrow(/^docs\/redirects\.json:1: not JSON/);
 	});
 
-	it('fails an entry with no target, or a folder no page could have, on its line', () => {
-		expect(() => readRedirects('{\n\t"old": { "anchors": {} }\n}')).toThrow(
-			/^docs\/redirects\.json:2: old\.to: /
-		);
+	it('reads an entry with anchors alone, for a page the site still has, and the index by ""', () => {
+		expect(readRedirects('{ "": { "anchors": { "a": "articles/run.md" } } }')).toEqual({
+			'': { anchors: { a: 'articles/run.md' } }
+		});
+	});
+
+	it('fails a folder no page could have, on its line', () => {
 		expect(() => readRedirects('{\n\t"Old Page": { "to": "articles/run.md" }\n}')).toThrow(
 			/^docs\/redirects\.json:2: Old Page: /
 		);

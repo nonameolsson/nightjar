@@ -112,6 +112,19 @@ describe('a gone Article of the Handbook', () => {
 		);
 	});
 
+	it('marks an Article whose heading moved with where it went, and an Article with none not at all', () => {
+		const moved = {
+			...book,
+			moved: new Map([['ui', { to: null, anchors: { 'old-board': '/handbook/ui#the-board' } }]])
+		};
+		const got = handbookPage(moved, 'ui', '/');
+		expect(got.status).toBe(200);
+		expect(got.main).toContain(
+			'<article class="prose" data-moved-anchors="{&#34;old-board&#34;:&#34;/handbook/ui?from=%2F#the-board&#34;}">'
+		);
+		expect(handbookPage(moved, 'run', '/').main).not.toContain('data-moved');
+	});
+
 	it('is not every missing name: one docs/redirects.json does not list is still not in the Handbook', () => {
 		expect(handbookPage(book, 'no-such-page', '/').status).toBe(404);
 	});

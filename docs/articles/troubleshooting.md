@@ -36,6 +36,7 @@ Check, on the Tracker:
 - Does the **Feature** (not a Ticket) carry the Go, [`factory-go`](reference/signals.md#factory-go)?
 - Does each Ticket carry [`ready-for-agent`](reference/signals.md#ready-for-agent)?
 - Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) names the Feature it waits on, that Feature's pull request, where it stands, and what to do next. See [A Feature that waits on another Feature](#a-feature-that-waits-on-another-feature).
+- Does its `**Repo:**` line name another repo? Only a run in that repo, or one that builds in many, builds it ([One Feature, many repos](many-repos.md)). On Azure Repos, while a run holds a Feature for another repo, it skips Features with no line.
 - Did you stop a run earlier? Nightjar takes the Go off when it starts a Feature: put it back.
 
 [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists what it would build, and [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) says what a Feature's Tickets lack.

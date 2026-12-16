@@ -81,7 +81,7 @@ describe('the Handbook', () => {
 		expect(PACKAGE_ROOT.endsWith('/')).toBe(true);
 	});
 
-	it('reads each gone Article of docs/redirects.json as Handbook addresses, and none without the file', () => {
+	it('reads what docs/redirects.json moves as Handbook addresses, and nothing without the file', () => {
 		const root = repo();
 		expect(readHandbook(root).moved.size).toBe(0);
 		writeFileSync(
@@ -96,7 +96,7 @@ describe('the Handbook', () => {
 						d: 'articles/gone.md'
 					}
 				},
-				install: { to: 'articles/README.md' }
+				install: { to: 'articles/README.md', anchors: { npm: 'articles/install.md' } }
 			})
 		);
 		const { moved } = readHandbook(root);
@@ -109,8 +109,8 @@ describe('the Handbook', () => {
 				d: '/handbook'
 			}
 		});
-		// an Article the Handbook still has keeps its page
-		expect(moved.has('install')).toBe(false);
+		// an Article the Handbook still has keeps its page, and moves its anchors alone
+		expect(moved.get('install')).toEqual({ to: null, anchors: { npm: '/handbook/install' } });
 	});
 
 	it('addresses an Article, and a heading of it', () => {
