@@ -9,6 +9,12 @@ import {
 	profileEnv,
 	withKeychainToken
 } from './account.js';
+import {
+	alertGroupSummary,
+	readAlertGroups,
+	type AlertGroup,
+	type AlertmanagerFetch
+} from './alertmanager.js';
 import { apiKeyProblem } from './args.js';
 import { sectionLine } from './agent-file.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
@@ -28,7 +34,7 @@ import { goFault } from './intake.js';
 import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
 import { sandboxFinding, type Os, type SandboxFinding } from './sandbox.js';
-import { promptOf, skillsNamed } from './workflow.js';
+import { promptOf, skillsNamed, templateWorkflowFault } from './workflow.js';
 import { defaultBranch, readInside, signing } from './worktree.js';
 import { why } from './say.js';
 
@@ -86,6 +92,10 @@ export interface CheckOptions {
 	readonly skills?: LoadedSkills;
 	// the clock a schedule's next due time is counted from; a spec passes its own
 	readonly now?: () => Date;
+	// what reaches Alertmanager when an alertmanager Source is read; fetch unless a spec passes its FakeAlertmanager's
+	readonly alertmanager?: AlertmanagerFetch;
+	// read each alertmanager Source's groups once, as `nightjar doctor` does; a build, which never reads a Source, leaves it off (docs/adr/0028: only intake and doctor hold the token)
+	readonly readsSources?: boolean;
 	// what the sandbox check reads of the machine
 	readonly os: Os;
 }
@@ -839,6 +849,9 @@ const sourcesCheck = check({
 				(f) => `template ${source.template}: ${f}`
 			);
 			// the same refusal intake makes before it starts
+			const unknown = templateWorkflowFault(root, source.template, loaded.config);
+			if (unknown !== null) faults.push(unknown);
+			// the same refusal intake makes before it starts
 			if (source.go === true && source.owner !== undefined) {
 				const fault =
 					adapters === undefined || me === undefined
@@ -852,18 +865,50 @@ const sourcesCheck = check({
 					"a botPulls Source reads the open pull requests through the Code host's botPulls, which this Code host lacks (docs/custom-adapters.md)"
 				);
 			}
-			lines.push(sourceLine(said, source, faults, o));
+			// for doctor alone, one read of the groups the Source takes now, which writes nothing; with no token there is nothing to read with
+			let groups: readonly AlertGroup[] | null = null;
+			const token = source.tokenEnv === undefined ? '' : (o.env[source.tokenEnv] ?? '');
+			if (source.type === 'alertmanager' && o.readsSources === true && token !== '') {
+				const read = await readAlertGroups(
+					{
+						url: source.url ?? '',
+						token,
+						...(source.receiver === undefined ? {} : { receiver: source.receiver }),
+						...(source.matchers === undefined ? {} : { matchers: source.matchers })
+					},
+					o.alertmanager
+				);
+				if (read.ok) groups = read.groups;
+				else faults.push(read.why);
+			}
+			lines.push(sourceLine(said, source, faults, o, groups));
 		}
 		return { lines };
 	}
 });
+
+// the most groups doctor lists by name
+const GROUPS_LISTED = 20;
+
+// What an alertmanager Source takes now, one group to a line.
+function groupsDetail(groups: readonly AlertGroup[]): string {
+	if (groups.length === 0) return 'none match now';
+	const listed = groups.slice(0, GROUPS_LISTED).map((g) => `  ${alertGroupSummary(g)}`);
+	const more = groups.length - listed.length;
+	return [
+		`${String(groups.length)} group${groups.length === 1 ? '' : 's'} match now:`,
+		...listed,
+		...(more > 0 ? [`  and ${String(more)} more`] : [])
+	].join('\n');
+}
 
 // The line of one Source: its faults, or what it is and when a schedule is next due.
 function sourceLine(
 	said: Pick<Line, 'name' | 'summary' | 'source'>,
 	source: NonNullable<Config['sources']>[string],
 	faults: readonly string[],
-	o: CheckOptions
+	o: CheckOptions,
+	groups: readonly AlertGroup[] | null
 ): Line {
 	const all = [...faults];
 	if (source.type === 'webhook' || source.type === 'sentry') {
@@ -874,6 +919,12 @@ function sourceLine(
 				`${source.secretEnv} is not set; put the webhook secret in that variable, never in factory.json`
 			);
 		}
+	}
+	// the same refusal intake makes before it starts; config load refuses an alertmanager Source without its tokenEnv
+	if (source.type === 'alertmanager' && (o.env[source.tokenEnv ?? ''] ?? '') === '') {
+		all.push(
+			`${source.tokenEnv ?? 'tokenEnv'} is not set; put the Alertmanager token in that variable, never in factory.json`
+		);
 	}
 	if (all.length > 0) return { ...said, status: 'fail', detail: all.join('\n') };
 	const go = source.go === true ? `, gives the Go for ${source.owner ?? ''}` : '';
@@ -893,6 +944,13 @@ function sourceLine(
 			...said,
 			status: 'ok',
 			detail: `botPulls of ${prefixes}, next read ${when}, template ${source.template} is in shape${go}`
+		};
+	}
+	if (source.type === 'alertmanager') {
+		return {
+			...said,
+			status: 'ok',
+			detail: `alertmanager at ${source.url ?? ''}, next read ${when}, template ${source.template} is in shape${go}${groups === null ? '' : `\n${groupsDetail(groups)}`}`
 		};
 	}
 	return {

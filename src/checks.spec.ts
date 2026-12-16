@@ -5,10 +5,18 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { Adapters } from './adapters.js';
+import type { AlertmanagerFetch } from './alertmanager.js';
+import {
+	ALERTMANAGER_TOKEN,
+	ALERTMANAGER_URL,
+	crashLoopGroup,
+	FakeAlertmanager
+} from './fakes/alertmanager.js';
 import { renderAgentSection } from './agent-file.js';
 import { runChecks } from './check-runner.js';
 import {
 	APP_CHECKS,
+	CHECKS,
 	agentFileCheck,
 	apiKeyCheck,
 	codeHostCheck,
@@ -495,5 +503,183 @@ describe('the agent file check', () => {
 		expect(lines[0]).toMatchObject({ name: 'agent file', status: 'warn' });
 		expect(lines[0]?.detail).toContain('written by release 0.0.1');
 		expect(lines[0]?.detail).toContain('run `nightjar init` to bring it up to date');
+	});
+});
+
+describe('the Sources check and a template Workflow', () => {
+	const sourcesCheck = CHECKS.find((c) => c.name === 'Sources');
+
+	async function lineOf(asked: string | null, workflows: Config['workflows']) {
+		writeFileSync(
+			join(dir, 'flow.md'),
+			`# Alert\n\n${asked === null ? '' : `**Workflow:** ${asked}\n\n`}## Ticket 1: Look\n\nRead it.\n\n### Acceptance criteria\n\n- [ ] a note says why\n`
+		);
+		const config = fromPartial<Config>({
+			sources: { weekly: { type: 'schedule', cron: '@weekly', template: 'flow.md' } },
+			...(workflows === undefined ? {} : { workflows })
+		});
+		const { lines } = await runChecks(
+			sourcesCheck ? [sourcesCheck] : [],
+			options({ cwd: dir }),
+			false,
+			{ root: dir, loaded: { config, rules: null } }
+		);
+		return lines[0];
+	}
+
+	const WORKFLOWS = fromPartial<Config['workflows']>({
+		Design: { steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }] }
+	});
+
+	it('fails a Source whose template names a Workflow factory.json lacks, with the Workflows known', async () => {
+		const line = await lineOf('review', WORKFLOWS);
+		expect(line?.status).toBe('fail');
+		expect(line?.detail).toContain(
+			'template flow.md: its `**Workflow:**` line names `review`, which is no Workflow. The Workflows known: `Design`.'
+		);
+	});
+
+	it('passes a Source whose template names a defined Workflow in any case, or none', async () => {
+		expect((await lineOf('design', WORKFLOWS))?.status).toBe('ok');
+		expect((await lineOf(null, undefined))?.status).toBe('ok');
+	});
+});
+
+describe('the Sources check and an alertmanager Source', () => {
+	const sourcesCheck = CHECKS.find((c) => c.name === 'Sources');
+
+	let am: FakeAlertmanager;
+	beforeEach(() => {
+		am = new FakeAlertmanager();
+	});
+
+	async function lineOf(
+		env: Record<string, string>,
+		fetch: AlertmanagerFetch = am.alertmanager,
+		readsSources = true
+	) {
+		const config = fromPartial<Config>({
+			sources: {
+				cluster: {
+					type: 'alertmanager',
+					url: ALERTMANAGER_URL,
+					tokenEnv: 'GRAFANA_TOKEN',
+					cron: '*/5 * * * *',
+					receiver: 'critical',
+					matchers: ['namespace!~"preview-.*"'],
+					template: 'alertmanager'
+				}
+			},
+			workflows: fromPartial<Config['workflows']>({
+				exploration: { steps: [], prompt: 'answer it in a note' }
+			})
+		});
+		const { lines } = await runChecks(
+			sourcesCheck ? [sourcesCheck] : [],
+			options({
+				cwd: dir,
+				env,
+				alertmanager: fetch,
+				readsSources,
+				now: () => new Date(2026, 10, 3, 12, 0)
+			}),
+			false,
+			{ root: dir, loaded: { config, rules: null } }
+		);
+		return lines[0];
+	}
+
+	const WITH_TOKEN = { GRAFANA_TOKEN: ALERTMANAGER_TOKEN };
+	const NOW = `alertmanager at ${ALERTMANAGER_URL}, next read 2026-11-03 12:05, template alertmanager is in shape`;
+
+	it('lists the groups it takes now by their labels and alert count, after where it reads and when it next reads', async () => {
+		am.fire(
+			crashLoopGroup(['api-1', 'api-2', 'api-3']),
+			crashLoopGroup(['web-1'], { namespace: 'blog' })
+		);
+		const line = await lineOf(WITH_TOKEN);
+		expect(line).toMatchObject({ name: 'Source cluster', status: 'ok' });
+		expect(line?.detail).toBe(
+			`${NOW}\n2 groups match now:\n  alertname=KubePodCrashLooping, namespace=shop (3 alerts)\n  alertname=KubePodCrashLooping, namespace=blog (1 alert)`
+		);
+	});
+
+	it("reads nothing for a build's checks, which leave readsSources off, and still says where it reads and when", async () => {
+		am.fire(crashLoopGroup(['api-1']));
+		const line = await lineOf(WITH_TOKEN, am.alertmanager, false);
+		expect(am.asked).toEqual([]);
+		expect(line).toMatchObject({ status: 'ok', detail: NOW });
+	});
+
+	it('says none match now, and still passes', async () => {
+		const line = await lineOf(WITH_TOKEN);
+		expect(line?.status).toBe('ok');
+		expect(line?.detail).toBe(`${NOW}\nnone match now`);
+	});
+
+	it('sends one read through its receiver and matchers with the token as a bearer, and nothing else', async () => {
+		am.fire(crashLoopGroup(['api-1']));
+		await lineOf(WITH_TOKEN);
+		expect(am.asked).toHaveLength(1);
+		const asked = am.asked[0];
+		expect(asked?.url.pathname).toBe('/api/alertmanager/abc123/api/v2/alerts/groups');
+		expect(asked?.url.searchParams.get('receiver')).toBe('critical');
+		expect(asked?.url.searchParams.getAll('filter')).toEqual(['namespace!~"preview-.*"']);
+		expect(asked?.headers.authorization).toBe(`Bearer ${ALERTMANAGER_TOKEN}`);
+	});
+
+	it('fails it while its token variable is not set, as intake refuses to start it, and reads nothing', async () => {
+		const line = await lineOf({});
+		expect(line?.status).toBe('fail');
+		expect(line?.detail).toContain(
+			'GRAFANA_TOKEN is not set; put the Alertmanager token in that variable'
+		);
+		expect(am.asked).toEqual([]);
+	});
+
+	it('fails it, saying the token is refused, on a 401', async () => {
+		const line = await lineOf({ GRAFANA_TOKEN: 'a-token-grafana-does-not-know' });
+		expect(line?.status).toBe('fail');
+		expect(line?.detail).toContain('Alertmanager refused the token (401)');
+		expect(line?.detail).not.toContain('a-token-grafana-does-not-know');
+	});
+
+	it('fails it, saying the token is refused, on a 403', async () => {
+		const forbidden: AlertmanagerFetch = () =>
+			Promise.resolve({ status: 403, text: () => Promise.resolve('{"message":"Forbidden"}') });
+		const line = await lineOf(WITH_TOKEN, forbidden);
+		expect(line?.status).toBe('fail');
+		expect(line?.detail).toContain('Alertmanager refused the token (403)');
+	});
+
+	it('fails it, saying Alertmanager cannot be reached, when the connection fails', async () => {
+		for (const failure of ['refused', 'unreachable'] as const) {
+			am.failure = failure;
+			const line = await lineOf(WITH_TOKEN);
+			expect(line?.status).toBe('fail');
+			expect(line?.detail).toContain('could not reach Alertmanager');
+		}
+	});
+
+	it('fails it, saying the answer cannot be read, when it is not JSON or not a list of groups', async () => {
+		am.failure = 'bad json';
+		const html = await lineOf(WITH_TOKEN);
+		expect(html?.status).toBe('fail');
+		expect(html?.detail).toContain('Alertmanager answered with what is not JSON');
+		const object: AlertmanagerFetch = () =>
+			Promise.resolve({ status: 200, text: () => Promise.resolve('{"groups":[]}') });
+		const wrong = await lineOf(WITH_TOKEN, object);
+		expect(wrong?.status).toBe('fail');
+		expect(wrong?.detail).toContain('not a list of alert groups');
+	});
+
+	it('prints the token in no line, whether the read works or fails', async () => {
+		am.fire(crashLoopGroup(['api-1']));
+		const worked = await lineOf(WITH_TOKEN);
+		am.failure = 'unreachable';
+		const failed = await lineOf(WITH_TOKEN);
+		for (const line of [worked, failed]) {
+			expect(JSON.stringify(line)).not.toContain(ALERTMANAGER_TOKEN);
+		}
 	});
 });

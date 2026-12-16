@@ -465,6 +465,10 @@ describe('decisionText', () => {
 				'The Source sentry said it happened again (3 times)'
 			],
 			[
+				{ kind: 'resolved', source: 'cluster' },
+				'The Source cluster said its alert group resolved, as a poll no longer found it firing'
+			],
+			[
 				{ kind: 'standingGo', source: 'sentry', owner: 'someone' },
 				'The Source sentry gave the standing Go and assigned it to someone'
 			],

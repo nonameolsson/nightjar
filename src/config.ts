@@ -404,17 +404,21 @@ const CRON = /^(?:@daily|@weekly|(?:[\d*][\d*/,-]*\s+){4}[\d*][\d*/,-]*)$/;
 const SOURCE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 
 // the Source types intake fires from a cron time
-const timed = (type: string) => type === 'schedule' || type === 'botPulls';
+const timed = (type: string) =>
+	type === 'schedule' || type === 'botPulls' || type === 'alertmanager';
+
+// the variable name a Source reads a secret or a token from
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const Source = z
 	.strictObject({
 		type: z
-			.enum(['schedule', 'webhook', 'sentry', 'botPulls'], {
-				error: missingOr('name the type: schedule, webhook, sentry or botPulls')
+			.enum(['schedule', 'webhook', 'sentry', 'botPulls', 'alertmanager'], {
+				error: missingOr('name the type: schedule, webhook, sentry, botPulls or alertmanager')
 			})
 			.meta({
 				description:
-					'schedule fires from a cron time, webhook takes a signed webhook of the Standard Webhooks scheme, sentry takes a Sentry alert, botPulls reads the red pull requests of a dependency bot at a cron time'
+					"schedule fires from a cron time, webhook takes a signed webhook of the Standard Webhooks scheme, sentry takes a Sentry alert, botPulls reads the red pull requests of a dependency bot at a cron time, alertmanager reads Alertmanager's firing alert groups at a cron time"
 			}),
 		cron: z
 			.string()
@@ -422,7 +426,34 @@ const Source = z
 			.optional()
 			.meta({
 				description:
-					"When a schedule fires, or a botPulls Source reads the pull requests, in the machine's local time zone: five cron fields, @daily or @weekly. A schedule and a botPulls Source need it; a webhook has none."
+					"When a schedule fires, or a botPulls or alertmanager Source reads, in the machine's local time zone: five cron fields, @daily or @weekly. A schedule, a botPulls and an alertmanager Source need it; a webhook has none."
+			}),
+		url: z
+			.string()
+			.regex(
+				/^https?:\/\/[^\s/?#@]+(?:\/[^\s?#]*)?$/,
+				'an http or https address, with no query and no user or password in it; the token goes in tokenEnv'
+			)
+			.optional()
+			.meta({
+				description:
+					"For alertmanager: Alertmanager's base URL, the address its /api/v2 hangs off, such as https://grafana.example.com/api/alertmanager/abc123 through Grafana's proxy, where abc123 is the uid of Grafana's Alertmanager data source. An alertmanager Source needs it."
+			}),
+		tokenEnv: z.string().regex(VARIABLE, 'not a valid variable name').optional().meta({
+			description:
+				'For alertmanager: the environment variable that holds the read-only token, sent as a bearer token; the token is never in factory.json. An alertmanager Source needs it.'
+		}),
+		receiver: z.string().regex(/\S/, 'a receiver is empty').optional().meta({
+			description:
+				'For alertmanager: a pattern the receiver Alertmanager routes an alert group to must match, such as critical. An alertmanager Source needs it, matchers, or both.'
+		}),
+		matchers: z
+			.array(z.string().regex(/\S/, 'a matcher is empty'))
+			.min(1, 'name a matcher at least')
+			.optional()
+			.meta({
+				description:
+					'For alertmanager: Alertmanager label matchers an alert group must match, such as ["namespace=\\"shop\\"", "severity=~\\"critical|warning\\""]. An alertmanager Source needs them, a receiver, or both.'
 			}),
 		branchPrefixes: z
 			.array(
@@ -444,14 +475,10 @@ const Source = z
 			description:
 				'A path into the payload, such as data.event.issue_id, that says when two events are the same; while a Feature with the same key is open, no new one is made'
 		}),
-		secretEnv: z
-			.string()
-			.regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'not a valid variable name')
-			.optional()
-			.meta({
-				description:
-					'The environment variable that holds the webhook secret; the secret is never in factory.json'
-			}),
+		secretEnv: z.string().regex(VARIABLE, 'not a valid variable name').optional().meta({
+			description:
+				'The environment variable that holds the webhook secret; the secret is never in factory.json'
+		}),
 		maxPerDay: z
 			.number()
 			.int()
@@ -471,11 +498,44 @@ const Source = z
 	})
 	.refine((s) => !timed(s.type) || s.cron !== undefined, {
 		path: ['cron'],
-		error: 'missing: a schedule or a botPulls Source needs the cron time it fires at'
+		error:
+			'missing: a schedule, a botPulls or an alertmanager Source needs the cron time it fires at'
 	})
 	.refine((s) => timed(s.type) || s.cron === undefined, {
 		path: ['cron'],
-		error: 'only a schedule or a botPulls Source has a cron time'
+		error: 'only a schedule, a botPulls or an alertmanager Source has a cron time'
+	})
+	.refine((s) => s.type !== 'alertmanager' || s.url !== undefined, {
+		path: ['url'],
+		error: "missing: an alertmanager Source names Alertmanager's base URL"
+	})
+	.refine((s) => s.type !== 'alertmanager' || s.tokenEnv !== undefined, {
+		path: ['tokenEnv'],
+		error: 'missing: an alertmanager Source names the variable that holds its token'
+	})
+	.refine(
+		(s) => s.type !== 'alertmanager' || s.receiver !== undefined || s.matchers !== undefined,
+		{
+			path: ['receiver'],
+			error:
+				'missing: an alertmanager Source names a receiver, matchers, or both, so it never takes every alert'
+		}
+	)
+	.refine((s) => s.type !== 'alertmanager' || s.key === undefined, {
+		path: ['key'],
+		error: "an alertmanager Source's key is its alert group's receiver and labels; take key off"
+	})
+	.superRefine((s, ctx) => {
+		if (s.type === 'alertmanager') return;
+		for (const key of ['url', 'tokenEnv', 'receiver', 'matchers'] as const) {
+			if (s[key] !== undefined) {
+				ctx.addIssue({
+					code: 'custom',
+					path: [key],
+					message: `only an alertmanager Source has ${key}`
+				});
+			}
+		}
 	})
 	.refine((s) => s.type !== 'botPulls' || s.branchPrefixes !== undefined, {
 		path: ['branchPrefixes'],

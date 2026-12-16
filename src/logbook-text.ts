@@ -339,6 +339,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `The Source ${entry.source} said it happened again (${count(entry.times, 'time')})`
 			};
+		case 'resolved':
+			return {
+				line: `The Source ${entry.source} said its alert group resolved, as a poll no longer found it firing`
+			};
 		case 'standingGo':
 			return {
 				line: `The Source ${entry.source} gave the standing Go and assigned it to ${entry.owner}`

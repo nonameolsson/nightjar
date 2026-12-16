@@ -315,6 +315,19 @@ describe('a template on disk', () => {
 		expect(templateFaults(root, 'sentry')).toEqual([]);
 		expect(templateFaults(root, 'weekly-deps')).toEqual([]);
 		expect(templateFaults(root, 'bot-pull')).toEqual([]);
+		expect(templateFaults(root, 'alertmanager')).toEqual([]);
+	});
+
+	it('has the alertmanager template ask for findings through the exploration Workflow, and no code change', () => {
+		const text = readTemplate(root, 'alertmanager');
+		expect(text).toMatch(/^\*\*Workflow:\*\* exploration$/m);
+		expect(text.split('\n')[0]).toBe(
+			'# Look into the alert {{ labels.alertname }} in {{ labels.namespace }}'
+		);
+		expect(text).toMatch(/likely causes/);
+		expect(text).toMatch(/what a person should check/);
+		expect(text).toMatch(/whether a code change in this repo would help/);
+		expect(text).toMatch(/Change no code/);
 	});
 
 	it('has the weekly-deps template work offline, from the installed versions, and bump nothing', () => {
@@ -401,6 +414,39 @@ describe('a template on disk', () => {
 				'would make the Feature Fix the dependency update: Bump left-pad from 1.0.0 to 1.1.0'
 			);
 			expect(out.join('\n')).not.toContain('would make Ticket 2');
+		});
+
+		// this repo's own factory.json, which `create` reads, defines no exploration Workflow, so the Feature file is read here, as `create` reads it
+		it('reads for the alertmanager template filled from an alert group, with its alert, namespace and rule', () => {
+			const { text, plan } = fillTemplate({
+				template: readTemplate(root, 'alertmanager'),
+				source: 'alerts',
+				payload: {
+					receiver: 'critical',
+					labels: { alertname: 'KubePodCrashLooping', namespace: 'shop' },
+					alerts: [
+						{
+							labels: { alertname: 'KubePodCrashLooping', namespace: 'shop', pod: 'shop-api-1' },
+							annotations: { summary: 'Pod is crash looping.' },
+							startsAt: '2026-11-03T10:15:00.000Z',
+							generatorURL: 'https://prometheus.example.com/graph',
+							fingerprint: 'f0000000000000001'
+						}
+					],
+					omitted: 0
+				},
+				fixedKey: 'critical|alertname=KubePodCrashLooping,namespace=shop'
+			});
+			expect(text).toContain('- Summary: Pod is crash looping.');
+			expect(text).toContain('- Rule: https://prometheus.example.com/graph');
+			expect(text).toContain(
+				'<!-- nightjar:source=alerts key=critical|alertname=KubePodCrashLooping,namespace=shop -->'
+			);
+			expect(plan.feature.title).toBe('Look into the alert KubePodCrashLooping in shop');
+			expect(plan.feature.body).toMatch(/^\*\*Workflow:\*\* exploration$/m);
+			expect(plan.tickets.map((t) => t.title)).toEqual([
+				'Find what likely causes the alert, and write the findings'
+			]);
 		});
 
 		it('passes for the weekly-deps template filled for a schedule, which has no payload', async () => {

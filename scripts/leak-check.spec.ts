@@ -63,6 +63,16 @@ describe('Nightjar', () => {
 		expect(names.filter((n) => n.startsWith('scripts/'))).toEqual([]);
 	});
 
+	it('checks the stand-in Alertmanager, which names only placeholder hosts and no guarded name', () => {
+		const fixture = repoFiles().find((f) => f.path === 'src/fakes/alertmanager.ts');
+		expect(fixture).toBeDefined();
+		if (fixture === undefined) return;
+		expect(leaks([fixture], GUARDED)).toEqual([]);
+		const hosts = [...fixture.text.matchAll(/https?:\/\/([^/\s'"`]+)/g)].map((m) => m[1]);
+		expect(hosts.length).toBeGreaterThan(0);
+		for (const host of hosts) expect(host).toMatch(/(^|\.)example\.com$/);
+	});
+
 	it('the command exits 0 when clean', () => {
 		execFileSync('npx', ['tsx', 'scripts/leak-check.ts'], { cwd: process.cwd(), stdio: 'pipe' });
 	});

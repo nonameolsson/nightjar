@@ -1,4 +1,4 @@
-// `nightjar intake`: takes the deliveries of factory.json's webhook and Sentry Sources and makes their Features on the Tracker; it never builds.
+// `nightjar intake`: takes the deliveries of factory.json's webhook and Sentry Sources, fires its schedules, polls its botPulls and alertmanager Sources, and makes their Features on the Tracker; it never builds.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import {
@@ -9,6 +9,14 @@ import {
 } from 'node:http';
 import { dirname, join } from 'node:path';
 import { makeAdapters, type Adapters, type Seams } from './adapters.js';
+import {
+	alertGroupKey,
+	alertGroupPayload,
+	groupId,
+	readAlertGroups,
+	type AlertmanagerFetch,
+	type AlertmanagerReader
+} from './alertmanager.js';
 import { baseLine, baseOf, botPullMarker } from './base-line.js';
 import type { BotPull, CodeHost, FailedCheck } from './code-host.js';
 import { INTAKE_USAGE, parseIntakeArgs } from './args.js';
@@ -20,11 +28,14 @@ import { run, type Env } from './git.js';
 import { fileLogbook, noteFor, type Decision, type Logbook } from './logbook.js';
 import { say as sayLine, why } from './say.js';
 import { fillTemplate, lookup, readTemplate, templateFaults } from './template.js';
+import { templateWorkflowFault } from './workflow.js';
 import {
 	againSentence,
 	NOT_BUILT,
 	readAgain,
+	readResolved,
 	readStatusNote,
+	resolvedSentence,
 	statusNoteText,
 	withEarlier,
 	type EarlierRun
@@ -51,6 +62,9 @@ const SEARCH_LAG_MS = 60 * 60 * 1000;
 
 // the hidden mark on the "happened again" comment, by which the next delivery finds when the last one was
 export const AGAIN_MARKER = '<!-- nightjar:again -->';
+
+// the hidden mark on the "resolved" comment an alertmanager Source writes on a Tracker without a Status note
+export const RESOLVED_MARKER = '<!-- nightjar:resolved -->';
 
 export const intakeLogPath = (root: string) => join(root, '.factory', 'intake.log');
 
@@ -97,6 +111,14 @@ export interface BotPullsSource {
 	readonly owner?: string;
 }
 
+// An alertmanager Source as intake polls it: at each due time it reads Alertmanager's firing alert groups with its token, and makes a Feature for each.
+export interface AlertmanagerSource extends AlertmanagerReader {
+	readonly template: string;
+	readonly cron: Cron;
+	readonly maxPerDay: number;
+	readonly owner?: string;
+}
+
 // the key path of a botPulls Source: its Features are marked by the pull request's id
 const BOT_PULL_KEY = 'pull.id';
 
@@ -120,6 +142,10 @@ export interface IntakeOptions {
 	readonly botPulls?: ReadonlyMap<string, BotPullsSource>;
 	// the Code host a botPulls Source reads, which must have botPulls
 	readonly codeHost?: Pick<CodeHost, 'botPulls'>;
+	// the alertmanager Sources, read at their due times as botPulls Sources are; none when left out
+	readonly alertmanagers?: ReadonlyMap<string, AlertmanagerSource>;
+	// what reaches Alertmanager: fetch unless a spec passes its FakeAlertmanager's
+	readonly alertmanager?: AlertmanagerFetch;
 	// how often the clock is looked at; 0 leaves it to `tick`, as a spec does
 	readonly tickMs?: number;
 	readonly host: string;
@@ -144,6 +170,7 @@ type Outcome =
 	| 'made'
 	| 'made without the go'
 	| 'again'
+	| 'resolved'
 	| 'still open'
 	| 'day limit'
 	| 'behind base'
@@ -154,7 +181,11 @@ type Outcome =
 	| 'not json'
 	| 'template failed'
 	| 'tracker failed'
+	| 'read failed'
 	| 'not post';
+
+// the answer a log line gives a poll that could not read what it polls, as a gateway that could not reach the server behind it
+const READ_FAILED = 502;
 
 interface Answer {
 	readonly status: number;
@@ -162,6 +193,8 @@ interface Answer {
 	readonly feature?: ItemId;
 	// whether intake commented "happened again" on the open Feature
 	readonly commented?: boolean;
+	// why a poll's read failed, in Nightjar's own words: never the token or what the server answered
+	readonly why?: string;
 }
 
 // One line of .factory/intake.log: never anything of the payload.
@@ -173,6 +206,7 @@ interface LogEntry {
 	readonly outcome: Outcome;
 	readonly feature?: ItemId;
 	readonly commented?: boolean;
+	readonly why?: string;
 }
 
 const header = (headers: IncomingHttpHeaders, name: string): string | undefined => {
@@ -324,7 +358,8 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			)
 		);
 	}
-	const going = [...o.sources, ...(o.schedules ?? []), ...bots].filter(
+	const alerts = o.alertmanagers ?? new Map<string, AlertmanagerSource>();
+	const going = [...o.sources, ...(o.schedules ?? []), ...bots, ...alerts].filter(
 		([, s]) => s.owner !== undefined
 	);
 	if (going.length > 0 && typeof tracker.assign !== 'function') {
@@ -361,13 +396,15 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			answer: answer.status,
 			outcome: answer.outcome,
 			...(answer.feature === undefined ? {} : { feature: answer.feature }),
-			...(answer.commented === undefined ? {} : { commented: answer.commented })
+			...(answer.commented === undefined ? {} : { commented: answer.commented }),
+			...(answer.why === undefined ? {} : { why: answer.why })
 		};
 		mkdirSync(dirname(o.log), { recursive: true });
 		appendFileSync(o.log, `${JSON.stringify(entry)}\n`);
 		const ref = answer.feature === undefined ? '' : ` ${tracker.reference(answer.feature).text}`;
+		const because = answer.why === undefined ? '' : `: ${answer.why}`;
 		say(
-			`Source ${name}, delivery ${delivery || '(no id)'}: ${String(answer.status)} ${answer.outcome}${ref}`
+			`Source ${name}, delivery ${delivery || '(no id)'}: ${String(answer.status)} ${answer.outcome}${ref}${because}`
 		);
 	};
 
@@ -382,25 +419,15 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		}
 	};
 
-	// "happened again" in the history of the open Feature's Status note: its count and since when, written over on each delivery. An edit notifies no one, so it is not held to once a day. A Feature no build has touched has no note yet, and gets one that says it waits for the Go, with no state word: it carries no Signal, so none of the Board's words fits it. Returns true, as the comment did: the delivery said it, so the log counts it as said.
-	const againInNote = async (
-		name: string,
+	// Sets the history of the open Feature's Status note to what `change` makes of it. A Feature no build has touched has no note yet, and gets one that says it waits for the Go, with no state word: it carries no Signal, so none of the Board's words fits it.
+	const inHistory = async (
 		open: SourcedFeature,
-		statusNote: NonNullable<Tracker['statusNote']>
-	): Promise<boolean> => {
+		statusNote: NonNullable<Tracker['statusNote']>,
+		change: (earlier: readonly EarlierRun[], at: string) => EarlierRun[]
+	): Promise<void> => {
 		const at = now().toISOString();
 		const found = statusNoteOf(await tracker.comments(open.id), await tracker.me(), tracker.owner);
-		const read = found === undefined ? null : readStatusNote(found.body, at);
-		const earlier = read?.earlier ?? [];
-		const saying = earlier.map(readAgain);
-		const prior = saying.findIndex((a) => a !== null);
-		const before = saying[prior] ?? null;
-		const times = (before?.times ?? 0) + 1;
-		const line: EarlierRun = {
-			at,
-			sentence: againSentence(times, before?.since ?? localTime(new Date(open.at)))
-		};
-		const lines = prior < 0 ? [...earlier, line] : earlier.with(prior, line);
+		const lines = change(found === undefined ? [] : readStatusNote(found.body, at).earlier, at);
 		await statusNote(
 			open.id,
 			found === undefined
@@ -415,14 +442,36 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 					})
 				: withEarlier(found.body, lines)
 		);
+	};
+
+	// "happened again" in the history of the open Feature's Status note: its count and since when, written over on each delivery. An edit notifies no one, so it is not held to once a day. `moved` moves the line to the end of the history, as an alert group's is, so it reads as said after the resolved line before it; it is false for any other Source. Returns true, as the comment did: the delivery said it, so the log counts it as said.
+	const againInNote = async (
+		name: string,
+		open: SourcedFeature,
+		statusNote: NonNullable<Tracker['statusNote']>,
+		moved: boolean
+	): Promise<boolean> => {
+		let times = 0;
+		await inHistory(open, statusNote, (earlier, at) => {
+			const saying = earlier.map(readAgain);
+			const prior = saying.findIndex((a) => a !== null);
+			const before = saying[prior] ?? null;
+			times = (before?.times ?? 0) + 1;
+			const line: EarlierRun = {
+				at,
+				sentence: againSentence(times, before?.since ?? localTime(new Date(open.at)))
+			};
+			if (prior < 0) return [...earlier, line];
+			return moved ? [...earlier.toSpliced(prior, 1), line] : earlier.with(prior, line);
+		});
 		note(name, open.id, { kind: 'happenedAgain', source: name, times });
 		return true;
 	};
 
 	// "happened again" on the open Feature: in its Status note's history when the Tracker keeps one, else a comment, unless it was said there today
-	const again = async (name: string, open: SourcedFeature): Promise<boolean> => {
+	const again = async (name: string, open: SourcedFeature, moved = false): Promise<boolean> => {
 		if (tracker.statusNote !== undefined) {
-			return againInNote(name, open, tracker.statusNote.bind(tracker));
+			return againInNote(name, open, tracker.statusNote.bind(tracker), moved);
 		}
 		const said = (await tracker.comments(open.id)).filter((c) => c.body.includes(AGAIN_MARKER));
 		const last = said.at(-1);
@@ -434,6 +483,44 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			`Happened again, ${String(times)} ${times === 1 ? 'time' : 'times'} since ${localTime(new Date(since))}.\n\n${AGAIN_MARKER}`
 		);
 		note(name, open.id, { kind: 'happenedAgain', source: name, times });
+		return true;
+	};
+
+	// Whether the last word an alertmanager Source said on its open Feature is that its alert group resolved: a resolved line after its last "happened again" in the Status note's history, or, on a Tracker without a Status note, a resolved comment after its last "happened again" comment.
+	const saidResolved = async (open: SourcedFeature): Promise<boolean> => {
+		const comments = await tracker.comments(open.id);
+		if (tracker.statusNote === undefined) {
+			const last = comments
+				.filter((c) => c.body.includes(AGAIN_MARKER) || c.body.includes(RESOLVED_MARKER))
+				.at(-1);
+			return last?.body.includes(RESOLVED_MARKER) === true;
+		}
+		const found = statusNoteOf(comments, await tracker.me(), tracker.owner);
+		if (found === undefined) return false;
+		const said = readStatusNote(found.body, now().toISOString())
+			.earlier.filter((l) => readAgain(l) !== null || readResolved(l) !== null)
+			.at(-1);
+		return said !== undefined && readResolved(said) !== null;
+	};
+
+	// "resolved at <time>" on the open Feature whose alert group a poll found gone, once until the group fires again: the line in its Status note's history, one line written over as "happened again" is and moved to the end; else a comment, unless one was said there today. No Signal changes and nothing closes (docs/adr/0002). Whether it said it.
+	const resolve = async (name: string, open: SourcedFeature): Promise<boolean> => {
+		if (await saidResolved(open)) return false;
+		const sentence = resolvedSentence(localTime(now()));
+		if (tracker.statusNote !== undefined) {
+			await inHistory(open, tracker.statusNote.bind(tracker), (earlier, at) => [
+				...earlier.filter((l) => readResolved(l) === null),
+				{ at, sentence }
+			]);
+		} else {
+			const said = (await tracker.comments(open.id)).filter((c) =>
+				c.body.includes(RESOLVED_MARKER)
+			);
+			const last = said.at(-1);
+			if (last !== undefined && day(new Date(last.at)) === day(now())) return false;
+			await tracker.comment(open.id, `${sentence}\n\n${RESOLVED_MARKER}`);
+		}
+		note(name, open.id, { kind: 'resolved', source: name });
 		return true;
 	};
 
@@ -466,17 +553,19 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		return [...found, ...lately.filter((f) => !known.has(f.id))];
 	};
 
-	// A webhook's delivery, a schedule's due time, or a red bot pull request found at a botPulls Source's due time.
-	type Kind = 'webhook' | 'schedule' | 'botPull';
+	// A webhook's delivery, a schedule's due time, a red bot pull request found at a botPulls Source's due time, or a firing alert group found at an alertmanager Source's.
+	type Kind = 'webhook' | 'schedule' | 'botPull' | 'alertGroup';
 
+	// `fixedKey`, the key given outright, is a schedule's name or an alert group's own key
 	const make = async (
 		name: string,
 		source: Pick<ServedSource, 'template' | 'key' | 'maxPerDay' | 'owner'>,
 		payload: unknown,
 		kind: Kind = 'webhook',
-		lines: readonly string[] = []
+		lines: readonly string[] = [],
+		fixedKey?: string
 	): Promise<Answer> => {
-		const scheduled = kind === 'schedule';
+		const given = kind === 'schedule' ? name : fixedKey;
 		let filled;
 		try {
 			filled = fillTemplate({
@@ -484,7 +573,7 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 				source: name,
 				payload,
 				key: source.key,
-				...(scheduled ? { fixedKey: name } : {}),
+				...(given === undefined ? {} : { fixedKey: given }),
 				lines,
 				now: now()
 			});
@@ -501,6 +590,11 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			const found = withRecent(name, await tracker.featuresFrom(name));
 			const open = found.filter((f) => f.open && f.key === filled.key).at(-1);
 			if (filled.key !== '' && open !== undefined) {
+				// an alert group that fires again after its resolved line says so once; one that keeps firing says nothing
+				if (kind === 'alertGroup' && (await saidResolved(open))) {
+					const commented = await again(name, open, true);
+					if (commented) return { status: 200, outcome: 'again', feature: open.id, commented };
+				}
 				if (kind !== 'webhook') return { status: 200, outcome: 'still open', feature: open.id };
 				const commented = await again(name, open);
 				return { status: 200, outcome: 'again', feature: open.id, commented };
@@ -606,9 +700,17 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 	// The next due time of each schedule, counted from the start: a time that passed while intake was down is not made up.
 	const schedules = o.schedules ?? new Map<string, ScheduledSource>();
 	const due = new Map<string, Date | null>();
-	for (const [name, schedule] of [...schedules, ...bots]) {
+	for (const [name, schedule] of [...schedules, ...bots, ...alerts]) {
 		due.set(name, nextDue(schedule.cron, now()));
 	}
+
+	// A poll that could not read: printed and logged with why, and no Feature touched; the next due time reads again.
+	const readFailed = (name: string, why: string) =>
+		record(name, `poll-${now().toISOString()}`, {
+			status: READ_FAILED,
+			outcome: 'read failed',
+			why
+		});
 
 	// the red bot pull requests already logged as behind their base, by id and head commit, so each is logged once until the bot rebases it
 	const behindSaid = new Set<string>();
@@ -619,7 +721,7 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		try {
 			pulls = (await botPullsOf?.(source.branchPrefixes)) ?? [];
 		} catch (fault) {
-			say(`Source ${name}: the Code host failed: ${why(fault)}`);
+			readFailed(name, `the Code host failed: ${why(fault)}`);
 			return;
 		}
 		for (const p of pulls) {
@@ -651,6 +753,51 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 		}
 	};
 
+	// One Feature for each firing alert group that has none open; a group whose Feature is open is passed over without a line in the log. Alertmanager's routing groups the alerts; Nightjar adds no grouping of its own.
+	const pollAlerts = async (name: string, source: AlertmanagerSource): Promise<void> => {
+		const read = await readAlertGroups(source, o.alertmanager);
+		if (!read.ok) {
+			readFailed(name, read.why);
+			return;
+		}
+		const firing = new Set<string>();
+		for (const group of read.groups) {
+			const key = alertGroupKey(group);
+			firing.add(key);
+			const payload = alertGroupPayload(group);
+			const made = await inTurn(name, () => make(name, source, payload, 'alertGroup', [], key));
+			if (made.outcome !== 'still open') record(name, groupId(key), made);
+		}
+		await inTurn(name, () => resolveGone(name, firing));
+	};
+
+	// After a read that succeeded, and only then: each open Feature of the Source whose group was not among those read says it resolved, once. A Tracker that fails is said and logged, and the next poll tries again.
+	const resolveGone = async (name: string, firing: ReadonlySet<string>): Promise<void> => {
+		let gone: SourcedFeature[];
+		try {
+			gone = withRecent(name, await tracker.featuresFrom(name)).filter(
+				(f) => f.open && f.key !== '' && !firing.has(f.key)
+			);
+		} catch (fault) {
+			say(`Source ${name}: the Tracker failed: ${why(fault)}`);
+			return;
+		}
+		for (const open of gone) {
+			try {
+				if (await resolve(name, open)) {
+					record(name, groupId(open.key), { status: 200, outcome: 'resolved', feature: open.id });
+				}
+			} catch (fault) {
+				say(`Source ${name}: the Tracker failed: ${why(fault)}`);
+				record(name, groupId(open.key), {
+					status: 503,
+					outcome: 'tracker failed',
+					feature: open.id
+				});
+			}
+		}
+	};
+
 	const tick = async (): Promise<void> => {
 		const at = now();
 		const comeDue = (name: string, cron: Cron): boolean => {
@@ -659,9 +806,14 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			due.set(name, nextDue(cron, at));
 			return true;
 		};
-		const polled = [...bots].map(async ([name, source]) => {
-			if (comeDue(name, source.cron)) await poll(name, source);
-		});
+		const polled = [
+			...[...bots].map(async ([name, source]) => {
+				if (comeDue(name, source.cron)) await poll(name, source);
+			}),
+			...[...alerts].map(async ([name, source]) => {
+				if (comeDue(name, source.cron)) await pollAlerts(name, source);
+			})
+		];
 		await Promise.all([
 			...polled,
 			...[...schedules].map(async ([name, schedule]) => {
@@ -692,7 +844,7 @@ export function startIntake(o: IntakeOptions): Promise<IntakeServer> {
 			const { address, port } = bound;
 			// the clock is watched only once intake is listening
 			const timer =
-				tickMs > 0 && schedules.size + bots.size > 0
+				tickMs > 0 && schedules.size + bots.size + alerts.size > 0
 					? setInterval(() => void tick(), tickMs)
 					: undefined;
 			done({
@@ -734,23 +886,27 @@ interface Served {
 	readonly sources: Map<string, ServedSource>;
 	readonly schedules: Map<string, ScheduledSource>;
 	readonly bots: Map<string, BotPullsSource>;
+	readonly alerts: Map<string, AlertmanagerSource>;
 	// why intake cannot start
 	readonly faults: string[];
 	// what intake leaves out
 	readonly notes: string[];
 }
 
-// The webhook, schedule and botPulls Sources intake runs, with their templates read and their secrets taken.
+// The webhook, schedule, botPulls and alertmanager Sources intake runs, with their templates read and their secrets and tokens taken.
 function served(config: Config, root: string, env: Env): Served {
 	const sources = new Map<string, ServedSource>();
 	const schedules = new Map<string, ScheduledSource>();
 	const bots = new Map<string, BotPullsSource>();
+	const alerts = new Map<string, AlertmanagerSource>();
 	const faults: string[] = [];
 	const notes: string[] = [];
 	for (const [name, source] of Object.entries(config.sources ?? {})) {
 		const own: string[] = templateFaults(root, source.template).map(
 			(f) => `template ${source.template}: ${f}`
 		);
+		const unknown = templateWorkflowFault(root, source.template, config);
+		if (unknown !== null) own.push(unknown);
 		const secret = source.secretEnv === undefined ? '' : (env[source.secretEnv] ?? '');
 		if (source.type === 'webhook' || source.type === 'sentry') {
 			if (source.secretEnv === undefined) {
@@ -759,8 +915,19 @@ function served(config: Config, root: string, env: Env): Served {
 				own.push(`${source.secretEnv} is not set; put the webhook secret in that variable`);
 			}
 		}
+		// config load refuses an alertmanager Source without its tokenEnv
+		const token = source.tokenEnv === undefined ? '' : (env[source.tokenEnv] ?? '');
+		if (source.type === 'alertmanager' && token === '') {
+			own.push(
+				`${source.tokenEnv ?? 'tokenEnv'} is not set; put the Alertmanager token in that variable, never in factory.json`
+			);
+		}
 		let cron: Cron | undefined;
-		if (source.type === 'schedule' || source.type === 'botPulls') {
+		if (
+			source.type === 'schedule' ||
+			source.type === 'botPulls' ||
+			source.type === 'alertmanager'
+		) {
 			try {
 				cron = parseCron(source.cron ?? '');
 			} catch (fault) {
@@ -783,6 +950,18 @@ function served(config: Config, root: string, env: Env): Served {
 			// config load refuses a botPulls Source without its prefixes
 			const branchPrefixes = source.branchPrefixes ?? [];
 			bots.set(name, { template, cron, branchPrefixes, maxPerDay, ...going });
+		} else if (source.type === 'alertmanager' && cron !== undefined) {
+			// config load refuses an alertmanager Source without its url, and without both a receiver and matchers
+			alerts.set(name, {
+				template,
+				cron,
+				maxPerDay,
+				...going,
+				url: source.url ?? '',
+				token,
+				...(source.receiver === undefined ? {} : { receiver: source.receiver }),
+				...(source.matchers === undefined ? {} : { matchers: source.matchers })
+			});
 		} else if (cron === undefined) {
 			const key = source.key ?? (source.type === 'sentry' ? SENTRY_KEY : undefined);
 			sources.set(name, {
@@ -797,7 +976,7 @@ function served(config: Config, root: string, env: Env): Served {
 			schedules.set(name, { template, cron, maxPerDay, ...going });
 		}
 	}
-	return { sources, schedules, bots, faults, notes };
+	return { sources, schedules, bots, alerts, faults, notes };
 }
 
 // 0 once it is told to stop, 2 when it cannot start.
@@ -839,7 +1018,7 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 	if (typeof writer === 'string' || !findsSources(writer) || missing.length > 0) {
 		return refuse(missing.join('\nnightjar: '));
 	}
-	const { sources, schedules, bots, faults, notes } = served(config, root, env);
+	const { sources, schedules, bots, alerts, faults, notes } = served(config, root, env);
 	if (bots.size > 0 && adapters.codeHost.botPulls === undefined) {
 		for (const name of bots.keys()) {
 			faults.push(
@@ -848,14 +1027,16 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 		}
 	}
 	// a standing Go only for an owner the Tracker trusts, read before intake listens
-	for (const [name, source] of [...sources, ...schedules, ...bots]) {
+	for (const [name, source] of [...sources, ...schedules, ...bots, ...alerts]) {
 		if (source.owner === undefined) continue;
 		const fault = await goFault(writer, source.owner, config.trusted);
 		if (fault !== null) faults.push(`Source ${name}: ${fault}`);
 	}
 	if (faults.length > 0) return refuse(faults.join('\nnightjar: '));
-	if (sources.size === 0 && schedules.size === 0 && bots.size === 0) {
-		return refuse('factory.json names no webhook, schedule or botPulls Source for intake to run.');
+	if (sources.size + schedules.size + bots.size + alerts.size === 0) {
+		return refuse(
+			'factory.json names no webhook, schedule, botPulls or alertmanager Source for intake to run.'
+		);
 	}
 	let server: IntakeServer;
 	try {
@@ -865,6 +1046,8 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 			schedules,
 			botPulls: bots,
 			codeHost: adapters.codeHost,
+			alertmanagers: alerts,
+			...(host.alertmanager === undefined ? {} : { alertmanager: host.alertmanager }),
 			host: args.host,
 			port: args.port,
 			log: intakeLogPath(root),
@@ -883,7 +1066,7 @@ export async function runIntakeCommand(argv: readonly string[], host: IntakeHost
 	const base = `http://${address}:${String(server.port)}`;
 	sayLine(`intake on ${base}  (Ctrl-C to stop)`);
 	for (const name of sources.keys()) sayLine(`Source ${name}: POST ${base}/sources/${name}`);
-	for (const [name, schedule] of [...schedules, ...bots]) {
+	for (const [name, schedule] of [...schedules, ...bots, ...alerts]) {
 		const next = nextDue(schedule.cron, new Date());
 		sayLine(`Source ${name}: next due ${next === null ? 'never' : localTime(next)}`);
 	}

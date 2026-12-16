@@ -13,6 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
+import {
+	ALERTMANAGER_TOKEN,
+	ALERTMANAGER_URL,
+	crashLoopGroup,
+	FakeAlertmanager
+} from './fakes/alertmanager.js';
 import { oneEscape } from './fakes/github.js';
 import { machine, type Machine, type SandboxTool, type Tool } from './fakes/machine.js';
 import type { Adapters } from './adapters.js';
@@ -930,6 +936,82 @@ describe('nightjar doctor over Sources', () => {
 		);
 	});
 
+	describe('with an alertmanager Source', () => {
+		const exploration: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/exploration.json', import.meta.url), 'utf8')
+		);
+		let am: FakeAlertmanager;
+
+		function cluster() {
+			am = new FakeAlertmanager();
+			m = machine();
+			m.writeConfig({
+				...GITHUB,
+				workflows: { exploration },
+				sources: {
+					cluster: {
+						type: 'alertmanager',
+						url: ALERTMANAGER_URL,
+						tokenEnv: 'GRAFANA_TOKEN',
+						cron: '*/5 * * * *',
+						receiver: 'critical',
+						template: 'alertmanager'
+					}
+				}
+			});
+		}
+
+		const run = (env: Record<string, string>) =>
+			runNightjar(['doctor'], {
+				os: LINUX,
+				cwd: m.root,
+				env: { ...m.env, ...env },
+				gh: github.gh,
+				alertmanager: am.alertmanager
+			});
+
+		it('lists the groups it takes now by their labels and alert count, and writes nothing', async () => {
+			cluster();
+			am.fire(crashLoopGroup(['api-1', 'api-2']));
+			expect(await run({ GRAFANA_TOKEN: ALERTMANAGER_TOKEN })).toBe(0);
+			expect(err).toEqual([]);
+			expect(out.join('\n')).toMatch(
+				/ok {4}Source cluster: alertmanager at \S+, next read \d{4}-\d\d-\d\d \d\d:\d\d, template alertmanager is in shape\n {8}1 group match now:\n {10}alertname=KubePodCrashLooping, namespace=shop \(2 alerts\)/
+			);
+			expect(am.asked).toHaveLength(1);
+			expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+			expect((out.join('\n') + err.join('\n')).includes(ALERTMANAGER_TOKEN)).toBe(false);
+		});
+
+		it('says none match now', async () => {
+			cluster();
+			expect(await run({ GRAFANA_TOKEN: ALERTMANAGER_TOKEN })).toBe(0);
+			expect(out.join('\n')).toContain('        none match now');
+		});
+
+		it('fails the Source, in plain words, when Alertmanager refuses the token', async () => {
+			cluster();
+			expect(await run({ GRAFANA_TOKEN: 'a-token-grafana-does-not-know' })).toBe(2);
+			expect(err.join('\n')).toContain(
+				'FAIL  Source cluster: Alertmanager refused the token (401)'
+			);
+			expect(err.join('\n')).toContain('nightjar: a Source cannot run');
+			expect((out.join('\n') + err.join('\n')).includes('a-token-grafana-does-not-know')).toBe(
+				false
+			);
+		});
+
+		it('fails the Source when Alertmanager cannot be reached, and when its token is not set', async () => {
+			cluster();
+			am.failure = 'unreachable';
+			expect(await run({ GRAFANA_TOKEN: ALERTMANAGER_TOKEN })).toBe(2);
+			expect(err.join('\n')).toContain('Source cluster: could not reach Alertmanager');
+			err = [];
+			expect(await run({})).toBe(2);
+			expect(err.join('\n')).toContain('Source cluster: GRAFANA_TOKEN is not set');
+		});
+	});
+
 	it('refuses a Source whose secretEnv variable is unset or empty, and names it', async () => {
 		withSources();
 		const envs: Record<string, string>[] = [{}, { SENTRY_HOOK_SECRET: '' }];
@@ -962,6 +1044,60 @@ describe('nightjar doctor over Sources', () => {
 		expect(said).toMatch(/FAIL {2}Source bad: template bad\.md: .*no acceptance criteria/);
 		expect(said).toContain('Source gone: template gone.md: cannot read the template gone.md');
 		expect(said).toContain('Source unshipped: template nothing-shipped: Nightjar ships no');
+	});
+
+	describe.each([
+		['a webhook', 'hook', { type: 'webhook', secretEnv: 'HOOK_SECRET' }],
+		['a schedule', 'weekly', { type: 'schedule', cron: '@weekly' }],
+		['a botPulls', 'deps', { type: 'botPulls', cron: '@daily', branchPrefixes: ['dependabot/'] }]
+	])('with %s Source whose template names a Workflow', (_kind, name, own) => {
+		const WORKFLOWS = {
+			Design: { steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }] }
+		};
+
+		function named(asked: string | null, workflows: Record<string, unknown> | undefined) {
+			m = machine();
+			m.writeConfig({
+				...GITHUB,
+				sources: { [name]: { ...own, template: 'flow.md' } },
+				...(workflows === undefined ? {} : { workflows })
+			});
+			writeFileSync(
+				join(m.root, 'flow.md'),
+				`# Alert\n\n${asked === null ? '' : `**Workflow:** ${asked}\n\n`}## Ticket 1: Look into it\n\nRead it.\n\n### Acceptance criteria\n\n- [ ] a note says why\n`
+			);
+		}
+
+		const env = { HOOK_SECRET: 'whsec' };
+
+		it('fails the Source when factory.json defines no Workflow, naming it', async () => {
+			named('design', undefined);
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toContain(
+				`FAIL  Source ${name}: template flow.md: its \`**Workflow:**\` line names \`design\`, which is no Workflow. The Workflows known: factory.json names none.`
+			);
+		});
+
+		it('fails the Source when the Workflow is not among those defined, listing them', async () => {
+			named('review', WORKFLOWS);
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toContain(
+				`Source ${name}: template flow.md: its \`**Workflow:**\` line names \`review\`, which is no Workflow. The Workflows known: \`Design\`.`
+			);
+		});
+
+		it.each(['Design', 'design'])('passes the Source when the template names %s', async (asked) => {
+			named(asked, WORKFLOWS);
+			await start({ env });
+			expect(out.join('\n')).toMatch(new RegExp(`^ {2}ok {4}Source ${name}: `, 'm'));
+			expect(err.join('\n')).not.toContain(`Source ${name}`);
+		});
+
+		it('passes the Source when the template names no Workflow', async () => {
+			named(null, undefined);
+			await start({ env });
+			expect(out.join('\n')).toMatch(new RegExp(`^ {2}ok {4}Source ${name}: `, 'm'));
+		});
 	});
 
 	it('reads a template of the repo by its path from the root', async () => {
