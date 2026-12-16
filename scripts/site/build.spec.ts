@@ -636,41 +636,98 @@ describe('redirects', () => {
 			`${REDIRECTS}:5: a link to articles/run.md#nope, a heading docs/articles/run.md does not have`
 		);
 		expect(() => moved({ run: { to: 'articles/README.md' } })).toThrow(
-			`${REDIRECTS}:2: run is the page of docs/articles/run.md: a redirect is only for a page that is gone`
+			`${REDIRECTS}:2: run is the page of docs/articles/run.md: a "to" is only for a page that is gone`
 		);
 		expect(() => moved({ 'going-further': { anchors: {} } })).toThrow(
-			`${REDIRECTS}:2: going-further.to`
+			`${REDIRECTS}:2: going-further is not a page of the site: give it a "to"`
 		);
+		expect(() => moved({ run: { anchors: { 'the-page': 'articles/install.md' } } })).toThrow(
+			`${REDIRECTS}:4: run#the-page is still a heading of docs/articles/run.md`
+		);
+	});
+
+	it("sends a moved anchor of a page the site still has on, and leaves the page's other anchors be", () => {
+		const pages = moved({
+			run: { anchors: { 'old-page': 'articles/run.md#the-page', node: 'articles/install.md#node' } }
+		});
+		const run = pageAt(pages, 'run/index.html');
+		expect(run).toContain('<script src="../redirect.js"></script>');
+		expect(sentTo(pages, 'run/index.html', '#old-page')).toBe('#the-page');
+		expect(sentTo(pages, 'run/index.html', '#node')).toBe('../install/#node');
+		expect(sentTo(pages, 'run/index.html', '#the-page')).toBe('');
+		expect(pageAt(pages, 'install/index.html')).not.toContain('redirect.js');
 	});
 });
 
 describe('docs/pages.json', () => {
-	const site = (pages: readonly string[], redirects?: unknown) =>
+	const ALL = {
+		'': ['get-started', 'the-guide', 'write-work'],
+		changelog: [],
+		install: ['install', 'node'],
+		run: ['run-it', 'the-page'],
+		'ticket-contract': ['the-ticket-contract', 'acceptance-criteria']
+	};
+	const site = (
+		pages: Readonly<Record<string, readonly string[]>>,
+		redirects?: unknown,
+		run = '# Run it\n\n## The page\n'
+	) =>
 		buildSite(
 			repo({
-				...docs('# Run it\n\n## The page\n'),
-				'docs/pages.json': JSON.stringify(pages),
+				...docs(run),
+				'docs/pages.json': JSON.stringify(
+					Object.fromEntries(
+						Object.entries(pages)
+							.sort(([a], [b]) => (a < b ? -1 : 1))
+							.map(([p, a]) => [p, [...a].sort()])
+					)
+				),
 				...(redirects === undefined ? {} : { 'docs/redirects.json': JSON.stringify(redirects) })
 			})
 		);
 
-	it('builds when every page it ever had is built or sent on', () => {
+	it('builds when every page and heading it ever had is built or sent on', () => {
 		expect(() =>
-			site(['changelog', 'install', 'old', 'run', 'ticket-contract'], {
-				old: { to: 'articles/run.md' }
-			})
+			site(
+				{ ...ALL, old: ['a'], run: ['gone', 'run-it', 'the-page'] },
+				{
+					old: { to: 'articles/run.md', anchors: { a: 'articles/run.md' } },
+					run: { anchors: { gone: 'articles/run.md#the-page' } }
+				}
+			)
 		).not.toThrow();
 	});
 
 	it('fails an Article removed from the site with no redirect', () => {
-		expect(() => site(['changelog', 'install', 'old', 'run', 'ticket-contract'])).toThrow(
+		expect(() => site({ ...ALL, old: [] })).toThrow(
 			'docs/pages.json:1: old was a page of the site and is gone: add it to docs/redirects.json'
 		);
 	});
 
-	it('fails an Article added without its page in the list', () => {
-		expect(() => site(['changelog', 'install', 'ticket-contract'])).toThrow(
-			'docs/pages.json:1: run is a page the list lacks'
+	it('fails a heading renamed with no redirect', () => {
+		expect(() => site(ALL, undefined, '# Run it\n\n## The new page\n')).toThrow(
+			`docs/pages.json:1: run#the-page was a heading and is gone: add "the-page" under "run"'s "anchors" in docs/redirects.json`
+		);
+	});
+
+	it('fails an Article or heading added without its place in the list', () => {
+		expect(() => site({ ...ALL, run: ['run-it'] })).toThrow(
+			'docs/pages.json:1: the list lacks run#the-page: run npm run pages'
+		);
+	});
+
+	it('adds every page and heading it builds to the list with npm run pages, keeping the gone ones', () => {
+		const root = repo({
+			...docs('# Run it\n\n## The page\n'),
+			'docs/pages.json': '{ "old": ["a"] }'
+		});
+		buildSite(root, () => null, 'write');
+		expect(JSON.parse(readFileSync(join(root, 'docs/pages.json'), 'utf8'))).toEqual(
+			Object.fromEntries(
+				Object.entries({ ...ALL, old: ['a'] })
+					.sort(([a], [b]) => (a < b ? -1 : 1))
+					.map(([p, a]) => [p, [...a].sort()])
+			)
 		);
 	});
 });

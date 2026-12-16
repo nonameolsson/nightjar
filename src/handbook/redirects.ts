@@ -1,14 +1,15 @@
-// The redirects of the Articles: an address whose page is gone keeps working, and lands where that page's facts went. docs/redirects.json lists each gone page by its name (its folder on the docs site, its slug in the Handbook), with the page its address goes to and, for each of its old heading anchors, where that heading's facts went. Each entry stays for good, so a link from outside never breaks. The docs site (scripts/site/redirects.ts) and the Handbook (`readHandbook`, src/ui-handbook.ts) both read it here; the package ships it beside the Articles.
+// The redirects of the Articles: an address whose page is gone keeps working, and lands where that page's facts went. docs/redirects.json lists each gone page by its name (its folder on the docs site, its slug in the Handbook), with the page its address goes to and, for each of its old heading anchors, where that heading's facts went. Each entry stays for good, so a link from outside never breaks. A page the site still has may list moved anchors alone. The docs site (scripts/site/redirects.ts) and the Handbook (`readHandbook`, src/ui-handbook.ts) both read it here; the package ships it beside the Articles.
 import { z } from 'zod';
 import { ArticleError } from './reader.js';
 
 export const REDIRECTS = 'docs/redirects.json';
-// A gone page: `to` is where its address goes, and `anchors` maps each of its old heading anchors to where that heading went. Both are links relative to docs/redirects.json, as an Article writes its links relative to itself.
+// A page's moved addresses. A gone page has `to`, where its address goes. Any page has `anchors`, mapping each of its old heading anchors to where that heading went; a page the site still has gives only those. Both are links relative to docs/redirects.json, as an Article writes its links relative to itself.
 const Redirect = z.strictObject({
-	to: z.string().min(1),
+	to: z.string().min(1).optional(),
 	anchors: z.record(z.string().min(1), z.string().min(1)).default({})
 });
-const Redirects = z.record(z.string().regex(/^[a-z0-9][a-z0-9-]*$/), Redirect);
+// each by its page's name; '' is the index, which only moves anchors
+const Redirects = z.record(z.string().regex(/^(?:[a-z0-9][a-z0-9-]*)?$/), Redirect);
 export type Redirects = z.infer<typeof Redirects>;
 
 // The redirects in the file's text, failing with its line on JSON that does not parse or an entry out of form.
@@ -26,7 +27,7 @@ export function readRedirects(text: string): Redirects {
 	throw new ArticleError(
 		REDIRECTS,
 		typeof folder === 'string' ? lineOf(text, folder) : 1,
-		`${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'out of form'}; give each gone page's folder a "to" and, if it had headings, "anchors"`
+		`${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'out of form'}; give each gone page's folder a "to" and, if it had headings, "anchors"; a page the site still has, only "anchors"`
 	);
 }
 
