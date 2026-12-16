@@ -1,6 +1,6 @@
 # The Fleet
 
-Find a Build that is stuck or failing, and Stop it, Give the Go again or Take it over. This is the one place `nightjar ui` writes to your Tracker.
+Find a Build that is stuck or failing, and Stop it, Give the Go again or Take it over. This is the one place [`nightjar ui`](reference/cli.md#nightjar-ui) writes to your Tracker.
 
 ![The Fleet in nightjar ui](https://nonameolsson.github.io/nightjar/pictures/fleet.png)
 

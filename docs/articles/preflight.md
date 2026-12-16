@@ -8,12 +8,12 @@ nightjar preflight 42     # buildable, questions, or out of reach with the reaso
 
 ## What it does
 
-It runs the same checks a build does, opens the worktree a build of the Feature would use, runs `setup` there, and then one Preflight Session: Read, Glob and Grep only, in the sandbox, on `preflight.usd` and `preflight.minutes` ($1 and 10 by default) and the Preflight's `model` and `effort`. It runs whether or not `preflight.enabled` is set. It changes no Signal, posts no comment and writes no Status note, so the Feature needs neither the Go nor an assignee. It refuses a Ticket (run it on its Feature) and a Feature a run is building now.
+It runs the same checks a build does, opens the worktree a build of the Feature would use, runs `setup` there, and then one Preflight Session: Read, Glob and Grep only, in the sandbox, on [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes) ($1 and 10 by default) and the Preflight's `model` and `effort`. It runs whether or not [`preflight.enabled`](reference/factory-json.md#preflightenabled) is set. It changes no Signal, posts no comment and writes no Status note, so the Feature needs neither the Go nor an assignee. It refuses a Ticket (run it on its Feature) and a Feature a run is building now.
 
 ## What it answers
 
-It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. A Preflight Session that ends on a Passing fault is tried again, within `preflight.usd` and `preflight.minutes` (a retry starts with a quarter of its cap left, so the default $1 retries from $0.25). The Session is a ledger line like a build's, one per Try, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
+It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. A Preflight Session that ends on a Passing fault is tried again, within [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes) (a retry starts with a quarter of its cap left, so the default $1 retries from $0.25). The Session is a ledger line like a build's, one per Try, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
 
-To have every build run it first, set `preflight.enabled` in [`factory.json`](configure.md#every-key); what each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
+To have every build run it first, set [`preflight.enabled`](reference/factory-json.md#preflightenabled) in [`factory.json`](configure.md#every-key); what each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
 
 Next: [Learn from failures](retro.md)

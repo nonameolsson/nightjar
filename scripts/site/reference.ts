@@ -1,5 +1,5 @@
 // The reference Articles (`npm run reference`): docs/articles/reference/factory-json.md, cli.md and signals.md, written from the code so they cannot drift from it. A spec fails while a file differs from what `referenceFiles` gives.
-// Each item the latest release lacks, by docs/articles/reference/released.json, is marked Unreleased. `npm run reference -- --released` writes that file from the code as it stands; the release workflow runs it on each release.
+// Each item the latest release lacks, by docs/articles/reference/released.json, is marked Unreleased: a line under its heading, never in it, so the heading's anchor, which the Articles link to (scripts/docs-links.ts), stays the same when it is released. `npm run reference -- --released` writes that file from the code as it stands; the release workflow runs it on each release.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -185,8 +185,8 @@ function factoryJson(released: Surface): string {
 	];
 	for (const [path, key] of keys) {
 		const depth = path.replaceAll('.<name>', '').split('.').length;
-		const mark = released.keys.includes(path) ? '' : ` ${UNRELEASED}`;
-		out.push(`${depth === 1 ? '##' : '###'} \`${path}\`${mark}`);
+		out.push(`${depth === 1 ? '##' : '###'} \`${path}\``);
+		if (!released.keys.includes(path)) out.push(`${UNRELEASED}.`);
 		out.push(`Type: \`${[...key.types].join(' | ')}\``);
 		if (key.required) out.push('Required.');
 		if (key.defaultText !== null) out.push(`Default: \`${key.defaultText}\``);
@@ -244,7 +244,9 @@ function cli(released: Surface): string {
 		const { named, inUsage } = commandsOf(name, usage);
 		// The heading is marked when the release lacks every command it names; otherwise a line names the ones it lacks.
 		const whole = named.length > 0 && named.every(lacks);
-		out.push(`## ${name}${whole ? ` ${UNRELEASED}` : ''}`, `\`\`\`text\n${usage}\n\`\`\``);
+		out.push(`## ${name}`);
+		if (whole) out.push(`${UNRELEASED}.`);
+		out.push(`\`\`\`text\n${usage}\n\`\`\``);
 		const missing = [...(whole ? [] : named), ...inUsage].filter(lacks);
 		if (missing.length > 0)
 			out.push(`${UNRELEASED}: ${missing.map((c) => `\`nightjar ${c}\``).join(', ')}.`);
