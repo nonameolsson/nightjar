@@ -12109,6 +12109,17 @@ describe('a request for changes under --watch', () => {
 		expect(world.tracker.signalsOf('1')).toEqual([]);
 	});
 
+	it('takes needs a person off a Feature handed back before a request for changes starts its round, so the draft it ends on asks the person nothing', async () => {
+		const world = makeWorld();
+		const { pull, run } = await opened(world);
+		await world.tracker.addSignal('1', 'human');
+		ask(world, pull);
+
+		await run();
+		expect(rounds(world)).toHaveLength(1);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+	});
+
 	it('starts no second round on the same request, as its commit is later than it', async () => {
 		const world = makeWorld();
 		const { pull, run } = await opened(world);

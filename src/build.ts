@@ -921,6 +921,10 @@ async function startFeature(
 	});
 	await signals.on('working');
 	await signals.off('go');
+	// a person who gives the Go takes needs a person off; a request for changes starts with no person at the Signals
+	if (started !== undefined && (await tracker.standing(id)).signals.includes('human')) {
+		await signals.off('human');
+	}
 	await markFeature(deps, feature.id, note);
 	const settingUp = (tickets?: TicketProgress[]): Doing =>
 		show({
