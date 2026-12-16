@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { byRelease, entryAnchor, readChangelog, type ChangelogEntry } from './changelog.js';
+import {
+	byRelease,
+	entryAnchor,
+	linkIssues,
+	readChangelog,
+	releaseAnchor,
+	releaseName,
+	type ChangelogEntry
+} from './changelog.js';
 import { plain } from './handbook/reader.js';
 
 const TOP = '# Changelog\n\nOne entry per Feature, newest first.\n';
@@ -205,6 +213,35 @@ describe('readChangelog', () => {
 		it('with an end at a stop before a space', () => {
 			expect(rest('You see it. Then you do not.')).toThrow('a lead of more than one sentence');
 		});
+	});
+});
+
+describe('a release as the docs site and `nightjar ui` name it', () => {
+	it('heads Unreleased and each version, its anchor never one an entry (a date first) can have', () => {
+		expect([releaseName(null), releaseAnchor(null)]).toEqual(['Unreleased', 'unreleased']);
+		expect([releaseName('0.11.0'), releaseAnchor('0.11.0')]).toEqual(['0.11.0', 'v0-11-0']);
+	});
+
+	it('links each #N of a pointer line to its issue, and leaves code and the rest as written', () => {
+		const pointer = read(
+			file(
+				entry('2026-12-11 — Added — The Changelog', {
+					pointer: 'Feature: #1086. Decision: `docs/agents/changelog.md`.'
+				})
+			)
+		)[0]?.pointer;
+		expect(linkIssues(pointer ?? [], 7, 'https://example.test/issues')).toEqual([
+			{ kind: 'text', text: 'Feature: ' },
+			{
+				kind: 'link',
+				href: 'https://example.test/issues/1086',
+				line: 7,
+				children: [{ kind: 'text', text: '#1086' }]
+			},
+			{ kind: 'text', text: '. Decision: ' },
+			{ kind: 'code', text: 'docs/agents/changelog.md' },
+			{ kind: 'text', text: '.' }
+		]);
 	});
 });
 

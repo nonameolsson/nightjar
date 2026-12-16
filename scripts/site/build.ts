@@ -27,13 +27,15 @@ import {
 	plain,
 	readArticle,
 	readIndex,
-	type Article,
-	type Inline
+	type Article
 } from '../../src/handbook/reader.js';
 import type { SearchEntry } from '../../src/handbook/search.js';
 import {
 	byRelease,
+	linkIssues,
 	readChangelog,
+	releaseAnchor,
+	releaseName,
 	type ChangelogEntry,
 	type ChangelogRelease
 } from '../../src/changelog.js';
@@ -431,37 +433,6 @@ function readChangelogFile(root: string): ChangelogEntry[] {
 	return readChangelog(CHANGELOG, readFileSync(file, 'utf8'));
 }
 
-// The anchor of a release's heading: `unreleased`, or the version with its stops hyphens, `v0-11-0`, which no entry's anchor (a date first) can be.
-const releaseAnchor = (version: string | null): string =>
-	version === null ? 'unreleased' : `v${version.replace(/\./g, '-')}`;
-
-const releaseName = (version: string | null): string => version ?? 'Unreleased';
-
-// A pointer line's `#N` as a link to that issue on GitHub; the rest of it as it is written.
-function linkIssues(inlines: readonly Inline[], line: number): Inline[] {
-	return inlines.flatMap((i): Inline[] => {
-		if (i.kind === 'text') {
-			return i.text
-				.split(/(#\d+)/)
-				.filter((part) => part !== '')
-				.map((part): Inline => {
-					const issue = /^#(\d+)$/.exec(part)?.[1];
-					return issue === undefined
-						? { kind: 'text', text: part }
-						: {
-								kind: 'link',
-								href: `${GITHUB}/issues/${issue}`,
-								line,
-								children: [{ kind: 'text', text: part }]
-							};
-				});
-		}
-		return i.kind === 'code' || i.kind === 'link'
-			? [i]
-			: [{ ...i, children: linkIssues(i.children, line) }];
-	});
-}
-
 // One entry: its kind as a tag, its name as a heading at its anchor (with the link button the Articles' headings have), its date, its lead, its rest, and its pointer line, muted.
 function entryHtml(e: ChangelogEntry, r: Render): Html {
 	const heading = blocksHtml(
@@ -479,7 +450,7 @@ function entryHtml(e: ChangelogEntry, r: Render): Html {
 	const pointer =
 		e.pointer === null
 			? ''
-			: html`<p class="pointer">${inlineHtml(linkIssues(e.pointer, e.line), r)}</p>`;
+			: html`<p class="pointer">${inlineHtml(linkIssues(e.pointer, e.line, `${GITHUB}/issues`), r)}</p>`;
 	return html`<article class="entry">
 <p class="kind-line"><span class="kind kind-${escape(e.kind.toLowerCase())}">${escape(e.kind)}</span></p>
 ${heading}

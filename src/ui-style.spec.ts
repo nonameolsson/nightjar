@@ -164,6 +164,7 @@ describe('the page stylesheet', () => {
 			'measures',
 			'survey',
 			'workflows',
+			'changelog',
 			'tracker',
 			'pull'
 		];

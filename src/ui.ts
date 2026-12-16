@@ -294,6 +294,8 @@ import { compareWith, triesOf } from './session-compare.js';
 import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
+import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
+import { packageVersion } from './version.js';
 import * as docsSearch from './handbook/search.js';
 import {
 	HOW_VIEWS,
@@ -3751,8 +3753,14 @@ function sideCountsNow(
 	return sideCountsOf(all, lists, fleetRepos(root, view, all, links, tracker, fleet), fleet);
 }
 
-// Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); or a page of one Feature or Session (`none`), which marks no entry
-type Place = 'views' | 'workflows' | 'none';
+// Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); the Changelog (`changelog`); or a page of one Feature or Session (`none`), which marks no entry
+type Place = 'views' | 'workflows' | 'changelog' | 'none';
+
+// The Nightjar that runs, which the sidebar's Changelog link carries for What's new (src/browser/whats-new.ts)
+const RUNNING = packageVersion();
+
+// The Changelog link's New mark, shown by What's new after an upgrade until the Changelog is opened; a screen reader hears it as part of the link
+const NEW_MARK = html`<span class="side-new" data-new hidden><span aria-hidden="true">New</span><span class="sr">, new entries</span></span>`;
 
 // What the sidebar counts beside its entries, each a number the page already shows elsewhere and counts once: Today's is the Your move count (the run header's, Today's first band), the Fleet's is the health strip's "need you", the Features whose latest Build waits on the person. Nothing for a count the page does not know yet.
 export interface SideCounts {
@@ -3922,7 +3930,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
 	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${THEME_SWITCH}</div>`;
-	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li></ul>${foot}</div></nav>`;
 }
 
 // Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts). The sidebar already says which view is current, so a screen reader hears it there
@@ -3964,6 +3972,7 @@ ${scriptElement(SCRIPT)}
 ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
 ${scriptElement(MORPH_SCRIPT)}
+${scriptElement(WHATS_NEW_SCRIPT)}
 </body>
 </html>
 `;
@@ -4012,8 +4021,10 @@ const SESSION_SCRIPT = joinScripts(
 	browserScript('session')
 );
 
-// Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
-const SHELL_SCRIPT = browserScript('shell');
+// Every page marks what is new in the Changelog since this browser last opened it (src/browser/whats-new.ts), after the sidebar is drawn.
+const WHATS_NEW_SCRIPT = browserScript('whats-new');
+// Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, a copy button copies, and What's new marks the Changelog.
+const SHELL_SCRIPT = joinScripts(browserScript('shell'), WHATS_NEW_SCRIPT);
 // the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
 const HANDBOOK_SCRIPT = browserScript('handbook');
 // a term's definition beside the word, where an Article links one (src/browser/term-popover.ts, ADR 0053)
@@ -5053,6 +5064,21 @@ export async function workflowsPage(
 	});
 }
 
+// `/changelog`: the CHANGELOG.md shipped with this Nightjar, grouped by release, read again on every request; no live state, so no event stream. `text` stands in for the file, null for one the install lacks.
+export function changelogPage(
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS,
+	text: string | null = shippedChangelog()
+): string {
+	return shell(
+		'nightjar: Changelog',
+		html`Changelog`,
+		changelogMain(text, RUNNING, shippedHandbook()),
+		links,
+		{ place: 'changelog', counts, help: { place: 'changelog', from: CHANGELOG_PATH } }
+	);
+}
+
 // `/workflows/<anchor>`: one Workflow, what it adds to the build loop and its map, read again on every request; 404 when factory.json has no Workflow at the anchor
 export async function workflowPage(
 	root: string,
@@ -5836,6 +5862,11 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			void workflowsPage(o.root, linksFor(o.root, origin), sideNow()).then(
 				(page) => res.end(req.method === 'HEAD' ? undefined : page),
 				() => res.destroy()
+			);
+		} else if (pathOf(req.url) === CHANGELOG_PATH) {
+			htmlHead(res, 200, false);
+			res.end(
+				req.method === 'HEAD' ? undefined : changelogPage(linksFor(o.root, origin), sideNow())
 			);
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template

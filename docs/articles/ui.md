@@ -18,7 +18,7 @@ The views are down a sidebar at the left. At its foot, a switch picks the theme:
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then pages such as **Workflows**. Each has its own icon and colour, which it keeps wherever the page names it. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features that need you, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features that need you, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
@@ -178,6 +178,16 @@ The button copies the entry, such as `"qa": { … }`, to paste into `workflows`.
 A template's name opens its page (`/workflows/templates/<name>`): its map, drawn with your repo's budgets and models, and its full entry.
 
 The page never writes `factory.json`: you paste the entry and commit it yourself. It all works with JavaScript off, except the copy button. If the browser refuses the copy, the button selects the entry for you to copy by hand.
+
+## Changelog
+
+The **Changelog** page (`/changelog`) shows what each release of Nightjar added, improved and fixed. It reads the Changelog installed with the Nightjar you run, so it needs no network.
+
+Entries are grouped by release: **Unreleased** first, then each version, newest first. Each entry shows its kind (**Added**, **Improved** or **Fixed**), its name, its date and what you can now do. A link to an Article opens it in [the Handbook](#the-handbook).
+
+**New** marks what changed since you last looked. After you upgrade, the sidebar's Changelog link shows **New** until you open the page. There, each entry of a release newer than the one you last saw is marked **New**. An Unreleased entry is never marked.
+
+Each browser keeps its own place, so another browser or a cleared one starts fresh. The first time a browser opens any page, it marks nothing.
 
 ## A Feature's page: Copy Case file
 

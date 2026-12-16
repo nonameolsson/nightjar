@@ -1,0 +1,7 @@
+{
+	// Every page's What's new: the sidebar's New mark on the Changelog link, and the New entries on the Changelog (`WHATS_NEW_SCRIPT` in src/ui.ts). A closure of its own, so it shares no name with the page's other scripts.
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": ["whats-new.ts"]
+}

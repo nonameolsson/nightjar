@@ -29,6 +29,7 @@ import { StatusFile, type Building } from './status.js';
 import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import {
+	changelogPage,
 	logbookPage,
 	logbookSection,
 	renderPanels,
@@ -8816,6 +8817,16 @@ describe('nightjar ui Workflow template page', () => {
 		expect(page).toContain('<title>nightjar: security template</title>');
 		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
 		expect(page).toContain('<h1>security</h1> <span class="wf-pill">template</span>');
+	});
+
+	it('draws the Changelog in the page’s shell, with the Changelog marked in the sidebar, its title, its ? button and What’s new', () => {
+		const page = changelogPage(NO_LINKS, undefined, '# Changelog\n\nWhat each release added.\n');
+		expect(page).toContain('<title>nightjar: Changelog</title>');
+		expect(page).toMatch(/<li><a href="\/changelog" data-running="[^"]+" aria-current="page">/);
+		expect(page).toContain('<li><a href="/workflows">Workflows</a></li>');
+		expect(page).toContain('popovertarget="how-changelog"');
+		expect(page).toContain('There are no entries yet.');
+		expect(page).toContain("'nightjar-seen-version'");
 	});
 
 	it('answers 404 with the way back to the templates for a name Nightjar ships no template by', async () => {

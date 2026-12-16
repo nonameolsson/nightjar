@@ -188,6 +188,38 @@ export function readChangelog(file: string, text: string): ChangelogEntry[] {
 	return entries;
 }
 
+// The anchor of a release's heading, on the docs site and in `nightjar ui`: `unreleased`, or the version with its stops hyphens, `v0-11-0`, which no entry's anchor (a date first) can be.
+export const releaseAnchor = (version: string | null): string =>
+	version === null ? 'unreleased' : `v${version.replace(/\./g, '-')}`;
+
+// A release as its heading names it.
+export const releaseName = (version: string | null): string => version ?? 'Unreleased';
+
+// A pointer line's `#N` as a link to that issue under `issues` (the repo's issues on GitHub); the rest of it as it is written.
+export function linkIssues(inlines: readonly Inline[], line: number, issues: string): Inline[] {
+	return inlines.flatMap((i): Inline[] => {
+		if (i.kind === 'text') {
+			return i.text
+				.split(/(#\d+)/)
+				.filter((part) => part !== '')
+				.map((part): Inline => {
+					const issue = /^#(\d+)$/.exec(part)?.[1];
+					return issue === undefined
+						? { kind: 'text', text: part }
+						: {
+								kind: 'link',
+								href: `${issues}/${issue}`,
+								line,
+								children: [{ kind: 'text', text: part }]
+							};
+				});
+		}
+		return i.kind === 'code' || i.kind === 'link'
+			? [i]
+			: [{ ...i, children: linkIssues(i.children, line, issues) }];
+	});
+}
+
 // The entries by release: Unreleased first, left out when it holds none, then each version newest first, each group's entries in file order.
 export function byRelease(entries: readonly ChangelogEntry[]): ChangelogRelease[] {
 	const groups = new Map<string | null, ChangelogEntry[]>();
