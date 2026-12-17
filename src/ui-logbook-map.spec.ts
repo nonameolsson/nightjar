@@ -249,9 +249,8 @@ describe('the parts of a build on its Logbook page', () => {
 			{ name: 'Ticket #2', state: 'done', said: 'built', visits: 1, items: 3 },
 			// a Step's rounds come before its verdict, which names them
 			{ name: 'Polish', state: 'done', said: 'done', visits: 1, items: 3 },
-			{ name: 'Review', state: 'neutral', said: 'asked for changes', visits: 1, items: 2 },
-			// a fix round on no Ticket after the Review is a Review round
-			{ name: 'Review rounds', state: 'neutral', said: 'round 1', visits: 1, items: 1 },
+			// a fix round on no Ticket after the Review is a fix inside the Review
+			{ name: 'Review', state: 'neutral', said: 'asked for changes', visits: 1, items: 3 },
 			{ name: 'Draft pull request', state: 'done', said: 'opened', visits: 1, items: 1 }
 		]);
 	});
@@ -318,10 +317,10 @@ describe('the parts of a build on its Logbook page', () => {
 			items: 0
 		});
 		const review = fromPartial<Building>({ kind: 'building', ticket: null, step: 'reviewRound' });
-		expect(shape(started, review).at(-1)?.name).toBe('Review rounds');
+		expect(shape(started, review).at(-1)?.name).toBe('Review');
 	});
 
-	it('names a part for every kind of Session: a Review round with the Review rounds, a Ticketless build in the part before it', () => {
+	it('names a part for every kind of Session: a Review round inside the Review, a Ticketless build in the part before it', () => {
 		const rounds = book(
 			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: 'design' }),
 			session({ kind: 'build', ticket: null }),
@@ -330,15 +329,15 @@ describe('the parts of a build on its Logbook page', () => {
 			session({ kind: 'reviewRound', ticket: null, outcome: 'round 2' })
 		);
 		const parts = shape(rounds);
-		expect(parts.map((p) => p.name)).toEqual(['Start', 'Review', 'Review rounds']);
-		expect(parts.find((p) => p.name === 'Review rounds')?.items).toBe(2);
+		expect(parts.map((p) => p.name)).toEqual(['Start', 'Review']);
+		expect(parts.find((p) => p.name === 'Review')?.items).toBe(3);
 		// the cost card says the kind in words, never its code name
 		const about = aboutCard(rounds, (at) => escape(at.slice(11, 16)));
 		expect(about).toContain('Review round <span>× 2</span>');
 		expect(about).not.toContain('reviewRound');
 	});
 
-	it('files a Review round’s entry with the Review rounds, standing as the round ended', () => {
+	it('files a Review round’s entry in the Review, as a fix that settles nothing by itself unless it was thrown away', () => {
 		const ended = (end: 'fixed' | 'thrownAway' | 'paused' | 'stopped') =>
 			shape(
 				book(
@@ -354,15 +353,15 @@ describe('the parts of a build on its Logbook page', () => {
 				)
 			).at(-1);
 		expect(ended('fixed')).toEqual({
-			name: 'Review rounds',
-			state: 'done',
-			said: 'fixed',
+			name: 'Review',
+			state: 'neutral',
+			said: 'fix 1 done',
 			visits: 1,
-			items: 2
+			items: 4
 		});
-		expect(ended('thrownAway')).toMatchObject({ state: 'failed', said: 'thrown away' });
-		expect(ended('paused')).toMatchObject({ state: 'neutral', said: 'paused' });
-		expect(ended('stopped')).toMatchObject({ state: 'neutral', said: 'stopped' });
+		expect(ended('thrownAway')).toMatchObject({ state: 'failed', said: 'fix 1 thrown away' });
+		expect(ended('paused')).toMatchObject({ state: 'neutral', said: 'fix 1 paused' });
+		expect(ended('stopped')).toMatchObject({ state: 'neutral', said: 'fix 1 stopped' });
 	});
 
 	it('keeps a Ticket’s Takes, their judge Session and the pick in the Ticket’s part', () => {
@@ -463,21 +462,18 @@ describe('the parts of a build on its Logbook page', () => {
 			});
 		});
 
-		it('puts a fix round after it with the Review rounds, and counts a Review that ran again as a round, not each axis', () => {
+		it('keeps a fix round after it inside the Review, and counts a Review that ran again as a round, not each axis', () => {
 			const rounds = book(
 				review(axisRun('standards', 'changes'), axisRun('spec', 'approve')),
 				session({ kind: 'fix', ticket: null, outcome: 'round 1' }),
 				review(axisRun('standards', 'approve'), axisRun('spec', 'approve'))
 			);
-			expect(shape(rounds).map((p) => [p.name, p.said])).toEqual([
-				['Review', 'approved'],
-				['Review rounds', 'round 1']
-			]);
+			expect(shape(rounds).map((p) => [p.name, p.said])).toEqual([['Review', 'approved']]);
 			const card = runCard(partsOf(rounds, null), () => html``);
-			// two Reviews are two rounds, though four Sessions ran
+			// two Reviews are two rounds, though five Sessions ran: four axes and the fix
 			expect(card).toContain('2 rounds');
-			expect(card).not.toContain('4 rounds');
-			expect(card).toContain('4 Sessions');
+			expect(card).not.toContain('5 rounds');
+			expect(card).toContain('5 Sessions');
 		});
 
 		it("puts the pull request's facts under its link, and nothing where none are known", () => {
@@ -515,6 +511,436 @@ describe('the parts of a build on its Logbook page', () => {
 	});
 });
 
+describe('the Review as one part with its rounds', () => {
+	interface Issue {
+		readonly file: string;
+		readonly line: number;
+		readonly problem: string;
+		readonly fix: 'agent' | 'person';
+	}
+	const issue = (problem: string, fix: 'agent' | 'person' = 'agent'): Issue => ({
+		file: 'src/a.ts',
+		line: 3,
+		problem,
+		fix
+	});
+	// one axis as the Logbook keeps it: its Session and its verdict entry; null issues for an axis that did not finish
+	const axis = (a: ReviewAxis, issues: Issue[] | null): ReviewAxisRun => {
+		const verdict = issues === null ? null : issues.length === 0 ? 'approve' : 'changes';
+		return {
+			axis: a,
+			sessions: [
+				{
+					id: `${a}-${String(minute)}`,
+					at: at(),
+					kind: 'review',
+					ticket: null,
+					outcome: verdict ?? 'failed: it broke',
+					costUsd: 0.5,
+					durationMs: 60_000,
+					transcript: '/dev/null',
+					axis: a
+				}
+			],
+			skipped: false,
+			entry: {
+				at: at(),
+				feature: '9',
+				kind: 'review',
+				axis: a,
+				verdict,
+				summary: verdict === 'approve' ? 'Fine.' : 'Needs work.',
+				issues: (issues ?? []).map((i) => ({ ...i, axis: a }))
+			}
+		};
+	};
+	const pass = (standards: Issue[], spec: Issue[]): LogbookItem => ({
+		kind: 'review',
+		review: { at: at(), axes: [axis('standards', standards), axis('spec', spec)] }
+	});
+	// a fix as the Logbook keeps it: the Review round's Session, and its entry
+	const fix = (
+		round: number,
+		end: 'fixed' | 'thrownAway',
+		declined: { file: string; problem: string; reason: string }[] = []
+	): LogbookItem[] => [
+		session({ kind: 'reviewRound', ticket: null, outcome: 'fixed', costUsd: 2 }),
+		decision({
+			kind: 'reviewRound',
+			round,
+			end,
+			declined,
+			...(end === 'fixed' ? { commit: `c${String(round)}` } : { why: 'the check stayed red' })
+		})
+	];
+	const started = (by: 'go' | 'feedback' = 'go') =>
+		decision({ kind: 'buildStarted', by, branch: 'nightjar/9', workflow: null });
+	const built = () => [
+		decision({ kind: 'ticketStarted', ticket: '1' }),
+		session(),
+		decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+	];
+	const opened = (created = true) =>
+		decision({ kind: 'pullOpened', url: 'https://example.test/pull/9', created });
+	const reviews = (b: LogbookView, live: Building | null = null, limit?: number) =>
+		partsOf(b, live, limit).filter((p) => p.kind === 'review');
+	const modelOf = (b: LogbookView, live: Building | null = null, limit?: number) =>
+		reviews(b, live, limit)[0]?.review;
+	const reading = fromPartial<Building>({
+		kind: 'building',
+		ticket: null,
+		step: 'review',
+		round: null,
+		rounds: null,
+		startedAt: '2026-01-01T10:00:00.000Z'
+	});
+
+	it('builds a Review approved in round 2: both rounds with both axes, and the fix between them', () => {
+		const escapes = issue('It escapes twice.');
+		const approved = book(
+			started(),
+			...built(),
+			pass([escapes], []),
+			...fix(1, 'fixed'),
+			pass([], []),
+			opened()
+		);
+		const model = modelOf(approved, null, 3);
+		expect(model?.limit).toBe(3);
+		expect(model?.rounds.map((r) => [r.round, r.verdict])).toEqual([
+			[1, 'changes'],
+			[2, 'approve']
+		]);
+		const first = model?.rounds[0];
+		expect(first?.axes.standards).toMatchObject({
+			state: 'changes',
+			verdict: 'changes',
+			summary: 'Needs work.',
+			issues: [
+				{ axis: 'standards', problem: 'It escapes twice.', file: 'src/a.ts', line: 3, fix: 'agent' }
+			]
+		});
+		expect(first?.axes.spec).toMatchObject({ state: 'approved', verdict: 'approve', issues: [] });
+		expect(first?.costUsd).toBe(1);
+		expect(model?.fixes).toEqual([
+			expect.objectContaining({
+				fix: 1,
+				state: 'done',
+				given: [expect.objectContaining({ problem: 'It escapes twice.' })],
+				taken: 1,
+				declined: [],
+				commit: 'c1',
+				costUsd: 2
+			})
+		]);
+		expect(model?.fixes[0]?.sessions).toHaveLength(1);
+		expect(model?.end).toEqual({ kind: 'approved' });
+		// four axes at $0.50 and the fix at $2
+		expect(model?.costUsd).toBe(4);
+		// where the Logbook records no limit and the caller gives none, the model says it is not known
+		expect(modelOf(approved)?.limit).toBeNull();
+	});
+
+	it('puts every Session of a Review round in the Review part, and draws no Review rounds part', () => {
+		const approved = book(
+			started(),
+			...built(),
+			pass([issue('It escapes twice.')], []),
+			...fix(1, 'fixed'),
+			pass([], []),
+			opened()
+		);
+		const parts = partsOf(approved, null);
+		expect(parts.map((p) => p.name)).toEqual([
+			'Start',
+			'Ticket #1',
+			'Review',
+			'Draft pull request'
+		]);
+		const review = parts.find((p) => p.kind === 'review');
+		const roundSessions = review?.items.filter(
+			({ item }) => item.kind === 'session' && item.session.kind === 'reviewRound'
+		);
+		expect(roundSessions).toHaveLength(1);
+		// a running fix is in the Review too
+		const fixing = fromPartial<Building>({
+			kind: 'building',
+			ticket: null,
+			step: 'reviewRound',
+			round: 1,
+			rounds: 3,
+			startedAt: '2026-01-01T10:00:00.000Z'
+		});
+		const live = partsOf(book(started(), ...built(), pass([issue('x')], [])), fixing);
+		expect(live.map((p) => [p.name, p.state])).toEqual([
+			['Start', 'neutral'],
+			['Ticket #1', 'done'],
+			['Review', 'live']
+		]);
+		expect(live.at(-1)?.review).toMatchObject({
+			limit: 3,
+			fixes: [{ fix: 1, state: 'running', taken: 1 }],
+			end: { kind: 'inFlight' }
+		});
+	});
+
+	it('builds three rounds then a hand-back with a person’s issue still open, split by who fixes them', () => {
+		const settle = issue('Pick a cache size.', 'person');
+		const stays = issue('It escapes twice.');
+		const twice = issue('Name it once.');
+		const handed = book(
+			started(),
+			...built(),
+			pass([stays], [settle]),
+			...fix(1, 'fixed'),
+			pass([stays, twice], [settle]),
+			...fix(2, 'fixed', [
+				{ file: 'src/a.ts', problem: 'Name it once.', reason: 'It is named once.' }
+			]),
+			pass([stays], [settle]),
+			opened(),
+			decision({
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [
+					{ axis: 'standards', text: 'It escapes twice.', path: 'src/a.ts', line: 3, fix: 'agent' },
+					{ axis: 'spec', text: 'Pick a cache size.', path: 'src/a.ts', line: 3, fix: 'person' }
+				],
+				rounds: { used: 2, limit: 2 }
+			})
+		);
+		const model = modelOf(handed);
+		expect(model?.limit).toBe(2);
+		expect(model?.rounds).toHaveLength(3);
+		expect(model?.rounds.map((r) => r.axes.spec.issues.map((i) => i.fix))).toEqual([
+			['person'],
+			['person'],
+			['person']
+		]);
+		// each fix is given only the issues a Session should fix
+		expect(model?.fixes.map((f) => [f.fix, f.state, f.given.length, f.taken])).toEqual([
+			[1, 'done', 1, 1],
+			[2, 'done', 2, 1]
+		]);
+		expect(model?.fixes[1]?.declined).toEqual([
+			{ axis: 'standards', problem: 'Name it once.', file: 'src/a.ts', reason: 'It is named once.' }
+		]);
+		expect(model?.end).toEqual({
+			kind: 'handedBack',
+			why: 'ranOut',
+			person: [
+				{ axis: 'spec', problem: 'Pick a cache size.', file: 'src/a.ts', line: 3, fix: 'person' }
+			],
+			rest: [
+				{ axis: 'standards', problem: 'It escapes twice.', file: 'src/a.ts', line: 3, fix: 'agent' }
+			]
+		});
+		// a hand-back whose Review left only a person's issues says so
+		const yours = book(
+			started(),
+			...built(),
+			pass([], [settle]),
+			opened(),
+			decision({
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review left issues for a person to settle',
+				cause: 'review'
+			})
+		);
+		expect(modelOf(yours)?.end).toMatchObject({
+			kind: 'handedBack',
+			why: 'person',
+			person: [{ problem: 'Pick a cache size.' }],
+			rest: []
+		});
+	});
+
+	it('builds a fix that fails in round 1 as handed back, with its why and its check’s red in the Review', () => {
+		const stays = issue('It escapes twice.');
+		const failed = book(
+			started(),
+			...built(),
+			pass([stays], []),
+			session({ kind: 'reviewRound', ticket: null, outcome: 'fixed', costUsd: 1.5 }),
+			decision({ kind: 'checkRed', report: 'x', round: 1, rounds: 3 }),
+			session({ kind: 'reviewRound', ticket: null, outcome: 'round 1', costUsd: 0.5 }),
+			decision({
+				kind: 'reviewRound',
+				round: 1,
+				end: 'thrownAway',
+				why: 'the check stayed red',
+				declined: []
+			}),
+			opened(),
+			decision({
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review round 1 was thrown away: the check stayed red',
+				cause: 'review',
+				rounds: { used: 1, limit: 3 }
+			})
+		);
+		const [review] = reviews(failed);
+		expect(review?.items.map(({ item }) => item.kind)).toEqual([
+			'review',
+			'session',
+			'decision',
+			'session',
+			'decision'
+		]);
+		expect(review?.review?.fixes).toEqual([
+			expect.objectContaining({
+				fix: 1,
+				state: 'failed',
+				why: 'the check stayed red',
+				taken: 1,
+				costUsd: 2
+			})
+		]);
+		expect(review?.review?.fixes[0]?.sessions).toHaveLength(2);
+		// with no Open issues recorded, the last round's issues are the ones still open
+		expect(review?.review?.end).toEqual({
+			kind: 'handedBack',
+			why: 'fixFailed',
+			person: [],
+			rest: [
+				{ axis: 'standards', problem: 'It escapes twice.', file: 'src/a.ts', line: 3, fix: 'agent' }
+			]
+		});
+		expect(review?.review?.rounds).toHaveLength(1);
+	});
+
+	it('builds a Review still reading round 2: its axes read, with no verdict, and the Review is in flight', () => {
+		const second = book(
+			started(),
+			...built(),
+			pass([issue('It escapes twice.')], []),
+			...fix(1, 'fixed')
+		);
+		const [review] = reviews(second, reading);
+		expect(review?.state).toBe('live');
+		const model = review?.review;
+		expect(model?.rounds).toHaveLength(2);
+		expect(model?.rounds[1]).toMatchObject({
+			round: 2,
+			verdict: null,
+			axes: {
+				standards: { state: 'reading', verdict: null, issues: [] },
+				spec: { state: 'reading', verdict: null, issues: [] }
+			}
+		});
+		expect(model?.end).toEqual({ kind: 'inFlight' });
+		// Standards has read round 2 and Spec reads it still
+		const half = book(
+			started(),
+			...built(),
+			pass([issue('It escapes twice.')], []),
+			...fix(1, 'fixed'),
+			{ kind: 'review', review: { at: at(), axes: [axis('standards', [])] } }
+		);
+		expect(modelOf(half, reading)?.rounds[1]).toMatchObject({
+			verdict: null,
+			axes: { standards: { state: 'approved', verdict: 'approve' }, spec: { state: 'reading' } }
+		});
+		// the first round reads before any is logged
+		expect(modelOf(book(started(), ...built()), reading)?.rounds).toMatchObject([
+			{ round: 1, verdict: null }
+		]);
+	});
+
+	it('gives a Feature whose second run reviewed again two Review parts, the second after its Feedback round', () => {
+		const settle = issue('Pick a cache size.', 'person');
+		const twoRuns = book(
+			started(),
+			...built(),
+			pass([], [settle]),
+			opened(),
+			decision({
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review left issues for a person to settle',
+				cause: 'review',
+				rounds: { used: 0, limit: 3 }
+			}),
+			started('feedback'),
+			decision({ kind: 'feedbackRound', end: 'answered', answered: ['c1'], left: [] }),
+			pass([issue('It escapes twice.')], []),
+			...fix(1, 'fixed'),
+			pass([], []),
+			opened(false)
+		);
+		const parts = partsOf(twoRuns, null, 2);
+		expect(parts.map((p) => p.name)).toEqual([
+			'Start',
+			'Ticket #1',
+			'Review',
+			'Draft pull request',
+			'Feedback round',
+			'Review'
+		]);
+		const [first, second] = parts.filter((p) => p.kind === 'review');
+		expect(first?.review).toMatchObject({
+			limit: 3,
+			rounds: [{ round: 1, verdict: 'changes' }],
+			fixes: [],
+			end: { kind: 'handedBack', why: 'person' }
+		});
+		// the second run's rounds start again from 1, with its own limit
+		expect(second?.review).toMatchObject({
+			limit: 2,
+			rounds: [
+				{ round: 1, verdict: 'changes' },
+				{ round: 2, verdict: 'approve' }
+			],
+			fixes: [{ fix: 1, state: 'done' }],
+			end: { kind: 'approved' }
+		});
+		expect(second?.key).not.toBe(first?.key);
+		// the run building now reads its first round in a Review part of its own, after its Feedback round
+		const live = partsOf(book(...twoRuns.items.slice(0, -5)), reading);
+		expect(live.map((p) => [p.name, p.state]).slice(-2)).toEqual([
+			['Feedback round', 'done'],
+			['Review', 'live']
+		]);
+		expect(live.at(-1)?.review).toMatchObject({
+			rounds: [{ round: 1, verdict: null }],
+			end: { kind: 'inFlight' }
+		});
+		expect(live.find((p) => p.kind === 'review')?.review?.end).toMatchObject({
+			kind: 'handedBack'
+		});
+	});
+
+	it('puts a Review logged before the axes under Standards', () => {
+		const older = book(
+			session({ kind: 'review', ticket: null, outcome: 'changes' }),
+			decision({
+				kind: 'review',
+				verdict: 'changes',
+				summary: 'Needs a test.',
+				issues: [{ file: 'src/a.ts', problem: 'No test.' }]
+			})
+		);
+		const round = modelOf(older)?.rounds[0];
+		expect(round?.axes.standards).toMatchObject({
+			state: 'changes',
+			verdict: 'changes',
+			summary: 'Needs a test.',
+			issues: [{ axis: 'standards', problem: 'No test.', file: 'src/a.ts', fix: 'agent' }]
+		});
+		expect(round?.axes.standards.sessions).toHaveLength(1);
+		expect(round?.axes.spec.state).toBe('none');
+		expect(round?.verdict).toBe('changes');
+		// a fix round from before the Logbook kept Review rounds has no entry, so it says nothing of how the Review ended
+		const legacy = modelOf(whole());
+		expect(legacy?.fixes).toMatchObject([{ fix: 1, state: 'stopped' }]);
+		expect(legacy?.end).toEqual({ kind: 'unsettled', why: 'unknown' });
+	});
+});
+
 describe('the run card', () => {
 	const entries = (items: readonly { at: number }[], key: string) =>
 		joinHtml(items.map((i) => html`<li data-key="${escape(key)}-${i.at}"></li>`));
@@ -535,9 +961,9 @@ describe('the run card', () => {
 		);
 		// one detail shows, the last part's, with its entries keyed apart from the whole list
 		expect(card.match(/<section class="wf-box" id="part-\d+" aria-label="[^"]+">/g)).toEqual([
-			'<section class="wf-box" id="part-7" aria-label="Draft pull request">'
+			'<section class="wf-box" id="part-6" aria-label="Draft pull request">'
 		]);
-		expect(card).toContain('data-first="part-7"');
+		expect(card).toContain('data-first="part-6"');
 		expect(card).toContain('<li data-key="m1-2"></li>');
 		expect(runCard([], entries)).toBe('');
 	});

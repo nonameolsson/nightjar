@@ -11,6 +11,7 @@ import {
 import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import { reviewOf, type ReviewModel } from './ui-logbook-review.js';
 import { AXIS_NAMES } from './prompt.js';
 import { handbookHref } from './handbook/handbook.js';
 import { slug } from './handbook/reader.js';
@@ -24,14 +25,13 @@ import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 import type { SentReply } from './ui-reply.js';
 
-// What part of a build an entry or a Session belongs to.
+// What part of a build an entry or a Session belongs to. The Review holds its rounds and the fixes between them (`ReviewModel`), one Review part for each run that reviewed.
 type PartKind =
 	| 'start'
 	| 'preflight'
 	| 'ticket'
 	| 'step'
 	| 'review'
-	| 'reviewRounds'
 	| 'pull'
 	| 'feedback'
 	| 'pullChecks'
@@ -61,6 +61,8 @@ export interface Part {
 	since?: string;
 	// the Merged part: the pull request, and when it merged
 	merged?: MergedPull;
+	// a Review part: its rounds, the fixes between them and how it ended
+	review?: ReviewModel;
 }
 
 // The parts with the merge drawn last, where the Code host says the Feature's pull request merged: the build ended there, not at a hand-back the merge settled.
@@ -83,14 +85,14 @@ export function withMerge(parts: readonly Part[], merged: MergedPull | null): Pa
 	];
 }
 
-// The live build's step, as the part it works in.
+// The live build's step, as the part it works in; `review` for the Review of the run building now, reading a round or running a fix.
 function liveKey(doing: Building): string {
 	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix', 'proof'].includes(doing.step)) {
 		return `ticket:${doing.ticket}`;
 	}
 	const own: Readonly<Record<string, string>> = {
 		review: 'review',
-		reviewRound: 'reviewRounds',
+		reviewRound: 'review',
 		pullChecks: 'pullChecks',
 		conflicts: 'conflicts',
 		feedback: 'feedback',
@@ -106,7 +108,6 @@ const PART_NAME = {
 	start: 'Start',
 	preflight: 'Preflight',
 	review: 'Review',
-	reviewRounds: 'Review rounds',
 	pull: 'Draft pull request',
 	feedback: 'Feedback round',
 	pullChecks: 'Pull-check fix',
@@ -119,6 +120,8 @@ function partOfKey(key: string): { kind: PartKind; name: string } {
 	// a Step whose name is not known yet: its rounds ran, its verdict has not come
 	if (key === 'step:?') return { kind: 'step', name: 'Step' };
 	if (key.startsWith('step:')) return { kind: 'step', name: key.slice(5) };
+	// the Review of a later run (`reviewKey`)
+	if (key.startsWith('review:')) return { kind: 'review', name: PART_NAME.review };
 	const kind = Object.keys(PART_NAME).find(
 		(k): k is keyof typeof PART_NAME => Object.hasOwn(PART_NAME, k) && k === key
 	);
@@ -126,7 +129,10 @@ function partOfKey(key: string): { kind: PartKind; name: string } {
 	return kind === undefined ? { kind: 'step', name: key } : { kind, name: PART_NAME[kind] };
 }
 
-// Which part a decision is about; null for one that belongs where the build already is, as a Signal or a pause.
+// The key of the Review part of the Feature's `run`th run, counted by its `buildStarted` entries: `review` for the first (and for a Logbook with none), `review:<run>` for each later one, so a later run's Review is a part of its own and never adds rounds to an earlier one's.
+const reviewKey = (run: number) => (run <= 1 ? 'review' : `review:${String(run)}`);
+
+// Which part a decision is about; null for one that belongs where the build already is, as a Signal or a pause. `review` is the Review of the run the entry is in (`reviewKey`).
 function entryKey(e: LogbookEntry, current: string | null): string | null {
 	switch (e.kind) {
 		case 'buildStarted':
@@ -155,7 +161,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'reviewSkipped':
 			return 'review';
 		case 'reviewRound':
-			return 'reviewRounds';
+			return 'review';
 		case 'pullOpened':
 			return 'pull';
 		case 'feedbackRound':
@@ -171,7 +177,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 	}
 }
 
-// Which part a Session works in: a Ticket's build, Quick round, fix round or judge of its Takes, else by its kind. A Review round, or a Quick or fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
+// Which part a Session works in: a Ticket's build, Quick round, fix round or judge of its Takes, else by its kind. A Review round, or a Quick or fix round on no Ticket after the run's Review, is a fix inside the Review (`review`, the run's own: `reviewKey`); a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
 function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean): string {
 	if (s.ticket !== null && (s.kind === 'build' || s.kind === 'judge' || resumes(s.kind))) {
 		return `ticket:${s.ticket}`;
@@ -179,11 +185,11 @@ function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean)
 	switch (s.kind) {
 		case 'quick':
 		case 'fix':
-			return reviewed ? 'reviewRounds' : (current ?? 'start');
+			return reviewed ? 'review' : (current ?? 'start');
 		case 'step':
 			return current?.startsWith('step') === true ? current : 'step:?';
 		case 'reviewRound':
-			return 'reviewRounds';
+			return 'review';
 		case 'build':
 		case 'retro':
 		case 'survey':
@@ -241,11 +247,12 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 			return e.verdict === 'approve'
 				? { state: 'done', said: 'approved' }
 				: { state: 'neutral', said: 'asked for changes' };
+		// a fix inside the Review, which the next round reads: it settles nothing by itself
 		case 'reviewRound':
-			if (e.end === 'fixed') return { state: 'done', said: 'fixed' };
+			if (e.end === 'fixed') return { state: 'neutral', said: html`fix ${e.round} done` };
 			return e.end === 'thrownAway'
-				? { state: 'failed', said: 'thrown away' }
-				: { state: 'neutral', said: e.end };
+				? { state: 'failed', said: html`fix ${e.round} thrown away` }
+				: { state: 'neutral', said: html`fix ${e.round} ${e.end}` };
 		case 'pullOpened':
 			return { state: 'done', said: e.created ? 'opened' : 'updated' };
 		case 'feedbackRound':
@@ -273,6 +280,11 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 	}
 }
 
+// A hand-back is the Review's when it was for its Review: its Cause says so, or it recorded what the Review left, or its reason is one `handReview` gives.
+const forReview = (e: Extract<LogbookEntry, { kind: 'handed' }>) =>
+	e.cause === 'review' ||
+	handedForReview(e.why, e.open === undefined && e.rounds === undefined ? null : e);
+
 // How a Review of axes leaves the Review part: approved only when every axis that ran approved.
 function reviewStanding(pass: ReviewPass): { state: PartState; said: string } {
 	switch (reviewOutcome(pass)) {
@@ -287,11 +299,17 @@ function reviewStanding(pass: ReviewPass): { state: PartState; said: string } {
 	}
 }
 
-// The parts of a build, in the order the build first reached each, with the live build's part last when the Logbook has none for it yet.
-export function partsOf(book: LogbookView, live: Building | null): Part[] {
+// The parts of a build, in the order the build first reached each, with the live build's part last when the Logbook has none for it yet. Each run that reviewed has a Review part of its own, placed where that run first reached it (after its Feedback round, when it had one), holding its model (`reviewOf`); `fixRounds` is the limit of a run whose Logbook records none.
+export function partsOf(book: LogbookView, live: Building | null, fixRounds?: number): Part[] {
 	const parts = new Map<string, Part>();
 	let current: string | null = null;
+	// the run the Logbook is in, by its `buildStarted` entries, and whether that run has reached its Review
+	let run = 0;
 	let reviewed = false;
+	// each run's hand-back for its Review, by its Review part: it comes after the draft opens, so it is in another part
+	const handedBack = new Map<string, Extract<LogbookEntry, { kind: 'handed' }>>();
+	// `review` is the Review of the run the Logbook is in
+	const ofRun = (key: string) => (key === 'review' ? reviewKey(run) : key);
 	// where in the Logbook each part last took its standing
 	const settled = new Map<string, number>();
 	const into = (key: string, item: LogbookItem, at: number) => {
@@ -316,20 +334,27 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	};
 	for (const [at, item] of book.items.entries()) {
 		if (item.kind === 'session') {
-			into(sessionKey(item.session, current, reviewed), item, at);
+			into(ofRun(sessionKey(item.session, current, reviewed)), item, at);
 			if (item.session.kind === 'review') reviewed = true;
 			continue;
 		}
 		// a Review of axes is one item of the Review part, whose standing it sets
 		if (item.kind === 'review') {
-			into('review', item, at);
+			const key = reviewKey(run);
+			into(key, item, at);
 			reviewed = true;
-			const part = parts.get('review');
+			const part = parts.get(key);
 			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
 			continue;
 		}
 		const e = item.entry;
+		// a new run: its Review, if it reviews, is a part of its own
+		if (e.kind === 'buildStarted') {
+			run += 1;
+			reviewed = false;
+		}
 		let key = entryKey(e, current);
+		if (key !== null) key = ofRun(key);
 		// a Step's verdict names the part its rounds ran in before it
 		if (e.kind === 'stepVerdict' && current === 'step:?') {
 			const pending = parts.get('step:?');
@@ -352,13 +377,16 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			part.said = standing.said;
 			settled.set(key, at);
 		}
+		const review = parts.get(reviewKey(run));
+		// the run's hand-back for its Review ends the run's Review
+		if (e.kind === 'handed' && e.ticket === undefined && review !== undefined && forReview(e))
+			handedBack.set(review.key, e);
 		// a Feature handed back for its Review: the Review that asked for changes says how many Open issues it left, where the Feedback round before it stays answered
 		const left = e.kind === 'handed' ? (e.open?.length ?? 0) : 0;
-		const review = parts.get('review');
 		if (
 			left > 0 &&
 			review !== undefined &&
-			(review.said === 'asked for changes' || key === 'review')
+			(review.said === 'asked for changes' || key === review.key)
 		) {
 			review.said = `changes: ${String(left)} Open issue${left === 1 ? '' : 's'}`;
 		}
@@ -370,7 +398,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		part.said = last?.kind === 'session' ? last.session.outcome : '';
 	}
 	if (live !== null) {
-		const key = liveKey(live);
+		const key = ofRun(liveKey(live));
 		// the earlier rounds of the Step running now, which wait for its verdict to be named, are its part
 		const pending = parts.get('step:?');
 		if (
@@ -403,6 +431,18 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		part.since = live.startedAt;
 		parts.set(key, part);
 		settled.set(key, Infinity);
+	}
+	const liveIn = live === null ? null : ofRun(liveKey(live));
+	for (const part of parts.values()) {
+		if (part.kind !== 'review') continue;
+		part.review = reviewOf(
+			part.items.map(({ item }) => item),
+			{
+				handed: handedBack.get(part.key) ?? null,
+				live: liveIn === part.key ? live : null,
+				...(fixRounds === undefined ? {} : { fixRounds })
+			}
+		);
 	}
 	const all = [...parts.values()];
 	for (const part of all) {
@@ -481,7 +521,7 @@ function noteText(part: Part, sessions: readonly LoggedSession[]): Html {
 // How many text lines a part's box holds: its name, how it stands, what came of a failure the build got past, and its Sessions.
 const boxLines = (part: Part) => nameLines(part.name).length + (part.then === null ? 2 : 3);
 
-// The rounds a part went round, as its loop says them: a Ticket's Quick rounds, fix rounds and Proof round, another part's Sessions past its first, or else its visits. The fix rounds after a Proof round are logged under it, and its own line says `proof round`.
+// The rounds a part went round, as its loop says them: a Ticket's Quick rounds, fix rounds and Proof round, a Review's rounds, another part's Sessions past its first, or else its visits. The fix rounds after a Proof round are logged under it, and its own line says `proof round`.
 function roundsText(part: Part): string | null {
 	const sessions = sessionsIn(part);
 	if (part.kind === 'ticket') {
@@ -499,6 +539,10 @@ function roundsText(part: Part): string | null {
 			...count('proof', 'Proof round', (s) => s.outcome.startsWith('proof round'))
 		];
 		if (rounds.length > 0) return rounds.join(', ');
+	} else if (part.review !== undefined) {
+		// a Review's rounds are its passes, its fixes inside them
+		const read = part.review.rounds.length;
+		if (read > 1) return html`${read} rounds`;
 	} else if (roundsIn(part) > 1) {
 		return html`${roundsIn(part)} rounds`;
 	}
