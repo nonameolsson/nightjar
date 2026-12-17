@@ -676,6 +676,19 @@
 		"reserved-names",
 		"signals"
 	],
+	"signals-and-the-go": [
+		"assigned-to-you",
+		"needs-info-and-needs-a-person-nightjar-hands-it-back",
+		"one-feature-start-to-finish",
+		"ready-a-ticket-may-be-built",
+		"signals-and-the-go",
+		"signals-marks-on-your-tracker",
+		"the-go-build-this",
+		"the-next-step",
+		"trusted-comments-whose-answer-reaches-the-agent",
+		"what-it-unlocks",
+		"working-nightjar-is-on-it"
+	],
 	"sources": [
 		"alertmanager-alerts",
 		"choose-the-alerts-a-repo-takes",

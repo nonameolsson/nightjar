@@ -260,7 +260,7 @@ A fast, static command, such as `npm run typecheck && npm run lint`, run before 
 
 ### `trusted`: whose comments reach the agent
 
-The logins whose comments reach the agent. On Azure DevOps they are sign-in names such as `ann@contoso.com`, in any case. Setting it replaces the default: on GitHub, anyone with write access; on Azure DevOps, the project's Contributors group.
+The logins whose comments reach the agent, as Trusted comments: why only those do is in [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent). On Azure DevOps they are sign-in names such as `ann@contoso.com`, in any case. Setting it replaces the default: on GitHub, anyone with write access; on Azure DevOps, the project's Contributors group.
 
 ### `ports`: reserve ports for a run
 

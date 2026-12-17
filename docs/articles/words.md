@@ -24,8 +24,8 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 
 ## Steering: Signals
 
-- **Signal**: a mark on a Feature or Ticket. On GitHub it is a label; on Azure DevOps, a tag. You and Nightjar steer a build with them.
-- **Go**: the Signal you put on a Feature to say "build this".
+- **Signal**: a mark on a Feature or Ticket. On GitHub it is a label; on Azure DevOps, a tag. You and Nightjar steer a build with them. See [Signals and the Go](learn/signals-and-the-go.md).
+- **Go**: the Signal you put on a Feature to say "build this". See [Signals and the Go](learn/signals-and-the-go.md).
 - **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The Status note names it, with what to do next.
 
 | Signal        | Default name      | Who puts it on | What it means                                  |
@@ -37,7 +37,7 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 | needs a person | [`ready-for-human`](reference/signals.md#ready-for-human) | Nightjar      | "A person must decide or finish this."         |
 | explore       | [`factory-explore`](reference/signals.md#factory-explore) | You            | "Find this issue's cause, and build nothing." Goes on any issue. |
 
-Nightjar builds a Feature only when it is **assigned to you** and carries the **Go**. Nothing else starts a build.
+What each Signal means, and one Feature's Signals from the Go to its draft, is in [Signals and the Go](learn/signals-and-the-go.md).
 
 ## While it runs
 

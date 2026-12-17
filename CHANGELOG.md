@@ -4,9 +4,9 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 ## 2026-12-17 — Added — A Learn section in the docs
 
-Learn how to cut work into Features and Tickets so a Coding agent builds it well, in a new Learn section of the docs.
+Learn how to cut work into Features and Tickets so a Coding agent builds it well, and how Signals and the Go steer a build, in a new Learn section of the docs.
 
-Start with Features and Tickets under Learn on the docs site. Each term it explains, such as Feature, Ticket and Tracker, now links to it from Words. Write a Feature points to it for the advice.
+Start with Features and Tickets under Learn on the docs site, then Signals and the Go, which follows one Feature's Signals from the Go to its draft. Each term they explain, such as Feature, Ticket, Signal and Go, now links to them from Words. Write a Feature, The Go and Run it point to them for the ideas.
 
 Feature: #1298.
 

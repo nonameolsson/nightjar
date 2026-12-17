@@ -101,3 +101,5 @@ The **Model** line builds the Ticket on a stronger model. The **Effort** line ha
 A Feature you split this way can be built while you are away. Each Ticket is small enough to build without a question. Each says what done means. And the Feature keeps them together, as one branch and one pull request for you to read.
 
 Every rule a Feature and its Tickets follow, on any Tracker, is in [the Ticket contract](../../ticket-contract.md).
+
+Next: [Signals and the Go](signals-and-the-go.md)

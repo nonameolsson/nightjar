@@ -1,6 +1,6 @@
 # The Go
 
-Nightjar builds a Feature that is **assigned to you** and carries the **Go** Signal (the label [`factory-go`](reference/signals.md#factory-go) by default). Nothing else starts a build. A person gives the Go, with one exception: a [Source](sources.md) with `"go": true`, below.
+To have a Feature built, assign it to yourself and give it [the Go](learn/signals-and-the-go.md#the-go-build-this), the label [`factory-go`](reference/signals.md#factory-go) by default. This page has the steps on each Tracker.
 
 ## On GitHub
 
@@ -58,7 +58,7 @@ The owner must be trusted: on `factory.json`'s [`trusted`](reference/factory-jso
 
 ## While it works, and when it hands back
 
-While it works, Nightjar puts the working Signal ([`agent-working`](reference/signals.md#agent-working)) on the Feature, and on the Ticket it is building, from just before that Ticket's Session starts until the Ticket is built (committed, with its `afterEachTicket` Steps done), handed back, or the run pauses or is stopped. When it cannot build a Ticket it takes the ready Signal off, puts on needs info ([`needs-info`](reference/signals.md#needs-info)) or needs a person ([`ready-for-human`](reference/signals.md#ready-for-human)), and comments with why. Answer by commenting on the Ticket, put the ready Signal back on it, and give the Go again: the next run continues on the same branch and pull request. Only Trusted comments reach the agent. Nightjar never closes a Ticket and never sets a tracker state.
+While it builds, Nightjar marks the work working, and when it cannot go on it hands the Ticket back to you: see [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back). To hand it back, follow the Next step in Nightjar's comment. Answer on the Ticket, swap its [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) for the ready Signal, then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The next run goes on from the same branch and pull request. When each Signal goes on and off is in [Signals through a build](../ticket-contract.md#signals-through-a-build).
 
 ### A Ticket the branch already did
 

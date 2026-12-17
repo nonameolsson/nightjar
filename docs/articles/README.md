@@ -27,6 +27,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 ## Learn
 
 - [Features and Tickets](learn/features-and-tickets.md): you want to know how to cut work so an agent builds it well
+- [Signals and the Go](learn/signals-and-the-go.md): you want to know what starts a build, and how Nightjar tells you it is stuck
 
 ## Write work
 
