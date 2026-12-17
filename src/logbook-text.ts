@@ -166,6 +166,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		}
 		case 'setup':
 			return { line: `Setup \`${entry.command}\` ${entry.ok ? 'ran' : 'failed'}` };
+		case 'baseMerge':
+			return {
+				line:
+					entry.end === 'merged'
+						? `Base merge: took in ${entry.base}, which the branch was behind`
+						: `Base merge undone: merging ${entry.base} would conflict, so the build went on from the branch as it stood`
+			};
 		case 'ticketStarted':
 			return { line: 'Ticket started' };
 		case 'ticketBuilt':

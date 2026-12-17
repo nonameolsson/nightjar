@@ -304,6 +304,23 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([opened, published]);
 	});
 
+	it('reads a Base merge entry, merged or undone, and drops one with another end', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const merged: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'baseMerge',
+			end: 'merged',
+			base: 'origin/main'
+		};
+		const undone: LogbookEntry = { ...merged, end: 'undone' };
+		logbook.write(merged);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...merged, end: 'rebased' })}\n`);
+		logbook.write(undone);
+		expect(logbook.read('1')).toEqual([merged, undone]);
+	});
+
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {
 		const root = join(dir, 'app');
 		const places: FaultPlace[] = [

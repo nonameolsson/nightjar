@@ -601,6 +601,40 @@ describe('the run card', () => {
 		expect(endedCard).toContain('data-first="part-2"');
 	});
 
+	it('puts a Base merge in the Start part, which it neither fails nor starts a part of its own', () => {
+		const parts = partsOf(
+			book(
+				decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+				decision({ kind: 'baseMerge', end: 'merged', base: 'origin/main' }),
+				decision({ kind: 'baseMerge', end: 'undone', base: 'origin/main' }),
+				decision({ kind: 'ticketStarted', ticket: '1' }),
+				session()
+			),
+			null
+		);
+		expect(parts.map((p) => [p.name, p.state])).toEqual([
+			['Start', 'neutral'],
+			['Ticket #1', 'neutral']
+		]);
+	});
+
+	it('keeps a Base merge in the Start part, not in the part the build is in when it is read', () => {
+		const parts = partsOf(
+			book(
+				decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+				decision({ kind: 'ticketStarted', ticket: '1' }),
+				decision({ kind: 'baseMerge', end: 'merged', base: 'origin/main' })
+			),
+			null
+		);
+		const kindsIn = (name: string) =>
+			parts
+				.find((p) => p.name === name)
+				?.items.map(({ item }) => (item.kind === 'decision' ? item.entry.kind : item.kind));
+		expect(kindsIn('Start')).toEqual(['buildStarted', 'baseMerge']);
+		expect(kindsIn('Ticket #1')).toEqual(['ticketStarted']);
+	});
+
 	it('says in words what came of a failure the build got past: passed when the Logbook shows it ran again, else went on', () => {
 		// the Start's own setup ran again and passed
 		const rerun = book(

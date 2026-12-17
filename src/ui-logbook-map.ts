@@ -131,6 +131,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 	switch (e.kind) {
 		case 'buildStarted':
 		case 'setup':
+		case 'baseMerge':
 		case 'madeBySource':
 		case 'standingGo':
 		case 'skipped':

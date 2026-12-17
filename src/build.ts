@@ -979,7 +979,11 @@ async function startFeature(
 		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
 	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
-	if ((await tree.cutNote()) === null) await catchUpMerged(deps, tree, id);
+	if ((await tree.cutNote()) === null) {
+		await catchUpMerged(deps, tree, id);
+		// a build that a request for changes starts, with no Go, is a revisit pass: it merges no base (docs/adr/0034)
+		if (started === undefined) await baseMerge(deps, tree, id, note);
+	}
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -1056,6 +1060,24 @@ async function catchUpMerged(
 			`${hash(id)}: the branch's merged pull request is in ${tree.at.base}, and what the branch did since clashes with it; it goes on as it was`
 		);
 	}
+}
+
+// The Base merge (docs/adr/0034): a branch that is behind its base takes the base in before its first Ticket, so no Ticket is built, checked or reviewed over code the base has since replaced. A clean merge is one commit that goes out with the run's next push, and setup runs again after it when a file it installs from changed. A merge that would conflict is undone and the run builds on the branch as it stood: the conflict is the Conflict fix's. No check runs for it alone.
+async function baseMerge(
+	deps: Pick<Deps, 'say'>,
+	tree: Pick<Worktree, 'at' | 'baseMerge'>,
+	id: ItemId,
+	note: Note
+): Promise<void> {
+	const got = await tree.baseMerge();
+	if (got === 'none') return;
+	const base = tree.at.base;
+	note({ kind: 'baseMerge', end: got === 'merged' ? 'merged' : 'undone', base });
+	deps.say(
+		got === 'merged'
+			? `${hash(id)}: merged ${base} into the branch, which was behind it`
+			: `${hash(id)}: merging ${base} into the branch would conflict; it goes on as it was, and a Conflict fix takes the conflict`
+	);
 }
 
 // Why setup runs again in a worktree it ran in before: the whole reason, which the comment on a failure gives, and the short one the line said gives.

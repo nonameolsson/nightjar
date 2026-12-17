@@ -30,6 +30,14 @@ describe('decisionText', () => {
 				'Build started by a request for changes (r-1) on factory/1-a'
 			],
 			[{ kind: 'setup', command: 'npm ci', ok: false }, 'Setup `npm ci` failed'],
+			[
+				{ kind: 'baseMerge', end: 'merged', base: 'origin/main' },
+				'Base merge: took in origin/main, which the branch was behind'
+			],
+			[
+				{ kind: 'baseMerge', end: 'undone', base: 'origin/main' },
+				'Base merge undone: merging origin/main would conflict, so the build went on from the branch as it stood'
+			],
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[

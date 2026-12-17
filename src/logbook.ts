@@ -99,6 +99,12 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// factory.json's setup command ran in a new worktree
 	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
+	// the Base merge a build run makes before its first Ticket (docs/adr/0034): `base`, the ref it merged in, was taken into the branch as one commit (`merged`), or the merge would have conflicted and was undone, the branch left as it stood (`undone`). A run whose branch holds the base writes none.
+	z.object({
+		kind: z.literal('baseMerge'),
+		end: z.enum(['merged', 'undone']),
+		base: z.string()
+	}),
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch; `alreadyDone` when that commit has no change in it, because the branch already did the Ticket's work and the check was green on it
 	z.object({

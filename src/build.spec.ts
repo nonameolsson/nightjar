@@ -1021,6 +1021,20 @@ describe('a Feature whose pull request a person merged', () => {
 		expect(world.host.pulls.map((p) => p.open)).toEqual([false, true]);
 	});
 
+	it('makes a Base merge only when the branch is still behind: the catch-up that took in the whole base leaves none', async () => {
+		const world = makeWorld();
+		await mergedFirst(world);
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(subjects(world)).toEqual([
+			'Use it in marks (#3)',
+			"Merge origin/main, which holds this branch's merged pull request",
+			'Share the function (#2)'
+		]);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+	});
+
 	it('builds as before over a Code host that cannot say which of its pull requests merged', async () => {
 		const world = makeWorld();
 		await mergedFirst(world);
@@ -1031,6 +1045,149 @@ describe('a Feature whose pull request a person merged', () => {
 			'Use it in marks (#3)',
 			'Share the function (#2)'
 		]);
+	});
+});
+
+// The branch was cut at an old base, and the base has moved on since: the next Go builds on it after a Base merge (docs/adr/0034).
+describe('a build run whose branch is behind its base', () => {
+	const BRANCH = 'factory/1-one-escape';
+	const mergeMessages = (world: World) =>
+		world.trees.messages(tree()).filter((m) => m.includes('Factory-Base: '));
+
+	// Feature 1 built Ticket #2 and stopped at #3; then the base wrote `file`, and the Go came again for #3
+	async function behindBy(world: World, file = 'base.txt', over: Partial<Setup> = {}) {
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, over), '1');
+		world.trees.moveBase('main', file, 'from the base\n');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		world.asked.length = 0;
+	}
+
+	// what the branch and the machine held when each Ticket's Session started
+	function atEachSession(world: World) {
+		const seen: { subjects: string[]; left: string[]; setups: number; checks: number }[] = [];
+		world.settle = (req) => {
+			if (req.kind !== 'build') return undefined;
+			seen.push({
+				subjects: subjects(world),
+				left: left(world),
+				setups: world.setups.length,
+				checks: world.checks.length
+			});
+			return undefined;
+		};
+		return seen;
+	}
+
+	it('merges the base into the branch before the first Ticket, as one commit with a Factory-Base trailer, and pushes it with the next push', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		const pushedBefore = world.host.branchMessages(BRANCH) ?? [];
+		const seen = atEachSession(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(seen[0]?.subjects).toEqual([
+			'Merge origin/main into the branch',
+			'Share the function (#2)'
+		]);
+		expect(subjects(world)).toEqual([
+			'Use it in marks (#3)',
+			'Merge origin/main into the branch',
+			'Share the function (#2)'
+		]);
+		expect(mergeMessages(world)).toHaveLength(1);
+		const pushed = world.host.branchMessages(BRANCH) ?? [];
+		expect(pushed).toHaveLength(pushedBefore.length + 2);
+		expect(pushed.filter((m) => /^Factory-Base: origin\/main@\d+$/m.test(m))).toHaveLength(1);
+		expect(pushed.every((m) => /^Factory-[\w-]+: /m.test(m))).toBe(true);
+		// the Tickets built before the merge stay built, and only #3 was built after it
+		expect(askedOf(world, 'build').map((b) => b.ticket.id)).toEqual(['3']);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([true]);
+	});
+
+	it('runs no check for the merge alone', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		const seen = atEachSession(world);
+		const checks = world.checks.length;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(seen[0]?.checks).toBe(checks);
+		expect(world.checks.length).toBeGreaterThan(checks);
+	});
+
+	it('writes a Base merge entry to the Logbook after the build started and before the first Ticket', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'merged', base: 'origin/main' }]);
+		const kinds = world.logbook.all().map((e) => e.kind);
+		expect(kinds.indexOf('baseMerge')).toBeGreaterThan(kinds.lastIndexOf('buildStarted'));
+		expect(kinds.indexOf('baseMerge')).toBeLessThan(kinds.lastIndexOf('ticketStarted'));
+	});
+
+	it('makes no merge commit, and writes no entry, when the branch already holds its base', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world), '1');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+	});
+
+	it('undoes a merge that would conflict, leaves the branch as it was, and builds the Tickets on it', async () => {
+		const world = makeWorld();
+		await behindBy(world, 'ticket-2.txt');
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		const before = world.trees.messages(tree());
+		const seen = atEachSession(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(seen[0]).toMatchObject({ subjects: ['Share the function (#2)'], left: [] });
+		expect(has(world, 'base.txt')).toBe(false);
+		expect(world.trees.messages(tree()).slice(1)).toEqual(before);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		expect(mergeMessages(world)).toEqual([]);
+		expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([true]);
+	});
+
+	it('runs setup again before the first Ticket when the merge took in a lock file', async () => {
+		const SETUP = { setupCommand: 'npm ci' };
+		const world = makeWorld();
+		await behindBy(world, 'package-lock.json', SETUP);
+		expect(world.setups).toHaveLength(1);
+		const seen = atEachSession(world);
+		await buildFeature(deps(world), setup(world, SETUP), '1');
+
+		expect(seen[0]?.setups).toBe(2);
+		expect(world.setups).toHaveLength(2);
+	});
+
+	it('runs setup no more than once when the merge took in no lock file', async () => {
+		const SETUP = { setupCommand: 'npm ci' };
+		const world = makeWorld();
+		await behindBy(world, 'base.txt', SETUP);
+		await buildFeature(deps(world), setup(world, SETUP), '1');
+
+		expect(loggedOf(world, 'baseMerge')).toHaveLength(1);
+		expect(world.setups).toHaveLength(1);
+	});
+
+	it('makes none for a request for changes that starts a Feedback round with no Go', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		await buildFeature(deps(world), setup(world), '1', { asked: 'review-7' });
+
+		expect(mergeMessages(world)).toEqual([]);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
 	});
 });
 
@@ -7498,6 +7655,18 @@ describe('the limits of the Pull-check pass', () => {
 		expect(loggedOf(world, 'pullFix')).toMatchObject([{ round: 1, end: 'pushed' }]);
 	});
 
+	it('makes no Base merge when the base has moved on', async () => {
+		const world = makeWorld();
+		await redDraft(world);
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		await watch(world);
+
+		expect(world.trees.subjects(tree())[0]).toBe('Fix the Pull checks, round 1');
+		expect(world.trees.messages(tree()).some((m) => m.includes('Factory-Base: '))).toBe(false);
+		expect(world.trees.has(tree(), 'base.txt')).toBe(false);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+	});
+
 	describe("the round's Logbook entries", () => {
 		// the Logbook entries written since `from`: a Signal as +name or -name, any other by its kind
 		const since = (world: World, from: number) =>
@@ -8361,6 +8530,16 @@ describe('the Conflict fix in --watch', () => {
 			expect(pushesOf(world)).toBe(1);
 			expect(lastSaid(world)).toContain('npm ci');
 		});
+	});
+
+	it('makes no Base merge of its own: its merge commit is the only one, with no Factory-Base trailer', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		await queue(watch(world), false);
+
+		expect(subjects(world)[0]).toBe('Merge origin/main into the branch, conflict fix round 1');
+		expect(world.trees.messages(tree()).some((m) => m.includes('Factory-Base: '))).toBe(false);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
 	});
 
 	it('pushes one merge commit with a Factory-Conflicts trailer, keeping every commit Nightjar’s, before the next Feature', async () => {
@@ -15076,6 +15255,18 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 			{ ticket: '2', step: 'build', outcome: paused },
 			{ ticket: '2', step: 'build', outcome: 'built' }
 		]);
+	});
+
+	it('makes no Base merge in the worktree that keeps the Session, as it takes in no merged pull request', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		expect(world.trees.messages(tree()).some((m) => m.includes('Factory-Base: '))).toBe(false);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+		expect(ticketCommitted(world, '2')).toBe(true);
+		expect(has(world, 'base.txt')).toBe(false);
 	});
 
 	it('shows the Pause in the Logbook between the two halves of the Session', async () => {
