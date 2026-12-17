@@ -20,14 +20,16 @@ Nightjar then runs each spec itself, outside the sandbox, as it runs your check,
 
 Each spec's path must match one of your `tests` entries' `files`, and that entry's `run` runs it, with `{files}` replaced by the spec's path. Its output is read with your `gate`, as a red check's is. A runner whose output the default pattern does not read needs a `gate`, as [Proof](proof.md) says.
 
-| On the base | On the branch | The criterion is |
-| ----------- | ------------- | ---------------- |
-| red         | green         | **met**          |
-| green       | green         | **not verified** |
-| any         | red           | **not met**      |
+| On the base | On the branch                | The criterion is |
+| ----------- | ---------------------------- | ---------------- |
+| red         | green                        | **met**          |
+| green       | green                        | **not verified** |
+| any         | red: a test failed           | **not met**      |
+| any         | red: the spec did not load   | **not verified** |
 
 - A spec green on both sides shows nothing of the Feature's change, so it proves nothing: not verified.
-- A criterion that can't be a spec is **not verified**, and that is no failure. That is prose about wording or design, a judgement, a check that needs a running app, or a criterion the Session wrote no usable spec for (its path matched no `tests` entry, or another spec took it). The Session says why, and the draft shows the reason.
+- A spec that fails to load on the branch, such as one with a bad import, ran no test, so it shows nothing either: not verified. `gate.loadFailure` tells a file that did not load from a failed test, as for [Proof](proof.md).
+- A criterion that can't be a spec is **not verified**, and that is no failure. That is prose about wording or design, a judgement, a check that needs a running app, or a criterion the Session wrote no usable spec for (its path matched no `tests` entry, another spec took it, or the repo already holds a test at that path, which the spec would replace). The Session says why, and the draft shows the reason.
 - A criterion that names a test file in backticks, such as `` `src/escape.spec.ts` passes ``, uses that file as the Ticket has it, in place of a spec.
 - Without `tests`, nothing can run a spec: every criterion is not verified, and no Session starts.
 

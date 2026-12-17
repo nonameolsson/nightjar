@@ -43,7 +43,7 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/ui-measures-tab.ts':
 		'#462 added only the word `Verifier`, the glossary’s name, for the `verify` step in a table of step names; no behaviour changed.',
 	'src/proof.ts':
-		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper. #462 only exported `entryOf` for src/verifier.ts, which picks the `tests` entry that runs a spec through it; its behaviour is unchanged, `testsToProve` in proof.spec.ts holds it, and src/verifier.spec.ts (`planSpecs`) holds the Verifier’s use of it.'
+		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper. #462 only exported `entryOf` and `didNotLoad` for src/verifier.ts: `entryOf` picks the `tests` entry that runs a spec, and `didNotLoad` tells a spec that failed to load from one that ran red. Their behaviour is unchanged: `testsToProve` in proof.spec.ts holds `entryOf` and `verdictsOf` (a file that did not load) holds `didNotLoad`, and src/verifier.spec.ts holds the Verifier’s use of each, in `planSpecs` and in `verifyRun` (a spec that failed to load is not called not met).'
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.
