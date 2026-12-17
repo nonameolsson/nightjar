@@ -615,6 +615,7 @@
 		"steps"
 	],
 	"preflight": [
+		"before-the-preflight",
 		"check-a-feature-before-the-go-nightjar-preflight",
 		"what-it-answers",
 		"what-it-does"
@@ -687,6 +688,7 @@
 		"a-lone-issue",
 		"a-standing-go-from-a-source",
 		"a-ticket-the-branch-already-did",
+		"a-ticket-whose-body-fails-the-contract",
 		"on-azure-devops-boards",
 		"on-github",
 		"the-cause-of-a-hand-back",

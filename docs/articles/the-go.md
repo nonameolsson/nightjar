@@ -70,7 +70,7 @@ A Session that says it built the Ticket and changed no file, without answering a
 A Ticket that fails the [Ticket contract](../ticket-contract.md), such as one with no "Acceptance criteria" heading, starts no Session. It is handed back with the Cause **Ticket to fix**, because nobody asked a question: the fix is an edit of the Ticket's body.
 
 - **A Ticket of a Feature** gets its own comment, which lists each fault. The Feature's comment names the Ticket and its faults too, and its Next step says to fix the Ticket's body, then put the ready Signal back and give the Go again.
-- **A Lone issue** gets one comment, not two, and its Status note lists the same faults. Its Next step is to edit the issue's body, then remove `needs-info` and add the Go. A Lone issue needs no ready Signal.
+- **A Lone issue** gets one comment, not two, and its Status note lists the same faults. Its Next step is to edit the issue's body, then remove [`needs-info`](reference/signals.md#needs-info) and add the Go. A Lone issue needs no ready Signal.
 
 Nightjar checks every Ticket against the contract before the [Preflight](preflight.md#before-the-preflight), so a Feature whose Tickets all fail it costs no Session.
 

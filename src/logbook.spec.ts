@@ -103,6 +103,30 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		]);
 	});
 
+	it('gives back the Ticket contract faults an owed Status note lists', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		const faults = ['It has no "Acceptance criteria" heading with a checklist under it.'];
+		note({
+			kind: 'owed',
+			what: 'note',
+			why: 'the Tracker is down',
+			note: {
+				state: 'waiting',
+				sentence: 'Nightjar built nothing for this Feature.',
+				tickets: [],
+				pull: null,
+				next: ['Edit the issue’s body.'],
+				session: null,
+				cause: 'contract',
+				faults
+			}
+		});
+		expect(logbook.read('1')).toMatchObject([
+			{ kind: 'owed', what: 'note', note: { cause: 'contract', faults } }
+		]);
+	});
+
 	it('lists the Features that have a Logbook', () => {
 		const logbook = make();
 		logbook.write(started);
