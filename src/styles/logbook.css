@@ -159,6 +159,42 @@
 .wm-svg g.lb-is-failed.lb-past > a > .wm-box { stroke: var(--h); }
 .wm-svg g:is(.lb-is-live, .lb-is-failed:not(.lb-past)) .wm-who, .lb-is-failed:not(.lb-past) .wm-name { font-weight: 600; }
 .wm-run { animation: march 1.2s linear infinite; fill: none; stroke: var(--blue); stroke-dasharray: 1.6 1; stroke-linecap: round; stroke-width: 1.5; }
+/* the part in flight's Building mark: its half, a thick stroke round the centre, turns once in 1.6s; under reduced motion it holds still as the right half */
+.wm-svg .lb-turn { animation: lb-turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-width: 4.5; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; }
+@keyframes lb-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+/* a Review's issue marks: one a Session can fix the grey loop (asked again), one that is the person's Waiting on you's amber diamond */
+.lb-loop { fill: none; stroke: var(--muted); stroke-linecap: round; stroke-width: 1.4; }
+.lb-loop-head { fill: var(--muted); }
+.lb-yours { fill: var(--ask); }
+/* the Review as one part (C+): a column per round on Paper inside a Hairline, Standards above Spec, each with its mark and word; a fix as a pill on the arrow between two rounds; a round not yet run a dashed slot. Handed back, the part takes the amber wash and edge, the person's move */
+.wm-round { fill: var(--bg); stroke: var(--line); }
+.wm-latest > .wm-round { stroke: var(--line-strong); }
+.wm-slot-box { fill: none; stroke: var(--pending); stroke-dasharray: 4 3; }
+.wm-slot-t { fill: var(--muted); font: var(--text-xs) var(--sans); }
+.wm-rnd { fill: var(--ink); font: 600 var(--text-xs) var(--sans); }
+.wm-ax { fill: var(--ink); font: var(--text-xs) var(--sans); }
+.wm-w { fill: var(--ink); font: var(--text-xs) var(--sans); }
+.lb-w-ok { fill: var(--built); font-weight: 600; }
+.lb-w-ask { fill: var(--ask); font-weight: 600; }
+.lb-w-live { fill: var(--blue-ink); font-weight: 500; }
+.lb-w-fault { fill: var(--fault); font-weight: 500; }
+.lb-w-quiet { fill: var(--muted); }
+.wm-issue { fill: var(--muted); font: var(--text-xs) var(--sans); }
+.wm-tk { fill: var(--ink); font: var(--text-xs) var(--sans); }
+.wm-pill { fill: var(--bg); stroke: var(--line-strong); }
+.wm-fix-running > .wm-pill { stroke: var(--blue); }
+.wm-fix-failed > .wm-pill { stroke: var(--fault); }
+.wm-pill-t { fill: var(--ink); font: 500 var(--text-xs) var(--sans); }
+.wm-ahead .wm-flow { stroke-dasharray: 3 3; }
+.wm-ahead .wm-head { fill: var(--pending); }
+.wm-svg g.lb-review.lb-is-handed > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 1.5; }
+.wm-svg g.lb-ahead > a > .wm-box { fill: var(--bg); stroke: var(--pending); stroke-dasharray: 4 3; }
+/* the built Tickets folded: a stacked box, each Ticket a line that opens its own detail */
+.wm-svg g.lb-fold > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash), var(--bg)); stroke: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
+.wm-stack { fill: var(--bg); stroke: color-mix(in oklab, var(--built) var(--edge), var(--line)); }
+.wm-hit { fill: transparent; }
+.lb-fold a:hover > .wm-hit { fill: color-mix(in oklab, var(--ink) 5%, transparent); }
+.lb-fold a.wm-on > .wm-hit { fill: color-mix(in oklab, var(--ink) 8%, transparent); stroke: var(--ink); }
 .wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 .wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) td { font-weight: 500; }
 .book > li.failed::before { background: linear-gradient(45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%); border: 1.5px solid var(--fault); height: 14px; left: 0; top: 10px; width: 14px; }

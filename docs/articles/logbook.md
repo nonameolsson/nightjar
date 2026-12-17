@@ -14,6 +14,30 @@ The top says where the build stands. Under it, a map shows the build's parts, su
 
 ![The Logbook of a Feature in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
+Once every Ticket is built, they fold into one stacked box: "3 of 3 built", with a line per Ticket and the fix rounds it took. Click a line to read that Ticket's entries.
+
+## How the Review reads on the map
+
+The Review is one part of the map, with a column for each of its rounds.
+
+- **Before it runs**, it is a dashed box: "up to 4 rounds". A build gets one round, then one more after each of its [`review.fixRounds`](reference/factory-json.md#reviewfixrounds).
+- **Each round** has two rows, Standards and Spec, each with a mark and a word:
+  - *approved*: this side of the Review is happy.
+  - *2 issues*, with a grey loop: a Session can fix them.
+  - *yours*, with an amber diamond: an issue only you can settle.
+  - *reading*: the Review is reading now.
+
+  The latest round also lists its issues.
+- **Between two rounds** is the fix: "fix 1", then how many issues it took on. It says "running" while it works, and "failed" with a red cross if its work was thrown away. The next round says whether the issues are fixed.
+- **A round not run yet** is a dashed slot, such as "Round 3 of 4, only if round 2 asks".
+
+The Review ends one of two ways:
+
+- **Approved.** Its header says in which round, and the draft pull request opens.
+- **Handed back.** The rounds ran out with changes still asked, or a fix failed. The Review turns amber and says "Handed back: your move". The draft pull request box says "opened: your move" and how many issues are Still open. What to do next is under [When a build hands a Feature back](#when-a-build-hands-a-feature-back-and-when-it-merges).
+
+A Feature built again gets a new Review part for that run, with its own rounds.
+
 ## On a terminal: `nightjar logbook`
 
 Run it from anywhere in the repo. It reads `.factory/` only, so it needs no login.

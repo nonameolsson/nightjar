@@ -59,6 +59,82 @@ export function nameLines(name: string): string[] {
 	return kept;
 }
 
+// How wide each character is, in thousandths of an em: Helvetica's widths, a little wider than most system sans faces, so a line measured by them errs toward room. A character not listed counts as an M's width.
+const each = (chars: string, width: number) =>
+	Object.fromEntries(Array.from(chars, (c) => [c, width]));
+const EM_WIDTHS: Readonly<Record<string, number>> = {
+	...each('abdeghnopqu0123456789#$?_', 556),
+	...each('cksvxyz', 500),
+	...each('ijl|', 222),
+	...each(' ftI!.,:;/\\[]', 278),
+	...each('r()-', 333),
+	...each('ABEKPSVXY&', 667),
+	...each('CDHNRUw', 722),
+	...each('FTZJL', 611),
+	...each('GOQ', 778),
+	...each('mM', 833),
+	W: 944,
+	'@': 1015,
+	'%': 889,
+	'"': 355,
+	"'": 191,
+	'’': 222,
+	'‘': 222,
+	'…': 1000,
+	'·': 278,
+	'×': 584,
+	'+': 584,
+	'=': 584,
+	'<': 584,
+	'>': 584
+};
+
+// How wide a line of text draws at `px`, its weight 600 when `bold`, in the map's units.
+export function textWidth(text: string, px: number, bold = false): number {
+	let em = 0;
+	for (const c of text) em += EM_WIDTHS[c] ?? 833;
+	return (em / 1000) * px * (bold ? 1.06 : 1);
+}
+
+// A line cut to fit `width`, ending in an ellipsis where it was cut.
+export function fitLine(text: string, px: number, width: number, bold = false): string {
+	if (textWidth(text, px, bold) <= width) return text;
+	const chars = Array.from(text);
+	while (chars.length > 0 && textWidth(`${chars.join('').trimEnd()}…`, px, bold) > width)
+		chars.pop();
+	return `${chars.join('').trimEnd()}…`;
+}
+
+// Text broken into at most `most` lines that each fit `width`, at spaces where it can be, the last ending in an ellipsis where the text runs on.
+export function wrapLines(
+	text: string,
+	px: number,
+	width: number,
+	most: number,
+	bold = false
+): string[] {
+	const words = text.split(/\s+/).filter((w) => w !== '');
+	if (most <= 1) return [fitLine(words.join(' '), px, width, bold)];
+	const lines: string[] = [];
+	let line = '';
+	for (const [i, word] of words.entries()) {
+		const next = line === '' ? word : `${line} ${word}`;
+		if (textWidth(next, px, bold) <= width) {
+			line = next;
+			continue;
+		}
+		if (line !== '') lines.push(fitLine(line, px, width, bold));
+		line = word;
+		if (lines.length === most - 1) {
+			// the last line takes the rest, cut where it runs past the box
+			lines.push(fitLine(words.slice(i).join(' '), px, width, bold));
+			return lines;
+		}
+	}
+	if (line !== '') lines.push(fitLine(line, px, width, bold));
+	return lines.length === 0 ? [''] : lines;
+}
+
 // The line from `x1` to `x2` along `y`, with its arrowhead.
 export function arrowSvg(x1: number, x2: number, y: number): Html {
 	return html`<path class="wm-flow" d="M${n(x1)} ${n(y)}H${n(x2 - 5)}"/><path class="wm-head" d="M${n(x2 - 6)} ${n(y - 4)}V${n(y + 4)}L${n(x2)} ${n(y)}Z"/>`;

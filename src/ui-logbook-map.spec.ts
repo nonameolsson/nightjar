@@ -359,9 +359,10 @@ describe('the parts of a build on its Logbook page', () => {
 			visits: 1,
 			items: 4
 		});
-		expect(ended('thrownAway')).toMatchObject({ state: 'failed', said: 'fix 1 thrown away' });
+		// a fix that failed, or one a person stopped, ends the Review handed back: the person's move
+		expect(ended('thrownAway')).toMatchObject({ state: 'handed', said: 'fix 1 thrown away' });
 		expect(ended('paused')).toMatchObject({ state: 'neutral', said: 'fix 1 paused' });
-		expect(ended('stopped')).toMatchObject({ state: 'neutral', said: 'fix 1 stopped' });
+		expect(ended('stopped')).toMatchObject({ state: 'handed', said: 'fix 1 stopped' });
 	});
 
 	it('keeps a Ticket’s Takes, their judge Session and the pick in the Ticket’s part', () => {
@@ -945,7 +946,7 @@ describe('the run card', () => {
 	const entries = (items: readonly { at: number }[], key: string) =>
 		joinHtml(items.map((i) => html`<li data-key="${escape(key)}-${i.at}"></li>`));
 
-	it('draws a box per part left to right, a loop over a Ticket with fix rounds, a row per part in the table, and opens the last part', () => {
+	it('draws a box per part left to right, a loop over a Step that went round, the built Tickets folded with their rounds, a row per part in the table, and opens the last part', () => {
 		const parts = partsOf(whole(), null);
 		const card = runCard(parts, entries);
 		const titles = [...card.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]);
@@ -955,7 +956,13 @@ describe('the run card', () => {
 		const loops = [...card.matchAll(/<text class="wm-loop"[^>]*>([^<]*)<\/text>/g)].map(
 			(m) => m[1]
 		);
-		expect(loops).toEqual(['1 fix round', '2 rounds']);
+		expect(loops).toEqual(['2 rounds']);
+		// both Tickets are built and the build went on: one stacked box, each Ticket a line that opens its own detail
+		expect(card.match(/<g class="lb-is-done lb-fold">/g)).toHaveLength(1);
+		expect(card).toContain('>2 of 2 built</text>');
+		expect(card).toContain('<a href="#part-2" data-box="part-2"><title>Ticket #1</title>');
+		expect(card).toContain('>#1 took 1 fix round</text>');
+		expect(card).toContain('>#2</text>');
 		expect([...card.matchAll(/<td><a href="#(part-\d+)"/g)].map((m) => m[1])).toEqual(
 			parts.map((_, i) => `part-${String(i + 1)}`)
 		);
@@ -1125,7 +1132,7 @@ describe('the run card', () => {
 		expect(card).toMatch(/<circle class="lb-done"/);
 		expect(card).toMatch(/<circle class="lb-neutral"/);
 		expect(card).toContain('<tspan class="wm-who" x="');
-		expect(card).toContain('>built </tspan>');
+		expect(card).toContain('>started </tspan>');
 		expect(card).not.toContain('wf-legend');
 	});
 

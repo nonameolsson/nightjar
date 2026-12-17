@@ -1,0 +1,392 @@
+// The Review of one run as the Logbook map draws it (C+): one part, a header line over a column per round, the fix between two rounds as a chip on the arrow, and a dashed slot for each round not yet run, up to its limit. A loop of Sessions is drawn as columns, one per round; a loop inside one Session stays an arc over its box (DESIGN.md).
+import { escape, html, joinHtml, type Html } from './html.js';
+import { AXIS_NAMES, REVIEW_AXES, type ReviewAxis } from './prompt.js';
+import type {
+	ReviewFix,
+	ReviewModel,
+	ReviewRoundOf,
+	RoundAxis,
+	RoundIssue
+} from './ui-logbook-review.js';
+import { arrowSvg, n, textWidth, wrapLines } from './ui-map.js';
+
+// The map's text: 12px for every word in a round, as for a box's lines
+const SMALL = 12;
+const PAD = 10;
+const LINE = 16;
+const MARK_W = 16;
+// a round's column: its inner pad, its least width, and the height of an axis's row
+const COL_PAD = 8;
+const COL_MIN = 156;
+const ROW = 20;
+const ISSUE_LINE = 15;
+// the gap between two columns, which holds the fix chip
+const FIX_W = 64;
+// the issues of an axis the latest round shows, each in at most two lines; the rest open with the round
+const ISSUES_SHOWN = 2;
+const ISSUE_LINES = 2;
+// where the arrow and its fix chip run, down from a column's top
+const ARROW_Y = 27;
+
+// The Building mark: a ring half filled. Where it `turns` (the part in flight on the map) its half is a thick stroke round the centre, which the stylesheet turns in 1.6s, and holds still under reduced motion.
+export function liveMark(cx: number, cy: number, turns = false): Html {
+	const ring = html`<circle class="lb-live" cx="${n(cx)}" cy="${n(cy)}" r="4.5"/>`;
+	return turns
+		? html`${ring}<circle class="lb-turn" cx="${n(cx)}" cy="${n(cy)}" r="2.25" pathLength="100" stroke-dasharray="50 50"/>`
+		: html`${ring}<path class="lb-live-half" d="M${n(cx)} ${n(cy - 4.5)}A4.5 4.5 0 0 1 ${n(cx)} ${n(cy + 4.5)}Z"/>`;
+}
+
+// How an axis or an issue is marked: approved Built's disc, an issue a Session can fix the grey loop (asked again), a person's issue Waiting on you's amber diamond, an axis reading the turning Building mark, one that did not finish Fault's ring with a cross, and anything else a small grey dot.
+type MarkKind = 'done' | 'loop' | 'yours' | 'reading' | 'cross' | 'dot';
+
+function markSvg(kind: MarkKind, cx: number, cy: number, size = 1): Html {
+	const c = html`cx="${n(cx)}" cy="${n(cy)}"`;
+	switch (kind) {
+		case 'done':
+			return html`<circle class="lb-done" ${c} r="${n(4.5 * size)}"/>`;
+		case 'reading':
+			return liveMark(cx, cy, true);
+		case 'yours': {
+			const r = 5 * size;
+			return html`<path class="lb-yours" d="M${n(cx)} ${n(cy - r)}L${n(cx + r)} ${n(cy)}L${n(cx)} ${n(cy + r)}L${n(cx - r)} ${n(cy)}Z"/>`;
+		}
+		case 'loop': {
+			// a ring with its end turned into an arrowhead: the round comes back to it
+			const r = 4 * size;
+			const ex = cx + r * 0.5;
+			const ey = cy - r * 0.866;
+			const h = 2 * size;
+			return joinHtml([
+				html`<path class="lb-loop" d="M${n(cx + r)} ${n(cy)}A${n(r)} ${n(r)} 0 1 1 ${n(ex)} ${n(ey)}"/>`,
+				html`<path class="lb-loop-head" d="M${n(ex + h * 0.866)} ${n(ey + h * 0.5)}L${n(ex - h * 0.5)} ${n(ey + h * 0.866)}L${n(ex + h * 0.5)} ${n(ey - h * 0.866)}Z"/>`
+			]);
+		}
+		case 'cross': {
+			const r = 4.5 * size;
+			const d = 2 * size;
+			return joinHtml([
+				html`<circle class="lb-failed" ${c} r="${n(r)}"/>`,
+				html`<path class="lb-cross" d="M${n(cx - d)} ${n(cy - d)}L${n(cx + d)} ${n(cy + d)}M${n(cx + d)} ${n(cy - d)}L${n(cx - d)} ${n(cy + d)}"/>`
+			]);
+		}
+		default:
+			return html`<circle class="lb-neutral" ${c} r="${n(3 * size)}"/>`;
+	}
+}
+
+// The tone of a word: approved in Built green, yours in amber, reading in Blue Ink, a fault in red, the rest in Ink or Muted.
+type Tone = 'ok' | 'ask' | 'live' | 'fault' | 'plain' | 'quiet';
+
+interface Said {
+	readonly mark: MarkKind;
+	readonly word: string;
+	readonly tone: Tone;
+}
+
+const bold = (tone: Tone) => tone === 'ok' || tone === 'ask';
+
+// What an axis of a round says, as its mark and word. An issue that is the person's makes the axis theirs: it wears the amber diamond and says yours; issues a Session can fix wear the grey loop and are counted.
+export function axisSaid(a: RoundAxis): Said {
+	switch (a.state) {
+		case 'reading':
+			return { mark: 'reading', word: 'reading', tone: 'live' };
+		case 'approved':
+			return { mark: 'done', word: 'approved', tone: 'ok' };
+		case 'changes': {
+			const person = a.issues.filter((i) => i.fix === 'person').length;
+			const agent = a.issues.length - person;
+			if (person > 0) {
+				const yours = person === 1 ? 'yours' : `${String(person)} yours`;
+				return {
+					mark: 'yours',
+					word: agent > 0 ? `${yours}, ${String(agent)} more` : yours,
+					tone: 'ask'
+				};
+			}
+			return {
+				mark: 'loop',
+				word: agent === 0 ? 'changes' : `${String(agent)} ${agent === 1 ? 'issue' : 'issues'}`,
+				tone: 'plain'
+			};
+		}
+		case 'unfinished':
+			return { mark: 'cross', word: 'did not finish', tone: 'fault' };
+		case 'paused':
+			return { mark: 'dot', word: 'paused', tone: 'quiet' };
+		case 'skipped':
+			return { mark: 'dot', word: 'skipped', tone: 'quiet' };
+		case 'none':
+			return { mark: 'dot', word: 'not run', tone: 'quiet' };
+	}
+}
+
+// What a fix chip says under its pill: what it took on, that it runs, or how it ended. It never says fixed: the next round says whether they are.
+function fixSaid(fix: ReviewFix): Said {
+	switch (fix.state) {
+		case 'running':
+			return { mark: 'reading', word: 'running', tone: 'live' };
+		case 'done':
+			return { mark: 'dot', word: `took ${String(fix.taken)}`, tone: 'quiet' };
+		case 'failed':
+			return { mark: 'cross', word: 'failed', tone: 'fault' };
+		case 'paused':
+			return { mark: 'dot', word: 'paused', tone: 'quiet' };
+		case 'stopped':
+			return { mark: 'dot', word: 'stopped', tone: 'quiet' };
+	}
+}
+
+// One issue line of the latest round: its mark by who clears it, and its text in at most two lines
+interface IssueLines {
+	readonly issue: RoundIssue;
+	readonly lines: readonly string[];
+}
+
+// An axis's row in a column, down from the column's top: its baseline, its issue lines' baselines, and the line that counts the rest
+interface Row {
+	readonly axis: ReviewAxis;
+	readonly y: number;
+	readonly issues: readonly { readonly at: IssueLines; readonly ys: readonly number[] }[];
+	readonly more: number | null;
+}
+
+// A round not yet run, drawn as a dashed slot with what it waits on
+interface Slot {
+	readonly kind: 'slot';
+	readonly title: string;
+	readonly line: string | null;
+}
+
+// A round drawn as a column, or a slot
+type Column =
+	| {
+			readonly kind: 'round';
+			readonly round: ReviewRoundOf;
+			readonly title: string;
+			// the issues it shows under each axis's row: the latest round's only
+			readonly issues: Readonly<Record<ReviewAxis, readonly IssueLines[]>>;
+			// how many of an axis's issues it does not show
+			readonly more: Readonly<Record<ReviewAxis, number>>;
+	  }
+	| Slot;
+
+// The header of a Review part: what it says now, its cost, and its mark
+export interface ReviewHead {
+	readonly said: string;
+	readonly note: string;
+	readonly mark: (cx: number, cy: number) => Html;
+}
+
+export interface ReviewDrawing {
+	readonly width: number;
+	readonly height: number;
+	// the part's box and everything in it, its left at `x` and its top at `top`
+	readonly body: (x: number, top: number) => Html;
+}
+
+const roundTitle = (round: number, of: number | null) =>
+	of === null ? `Round ${String(round)}` : `Round ${String(round)} of ${String(of)}`;
+
+// The rounds the Review may still run while it is in flight, each a dashed slot with what it waits on: the first after a fix that runs says it runs after it; each other runs only if the round before it asks.
+function slotsOf(model: ReviewModel): Slot[] {
+	if (model.end.kind !== 'inFlight' || model.limit === null) return [];
+	const of = model.limit + 1;
+	const ran = model.rounds.length;
+	const fixing = model.fixes.length >= ran && model.fixes.at(-1)?.state === 'running';
+	const slots: Slot[] = [];
+	for (let round = ran + 1; round <= of; round += 1) {
+		const line =
+			round === ran + 1 && fixing
+				? `runs after fix ${String(model.fixes.at(-1)?.fix ?? ran)}`
+				: round > 1
+					? `only if round ${String(round - 1)} asks`
+					: null;
+		slots.push({ kind: 'slot', title: roundTitle(round, of), line });
+	}
+	return slots;
+}
+
+// The Review of one run as one part (C+): its header (the part's name, its mark and what it says now, its cost) over a column per round with Standards above Spec, each with its mark and word; the latest round also shows its issues. A fix sits between two rounds as a chip; a round not yet run is a dashed slot. Every line is measured, so none runs past its box.
+export function reviewDrawing(model: ReviewModel, head: ReviewHead): ReviewDrawing {
+	const of = model.limit === null ? null : model.limit + 1;
+	const latest = model.rounds.length - 1;
+	const issueWidth = (colW: number) => colW - COL_PAD * 2 - MARK_W + 2;
+	// the column's width: its widest row, and never less than the least
+	const rowWidth = (a: RoundAxis) => {
+		const said = axisSaid(a);
+		return (
+			COL_PAD * 2 +
+			MARK_W +
+			textWidth(AXIS_NAMES[a.axis], SMALL) +
+			10 +
+			textWidth(said.word, SMALL, bold(said.tone))
+		);
+	};
+	const slots = slotsOf(model);
+	const colW = Math.ceil(
+		Math.max(
+			COL_MIN,
+			...model.rounds.flatMap((r) => REVIEW_AXES.map((a) => rowWidth(r.axes[a]))),
+			...[...model.rounds.map((r) => roundTitle(r.round, of)), ...slots.map((s) => s.title)].map(
+				(t) => COL_PAD * 2 + textWidth(t, SMALL, true)
+			),
+			...slots.map((s) => COL_PAD * 2 + textWidth(s.line ?? '', SMALL))
+		)
+	);
+	const columns: Column[] = [
+		...model.rounds.map((round, i): Column => {
+			const issues: Record<ReviewAxis, IssueLines[]> = { standards: [], spec: [] };
+			const more: Record<ReviewAxis, number> = { standards: 0, spec: 0 };
+			if (i === latest) {
+				for (const a of REVIEW_AXES) {
+					const all = round.axes[a].issues;
+					issues[a] = all.slice(0, ISSUES_SHOWN).map((issue) => ({
+						issue,
+						lines: wrapLines(issue.problem, SMALL, issueWidth(colW), ISSUE_LINES)
+					}));
+					more[a] = Math.max(0, all.length - ISSUES_SHOWN);
+				}
+			}
+			return { kind: 'round', round, title: roundTitle(round.round, of), issues, more };
+		}),
+		...slots
+	];
+	// each column's rows, down from its top: the title, then each axis's row and the issue lines under it
+	const layout = (col: Column): { rows: Row[]; height: number } => {
+		if (col.kind === 'slot') return { rows: [], height: col.line === null ? 30 : 46 };
+		let y = 17;
+		const rows: Row[] = [];
+		for (const a of REVIEW_AXES) {
+			y += ROW;
+			const at = y;
+			const issues = col.issues[a].map((lines) => ({
+				at: lines,
+				ys: lines.lines.map(() => (y += ISSUE_LINE))
+			}));
+			const more = col.more[a] > 0 ? (y += ISSUE_LINE) : null;
+			rows.push({ axis: a, y: at, issues, more });
+		}
+		return { rows, height: y + 9 };
+	};
+	const laid = columns.map(layout);
+	const colH = Math.max(...laid.map((l) => l.height));
+	// a fix after the last column, with no round after it: it ended the Review, or runs with no round left to draw
+	const trailing = model.fixes.length >= columns.length;
+	const gaps = columns.length - 1 + (trailing ? 1 : 0);
+	const width = Math.max(140, PAD * 2 + columns.length * colW + gaps * FIX_W);
+	const saidLines = wrapLines(head.said, SMALL, width - PAD * 2 - MARK_W, 3, true);
+	// the header: the name, then what it says, then its cost; the columns under it
+	const nameY = PAD + 12;
+	const saidY = (i: number) => nameY + LINE * (i + 1);
+	const noteY = saidY(saidLines.length);
+	const colTop = noteY + 12;
+	const height = colTop + colH + PAD;
+	const body = (x: number, top: number): Html => {
+		const parts: Html[] = [
+			html`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(width - 1)}" height="${n(height - 1)}" rx="6"/>`,
+			html`<text class="wm-name" x="${n(x + PAD)}" y="${n(top + nameY)}">Review</text>`,
+			head.mark(x + PAD + 5, top + saidY(0) - 4),
+			html`<text class="wm-who wm-said">${joinHtml(saidLines.map((line, i) => html`<tspan x="${n(x + PAD + MARK_W)}" y="${n(top + saidY(i))}">${escape(line)}</tspan>`))}</text>`,
+			html`<text class="wm-note" x="${n(x + PAD)}" y="${n(top + noteY)}">${escape(head.note)}</text>`
+		];
+		const cy = top + colTop;
+		for (const [i, col] of columns.entries()) {
+			const cx = x + PAD + i * (colW + FIX_W);
+			parts.push(columnSvg(col, laid[i]?.rows ?? [], cx, cy, colW, colH, i === latest));
+			const fix = model.fixes[i];
+			const next = columns[i + 1];
+			const gapX = cx + colW;
+			if (fix !== undefined) parts.push(fixSvg(fix, gapX, cy + ARROW_Y, next !== undefined));
+			else if (next !== undefined)
+				parts.push(
+					next.kind === 'slot'
+						? html`<g class="wm-ahead">${arrowSvg(gapX, gapX + FIX_W, cy + ARROW_Y)}</g>`
+						: arrowSvg(gapX, gapX + FIX_W, cy + ARROW_Y)
+				);
+		}
+		return joinHtml(parts);
+	};
+	return { width, height, body };
+}
+
+const TONE_CLASS = {
+	ok: 'wm-w lb-w-ok',
+	ask: 'wm-w lb-w-ask',
+	live: 'wm-w lb-w-live',
+	fault: 'wm-w lb-w-fault',
+	plain: 'wm-w',
+	quiet: 'wm-w lb-w-quiet'
+} as const satisfies Readonly<Record<Tone, string>>;
+
+function columnSvg(
+	col: Column,
+	rows: readonly Row[],
+	x: number,
+	top: number,
+	w: number,
+	h: number,
+	latest: boolean
+): Html {
+	if (col.kind === 'slot') {
+		return joinHtml([
+			html`<g class="wm-col wm-slot"><rect class="wm-slot-box" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(w - 1)}" height="${n(h - 1)}" rx="5"/>`,
+			html`<text class="wm-slot-t" x="${n(x + COL_PAD)}" y="${n(top + 17)}">${escape(col.title)}</text>`,
+			col.line === null
+				? html``
+				: html`<text class="wm-slot-t" x="${n(x + COL_PAD)}" y="${n(top + 33)}">${escape(col.line)}</text>`,
+			html`</g>`
+		]);
+	}
+	const parts: Html[] = [
+		html`<g class="wm-col${latest ? ' wm-latest' : ''}" data-round="${col.round.round}"><rect class="wm-round" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(w - 1)}" height="${n(h - 1)}" rx="5"/>`,
+		html`<text class="wm-rnd" x="${n(x + COL_PAD)}" y="${n(top + 17)}">${escape(col.title)}</text>`
+	];
+	for (const row of rows) {
+		const said = axisSaid(col.round.axes[row.axis]);
+		const y = top + row.y;
+		parts.push(
+			html`<g class="wm-axis" data-axis="${row.axis}" data-mark="${said.mark}">`,
+			markSvg(said.mark, x + COL_PAD + 5, y - 4),
+			html`<text class="wm-ax" x="${n(x + COL_PAD + MARK_W)}" y="${n(y)}">${escape(AXIS_NAMES[row.axis])}</text>`,
+			html`<text class="${TONE_CLASS[said.tone]}" x="${n(x + w - COL_PAD)}" y="${n(y)}" text-anchor="end">${escape(said.word)}</text></g>`
+		);
+		for (const { at, ys } of row.issues) {
+			const kind: MarkKind = at.issue.fix === 'person' ? 'yours' : 'loop';
+			parts.push(
+				html`<g class="wm-iss" data-fix="${at.issue.fix}"><title>${escape(at.issue.problem)}</title>`,
+				markSvg(kind, x + COL_PAD + 5, top + (ys[0] ?? 0) - 4, 0.7),
+				html`<text class="wm-issue">${joinHtml(at.lines.map((line, i) => html`<tspan x="${n(x + COL_PAD + MARK_W)}" y="${n(top + (ys[i] ?? 0))}">${escape(line)}</tspan>`))}</text></g>`
+			);
+		}
+		if (row.more !== null) {
+			const left = col.round.axes[row.axis].issues.length - ISSUES_SHOWN;
+			parts.push(
+				html`<text class="wm-issue" x="${n(x + COL_PAD + MARK_W)}" y="${n(top + row.more)}">${escape(`and ${String(left)} more`)}</text>`
+			);
+		}
+	}
+	parts.push(html`</g>`);
+	return joinHtml(parts);
+}
+
+// A fix between two rounds: "fix N" in a pill on the arrow, and under it what it took on, that it runs, or how it ended. A fix with no round after it draws no arrowhead, as nothing follows it.
+function fixSvg(fix: ReviewFix, x: number, y: number, onward: boolean): Html {
+	const label = `fix ${String(fix.fix)}`;
+	const pillW = Math.ceil(textWidth(label, SMALL, true) + 14);
+	const mid = x + FIX_W / 2;
+	const said = fixSaid(fix);
+	const marked = said.mark === 'cross' || said.mark === 'reading';
+	const wordW = textWidth(said.word, SMALL, bold(said.tone));
+	const wordX = marked ? mid - (wordW + 14) / 2 + 14 : mid - wordW / 2;
+	return joinHtml([
+		html`<g class="wm-fix wm-fix-${fix.state}" data-fix="${fix.fix}">`,
+		onward
+			? arrowSvg(x, x + FIX_W, y)
+			: html`<path class="wm-flow" d="M${n(x)} ${n(y)}H${n(mid - pillW / 2)}"/>`,
+		html`<rect class="wm-pill" x="${n(mid - pillW / 2)}" y="${n(y - 9)}" width="${n(pillW)}" height="18" rx="9"/>`,
+		html`<text class="wm-pill-t" x="${n(mid)}" y="${n(y + 4)}" text-anchor="middle">${escape(label)}</text>`,
+		marked ? markSvg(said.mark, wordX - 9, y + 20, 0.8) : html``,
+		html`<text class="${TONE_CLASS[said.tone]}" x="${n(wordX)}" y="${n(y + 24)}">${escape(said.word)}</text>`,
+		html`</g>`
+	]);
+}
