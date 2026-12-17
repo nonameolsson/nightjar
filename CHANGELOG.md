@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-17 — Added — A Learn section in the docs
+
+Learn how to cut work into Features and Tickets so a Coding agent builds it well, in a new Learn section of the docs.
+
+Start with Features and Tickets under Learn on the docs site. Each term it explains, such as Feature, Ticket and Tracker, now links to it from Words. Write a Feature points to it for the advice.
+
+Feature: #1298.
+
 ## 2026-12-16 — Fixed — A closed Feature leaves the Fleet
 
 A Feature whose issue is closed on the Tracker no longer stays on the Fleet, so Need you counts only Features that want you.

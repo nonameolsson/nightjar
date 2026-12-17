@@ -32,7 +32,7 @@ Only a Ticket's own links count. A link on the Feature itself holds nothing back
 
 A job of one step needs no Feature around it. An issue with no sub-issues, open or closed, is a **Lone issue**. Nightjar builds it as a Feature of one Ticket: its body is both the spec and the Ticket.
 
-So a Lone issue holds what a Ticket holds: its acceptance criteria. Its own blocked by links hold it back, as a Ticket's do. An issue that is a sub-issue of a Feature is never a Lone issue, as its Feature owns it. Lone issues work on GitHub only for now.
+So a Lone issue holds what a Ticket holds: its acceptance criteria. Its limits, and the issues that never count as one, are in [The Go](../the-go.md#a-lone-issue).
 
 ## Where the work lives: the Tracker and the Code host
 
@@ -94,10 +94,10 @@ A hard Ticket can ask for more. Two lines in its body do it:
 **Effort:** high
 ```
 
-The **Model** line builds the Ticket on a stronger model. The **Effort** line has the model think harder before it answers. Both cost more. A Ticket without them builds on the repo's [`model`](../reference/factory-json.md#model) and [`effort`](../reference/factory-json.md#effort), or on its Feature's [Workflow](../workflows.md#a-workflows-model-and-effort)'s.
+The **Model** line builds the Ticket on a stronger model. The **Effort** line has the model think harder before it answers. Both cost more. A Ticket without them builds on its Feature's [Workflow](../workflows.md#a-workflows-model-and-effort)'s `model` and `effort`, when it sets them, else on the repo's [`model`](../reference/factory-json.md#model) and [`effort`](../reference/factory-json.md#effort).
 
 ## What it unlocks
 
 A Feature you split this way can be built while you are away. Each Ticket is small enough to build without a question. Each says what done means. And the Feature keeps them together, as one branch and one pull request for you to read.
 
-Every rule a Feature and its Tickets follow, on any Tracker, is in [the Ticket contract](../ticket-contract.md).
+Every rule a Feature and its Tickets follow, on any Tracker, is in [the Ticket contract](../../ticket-contract.md).

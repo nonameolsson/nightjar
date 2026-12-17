@@ -182,6 +182,22 @@ describe('articleEntries', () => {
 	});
 });
 
+describe('articleEntries details', () => {
+	it('indexes the key terms written inside a details block under its heading', () => {
+		const article = readArticle(
+			'docs/articles/limits.md',
+			'# Limits\n\n## Turns\n\n<details>\n<summary>More</summary>\n\nSet **a budget** and `maxTurns`.\n\n</details>\n'
+		);
+		expect(articleEntries(article, (a) => `/limits#${a}`)[1]).toEqual({
+			kind: 'heading',
+			text: 'Turns',
+			article: 'Limits',
+			url: '/limits#turns',
+			terms: ['a budget', '`maxTurns`']
+		});
+	});
+});
+
 describe('articleEntries code', () => {
 	it('records where a title or a heading holds code, so a result shows it as the Contents do', () => {
 		const article = readArticle(

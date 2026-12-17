@@ -97,7 +97,7 @@ Put these on a line of their own in a body:
 Why small Tickets and checkable criteria build better is in [Features and Tickets](learn/features-and-tickets.md).
 
 - **Keep Tickets small.** If a Ticket needs "and" twice in its title, split it.
-- **Write acceptance criteria you could check yourself.** "The choice is still there after a reload", not "works well".
+- **Write acceptance criteria you could check yourself.** How, with an example, is in [Features and Tickets](learn/features-and-tickets.md#acceptance-criteria).
 - **Name how a missing tool is installed.** A Feature that needs a tool not in `node_modules`, such as Playwright, must say in its spec how it is installed (for example, `npm install --save-dev playwright` and `npx playwright install chromium`). The build runs only the commands `factory.json` allows, so a tool nobody installed is a failure, not a guess.
 - **Keep work that depends on each other in one Feature.** Put a link to another Feature's work on the Ticket that needs it, not on the Feature ([The Build order](learn/features-and-tickets.md#the-build-order)).
 - **In Claude Code**, the `/nightjar:feature` skill writes the file with you and runs [`nightjar create`](reference/cli.md#nightjar-create). Without the plugin, [`nightjar init`](reference/cli.md#nightjar-init) offers to copy it into `.claude/skills` ([The Nightjar skills](#the-nightjar-skills)).
