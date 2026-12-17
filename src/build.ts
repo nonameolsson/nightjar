@@ -70,6 +70,7 @@ import {
 	namedChecks,
 	NO_SPEC,
 	planSpecs,
+	holdsFile,
 	stageFiles,
 	verifyRun,
 	VERIFIER_RESULTS,
@@ -4216,6 +4217,7 @@ class FeatureRun {
 					runSetup: deps.runSetup,
 					runCheck: deps.runProof,
 					turns: deps.baseTurns,
+					holds: holdsFile,
 					stage: deps.stage ?? stageFiles,
 					say: deps.say
 				},
@@ -4230,7 +4232,8 @@ class FeatureRun {
 					worktrees: setup.worktrees,
 					gitEnv: setup.env,
 					runEnv: envOf(setup),
-					...(setup.setupCommand === undefined ? {} : { setupCommand: setup.setupCommand })
+					...(setup.setupCommand === undefined ? {} : { setupCommand: setup.setupCommand }),
+					...(setup.loadFailure === undefined ? {} : { loadFailure: setup.loadFailure })
 				}
 			);
 		} catch (fault) {

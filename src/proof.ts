@@ -114,7 +114,7 @@ export const commandFor = (run: string, files: readonly string[]): string =>
 	run.replaceAll(PROOF_FILES, () => files.map(quoted).join(' '));
 
 // A name `loadFailure` matches is a file failing to load, which proves nothing.
-const didNotLoad = (test: string, file: string, loadFailure: RegExp): boolean => {
+export const didNotLoad = (test: string, file: string, loadFailure: RegExp): boolean => {
 	const named = loadFailure.exec(test)?.[1];
 	return named !== undefined && (file.endsWith(named) || named.endsWith(file));
 };

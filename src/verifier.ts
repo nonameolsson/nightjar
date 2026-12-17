@@ -1,12 +1,13 @@
 // The Verifier (GLOSSARY.md): a Session that never saw the build writes one spec per acceptance criterion from the Tickets alone, and Nightjar runs each spec itself, outside the sandbox (ADR 0005), on the base commit and on the branch. Red on the base and green on the branch is `met`; green on both is `not verified`; red on the branch is `not met`. A criterion with no spec is `not verified`. The specs are never committed: they are kept in memory for the build and thrown away with it.
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import type { BaseTurns } from './base-turns.js';
 import type { CheckResult, RunCheck } from './check.js';
 import type { TestsConfig } from './config.js';
+import { DEFAULT_LOAD_FAILURE } from './gate.js';
 import type { Env } from './git.js';
-import { commandFor, entryOf } from './proof.js';
+import { commandFor, didNotLoad, entryOf } from './proof.js';
 import { criterionKey } from './prompt.js';
 import { criteriaOf } from './ticket-contract.js';
 import type { ItemId } from './tracker.js';
@@ -65,12 +66,14 @@ export const NO_SPEC = {
 	taken: 'another criterion already has a spec in that file',
 	noTests: 'factory.json names no `tests` to run a spec with',
 	noAnswer: 'the Verifier gave no answer',
-	empty: 'the spec was empty'
+	empty: 'the spec was empty',
+	exists: 'the repo already holds a test at its path, which a spec would replace'
 } as const;
 
 // Why a spec has no result on one side.
 const ABSENT = {
-	named: 'the check the Ticket names is not on the branch'
+	named: 'the check the Ticket names is not on the branch',
+	unloaded: 'its spec did not load, so no test of it ran'
 } as const;
 
 // The side a spec runs on: the base commit the branch holds, or the branch's head.
@@ -181,7 +184,15 @@ export const stageFiles: StageFiles = async (files) => {
 	return { folder, remove: () => rm(folder, { recursive: true, force: true }) };
 };
 
+// Whether a folder holds a file, as the real run asks it.
+export const holdsFile = (folder: string, file: string): Promise<boolean> =>
+	access(join(folder, file)).then(
+		() => true,
+		() => false
+	);
+
 export interface VerifierSeams {
+	readonly holds: (folder: string, file: string) => Promise<boolean>;
 	readonly openBaseWorktree: OpenBaseWorktree;
 	readonly runSetup: RunCheck;
 	// runs a `tests` command as the check runs, reading a red one with the repo's gate
@@ -207,11 +218,14 @@ export interface VerifierWork {
 	readonly gitEnv: Env;
 	readonly runEnv: Env;
 	readonly setupCommand?: string;
+	// the gate's loadFailure pattern; Vitest's when left out
+	readonly loadFailure?: string;
 }
 
 // How one spec file ran on one side.
 type Ran =
-	| { readonly state: 'red'; readonly report: string }
+	// `loaded` is false when the run names the file as one that failed to load, which shows nothing of the change
+	| { readonly state: 'red'; readonly report: string; readonly loaded: boolean }
 	| { readonly state: 'green' }
 	| { readonly state: 'absent'; readonly why: string };
 
@@ -237,6 +251,12 @@ async function runAt(
 	const none = (why: string) =>
 		new Map<string, Ran>(files.map((f) => [f, { state: 'absent', why }]));
 	const short = commit.slice(0, 9);
+	const load = new RegExp(work.loadFailure ?? DEFAULT_LOAD_FAILURE);
+	const redOf = (file: string, check: CheckResult): Ran => ({
+		state: 'red',
+		report: reportOf(check),
+		loaded: !(check.failing ?? []).some((test) => didNotLoad(test, file, load))
+	});
 	const inTurn = async (): Promise<Map<string, Ran>> => {
 		let tree;
 		try {
@@ -284,7 +304,7 @@ async function runAt(
 					// a shared run names the failing test: a file it names none in runs alone, as the Proof run does
 					const named = (first.failing ?? []).some((test) => test.includes(f));
 					if (named || group.length === 1) {
-						ran.set(f, { state: 'red', report: reportOf(first) });
+						ran.set(f, redOf(f, first));
 						continue;
 					}
 					seams.say(`verifier ${short}: running ${f} again alone`);
@@ -295,7 +315,7 @@ async function runAt(
 							? { state: 'green' }
 							: alone.broken === true
 								? { state: 'absent', why: NOT_RUN.broken }
-								: { state: 'red', report: reportOf(alone) }
+								: redOf(f, alone)
 					);
 				}
 			}
@@ -337,7 +357,11 @@ export function resultOf(
 		spec: spec.file,
 		...(reason === undefined ? {} : { reason })
 	});
-	if (branch?.state === 'red') return result('not met', branch.report);
+	if (branch?.state === 'red') {
+		return branch.loaded
+			? result('not met', branch.report)
+			: result('not verified', ABSENT.unloaded);
+	}
 	if (branch?.state !== 'green') {
 		return result(
 			'not verified',
@@ -359,7 +383,21 @@ export async function verifyRun(
 	seams: VerifierSeams,
 	work: VerifierWork
 ): Promise<VerifierResult[]> {
-	const { plan } = work;
+	// a written spec at a path the Feature's worktree already holds would replace that test on both sides
+	const held = new Set<string>();
+	for (const s of work.plan.specs) {
+		if (s.content !== undefined && (await seams.holds(work.from, s.file))) held.add(s.file);
+	}
+	const plan: VerifierPlan = {
+		specs: work.plan.specs.filter((s) => s.content === undefined || !held.has(s.file)),
+		skipped: [
+			...work.plan.skipped,
+			...work.plan.specs
+				.filter((s) => s.content !== undefined && held.has(s.file))
+				.map((s) => ({ ticket: s.ticket, criterion: s.criterion, reason: NO_SPEC.exists }))
+		]
+	};
+	work = { ...work, plan };
 	const none = plan.skipped.map((s): VerifierResult => ({
 		ticket: s.ticket,
 		criterion: s.criterion,

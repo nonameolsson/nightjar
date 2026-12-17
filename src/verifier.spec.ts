@@ -191,6 +191,7 @@ describe('verifyRun', () => {
 				return trees.openBase(root, worktrees, commit, env);
 			},
 			runSetup: () => Promise.resolve(green),
+			holds: (folder, file) => Promise.resolve(trees.has(folder, file)),
 			runCheck: (command) => {
 				ran.push({ side: state.side, command });
 				const files = [...command.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
@@ -345,6 +346,35 @@ describe('verifyRun', () => {
 			'setup failed on the branch'
 		]);
 		expect(await setupOn('base')).toEqual(['setup failed on the base', 'setup failed on the base']);
+	});
+
+	it('keeps a written spec off the path of a test the repo already holds, so it never copies over that test', async () => {
+		const { trees, seams, ran } = bench((side) => (side === 'base' ? red('src/a.spec.ts') : green));
+		const criteria = [{ ticket: '2', criterion: 'it escapes' }];
+		const plan = planSpecs(
+			criteria,
+			answer({
+				specs: [{ ticket: '2', criterion: 'it escapes', file: 'src/a.spec.ts', content: 'spec' }],
+				skipped: []
+			}),
+			[UNIT]
+		);
+		// the Feature's worktree already holds a real test at that path
+		trees.write(FEATURE, 'src/a.spec.ts', 'the real test');
+		const got = await verifyRun(seams, work(plan, { criteria }));
+		expect(ran).toEqual([]);
+		expect(got.map((r) => r.result)).toEqual(['not verified']);
+	});
+
+	it('does not call a spec that failed to load not met, as no test of it ran', async () => {
+		// red on both sides, naming each file as Vitest does a file that failed to load (a bad import)
+		const { seams } = bench((_side, files) => ({
+			ok: false,
+			tail: files.map((f) => `FAIL ${f} [ ${f} ]`).join('\n'),
+			failing: files.map((f) => `${f} [ ${f} ]`)
+		}));
+		const got = await verifyRun(seams, work(twoSpecs));
+		expect(got.map((r) => r.result)).toEqual(['not verified', 'not verified']);
 	});
 
 	it('puts the base worktree back as its commit has it after the run', async () => {
