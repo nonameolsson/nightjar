@@ -5,6 +5,7 @@ import {
 	faultCause,
 	passingFault,
 	placeText,
+	SetupFailure,
 	stackOf,
 	withoutStack,
 	type FaultPlace
@@ -56,6 +57,21 @@ describe('passingFault', () => {
 		expect(passingFault(fault)).toBe(true);
 		expect(passingFault(new BuildFault(fault, run))).toBe(true);
 		expect(faultCause(new BuildFault(fault, run), run.place)).toBe('passing');
+	});
+
+	it('takes a failed setup rerun as the machine’s, never a passing fault, whatever it printed', () => {
+		const fault = new SetupFailure(
+			'the setup command `npm ci` could not run again\nnetwork is unreachable'
+		);
+		const run = {
+			place: { kind: 'ticket', ticket: '2' } as const,
+			tickets: [],
+			session: null,
+			pull: null
+		};
+		expect(passingFault(fault)).toBe(false);
+		expect(passingFault(new BuildFault(fault, run))).toBe(false);
+		expect(faultCause(new BuildFault(fault, run), run.place)).toBe('machine');
 	});
 });
 

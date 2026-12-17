@@ -95,17 +95,28 @@ export class BuildFault extends Error {
 	}
 }
 
-// Whether the fault looks like one that goes away by itself, such as the network or an overloaded service, so giving the Go again is likely to help; an Adapter's PassingFault is one whatever it says.
+// The setup command Nightjar ran again in a worktree, outside the sandbox, because the check was red, and it failed: the machine's fault, whatever the command printed. The message is the reason on its first line and the end of what the command printed after it.
+export class SetupFailure extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'SetupFailure';
+	}
+}
+
+// Whether the fault looks like one that goes away by itself, such as the network or an overloaded service, so giving the Go again is likely to help; an Adapter's PassingFault is one whatever it says, and a failed setup rerun is never one, as the machine's repair is the person's.
 export const passingFault = (fault: unknown): boolean => {
 	const inner = fault instanceof BuildFault ? fault.fault : fault;
+	if (inner instanceof SetupFailure) return false;
 	return inner instanceof PassingFault || PASSING_LINE.test(why(fault));
 };
 
-// The Cause of a fault that stopped a build: a passing fault when it looks like one; a machine problem when it happened while the Feature was set up or is a git command that failed, such as a commit its signing agent refused; else unknown, as Nightjar cannot tell whose it is. `place` is where the build was, null when the fault escaped from outside any build.
+// The Cause of a fault that stopped a build: a passing fault when it looks like one; a machine problem when it happened while the Feature was set up, is a setup rerun that failed, or is a git command that failed, such as a commit its signing agent refused; else unknown, as Nightjar cannot tell whose it is. `place` is where the build was, null when the fault escaped from outside any build.
 export function faultCause(fault: unknown, place: FaultPlace | null): Cause {
 	if (passingFault(fault)) return 'passing';
 	const inner = fault instanceof BuildFault ? fault.fault : fault;
-	if (place?.kind === 'setup' || inner instanceof GitFailure) return 'machine';
+	if (place?.kind === 'setup' || inner instanceof GitFailure || inner instanceof SetupFailure) {
+		return 'machine';
+	}
 	return 'unknown';
 }
 
