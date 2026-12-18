@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-18 — Fixed — A Go on a merged branch that cannot catch up is handed back
+
+A Go on a Feature whose pull request merged is now handed back, not built, when its branch cannot take the base in.
+
+Nightjar starts no Session and spends nothing. It takes the Go off, puts `needs-info` on the Feature, and comments with the Cause Out of reach. The comment links the merged pull request and offers three next steps: close the Feature, write a new Feature for what is left, or delete the Feature's branch and worktree and give the Go again to build from the base. A branch that takes the base in cleanly builds as before, however far behind it is. The Logbook records the catch-up result.
+
+Feature: #1351.
+
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 
 `nightjar ui` now reads GitHub in about the same few calls each minute, however many Features and pull requests it shows.
