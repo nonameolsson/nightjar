@@ -19,6 +19,7 @@ import { memoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { memoryWorktrees } from './fakes/worktree.js';
+import type { ReviewIssue } from './prompt.js';
 import { publishedByNightjar } from './publish.js';
 import { conflictsPass, publishPass, pullChecksPass, queue, type QueueDeps } from './queue.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -40,8 +41,23 @@ interface World {
 	readonly deps: Deps;
 }
 
-// A Feature with two Tickets, given the Go. With `issue`, the Review's Spec axis raises an `agent` issue until a Review round has answered it.
-function world(issue = false): World {
+// An `agent` issue, with no line, which a Review round answers, so the build's last Review approves.
+const AGENT_ISSUE: ReviewIssue = {
+	file: 'ticket-3.txt',
+	problem: 'The second Ticket does not use the shared function.',
+	fix: 'agent'
+};
+
+// A person's issue on a line of the draft's diff, which no Review round answers, so the build's last Review keeps it as a Review thread.
+const PERSON_ISSUE: ReviewIssue = {
+	file: 'ticket-3.txt',
+	line: 1,
+	problem: 'Should marks escape quotes too?',
+	fix: 'person'
+};
+
+// A Feature with two Tickets, given the Go. With `issue`, the Review's Spec axis raises it until a Review round has answered it.
+function world(issue?: ReviewIssue): World {
 	const tracker = new FakeTracker('ann', () => new Date(2026, 9, 30, 8));
 	tracker.add({
 		id: FEATURE,
@@ -56,19 +72,23 @@ function world(issue = false): World {
 	// the branch here fetches what the Code host holds, and a push brings the branch's commits to it
 	const trees = memoryWorktrees((branch) => host.branchMessages(branch));
 	host.commitsAt = (folder) => [...trees.messages(folder)].reverse();
+	// the draft's diff holds the first line of each Ticket's file, as a real Code host shows it, so a Review issue on that line is a Review thread
+	const open = host.createDraft;
+	host.createDraft = async (request) => {
+		const pull = await open(request);
+		host.setDiff(
+			pull,
+			TICKETS.map((n) => ({ path: `ticket-${n}.txt`, hunks: [{ from: 1, to: 1 }] }))
+		);
+		return pull;
+	};
 	const agent = new FakeCodingAgent(
 		(folder, file) => {
 			trees.write(folder, file);
 		},
 		(folder, file) => trees.has(folder, file)
 	);
-	if (issue) {
-		agent.issue = {
-			file: 'ticket-3.txt',
-			problem: 'The second Ticket does not use the shared function.',
-			fix: 'agent'
-		};
-	}
+	if (issue !== undefined) agent.issue = issue;
 	const turns = baseTurns();
 	// Session ids run on across runs, as each Session's is new
 	let id = 0;
@@ -155,6 +175,8 @@ function ending(w: World) {
 		signals: Object.fromEntries(ITEMS.map((n) => [n, [...w.tracker.signalsOf(n)].sort()]))
 	};
 }
+
+type Ending = ReturnType<typeof ending>;
 
 // How a run goes, for the points it holds: where the run that dies starts from, and what a run does. The same run is the unbroken one, the one that dies and the one after it.
 interface Course {
@@ -311,15 +333,65 @@ const CONFLICTING: Course = {
 	})
 };
 
-// One point a run dies at: `die` arms it on the fakes and settles once a run reaches it. `broken` says what came out twice or went missing, for a point found broken, which runs as a known failure.
+// A point found broken: what came out twice or went missing, and `shows`, which holds the run that resumed to that very symptom against the unbroken run's end.
+interface Broken {
+	readonly what: string;
+	readonly shows: (end: Ending, unbroken: Ending) => void;
+}
+
+// One point a run dies at: `die` arms it on the fakes and settles once a run reaches it. A point found broken runs as a known failure, and a plain case pins its symptom, so it fails for that reason and no other.
 interface Point {
 	readonly at: string;
 	readonly die: (w: World) => Promise<void>;
-	// the Feature's Review raises an `agent` issue, so a Review round runs
-	readonly issue?: true;
+	// the issue the Feature's Review raises: an `agent` one runs a Review round, a person's on a line stays as a Review thread
+	readonly issue?: ReviewIssue;
 	// how the runs go; the build loop alone when left out
 	readonly course?: Course;
-	readonly broken?: string;
+	readonly broken?: Broken;
+}
+
+// The Logbook pointers in the Feature's comments other than its Status note, one line each.
+const logbookLines = (e: Ending): string[] =>
+	(e.said[FEATURE] ?? []).flatMap((body) =>
+		body.split('\n').filter((line) => line.startsWith('Logbook: '))
+	);
+
+// Found broken where a run dies in a Review that leaves a person's issue on a line: the Review and its thread are posted once, but the ask loses its Session.
+const ASK_LOSES_SESSION: Broken = {
+	what: "the Feature's ask for a person loses its Logbook pointer to a Session: the run after the one that died builds no Ticket, so it starts no Session the ask can name, where an unbroken run's ask names the last Ticket's Session",
+	shows: (end, unbroken) => {
+		// the Review is posted once, with its one Review thread, as an unbroken run posts it
+		expect(unbroken.threads).toBe(1);
+		expect(end.threads).toBe(1);
+		expect(end.reviews).toBe(unbroken.reviews);
+		expect(logbookLines(unbroken)).toEqual([
+			'Logbook: nightjar ui → #1 · session session-2 (on the machine that ran it)'
+		]);
+		expect(logbookLines(end)).toEqual(['Logbook: nightjar ui → #1 (on the machine that ran it)']);
+	}
+};
+
+// An unbroken run of the point's course, then a run that dies at the point and the run after it on the same world, and where each ended.
+async function resume(point: Point) {
+	const course = point.course ?? BUILDING;
+	const unbroken = world(point.issue);
+	await course.start(unbroken);
+	let whole = await course.run(unbroken);
+	if (course.buildsAgain === true) {
+		await unbroken.tracker.addSignal(FEATURE, 'go');
+		whole = await course.run(unbroken);
+	}
+
+	const w = world(point.issue);
+	await course.start(w);
+	const died = point.die(w);
+	// the run that dies is dropped, never awaited past its point, as a killed process is
+	const first = course.run(w).then(() => 'ended' as const);
+	const reached = await Promise.race([died.then(() => 'died' as const), first]);
+	// the person gives the Go again, or does what the course says
+	await (course.person?.(w) ?? w.tracker.addSignal(FEATURE, 'go'));
+	const again = await course.run(w);
+	return { reached, whole, again, end: ending(w), unbroken: ending(unbroken) };
 }
 
 // The commits that answer a Review: one for each Review round.
@@ -340,21 +412,37 @@ const POINTS: readonly Point[] = [
 	{ at: "during the Review's Spec axis", die: (w) => w.agent.dies.at('review spec') },
 	{
 		at: 'during a Review round',
-		issue: true,
+		issue: AGENT_ISSUE,
 		die: (w) => w.agent.dies.at('reviewRound')
 	},
 	{
 		at: "during the Review after a Review round, once the round's commit is made",
-		issue: true,
+		issue: AGENT_ISSUE,
 		die: (w) => w.agent.dies.at('review standards', () => w.agent.started.includes('reviewRound'))
+	},
+	{
+		at: "during the Review's Spec axis, on a Review that leaves a person's issue on a line",
+		issue: PERSON_ISSUE,
+		die: (w) => w.agent.dies.at('review spec'),
+		broken: ASK_LOSES_SESSION
+	},
+	{
+		at: "while the Review that leaves a person's issue on a line is posted",
+		issue: PERSON_ISSUE,
+		die: (w) => w.host.dies.at('postReview'),
+		broken: ASK_LOSES_SESSION
 	},
 	{ at: "after the Tickets' commits, before the push", die: (w) => w.host.dies.at('push') },
 	{ at: 'after the push, before the draft opens', die: (w) => w.host.dies.at('createDraft') },
 	{
 		at: 'after the draft opens, before the Status note is written',
 		die: (w) => w.tracker.dies.at('statusNote', () => w.host.pulls.length > 0),
-		broken:
-			'the draft gets the Review twice: the run that died posted it, and the next run reviews the same commits again and posts a second one'
+		broken: {
+			what: 'the draft gets the Review twice: the run that died posted it, and the next run reviews the same commits again and posts a second one',
+			shows: (end, unbroken) => {
+				expect(end.reviews).toBe(unbroken.reviews + 1);
+			}
+		}
 	},
 	{
 		at: 'during Publish, before the draft leaves draft',
@@ -365,8 +453,13 @@ const POINTS: readonly Point[] = [
 		at: 'during Publish, after the draft leaves draft and before its body gets the Publish mark',
 		course: PUBLISHING,
 		die: (w) => w.host.dies.at('editBody', () => w.host.pulls.some((p) => !p.draft)),
-		broken:
-			'the pull request is out of draft and never gets the Publish mark: the next run sees a pull request that is no draft and has no mark, so Publish does not list it and its Pull-check pass does not keep to it'
+		broken: {
+			what: 'the pull request is out of draft and never gets the Publish mark: the next run sees a pull request that is no draft and has no mark, so Publish does not list it and its Pull-check pass does not keep to it',
+			shows: (end, unbroken) => {
+				expect(unbroken.pulls.map((p) => [p.draft, p.publishedMark])).toEqual([[false, true]]);
+				expect(end.pulls.map((p) => [p.draft, p.publishedMark])).toEqual([[false, false]]);
+			}
+		}
 	},
 	{
 		at: "during a Feedback round's Session",
@@ -377,15 +470,25 @@ const POINTS: readonly Point[] = [
 		at: "after a Feedback round's commit, before the push",
 		course: FEEDBACK,
 		die: (w) => w.host.dies.at('push', () => w.agent.started.includes('feedback')),
-		broken:
-			"the feedback the round answered gets no reply: only the run that made the round replies, and the next run finds the commit's Factory-Feedback trailer, starts no round and so posts none"
+		broken: {
+			what: "the feedback the round answered gets no reply: only the run that made the round replies, and the next run finds the commit's Factory-Feedback trailer, starts no round and so posts none",
+			shows: (end, unbroken) => {
+				expect(unbroken.replied).toHaveLength(1);
+				expect(end.replied).toEqual([]);
+			}
+		}
 	},
 	{
 		at: "after a Feedback round's push, before the reply to its feedback",
 		course: FEEDBACK,
 		die: (w) => w.host.dies.at('reply'),
-		broken:
-			"the feedback the round answered gets no reply: only the run that made the round replies, and the next run finds the pushed commit's Factory-Feedback trailer, starts no round and so posts none"
+		broken: {
+			what: "the feedback the round answered gets no reply: only the run that made the round replies, and the next run finds the pushed commit's Factory-Feedback trailer, starts no round and so posts none",
+			shows: (end, unbroken) => {
+				expect(unbroken.replied).toHaveLength(1);
+				expect(end.replied).toEqual([]);
+			}
+		}
 	},
 	{
 		at: "during a Pull-check fix's Session",
@@ -396,8 +499,15 @@ const POINTS: readonly Point[] = [
 		at: "after a Pull-check fix's commit, before the push",
 		course: RED,
 		die: (w) => w.host.dies.at('push', () => w.agent.started.includes('fix')),
-		broken:
-			"the Pull-check fix is lost: its commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the fix is never pushed or redone, and the body gets no block for the round"
+		broken: {
+			what: "the Pull-check fix is lost: its commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the fix is never pushed or redone, and the body gets no block for the round",
+			shows: (end, unbroken) => {
+				expect(unbroken.commits.filter((c) => c.startsWith(PULL_FIX_COMMIT))).toHaveLength(1);
+				expect(unbroken.pulls[0]?.pullFixBlocks).toBe(1);
+				expect(end.commits.filter((c) => c.startsWith(PULL_FIX_COMMIT))).toEqual([]);
+				expect(end.pulls[0]?.pullFixBlocks).toBe(0);
+			}
+		}
 	},
 	{
 		at: "during a Conflict fix's Session",
@@ -408,8 +518,15 @@ const POINTS: readonly Point[] = [
 		at: "after a Conflict fix's merge commit, before the push",
 		course: CONFLICTING,
 		die: (w) => w.host.dies.at('push', () => w.agent.started.includes('conflicts')),
-		broken:
-			"the Conflict fix is lost: its merge commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the conflict is never resolved and the body gets no block for the fix"
+		broken: {
+			what: "the Conflict fix is lost: its merge commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the conflict is never resolved and the body gets no block for the fix",
+			shows: (end, unbroken) => {
+				expect(unbroken.commits.filter((c) => c.startsWith(CONFLICT_FIX_COMMIT))).toHaveLength(1);
+				expect(unbroken.pulls[0]?.conflictFixBlocks).toBe(1);
+				expect(end.commits.filter((c) => c.startsWith(CONFLICT_FIX_COMMIT))).toEqual([]);
+				expect(end.pulls[0]?.conflictFixBlocks).toBe(0);
+			}
+		}
 	}
 ];
 
@@ -428,7 +545,7 @@ describe('a run that dies at any point', () => {
 	});
 
 	it('compares with an unbroken run whose Review raises an issue, which runs one Review round and posts the last Review once', async () => {
-		const w = world(true);
+		const w = world(AGENT_ISSUE);
 		const got = await build(w);
 
 		expect(got.kind).toBe('pull');
@@ -482,37 +599,34 @@ describe('a run that dies at any point', () => {
 		expect(end.statusNotes).toBe(1);
 	});
 
+	it("compares with an unbroken run whose Review leaves a person's issue on a line, which posts the Review once with one Review thread", async () => {
+		const w = world(PERSON_ISSUE);
+		await build(w);
+
+		const end = ending(w);
+		expect(end.pulls).toHaveLength(1);
+		expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
+		expect(w.agent.started.filter((s) => s === 'reviewRound')).toEqual([]);
+		expect(end.reviews).toBe(1);
+		expect(end.threads).toBe(1);
+		expect(end.statusNotes).toBe(1);
+	});
+
 	for (const point of POINTS) {
-		const course = point.course ?? BUILDING;
+		const { broken } = point;
 		// a point found broken runs as a known failure until its bug is fixed
-		const test = point.broken === undefined ? it : it.fails;
+		const test = broken === undefined ? it : it.fails;
 		test(`resumes after a run dies ${point.at}, ending where an unbroken run ends`, async () => {
-			const unbroken = world(point.issue === true);
-			await course.start(unbroken);
-			let whole = await course.run(unbroken);
-			if (course.buildsAgain === true) {
-				await unbroken.tracker.addSignal(FEATURE, 'go');
-				whole = await course.run(unbroken);
-			}
+			const { reached, whole, again, end, unbroken: asUnbroken } = await resume(point);
 
-			const w = world(point.issue === true);
-			await course.start(w);
-			const died = point.die(w);
-			// the run that dies is dropped, never awaited past its point, as a killed process is
-			const first = course.run(w).then(() => 'ended' as const);
-			expect(await Promise.race([died.then(() => 'died' as const), first])).toBe('died');
-			// the person gives the Go again, or does what the course says
-			await (course.person?.(w) ?? w.tracker.addSignal(FEATURE, 'go'));
-			const again = await course.run(w);
-
+			expect(reached).toBe('died');
 			expect(again).toBe(whole);
-			const end = ending(w);
-			const asUnbroken = ending(unbroken);
 			expect(end.pulls).toHaveLength(1);
 			expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
 			expect(end.statusNotes).toBe(1);
-			// the pull request holds the code review of the build's last Review once, and a Review round's commit at most once
+			// the pull request holds the code review of the build's last Review once, with no Review thread posted twice, and a Review round's commit at most once
 			expect(end.reviews).toBe(asUnbroken.reviews);
+			expect(end.threads).toBe(asUnbroken.threads);
 			expect(end.commits.filter((c) => c.startsWith(REVIEW_COMMIT)).length).toBeLessThanOrEqual(1);
 			// a Feedback round's commit at most once, and each piece of feedback it answered gets one reply
 			expect(end.commits.filter((c) => c.startsWith(FEEDBACK_COMMIT)).length).toBeLessThanOrEqual(
@@ -530,5 +644,14 @@ describe('a run that dies at any point', () => {
 			expect(end.pulls.map((p) => p.conflictFixBlocks).every((n) => n <= 1)).toBe(true);
 			expect(end).toEqual(asUnbroken);
 		});
+		// The known failure above passes on any failed assertion; this pins it to the symptom it names, and fails once the bug is fixed, when the point drops `broken`.
+		if (broken !== undefined) {
+			it(`shows the bug found when a run dies ${point.at}: ${broken.what}`, async () => {
+				const { reached, end, unbroken } = await resume(point);
+
+				expect(reached).toBe('died');
+				broken.shows(end, unbroken);
+			});
+		}
 	}
 });
