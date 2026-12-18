@@ -6,6 +6,7 @@ import { readMarker } from './template.js';
 // An item's id as its Tracker spells it (`42`, `PROJ-123`); Nightjar never reads meaning into it.
 export type ItemId = string;
 
+// A Feature (GLOSSARY.md): what Nightjar builds into one draft pull request, from its Tickets.
 export interface Feature {
 	readonly id: ItemId;
 	readonly title: string;
@@ -47,6 +48,7 @@ export function sourcedFrom(
 	);
 }
 
+// A Ticket (GLOSSARY.md): one piece of a Feature, which one Session builds.
 export interface Ticket {
 	readonly id: ItemId;
 	readonly title: string;
@@ -57,11 +59,13 @@ export interface Ticket {
 	readonly blockedBy: readonly Blocker[];
 }
 
+// An item a Ticket is blocked by, and whether it is still open.
 export interface Blocker {
 	readonly id: ItemId;
 	readonly open: boolean;
 }
 
+// A comment on an item: who wrote it, what it says, when, and whether its author is trusted.
 export interface Comment {
 	readonly author: string;
 	readonly body: string;
@@ -102,6 +106,7 @@ export interface Account {
 	readonly id: string | null;
 }
 
+// Where Nightjar reads Features and Tickets and sets Signals (GLOSSARY.md: Tracker). Each method is one thing the build loop asks of it; an optional one may be left out, and Nightjar skips what needs it.
 export interface Tracker {
 	// true when the Tracker can tell whether an issue has sub-issues, so an issue with none and no parent is a lone issue, a Feature of one Ticket; left out, it lists no such issue and builds nothing for one
 	readonly loneIssues?: boolean;
@@ -154,7 +159,29 @@ export interface Tracker {
 	mirrorStanding?(id: ItemId, standing: MirroredStanding): Promise<void>;
 	// optional, so a Tracker module written before it still loads: the Feature that owns the item, read now: the item itself when it is a Feature (GitHub: it has sub-issues; Azure DevOps: it is of the Feature's type), else its parent (GitHub: the sub-issue parent; Azure DevOps: the `Hierarchy-Reverse` link); null for an item with neither, such as a lone issue or a Ticket with no parent. The Blocking Features reader (src/blocking-features.ts) asks it of each open blocker outside a Feature; left out, a wait on another Feature names only the blocking item.
 	featureOf?(id: ItemId): Promise<Feature | null>;
+	// optional, so a Tracker module written before it still loads: many items read now in as few calls as the Tracker can (GitHub: one GraphQL query for each 50, and one more for the Tickets' blockers), each with what `feature` and `standing` give and, as `ask` says, what `comments` gives, its Tickets in outline, and the id of the Feature `featureOf` gives. `nightjar ui` reads its lists' Features, and the blockers of their Tickets, with it each minute, so its calls do not grow with them. An item the Tracker cannot read is left out. Left out, the page reads each item alone.
+	readMany?(ids: readonly ItemId[], ask: ManyAsk): Promise<Map<ItemId, ManyRead>>;
 }
+
+// What `readMany` reads of each item beyond its Feature and its Standing.
+export interface ManyAsk {
+	readonly comments?: boolean;
+	readonly tickets?: boolean;
+	readonly featureOf?: boolean;
+}
+
+// One item as `readMany` read it; `comments` and `tickets` are there when asked for.
+export interface ManyRead {
+	readonly feature: Feature;
+	readonly standing: Standing;
+	readonly comments?: readonly Comment[];
+	readonly tickets?: readonly TicketOutline[];
+	// the id of the Feature that owns the item, as `featureOf` gives it: its own when it is a Feature; null when it has none
+	readonly featureOf?: ItemId | null;
+}
+
+// A Ticket without its body and Signals: what the Blocking Features reader reads of it.
+export type TicketOutline = Pick<Ticket, 'id' | 'title' | 'open' | 'blockedBy'>;
 
 // A Feature's Standing as `mirrorStanding` writes it: in the Queue (a pause too), being built, waiting on a person (a Stop too), or its draft pull request open. The Shelf is the person's and Merged is the merge's, so neither is ever written.
 export type MirroredStanding = 'queue' | 'building' | 'waiting' | 'pull';
@@ -266,6 +293,7 @@ const hasMethods = (tracker: Tracker, names: readonly string[]) =>
 
 export const FEATURE_WRITER_METHODS = keysOf(WRITER_METHODS);
 
+// Whether a Tracker can make Features and Tickets too, as `nightjar create` and an Exploration need: true when it has every method of `FeatureWriter`.
 export function canCreate(tracker: Tracker): tracker is Tracker & FeatureWriter {
 	return hasMethods(tracker, FEATURE_WRITER_METHODS);
 }
@@ -304,6 +332,7 @@ const SWEEP_METHODS: Record<keyof SweepMaker, true> = {
 	sweeps: true
 };
 
+// Whether a Tracker can read and make Sweeps, as `nightjar sweep` needs: true when it has every method of `SweepMaker`.
 export function canSweep(tracker: Tracker): tracker is Tracker & SweepMaker {
 	return hasMethods(tracker, keysOf(SWEEP_METHODS));
 }

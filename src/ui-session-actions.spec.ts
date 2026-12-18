@@ -498,7 +498,7 @@ describe('the actions on one Build', () => {
 	});
 	const repo = (builds: Build[], merged: string[] = []): ActionRepo => ({
 		builds,
-		standingOf: (f) => (merged.includes(f) ? 'merged' : null)
+		standingOf: (f) => ({ standing: merged.includes(f) ? 'merged' : null })
 	});
 
 	it('offers on the latest Build of its Feature in its repo what the Fleet’s line offers, Stop last', () => {

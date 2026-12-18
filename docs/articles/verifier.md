@@ -28,7 +28,7 @@ Each spec's path must match one of your `tests` entries' `files`, and that entry
 | any         | red: the spec did not load   | **not verified** |
 
 - A spec green on both sides shows nothing of the Feature's change, so it proves nothing: not verified.
-- A spec that fails to load on the branch, such as one with a bad import, ran no test, so it shows nothing either: not verified. `gate.loadFailure` tells a file that did not load from a failed test, as for [Proof](proof.md).
+- A spec that fails to load on the branch, such as one with a bad import, ran no test, so it shows nothing either: not verified. [`gate.loadFailure`](reference/factory-json.md#gateloadfailure) tells a file that did not load from a failed test, as for [Proof](proof.md).
 - A criterion that can't be a spec is **not verified**, and that is no failure. That is prose about wording or design, a judgement, a check that needs a running app, or a criterion the Session wrote no usable spec for (its path matched no `tests` entry, another spec took it, or the repo already holds a test at that path, which the spec would replace). The Session says why, and the draft shows the reason.
 - A criterion that names a test file in backticks, such as `` `src/escape.spec.ts` passes ``, uses that file as the Ticket has it, in place of a spec.
 - Without `tests`, nothing can run a spec: every criterion is not verified, and no Session starts.
@@ -49,6 +49,6 @@ A **not met** result turns the criterion not met, so the Review's verdict stays 
 
 A not verified result asks for nothing. The Verifier never stops a build: a Session that fails, a worktree that does not open or a command that cannot run leaves the criteria not verified, with the reason on the draft.
 
-It costs a Session, once per build, shown as `Verifier` in the draft's cost lines and counted with the Review's cost by stage. The ledger records it as step `verify`. It runs only where the Review does: with `review.enabled` false there is none, and a Feature whose Workflow has `output: "note"` has no code to verify.
+It costs a Session, once per build, shown as `Verifier` in the draft's cost lines and counted with the Review's cost by stage. The ledger records it as step `verify`. It runs only where the Review does: with [`review.enabled`](reference/factory-json.md#reviewenabled) false there is none, and a Feature whose Workflow has `output: "note"` has no code to verify.
 
 Out of scope: a check that needs a running app.

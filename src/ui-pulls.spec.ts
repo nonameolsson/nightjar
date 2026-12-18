@@ -7,6 +7,9 @@ import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import type { OpenPull, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { GitHubCodeHost, type GitRunner } from './github/code-host.js';
+import { failed } from './github/fake-gh.js';
+import { FakeGitHub } from './github/fake-github.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
@@ -19,6 +22,7 @@ import {
 	pullsPath,
 	pullFacts,
 	pullsView,
+	readCodeHost,
 	readPulls,
 	watchPulls,
 	type CodeHostReader,
@@ -153,6 +157,14 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(known?.open.map((p) => p.url)).toEqual([newer.url, older.url]);
 		const facts = pullFacts(pullsView(root, { reader: 'full', fault: null }, at), new Map());
 		expect(facts.get('1')).toMatchObject({ state: 'open', url: older.url });
+	});
+
+	it('says whether an open pull request is still a draft, as the Code host read it, so the Standing can say which', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '1');
+		await look(host);
+		const facts = pullFacts(pullsView(root, { reader: 'full', fault: null }, at), new Map());
+		expect(facts.get('1')).toMatchObject({ state: 'open', draft: true });
 	});
 
 	it("never shows another person's open pull request, though the repo lists everyone's and the Tracker lists are incomplete", async () => {
@@ -582,7 +594,10 @@ describe('Merged and a pull request closed unmerged, from asking the Code host o
 		expect(table).toMatch(/<tr data-state="merged"[^>]*data-id="12"/);
 		expect(table).not.toContain('data-id="11"');
 		const [, after = ''] = overview.split('<section id="merged">');
-		expect(after.split('</section>')[0]).toContain('<h2>Merged <i class="tally">2</i></h2>');
+		// its count names its window, as every figure on the Overview does
+		expect(after.split('</section>')[0]).toContain(
+			'<h2>Merged <i class="tally">2</i> <small>last 7 days</small></h2>'
+		);
 		// its time and its pull request together at the row's end
 		expect(after.split('</section>')[0]).toContain(
 			`<span class="end"><small>merged <time datetime="${ago(1)}">`
@@ -845,6 +860,59 @@ describe('reading the Code host', () => {
 			expect(mat(html, 'merged')).toContain('not available from this Code host');
 			expect(mat(html, 'shelf')).not.toContain('Nineteen');
 		}
+	});
+});
+
+describe('reading GitHub', () => {
+	const noGit: GitRunner = () => Promise.resolve(failed('no git here'));
+	// n draft pull requests of Nightjar's, each with a commit, a green check and a request for changes by Bob, a writer
+	const github = async (n: number) => {
+		const fake = new FakeGitHub('o/app', 'ann');
+		fake.grant('bob', 'write');
+		const host = new GitHubCodeHost('o/app', fake.gh, noGit);
+		for (let i = 1; i <= n; i += 1) {
+			const head = `factory/${String(i)}-x`;
+			const sha = `${String(i).padStart(8, '0')}${'ab'.repeat(16)}`;
+			fake.pushed(head, sha, [{ sha, message: `Its Ticket\n\nNightjar-Ticket: #${String(i)}` }]);
+			const pull = await host.createDraft({
+				title: `Feature ${String(i)}`,
+				head,
+				base: 'main',
+				body: `Built.\n\n${featureMarker(String(100 + i))}`
+			});
+			fake.checkRun(sha, { name: 'check', conclusion: 'success' });
+			fake.review(pull.id, { login: 'bob', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
+		}
+		return { fake, host };
+	};
+
+	// the calls of the first read, which reads each pull request whole
+	const firstRead = async (n: number) => {
+		const { fake, host } = await github(n);
+		const from = fake.calls.length;
+		const got = await readCodeHost({
+			codeHost: host,
+			before: null,
+			logged: new Map(),
+			onLists: new Set(),
+			now: new Date()
+		});
+		return { got, calls: fake.calls.slice(from) };
+	};
+
+	it('makes as many calls for many pull requests as for few', async () => {
+		const few = await firstRead(2);
+		const many = await firstRead(6);
+		expect(many.calls.length).toBe(few.calls.length);
+	});
+
+	it('still says of each what reading it alone says', async () => {
+		const { got } = await firstRead(3);
+		expect(got.cache.open.map((p) => [p.id, p.feature, p.checks, p.changes])).toEqual([
+			[1, '101', 'green', true],
+			[2, '102', 'green', true],
+			[3, '103', 'green', true]
+		]);
 	});
 });
 

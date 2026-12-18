@@ -123,7 +123,7 @@ describe('nightjar ui', () => {
 		expect(page).toContain('Saved filters');
 		expect(page).toContain('Audit log');
 		expect(page).not.toContain('not known while nightjar is off');
-		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		expect(github.writes()).toEqual([]);
 		stop.abort();
 		expect(await done).toBe(0);
 	});

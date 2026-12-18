@@ -1,4 +1,4 @@
-// Today, the landing view of `nightjar ui`: Your move, Done since you left, Running, over a Code host stand-in.
+// Today, the landing view of `nightjar ui`: Your move, Done since you left, Building, over a Code host stand-in.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,7 +162,7 @@ const familiesOf = (part: string) =>
 	}));
 
 describe('Today', () => {
-	it('opens on three bands in the order a person comes back to them: Your move, Running, Done', async () => {
+	it('opens on three bands in the order a person comes back to them: Your move, Building, Done', async () => {
 		const html = await page();
 		const bands = [...todayOf(html).matchAll(/<section class="band" data-band="(\w+)"/g)];
 		expect(bands.map((m) => m[1])).toEqual(['yours', 'running', 'done']);
@@ -170,8 +170,8 @@ describe('Today', () => {
 		expect(html.indexOf('<div class="today">')).toBeLessThan(html.indexOf('<div class="board">'));
 		expect(html).not.toContain('id="yours"');
 		expect(STYLE).not.toContain('#yours');
-		// nothing builds: Running's sentence says so, and its head shows no 0 pill
-		expect(bandOf(html, 'running')).toContain('<h2 id="band-running">Running</h2></div>');
+		// nothing builds: Building's sentence says so, and its head shows no 0 pill
+		expect(bandOf(html, 'running')).toContain('<h2 id="band-running">Building</h2></div>');
 	});
 
 	it('puts in Your move what waits on the person, and a pull request that asks more of them than a review', async () => {
@@ -185,6 +185,51 @@ describe('Today', () => {
 		]);
 		// the run header and the tab's title count the same two, so every count of the person's move agrees
 		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
+	});
+
+	it('says in the run header what its your move count is made of where it differs from Waiting on you’s: 2 waiting and 1 pull request make 3', async () => {
+		// #4 and #6 carry needs info (2 in Waiting on you); #2's draft has a conflict
+		const t = tracker();
+		t.add({ id: '6', title: 'Digest', assignees: ['ann'], signals: ['needsInfo'] });
+		const html = await page(undefined, t, ['1', '2', '3', '4', '5', '6']);
+		const top = html.split('<!--main-->')[0] ?? '';
+		expect(top).toMatch(/your move<\/span> <b data-moves="3">3<\/b>/);
+		// the Waiting on you Mat says 2
+		expect(html).toContain('<h2>Waiting on you</h2><i class="tally">2</i>');
+		// in words, in its title and for a screen reader
+		expect(top).toContain(
+			'<span class="mix" data-mix><span aria-hidden="true">·</span><span class="sr">, made of</span> 2 waiting, 1 pull request</span>'
+		);
+		expect(top).toContain('title="Your move 3: 2 waiting, 1 pull request"');
+		// Today's first band counts the same three
+		expect(bandOf(html, 'yours')).toContain(
+			'<h2 id="band-yours">Your move</h2><i class="tally">3</i>'
+		);
+	});
+
+	it('shows on a Your move row its Feature’s Last Build after its title, linked to that Build in its Logbook', async () => {
+		// #4, which carries needs info, was handed back by its one Build
+		fileLogbook(root).write({
+			at: hoursAgo(2),
+			feature: '4',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/4',
+			base: 'main',
+			workflow: null
+		});
+		fileLogbook(root).write({
+			at: hoursAgo(1),
+			feature: '4',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'which export format?'
+		});
+		const yours = bandOf(await page(), 'yours');
+		const row = yours.split('<article class="yrow" data-id="4"')[1]?.split('</article>')[0] ?? '';
+		expect(row).toMatch(
+			/<p class="who">[^]*?<span class="lastbuild"><span class="sr">Last Build: <\/span><a class="lb" href="\/features\/4[^"#]*#build-1" title="Open the Logbook at the 1st Build"><i class="bmark" data-bstate="handedBack" aria-hidden="true"><\/i>Handed back<\/a><\/span><\/p>/
+		);
 	});
 
 	it('names the Cause the Logbook recorded for a waiting Feature whose Status note says none, as the Fleet does', async () => {
@@ -208,7 +253,7 @@ describe('Today', () => {
 		});
 		const yours = bandOf(await page(), 'yours');
 		expect(groupsOf(yours).find((g) => g.ids.includes('4'))?.cause).toBe('question');
-		expect(yours).toContain('<article class="yrow" data-id="4" data-cause="question">');
+		expect(yours).toContain('<article class="yrow" data-id="4" data-cause="question"');
 	});
 
 	describe('Your move, grouped by Cause family', () => {
@@ -230,7 +275,7 @@ describe('Today', () => {
 				'<div class="cfam" data-family="code" role="group" aria-labelledby="family-code"><h3 id="family-code"><i class="fico" aria-hidden="true"></i>Fix the code <i class="tally">1</i></h3>'
 			);
 			expect(yours).toMatch(
-				/<article class="yrow" data-id="2" data-cause="conflict"><i class="cico" aria-hidden="true"><\/i><p class="who">[^]*?<p class="move" title="[^"]+"><b class="clabel">Merge conflict<\/b> <span class="cmove">[^<]+<\/span><\/p>/
+				/<article class="yrow" data-id="2" data-cause="conflict"[^>]*><i class="cico" aria-hidden="true"><\/i><p class="who">[^]*?<p class="move" title="[^"]+"><b class="clabel">Merge conflict<\/b> <span class="cmove">[^<]+<\/span><\/p>/
 			);
 			// a Cause unknown row says no label, as its family's head is that label
 			expect(yours).toContain(
@@ -512,9 +557,15 @@ describe('Today', () => {
 		expect(ids(bandOf(html, 'yours'))).toContain('2');
 		const done = bandOf(html, 'done');
 		expect(done).not.toContain('data-id="2"');
-		// what the page script counts, and says sits in Your move
-		expect(done).toContain(`<i data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden></i>`);
+		// Done's own line names it by its id, linked to its row in Your move, and the page script shows it when it sits inside the window
+		expect(done).toContain(
+			`<p class="meta said" data-done-yours hidden><span data-yours-sep hidden>, </span><a class="open" href="#yrow-2" data-to="yrow-2" title="Feature #2: Alerts" data-at="${hoursAgo(3)}" data-done="opened" data-yours hidden>#2</a> <span data-yours-verb>is</span> in Your move</p>`
+		);
 		expect(done).toContain('<i class="tally" data-done-count>2</i>');
+		// the link lands on the row it names
+		expect(bandOf(html, 'yours')).toContain(
+			'<article class="yrow" data-id="2" data-cause="conflict" id="yrow-2" tabindex="-1">'
+		);
 	});
 
 	it('says in Done that Merged is not known from a Code host that cannot say which pull requests merged', async () => {
@@ -807,11 +858,17 @@ describe("Today's window, in the browser", () => {
 	// Done's cards as the page script finds them, each with when it finished and whether it merged
 	const card = (at: string, done: string, yours?: '') => ({
 		dataset: yours === undefined ? { at, done } : { at, done, yours },
-		hidden: yours !== undefined
+		hidden: true
 	});
 	const node = () => ({ textContent: '', hidden: true });
 
-	function run(html: string, kept: unknown, now: number, cards: ReturnType<typeof card>[]) {
+	function run(
+		html: string,
+		kept: unknown,
+		now: number,
+		cards: ReturnType<typeof card>[],
+		seps: ReturnType<typeof node>[] = []
+	) {
 		const glance =
 			html
 				.split('<script>')
@@ -823,12 +880,20 @@ describe("Today's window, in the browser", () => {
 		const parts = {
 			'[data-done-count]': node(),
 			'[data-done-said]': node(),
+			'[data-done-yours]': { ...node(), hidden: true },
+			'[data-yours-verb]': node(),
 			'[data-done-none]': node(),
 			'[data-done-more]': { ...node(), querySelector: () => node() }
 		};
 		const band = {
 			querySelectorAll: (sel: string) =>
-				sel === '[data-at]' ? cards : sel === '[data-since]' ? since : [],
+				sel === '[data-at]'
+					? cards
+					: sel === '[data-since]'
+						? since
+						: sel === '[data-yours-sep]'
+							? seps
+							: [],
 			querySelector: (sel: string) => new Map(Object.entries(parts)).get(sel) ?? null
 		};
 		const element = () => ({ append: () => {} });
@@ -889,7 +954,7 @@ describe("Today's window, in the browser", () => {
 		expect(JSON.parse(store['nightjar-left:o/app'] ?? '{}')).toEqual({ since: left, seen: now });
 	});
 
-	it('counts only the rows it shows, says a pull request sits in Your move, and shows no card for it', async () => {
+	it('counts only the cards it shows, and names a pull request in Your move by its link, which it shows with its verb, outside the count', async () => {
 		const html = await served();
 		const now = at.getTime();
 		const cards = [
@@ -898,12 +963,51 @@ describe("Today's window, in the browser", () => {
 			card(hoursAgo(1.8), 'opened')
 		];
 		const { parts } = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, cards);
-		expect(cards.map((c) => c.hidden)).toEqual([false, true, false]);
+		// all three are inside the window: the two cards show, and so does the link that names the third
+		expect(cards.map((c) => c.hidden)).toEqual([false, false, false]);
 		expect(parts['[data-done-count]'].textContent).toBe('2');
-		expect(parts['[data-done-said]'].textContent).toBe(
-			'1 pull request opened, 1 merged; 1 more opened, in Your move'
-		);
+		expect(parts['[data-done-said]'].textContent).toBe('1 pull request opened, 1 merged');
+		expect(parts['[data-done-yours]'].hidden).toBe(false);
+		expect(parts['[data-yours-verb]'].textContent).toBe('is');
+		expect(parts['[data-done-none]'].hidden).toBe(true);
 		expect(parts['[data-done-more]'].hidden).toBe(true);
+	});
+
+	it('says "are" of two pull requests in Your move, and leaves the line hidden for one outside the window', async () => {
+		const html = await served();
+		const now = at.getTime();
+		const two = [card(hoursAgo(1), 'opened', ''), card(hoursAgo(1.2), 'opened', '')];
+		const both = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, two);
+		expect(both.parts['[data-done-count]'].textContent).toBe('0');
+		expect(both.parts['[data-done-said]'].textContent).toBe('');
+		expect(both.parts['[data-done-yours]'].hidden).toBe(false);
+		expect(both.parts['[data-yours-verb]'].textContent).toBe('are');
+		// a pull request that opened before the person left is not named
+		const old = [card(hoursAgo(5), 'opened', '')];
+		const none = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, old);
+		expect(old[0]?.hidden).toBe(true);
+		expect(none.parts['[data-done-yours]'].hidden).toBe(true);
+	});
+
+	it('puts ", " between the ids it names in Your move, and none before the first or beside one outside the window', async () => {
+		const html = await served();
+		const now = at.getTime();
+		// the first (#0) opened before the person left, the next two inside the window: "#1, #2 are in Your move"
+		const three = [
+			card(hoursAgo(5), 'opened', ''),
+			card(hoursAgo(1), 'opened', ''),
+			card(hoursAgo(1.2), 'opened', '')
+		];
+		const seps = [node(), node(), node()];
+		const { parts } = run(html, { since: 0, seen: now - 2 * 60 * 60_000 }, now, three, seps);
+		expect(three.map((c) => c.hidden)).toEqual([true, false, false]);
+		expect(seps.map((s) => s.hidden)).toEqual([true, true, false]);
+		expect(parts['[data-yours-verb]'].textContent).toBe('are');
+		// the line as a reader takes it, from the ids and separators shown
+		const said = three
+			.flatMap((c, i) => [seps[i]?.hidden === false ? ', ' : '', c.hidden ? '' : `#${String(i)}`])
+			.join('');
+		expect(said).toBe('#1, #2');
 	});
 
 	it('says nothing finished, and keeps the band, when nothing did', async () => {

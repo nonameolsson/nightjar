@@ -47,6 +47,7 @@ const WORLD: TrackerWorld['items'] = [
 	{ key: 'f', title: 'Ticket f', open: false }
 ];
 
+// The cases a Tracker with the optional `ticketCounts` meets.
 export const ticketCountsContract: readonly ContractCase<TrackerHarness>[] = [
 	countCase(
 		'counts the Tickets of each Feature asked about and how many are closed',

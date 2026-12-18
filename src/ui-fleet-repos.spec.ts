@@ -354,6 +354,11 @@ describe('the Fleet over several repos', () => {
 		const page = await get();
 		expect(rowOf(page, WEB, '30')).toContain('Queued');
 		expect(rowOf(page, WEB, '31')).toContain('Queued');
+		// each stands in the Queue, by the Go, so a Queued Build's Standing cell is left blank: never "Not on the Board"
+		for (const id of ['30', '31']) {
+			expect(rowOf(page, WEB, id), id).not.toContain('Not on the Board');
+			expect(rowOf(page, WEB, id), id).not.toContain('col-state');
+		}
 		expect(page).toContain(`data-problem="unfetched"`);
 		// a repo of another project is one the run skips, so the Fleet has no row for it
 		expect(page).not.toContain('elsewhere/other/repo');
@@ -376,6 +381,9 @@ describe('the Fleet over several repos', () => {
 		expect(page).toContain(`data-repo="${API}" data-problem="missing"`);
 		expect(page).toContain('is missing');
 		expect(rowOf(page, API, '10')).toContain('Queued');
+		// it stands in the Queue, by the Go, as the Tracker's Queue names it
+		expect(rowOf(page, API, '10')).not.toContain('Not on the Board');
+		expect(rowOf(page, API, '10')).not.toContain('col-state');
 		// its spend is not a number it can give
 		expect(page).toContain(
 			`<li data-repo="${API}"><span class="clip" title="${API}">${API}</span> <b>missing</b></li>`
@@ -437,7 +445,37 @@ describe('the Fleet over several repos', () => {
 		expect(stat(page, 'failed')).toBe('0');
 		expect(page).not.toContain('data-stat="failed" data-hot');
 		// an old failure still needs the person: its line stays washed until a new Build runs
-		expect(stat(page, 'needyou')).toBe('1');
+		expect(stat(page, 'lookat')).toBe('1');
+	});
+
+	it('drops a Failed Feature of another repo once the Tracker every repo shares shows it closed', async () => {
+		const [app, api] = [repo(), repo()];
+		built(app, '1', 60, 10);
+		built(api, '2', 60, 10);
+		built(api, '3', 60, 10);
+		const mine = new FakeTracker('ann', () => at);
+		// #1 of the Home repo and #2 of api are closed; #3 of api is open but another person's, so on none of the lists
+		mine.add({ id: '1', title: 'Closed 1', assignees: ['ann'], open: false });
+		mine.add({ id: '2', title: 'Closed 2', assignees: ['ann'], open: false });
+		mine.add({ id: '3', title: 'Not mine', assignees: ['bob'] });
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			{
+				tracker: (candidates, ended) =>
+					readUpcoming({ tracker: mine, person: 'ann' }, () => at, candidates, ended)
+			}
+		);
+		await vi.waitFor(async () => {
+			expect(rowOf(await get(), API, '2')).toBe('');
+		});
+		const page = await get();
+		expect(rowOf(page, HOME, '1')).toBe('');
+		expect(rowOf(page, API, '3')).toContain('Failed');
+		expect(rows(page)).toHaveLength(1);
+		expect(stat(page, 'lookat')).toBe('1');
 	});
 
 	it('sums the spend of today across repos, and opens into each repo’s', async () => {

@@ -81,6 +81,38 @@ describe('the Handbook', () => {
 		expect(PACKAGE_ROOT.endsWith('/')).toBe(true);
 	});
 
+	it('reads what docs/redirects.json moves as Handbook addresses, and nothing without the file', () => {
+		const root = repo();
+		expect(readHandbook(root).moved.size).toBe(0);
+		writeFileSync(
+			join(root, 'docs/redirects.json'),
+			JSON.stringify({
+				old: {
+					to: 'articles/README.md',
+					anchors: {
+						a: 'articles/install.md',
+						b: 'articles/reference/cli.md#flags',
+						c: 'ticket-contract.md',
+						d: 'articles/gone.md'
+					}
+				},
+				install: { to: 'articles/README.md', anchors: { npm: 'articles/install.md' } }
+			})
+		);
+		const { moved } = readHandbook(root);
+		expect(moved.get('old')).toEqual({
+			to: '/handbook',
+			anchors: {
+				a: '/handbook/install',
+				b: '/handbook/cli#flags',
+				c: '/handbook/ticket-contract',
+				d: '/handbook'
+			}
+		});
+		// an Article the Handbook still has keeps its page, and moves its anchors alone
+		expect(moved.get('install')).toEqual({ to: null, anchors: { npm: '/handbook/install' } });
+	});
+
 	it('addresses an Article, and a heading of it', () => {
 		expect(handbookHref('')).toBe('/handbook');
 		expect(handbookHref('ui')).toBe('/handbook/ui');

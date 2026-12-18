@@ -109,6 +109,7 @@ export interface BusySlot {
 	readonly featureCostUsd: number;
 }
 
+// What the run has spent today, of its daily limit, and how fast it builds Tickets.
 export interface RunSpend {
 	// what the run had spent today when it last wrote; 0 with no run yet
 	readonly todayUsd: number;
@@ -119,6 +120,7 @@ export interface RunSpend {
 	readonly medianTicketMs: number | null;
 }
 
+// How a build ended: in a draft pull request at `url`, or in a failure, with `why`.
 export type BuildOutcome =
 	| { readonly kind: 'pull'; readonly url: string }
 	| { readonly kind: 'failed'; readonly why: string };
@@ -217,8 +219,10 @@ export interface UnsupportedRun {
 	readonly trackerAccount: TrackerAccount | null;
 }
 
+// What `readRun` reads: a run state, or a `.factory/` in a format this reader does not know. Check `supported` first.
 export type RunRead = RunView | UnsupportedRun;
 
+// What `readRun` and `watchRun` read with, each the real one by default: a spec or a client sets them to fix the clock or the login.
 export interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;

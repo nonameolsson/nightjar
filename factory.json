@@ -17,6 +17,7 @@
 		"npm run typecheck",
 		"npm run lint",
 		"npm run quick",
+		"npm run pages",
 		"git mv *",
 		"git rm *"
 	],

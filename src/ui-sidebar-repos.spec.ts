@@ -1,4 +1,4 @@
-// The Repos section of the sidebar of `nightjar ui`: the run's repos as the Fleet reads them, each with its need-you count, each opening the Fleet filtered to it. Temporary .factory/ folders, one per repo, and a fake Tracker, as the page serves it over HTTP, with the page's script run in a real DOM.
+// The Repos section of the sidebar of `nightjar ui`: the run's repos as the Fleet reads them, each with its to-look-at count, each opening the Fleet filtered to it. Temporary .factory/ folders, one per repo, and a fake Tracker, as the page serves it over HTTP, with the page's script run in a real DOM.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -202,7 +202,7 @@ describe('the Repos section of the sidebar', () => {
 		expect(side).toContain('Workflows');
 	});
 
-	it('lists the Home repo first, then the others by need-you count, highest first, then by name', async () => {
+	it('lists the Home repo first, then the others by to-look-at count, highest first, then by name', async () => {
 		await five();
 		const page = await get('/');
 		expect(entries(page).map((e) => e.repo)).toEqual([HOME, WEB, BILLING, CACHE, API]);
@@ -212,22 +212,22 @@ describe('the Repos section of the sidebar', () => {
 		expect(side.indexOf('id="side-repos"')).toBeLessThan(side.indexOf('class="side-pages"'));
 	});
 
-	it('shows each repo’s need-you count, which adds up to the health strip’s, as a plain number as the Fleet’s, with words for a screen reader, and nothing at zero', async () => {
+	it('shows each repo’s to-look-at count, which adds up to the health strip’s, as a plain number as the Fleet’s, with words for a screen reader, and nothing at zero', async () => {
 		await five();
 		const page = await get('/');
 		const by = Object.fromEntries(entries(page).map((e) => [e.repo, e]));
 		expect(by[WEB]).toMatchObject({
-			heard: ', 2 need you',
+			heard: ', 2 to look at',
 			seen: '2',
 			hidden: 'true',
 			mark: null
 		});
-		expect(by[BILLING]).toMatchObject({ heard: ', 1 need you', seen: '1' });
-		expect(by[CACHE]).toMatchObject({ heard: ', 1 need you', seen: '1' });
+		expect(by[BILLING]).toMatchObject({ heard: ', 1 to look at', seen: '1' });
+		expect(by[CACHE]).toMatchObject({ heard: ', 1 to look at', seen: '1' });
 		expect(by[HOME]?.empty).toBe(true);
 		expect(by[API]?.empty).toBe(true);
 		const total = entries(page).reduce((sum, e) => sum + Number(e.seen ?? 0), 0);
-		expect(String(total)).toBe(stat(page, 'needyou'));
+		expect(String(total)).toBe(stat(page, 'lookat'));
 		expect(total).toBe(4);
 	});
 
@@ -307,9 +307,9 @@ describe('the Repos section of the sidebar', () => {
 		).toEqual([
 			['', 'All repos'],
 			[HOME, 'app'],
-			[WEB, 'web (2 need you)'],
-			[BILLING, 'billing (1 need you)'],
-			[CACHE, 'cache (1 need you)'],
+			[WEB, 'web (2 to look at)'],
+			[BILLING, 'billing (1 to look at)'],
+			[CACHE, 'cache (1 to look at)'],
 			[API, 'api']
 		]);
 	});
@@ -351,8 +351,8 @@ describe('the Repos section of the sidebar', () => {
 		for (let n = 0; n < 8 && slotOf(drawn)?.innerHTML === ''; n += 1)
 			drawn = await nextPanels(reader);
 		await reader.cancel();
-		expect(slotOf(drawn)?.querySelector('.sr')?.textContent).toBe(', 1 need you');
-		expect(slotOf(drawn)?.getAttribute('data-need')).toBe('1');
+		expect(slotOf(drawn)?.querySelector('.sr')?.textContent).toBe(', 1 to look at');
+		expect(slotOf(drawn)?.getAttribute('data-look')).toBe('1');
 
 		// the page in a real DOM, its scripts run as a browser runs them
 		const window = new Window({
@@ -376,8 +376,8 @@ describe('the Repos section of the sidebar', () => {
 		expect(option?.textContent).toBe('app');
 		message?.({ data: JSON.stringify(drawn) });
 		expect(entry?.querySelector('[data-count] .cnt')?.textContent).toBe('1');
-		expect(entry?.querySelector('[data-count] .sr')?.textContent).toBe(', 1 need you');
-		expect(option?.textContent).toBe('app (1 need you)');
+		expect(entry?.querySelector('[data-count] .sr')?.textContent).toBe(', 1 to look at');
+		expect(option?.textContent).toBe('app (1 to look at)');
 		// the entry is the element it was
 		expect(doc.querySelector(`a[data-repo="${HOME}"]`)).toBe(entry);
 	});

@@ -11,13 +11,16 @@ import { fileLogbook, type Decision } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { causeWords } from './cause.js';
 import type { Build } from './builds.js';
-import type { Standing } from './standing.js';
+import type { Standing, StandingReason } from './standing.js';
+import type { Placed } from './ui-reasons.js';
 import {
 	DEFAULT_FLEET_LIMITS,
 	fleetPanel,
-	needYouOf,
+	toLookAtByRepo,
+	toLookAtOf,
 	stampHtml,
 	stampText,
+	type FleetInput,
 	type FleetRepo
 } from './ui-fleet.js';
 import type { SweepRead } from './ui-sweeps.js';
@@ -127,6 +130,30 @@ const lineOf = (html: string, feature: string): string =>
 
 // the page from the Fleet's own markup on
 const fleetOf = (page: string) => page.split('<div class="fleet">')[1] ?? '';
+
+// a Standing as the rule answers it by the first rule that places a Feature there; none is a Feature the page cannot place
+const FIRST_REASON = {
+	shelf: 'noSignal',
+	queue: 'go',
+	building: 'held',
+	waiting: 'signal',
+	pull: 'openDraft',
+	merged: 'merged'
+} as const satisfies Record<Standing, StandingReason>;
+// a line's Standing cell as it reads, its tags dropped; none where the line has no such cell
+const standingText = (line: string): string | undefined =>
+	/<td class="col-state">([^]*?)<\/td>/
+		.exec(line)?.[1]
+		?.replace(/<span class="sr">[^<]*<\/span>/g, '')
+		.replace(/<[^>]+>/g, '')
+		.replace(/&#39;/g, "'")
+		.replace(/\s+/g, ' ')
+		.trim();
+
+const placedIn = (standing: Standing | null | undefined): Placed =>
+	standing == null
+		? { standing: null, because: 'unknown' }
+		: { standing, because: FIRST_REASON[standing] };
 
 // a repo with a Build of each state and each kind
 function world() {
@@ -272,19 +299,21 @@ describe('the Fleet', () => {
 		state('5', 'building', 'Building', null);
 		state('6', 'queued', 'Queued', null);
 		// each state's mark has its shape in the stylesheet, so no state is told by its hue alone
-		for (const s of [
-			'queued',
-			'building',
-			'handedBack',
-			'draftOpened',
-			'failed',
-			'stopped',
-			'paused'
-		])
-			expect(page).toContain(`.bmark[data-bstate="${s}"]`);
+		// and is a line glyph of its own, none drawn as a Standing's filled shape
+		const glyphs = (
+			['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped', 'paused'] as const
+		).map((s) => {
+			const rule = new RegExp(`\\.bmark\\[data-bstate="${s}"\\] \\{[^\\n]*`).exec(page)?.[0];
+			expect(rule, s).toBeDefined();
+			return /--glyph: (url\("data:image\/svg\+xml,[^"]*"\))/.exec(rule ?? '')?.[1];
+		});
+		expect(glyphs.every((g) => g !== undefined)).toBe(true);
+		expect(new Set(glyphs).size).toBe(7);
+		expect(page).toContain('.bmark::before { background: var(--bh);');
+		expect(page).not.toMatch(/\.bmark\[data-bstate[^\n]*(?:conic-gradient|clip-path|rotate\()/);
 		// the Handed back Build counts in the health strip as one that needs the person
 		expect(page).toMatch(
-			/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>[1-9]/
+			/data-stat="lookat"[^>]* data-ask[^>]*><span>to look at<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>[1-9]/
 		);
 	});
 
@@ -334,7 +363,7 @@ describe('the Fleet', () => {
 		// the line says its latest Build's reason in a row of its own beneath it, not on hover
 		expect(lineOf(page, '8')).toContain('<td class="col-bstate"><div class="cell">');
 		const why =
-			/<tr class="fwhy" data-fwhy="[^"]* 8" data-lstate="failed" data-need>(.*?)<\/tr>/.exec(
+			/<tr class="fwhy" data-fwhy="[^"]* 8" data-lstate="failed" data-look>(.*?)<\/tr>/.exec(
 				page
 			)?.[1];
 		expect(why).toBe(
@@ -437,14 +466,14 @@ describe('the Fleet', () => {
 		const page = await get();
 		// its figure beside Waiting on you's amber diamond
 		expect(page).toMatch(
-			/data-stat="needyou"[^>]*><span>need you<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>3<\/b>/
+			/data-stat="lookat"[^>]*><span>to look at<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>3<\/b>/
 		);
 		// a Stop puts needs a person on, so a Stopped Feature waits on the person too
-		for (const f of ['2', '3', '4']) expect(lineOf(page, f)).toContain(' data-need');
-		for (const f of ['1', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-need');
+		for (const f of ['2', '3', '4']) expect(lineOf(page, f)).toContain(' data-look');
+		for (const f of ['1', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-look');
 	});
 
-	describe('need you, by where each Feature stands', () => {
+	describe('to look at, by where each Feature stands', () => {
 		const build = (feature: string, state: Build['state']): Build => ({
 			feature,
 			title: `Feature ${feature}`,
@@ -475,11 +504,11 @@ describe('the Fleet', () => {
 			compare: () => null,
 			builds,
 			spentTodayUsd: 0,
-			standingOf: (f) => standings[f] ?? null,
+			standingOf: (f) => placedIn(standings[f]),
 			pullAsksOf: (f) => asks.includes(f)
 		});
 		const count = (r: FleetRepo) =>
-			needYouOf({ repos: [r], now: at, limits: DEFAULT_FLEET_LIMITS });
+			toLookAtOf({ repos: [r], now: at, limits: DEFAULT_FLEET_LIMITS });
 
 		it('counts what Today’s Your move counts: Waiting on you, and a pull request that asks more than a review', () => {
 			const r = repo(
@@ -519,12 +548,12 @@ describe('the Fleet', () => {
 					limits: DEFAULT_FLEET_LIMITS
 				})
 			);
-			expect(panel).toMatch(/data-feature="1"[^>]* data-need/);
-			expect(panel).not.toMatch(/data-feature="2"[^>]* data-need/);
+			expect(panel).toMatch(/data-feature="1"[^>]* data-look/);
+			expect(panel).not.toMatch(/data-feature="2"[^>]* data-look/);
 		});
 	});
 
-	it('makes the strip’s Building, Queued and need you counts into switches that show only those Features', async () => {
+	it('makes the strip’s Building, Queued and to look at counts into switches that show only those Features', async () => {
 		world();
 		await open();
 		const page = await get();
@@ -534,13 +563,14 @@ describe('the Fleet', () => {
 		expect(page).toContain(
 			'<button type="button" class="stat" data-stat="queued" data-fchip="queued" aria-pressed="false">'
 		);
-		expect(page).toMatch(
-			/<button type="button" class="stat need" data-stat="needyou" data-fneed aria-pressed="false" data-ask title="[^"]+">/
+		// named for what it counts, which is not the header's "your move"
+		expect(page).toContain(
+			'<button type="button" class="stat look" data-stat="lookat" data-flook aria-pressed="false" data-ask title="Features in Your move, or whose latest Build Failed, or that are Stuck or Costly"><span>to look at</span>'
 		);
 		// the switches stand in a group of their own, apart from the two facts that are no switch
 		const strip =
 			/<div class="ftoggles"[^>]*>(.*?)<\/div><div class="facts">(.*?)<\/div><\/div>/.exec(page);
-		expect(strip?.[1]).toContain('data-fneed');
+		expect(strip?.[1]).toContain('data-flook');
 		expect(strip?.[1]).toContain('data-fchip="queued"');
 		expect(strip?.[2]).toContain('data-stat="failed"');
 		expect(strip?.[2]).toContain('data-stat="spent"');
@@ -611,17 +641,20 @@ describe('the Fleet', () => {
 		expect(filters).not.toContain('data-fall');
 	});
 
-	it('shows each Feature’s Standing beside its latest Build’s state', async () => {
+	it('shows each Feature’s Standing beside its latest Build’s state, and why it stands there', async () => {
 		world();
 		await open();
 		const page = await get();
-		const standing = (feature: string) =>
-			/<td class="col-state">([^<]*)<\/td>/.exec(lineOf(page, feature))?.[1];
+		const standing = (feature: string) => standingText(lineOf(page, feature));
+		expect(standing('1')).toBe("Pull request · its draft's state is not read yet");
+		expect(standing('2')).toBe('Waiting on you · its last Build failed and it has no Go');
+		// with no Tracker read, a Handed back or Stopped Feature is on no Mat, and its line says so and why, never a blank cell
+		expect(standing('3')).toBe('Not on the Board · the Tracker is not read yet');
+		expect(standing('4')).toBe('Not on the Board · the Tracker is not read yet');
 		// Pull request links its draft, the newest a Build names, so a move made on it is one click from the line
 		expect(/<td class="col-state">(.*?)<\/td>/.exec(lineOf(page, '1'))?.[1]).toMatch(
-			/^<a class="ext" href="[^"]+" target="_blank" rel="noreferrer noopener" title="Open the pull request">Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>$/
+			/^<span class="sword"><a class="ext" href="[^"]+" target="_blank" rel="noreferrer noopener" title="Open the pull request">Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a><\/span> <small class="sreason">· its draft&#39;s state is not read yet<\/small>$/
 		);
-		expect(standing('2')).toBe('Waiting on you');
 		// where the Standing says what the state says already (Building, Queue) its cell is blank, so the column says only what differs
 		expect(standing('5')).toBeUndefined();
 		expect(standing('6')).toBeUndefined();
@@ -745,7 +778,77 @@ describe('the Fleet', () => {
 		});
 		const cell = /<td class="col-state">[^]*?<\/td>/.exec(lineOf(await get(), '12'))?.[0] ?? '';
 		expect(cell).toMatch(
-			/^<td class="col-state">(?:Pull request|<a class="ext"[^>]*>Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>) <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span><\/td>$/
+			// what stands in the pull request's way comes straight after the word, before the prose of why; the word links its draft
+			/^<td class="col-state"><span class="sword">(?:Pull request|<a class="ext"[^>]*>Pull request<span class="sr"> \(opens in a new tab\)<\/span><\/a>)<\/span> <span class="pfs"><span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span> <span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span><\/span> <small class="sreason">· its draft is open and nothing waits on it<\/small><\/td>$/
+		);
+	});
+
+	it('says a Handed back Feature that carries needs a person with its pull request open stands in Pull request for that', async () => {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		started('12', 0);
+		log('12', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		log('12', 30, { kind: 'handed', to: 'human', why: 'the Review left 2 Open issues' });
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], signals: ['human'] });
+		await open({
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			codeHost: () => Promise.resolve(host)
+		});
+		await vi.waitFor(async () => {
+			expect(standingText(lineOf(await get(), '12'))).toMatch(
+				/^Pull request · it carries needs a person and its pull request is open\b/
+			);
+		});
+	});
+
+	it('says why a Failed Feature stands where its Signal puts it, and why a closed one is on no Mat', async () => {
+		const failed = (feature: string) => {
+			started(feature, 0);
+			log(feature, 12, { kind: 'fault', place: 'while building', why: 'no', passing: false });
+		};
+		failed('14');
+		failed('15');
+		started('16', 0);
+		log('16', 5, { kind: 'handed', to: 'needsInfo', why: 'asked' });
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '14', title: 'Fourteen', assignees: ['ann'], signals: ['go'] });
+		mine.add({ id: '15', title: 'Fifteen', assignees: ['ann'], signals: ['needsInfo'] });
+		mine.add({ id: '16', title: 'Sixteen', assignees: ['ann'], open: false });
+		await open({ tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at) });
+		await vi.waitFor(async () => {
+			expect(standingText(lineOf(await get(), '15'))).toBe(
+				'Waiting on you · it carries needs info'
+			);
+		});
+		const page = await get();
+		expect(standingText(lineOf(page, '16'))).toBe(
+			'Not on the Board · the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)'
+		);
+		// the Go puts a Queued Build after the Failed one, and a Queued Build in the Queue says nothing the state does not
+		expect(lineOf(page, '14')).toContain('data-lstate="queued"');
+		expect(lineOf(page, '14')).toContain('data-standing="queue"');
+		expect(standingText(lineOf(page, '14'))).toBeUndefined();
+	});
+
+	it('names its two axes: the switches’ lead-in and each column head’s sentence', async () => {
+		world();
+		await open();
+		const page = await get();
+		// to look at reads the Standing too, so it stands before the lead-in; the Build switches follow it
+		expect(page).toMatch(
+			/<div class="ftoggles" role="group" aria-label="Show only the Features that"><button[^>]*data-stat="lookat"[\s\S]*?<\/button><span class="chips-label" title="How Nightjar&#39;s last piece of work on this Feature ended">Latest Build:<\/span><button[^>]*data-stat="building"/
+		);
+		expect(page).toContain(
+			'<th title="How Nightjar&#39;s last piece of work on this Feature ended">Latest Build</th>'
+		);
+		expect(page).toContain(
+			'<th title="Where the Feature is now: its Mat on the Board">Standing</th>'
 		);
 	});
 
@@ -1169,7 +1272,7 @@ describe('the Fleet puts problems first', () => {
 		live(file, '75', { began: 170, logged: 178, spent: 14 });
 		await open();
 		const page = await get();
-		// Stuck an hourglass, so it never reads as Paused's two bars
+		// Stuck an hourglass, so it never reads as Paused's two strokes
 		expect(page).toContain('.tmark[data-trouble="stuck"] { clip-path: polygon(');
 		expect(page).toContain('.tmark[data-trouble="costly"] { background: linear-gradient(90deg');
 		const state = (f: string) =>
@@ -1316,7 +1419,7 @@ describe('the Fleet’s lines, as drawn', () => {
 		capUsd: null,
 		...over
 	});
-	const draw = (builds: Build[], standing: Standing | null = null) =>
+	const draw = (builds: Build[], standing: Standing | Placed | null = null) =>
 		String(
 			fleetPanel({
 				repos: [
@@ -1328,7 +1431,8 @@ describe('the Fleet’s lines, as drawn', () => {
 						compare: () => null,
 						builds,
 						spentTodayUsd: 2,
-						standingOf: () => standing
+						standingOf: () =>
+							typeof standing === 'object' && standing !== null ? standing : placedIn(standing)
 					}
 				],
 				standingWords: {
@@ -1347,6 +1451,98 @@ describe('the Fleet’s lines, as drawn', () => {
 		);
 	const lineIn = (page: string, feature: string) =>
 		page.split(`data-feature="${feature}"`)[1]?.split('</tr>')[0] ?? '';
+
+	it('leaves the reason unsaid where the Standing follows plainly from the latest Build', () => {
+		// a Handed back Build of a Feature waiting on the Signal it carries
+		const handed = draw([build('1', { state: 'handedBack' })], {
+			standing: 'waiting',
+			because: 'signal',
+			asks: 'info'
+		});
+		expect(lineIn(handed, '1')).toContain(
+			'<td class="col-state"><span class="sword">Waiting on you</span></td>'
+		);
+		// a Queued Build in the Queue and a Building one in Building leave the cell blank: no word, no reason
+		for (const [state, placed] of [
+			['queued', { standing: 'queue', because: 'go' }],
+			['building', { standing: 'building', because: 'held' }]
+		] as const) {
+			const line = lineIn(draw([build('1', { state })], placed), '1');
+			expect(line, state).not.toContain('col-state');
+			expect(line, state).not.toContain('sreason');
+		}
+		// a Draft opened Build has left the Fleet, so it draws no line to say anything on
+		const opened = draw([build('1', { state: 'draftOpened' })], {
+			standing: 'pull',
+			because: 'openDraft'
+		});
+		expect(opened).not.toContain('data-feature="1"');
+	});
+
+	it('says why where the Standing does not follow plainly from the latest Build', () => {
+		// a Handed back Build of a Stranded Feature
+		const stranded = draw([build('1', { state: 'handedBack' })], {
+			standing: 'waiting',
+			because: 'stranded'
+		});
+		expect(standingText(lineIn(stranded, '1'))).toBe(
+			'Waiting on you · the run that took it ended without an outcome'
+		);
+		// a Queued Build of a Feature the page cannot place
+		const unknown = draw([build('1', { state: 'queued' })], { standing: null, because: 'unknown' });
+		expect(standingText(lineIn(unknown, '1'))).toBe(
+			'Not on the Board · the Tracker is not read yet'
+		);
+	});
+
+	it('says a Failed Feature with the Go stands in the Queue because it has the Go', () => {
+		const page = draw([build('1', { state: 'failed' })], { standing: 'queue', because: 'go' });
+		expect(standingText(lineIn(page, '1'))).toBe('Queue · it has the Go');
+	});
+
+	it('says a Feature with no Standing is not on the Board, and why, never a blank cell', () => {
+		const page = draw([build('1', { state: 'handedBack' })], {
+			standing: null,
+			because: 'unlisted'
+		});
+		expect(lineIn(page, '1')).toContain(
+			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)</small></td>'
+		);
+	});
+
+	it('names the Signal a waiting Feature carries where the page knows it, and both where it does not', () => {
+		const page = (asks?: 'info' | 'person') =>
+			standingText(
+				lineIn(
+					draw([build('1')], {
+						standing: 'pull',
+						because: 'signalOpen',
+						...(asks === undefined ? {} : { asks })
+					}),
+					'1'
+				)
+			);
+		expect(page('info')).toBe('Pull request · it carries needs info and its pull request is open');
+		expect(page()).toBe(
+			'Pull request · it carries needs info or needs a person and its pull request is open'
+		);
+	});
+
+	it('says a Feature whose pull request merged long ago is not on the Board, and when it merged', () => {
+		// noon on Oct 1 where the spec runs, so the day is Oct 1 in any time zone
+		const merged = new Date(2026, 9, 1, 12).toISOString();
+		const text = standingText(
+			lineIn(
+				draw([build('1', { state: 'stopped' })], {
+					standing: null,
+					because: 'mergedLongAgo',
+					at: merged
+				}),
+				'1'
+			)
+		);
+		expect(text).toBe('Not on the Board · its pull request merged on Oct 1');
+	});
 
 	it('heads the Fleet for a screen reader, and says an id opens the Tracker in a new tab', () => {
 		const page = draw([build('1')]);
@@ -1372,7 +1568,7 @@ describe('the Fleet’s lines, as drawn', () => {
 		expect(lineIn(page, '1')).not.toMatch(/class="fact take" data-suggested/);
 		expect(lineIn(page, '2')).not.toContain('data-suggested');
 		expect(page).toContain(
-			'<tr class="fres" data-fres="o/app 1" data-repo="o/app" data-feature="1" data-nth="1" data-lstate="failed" data-need hidden><td colspan="2"></td><td colspan="6"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>'
+			'<tr class="fres" data-fres="o/app 1" data-repo="o/app" data-feature="1" data-nth="1" data-lstate="failed" data-look hidden><td colspan="2"></td><td colspan="6"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>'
 		);
 		// the Actions cell holds only the buttons, so a long fault never grows the line
 		expect(lineIn(page, '1')).not.toContain('data-fresult');
@@ -1484,5 +1680,176 @@ describe('the Fleet’s Sweeps fault', () => {
 		expect(note?.[0]).toContain(
 			'title="gh could not list the Sweeps: Get &#34;https://api.github.com'
 		);
+	});
+});
+
+describe('a Feature closed on the Tracker', () => {
+	const now = new Date(Date.UTC(2026, 9, 30, 12, 0));
+	const build = (feature: string, state: Build['state']): Build => ({
+		feature,
+		title: `Feature ${feature}`,
+		kind: 'build',
+		state,
+		nth: 1,
+		startedAt: new Date(Date.UTC(2026, 9, 30, 11, 0)).toISOString(),
+		durationMs: 60_000,
+		costUsd: 1,
+		base: 'main',
+		branch: null,
+		lastStep: null,
+		reason: 'why',
+		pullUrl: null,
+		lastActivityAt: null,
+		sessionUsd: null,
+		capUsd: null
+	});
+	const words = {
+		shelf: 'Shelf',
+		queue: 'Queue',
+		building: 'Building',
+		waiting: 'Waiting on you',
+		pull: 'Pull request',
+		merged: 'Merged'
+	} as const;
+	// one repo whose Tracker answers `closed` for the Features it names: true closed, false open, none where it cannot tell
+	// `closed` left out, the repo has no closedOf at all
+	const input = (builds: Build[], closed?: Record<string, boolean>): FleetInput => ({
+		repos: [
+			{
+				name: 'o/app',
+				root: null,
+				home: true,
+				problem: null,
+				compare: () => null,
+				builds,
+				spentTodayUsd: 0,
+				standingOf: () => placedIn(null),
+				...(closed === undefined ? {} : { closedOf: (f: string) => closed[f] })
+			}
+		],
+		standingWords: words,
+		links: NO_LINKS,
+		now,
+		limits: DEFAULT_FLEET_LIMITS
+	});
+	const lines = (page: string) => page.split('<tr class="fline" ').length - 1;
+	const lookAt = (page: string) =>
+		/data-stat="lookat"[^>]*>.*?<b>(?:<i[^>]*><\/i>)?(\d+)<\/b>/.exec(page)?.[1];
+
+	it('leaves the Fleet when its latest Build Failed, and no longer counts toward to look at', () => {
+		const given = input([build('1', 'failed'), build('2', 'failed')], { '1': true, '2': false });
+		const page = String(fleetPanel(given));
+		expect(page).not.toContain('data-feature="1"');
+		expect(page).toContain('data-feature="2"');
+		expect(lines(page)).toBe(1);
+		expect(lookAt(page)).toBe('1');
+		expect(toLookAtOf(given)).toBe(1);
+		expect(toLookAtByRepo(given).get('o/app')).toBe(1);
+	});
+
+	it('leaves the Fleet when its latest Build was Handed back, or Stopped', () => {
+		const given = input([build('1', 'handedBack'), build('2', 'stopped')], {
+			'1': true,
+			'2': true
+		});
+		const page = String(fleetPanel(given));
+		expect(lines(page)).toBe(0);
+		expect(page).toContain('Nothing in play');
+		expect(lookAt(page)).toBe('0');
+		expect(toLookAtOf(given)).toBe(0);
+		expect(toLookAtByRepo(given).size).toBe(0);
+	});
+
+	it('stays while it is building, queued or paused, so the person can still Stop it', () => {
+		const given = input([build('1', 'building'), build('2', 'queued'), build('3', 'paused')], {
+			'1': true,
+			'2': true,
+			'3': true
+		});
+		const page = String(fleetPanel(given));
+		for (const f of ['1', '2', '3']) expect(page).toContain(`data-feature="${f}"`);
+		expect(lines(page)).toBe(3);
+	});
+
+	it('stays where the page cannot tell whether it is open, as it does without the Tracker’s word', () => {
+		const given = input([build('1', 'failed'), build('2', 'handedBack')], { '2': false });
+		const page = String(fleetPanel(given));
+		expect(lines(page)).toBe(2);
+		expect(lookAt(page)).toBe('2');
+		// a repo that names no closedOf at all cannot tell either
+		const blind = input([build('1', 'failed'), build('2', 'handedBack')]);
+		expect(lines(String(fleetPanel(blind)))).toBe(2);
+		expect(toLookAtOf(blind)).toBe(2);
+	});
+});
+
+describe('the Fleet over the Tracker, for a Feature closed on it', () => {
+	// the Tracker the page reads, asked as the page asks it: the Features the lists hold, and the Features whose latest Build ended here
+	const reads = (mine: FakeTracker) => (candidates: readonly string[], ended: readonly string[]) =>
+		readUpcoming({ tracker: mine, person: 'ann' }, () => at, candidates, ended);
+	const fail = (feature: string) => {
+		started(feature, 0);
+		log(feature, 12, { kind: 'fault', place: 'while building', why: 'no', passing: false });
+	};
+
+	it('drops a Feature whose issue is closed, whatever its latest Build, and keeps what is open or unknown', async () => {
+		// 20 and 22: closed, Failed and Handed back; 21: closed as not planned, Stopped
+		fail('20');
+		started('21', 0);
+		log('21', 6, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON });
+		started('22', 0);
+		log('22', 5, { kind: 'handed', to: 'human', why: 'the Preflight asked 2 questions' });
+		// 23: open but another person's, so on none of the lists; 24: the Tracker knows no such issue
+		fail('23');
+		fail('24');
+		// 25: closed while its Build runs
+		started('25', 90);
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 20
+		});
+		file.doing(building('25', null));
+		const mine = new FakeTracker('ann', () => at);
+		for (const id of ['20', '21', '22', '25'])
+			mine.add({ id, title: `Closed ${id}`, assignees: ['ann'], open: false });
+		mine.add({ id: '23', title: 'Not mine', assignees: ['bob'] });
+		await open({ tracker: reads(mine) });
+		await vi.waitFor(async () => {
+			expect(lineOf(await get(), '23')).not.toBe('');
+		});
+		const page = await get();
+		for (const f of ['20', '21', '22']) expect(lineOf(page, f)).toBe('');
+		for (const f of ['23', '24', '25']) expect(lineOf(page, f)).not.toBe('');
+		expect(page).toContain('<p class="meta">3 Features in play</p>');
+	});
+
+	it('lists a Feature again while the Tracker read fails, and as the Tracker says once it reads', async () => {
+		fail('20');
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '20', title: 'Closed 20', assignees: ['ann'], open: false });
+		let reading = true;
+		let tick = () => {};
+		await open({
+			tracker: (c, e) =>
+				reading ? reads(mine)(c, e) : Promise.reject(new Error('gh is signed out')),
+			every: (_ms, run) => {
+				tick = run;
+				return () => {};
+			}
+		});
+		await vi.waitFor(async () => {
+			expect(await get()).toContain('Nothing in play');
+		});
+		expect(lineOf(await get(), '20')).toBe('');
+		// the next read fails: the lists stay as they were, but the page can no longer say the issue is closed
+		reading = false;
+		tick();
+		await ui?.trackerRead();
+		await vi.waitFor(async () => {
+			expect(lineOf(await get(), '20')).not.toBe('');
+		});
 	});
 });

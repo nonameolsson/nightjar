@@ -66,6 +66,7 @@ const time = (at: string, what: string): number => {
 const ANSWERED =
 	'Answer feedback on the pull request\n\nRenamed it.\n\nFactory-Feedback: review:1, comment:2\nFactory-Session: s-1';
 
+// The cases a Code host with the optional `openPulls`, besides `feedback` and `reply`, meets.
 export const openPullsContract: readonly ContractCase<CodeHostHarness>[] = [
 	openPullsCase(
 		'lists the open pull requests of branches with the prefix, draft or ready for review, oldest first, with their branch and body',

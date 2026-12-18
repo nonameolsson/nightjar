@@ -22,6 +22,26 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
+	'src/azure-devops/api.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/azure-devops/code-host.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/azure-devops/sign-in.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/azure-devops/tracker.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/config.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/github/code-host.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/github/tracker.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/prompt.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/review-choices.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+	'src/tracker.ts':
+		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/code-host.ts':
 		'#1067 added only the optional `FailedCheck.log` type, and #587 only types (the Choice re-export, Feedback’s pick, ChoiceQuestion) and the optional `questions` method on the CodeHost interface, and #1146/#1147 only the optional `NightjarDraft.author` field and the optional `requestReview` method; `nightjarPulls`, the one behaviour its spec holds, is unchanged by any of them. The adapters’ specs, the Pull-check specs in build.spec.ts, src/prompt.spec.ts, src/review-threads.spec.ts, the Review threads contract, and the build, queue and GitHub Code host specs of review requests cover what uses them.',
 	'src/doctor-feature.ts':
@@ -39,7 +59,7 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/spend.ts':
 		'#462 added only `verify` to the BuildStep type and its comment; no behaviour changed, and src/build.spec.ts (the Verifier) holds the cost of its Session.',
 	'src/run.ts':
-		'#462 added only `verify` to the SlotKind type and its KINDS list, so a Slot can say it is in the Verifier; src/run-status.spec.ts and src/ui.spec.ts hold how a Slot’s kind reads.',
+		'a doc comment above an export, which the package’s Reference shows (scripts/site/reference.spec.ts holds that every export has one), and #462 added only `verify` to the SlotKind type and its KINDS list, so a Slot can say it is in the Verifier; src/run-status.spec.ts and src/ui.spec.ts hold how a Slot’s kind reads.',
 	'src/ui-measures-tab.ts':
 		'#462 added only the word `Verifier`, the glossary’s name, for the `verify` step in a table of step names; no behaviour changed.',
 	'src/proof.ts':

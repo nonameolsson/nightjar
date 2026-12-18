@@ -21,7 +21,9 @@ export interface AdapterContext {
 	readonly trusted?: readonly string[];
 }
 
+// What a repo's own Tracker module exports as `createTracker`: it makes the Tracker from the context Nightjar hands it (docs/custom-adapters.md).
 export type TrackerFactory = (context: AdapterContext) => Tracker | Promise<Tracker>;
+// What a repo's own Code host module exports as `createCodeHost`: it makes the Code host from the context Nightjar hands it (docs/custom-adapters.md).
 export type CodeHostFactory = (context: AdapterContext) => CodeHost | Promise<CodeHost>;
 
 // The Tracker methods that stand alone: each may be left out, and is a function when it is there.
@@ -40,7 +42,8 @@ const LONE_METHODS = [
 	'explorations',
 	'addMark',
 	'mirrorStanding',
-	'featureOf'
+	'featureOf',
+	'readMany'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.

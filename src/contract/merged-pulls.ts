@@ -45,6 +45,7 @@ const LONG_AGO = '2000-01-01T00:00:00.000Z';
 
 const MARKER = '<!-- nightjar-feature: 1 -->';
 
+// The cases a Code host with the optional `mergedNightjarPulls` meets, which ends a merged Feature's wait (docs/adr/0048).
 export const mergedPullsContract: readonly ContractCase<CodeHostHarness>[] = [
 	mergedCase(
 		'lists a merged pull request of a branch under the prefix, with its whole body and when it merged',

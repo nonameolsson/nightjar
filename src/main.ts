@@ -15,7 +15,7 @@ import {
 	type Setup
 } from './build.js';
 import { CHECK_OUTPUT, QUICK_OUTPUT, runCheck } from './check.js';
-import { checkMachine, Refusal, type Ready } from './checks.js';
+import { checkMachine, Refusal, type Checked, type Ready } from './checks.js';
 import { codingAgent } from './coding-agent.js';
 import type { AlertmanagerFetch } from './alertmanager.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
@@ -101,6 +101,7 @@ import {
 import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
 import { baseTurns } from './base-turns.js';
 import { gitBaseBranch, reportBaseRuns, type BaseReport } from './base-report.js';
+import { isOffline, offlineWords } from './offline.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
@@ -120,19 +121,47 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 		);
 	});
 
+// How long a start that cannot reach the Tracker or Code host keeps trying, and its first and longest wait between tries.
+const OFFLINE_PATIENCE_MS = 120_000;
+const OFFLINE_FIRST_WAIT_MS = 2_000;
+const OFFLINE_LONGEST_WAIT_MS = 15_000;
+
+// The checks again, after a wait that doubles, while they fail only for want of a connection (a provider's NAT that drops new connections for a while, a Wi-Fi that wakes); any other refusal, and the last after the patience runs out, is given back as it is.
+async function whileOffline(
+	checkOnce: () => Promise<Checked>,
+	wait: (ms: number, signal?: AbortSignal) => Promise<void>,
+	stop: AbortSignal | undefined
+): Promise<Checked> {
+	let waited = 0;
+	let next = OFFLINE_FIRST_WAIT_MS;
+	for (;;) {
+		const checked = await checkOnce();
+		const { refusal } = checked;
+		if (refusal === null || !isOffline(refusal) || waited >= OFFLINE_PATIENCE_MS) return checked;
+		if (stop?.aborted === true) return checked;
+		const ms = Math.min(next, OFFLINE_PATIENCE_MS - waited);
+		say(`${offlineWords(refusal)}, trying again`);
+		await wait(ms, stop);
+		waited += ms;
+		next = Math.min(next * 2, OFFLINE_LONGEST_WAIT_MS);
+	}
+}
+
 // The checks of a build stop at the first that fails, and the machine's findings are said in one line.
 async function preflight(args: Args, host: Host): Promise<Ready> {
-	const checked = await checkMachine({
-		os: host.os,
-		useApiKey: args.useApiKey,
-		...(args.profile === undefined ? {} : { profile: args.profile }),
-		env: host.env,
-		cwd: host.cwd,
-		failFast: true,
-		...(host.request === undefined ? {} : { request: host.request }),
-		...(host.gh === undefined ? {} : { gh: host.gh }),
-		...(host.appClock === undefined ? {} : { appClock: host.appClock })
-	});
+	const checkOnce = () =>
+		checkMachine({
+			os: host.os,
+			useApiKey: args.useApiKey,
+			...(args.profile === undefined ? {} : { profile: args.profile }),
+			env: host.env,
+			cwd: host.cwd,
+			failFast: true,
+			...(host.request === undefined ? {} : { request: host.request }),
+			...(host.gh === undefined ? {} : { gh: host.gh }),
+			...(host.appClock === undefined ? {} : { appClock: host.appClock })
+		});
+	const checked = await whileOffline(checkOnce, host.sleep ?? sleep, host.stopRun);
 	if (checked.refusal !== null) throw new Refusal(checked.refusal);
 	const { ready, lines } = checked;
 	const { adapters, me, assignee, person } = ready;

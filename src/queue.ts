@@ -37,7 +37,8 @@ import {
 	faultLine,
 	passingFault,
 	placeText,
-	revisitFix
+	revisitFix,
+	SetupFailure
 } from './fault.js';
 import { FOOTER } from './footer.js';
 import { noResetWaitMs, pauseWords } from './limit.js';
@@ -449,12 +450,16 @@ export async function handBack(
 	const reason = why(fault);
 	const at = fault instanceof BuildFault ? fault : null;
 	const cause = faultCause(fault, at?.place ?? null);
+	// a setup rerun that failed names the worktree and the command that repair it
+	const inner = at === null ? fault : at.fault;
+	const repair = inner instanceof SetupFailure ? inner.repair : undefined;
 	const next =
 		deps.signals === undefined
 			? undefined
 			: faultStep(deps.signals, {
 					passing: passingFault(fault),
-					...(at === null ? {} : { place: at.place.kind })
+					...(at === null ? {} : { place: at.place.kind }),
+					...(repair === undefined ? {} : { repair })
 				});
 	deps.say(`${idMark(id)} failed: ${reason}`);
 	deps.status.happened({

@@ -134,6 +134,7 @@ export interface ReleaseWorld {
 	readonly pick: (name: string, pull: Pull, line: boolean) => Promise<void>;
 }
 
+// A Code host under test, made by a `CodeHostHarness`, with what the contract needs to look behind it: the branches, commits and pull requests on the host itself.
 export interface CodeHostSubject {
 	readonly codeHost: CodeHost;
 	// a branch on the host that pull requests can target
@@ -220,6 +221,7 @@ function assertOneBlock(body: string): void {
 	}
 }
 
+// The cases every Code host meets, fake, built in or a repo's own (docs/adr/0001). `nightjar contract` runs them over a module's harness.
 export const codeHostContract: readonly ContractCase<CodeHostHarness>[] = [
 	codeHostCase(
 		"pushes a worktree's HEAD to a branch, and moves it on with a later push",

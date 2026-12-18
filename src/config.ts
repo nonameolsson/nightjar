@@ -9,6 +9,7 @@ import { why } from './say.js';
 import { MAX_TAKES, MIN_TAKES, MODEL_NAME, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
 import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
 
+// What `loadConfig` throws when `factory.json` is missing or wrong; its message says what to fix, in Nightjar's words.
 export class ConfigError extends Error {}
 
 export const CONFIG_FILE = 'factory.json';
@@ -712,6 +713,7 @@ const TestsEntry = z
 	})
 	.meta({ description: 'One runner: its test files and the command that runs them' });
 
+// The zod schema of `factory.json`, which `loadConfig` reads it with and `schema/factory.schema.json` is written from.
 export const ConfigSchema = z
 	.strictObject({
 		$schema: z.string().optional(),
@@ -1204,6 +1206,7 @@ export const ConfigSchema = z
 	})
 	.meta({ title: 'Nightjar factory.json' });
 
+// A repo's `factory.json`, read and resolved with Nightjar's defaults, as `loadConfig` gives it.
 export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema' | 'nightjar'> & {
 	readonly signals: SignalNames;
 };
@@ -1213,6 +1216,7 @@ export type SourceConfig = NonNullable<Config['sources']>[string];
 // One `tests` entry: a runner's test files, its command and its support files.
 export type TestsConfig = NonNullable<Config['tests']>[number];
 
+// `factory.json`'s schema as JSON Schema, the input it accepts: what `schema/factory.schema.json` holds.
 export function configJsonSchema(): object {
 	return z.toJSONSchema(ConfigSchema, { io: 'input' });
 }

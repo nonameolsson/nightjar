@@ -7,7 +7,7 @@ import { ownLogin } from './fakes/login.js';
 import { fileSpend, record } from './ledger.js';
 import { type Decision, fileLogbook, type LogbookEntry, type Place } from './logbook.js';
 import type { Entry } from './spend.js';
-import { faultsNoLogbookHolds, readFactory } from './status-reader.js';
+import { endedFeatures, faultsNoLogbookHolds, readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { statusFile } from './fakes/status.js';
 
@@ -613,6 +613,31 @@ describe('readFactory', () => {
 			['pull', '4', 0.25],
 			['pull', '5', 0]
 		]);
+	});
+});
+
+describe('endedFeatures', () => {
+	it('names the Features whose latest Build Failed, was Handed back or was Stopped, and no other', () => {
+		const book = fileLogbook(root);
+		const when = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		for (const f of ['1', '2', '3']) began(f, new Date(at.getTime()));
+		book.write({
+			kind: 'fault',
+			place: 'while building',
+			why: 'no',
+			passing: false,
+			feature: '1',
+			at: when(1)
+		});
+		book.write({ kind: 'handed', to: 'human', why: 'help', feature: '2', at: when(1) });
+		book.write({
+			kind: 'pullOpened',
+			url: 'https://example.test/pull/3',
+			created: true,
+			feature: '3',
+			at: when(1)
+		});
+		expect(endedFeatures(root).sort()).toEqual(['1', '2']);
 	});
 });
 

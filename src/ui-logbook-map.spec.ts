@@ -601,6 +601,29 @@ describe('the run card', () => {
 		expect(endedCard).toContain('data-first="part-2"');
 	});
 
+	it('puts a setup run again for a red check in its Ticket’s part, and a first setup in Start', () => {
+		const parts = partsOf(
+			book(
+				decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+				decision({ kind: 'setup', command: 'npm ci', ok: true }),
+				decision({ kind: 'ticketStarted', ticket: '1' }),
+				decision({
+					kind: 'setup',
+					command: 'npm ci',
+					ok: false,
+					again: 'check',
+					ticket: '1'
+				})
+			),
+			null
+		);
+		// the failed rerun is the Ticket's, so Start is not marked failed
+		expect(parts.map((p) => [p.name, p.state])).toEqual([
+			['Start', 'neutral'],
+			['Ticket #1', 'failed']
+		]);
+	});
+
 	it('says in words what came of a failure the build got past: passed when the Logbook shows it ran again, else went on', () => {
 		// the Start's own setup ran again and passed
 		const rerun = book(

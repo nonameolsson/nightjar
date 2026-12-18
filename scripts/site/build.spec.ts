@@ -250,9 +250,11 @@ describe('the layout', () => {
 
 	it('loads nothing from another origin', () => {
 		for (const p of pages) {
-			// the scripts are the site's own search.js and terms.js, from the same folder tree
+			// the scripts are the site's own search.js, terms.js and redirect.js, from the same folder tree
 			expect(
-				p.html.replace(/<script src="(?:\.\.\/)?(?:search|terms)\.js" defer><\/script>/g, '')
+				p.html
+					.replace(/<script src="(?:\.\.\/)?(?:search|terms)\.js" defer><\/script>/g, '')
+					.replace('<script src="../redirect.js"></script>', '')
 			).not.toMatch(/<script/i);
 			expect(p.html).not.toMatch(/<link/i);
 			expect(p.html).not.toMatch(/\ssrc="(?:https?:)?\/\//);
@@ -563,6 +565,173 @@ describe('the Changelog', () => {
 	});
 });
 
+describe('redirects', () => {
+	const REDIRECTS = 'docs/redirects.json';
+	const moved = (redirects: unknown) =>
+		buildSite(
+			repo({
+				...docs('# Run it\n\n## The page\n'),
+				[REDIRECTS]: JSON.stringify(redirects, null, '\t')
+			})
+		);
+
+	// what redirect.js sends a reader of `page` to, who came with `hash`
+	function sentTo(pages: readonly Page[], page: string, hash: string): string {
+		const html = pageAt(pages, page);
+		const attr = (name: string) =>
+			(new RegExp(`${name}="([^"]*)"`).exec(html)?.[1] ?? '').replace(/&#(\d+);/g, (_, n: string) =>
+				String.fromCharCode(Number(n))
+			);
+		let to = '';
+		new Script(pageAt(pages, 'redirect.js')).runInNewContext({
+			document: { documentElement: { getAttribute: attr } },
+			location: { hash, replace: (url: string) => (to = url) }
+		});
+		return to;
+	}
+
+	it('writes a page for each gone page, sending each old anchor where it went', () => {
+		const pages = moved({
+			'going-further': {
+				to: 'articles/README.md',
+				anchors: { 'the-page': 'articles/run.md#the-page', node: 'articles/install.md#node' }
+			}
+		});
+		expect(pages.map((p) => p.path)).toEqual(
+			expect.arrayContaining(['going-further/index.html', 'redirect.js'])
+		);
+		expect(sentTo(pages, 'going-further/index.html', '#the-page')).toBe('../run/#the-page');
+		expect(sentTo(pages, 'going-further/index.html', '#node')).toBe('../install/#node');
+		expect(sentTo(pages, 'going-further/index.html', '#gone')).toBe('../');
+		expect(sentTo(pages, 'going-further/index.html', '')).toBe('../');
+	});
+
+	it('sends a reader with JavaScript off to the page`s own target, and keeps it out of search', () => {
+		const page = pageAt(
+			moved({ 'going-further': { to: 'articles/run.md' } }),
+			'going-further/index.html'
+		);
+		expect(page).toContain(
+			'<noscript><meta http-equiv="refresh" content="0; url=../run/"></noscript>'
+		);
+		expect(page).toContain('<a href="../run/">');
+		expect(page).toContain('<meta name="robots" content="noindex">');
+	});
+
+	it('writes no redirect.js when the repo has no redirects', () => {
+		expect(buildSite(repo(docs('# Run it\n\n## The page\n'))).map((p) => p.path)).not.toContain(
+			'redirect.js'
+		);
+	});
+
+	it('fails a target that does not exist, and a page the site still has, with the line', () => {
+		expect(() => moved({ 'going-further': { to: 'articles/gone.md' } })).toThrow(
+			`${REDIRECTS}:2: a link to articles/gone.md, which does not exist`
+		);
+		expect(() =>
+			moved({
+				'going-further': { to: 'articles/README.md', anchors: { a: 'articles/run.md#nope' } }
+			})
+		).toThrow(
+			`${REDIRECTS}:5: a link to articles/run.md#nope, a heading docs/articles/run.md does not have`
+		);
+		expect(() => moved({ run: { to: 'articles/README.md' } })).toThrow(
+			`${REDIRECTS}:2: run is the page of docs/articles/run.md: a "to" is only for a page that is gone`
+		);
+		expect(() => moved({ 'going-further': { anchors: {} } })).toThrow(
+			`${REDIRECTS}:2: going-further is not a page of the site: give it a "to"`
+		);
+		expect(() => moved({ run: { anchors: { 'the-page': 'articles/install.md' } } })).toThrow(
+			`${REDIRECTS}:4: run#the-page is still a heading of docs/articles/run.md`
+		);
+	});
+
+	it("sends a moved anchor of a page the site still has on, and leaves the page's other anchors be", () => {
+		const pages = moved({
+			run: { anchors: { 'old-page': 'articles/run.md#the-page', node: 'articles/install.md#node' } }
+		});
+		const run = pageAt(pages, 'run/index.html');
+		expect(run).toContain('<script src="../redirect.js"></script>');
+		expect(sentTo(pages, 'run/index.html', '#old-page')).toBe('#the-page');
+		expect(sentTo(pages, 'run/index.html', '#node')).toBe('../install/#node');
+		expect(sentTo(pages, 'run/index.html', '#the-page')).toBe('');
+		expect(pageAt(pages, 'install/index.html')).not.toContain('redirect.js');
+	});
+});
+
+describe('docs/pages.json', () => {
+	const ALL = {
+		'': ['get-started', 'the-guide', 'write-work'],
+		changelog: [],
+		install: ['install', 'node'],
+		run: ['run-it', 'the-page'],
+		'ticket-contract': ['the-ticket-contract', 'acceptance-criteria']
+	};
+	const site = (
+		pages: Readonly<Record<string, readonly string[]>>,
+		redirects?: unknown,
+		run = '# Run it\n\n## The page\n'
+	) =>
+		buildSite(
+			repo({
+				...docs(run),
+				'docs/pages.json': JSON.stringify(
+					Object.fromEntries(
+						Object.entries(pages)
+							.sort(([a], [b]) => (a < b ? -1 : 1))
+							.map(([p, a]) => [p, [...a].sort()])
+					)
+				),
+				...(redirects === undefined ? {} : { 'docs/redirects.json': JSON.stringify(redirects) })
+			})
+		);
+
+	it('builds when every page and heading it ever had is built or sent on', () => {
+		expect(() =>
+			site(
+				{ ...ALL, old: ['a'], run: ['gone', 'run-it', 'the-page'] },
+				{
+					old: { to: 'articles/run.md', anchors: { a: 'articles/run.md' } },
+					run: { anchors: { gone: 'articles/run.md#the-page' } }
+				}
+			)
+		).not.toThrow();
+	});
+
+	it('fails an Article removed from the site with no redirect', () => {
+		expect(() => site({ ...ALL, old: [] })).toThrow(
+			'docs/pages.json:1: old was a page of the site and is gone: add it to docs/redirects.json'
+		);
+	});
+
+	it('fails a heading renamed with no redirect', () => {
+		expect(() => site(ALL, undefined, '# Run it\n\n## The new page\n')).toThrow(
+			`docs/pages.json:1: run#the-page was a heading and is gone: add "the-page" under "run"'s "anchors" in docs/redirects.json`
+		);
+	});
+
+	it('fails an Article or heading added without its place in the list', () => {
+		expect(() => site({ ...ALL, run: ['run-it'] })).toThrow(
+			'docs/pages.json:1: the list lacks run#the-page: run npm run pages'
+		);
+	});
+
+	it('adds every page and heading it builds to the list with npm run pages, keeping the gone ones', () => {
+		const root = repo({
+			...docs('# Run it\n\n## The page\n'),
+			'docs/pages.json': '{ "old": ["a"] }'
+		});
+		buildSite(root, () => null, 'write');
+		expect(JSON.parse(readFileSync(join(root, 'docs/pages.json'), 'utf8'))).toEqual(
+			Object.fromEntries(
+				Object.entries({ ...ALL, old: ['a'] })
+					.sort(([a], [b]) => (a < b ? -1 : 1))
+					.map(([p, a]) => [p, [...a].sort()])
+			)
+		);
+	});
+});
+
 describe('writeSite', () => {
 	it('writes each page under the folder, emptied first', () => {
 		const out = join(repo({ 'site-dist/stale/index.html': 'old' }), 'site-dist');
@@ -593,14 +762,46 @@ describe('docs/articles', () => {
 			readFileSync('docs/articles/README.md', 'utf8')
 		);
 		const listed = index.groups.flatMap((g) => g.articles).length;
-		// the 404 page, search.json, search.js and terms.js
-		expect(pages).toHaveLength(listed + 5);
+		// a gone page has a `to`; a page the site still has may list moved anchors alone, and gets no page of its own
+		const gone = Object.values(
+			z
+				.record(z.string(), z.object({ to: z.string().optional() }))
+				.parse(JSON.parse(readFileSync('docs/redirects.json', 'utf8')))
+		).filter((r) => r.to !== undefined).length;
+		// the 404 page, search.json, search.js, terms.js, a page for each gone page, and redirect.js
+		expect(pages).toHaveLength(listed + 5 + gone + 1);
 		expect(pages.map((p) => p.path)).toEqual(
 			expect.arrayContaining([
 				'index.html',
 				'ticket-contract/index.html',
-				'custom-adapters/index.html'
+				'custom-adapters/index.html',
+				'going-further/index.html'
 			])
+		);
+	});
+
+	it('keeps every heading of going-further.md, gone in #1283, reaching where its facts went', () => {
+		const redirects = z
+			.record(z.string(), z.object({ anchors: z.record(z.string(), z.string()) }))
+			.parse(JSON.parse(readFileSync('docs/redirects.json', 'utf8')));
+		expect(Object.keys(redirects['going-further']?.anchors ?? {}).sort()).toEqual(
+			[
+				'going-further',
+				'make-features-automatically-sources',
+				'check-a-feature-or-learn-from-failures',
+				'find-code-that-is-hard-to-change-nightjar-survey',
+				'tune-the-review',
+				'let-nightjar-fix-its-own-red-pull-requests-pullchecks',
+				'take-ready-pull-requests-out-of-draft-publish',
+				'build-several-features-at-once',
+				'many-repos-azure-devops',
+				'see-the-hierarchy-in-a-github-project',
+				'another-tracker-or-code-host',
+				'find-a-bugs-cause-nightjar-explore',
+				'under---watch-and-in-doctor',
+				'talk-to-nightjar-from-claude-code-nightjar-mcp',
+				'nightjar-in-your-claude-code-status-line'
+			].sort()
 		);
 	});
 });

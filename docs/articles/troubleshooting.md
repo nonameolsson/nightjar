@@ -27,24 +27,26 @@ nightjar doctor 42
 | It says Windows is not supported            | Use WSL2. Native Windows and WSL1 can't run Claude Code's sandbox.      |
 | It stops because git can't sign             | Unlock your signing key (for example, start your GPG or SSH agent).     |
 | A field in `factory.json` is wrong          | The message names it. Fix it and run `doctor` again.                    |
+| It says `no connection to api.github.com, trying again` | Nothing yet: the machine can't reach GitHub for now. Nightjar tries again for about 2 minutes, then stops. Check the connection and start it again. |
 
 ## A Feature isn't being built
 
 Check, on the Tracker:
 
 - Is the Feature **assigned to you**?
-- Does the **Feature** (not a Ticket) carry the Go, `factory-go`?
-- Does each Ticket carry `ready-for-agent`?
-- Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. `nightjar doctor 42` names the Feature it waits on, that Feature's pull request, where it stands, and what to do next. See [A Feature that waits on another Feature](#a-feature-that-waits-on-another-feature).
+- Does the **Feature** (not a Ticket) carry the Go, [`factory-go`](reference/signals.md#factory-go)?
+- Does each Ticket carry [`ready-for-agent`](reference/signals.md#ready-for-agent)?
+- Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) names the Feature it waits on, that Feature's pull request, where it stands, and what to do next. See [A Feature that waits on another Feature](#a-feature-that-waits-on-another-feature).
+- Does its `**Repo:**` line name another repo? Only a run in that repo, or one that builds in many, builds it ([One Feature, many repos](many-repos.md)). On Azure Repos, while a run holds a Feature for another repo, it skips Features with no line.
 - Did you stop a run earlier? Nightjar takes the Go off when it starts a Feature: put it back.
 
-`nightjar doctor` lists what it would build, and `nightjar doctor 42` says what a Feature's Tickets lack.
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) lists what it would build, and [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) says what a Feature's Tickets lack.
 
 ## A Feature that waits on another Feature
 
 A Ticket blocked by an open Ticket of another Feature waits for that Feature, its **Blocking Feature**, to merge its pull request, which closes the Ticket. A Ticket blocked by a Feature itself waits for that Feature to close.
 
-- **Every open Ticket waits.** Nightjar hands the Feature back with `needs-info` as soon as it takes it, before it makes a worktree, runs setup or the Preflight, or starts a Session, so it spends nothing. Its comment and Status note open with the cause, such as "Waits on Feature #471, which has no Go and no pull request yet.", and name every Blocking Feature when there are several. It does not keep the Go and does not take the Feature again by itself: give it the Go once the Blocking Feature merged.
+- **Every open Ticket waits.** Nightjar hands the Feature back with [`needs-info`](reference/signals.md#needs-info) as soon as it takes it, before it makes a worktree, runs setup or the Preflight, or starts a Session, so it spends nothing. Its comment and Status note open with the cause, such as "Waits on Feature #471, which has no Go and no pull request yet.", and name every Blocking Feature when there are several. It does not keep the Go and does not take the Feature again by itself: give it the Go once the Blocking Feature merged.
 - **Only a later Ticket waits.** Nightjar builds every Ticket before it, and its Status note says from the start where the build stops: "The build stops at #511, which waits on Feature #471, …". The draft pull request holds what was built.
 
 Each waiting Ticket's line, in the comment, the Status note and the draft pull request's Waiting section, names the blocking Ticket, its Blocking Feature, that Feature's pull request (linked) or "no pull request yet", where it stands, and the Next step that fits:
@@ -68,21 +70,37 @@ Read Nightjar's comment on it: it ends with a **Next step**. Common reasons:
 - **The agent had a question.** Answer it in a comment.
 - **The check stayed red.** Read the pull request: it shows the failing tests.
 
-Then take `needs-info` off, put `ready-for-agent` back on the Ticket, and give the Feature the Go again.
+Then take [`needs-info`](reference/signals.md#needs-info) off, put [`ready-for-agent`](reference/signals.md#ready-for-agent) back on the Ticket, and give the Feature the Go again.
 
 ## A Feature stopped because GitHub or the network was unreachable
 
 Nothing in the Feature is wrong, and you need not do anything yet: Nightjar tries it again by itself. A build that stops on a **passing fault** (the network, a service that is overloaded or unreachable) gets the Go back, a Status note that says **Paused** until its next try, and a comment that names the fault and the time. It takes the Feature again on its own, 5 and then 15 minutes later, three tries in all.
 
-In `nightjar ui`, the Feature is not in **Your move**. **Running** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
+In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your move**. **Building** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
 
-If the third try stops on a passing fault too, the Feature gets `needs-info` and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run `nightjar 42`; to stop the retries, take the Go off.
+If the third try stops on a passing fault too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run [`nightjar 42`](reference/cli.md#nightjar-build); to stop the retries, take the Go off.
+
+## The connection drops while Nightjar runs
+
+Each GitHub call is a `gh` process with a connection of its own, and some networks refuse new connections for a while after a burst of them (a provider's shared NAT, for example). Nightjar runs at most 3 `gh` processes at once on your machine, shared by every Nightjar process: a run and [`nightjar ui`](reference/cli.md#nightjar-ui) side by side hold 3 between them. To run fewer, or more, set `NIGHTJAR_GH_LIMIT` before you start each of them, to the same value:
+
+```bash
+NIGHTJAR_GH_LIMIT=1 nightjar --watch
+```
+
+A lower limit makes each poll take longer, not less fresh. Each running call holds a file in `~/.nightjar/gh-slots/`, removed when the call ends; a file left by a Nightjar process that stopped is taken over, so you never need to remove one. A start that can't reach GitHub tries again for about 2 minutes; a Feature that stops on the network is tried again later ([above](#a-feature-stopped-because-github-or-the-network-was-unreachable)).
 
 ## The check stayed red after a Ticket
 
-The Feature gets `needs-info` and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
+The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
 
-Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take `needs-info` off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
+Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
+
+## The check fails on missing dependencies
+
+The check stops at its first step with an error such as `Cannot find type definition file for 'node'`, though your `package.json` and lock file name the dependency. The Feature's worktree has a missing or half installed `node_modules`, often after an install the network cut short. No change to the branch mends it, and a Session cannot reinstall: it has no network. Nightjar tries to mend it first by running [`setup`](configure.md#setup-install-what-the-build-needs) again ([When the check is red](red-check.md)).
+
+When it hands the Feature back with the Cause **Machine problem**, its **Next step** names the worktree and the command. Run your `setup` command in that worktree with the network up, until it ends cleanly. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch. A repo with no `setup` command: add one, or install the dependencies by hand in the worktree.
 
 ## The check fails on every Ticket
 
@@ -92,7 +110,7 @@ A draft with a "Red on the base too" section is this case: Nightjar ran the chec
 
 ## The agent couldn't run a command
 
-To see which commands were refused, run `nightjar logbook 42`: each refused call has a `refused:` line under its session. In `nightjar ui`, the session's page has a **Refused** field, and the call is tagged refused in the transcript ([Refused tool calls](logbook.md#refused-tool-calls)).
+To see which commands were refused, run [`nightjar logbook 42`](reference/cli.md#nightjar-logbook): each refused call has a `refused:` line under its session. In [`nightjar ui`](reference/cli.md#nightjar-ui), the session's page has a **Refused** field, and the call is tagged refused in the transcript ([Refused tool calls](logbook.md#refused-tool-calls)).
 
 - **An install, such as `npm install`.** The agent has no network. Put installs in `setup` ([Configure](configure.md#setup-install-what-the-build-needs)).
 - **A test command with a file name.** `npm test` allows only exactly `npm test`. Add `npm test *` to `allowedCommands`.
@@ -105,11 +123,11 @@ Only comments from people with write access (or on the `trusted` list in `factor
 
 The daily limit (or your Claude plan's limit) was reached. Nightjar waits and carries on by itself. Raise `dailyUsd` in your own settings if you want it to do more each day ([Your own settings](settings.md)).
 
-If it says the Claude Code login **failed to authenticate**, your login expired or was signed out. Nightjar left the labels as they were. A `--watch` run stops on it rather than trying again every 30 minutes. Sign in again with `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login for unattended runs](unattended.md#keep-the-login).
+If it says the Claude Code login **failed to authenticate**, your login expired or was signed out. Nightjar left the labels as they were. A [`--watch`](reference/cli.md#nightjar-build) run stops on it rather than trying again every 30 minutes. Sign in again with `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login for unattended runs](unattended.md#keep-the-login).
 
 ## The costs look about twice what they should
 
-A Nightjar from before the fix recorded each Quick round and fix round at the whole session's cost so far, so the ledger counted a build's dollars again for every round. Repair the ledger once in each repo, with no run going there: `nightjar repair-ledger --dry-run` shows what it would change, and `nightjar repair-ledger` changes it, keeping the old file beside it ([Repair an older ledger](diagnose.md#repair-an-older-ledger-nightjar-repair-ledger) has the details).
+A Nightjar from before the fix recorded each Quick round and fix round at the whole session's cost so far, so the ledger counted a build's dollars again for every round. Repair the ledger once in each repo, with no run going there: [`nightjar repair-ledger --dry-run`](reference/cli.md#nightjar-repair-ledger) shows what it would change, and [`nightjar repair-ledger`](reference/cli.md#nightjar-repair-ledger) changes it, keeping the old file beside it ([Repair an older ledger](diagnose.md#repair-an-older-ledger-nightjar-repair-ledger) has the details).
 
 ## Still stuck?
 
@@ -119,7 +137,7 @@ Read what happened, step by step:
 nightjar logbook 42
 ```
 
-Or open `nightjar ui` and click the Feature ([The Logbook](logbook.md)).
+Or open [`nightjar ui`](reference/cli.md#nightjar-ui) and click the Feature ([The Logbook](logbook.md)).
 
 To ask Claude Code why, give it the Feature's Case file, one Markdown document of everything Nightjar knows of the Feature (this machine's Logbook, transcripts and gate report, and what the Tracker and the Code host say of its Signals, Tickets and pull request), rather than pasting them one at a time:
 
@@ -127,10 +145,10 @@ To ask Claude Code why, give it the Feature's Case file, one Markdown document o
 nightjar diagnose 42 --out case.md
 ```
 
-With the `nightjar` plugin, `/nightjar:diagnose 42` in Claude Code does this for you: on the machine that builds it takes the Case file from the `case_file` tool of `nightjar mcp`, or runs `nightjar diagnose 42` itself, and in a cloud session it asks you for the file. Without the plugin, `nightjar init --skills` copies it as `nightjar-diagnose`.
+With the `nightjar` plugin, `/nightjar:diagnose 42` in Claude Code does this for you: on the machine that builds it takes the Case file from the `case_file` tool of [`nightjar mcp`](reference/cli.md#nightjar-mcp), or runs [`nightjar diagnose 42`](reference/cli.md#nightjar-diagnose) itself, and in a cloud session it asks you for the file. Without the plugin, [`nightjar init --skills`](reference/cli.md#nightjar-init) copies it as `nightjar-diagnose`.
 
-In `nightjar ui`, the same Case file is one press away: open the Feature's page and press **Copy Case file** at the top, then paste it into the conversation. The button reads "Copying…" while it works, then "Copied"; if your browser refuses the copy, the page shows the text selected, so press Ctrl+C (Cmd+C on a Mac). It needs no terminal, and it holds the same sections as `nightjar diagnose 42` ([A Feature's page](ui.md#a-features-page-copy-case-file)).
+In [`nightjar ui`](reference/cli.md#nightjar-ui), the same Case file is one press away: open the Feature's page and press **Copy Case file** at the top, then paste it into the conversation. The button reads "Copying…" while it works, then "Copied"; if your browser refuses the copy, the page shows the text selected, so press Ctrl+C (Cmd+C on a Mac). It needs no terminal, and it holds the same sections as [`nightjar diagnose 42`](reference/cli.md#nightjar-diagnose) ([A Feature's page](ui.md#a-features-page-copy-case-file)).
 
-If the Tracker or your login is the trouble, `--offline` makes the Case file without calling either. Tokens and your home folder are taken out, and it is capped near 60 KB, so paste or attach it as it is. Every section and rule of the Case file is below.
+If the Tracker or your login is the trouble, [`--offline`](reference/cli.md#nightjar-diagnose) makes the Case file without calling either. Tokens and your home folder are taken out, and it is capped near 60 KB, so paste or attach it as it is. Every section and rule of the Case file is below.
 
 More: [Diagnose a stuck Feature](diagnose.md) has every section of the Case file, and [Repair an older ledger](diagnose.md#repair-an-older-ledger-nightjar-repair-ledger) fixes costs counted twice.

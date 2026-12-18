@@ -63,6 +63,7 @@ const one = async (
 	return found;
 };
 
+// The cases a Code host with the optional `nightjarDrafts` meets.
 export const nightjarDraftsContract: readonly ContractCase<CodeHostHarness>[] = [
 	draftsCase(
 		"lists the open draft pull requests on Nightjar's branches, oldest first, with their branch, head commit and body",

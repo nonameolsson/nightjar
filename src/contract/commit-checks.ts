@@ -43,6 +43,7 @@ function commitChecksCase(
 	};
 }
 
+// The cases a Code host with the optional `commitChecks` meets.
 export const commitChecksContract: readonly ContractCase<CodeHostHarness>[] = [
 	commitChecksCase('says none for a commit no check has run on', async ({ codeHost, pushed }) => {
 		const commit = await pushed('factory/1-a');

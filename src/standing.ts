@@ -56,8 +56,8 @@ export function draftOf(drafts: readonly Draft[]): History['pull'] {
 
 // What the Code host says of a Feature's pull request, as the page last read it (docs/adr/0014).
 export type PullFact =
-	// open, draft or published; `at` is when it opened, where the Code host says
-	| { readonly state: 'open'; readonly url: string; readonly at?: string }
+	// open, draft or published; `at` is when it opened, where the Code host says; `draft` whether it is still a draft, absent where the Code host does not say
+	| { readonly state: 'open'; readonly url: string; readonly at?: string; readonly draft?: boolean }
 	// merged at `at`
 	| { readonly state: 'merged'; readonly url: string; readonly at: string }
 	// closed without merging
@@ -87,9 +87,48 @@ export interface StandingInput {
 	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 }
 
+// Which rule of `standingIn` placed a Feature, one for each way it can stand where it does.
+export const STANDING_REASONS = [
+	// Building: a Slot holds it
+	'held',
+	// Waiting on you: the run that took it ended without an outcome
+	'stranded',
+	// Waiting on you: it carries needs info or needs a person
+	'signal',
+	// Waiting on you: it carries no Signal and its last Build failed
+	'lastFailed',
+	// Queue: it carries the Go
+	'go',
+	// Pull request: its pull request is open though the Tracker's lists hold it nowhere
+	'unlistedOpen',
+	// Pull request: it carries needs info or needs a person and its pull request is open (docs/adr/0039)
+	'signalOpen',
+	// Pull request: its draft is open (or an open pull request the Code host does not say is published)
+	'openDraft',
+	// Pull request: its pull request is open and out of draft
+	'openPublished',
+	// Pull request: known only from a Logbook's draft, its state not read yet
+	'logbookOnly',
+	// Merged: its pull request merged in the last 7 days
+	'merged',
+	// Shelf: it carries no Signal
+	'noSignal',
+	// Shelf: its pull request closed without merging
+	'closedPull'
+] as const;
+export type StandingReason = (typeof STANDING_REASONS)[number];
+
+// Why a Feature is on no Mat of the Board, for an input `standingOf` answers null for: its pull request merged more than MERGED_DAYS ago (`mergedLongAgo`, when), the Tracker's whole lists hold it nowhere (`unlisted`: closed, not the person's, or a Signal the Shelf skips), or the page cannot tell (`unknown`: the Tracker's lists are not read, or not whole). `standing` is null, so a view reads it beside a StandingAnswer by the one field.
+export type OffBoard =
+	| { readonly standing: null; readonly because: 'mergedLongAgo'; readonly at: string }
+	| { readonly standing: null; readonly because: 'unlisted' | 'unknown' };
+export type OffBoardReason = OffBoard['because'];
+
 // Where the Feature stands, and the facts its card shows.
 export interface StandingAnswer {
 	readonly standing: Standing;
+	// which rule placed it there
+	readonly because: StandingReason;
 	// who moves next; absent in Merged
 	readonly next?: Mover;
 	// when it entered its Standing, where the page knows it for free: the claim (Building), the pull request's opening (Pull request)
@@ -164,10 +203,16 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 		const now = i.now === undefined ? Number.NaN : Date.parse(i.now);
 		return Number.isNaN(when) || Number.isNaN(now) || now - when < MERGED_DAYS * DAY_MS;
 	})();
-	const merged: StandingAnswer = { standing: 'merged', since: pull?.at ?? '', ...pr };
-	if (i.held !== null) return { standing: 'building', since: i.held, ...pr };
+	const merged: StandingAnswer = {
+		standing: 'merged',
+		because: 'merged',
+		since: pull?.at ?? '',
+		...pr
+	};
+	if (i.held !== null) return { standing: 'building', because: 'held', since: i.held, ...pr };
 	// a run that took it and ended without an outcome leaves it with the person, though the Tracker lists it on no Standing of its own, or its Logbook shows a draft
-	if (i.stranded !== undefined) return { standing: 'waiting', stranded: i.stranded, ...pr };
+	if (i.stranded !== undefined)
+		return { standing: 'waiting', because: 'stranded', stranded: i.stranded, ...pr };
 	const notes = {
 		...(last?.state === 'failed' ? { failed: last.reason ?? 'the reason is not known' } : {}),
 		...(last?.state === 'paused' && i.pause !== null ? { paused: { until: i.pause.until } } : {}),
@@ -175,21 +220,48 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 	};
 	if (i.listed === false) {
 		// the lists leave out an open Feature that keeps a Signal other than the Go (the Shelf skips them), and one closed while its pull request stays open; the Code host gives a Feature an open pull request only when it is the person's (pullFacts), so that pull request keeps it on the Board. A Logbook's draft alone, its state unknown, does not.
-		if (pull?.state === 'open') return { standing: 'pull', since: pull.at, ...notes, ...pr };
+		if (pull?.state === 'open')
+			return { standing: 'pull', because: 'unlistedOpen', since: pull.at, ...notes, ...pr };
 		// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
 		return recentMerge ? merged : null;
 	}
 	// needs info or needs a person on a Feature whose pull request the Code host says is open: the pull request is where the person acts (docs/adr/0039)
 	if (i.signal === 'waiting' && pull?.state === 'open')
-		return { standing: 'pull', since: pull.at, waitsOnYou: true, ...notes, ...pr };
-	if (i.signal === 'waiting' || (i.signal === null && last?.state === 'failed'))
-		return { standing: 'waiting', ...notes, ...pr };
-	if (i.signal === 'go') return { standing: 'queue', ...notes, ...pr };
-	// open, or a Logbook's draft the page cannot tell the state of
-	if (pull !== null && (pull.state === 'open' || pull.state === 'unknown'))
-		return { standing: 'pull', since: pull.at, ...notes, ...pr };
+		return {
+			standing: 'pull',
+			because: 'signalOpen',
+			since: pull.at,
+			waitsOnYou: true,
+			...notes,
+			...pr
+		};
+	if (i.signal === 'waiting') return { standing: 'waiting', because: 'signal', ...notes, ...pr };
+	if (i.signal === null && last?.state === 'failed')
+		return { standing: 'waiting', because: 'lastFailed', ...notes, ...pr };
+	if (i.signal === 'go') return { standing: 'queue', because: 'go', ...notes, ...pr };
+	// open, or a Logbook's draft the page cannot tell the state of; an open one the Code host does not say is out of draft is the draft Nightjar opened
+	if (pull !== null && (pull.state === 'open' || pull.state === 'unknown')) {
+		const because: StandingReason =
+			pull.state === 'unknown'
+				? 'logbookOnly'
+				: fact?.state === 'open' && fact.draft === false
+					? 'openPublished'
+					: 'openDraft';
+		return { standing: 'pull', because, since: pull.at, ...notes, ...pr };
+	}
 	if (recentMerge) return { ...merged, ...notes };
 	// the Shelf holds only what the Tracker lists there; a closed pull request sends its Feature back, and says so
 	if (i.listed !== true) return null;
-	return { standing: 'shelf', ...notes, ...(pull?.state === 'closed' ? pr : {}) };
+	return pull?.state === 'closed'
+		? { standing: 'shelf', because: 'closedPull', ...notes, ...pr }
+		: { standing: 'shelf', because: 'noSignal', ...notes };
+}
+
+// Why a Feature is on no Mat, for an input `standingOf` answers null for; null for one it places. A pull request that merged and is no longer recent says when it merged; else the Tracker's whole lists hold it nowhere, or the page cannot tell.
+export function offBoardOf(i: StandingInput): OffBoard | null {
+	if (standingOf(i) !== null) return null;
+	// only a merge the rule did not show in Merged is left here, so it is an old one
+	if (i.pull?.state === 'merged')
+		return { standing: null, because: 'mergedLongAgo', at: i.pull.at };
+	return { standing: null, because: i.listed === false ? 'unlisted' : 'unknown' };
 }

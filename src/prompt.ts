@@ -381,6 +381,7 @@ export type AxisReview =
 	// its Session did not finish
 	| { readonly kind: 'unfinished' };
 
+// What a Review found: its verdict, a summary per axis, and the issues it raised, as `postReview` posts it on the draft.
 export interface Review {
 	// Nightjar's, never the model's: approve exactly when every axis that ran finished and found no issue
 	readonly verdict: 'approve' | 'changes';

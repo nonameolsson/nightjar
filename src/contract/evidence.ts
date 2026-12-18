@@ -75,6 +75,7 @@ const urlOf = (links: readonly EvidenceLink[], file: string): string => {
 	return link.url;
 };
 
+// The cases a Code host with the optional `attachEvidence` meets (docs/adr/0025).
 export const evidenceContract: readonly ContractCase<CodeHostHarness>[] = [
 	evidenceCase(
 		'attaches each screenshot, and gives a link that opens it',
