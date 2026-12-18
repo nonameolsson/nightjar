@@ -1683,7 +1683,7 @@ describe('the Preflight', () => {
 	});
 
 	describe('takes a ready Signal off a Lone issue or a Feature at the Go', () => {
-		it('takes it off a Lone issue, whose hand-back then shows its own Signal and no ready', async () => {
+		it('takes it off a Lone issue, whose hand-back for a red check then shows its own Signal and no ready', async () => {
 			const world = makeWorld();
 			world.tracker.add({
 				id: '9',
@@ -1692,8 +1692,10 @@ describe('the Preflight', () => {
 				assignees: ['ann'],
 				signals: ['go', 'ready']
 			});
-			world.acts['9'] = 'ask';
+			// built, not handed back as a Ticket: a Ticket's hand-back takes ready off by itself, so it would not show the Go's doing
+			world.checkOk = false;
 			await buildFeature(deps(world), on(world), '9');
+			expect(world.host.pulls).toHaveLength(1);
 			const left = world.tracker.signalsOf('9');
 			expect(left).not.toContain('ready');
 			expect(left).toContain('needsInfo');
