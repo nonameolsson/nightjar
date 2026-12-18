@@ -780,16 +780,32 @@ describe('docs/articles', () => {
 		);
 	});
 
-	// #1351: the Go's Article says what a Go does on a Feature whose pull request merged, and links its Reference entries and the Cause rather than repeat them; the test above holds that each link reaches a heading that exists
+	// #1353: the Go's Article says what a Go does on a Feature whose pull request merged (a clean catch-up builds, a clash is handed back), and links its Reference entries and the Cause rather than repeat them; the test above holds that each link reaches a file and heading that exist, and `npm run quick` runs this file
 	it('describes a Go on a Feature whose pull request merged, linking factory-go, needs-info and the Cause', () => {
 		const article = readFileSync('docs/articles/the-go.md', 'utf8');
 		const section =
 			article.split('\n## A Go on a Feature whose pull request merged\n')[1]?.split(/\n## /)[0] ??
 			'';
+		// the clean case builds, however far behind
 		expect(section).toContain('cleanly, however far behind it is');
-		expect(section).toContain('starts no Session and spends nothing');
-		expect(section).toContain('(reference/signals.md#factory-go)');
-		expect(section).toContain('(reference/signals.md#needs-info)');
+		expect(section).toContain('The Tickets the merge left out are built on the new base');
+		// the clash is handed back: nothing built or spent, the Go off, needs-info on, the Cause linked
+		expect(section).toContain('**It clashes**');
+		expect(section).toContain('starts no Session and spends nothing, takes the Go off');
+		expect(section).toContain('Cause Out of reach');
+		expect(section).toContain('links the merged pull request');
+		// the three next steps, in the comment's order
+		const steps = [
+			'close the Feature if the merged pull request holds what it asked for',
+			'write a new Feature for what is left',
+			"delete the Feature's branch"
+		].map((s) => section.indexOf(s));
+		expect(steps.every((i) => i >= 0)).toBe(true);
+		expect(steps).toEqual([...steps].sort((a, b) => a - b));
+		expect(section).toContain('Staleness here means a clash, not a count of commits behind');
+		// its Reference entries and the Cause, linked rather than repeated
+		expect(section).toContain('[`factory-go`](reference/signals.md#factory-go)');
+		expect(section).toContain('[`needs-info`](reference/signals.md#needs-info)');
 		expect(section).toContain('(#the-cause-of-a-hand-back)');
 	});
 
