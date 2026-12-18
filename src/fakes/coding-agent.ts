@@ -1,4 +1,4 @@
-// A Coding agent whose every Session ends at once and as asked: it builds each Ticket by writing a file of its own, both axes of the Review approve, and every other Session ends done. For the build loop's specs over the in-memory worktree.
+// A Coding agent whose every Session ends at once and as asked: it builds each Ticket by writing a file of its own, both axes of the Review approve unless `issue` is set, and every other Session ends done. For the build loop's specs over the in-memory worktree.
 import type {
 	BuildOutcome,
 	BuildRequest,
@@ -22,8 +22,11 @@ import type {
 	VerifierOutcome,
 	VerifierRequest
 } from '../coding-agent.js';
-import type { ReviewAxis } from '../prompt.js';
+import type { ReviewAxis, ReviewIssue } from '../prompt.js';
 import { DiePoint } from './die.js';
+
+// What a Review round writes, as the change that answers the Review's issue.
+const REVIEW_FILE = 'review-fix.txt';
 
 // Each Session by what it works on: a Ticket's build by its Ticket, the Review by its axis, any other by its kind.
 export type SessionName =
@@ -44,9 +47,14 @@ export class FakeCodingAgent implements Omit<CodingAgent, 'retro' | 'survey' | '
 	// every Session started, by name, in order
 	readonly started: SessionName[] = [];
 
+	// an issue the Spec axis of the Review raises until a Review round has answered it; none by default, so every Review approves
+	issue: ReviewIssue | null = null;
+
 	constructor(
 		// writes a file in the worktree at `folder`, as a Session does
-		private readonly write: (folder: string, file: string) => void
+		private readonly write: (folder: string, file: string) => void,
+		// whether the worktree at `folder` holds the file, committed or not
+		private readonly holds: (folder: string, file: string) => boolean = () => false
 	) {}
 
 	// the Session `name`'s answer, unless the run dies in it
@@ -107,16 +115,25 @@ export class FakeCodingAgent implements Omit<CodingAgent, 'retro' | 'survey' | '
 		});
 	};
 
-	review = (req: ReviewRequest): Promise<ReviewOutcome> =>
-		this.end(`review ${req.axis}`, {
+	// The Spec axis raises `issue`, when there is one, while the branch holds no Review round's file; the Standards axis always approves. A Review reads the branch, so a run that dies in a Review round, or after it, finds the same.
+	review = (req: ReviewRequest): Promise<ReviewOutcome> => {
+		const { issue } = this;
+		const raised = req.axis === 'spec' && issue !== null && !this.holds(req.at.folder, REVIEW_FILE);
+		const issues = raised ? [issue] : [];
+		return this.end(`review ${req.axis}`, {
 			kind: 'reviewed',
-			review: { verdict: 'approve', summary: 'Reads well.', issues: [] },
+			review: {
+				verdict: issues.length === 0 ? 'approve' : 'changes',
+				summary: issues.length === 0 ? 'Reads well.' : 'Asks for a change.',
+				issues
+			},
 			sessionId: req.sessionId,
 			costUsd: 0.5
 		});
+	};
 
 	reviewRound = (req: ReviewRoundRequest): Promise<ReviewRoundOutcome> => {
-		this.write(req.at.folder, `review-${req.sessionId}.txt`);
+		this.write(req.at.folder, REVIEW_FILE);
 		return this.end('reviewRound', {
 			kind: 'fixed',
 			summary: 'Fixed what the Review found.',

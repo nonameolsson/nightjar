@@ -28,8 +28,8 @@ interface World {
 	readonly deps: Deps;
 }
 
-// A Feature with two Tickets, given the Go.
-function world(): World {
+// A Feature with two Tickets, given the Go. With `issue`, the Review's Spec axis raises an `agent` issue until a Review round has answered it.
+function world(issue = false): World {
 	const tracker = new FakeTracker('ann', () => new Date(2026, 9, 30, 8));
 	tracker.add({
 		id: FEATURE,
@@ -44,9 +44,19 @@ function world(): World {
 	// the branch here fetches what the Code host holds, and a push brings the branch's commits to it
 	const trees = memoryWorktrees((branch) => host.branchMessages(branch));
 	host.commitsAt = (folder) => [...trees.messages(folder)].reverse();
-	const agent = new FakeCodingAgent((folder, file) => {
-		trees.write(folder, file);
-	});
+	const agent = new FakeCodingAgent(
+		(folder, file) => {
+			trees.write(folder, file);
+		},
+		(folder, file) => trees.has(folder, file)
+	);
+	if (issue) {
+		agent.issue = {
+			file: 'ticket-3.txt',
+			problem: 'The second Ticket does not use the shared function.',
+			fix: 'agent'
+		};
+	}
 	const turns = baseTurns();
 	// Session ids run on across runs, as each Session's is new
 	let id = 0;
@@ -123,13 +133,30 @@ function ending(w: World) {
 interface Point {
 	readonly at: string;
 	readonly die: (w: World) => Promise<void>;
+	// the Feature's Review raises an `agent` issue, so a Review round runs
+	readonly issue?: true;
 	readonly broken?: string;
 }
+
+// The commits that answer a Review: one for each Review round.
+const REVIEW_COMMIT = 'Answer the Review';
 
 // Adding a point is one more line here.
 const POINTS: readonly Point[] = [
 	{ at: "during the first Ticket's Session", die: (w) => w.agent.dies.at('build #2') },
 	{ at: "during the second Ticket's Session", die: (w) => w.agent.dies.at('build #3') },
+	{ at: "during the Review's Standards axis", die: (w) => w.agent.dies.at('review standards') },
+	{ at: "during the Review's Spec axis", die: (w) => w.agent.dies.at('review spec') },
+	{
+		at: 'during a Review round',
+		issue: true,
+		die: (w) => w.agent.dies.at('reviewRound')
+	},
+	{
+		at: "during the Review after a Review round, once the round's commit is made",
+		issue: true,
+		die: (w) => w.agent.dies.at('review standards', () => w.agent.started.includes('reviewRound'))
+	},
 	{ at: "after the Tickets' commits, before the push", die: (w) => w.host.dies.at('push') },
 	{ at: 'after the push, before the draft opens', die: (w) => w.host.dies.at('createDraft') },
 	{
@@ -150,16 +177,32 @@ describe('a run that dies at any point', () => {
 		expect(end.pulls).toHaveLength(1);
 		expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
 		expect(end.statusNotes).toBe(1);
+		expect(end.reviews).toBe(1);
+		expect(end.commits.filter((c) => c.startsWith(REVIEW_COMMIT))).toEqual([]);
+	});
+
+	it('compares with an unbroken run whose Review raises an issue, which runs one Review round and posts the last Review once', async () => {
+		const w = world(true);
+		const got = await build(w);
+
+		expect(got.kind).toBe('pull');
+		const end = ending(w);
+		expect(end.pulls).toHaveLength(1);
+		expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
+		expect(end.commits.filter((c) => c.startsWith(REVIEW_COMMIT))).toHaveLength(1);
+		expect(w.agent.started.filter((s) => s === 'reviewRound')).toHaveLength(1);
+		expect(end.reviews).toBe(1);
+		expect(w.host.reviews[0]?.review.verdict).toBe('approve');
 	});
 
 	for (const point of POINTS) {
 		// a point found broken runs as a known failure until its bug is fixed
 		const test = point.broken === undefined ? it : it.fails;
 		test(`resumes after a run dies ${point.at}, ending where an unbroken run ends`, async () => {
-			const unbroken = world();
+			const unbroken = world(point.issue === true);
 			const whole = await build(unbroken);
 
-			const w = world();
+			const w = world(point.issue === true);
 			const died = point.die(w);
 			// the run that dies is dropped, never awaited past its point, as a killed process is
 			const first = build(w).then(() => 'ended' as const);
@@ -173,6 +216,9 @@ describe('a run that dies at any point', () => {
 			expect(end.pulls).toHaveLength(1);
 			expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
 			expect(end.statusNotes).toBe(1);
+			// the pull request holds the code review of the build's last Review once, and a Review round's commit at most once
+			expect(end.reviews).toBe(1);
+			expect(end.commits.filter((c) => c.startsWith(REVIEW_COMMIT)).length).toBeLessThanOrEqual(1);
 			expect(end).toEqual(ending(unbroken));
 		});
 	}
