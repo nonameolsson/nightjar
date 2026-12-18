@@ -39,7 +39,15 @@ const config = (over: Partial<Config>): Config => ({
 	...over
 });
 
-const env = () => ({ ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` });
+// HOME is the temp folder, and no NIGHTJAR_APP_* or XDG_CONFIG_HOME is passed on, so a person's own config.json naming a Nightjar App never sends the spec to GitHub for its tokens
+const env = () => ({
+	...process.env,
+	PATH: `${dir}:${process.env.PATH ?? ''}`,
+	HOME: dir,
+	XDG_CONFIG_HOME: undefined,
+	NIGHTJAR_APP_ID: undefined,
+	NIGHTJAR_APP_KEY_FILE: undefined
+});
 
 describe('makeAdapters', () => {
 	it('trusts a writer by default', async () => {
