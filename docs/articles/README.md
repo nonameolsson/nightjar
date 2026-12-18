@@ -32,6 +32,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Why a build stopped: the Cause](learn/the-cause.md): a Feature came back to you, and you want to know whose move it is
 - [Watching from afar](learn/watching.md): you left it running, and want to know what happened and what needs you
 - [What it may spend, and when it waits](learn/spending-and-waiting.md): you want to know what stops a run from burning money, and why it paused
+- [Talk back on the draft](learn/talk-back.md): you want Nightjar to answer your review, and keep its drafts green and mergeable
 
 ## Write work
 

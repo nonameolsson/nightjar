@@ -156,3 +156,5 @@ Only one row needs you, and it is about the work. The rest cost time, not money,
 You know the worst case before you leave. No Ticket spends past its caps, no day past your Daily limit, and your own Claude use keeps its reserve.
 
 A flaky network costs you time, not a Feature. And when a limit stops the run, nothing is lost: it waits, and goes on by itself.
+
+Next: [Talk back on the draft](talk-back.md)

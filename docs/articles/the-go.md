@@ -72,12 +72,14 @@ A client says a Cause in the same words with [`causeWords(cause)`](reference/pac
 
 ## When you merge the pull request
 
-Once you merge a Feature's pull request, nothing waits on anyone, so you need not hand it back. The next run of [`--once`](reference/cli.md#nightjar-build), or the next [`--watch`](reference/cli.md#nightjar-build) poll, sees the merge on the Code host and:
+Once you merge a Feature's pull request, the next run marks the Feature [Merged](learn/talk-back.md#merged-the-wait-is-over), so you need not hand it back.
+
+The next run of [`--once`](reference/cli.md#nightjar-build), or the next [`--watch`](reference/cli.md#nightjar-build) poll, sees the merge on the Code host and:
 
 - writes **Merged** on the Feature's Status note, with a link to the merged pull request. The note keeps its Tickets, moves the headline it replaces under Earlier runs, and its Next step says there is nothing left to do;
 - takes [`needs-info`](reference/signals.md#needs-info), [`ready-for-human`](reference/signals.md#ready-for-human), [`agent-working`](reference/signals.md#agent-working) and the Go off the Feature, by the names `factory.json` sets.
 
-This is the one time Nightjar takes needs info or needs a person off itself. It adds no Signal, and never reopens or closes the Feature: the pull request's `Closes #N` closes it. It counts only a pull request whose body carries Nightjar's `nightjar-feature` marker, and only for the Feature the marker names, when that Feature is assigned to you. A Feature you close without merging is not Merged.
+It adds no Signal, and never reopens or closes the Feature: the pull request's `Closes #N` closes it. It counts only a pull request whose body carries Nightjar's `nightjar-feature` marker, and only for the Feature the marker names, when that Feature is assigned to you. A Feature you close without merging is not Merged.
 
 It writes each merge once: a later poll or run leaves a Feature whose note already says Merged for that pull request alone, and leaves a Feature whose note a run wrote after the merge to what that run said. Each look reads the Code host's merged pull requests since the last look in one request, not one per Feature, and `.factory/merges.json` keeps when it last looked, so the next run starts there; with nothing kept it looks 7 days back. A Code host module without `mergedNightjarPulls`, or a Tracker without a Status note, skips the part it cannot do ([Another Tracker or Code host](another-tracker.md)). Why: [ADR 0048](../adr/0048-a-merged-pull-request-ends-the-features-wait.md).
 

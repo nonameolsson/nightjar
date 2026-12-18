@@ -733,6 +733,20 @@
 		"make-this-the-feature",
 		"the-survey-tab"
 	],
+	"talk-back": [
+		"a-conflict-fix-nightjar-merges-your-base-in",
+		"a-feedback-round-nightjar-answers-you",
+		"a-pull-check-fix-nightjar-mends-its-own-red-draft",
+		"a-request-for-changes-no-go-needed",
+		"feedback-what-you-say-on-the-draft",
+		"merged-the-wait-is-over",
+		"one-draft-four-answers",
+		"publish-out-of-draft",
+		"pull-checks-your-ci-on-the-draft",
+		"talk-back-on-the-draft",
+		"until-you-step-in",
+		"what-it-unlocks"
+	],
 	"the-cause": [
 		"already-done-a-ticket-an-earlier-one-built",
 		"five-families-what-kind-of-move",

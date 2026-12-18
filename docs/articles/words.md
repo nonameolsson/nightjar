@@ -71,11 +71,11 @@ What each Signal means, and one Feature's Signals from the Go to its draft, is i
 - **Review round**: a Session that fixes what the Review found, after which the Review reads again.
 - **Choice**: one of the ways the Review offers to settle a question only you can answer. You pick one by replying with its letter.
 - **Tripwire**: a change no Ticket asked for to a file that judges your branch, such as your test config, CI or lint rules. Nightjar's own code spots it, and the Feature waits for you. See [Tripwires](pull-request.md#tripwires).
-- **Feedback**: what you or a check said on the draft pull request: a review comment, a review, or a failed check.
-- **Feedback round**: a Session that answers the Feedback on the draft when you give the Go again.
-- **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check.
-- **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on.
-- **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on.
+- **Feedback**: what you or a check said on the draft pull request: a review comment, a review, or a failed check. See [Talk back on the draft](learn/talk-back.md#feedback-what-you-say-on-the-draft).
+- **Feedback round**: a Session that answers the Feedback on the draft when you give the Go again. See [Talk back on the draft](learn/talk-back.md#a-feedback-round-nightjar-answers-you).
+- **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check. See [Talk back on the draft](learn/talk-back.md#pull-checks-your-ci-on-the-draft).
+- **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft).
+- **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
 
 ## Extras
 

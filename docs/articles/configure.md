@@ -266,7 +266,7 @@ With `enabled: true`, one read-only Session reads the Feature, its Tickets, its 
 
 ### `pullChecks`: fix red CI on the drafts
 
-With `enabled: true`, [`--watch`](reference/cli.md#nightjar-build) fixes the failed Pull checks on Nightjar's own drafts before it takes the next Feature. It leaves alone any pull request a person reviewed, commented on or pushed to.
+With `enabled: true`, [`--watch`](reference/cli.md#nightjar-build) runs a [Pull-check fix](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft) on each of Nightjar's own drafts whose Pull checks failed, until a person engages with it.
 
 - `fixRounds` (1 to 10, default 2) is how many rounds one pull request gets.
 - `fixUsd` (default 5) and `fixMinutes` (default 30) cap each round.
@@ -275,14 +275,14 @@ If the rounds give up, the Feature gets [`ready-for-human`](reference/signals.md
 
 ### `publish`: take ready drafts out of draft
 
-With `true`, [`--watch`](reference/cli.md#nightjar-build) takes a draft out of draft once:
+With `true`, [`--watch`](reference/cli.md#nightjar-build) [Publishes](learn/talk-back.md#publish-out-of-draft) a draft, taking it out of draft, once:
 
 - every Ticket is built and the check is green;
 - the last Review approved, and no [Tripwire](pull-request.md#tripwires) holds;
 - the Pull checks on its head finished green, or none came within 10 minutes;
 - no person has reviewed, commented on, pushed to or closed it.
 
-It needs the Review on. Under [`--once`](reference/cli.md#nightjar-build) drafts stay drafts. Nightjar never merges and never turns a pull request back into a draft. Off by default.
+It needs the Review on. Under [`--once`](reference/cli.md#nightjar-build) drafts stay drafts. Off by default.
 
 ### `nightjar`: the version the file needs
 

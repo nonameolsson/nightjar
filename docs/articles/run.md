@@ -70,7 +70,9 @@ In [`nightjar ui`](reference/cli.md#nightjar-ui), a Feature handed back with its
 
 ## Ask for changes
 
-Comment on the draft pull request, then give the Feature the Go again. Nightjar answers in one commit and replies to each comment. Under [`--watch`](reference/cli.md#nightjar-build), a **Request changes** review starts this on its own. The rules: [Ask for changes](pull-request.md#ask-for-changes).
+Comment on the draft pull request, then give the Feature the Go again, and a [Feedback round](learn/talk-back.md#a-feedback-round-nightjar-answers-you) answers your comments in one commit.
+
+The rules: [Ask for changes](pull-request.md#ask-for-changes).
 
 ## Stop and restart a run
 
