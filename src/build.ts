@@ -141,6 +141,7 @@ import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
+import { summary, yourMove, type HandBack, type LeftToAPerson } from './pull-opening.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import {
 	blockingHeadline,
@@ -204,7 +205,7 @@ import {
 	type Tried
 } from './session-runner.js';
 import { reviewRound } from './review-round.js';
-import { reviewSection, type ReviewSession } from './review-section.js';
+import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
 import { byModel } from './build-cost.js';
 import {
@@ -3736,16 +3737,58 @@ class FeatureRun {
 			this.feature.body,
 			...done.map((t) => t.body)
 		]);
+		// what the build leaves to a person, which the Your move box lists: the last Review's issues still open, its criteria it could not verify, and how the Feature is handed back, by what the run's end leaves on it
+		const lastReview =
+			reviewSessions === 'off' ? undefined : reviewSessions.findLast((s) => s.kind === 'review');
+		const openIssues = reviewSessions === 'off' ? [] : stillOpen(reviewSessions, this.settled);
+		const personal = openIssues.filter((i) => i.fix === 'person');
+		const handBack: HandBack = stops
+			? 'needsInfo'
+			: handsTripwire || handsReview
+				? 'human'
+				: noteName !== null
+					? 'note'
+					: paused !== null
+						? 'paused'
+						: this.feedbackAsk !== null
+							? 'needsInfo'
+							: 'none';
+		const leftToAPerson: LeftToAPerson = {
+			feature: tracker.reference(id).text,
+			signals: this.setup.signals,
+			handBack,
+			tripwires: tripped,
+			issues: personal.map((issue) => ({ issue })),
+			// an agent's issue is a person's only once no Review round is left to fix it
+			unfixed: handsReview ? openIssues.length - personal.length : 0,
+			unverified:
+				lastReview?.kind === 'review'
+					? (lastReview.review?.criteria ?? []).filter((c) => c.status === 'unverified')
+					: [],
+			red:
+				red === null
+					? null
+					: {
+							ticket: tracker.reference(red.ticket).text,
+							commit: red.commit,
+							broken: red.broken === true
+						},
+			onBase: onBase.reduce((n, b) => n + b.tests.length, 0),
+			waiting: left.map((w) => tracker.reference(w.id).text),
+			note: noteName,
+			paused: paused?.why ?? null
+		};
 		const body = pullBody({
 			assumptions,
 			unasked,
 			tripwires: tripped,
 			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
+			head,
+			move: yourMove(leftToAPerson),
 			tracker,
 			feature: this.feature,
 			check: this.setup.check,
 			complete,
-			whole,
 			done,
 			left,
 			blocked: this.blocked,
@@ -3781,13 +3824,27 @@ class FeatureRun {
 			linked.map((n) => tracker.reference(n))
 		);
 		await this.replyToFeedback(pull);
+		// where a person replies to each issue of the posted Review, read once for the body's Your move and the hand-back
+		let places: readonly (ReplyPlace | undefined)[] | undefined;
 		if (review !== 'off' && review) {
 			const posted = await postReview(codeHost, pull, review);
-			// the body was written before the review was posted, so it links the review now
+			// the body was written before the review was posted, so it links the review now, and Your move each person's issue to its thread
 			if (posted !== null && reviewSessions !== 'off') {
 				const plain = reviewSection(reviewSessions, declined, undefined, this.settled);
 				const section = reviewSection(reviewSessions, declined, posted.url, this.settled);
-				const linkedBody = standing.replace(plain, () => section);
+				let linkedBody = standing.replace(plain, () => section);
+				if (personal.length > 0) places = await this.replyPlacesOf(pull, review);
+				const plainMove = yourMove(leftToAPerson);
+				const linkedMove = yourMove({
+					...leftToAPerson,
+					posted: posted.url,
+					issues: personal.map((issue) => {
+						const url = places?.[review.issues.indexOf(issue)]?.url;
+						return url === undefined ? { issue } : { issue, url };
+					})
+				});
+				if (plainMove !== null && linkedMove !== null)
+					linkedBody = linkedBody.replace(plainMove, () => linkedMove);
 				if (linkedBody !== standing) await codeHost.editBody(pull, linkedBody);
 			}
 		}
@@ -3883,7 +3940,7 @@ class FeatureRun {
 			ask = {
 				signal: 'human',
 				cause: 'review',
-				ask: await this.handReview(pull, open, review, head)
+				ask: await this.handReview(pull, open, review, head, places)
 			};
 		} else if (noteName !== null) {
 			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
@@ -4254,7 +4311,9 @@ class FeatureRun {
 		pull: Pull,
 		open: ReviewLeftOpen,
 		review: Review,
-		head: string
+		head: string,
+		// where to reply to each issue, when the build already read it back for the body
+		read?: readonly (ReplyPlace | undefined)[]
 	): Promise<Ask> {
 		const id = this.feature.id;
 		const next = reviewStep(this.setup.signals);
@@ -4264,7 +4323,7 @@ class FeatureRun {
 				: open.kind === 'person'
 					? 'its Review left issues for a person to settle'
 					: 'its Review still asks for changes';
-		const places = await this.replyPlacesOf(pull, review);
+		const places = read ?? (await this.replyPlacesOf(pull, review));
 		// what the page says of the Review's Open issues: they stand as the build leaves them, the rounds it used and what the Review and its rounds cost
 		const recorded: HandedReview = {
 			open: review.issues.map((issue, i) => openIssueOf(issue, places[i])),
@@ -6506,7 +6565,7 @@ function waitingList(
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
-// The Assumptions section: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
+// The Assumptions section, `## Check these choices`: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
 function assumptionsSection(
 	assumptions: readonly TicketAssumptions[],
 	ref: (id: ItemId) => string,
@@ -6519,7 +6578,7 @@ function assumptionsSection(
 		const head = title === undefined ? ref(t.ticket) : `${ref(t.ticket)} ${title}`;
 		return `${head}\n\n${t.assumptions.map((a) => `- ${a}`).join('\n')}`;
 	});
-	return `## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
+	return `## Check these choices\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
 }
 
 function pullBody(p: {
@@ -6531,13 +6590,15 @@ function pullBody(p: {
 	tripwires: readonly Tripwire[];
 	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
 	ended: string;
+	// the commit the build ended at, which the summary's Check row names
+	head: string;
+	// the Your move box that follows the ended line, null when the build left nothing to a person
+	move: string | null;
 	tracker: Tracker;
 	feature: Feature;
 	check: string;
 	// every Ticket built, the check green and no Base failure left: the publish mark's complete
 	complete: boolean;
-	// every Ticket built and the check green, Base failures aside
-	whole: boolean;
 	// the Base failures the checks passed on, by base commit; while any remain the Feature is not complete
 	onBase: readonly BaseFailures[];
 	// in the order they were built, which is the order of the branch's commits
@@ -6575,18 +6636,33 @@ function pullBody(p: {
 	note: string | null;
 }): string {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
+	// the ended line, then what is left to a person, then the summary, whose title and Built row say what the build made
 	const parts = [
 		p.ended,
-		`Nightjar built ${p.whole ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
-		`## Built\n\n${p.done.map((t) => `- ${ref(t.id)} ${t.title}`).join('\n')}`
+		...(p.move === null ? [] : [p.move]),
+		summary({
+			feature: ref(p.feature.id),
+			title: p.feature.title,
+			built: p.done.map((t) => ref(t.id)),
+			waiting: p.left.length,
+			head: p.head,
+			red:
+				p.red === null
+					? null
+					: { ticket: ref(p.red.ticket), commit: p.red.commit, broken: p.red.broken === true },
+			onBase: p.onBase.reduce((n, b) => n + b.tests.length, 0),
+			reviews: p.reviewSessions,
+			settled: p.settled,
+			spent: p.spent
+		})
 	];
+	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
+	if (assumed !== null) parts.push(assumed);
 	if (p.note !== null) {
 		parts.push(
 			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
 		);
 	}
-	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
-	if (assumed !== null) parts.push(assumed);
 	const flagged = unaskedSection(p.unasked);
 	if (flagged !== null) parts.push(flagged);
 	const at =

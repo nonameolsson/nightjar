@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Declined, Review, ReviewIssue, Settled } from './prompt.js';
-import { reviewSection, type ReviewSession } from './review-section.js';
+import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
 
 const ISSUE: ReviewIssue = {
 	file: 'src/marks.ts',
@@ -21,6 +21,28 @@ const fixed: ReviewSession = {
 	text: 'Escaped once.',
 	usd: 2.5
 };
+
+describe('what the build leaves open', () => {
+	const CALL: ReviewIssue = { file: 'a.ts', problem: 'Pick a size.', fix: 'person' };
+	const both: Review = { verdict: 'changes', summary: 'Two.', issues: [ISSUE, CALL] };
+
+	it('is the last Review’s issues, none once a round fixed them, and none after an approval', () => {
+		expect(stillOpen([review(both)])).toEqual([ISSUE, CALL]);
+		expect(stillOpen([review(both), fixed])).toEqual([]);
+		expect(stillOpen([review(both), fixed, review(approve)])).toEqual([]);
+	});
+
+	it('leaves out an issue a person settled by picking a Choice', () => {
+		const settled: Settled = {
+			problem: 'Pick a size.',
+			choice: { letter: 'A', label: 'Keep', consequence: 'It stays.', recommended: true },
+			note: '',
+			by: 'bea',
+			commit: 'abc1234'
+		};
+		expect(stillOpen([review(both)], [settled])).toEqual([ISSUE]);
+	});
+});
 
 describe('the Review section of a pull request', () => {
 	it('lists each Review and Review round in order, each round with its cost', () => {

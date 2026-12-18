@@ -3,12 +3,14 @@
 exports[`buildFeature > names its Feature in the pull request body, once even after the body is edited 1`] = `
 "Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, and the check passed.
 
-Nightjar built all of #1 One escape.
+**#1 One escape**
 
-## Built
-
-- #2 Share the function
-- #3 Use it in marks
+| | |
+|---|---|
+| Built | #2, #3, every Ticket |
+| Check | Green at \`2\` |
+| Review | Approved: 1 Review, 0 rounds. |
+| Cost | $6.50 |
 
 ## Review
 
@@ -39,12 +41,14 @@ _Built by Nightjar._"
 exports[`what a person sees of a Pull-check fix round > the pull request body > gains a Pull checks section with the round: its summary, its failing checks and its cost 1`] = `
 "Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, and the check passed.
 
-Nightjar built all of #1 One escape.
+**#1 One escape**
 
-## Built
-
-- #2 Share the function
-- #3 Use it in marks
+| | |
+|---|---|
+| Built | #2, #3, every Ticket |
+| Check | Green at \`2\` |
+| Review | Approved: 1 Review, 0 rounds. |
+| Cost | $6.50 |
 
 ## Review
 

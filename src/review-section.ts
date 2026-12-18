@@ -39,6 +39,15 @@ function open(sessions: readonly ReviewSession[]): Review['issues'] {
 	return [];
 }
 
+// What the build leaves open, but for the issues a person settled by picking a Choice, which are decided.
+export function stillOpen(
+	sessions: readonly ReviewSession[],
+	settled: readonly Settled[] = []
+): Review['issues'] {
+	const decided = new Set(settled.map((s) => s.problem));
+	return open(sessions).filter((i) => !decided.has(i.problem));
+}
+
 // One acceptance criterion as a checklist line: ticked when met, with its status in words when it is not.
 function criterionLine(c: ReviewCriterion): string {
 	const status = c.status === 'met' ? '' : `${c.status}: `;
@@ -77,8 +86,7 @@ export function reviewSection(
 		return `${head}\n\nOn ${link}: ${each}.`;
 	});
 	// a settled issue is decided, so it is no longer open
-	const decided = new Set(settled.map((s) => s.problem));
-	const issues = open(sessions).filter((i) => !decided.has(i.problem));
+	const issues = stillOpen(sessions, settled);
 	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(axisIssueLine).join('\n')}`);
 	if (settled.length > 0) blocks.push(`### Settled\n\n${settled.map(settledLine).join('\n')}`);
 	if (declined.length > 0) {
