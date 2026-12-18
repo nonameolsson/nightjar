@@ -4,11 +4,13 @@ import { SIGNALS, type Signal } from '../signals.js';
 import type { ItemId, Tracker } from '../tracker.js';
 import type { ContractCase } from './case.js';
 
+// A comment on an item of a `TrackerWorld`.
 export interface WorldComment {
 	readonly author: string;
 	readonly body: string;
 }
 
+// An item of a `TrackerWorld`, by the key the world names it with: a harness makes it on the Tracker and gives it its own id.
 export interface WorldItem {
 	// how the world names the item; the harness gives it its id
 	readonly key: string;
@@ -27,6 +29,7 @@ export interface WorldItem {
 	readonly comments?: readonly WorldComment[];
 }
 
+// What a Tracker holds when a contract case starts: the signed-in person, whom the Tracker trusts, and its items.
 export interface TrackerWorld {
 	// the signed-in person
 	readonly person: string;
@@ -36,6 +39,7 @@ export interface TrackerWorld {
 	readonly items: readonly WorldItem[];
 }
 
+// A Tracker under test, made by a `TrackerHarness` to hold a world, with the id it gave each of the world's items.
 export interface TrackerSubject {
 	readonly tracker: Tracker;
 	// the id the Tracker gave the world's item `key`
@@ -71,6 +75,7 @@ function trackerCase(
 	};
 }
 
+// The cases every Tracker meets, fake, built in or a repo's own (docs/adr/0001). `nightjar contract` runs them over a module's harness.
 export const trackerContract: readonly ContractCase<TrackerHarness>[] = [
 	trackerCase('names the signed-in person', given({ person: 'ann' }), async ({ tracker }) => {
 		assert.equal(await tracker.me(), 'ann');

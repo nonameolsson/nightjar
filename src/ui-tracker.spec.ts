@@ -21,6 +21,7 @@ import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { logbookMain, renderPanels } from './ui.js';
 import { readLogbook } from './logbook-reader.js';
+import type { PullsView } from './ui-pulls.js';
 import {
 	listsFrom,
 	openOnce,
@@ -393,6 +394,47 @@ describe('readUpcoming of the Features a run took and left unended', () => {
 			['10']
 		);
 		expect(got.taken).toBeUndefined();
+	});
+});
+
+describe('readUpcoming of the Features whose latest Build ended on a person', () => {
+	const tracker = () =>
+		fakeTracker()
+			.add({ id: '30', title: 'Closed', assignees: ['ann'], open: false })
+			.add({ id: '31', title: 'Not mine', assignees: ['bob'] });
+
+	it('says which the Tracker shows closed and which open, and asks about none the lists hold', async () => {
+		const asked: string[] = [];
+		const fake = tracker();
+		const standing = fake.standing;
+		fake.standing = (id) => {
+			asked.push(id);
+			return standing(id);
+		};
+		// #1 has the Go and #4 waits, so both are open on the lists; #99 is no issue of this Tracker
+		const got = await readUpcoming(
+			{ tracker: fake, person: 'ann' },
+			() => at,
+			[],
+			['30', '31', '1', '4', '99']
+		);
+		expect(asked.sort()).toEqual(['30', '31', '99']);
+		// a Feature the Tracker cannot read is left out, so the page can tell "cannot tell" from "open"
+		expect(got.closed?.size).toBe(2);
+		expect(got.closed?.get('30')).toBe(true);
+		expect(got.closed?.get('31')).toBe(false);
+	});
+
+	it('gives no answer where the Tracker cannot read a Feature, or none was asked about', async () => {
+		const fake = tracker();
+		const blind = await readUpcoming(
+			{ tracker: { assignedFeatures: (p) => fake.assignedFeatures(p) }, person: 'ann' },
+			() => at,
+			[],
+			['30']
+		);
+		expect(blind.closed).toBeUndefined();
+		expect((await readUpcoming({ tracker: fake, person: 'ann' }, () => at)).closed).toBeUndefined();
 	});
 });
 
@@ -1258,6 +1300,64 @@ describe('the page over what it read of the Tracker', () => {
 				expect(where(html, 'Old idea')).toEqual(['waiting']);
 				expect(where(html, 'Reports')).toEqual(['waiting']);
 				expect(card(html, 'waiting', 'Old idea')).toContain(SENTENCE);
+			});
+
+			it("shows a Stranded Feature's open draft facts on its Board card and its row in Your move, as a Pull request card does", async () => {
+				status();
+				took('7', 20);
+				draft('7', 25);
+				const code: PullsView = {
+					known: { reader: 'full', fault: null },
+					now: at,
+					cache: {
+						readAt: at.toISOString(),
+						open: [
+							{
+								url: 'https://code.example/pull/7',
+								id: 7,
+								feature: '7',
+								mine: true,
+								draft: true,
+								conflict: true
+							}
+						],
+						unsettled: [],
+						settled: {}
+					}
+				};
+				const last = await readUpcoming({ tracker: tracker(), person: 'ann' }, () => at, [
+					...unendedRuns(root, () => false).keys()
+				]);
+				const html = renderPanels(
+					root,
+					readFactory(root, { now: () => at, alive: () => false }),
+					NO_LINKS,
+					{ last, fault: null },
+					false,
+					undefined,
+					code
+				);
+				const reports = card(html, 'waiting', 'Reports');
+				expect(reports).toContain(SENTENCE);
+				expect(reports).toMatch(
+					/<p class="meta facts"><span class="pf cf">[^]*?<\/svg>conflict<\/span> <span class="kind"><i class="prk draft"><\/i>draft<\/span><\/p>/
+				);
+				const yours = html.split('data-band="yours"')[1]?.split('data-band=')[0] ?? '';
+				expect(yours).toContain(
+					'conflict</span> <span class="kind"><i class="prk draft"></i>draft</span>'
+				);
+			});
+
+			it('says a Stranded Feature known only from a Logbook has its state not read yet, and one with no pull request says nothing of one', async () => {
+				status();
+				took('6', 20);
+				took('7', 20);
+				draft('7', 25);
+				const html = await strandedPage();
+				expect(card(html, 'waiting', 'Reports')).toContain('its state is not read yet');
+				const old = card(html, 'waiting', 'Old idea');
+				expect(old).not.toContain('not read yet');
+				expect(old).not.toContain('class="meta facts"');
 			});
 
 			it('leaves a Feature handed back, or one with the Go, where it stands', async () => {

@@ -208,7 +208,10 @@ async function actionRepos(
 			at === deps.root && branch !== null && codeHost.mergedPulls !== undefined
 				? (await codeHost.mergedPulls(branch)).length > 0
 				: false;
-		repos.push({ builds, standingOf: (f) => (f === feature && merged ? 'merged' : null) });
+		repos.push({
+			builds,
+			standingOf: (f) => ({ standing: f === feature && merged ? 'merged' : null })
+		});
 	}
 	return { repos, queued };
 }

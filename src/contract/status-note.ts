@@ -51,6 +51,7 @@ async function said(tracker: Tracker, id: ItemId): Promise<string[][]> {
 	return comments.map((c) => [c.author, c.body]);
 }
 
+// The cases a Tracker with the optional `statusNote` meets (docs/adr/0012).
 export const statusNoteContract: readonly ContractCase<TrackerHarness>[] = [
 	noteCase(
 		'makes the Status note as one comment by the signed-in person, below those already there, found again by its marker',

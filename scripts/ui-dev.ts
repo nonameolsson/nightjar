@@ -2232,7 +2232,9 @@ if (get !== undefined) {
 	await ui.trackerRead();
 	const res = await fetch(`http://127.0.0.1:${String(ui.port)}${get}`);
 	const body = await res.text();
-	if (res.status === 200) process.stdout.write(body);
+	// a pipe on macOS is written in the background, so the exit waits for the page to be written whole
+	if (res.status === 200)
+		await new Promise<void>((done) => process.stdout.write(body, () => done()));
 	else console.error(`GET ${get}: ${String(res.status)}${body === '' ? '' : ` ${body.trim()}`}`);
 	await stop(res.status === 200 ? 0 : 1);
 }

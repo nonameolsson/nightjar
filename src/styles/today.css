@@ -1,4 +1,4 @@
-/* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. */
+/* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Building each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. */
 .today { display: flex; flex-direction: column; gap: var(--space-10); max-width: 60rem; }
 .band { --h: var(--muted); border: 0; border-radius: 10px; padding: 0; }
 .band[data-band="yours"] { --h: var(--ask); }
@@ -13,7 +13,7 @@
 .bico { align-items: center; background: color-mix(in oklab, var(--h) 14%, var(--bg)); border-radius: 7px; display: inline-flex; flex: none; height: 28px; justify-content: center; width: 28px; }
 .bico::before { background: var(--h); content: ""; height: 16px; mask: var(--ico) center / 16px 16px no-repeat; width: 16px; }
 .band[data-band="yours"] .bico::before { height: 12px; mask-size: 12px 12px; width: 12px; }
-/* Done and Running: each one ledger on Paper, as Your move is, not a grid of cards: a row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's mark and words, when and its pull request's facts on a second line in Muted, its pull request link, time and cost at the row's end (Running: what it builds now on the second line, its Tickets and Steps bar on a third). A row says its Standing by its mark and words, with no coloured edge. A row the window hides takes no room; the first row's Hairline is clipped by the ledger's edge */
+/* Done and Building: each one ledger on Paper, as Your move is, not a grid of cards: a row a Feature split by Hairlines, its id inline before its title and Logbook, its Standing's mark and words, when and its pull request's facts on a second line in Muted, its pull request link, time and cost at the row's end (Building: what it builds now on the second line, its Tickets and Steps bar on a third). A row says its Standing by its mark and words, with no coloured edge. A row the window hides takes no room; the first row's Hairline is clipped by the ledger's edge */
 .band:is([data-band="done"], [data-band="running"]) .lines { border-top: 1px solid var(--line); display: block; margin-top: var(--space-2); padding: 0; }
 .band:is([data-band="done"], [data-band="running"]) .lines > .empty { padding: var(--space-2) var(--space-1_5); }
 .band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { align-items: center; background: none; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); gap: var(--space-0_5) var(--space-4); grid-template-areas: "who clock" "now clock"; grid-template-columns: minmax(0, 1fr) auto; margin: 0; padding: 9px var(--space-1_5); }
@@ -47,7 +47,7 @@
 .band .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; }
 .band .entry.waiting, .band .entry.waiting:has(> .under) { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
 .band .clock { text-align: left; }
-/* what needs the person is read for its reason and its Answer, and what got done for what it is and where it went; their Tickets, and a finished run's cost by stage, are a click away, on the Board and in the drawer, so Done stays short enough that Running starts above the fold */
+/* what needs the person is read for its reason and its Answer, and what got done for what it is and where it went; their Tickets, and a finished run's cost by stage, are a click away, on the Board and in the drawer, so Done stays short enough that Building starts above the fold */
 .band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }
 .band .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
 .band .entry:has(.now > .mover.you) .who > b { padding-right: var(--space-10); }
@@ -61,7 +61,8 @@
 .entry[hidden], .band [hidden] { display: none; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: var(--space-1_5); width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.band .entry.merged .now .label::before { border-radius: 50%; }
+/* Merged's mark is the Mat's check, not the "you" disc; it follows the rule above, which it outranks at equal weight */
+.band .entry.merged .now .label::before { background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 /* Your move: flat rows, as Linear lists issues, in a few families of Cause, each a head of its icon on a tile of its hue, its name and its count pill in that hue, over its rows; each row leads with its own Cause's icon in the family's hue and says its Cause's label in that hue, so a long list reads as a few coloured groups before a word is read */
 .causes { display: grid; gap: var(--space-6); padding: var(--space-1_5) 0 0; }
 .causes:has(.yrow) { margin-top: var(--space-3); padding: 0; }
@@ -97,7 +98,7 @@
 .yrow[data-cause="tripwire"] .cico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2 14.5 13.5h-13Z'/%3E%3Cpath d='M8 6.5v3M8 11.5h.01'/%3E%3C/svg%3E"); }
 .yrow[data-cause="secretFound"] .cico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5.5' cy='10.5' r='3'/%3E%3Cpath d='m7.6 8.4 6-6M12 4l1.5 1.5M10.5 5.5l1.25 1.25'/%3E%3C/svg%3E"); }
 .yrow[data-cause="unknown"] .cico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='5.75' stroke-dasharray='2.2 2.3'/%3E%3C/svg%3E"); }
-/* Today's band heads: Your move takes Waiting on you's diamond, Done a tick, Running the Building mark's half ring, each on a tile of its hue */
+/* Today's band heads: Your move takes Waiting on you's diamond, Done a tick, Building the Building mark's half ring, each on a tile of its hue */
 .band[data-band="yours"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5 13.5 8 8 13.5 2.5 8Z' fill='black'/%3E%3C/svg%3E"); }
 .band[data-band="done"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m5.5 8.25 1.75 1.75 3.25-3.5'/%3E%3C/svg%3E"); }
 .band[data-band="running"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='5.5'/%3E%3Cpath d='M8 2.5a5.5 5.5 0 0 1 0 11Z' fill='black'/%3E%3C/svg%3E"); }

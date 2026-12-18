@@ -158,15 +158,15 @@ _Avoid_: re-run, backoff, Pause (the whole run waits in one)
 ### The page
 
 **Fleet**:
-The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Features still in play across every repo their run builds in on their own machine (a Feature whose latest Build opened its draft, or whose draft merged, is settled and has left it), one line per Feature on its repo's shelf with its Builds beneath, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
+The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Features still in play across every repo their run builds in on their own machine (a Feature whose latest Build opened its draft, or whose draft merged, is settled and has left it, as is one whose issue is closed on the Tracker, as completed or as not planned, once its latest Build Failed, was Handed back or Stopped; one still building or queued stays, so it can be Stopped, and one the page cannot tell is closed stays too), one line per Feature on its repo's shelf with its Builds beneath, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
 _Avoid_: fleet view, control room, dashboard, runs view
 
-**Need you**:
-The Fleet's count of its Features in play that want the person now, which its health strip shows beside Waiting on you's amber diamond and the sidebar shows as a plain number on its Fleet entry and its repos, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. So it differs from Your move's count only in that: it adds Stuck and Costly Builds and a Failed one of a Feature the page cannot place, and leaves out what the Fleet does not list (a Feature whose draft opened, or that has no Build on this machine).
-_Avoid_: needs attention, attention, problems, alerts
+**To look at**:
+The Fleet's count of its Features in play that want the person now, which its health strip shows beside Waiting on you's amber diamond and the sidebar shows as a plain number on its Fleet entry and its repos, and whose lines it washes and lists first: each that waits on the person as Today's Your move counts it (its Standing is Waiting on you, which a Stop or a Take over puts it in, or its pull request asks more of the person than a review), each whose latest Build Failed and is not back in the Queue or building, and each whose latest Build is Stuck or Costly. Where the page cannot place a Feature, a Failed, Handed back or Stopped Build counts. It is not the run header's "your move", which is the one count of what needs the person: to look at adds Stuck and Costly Builds and a Failed one of a Feature the page cannot place, and leaves out what the Fleet does not list (a Feature whose draft opened, whose issue is closed on the Tracker, or that has no Build on this machine). A closed Feature has left the Fleet, so it is not counted.
+_Avoid_: need you, needs attention, attention, problems, alerts
 
 **Standing**:
-Where a Feature stands in its life, as the page works it out from its Signals, its run and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. A Feature with needs info or needs a person whose pull request the Code host says is open stands in Pull request, not Waiting on you, and waits on the person there (docs/adr/0039).
+Where a Feature stands in its life, as the page works it out by one rule from its latest Build, its Signals and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat. A Feature with needs info or needs a person whose pull request the Code host says is open stands in Pull request, not Waiting on you, and waits on the person there (docs/adr/0039). The Fleet's phrase after a Standing, such as "it has the Go", says which part of the rule chose it; a Feature the rule places on no Mat reads Not on the Board, with why. A Build's state says how one piece of Nightjar's work ended, not where the Feature is.
 _Avoid_: status, stage, phase, column, state
 
 **Mat**:
@@ -174,11 +174,11 @@ One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Build
 _Avoid_: column, swimlane
 
 **Today**:
-The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and move, and its action), Running (the builds in flight and the Queue), and Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself).
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and move, and its action), Building (the builds in flight and the Queue), and Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself).
 _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 
 **Egg**:
-One Ticket's status mark on the Board: built, building, needs a person, or waiting.
+One Ticket's status mark on the Board: built, building, needs a person, or not started.
 _Avoid_: dot, pip, bar
 
 **Steps bar**:
@@ -380,7 +380,7 @@ The repo a run is started in, whose `factory.json` gives the run its Tracker, it
 _Avoid_: main repo, root repo, primary repo
 
 **Build**:
-One piece of a run's work on one Feature in one repo, in one Slot: its build from the Go, or a Pull-check fix, Conflict fix or Feedback round the run starts on its own. Its kind is what started it, so a Feedback round inside a build from the Go is part of that Build. Its Sessions and the decisions between them are in the Feature's Logbook. It is Queued, Building, Draft opened, Handed back (it ended with needs info or needs a person, or a person pushed to its branch first), Failed, Stopped (a person stopped it, from the Fleet or the terminal, and nothing else) or Paused (a Pause ended it); whether the draft was merged is the Feature's Standing, not the Build's. Throwing away a Ticket's or a round's work never ends a Build by itself. When more than one thing ends it, a fault makes it Failed, then a Stop makes it Stopped unless a draft opened or a fix pushed after it (a Review stopped with Ctrl-C still opens the draft), then the last of the others counts. A Build that started and never ended, with no live process holding it, is Failed until a run takes in its Stranded Feature, which makes it Handed back. A Feature has many Builds over its life, counted per repo. Not the run, which is the `nightjar` process that holds the Slots.
+One piece of a run's work on one Feature in one repo, in one Slot: its build from the Go, or a Pull-check fix, Conflict fix or Feedback round the run starts on its own. Its kind is what started it, so a Feedback round inside a build from the Go is part of that Build. Its Sessions and the decisions between them are in the Feature's Logbook. It is Queued, Building, Draft opened, Handed back (it ended with needs info or needs a person, or a person pushed to its branch first), Failed, Stopped (a person stopped it, from the Fleet or the terminal, and nothing else) or Paused (a Pause ended it); whether the draft was merged is the Feature's Standing, not the Build's. Throwing away a Ticket's or a round's work never ends a Build by itself. When more than one thing ends it, a fault makes it Failed, then a Stop makes it Stopped unless a draft opened or a fix pushed after it (a Review stopped with Ctrl-C still opens the draft), then the last of the others counts. A Build that started and never ended, with no live process holding it, is Failed until a run takes in its Stranded Feature, which makes it Handed back. A Feature has many Builds over its life, counted per repo. On `nightjar ui`, each card of a Feature with a Build says its latest one on a **Last Build** line, its mark and state, linked to that Build in the Logbook. Not the run, which is the `nightjar` process that holds the Slots.
 _Avoid_: run, attempt, job, agent run, retry
 
 **Stuck**:

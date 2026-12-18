@@ -4,7 +4,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 ## Before you start
 
-- [Install](install.md) is done: `nightjar --version` prints a version.
+- [Install](install.md) is done: [`nightjar --version`](reference/cli.md#nightjar---help) prints a version.
 - You are in a git checkout whose `origin` is on GitHub or Azure DevOps, and you may create issues there.
 - You have a command that checks your repo, such as `npm test` or `make check`, and it passes on a clean checkout.
 
@@ -35,7 +35,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 7. **Give the Go.** `init` prints a link to the new Feature. Open it on GitHub and:
    - assign it to yourself;
-   - add the label `factory-go`.
+   - add the label [`factory-go`](reference/signals.md#factory-go).
 
    `init` waits, and notices within a few seconds.
 
@@ -54,7 +54,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 ## What you'll see
 
-- A new branch, `factory/<id>-<title>` (`branchPrefix` in `factory.json` changes the prefix), with one commit.
+- A new branch, `factory/<id>-<title>` ([`branchPrefix`](reference/factory-json.md#branchprefix) in `factory.json` changes the prefix), with one commit.
 - A **draft** pull request that closes the Feature's issue when merged, once every Ticket is built and the check passes.
 - A **Status note** comment on the Feature, saying what happened.
 
@@ -62,7 +62,7 @@ Nightjar worked in its own folder under `~/.nightjar/worktrees/`. Your checkout 
 
 ## If you stop halfway
 
-Pressing Ctrl-C while `init` waits for the Go is fine. The Feature stays as it is. Give it the Go later and run `nightjar --once`.
+Pressing Ctrl-C while `init` waits for the Go is fine. The Feature stays as it is. Give it the Go later and run [`nightjar --once`](reference/cli.md#nightjar-build).
 
 ## On Azure DevOps
 

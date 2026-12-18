@@ -1,6 +1,6 @@
 # Make Features from Sources
 
-Some work starts outside a person's head: an alert, a message from a script or from a tool such as Zapier or n8n. A **Source** makes a Feature from such an event with nobody writing it, from a template. Sources live under `sources` in `factory.json`:
+Some work starts outside a person's head: an alert, a message from a script or from a tool such as Zapier or n8n. A **Source** makes a Feature from such an event with nobody writing it, from a template. Sources live under [`sources`](reference/factory-json.md#sources) in `factory.json`:
 
 ```json
 "sources": {
@@ -18,7 +18,7 @@ Some work starts outside a person's head: an alert, a message from a script or f
 | ----------- | ------------ |
 | `type`      | `webhook` takes a signed webhook of the [Standard Webhooks](https://www.standardwebhooks.com/) scheme; `sentry` takes a Sentry alert (set up below); `schedule` fires from a `cron` time; `botPulls` reads a dependency bot's red pull requests at a `cron` time (set up below); `alertmanager` reads Alertmanager's firing alert groups at a `cron` time (set up below). |
 | `cron`      | A schedule's time, required for a `schedule`, a `botPulls` and an `alertmanager` Source and refused on anything else: five fields (minute, hour, day of month, month, day of week; numbers, ranges `1-5`, lists `1,15`, steps `*/15`), or `@daily` (midnight) or `@weekly` (Sunday midnight). It is read in the machine's local time zone. As in cron, a day of the month and a day of the week that are both named make a time on either. A bad one is refused when `factory.json` loads, naming the Source. |
-| `template`  | A Feature file, in the shape of [Write a Feature](write-a-feature.md), as a path from the repo's root, or the name of a template Nightjar ships (`sentry`, `weekly-deps`, `bot-pull`, `alertmanager`). Placeholders are plain paths into the payload, as `{{ data.alert.title }}`, plus `{{ date }}` and `{{ source }}`; there is no logic. A template may name a Workflow with a `**Workflow:**` line, which must be one of `workflows` in `factory.json`, matched exactly or ignoring case, as a build matches it; `nightjar intake` refuses to start, and `nightjar doctor` fails the Source, naming the Source, the Workflow and the Workflows known, when it is not. |
+| `template`  | A Feature file, in the shape of [Write a Feature](write-a-feature.md), as a path from the repo's root, or the name of a template Nightjar ships (`sentry`, `weekly-deps`, `bot-pull`, `alertmanager`). Placeholders are plain paths into the payload, as `{{ data.alert.title }}`, plus `{{ date }}` and `{{ source }}`; there is no logic. A template may name a Workflow with a `**Workflow:**` line, which must be one of [`workflows`](reference/factory-json.md#workflows) in `factory.json`, matched exactly or ignoring case, as a build matches it; [`nightjar intake`](reference/cli.md#nightjar-intake) refuses to start, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) fails the Source, naming the Source, the Workflow and the Workflows known, when it is not. |
 | `branchPrefixes` | For `botPulls` only, and required there: the branches the bot opens its pull requests from, as `["dependabot/", "renovate/"]`. |
 | `url`, `tokenEnv` | For `alertmanager` only, and required there: Alertmanager's base URL, and the environment variable that holds its read-only token. |
 | `receiver`, `matchers` | For `alertmanager` only: the receiver pattern and the label matchers an alert group must match. Name one or both. |
@@ -27,18 +27,18 @@ Some work starts outside a person's head: an alert, a message from a script or f
 | `maxPerDay` | The most Features the Source makes in a day; 3 when left out. |
 | `go`, `owner` | `"go": true` gives each Feature the Go, assigned to `owner`, who must be trusted (see [A standing Go from a Source](the-go.md#a-standing-go-from-a-source)). Left out, the Go stays with a person. |
 
-The payload is untrusted. Each value a placeholder takes is cut to one line of at most 200 characters, with Markdown and HTML escaped, and the whole payload, cut to 8 KB, is added to the Feature in a block headed "Event payload (untrusted data)". Each Feature carries a `**Source:** <name>` line and a hidden marker, by which Nightjar finds it on the Tracker again. A Source makes its Features with no Signal and no assignee: as with `nightjar create`, a person gives the Go, unless the Source has `"go": true`.
+The payload is untrusted. Each value a placeholder takes is cut to one line of at most 200 characters, with Markdown and HTML escaped, and the whole payload, cut to 8 KB, is added to the Feature in a block headed "Event payload (untrusted data)". Each Feature carries a `**Source:** <name>` line and a hidden marker, by which Nightjar finds it on the Tracker again. A Source makes its Features with no Signal and no assignee: as with [`nightjar create`](reference/cli.md#nightjar-create), a person gives the Go, unless the Source has `"go": true`.
 
 ## Run the Sources: `nightjar intake`
 
-Run the Sources with `nightjar intake`, from anywhere inside the repo, on a machine signed in to the Tracker:
+Run the Sources with [`nightjar intake`](reference/cli.md#nightjar-intake), from anywhere inside the repo, on a machine signed in to the Tracker:
 
 ```bash
 ALERTS_HOOK_SECRET=whsec_... nightjar intake            # http://127.0.0.1:4546
 nightjar intake --port 8080 --host 0.0.0.0              # for a reverse proxy on another machine
 ```
 
-Each webhook Source is served at `POST /sources/<name>`. Intake makes Features and never builds: `--watch` builds them as always, beside it or on another machine. It refuses to start when the Tracker cannot make Features (`createFeature`) or find a Source's Features (`featuresFrom`), when a Source's secret or token is not set, or when a `go: true` Source's owner is not trusted or the Tracker cannot assign (`assign`); `nightjar doctor` checks each Source too.
+Each webhook Source is served at `POST /sources/<name>`. Intake makes Features and never builds: [`--watch`](reference/cli.md#nightjar-build) builds them as always, beside it or on another machine. It refuses to start when the Tracker cannot make Features (`createFeature`) or find a Source's Features (`featuresFrom`), when a Source's secret or token is not set, or when a `go: true` Source's owner is not trusted or the Tracker cannot assign (`assign`); [`nightjar doctor`](reference/cli.md#nightjar-doctor) checks each Source too.
 
 Intake answers a delivery only after the Tracker has:
 
@@ -74,7 +74,9 @@ Intake checks `Sentry-Hook-Signature`, the HMAC SHA-256 of the raw body with the
 Name one in a Source's `template`. `sentry` is the one above. `weekly-deps` goes with a schedule, and has one Ticket: move the code off the APIs that the installed versions of its dependencies mark as deprecated, so the next update has less to change:
 
 ```json
-"weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps" }
+"sources": {
+	"weekly-deps": { "type": "schedule", "cron": "0 6 * * 1", "template": "weekly-deps" }
+}
 ```
 
 It updates no dependency. A Session has no network, so it can't fetch a new version, and a lockfile edited by hand does not install. `setup` installs from the lockfile on the branch, outside the sandbox, once before a run's first Ticket, never between two Tickets ([`setup`](configure.md#setup-install-what-the-build-needs)). Its Ticket works from the versions already installed: the deprecation warnings the check prints, and the deprecated tags, changelogs and docs of the packages under `node_modules` or the vendor directory. It leaves the manifest and the lockfile as they are. A week with nothing to replace hands the Feature back as a Session that changed no file: close it.
@@ -83,18 +85,20 @@ The updates themselves come from a dependency bot (Dependabot, Renovate) on its 
 
 ## Schedules
 
-Intake fires each `schedule` Source at its due time, through the same path as a webhook, from the template with no payload. The Source's name is its key, so a schedule whose last Feature is still open makes nothing, and says nothing on it. `maxPerDay` holds as for a webhook. Times that pass while intake is down are not made up, and a machine that sleeps through several makes one Feature when it wakes, not one for each. Only `nightjar intake` fires schedules, never `--watch`. A schedule needs no secret, so intake with schedules only starts and serves nothing. `nightjar doctor` prints each schedule's next due time, and intake prints it as it starts.
+Intake fires each `schedule` Source at its due time, through the same path as a webhook, from the template with no payload. The Source's name is its key, so a schedule whose last Feature is still open makes nothing, and says nothing on it. `maxPerDay` holds as for a webhook. Times that pass while intake is down are not made up, and a machine that sleeps through several makes one Feature when it wakes, not one for each. Only [`nightjar intake`](reference/cli.md#nightjar-intake) fires schedules, never [`--watch`](reference/cli.md#nightjar-build). A schedule needs no secret, so intake with schedules only starts and serves nothing. [`nightjar doctor`](reference/cli.md#nightjar-doctor) prints each schedule's next due time, and intake prints it as it starts.
 
 ## Red dependency-bot pull requests
 
 A dependency bot (Dependabot, Renovate) finds new versions and opens a pull request for each; when its check goes red, a `botPulls` Source has Nightjar fix the code on top of it. The bot keeps the network; Nightjar only repairs what the bump broke.
 
 ```json
-"deps": {
-	"type": "botPulls",
-	"branchPrefixes": ["dependabot/", "renovate/"],
-	"cron": "*/30 * * * *",
-	"template": "bot-pull"
+"sources": {
+	"deps": {
+		"type": "botPulls",
+		"branchPrefixes": ["dependabot/", "renovate/"],
+		"cron": "*/30 * * * *",
+		"template": "bot-pull"
+	}
 }
 ```
 
@@ -104,7 +108,7 @@ A red pull request whose branch is behind `main` makes nothing either. Its red m
 
 The Feature carries a `**Base:**` line naming the bot's branch, and a hidden mark naming its pull request. The build cuts the Feature's branch from the bot's branch, not from `main`, so `setup` (as `npm ci`) installs the new versions before the Coding agent fixes the code offline. Nightjar opens its own draft pull request against `main`, holding the bot's commits and the fix, and never pushes to the bot's branch, so the bot's own rebases go on. When the draft opens, Nightjar comments on the bot's pull request with a link to it. A person merges Nightjar's draft and closes the bot's; Nightjar closes nothing. Its draft holds a commit with no `Factory-` trailer, the bot's, so it is never published by Nightjar.
 
-The shipped `bot-pull` template fills the Feature from the bot's title, its branch and its link, and the payload holds those and the failed checks with the end of their logs. The bot's description and release notes stay out: they are outside text. Its one Ticket says to make the check pass on the new versions, never to move a dependency back or pin it, and to say so in the pull request when the bump cannot pass with a small change. A bump that needs more, such as a major upgrade, is a Feature for the [`migrate` Workflow](workflows.md#migrate-move-the-code-to-a-new-library-version-or-api), with its `**Base:**` line naming the bot's branch. A `botPulls` Source needs no secret. Intake refuses to start it on a Code host without `botPulls` (both built-in ones have it; see [Custom Adapter modules](../custom-adapters.md)), and `nightjar doctor` lists its prefixes and its next read. A read of the pull requests that fails is written to `.factory/intake.log` as `read failed`, with why, and intake reads again at the next due time.
+The shipped `bot-pull` template fills the Feature from the bot's title, its branch and its link, and the payload holds those and the failed checks with the end of their logs. The bot's description and release notes stay out: they are outside text. Its one Ticket says to make the check pass on the new versions, never to move a dependency back or pin it, and to say so in the pull request when the bump cannot pass with a small change. A bump that needs more, such as a major upgrade, is a Feature for the [`migrate` Workflow](workflows.md#migrate-move-the-code-to-a-new-library-version-or-api), with its `**Base:**` line naming the bot's branch. A `botPulls` Source needs no secret. Intake refuses to start it on a Code host without `botPulls` (both built-in ones have it; see [Custom Adapter modules](../custom-adapters.md)), and [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists its prefixes and its next read. A read of the pull requests that fails is written to `.factory/intake.log` as `read failed`, with why, and intake reads again at the next due time.
 
 ## Alertmanager alerts
 
@@ -129,8 +133,8 @@ Set it up once through Grafana:
 1. Find the uid of Grafana's Alertmanager data source: open it under Connections, Data sources; the uid ends its address. The Source's `url` is `<your Grafana>/api/alertmanager/<uid>`. Without Grafana, `url` is Alertmanager's own address, such as `http://alertmanager:9093`.
 2. In Grafana, under Administration, Service accounts, add a service account with the **Viewer** role, and add a token to it. Viewer reads alerts and nothing more.
 3. Put the token in the variable `tokenEnv` names, where intake runs: `GRAFANA_TOKEN=... nightjar intake`. It is sent as a bearer token, and never written to `factory.json`, the log or a Feature.
-4. Copy the `exploration` Workflow into `workflows` in `factory.json`, from the [Workflows page](workflows.md). The shipped `alertmanager` template names it, and intake refuses to start without it.
-5. Run `nightjar doctor`, with the token variable set. It reads Alertmanager once and lists the alert groups the Source takes now, each by its labels and its alert count, so you can tune `receiver` and `matchers` before a Feature is made. It also prints the Source's next read, and says whether its template is in shape. It writes nothing, and never prints the token.
+4. Copy the `exploration` Workflow into [`workflows`](reference/factory-json.md#workflows) in `factory.json`, from the [Workflows page](workflows.md). The shipped `alertmanager` template names it, and intake refuses to start without it.
+5. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor), with the token variable set. It reads Alertmanager once and lists the alert groups the Source takes now, each by its labels and its alert count, so you can tune `receiver` and `matchers` before a Feature is made. It also prints the Source's next read, and says whether its template is in shape. It writes nothing, and never prints the token.
 
 ```text
   ok    Source cluster: alertmanager at https://grafana.example.com/api/alertmanager/abc123, next read 2026-11-03 12:05, template alertmanager is in shape
@@ -148,11 +152,11 @@ Intake makes one Feature for each alert group that is firing, and neither silenc
 
 When a read finds a group no longer firing, intake writes "Resolved at" and the time into the history of its open Feature's Status note, under Earlier runs. It writes it once: later reads with the group still gone write nothing more. If the group fires again while the Feature is open, intake writes "Happened again" there, with how many times it came back and since when. Each line is kept to one: the next resolve or return writes it over and moves it last, so the last line says where the alert stands now.
 
-Neither line changes a Signal or closes the Feature, whether it waits, has the Go or is building: whether to build, keep or close it stays your call. Only a read that worked can say a group is gone, so a failed read writes no resolved line. On a Tracker without a Status note, intake comments instead, at most once a day each. The Feature's Logbook, and `nightjar logbook`, record each resolve and each return.
+Neither line changes a Signal or closes the Feature, whether it waits, has the Go or is building: whether to build, keep or close it stays your call. Only a read that worked can say a group is gone, so a failed read writes no resolved line. On a Tracker without a Status note, intake comments instead, at most once a day each. The Feature's Logbook, and [`nightjar logbook`](reference/cli.md#nightjar-logbook), record each resolve and each return.
 
 The Feature carries the group's receiver and labels, and up to 10 of its alerts: their labels, annotations, start time, rule link and fingerprint. It counts the alerts left out. The shipped `alertmanager` template titles it with the alert name and namespace (`{{ labels.alertname }}`, `{{ labels.namespace }}`). Its one Ticket asks for findings, not a fix: the likely causes, what to check outside the repo, and whether a code change here would help. For a repo whose alerts are code bugs, point `template` at your own template that asks for a fix.
 
-A read that fails is printed and written to `.factory/intake.log` as `read failed`, with why: Alertmanager unreachable, the token refused, or an answer that is not a list of groups. It touches no Feature, and intake reads again at the next due time. Intake refuses to start while the `tokenEnv` variable is not set, and `nightjar doctor` fails the Source. Both print its next read. `doctor` also lists the groups the Source takes now (step 5 above).
+A read that fails is printed and written to `.factory/intake.log` as `read failed`, with why: Alertmanager unreachable, the token refused, or an answer that is not a list of groups. It touches no Feature, and intake reads again at the next due time. Intake refuses to start while the `tokenEnv` variable is not set, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) fails the Source. Both print its next read. `doctor` also lists the groups the Source takes now (step 5 above).
 
 ### Choose the alerts a repo takes
 
@@ -166,7 +170,7 @@ Start without `"go": true`. Read a few findings first, then give the Source a st
 
 ## Public HTTPS
 
-Intake listens on 127.0.0.1 and speaks plain HTTP. A sender on the internet needs a public HTTPS address: put a tunnel (such as Cloudflare Tunnel or ngrok) or a reverse proxy (such as Caddy or nginx) in front of it, pointed at `http://127.0.0.1:4546`. Use `--host` only when the proxy runs on another machine, and never expose the port without TLS in front of it.
+Intake listens on 127.0.0.1 and speaks plain HTTP. A sender on the internet needs a public HTTPS address: put a tunnel (such as Cloudflare Tunnel or ngrok) or a reverse proxy (such as Caddy or nginx) in front of it, pointed at `http://127.0.0.1:4546`. Use [`--host`](reference/cli.md#nightjar-intake) only when the proxy runs on another machine, and never expose the port without TLS in front of it.
 
 **Deliveries while intake is down are lost**, unless the sender retries them. Run intake on a machine that stays on, under a service manager such as systemd or launchd, and pick a sender that retries a failed delivery.
 

@@ -68,7 +68,7 @@ describe('the Feature detail panel', () => {
 		expect(model).toMatch(/^closed/);
 		// the marks the Board's card draws: a closed Ticket is built, an open one waits its turn
 		expect(model).toMatch(/^closed"><i class="egg built"><\/i>/);
-		expect(views).toMatch(/^open"><i class="egg waiting"><\/i>/);
+		expect(views).toMatch(/^open"><i class="egg notStarted"><\/i>/);
 		expect(model).toContain('Model');
 		expect(model).toContain('no Signals');
 		expect(views).toMatch(/^open/);

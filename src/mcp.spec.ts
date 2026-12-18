@@ -180,6 +180,8 @@ describe('give_go and take_over', () => {
 		const again = new FakeTracker().add({ id: '6', title: 'Six' });
 		const a = await signalAction(depsWith(again, { codeHost: merged }), 'takeOver', '6');
 		expect(a).toMatchObject({ isError: true });
+		// the merge stands the Feature in Merged, where the Fleet offers nothing
+		expect(a.text).toContain('the Feature is not in a state this is offered on now');
 		expect(again.items.get('6')?.signals).toEqual([]);
 	});
 

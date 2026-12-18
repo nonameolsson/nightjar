@@ -1,5 +1,22 @@
 // The Handbook's sidebar (src/ui-handbook.ts): its Contents shown where the window is wide and a button that opens them as a sheet where it is not, the open Article's group brought into the Contents' view, the section being read marked as the Article scrolls, a long list of sections cut to its first eight, and Search, the docs site's own (src/handbook/search.ts, its values written ahead of this script), which / and Cmd/Ctrl+K open. A block of its own, so nothing here meets the shell script's names in the page's one scope.
 {
+	// moved addresses (src/ui-handbook.ts): on to where the address's anchor went, from a gone Article's page or an Article whose heading moved; a gone Article's page sends any other anchor to its own target
+	const moved = document.querySelector<HTMLElement>('[data-moved-to], [data-moved-anchors]');
+	if (moved !== null) {
+		const parsed: unknown = JSON.parse(moved.dataset.movedAnchors ?? '{}');
+		const anchors = new Map(
+			Object.entries(typeof parsed === 'object' && parsed !== null ? parsed : {}).filter(
+				(e): e is [string, string] => typeof e[1] === 'string'
+			)
+		);
+		const to = moved.dataset.movedTo;
+		const go = () => {
+			const there = anchors.get(decodeURIComponent(location.hash.slice(1))) ?? to;
+			if (there !== undefined) location.replace(there);
+		};
+		go();
+		if (to === undefined) addEventListener('hashchange', go);
+	}
 	const toc = document.querySelector<HTMLDetailsElement>('details.hb-toc');
 	const narrow = matchMedia('(max-width: 1099px)');
 	const main = document.getElementById('scroll');

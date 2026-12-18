@@ -109,7 +109,9 @@ const GREEN = { pending: false, failed: [] };
 
 // the Standing the track marks as where the Feature is
 const here = (drawer: string) =>
-	/<li class="here" aria-current="step"><i class="tm"><\/i>([^<]*)<span/.exec(drawer)?.[1];
+	/<li class="here(?: merged)?" aria-current="step"><i class="tm"><\/i>([^<]*)<span/.exec(
+		drawer
+	)?.[1];
 
 // the words of the Standings the track marks as passed, and as ahead, in order
 const marked = (drawer: string, place: 'passed' | 'ahead') => {
@@ -171,6 +173,9 @@ describe('the drawer of each Feature', () => {
 		// nothing is left to do for a merged one
 		const merged = drawerOf(html, '9');
 		expect(here(merged)).toBe('Merged');
+		// its current step is Merged's bare check, not the accent diamond every other Standing's current step wears
+		expect(merged).toContain('<li class="here merged" aria-current="step">');
+		for (const [id] of cases) expect(drawerOf(html, id), id).not.toContain('class="here merged"');
 		expect(merged).toContain('<p class="mover done">Nothing left to do</p>');
 		expect(merged).not.toContain('Your move');
 		expect(merged).not.toContain("Nightjar's move");

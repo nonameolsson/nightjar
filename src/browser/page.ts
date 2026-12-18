@@ -27,7 +27,7 @@ function swapCounts(markup: string) {
 			if (option.dataset.sideOpt === key)
 				option.textContent =
 					(option.textContent ?? '').split(' (', 1).join('') +
-					(Number(next.dataset.need) > 0 ? ' (' + String(next.dataset.need) + ' need you)' : '');
+					(Number(next.dataset.look) > 0 ? ' (' + String(next.dataset.look) + ' to look at)' : '');
 	}
 }
 // whether the top bar's row runs on past its left or right edge, which fades it on that side (a mask, as the Workflow map's region has)
@@ -131,13 +131,15 @@ function compareRows(
 // the page's own markup carries these; a stand-in element without them is left alone
 const attr = (el: Element | null | undefined, name: string, value: string) =>
 	el && el.setAttribute && el.setAttribute(name, value);
-// whether a row's Feature ended as the outcome says: completed is a draft pull request opened, so the row stands in Pull request or Merged
+// whether a row's Feature ended as the outcome says. The outcomes are Build words, so a row that names its latest Build (`data-lstate`, the state its Last Build cell says) is held to that word: the filter never hides a row whose Last Build reads Handed back, nor shows one that reads Failed under Handed back. A row with no Build to name (a Feature of another repo) falls back to its Standing: Draft opened is a draft pull request opened, so the row stands in Pull request or Merged.
 function outcomeOf(row: HTMLElement, outcome: string) {
 	const d = row.dataset;
-	if (outcome === 'completed') return (d.state === 'pull' || d.state === 'merged') && !d.failed;
+	if (outcome === 'any') return true;
+	// the outcome's key is the Build state's own name
+	if (d.lstate !== undefined) return d.lstate === outcome;
+	if (outcome === 'draftOpened') return (d.state === 'pull' || d.state === 'merged') && !d.failed;
 	if (outcome === 'failed') return !!d.failed;
-	// needs a person: every Feature in the person's move, as the run header counts it, handed back or asked more of in Pull request too
-	if (outcome === 'waiting') return d.yours === 'true';
+	if (outcome === 'handedBack') return d.state === 'waiting' || d.yours === 'true';
 	return true;
 }
 function applyTable() {
@@ -727,7 +729,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'mat',
 			'gfold'
 		].find((k) => data[k]) ||
-		['fall', 'fneed'].find((k) => data[k] !== undefined) ||
+		['fall', 'flook'].find((k) => data[k] !== undefined) ||
 		(was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? (was ? was.getAttribute('href') : null) : data[key]);
 	// links can share an href, so remember which of them had focus
