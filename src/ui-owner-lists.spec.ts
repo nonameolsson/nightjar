@@ -96,7 +96,7 @@ describe('the page over the owner’s repos', () => {
 		expect(
 			github.calls.filter((c) => c.method === 'GET' && c.path === 'issues').length
 		).toBeGreaterThan(0);
-		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		expect(github.writes()).toEqual([]);
 	});
 
 	it('names the repo of a Feature that lives outside the Home repo in Muted after its title, on every list', async () => {

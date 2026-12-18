@@ -1079,7 +1079,9 @@ describe('GitHubCodeHost keeps what it read of a pull request that has not chang
 		await open('factory/2-b', 'c2');
 		const from = github.calls.length;
 		await host.nightjarDrafts();
-		expect(github.calls.slice(from).filter((c) => c.path === 'graphql')).toHaveLength(1);
+		expect(
+			github.calls.slice(from).filter((c) => String(c.fields.query).includes('pullRequests('))
+		).toHaveLength(1);
 	});
 
 	it('reads a draft again once someone comments on it', async () => {
@@ -1087,9 +1089,14 @@ describe('GitHubCodeHost keeps what it read of a pull request that has not chang
 		const pull = await open('factory/1-a', 'c1');
 		await host.nightjarDrafts();
 		github.say(pull.id, 'bea', 'Why this change?');
-		const { got, paths } = await asked(() => host.nightjarDrafts());
+		const from = github.calls.length;
+		const { got } = await asked(() => host.nightjarDrafts());
 		expect(got[0]?.personEngaged).toBe(true);
-		expect(paths).toContain(`repos/o/r/issues/${String(pull.id)}/comments`);
+		expect(
+			github.calls
+				.slice(from)
+				.some((c) => String(c.fields.query).includes(`pullRequest(number: ${String(pull.id)})`))
+		).toBe(true);
 	});
 
 	it('reads the checks again on the next listing once a pending one finishes', async () => {
@@ -1584,5 +1591,107 @@ describe('GitHubCodeHost.commitChecks', () => {
 			noGit
 		);
 		await expect(host.commitChecks(COMMIT)).rejects.toThrow(GitHubFailure);
+	});
+});
+
+describe('GitHubCodeHost reads its stale pull requests in one GraphQL query', () => {
+	const BOT = 'nightjar-ann[bot]';
+	// three drafts: #1 with two commits, Bob's request for changes and a red Actions job; #2 with a comment by Bea, a red commit status and a pending check; #3 with a request for changes by a bot, whose login GraphQL gives without [bot], and a red check of another app
+	const world = (refuse: boolean) => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.grant('bob', 'write');
+		const gh: GhRunner = (args, env) =>
+			refuse && args.some((a) => a.includes('fragment P on PullRequest'))
+				? Promise.resolve(failed('gh: Something went wrong (HTTP 502)'))
+				: github.gh(args, env);
+		const host = new GitHubCodeHost('o/r', gh, noGit);
+		const open = async (n: number, commits: number) => {
+			const head = `factory/${String(n)}-x`;
+			const shas = Array.from({ length: commits }, (_, i) => `c${String(n)}${String(i)}`);
+			github.pushed(
+				head,
+				shas.at(-1) ?? '',
+				shas.map((sha) => ({ sha, message: `Commit ${sha}\n\nNightjar-Ticket: #${String(n)}` }))
+			);
+			const pull = await host.createDraft({
+				title: `F${String(n)}`,
+				head,
+				base: 'main',
+				body: 'b'
+			});
+			return { pull, sha: shas.at(-1) ?? '' };
+		};
+		return { github, host, open };
+	};
+	const read = async (refuse: boolean) => {
+		const { github, host, open } = world(refuse);
+		const one = await open(1, 2);
+		github.review(one.pull.id, { login: 'bob', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
+		github.actionsJob(one.sha, {
+			name: 'test',
+			workflow: 'CI',
+			conclusion: 'failure',
+			steps: [{ name: 'Run tests', conclusion: 'failure' }],
+			log: 'line\nFAIL x'
+		});
+		const two = await open(2, 1);
+		github.say(two.pull.id, 'bea', 'Why this?');
+		github.commitStatus(two.sha, { context: 'ci/legacy', state: 'failure', description: 'Broke.' });
+		github.checkRun(two.sha, { name: 'slow', status: 'in_progress', app: 'other' });
+		const three = await open(3, 1);
+		github.review(three.pull.id, { login: BOT, body: 'Mine.', state: 'CHANGES_REQUESTED' });
+		github.checkRun(three.sha, {
+			name: 'lint',
+			conclusion: 'failure',
+			app: 'other',
+			output: { title: 'Lint', summary: '2 errors' }
+		});
+		const from = github.calls.length;
+		const open_ = await host.openPulls('factory/');
+		const drafts = await host.nightjarDrafts({ commits: true });
+		return { open_, drafts, calls: github.calls.slice(from) };
+	};
+
+	it('says of each what reading it alone says', async () => {
+		const batched = await read(false);
+		const alone = await read(true);
+		expect(batched.open_).toEqual(alone.open_);
+		expect(batched.drafts).toEqual(alone.drafts);
+		expect(
+			batched.drafts.map((d) => [d.personEngaged, d.checks.pending, d.checks.failed.length])
+		).toEqual([
+			[true, false, 1],
+			[true, true, 1],
+			[true, false, 1]
+		]);
+	});
+
+	it('reads them in two queries, and alone only a failed Actions job and whether each author may write', async () => {
+		const { calls } = await read(false);
+		const rest = calls.filter((c) => c.path !== 'graphql').map((c) => c.path);
+		expect(
+			rest.filter((p) => !p.startsWith('repos/o/r/pulls?') && p !== 'repos/o/r/pulls')
+		).toEqual([
+			'repos/o/r/collaborators/bob/permission',
+			'user',
+			'repos/o/r/collaborators/nightjar-ann%5Bbot%5D/permission',
+			'repos/o/r/actions/jobs/2',
+			'repos/o/r/actions/jobs/2/logs'
+		]);
+		expect(
+			calls.filter((c) => String(c.fields.query).includes('fragment P on PullRequest'))
+		).toHaveLength(2);
+	});
+
+	it("counts only the newest run of a check run again, as REST's filter=latest does", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit);
+		github.pushed('factory/1-x', 'c1');
+		await host.createDraft({ title: 'F', head: 'factory/1-x', base: 'main', body: 'b' });
+		github.checkRun('c1', { name: 'test', conclusion: 'failure', app: 'other' });
+		github.checkRun('c1', { name: 'test', conclusion: 'success', app: 'other' });
+		const [draft] = await host.nightjarDrafts();
+		expect(draft?.checks.failed).toEqual([]);
+		expect(draft?.checkCount).toBe(1);
 	});
 });

@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
+
+`nightjar ui` now reads GitHub in about the same few calls each minute, however many Features and pull requests it shows.
+
+It reads the Status notes, the Features a run left, the Tickets of all your Features and the Features they wait on in a few GraphQL queries, not one call per Feature. After pushes, it reads the commits, reviews, comments and checks of every changed pull request in one query too. It reads who is signed in once. A custom Tracker can do the same with the optional `readMany` method.
+
 ## 2026-12-18 — Improved — One gh limit for the whole machine
 
 Run `nightjar --watch` and `nightjar ui` side by side, and they share one limit on `gh` calls.
