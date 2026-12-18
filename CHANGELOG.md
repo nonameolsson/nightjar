@@ -4,7 +4,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 ## 2026-12-17 — Added — A Learn section in the docs
 
-Learn how to cut work into Features and Tickets, how Signals steer a build, and what one build does, in a new Learn section of the docs.
+A new Learn section of the docs shows how to cut work into Features and Tickets, how Signals steer a build, and what it does.
 
 Start with Features and Tickets under Learn on the docs site, then Signals and the Go, which follows one Feature's Signals from the Go to its draft. One build, start to finish follows the sandbox, the check, fix rounds and the commits to the draft pull request, and says what the Status note on a Feature holds. Each term they explain, such as Feature, Ticket, Signal, Session and Status note, now links to them from Words. Write a Feature, The Go, Run it, Configure and The draft pull request point to them for the ideas.
 
