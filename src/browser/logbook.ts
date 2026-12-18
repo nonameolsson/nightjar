@@ -8,6 +8,117 @@ function tick() {
 		if (since !== undefined) t.textContent = elapsed(now - Date.parse(since));
 	}
 }
+// Motion on the Logbook map (DESIGN.md's Quiet Motion Rule). It runs only on a change a live event brings, never on a load: `lbFxSnap` is taken before the new markup goes in, and `lbFxPlay` compares after. Only transform and opacity move, so no layout does; under reduced motion each is a fade.
+const lbFxMarks = '.lb-done, .lb-yours, .lb-loop, .lb-failed, .lb-cross';
+const lbFxEase = 'cubic-bezier(0.16, 1, 0.3, 1)';
+const lbFxLayout = 'cubic-bezier(0.2, 0, 0, 1)';
+interface LbFxSnap {
+	readonly marks: ReadonlySet<string>;
+	readonly here: DOMRect | null;
+}
+// where a mark sits on the map: the ids of the groups round it, and its place among the marks of that shape there
+function lbFxKeys(map: Element): Map<Element, string> {
+	const seen = new Map<string, number>();
+	const keys = new Map<Element, string>();
+	for (const m of map.querySelectorAll(lbFxMarks)) {
+		const path: string[] = [];
+		for (let e: Element | null = m.parentElement; e && e !== map; e = e.parentElement) {
+			for (const a of ['data-round', 'data-fix', 'data-axis', 'href', 'data-box'])
+				if (e.hasAttribute(a)) path.push(a + '=' + (e.getAttribute(a) ?? ''));
+		}
+		const base = path.join('/') + '|' + (m.getAttribute('class') ?? '');
+		const at = seen.get(base) ?? 0;
+		seen.set(base, at + 1);
+		keys.set(m, base + '|' + String(at));
+	}
+	return keys;
+}
+function lbFxSnap(): LbFxSnap | null {
+	const map = panels.querySelector('.wm-svg');
+	if (!map) return null;
+	return {
+		marks: new Set(lbFxKeys(map).values()),
+		here: map.querySelector('.wm-run')?.getBoundingClientRect() ?? null
+	};
+}
+function lbFxPlay(was: LbFxSnap | null) {
+	const map = panels.querySelector('.wm-svg');
+	if (!was || !map || typeof map.animate !== 'function') return;
+	const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const fade = (el: Element) =>
+		el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
+	// a ring that opens round a mark once and goes
+	const ring = (m: Element, tone: 'done' | 'ask', ms: number) => {
+		const r = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+		r.setAttribute('class', tone === 'done' ? 'lb-ring lb-ring-done' : 'lb-ring lb-ring-ask');
+		if (m instanceof SVGGraphicsElement) {
+			const b = m.getBBox();
+			r.setAttribute('cx', String(b.x + b.width / 2));
+			r.setAttribute('cy', String(b.y + b.height / 2));
+			r.setAttribute('r', String(Math.max(b.width, b.height) / 2 + 1));
+		}
+		m.parentNode?.insertBefore(r, m.nextSibling);
+		const a = r.animate(
+			[
+				{ opacity: 0.7, transform: 'scale(1)' },
+				{ opacity: 0, transform: 'scale(2.2)' }
+			],
+			{ duration: ms, easing: lbFxEase }
+		);
+		a.onfinish = () => {
+			r.remove();
+		};
+	};
+	for (const [m, key] of lbFxKeys(map)) {
+		if (was.marks.has(key)) continue;
+		if (calm) {
+			fade(m);
+			continue;
+		}
+		const cls = m.getAttribute('class') ?? '';
+		if (cls.includes('lb-done')) ring(m, 'done', 600);
+		else if (cls.includes('lb-yours')) {
+			m.animate(
+				[
+					{ opacity: 0, transform: 'rotate(-90deg) scale(0.6)' },
+					{ opacity: 1, transform: 'none' }
+				],
+				{ duration: 380, easing: lbFxEase }
+			);
+			ring(m, 'ask', 760);
+		} else if (cls.includes('lb-failed') || cls.includes('lb-cross'))
+			// a fix's red cross draws once, growing from its centre
+			m.animate(
+				[
+					{ opacity: 0, transform: 'scale(0.4)' },
+					{ opacity: 1, transform: 'none' }
+				],
+				{ duration: 320, easing: lbFxEase }
+			);
+		else
+			m.animate(
+				[
+					{ opacity: 0, transform: 'rotate(-120deg) scale(0.7)' },
+					{ opacity: 1, transform: 'none' }
+				],
+				{ duration: 320, easing: lbFxEase }
+			);
+	}
+	// the here ring goes to the next part
+	const now = map.querySelector('.wm-run');
+	if (now && was.here) {
+		const b = now.getBoundingClientRect();
+		const dx = was.here.left - b.left;
+		const dy = was.here.top - b.top;
+		if (Math.abs(dx) > 1 || Math.abs(dy) > 1)
+			now.animate(
+				calm
+					? [{ opacity: 0 }, { opacity: 1 }]
+					: [{ transform: `translate(${String(dx)}px, ${String(dy)}px)` }, { transform: 'none' }],
+				{ duration: calm ? 240 : 360, easing: lbFxLayout }
+			);
+	}
+}
 const events = panels.dataset.events;
 if (events !== undefined)
 	new EventSource(events).onmessage = (e: MessageEvent<string>) => {
@@ -23,7 +134,9 @@ if (events !== undefined)
 				? was.parentNode.dataset.key
 				: null;
 		const mapX = panels.querySelector('.wf-map')?.scrollLeft;
+		const fxWas = lbFxSnap();
 		swapIn(panels, drawn);
+		lbFxPlay(fxWas);
 		if (typeof mapRestore === 'function') mapRestore(mapX);
 		for (const d of panels.querySelectorAll<HTMLDetailsElement>('details[data-key]'))
 			if (opened.includes(d.dataset.key)) d.open = true;

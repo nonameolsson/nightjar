@@ -166,6 +166,11 @@
 .lb-loop { fill: none; stroke: var(--muted); stroke-linecap: round; stroke-width: 1.4; }
 .lb-loop-head { fill: var(--muted); }
 .lb-yours { fill: var(--ask); }
+/* a mark that settles, turns in or draws moves by transform and opacity only, about its own centre (src/browser/logbook.ts); its ring is one thin circle that opens and goes */
+.wm-svg :is(.lb-done, .lb-yours, .lb-loop, .lb-loop-head, .lb-failed, .lb-cross, .lb-ring) { transform-box: fill-box; transform-origin: center; }
+.lb-ring { fill: none; pointer-events: none; stroke-width: 1.5; }
+.lb-ring-done { stroke: var(--built); }
+.lb-ring-ask { stroke: var(--ask); }
 /* the Review as one part (C+): a column per round on Paper inside a Hairline, Standards above Spec, each with its mark and word; a fix as a pill on the arrow between two rounds; a round not yet run a dashed slot. Handed back, the part takes the amber wash and edge, the person's move */
 .wm-round { fill: var(--bg); stroke: var(--line); }
 .wm-latest > .wm-round { stroke: var(--line-strong); }
