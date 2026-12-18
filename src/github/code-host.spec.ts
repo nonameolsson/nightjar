@@ -1695,3 +1695,102 @@ describe('GitHubCodeHost reads its stale pull requests in one GraphQL query', ()
 		expect(draft?.checkCount).toBe(1);
 	});
 });
+
+describe('GitHubCodeHost shares its list of open pull requests, as nightjar ui asks', () => {
+	// as long as the page asks it to share
+	const LIST_SHARE_MS = 10_000;
+	const okGit: GitRunner = () =>
+		Promise.resolve<Run>({ ok: true, out: '', err: '', missing: false });
+	const world = () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		let now = 0;
+		const host = new GitHubCodeHost('o/r', github.gh, okGit, {
+			now: () => now,
+			listShareMs: LIST_SHARE_MS
+		});
+		const open = (n: number) => {
+			github.pushed(`factory/${String(n)}-x`, `c${String(n)}`);
+			return host.createDraft({
+				title: `F${String(n)}`,
+				head: `factory/${String(n)}-x`,
+				base: 'main',
+				body: 'b'
+			});
+		};
+		const lists = (from: number) =>
+			github.calls
+				.slice(from)
+				.filter(
+					(c) =>
+						c.method === 'GET' && c.path === 'repos/o/r/pulls' && c.query.get('state') === 'open'
+				);
+		const later = (ms: number) => {
+			now += ms;
+		};
+		return { github, host, open, lists, later };
+	};
+
+	it('lists them once for openPulls, nightjarDrafts and botPulls in one poll', async () => {
+		const { github, host, open, lists } = world();
+		await open(1);
+		const from = github.calls.length;
+		await host.openPulls('factory/');
+		await host.nightjarDrafts();
+		await host.botPulls(['factory/']);
+		expect(lists(from)).toHaveLength(1);
+	});
+
+	it('lists them again after a write of its own, so a draft it just opened is listed', async () => {
+		const { github, host, open, lists } = world();
+		await open(1);
+		await host.nightjarDrafts();
+		const pull = await open(2);
+		const from = github.calls.length;
+		expect((await host.nightjarDrafts()).map((d) => d.pull.id)).toContain(pull.id);
+		expect(lists(from)).toHaveLength(1);
+	});
+
+	it('lists them again after a push of its own', async () => {
+		const { github, host, open, lists } = world();
+		await open(1);
+		await host.nightjarDrafts();
+		await host.push('/work/1-x', 'factory/1-x');
+		const from = github.calls.length;
+		await host.nightjarDrafts();
+		expect(lists(from)).toHaveLength(1);
+	});
+
+	it(`lists them again once ${String(LIST_SHARE_MS / 1000)} seconds have passed`, async () => {
+		const { github, host, open, lists, later } = world();
+		await open(1);
+		await host.nightjarDrafts();
+		later(LIST_SHARE_MS);
+		const from = github.calls.length;
+		await host.nightjarDrafts();
+		expect(lists(from)).toHaveLength(1);
+	});
+
+	it('lists them again after a list that failed', async () => {
+		const { github, host, open, lists } = world();
+		await open(1);
+		github.signOut();
+		await expect(host.nightjarDrafts()).rejects.toThrow(GitHubFailure);
+		github.signIn();
+		const from = github.calls.length;
+		await host.nightjarDrafts();
+		expect(lists(from)).toHaveLength(1);
+	});
+
+	it('lists them at each call when it is not asked to share, as a run reads them', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const host = new GitHubCodeHost('o/r', github.gh, okGit);
+		github.pushed('factory/1-x', 'c1');
+		await host.createDraft({ title: 'F', head: 'factory/1-x', base: 'main', body: 'b' });
+		const from = github.calls.length;
+		await host.openPulls('factory/');
+		await host.nightjarDrafts();
+		expect(
+			github.calls.slice(from).filter((c) => c.method === 'GET' && c.path === 'repos/o/r/pulls')
+		).toHaveLength(2);
+	});
+});

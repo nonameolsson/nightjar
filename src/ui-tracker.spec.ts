@@ -578,6 +578,26 @@ describe('openPageTracker', () => {
 		expect(github.labelsOf(2)).toEqual(['ready-for-agent']);
 	});
 
+	it("gives a Code host that lists the open pull requests once for one poll's calls", async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const { hosts } = await openPageTracker(root, { XDG_CONFIG_HOME: root }, { gh: github.gh });
+		const from = github.calls.length;
+		await hosts?.codeHost.openPulls?.('factory/');
+		await hosts?.codeHost.nightjarDrafts?.();
+		expect(
+			github.calls.slice(from).filter((c) => c.method === 'GET' && c.path === 'repos/o/app/pulls')
+		).toHaveLength(1);
+	});
+
 	describe('with a Nightjar App', () => {
 		const opened = (assignee?: string) => {
 			writeFileSync(

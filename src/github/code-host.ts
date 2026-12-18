@@ -126,6 +126,8 @@ export interface GitHubCodeHostOptions {
 	readonly owner?: string;
 	// a token of the Nightjar App for this repo, which a push carries as a header (docs/adr/0051); left out without an App, when git pushes with its own credentials
 	readonly pushToken?: () => Promise<string>;
+	// how long one list of the open pull requests serves `openPulls`, `nightjarDrafts` and `botPulls`; left out, each call lists them, so a run sees a person's comment or push at once
+	readonly listShareMs?: number;
 }
 
 // How long a kept answer about something that changes without touching the pull request lasts, when the glance could not be read: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
@@ -288,6 +290,19 @@ const PAGE_SIZE = 100;
 type ListedPull = z.infer<typeof ListedPullSchema>;
 
 // What a listed pull request's kept answers are kept under: they hold while its updated_at and head commit do.
+// Whether gh call `args` may change GitHub: any method but GET, a field or a body, which make gh POST; a GraphQL query reads, a mutation writes.
+function writes(args: readonly string[]): boolean {
+	const at = args.indexOf('-X');
+	const method =
+		at >= 0
+			? (args[at + 1] ?? 'GET')
+			: args.some((a) => a === '-f' || a === '-F' || a === '--input')
+				? 'POST'
+				: 'GET';
+	if (method.toUpperCase() === 'GET') return false;
+	return !(args.includes('graphql') && args.some((a) => /^query=\s*query\b/.test(a)));
+}
+
 const pullStamp = (p: ListedPull): string => `${String(p.updated_at)} ${p.head.sha}`;
 
 // The check runs and commit statuses of a commit's GraphQL roll-up as REST's `check-runs?filter=latest` and `status` give them. A status GitHub expects and no one has reported is in neither REST list, so it is left out.
@@ -593,6 +608,10 @@ export class GitHubCodeHost implements CodeHost {
 	private readonly trust: GitHubTrust;
 	private readonly trustedChecks: readonly string[];
 	private readonly kept: Kept;
+	private readonly now: () => number;
+	private readonly listShareMs: number;
+	// the list of open pull requests and when it was asked for, shared for LIST_SHARE_MS; null when none is shared
+	private listed: { readonly at: number; readonly list: Promise<ListedPull[]> } | null = null;
 	private readonly mark: string;
 	// the merge commit of each merged pull request, which never changes
 	private readonly merges = new Map<number, string>();
@@ -605,10 +624,21 @@ export class GitHubCodeHost implements CodeHost {
 		private readonly git: GitRunner,
 		options: GitHubCodeHostOptions = {}
 	) {
-		this.api = new GitHubApi(repo, gh);
+		// a write of its own may change what the open list says, so the shared list goes, before it and after it
+		this.api = new GitHubApi(repo, async (args, env) => {
+			if (!writes(args)) return gh(args, env);
+			this.listed = null;
+			try {
+				return await gh(args, env);
+			} finally {
+				this.listed = null;
+			}
+		});
+		this.now = options.now ?? Date.now;
+		this.listShareMs = options.listShareMs ?? 0;
 		this.trust = new GitHubTrust(this.api, options.trusted, options.actingLogin);
 		this.trustedChecks = (options.trustedChecks ?? []).map((slug) => slug.toLowerCase());
-		this.kept = new Kept(options.now ?? Date.now);
+		this.kept = new Kept(this.now);
 		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
 		this.mark = options.mark ?? DEFAULT_MARK;
 		this.actingLogin = options.actingLogin;
@@ -768,6 +798,8 @@ export class GitHubCodeHost implements CodeHost {
 	}
 
 	async push(folder: string, branch: string): Promise<void> {
+		// a push moves the head commit the list gives
+		this.listed = null;
 		const to = await this.pushTo(folder);
 		if ('refused' in to) throw new GitHubFailure(`git could not push ${branch}: ${to.refused}`);
 		const got = await this.git(
@@ -787,6 +819,26 @@ export class GitHubCodeHost implements CodeHost {
 		if (to.remote !== 'origin') {
 			await this.plumbing(folder, ['update-ref', `refs/remotes/origin/${branch}`, 'HEAD']);
 		}
+		this.listed = null;
+	}
+
+	// Every page of the open pull requests, oldest first, one list shared by `openPulls`, `nightjarDrafts` and `botPulls` for `listShareMs`, so one poll of the page lists them once; with none, each call lists them. A write or push of its own drops it, so a call after one lists again; a list that failed is not shared.
+	private openList(): Promise<ListedPull[]> {
+		const at = this.now();
+		if (this.listed !== null && at - this.listed.at < this.listShareMs) return this.listed.list;
+		const query = new URLSearchParams({ state: 'open', sort: 'created', direction: 'asc' });
+		const list = this.api.everyPage(
+			'list the open pull requests',
+			`repos/${this.repo}/pulls?${query.toString()}`,
+			z.array(ListedPullSchema),
+			(page) => page
+		);
+		const shared = { at, list };
+		this.listed = shared;
+		list.catch(() => {
+			if (this.listed === shared) this.listed = null;
+		});
+		return list;
 	}
 
 	// GitHub has no API to put an image in a pull request's body, so the screenshots go on a branch of their own (docs/adr/0025): one commit with no parent, holding only them, force-pushed to EVIDENCE_PREFIX and the branch's name. It is made with git's plumbing, which writes objects and nothing else, so the Feature's branch, index and working tree are never touched. Each link names the commit, so a later build's push leaves an earlier draft's images where they were.
@@ -1314,12 +1366,7 @@ export class GitHubCodeHost implements CodeHost {
 
 	// Open draft pull requests from this repo's own Nightjar branches, oldest first.
 	async nightjarDrafts(listing: DraftsListing = {}): Promise<NightjarDraft[]> {
-		const query = new URLSearchParams({ state: 'open', sort: 'created', direction: 'asc' });
-		const raw = await this.api.parse(
-			"list Nightjar's draft pull requests",
-			[`repos/${this.repo}/pulls?${query.toString()}&${PAGE}`],
-			z.array(ListedPullSchema)
-		);
+		const raw = await this.openList();
 		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
 		const drafts: NightjarDraft[] = [];
 		const ours = raw.filter(
@@ -1361,13 +1408,7 @@ export class GitHubCodeHost implements CodeHost {
 
 	// Open pull requests, draft or not, from this repo's own branches that start with `prefix`, oldest first.
 	async openPulls(prefix: string): Promise<OpenPull[]> {
-		const query = new URLSearchParams({ state: 'open', sort: 'created', direction: 'asc' });
-		const raw = await this.api.everyPage(
-			'list the open pull requests',
-			`repos/${this.repo}/pulls?${query.toString()}`,
-			z.array(ListedPullSchema),
-			(page) => page
-		);
+		const raw = await this.openList();
 		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
 		const found: OpenPull[] = [];
 		const ours = raw.filter((p) => p.head.ref.startsWith(prefix) && own(p.head.repo?.full_name));
@@ -1389,13 +1430,7 @@ export class GitHubCodeHost implements CodeHost {
 
 	// Open pull requests from this repo's own branches under any of `prefixes`, oldest first, with the Pull checks on each head commit.
 	async botPulls(prefixes: readonly string[]): Promise<BotPull[]> {
-		const query = new URLSearchParams({ state: 'open', sort: 'created', direction: 'asc' });
-		const raw = await this.api.everyPage(
-			'list the open pull requests',
-			`repos/${this.repo}/pulls?${query.toString()}`,
-			z.array(ListedPullSchema),
-			(page) => page
-		);
+		const raw = await this.openList();
 		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
 		const found: BotPull[] = [];
 		const theirs = raw.filter(

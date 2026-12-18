@@ -35,6 +35,9 @@ import { TICKET_TRAILER, trailersOf } from './worktree.js';
 // how often the page reads the Tracker again; a change under .factory/ never reads it
 export const TRACKER_EVERY_MS = 60_000;
 
+// how long the page's Code host has one list of the open pull requests serve its calls, so one poll, a minute from the next, lists them once (Seams.listShareMs)
+export const LIST_SHARE_MS = 10_000;
+
 // The Tracker as the page holds it: reads only, so the page can give no Signal, assign no one and write no comment (docs/adr/0003).
 // `comments` and `me` are read to find a Waiting on you Feature's Status note; a Tracker without either leaves the note unread. `standing` and `feature` are read for a Feature a run took and left, to tell whether the Tracker still shows it as taken (`taken`); a Tracker without either shows none. `readMany`, where the Tracker has it, reads them for many Features in a few calls (`itemReads`).
 type Lists = Pick<Tracker, 'assignedFeatures' | 'waitingOn' | 'ticketCounts' | 'shelf'>;
@@ -587,7 +590,8 @@ export async function openPageTracker(
 	seams: Seams
 ): Promise<PageTracker<ReadingTracker & FeatureReader> & DetailTracker> {
 	const config = loadConfig(root);
-	const adapters = await makeAdapters(config, root, env, seams);
+	// the page's poll lists the open pull requests once
+	const adapters = await makeAdapters(config, root, env, { listShareMs: LIST_SHARE_MS, ...seams });
 	const { tracker, codeHost, sweeper, repoName, sibling, writer: maker } = adapters;
 	// with a Nightjar App and no assignee, a ConfigError the page says, as the run and doctor refuse: the App's bot is no person to show Features for
 	const person = await personOf(adapters, env);
