@@ -67,6 +67,21 @@ import {
 	preflightRemembered
 } from './preflight.js';
 import {
+	criteriaToVerify,
+	namedChecks,
+	NO_SPEC,
+	planSpecs,
+	holdsFile,
+	stageFiles,
+	verifyRun,
+	VERIFIER_RESULTS,
+	type StageFiles,
+	type VerifierPlan,
+	type VerifierResult,
+	type VerifierTarget
+} from './verifier.js';
+import { verifierSession } from './verifier-session.js';
+import {
 	feedbackRound,
 	feedbackRounds,
 	feedbackSection,
@@ -394,6 +409,10 @@ export interface Deps {
 	readonly baseRuns: BaseRuns;
 	// the turns in the repo's base worktree, which the Base runs take too: a Proof run takes one (src/proof.ts)
 	readonly baseTurns: BaseTurns;
+	// writes the Verifier's specs into a folder of their own for a run; a folder under the machine's temp folder when left out (src/verifier.ts)
+	readonly stage?: StageFiles;
+	// whether the Feature's worktree already holds a file, which keeps a Verifier spec off that test's path; the disk when left out (src/verifier.ts)
+	readonly holds?: (folder: string, file: string) => Promise<boolean>;
 	readonly now: () => Date;
 	// waits between the Tries of a Session that ended on a Passing fault; a spec swaps it for a stand-in
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -457,6 +476,15 @@ export interface Setup extends WorkflowSettings {
 	readonly preflight?: {
 		readonly enabled?: boolean;
 		// DEFAULT_PREFLIGHT's when it says nothing
+		readonly usd?: number;
+		readonly minutes?: number;
+		readonly model?: string;
+		readonly effort?: string;
+	};
+	// factory.json's verifier settings; the Verifier is off unless `enabled` is true, and no Workflow reaches them
+	readonly verifier?: {
+		readonly enabled?: boolean;
+		// DEFAULT_VERIFIER's when it says nothing
 		readonly usd?: number;
 		readonly minutes?: number;
 		readonly model?: string;
@@ -584,7 +612,8 @@ type Work =
 	| 'conflicts'
 	| 'feedback'
 	| 'reviewRound'
-	| 'preflight';
+	| 'preflight'
+	| 'verify';
 
 // What this run spent on one kind of work, after one Ticket or, with no Ticket, after all of them.
 interface Cost {
@@ -1774,6 +1803,8 @@ class FeatureRun {
 	private readonly setupAgain = { used: false };
 	// each file's Proof verdict this run, for the draft's Proof section
 	private readonly proofs: ProofResult[] = [];
+	// the specs the Verifier wrote this build, kept in memory for each Review's run and thrown away with the build: never written to the branch
+	private verifierPlan: VerifierPlan | null = null;
 	private featureComments: Comment[] = [];
 	// the run's Feedback round that landed, whose feedback gets its replies after the push
 	private answered: Extract<FeedbackRoundEnd, { kind: 'answered' }> | null = null;
@@ -3468,7 +3499,8 @@ class FeatureRun {
 			| 'step'
 			| 'feedback'
 			| 'reviewRound'
-			| 'preflight',
+			| 'preflight'
+			| 'verify',
 		session: string,
 		rounds: { readonly round: number | null; readonly rounds: number | null },
 		attempt = 1,
@@ -4118,6 +4150,9 @@ class FeatureRun {
 		this.place = { kind: 'review' };
 		// the Spec axis is shown the Proof results
 		const proofs = await this.proofsFor(done);
+		// the Verifier's specs run before each Review, so a Review round's change is held to them again
+		const verified = await this.verify(done);
+		if (verified.kind === 'paused') return { paused: verified.pause };
 		return reviewFeature(
 			this.deps,
 			this.setup,
@@ -4131,8 +4166,114 @@ class FeatureRun {
 			(e) => this.log(e),
 			this.note,
 			evidence,
-			proofs
+			proofs,
+			verified.results
 		);
+	}
+
+	// The Tickets the Verifier holds the branch to: those built, in the order built, or for a Lone issue the Feature itself.
+	private verifierTargets(done: readonly Ticket[]): VerifierTarget[] {
+		return this.feature.lone === true
+			? [{ ticket: this.feature.id, title: this.feature.title, body: this.feature.body }]
+			: done.map((t) => ({ ticket: t.id, title: t.title, body: t.body }));
+	}
+
+	// The Verifier (src/verifier.ts), when factory.json switches it on: one result for each acceptance criterion of the Tickets built. Its Session runs once in a build, and writes the specs, which are kept in memory and never committed; each Review runs them again, on the base and on the branch as it stands. It fails open: it never stops a build, and a Session that gives no answer, a worktree that will not open or a spec that cannot run leaves its criteria `not verified`, with why. Only a pause ends it. A note Feature has no code to verify.
+	private async verify(
+		done: readonly Ticket[]
+	): Promise<
+		| { readonly kind: 'results'; readonly results: readonly VerifierResult[] }
+		| { readonly kind: 'paused'; readonly pause: Pause }
+	> {
+		const { deps, setup } = this;
+		const none = { kind: 'results', results: [] } as const;
+		if (setup.verifier?.enabled !== true || this.output.output === 'note') return none;
+		const targets = this.verifierTargets(done);
+		const criteria = criteriaToVerify(targets);
+		if (criteria.length === 0) return none;
+		const tests = setup.tests ?? [];
+		const say = (line: string) => deps.say(`${hash(this.feature.id)}: ${line}`);
+		const unverified = (reason: string) => ({
+			kind: 'results' as const,
+			results: criteria.map((c): VerifierResult => ({ ...c, result: 'not verified', reason }))
+		});
+		if (tests.length === 0) {
+			say('Verifier: factory.json names no `tests` to run a spec with');
+			return unverified(NO_SPEC.noTests);
+		}
+		let plan = this.verifierPlan;
+		if (plan === null) {
+			const day = this.dailyPause();
+			if (day !== null) {
+				say(`Verifier: not run, ${day}`);
+				return unverified(NO_SPEC.noAnswer);
+			}
+			const end = await verifierSession({
+				codingAgent: deps.codingAgent,
+				newId: deps.newId,
+				say: deps.say,
+				sleep: deps.sleep,
+				now: deps.now,
+				allowance: allowanceOf(deps),
+				...(setup.signal === undefined ? {} : { signal: setup.signal }),
+				caps: {
+					...(setup.verifier.usd === undefined ? {} : { usd: setup.verifier.usd }),
+					...(setup.verifier.minutes === undefined ? {} : { minutes: setup.verifier.minutes })
+				},
+				feature: this.feature,
+				tickets: targets.map((t) => ({
+					id: t.ticket,
+					title: t.title,
+					criteria: criteriaToVerify([t]).map((c) => c.criterion)
+				})),
+				named: criteria.filter((c) => namedChecks(c.criterion, tests).length > 0),
+				tests,
+				tree: this.tree,
+				log: (entry) => this.log(entry),
+				building: (session, attempt) => this.building(null, 'verify', session, NO_ROUND, attempt)
+			});
+			if (end.kind === 'paused')
+				return { kind: 'paused', pause: { why: end.why, ...pauseFacts(end) } };
+			// a stop by a person ends the Review's own Sessions too, and nothing is written of it
+			if (end.kind === 'aborted') return unverified(NO_SPEC.noAnswer);
+			plan = planSpecs(criteria, end.kind === 'answered' ? end.answer : null, tests);
+			this.verifierPlan = plan;
+		}
+		let results: VerifierResult[];
+		try {
+			results = await verifyRun(
+				{
+					openBaseWorktree: deps.openBaseWorktree,
+					runSetup: deps.runSetup,
+					runCheck: deps.runProof,
+					turns: deps.baseTurns,
+					holds: deps.holds ?? holdsFile,
+					stage: deps.stage ?? stageFiles,
+					say: deps.say
+				},
+				{
+					criteria,
+					plan,
+					tests,
+					from: this.tree.at.folder,
+					base: await this.tree.baseCommit(),
+					head: await this.tree.head(),
+					root: setup.root,
+					worktrees: setup.worktrees,
+					gitEnv: setup.env,
+					runEnv: envOf(setup),
+					...(setup.setupCommand === undefined ? {} : { setupCommand: setup.setupCommand }),
+					...(setup.loadFailure === undefined ? {} : { loadFailure: setup.loadFailure })
+				}
+			);
+		} catch (fault) {
+			say(`Verifier: the run failed: ${why(fault)}`);
+			return unverified('the Verifier run failed');
+		}
+		const count = (name: (typeof VERIFIER_RESULTS)[number]) =>
+			results.filter((r) => r.result === name).length;
+		say(`Verifier: ${VERIFIER_RESULTS.map((n) => `${String(count(n))} ${n}`).join(', ')}`);
+		return { kind: 'results', results };
 	}
 
 	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
@@ -6301,7 +6442,9 @@ async function reviewFeature(
 	note: Note,
 	// the screenshots the build's capture took, for the Spec axis alone
 	evidence?: ReviewEvidence,
-	proofs: readonly ProofResult[] = []
+	proofs: readonly ProofResult[] = [],
+	// the Verifier's result for each acceptance criterion, when it ran; they join the Review as the Proof results do
+	verified: readonly VerifierResult[] = []
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -6328,7 +6471,7 @@ async function reviewFeature(
 	if (standards.kind === 'paused') return { paused: standards.pause };
 	if (spec.kind === 'paused') return { paused: spec.pause };
 	// the Proof results and the declines take part in the join: an unverified criterion is an issue a round may decline
-	return joinAxes({ standards, spec }, proofs, declined);
+	return joinAxes({ standards, spec }, proofs, declined, verified);
 }
 
 // One axis of the Review: its Session, through the Session runner, logged with its axis.
@@ -6815,6 +6958,7 @@ function costSection(
 	if (has(null, 'preflight')) lines.unshift(`- Preflight: ${dollars(sum(null, 'preflight'))}`);
 	lines.push(...stepLines(costs));
 	if (has(null, 'feedback')) lines.push(`- Feedback round: ${dollars(sum(null, 'feedback'))}`);
+	if (has(null, 'verify')) lines.push(`- Verifier: ${dollars(sum(null, 'verify'))}`);
 	if (has(null, 'review')) lines.push(`- Review: ${dollars(sum(null, 'review'))}`);
 	if (has(null, 'reviewRound')) lines.push(`- Review rounds: ${dollars(sum(null, 'reviewRound'))}`);
 	const head = `## Cost\n\nEstimated cost of this run: ${dollars(spent)}.`;

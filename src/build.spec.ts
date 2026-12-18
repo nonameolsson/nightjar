@@ -64,7 +64,9 @@ import type {
 	ReviewRoundOutcome,
 	ReviewRoundRequest,
 	StepOutcome,
-	StepRequest
+	StepRequest,
+	VerifierOutcome,
+	VerifierRequest
 } from './coding-agent.js';
 import { codingAgent, type CodingAgent } from './coding-agent.js';
 import type { Session, SessionRequest } from './session.js';
@@ -157,7 +159,8 @@ type Work =
 	| ReviewRequest
 	| ReviewRoundRequest
 	| JudgeRequest
-	| PreflightRequest;
+	| PreflightRequest
+	| VerifierRequest;
 
 // How any kind of work can end besides its answer.
 type Ending = Ended & { readonly sessionId: string; readonly costUsd: number };
@@ -222,6 +225,10 @@ interface World {
 	preflightAgent: (req: PreflightRequest) => PreflightOutcome;
 	// whether the Preflight leaves a changed file; the default does not
 	preflightWrites: boolean;
+	// what the scripted Verifier answers: the specs it wrote and the criteria it skipped; the default writes none, at a cost of $0.30
+	verifyAgent: (req: VerifierRequest) => VerifierOutcome;
+	// the folders the Verifier's specs were staged in, each with its files
+	readonly staged: { readonly folder: string; readonly files: readonly string[] }[];
 	acts: Record<string, Act>;
 	// how many Passing faults a 'flaky' Ticket has before it builds
 	flaky: number;
@@ -462,6 +469,13 @@ function worldOf(o: {
 			costUsd: 0.4
 		}),
 		preflightWrites: false,
+		verifyAgent: (req) => ({
+			kind: 'answered',
+			answer: { specs: [], skipped: [] },
+			sessionId: req.sessionId,
+			costUsd: 0.3
+		}),
+		staged: [],
 		acts: {},
 		flaky: 1,
 		waits: [],
@@ -608,8 +622,19 @@ function deps(world: World): Deps {
 				answer(req, () => {
 					if (world.preflightWrites) write(world, req.at.folder, 'preflight.txt');
 					return world.preflightAgent(req);
-				})
+				}),
+			verify: (req) => answer(req, () => world.verifyAgent(req))
 		},
+		// the Verifier's specs are staged in a folder the in-memory worktrees can copy from
+		stage: (files) => {
+			const folder = `${world.worktrees}/.stage-${String(world.staged.length + 1)}`;
+			for (const [file, text] of files) world.trees.write(folder, file, text);
+			world.staged.push({ folder, files: [...files.keys()] });
+			return Promise.resolve({ folder, remove: () => Promise.resolve() });
+		},
+		// whether the Feature's worktree holds a file, read from the adapter the world runs over
+		holds: (folder, file) =>
+			Promise.resolve(world.git ? existsSync(join(folder, file)) : world.trees.has(folder, file)),
 		// a Proof run's command, on the base; a green one keeps its output, as the real one does
 		runProof: (command, cwd, env) => {
 			const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
@@ -3771,6 +3796,286 @@ describe('buildFeature', () => {
 			expect(askedOf(world, 'review')).toHaveLength(1);
 			// every Ticket is built, so the draft closes the Feature with its Tickets when a person merges it
 			expect(refs(world)).toEqual(['#1', '#2', '#3']);
+		});
+	});
+
+	describe('the Verifier', () => {
+		const TESTS = [{ files: ['**/*.spec.ts'], run: 'unit --run {files}' }];
+		const ON = { enabled: true } as const;
+		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+		// the Spec axis answers both Tickets' criteria met, as the criterion of each default Ticket words it
+		const meetsBoth = (req: ReviewRequest): ReviewOutcome => ({
+			kind: 'reviewed',
+			review: {
+				verdict: 'approve',
+				summary: 'Reads well.',
+				issues: [],
+				criteria: [
+					{ ticket: 2, criterion: 'it works', status: 'met', evidence: 'src/a.ts:1' },
+					{ ticket: 3, criterion: 'it works', status: 'met', evidence: 'src/b.ts:1' }
+				]
+			},
+			sessionId: req.sessionId,
+			costUsd: 0.5
+		});
+		const wrote = (
+			world: World,
+			specs: readonly { ticket: string; file: string }[],
+			skipped: readonly { ticket: string; reason: string }[] = []
+		) => {
+			world.verifyAgent = (req) => ({
+				kind: 'answered',
+				answer: {
+					specs: specs.map((s) => ({
+						ticket: s.ticket,
+						criterion: 'it works',
+						file: s.file,
+						content: `// spec for #${s.ticket}\n`
+					})),
+					skipped: skipped.map((s) => ({
+						ticket: s.ticket,
+						criterion: 'it works',
+						reason: s.reason
+					}))
+				},
+				sessionId: req.sessionId,
+				costUsd: 0.3
+			});
+		};
+		// Which side each spec is red on: the base worktree is opened at the base commit, the branch's at the branch's head
+		function sided(world: World, red: (side: 'base' | 'branch', file: string) => boolean) {
+			const inner = deps(world);
+			const state: { side: 'base' | 'branch' } = { side: 'base' };
+			const wrapped = {
+				...inner,
+				openBaseWorktree: (root: string, worktrees: string, commit: string, env: Env) => {
+					state.side = commit.startsWith('origin/') ? 'base' : 'branch';
+					return inner.openBaseWorktree(root, worktrees, commit, env);
+				}
+			};
+			world.proofOutput = (command) => {
+				const files = [...command.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
+				const failing = files.filter((file) => red(state.side, file));
+				return failing.length === 0
+					? null
+					: failing.map((file) => failingTest(file, '1.0s', file)).join('\n');
+			};
+			return wrapped;
+		}
+		const BOTH = [
+			{ ticket: '2', file: 'verify/two.spec.ts' },
+			{ ticket: '3', file: 'verify/three.spec.ts' }
+		];
+
+		it('runs no Verifier Session and no spec in a repo that does not opt in', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			world.proofOutput = () => 'unexpected';
+
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+			expect(askedOf(world, 'verify')).toEqual([]);
+			expect(world.proofRuns).toEqual([]);
+			expect(world.staged).toEqual([]);
+			expect(bodyOf(world)).not.toContain('Verifier');
+			expect(ledger(world).some((e) => e.step === 'verify')).toBe(false);
+		});
+
+		it("asks a Session that has not seen the build for a spec per criterion, from the Tickets' words alone, before the Review", async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			const d = sided(world, () => false);
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			const [asked] = askedOf(world, 'verify');
+			expect(askedOf(world, 'verify')).toHaveLength(1);
+			expect(asked).toMatchObject({
+				kind: 'verify',
+				tickets: [
+					{ id: '2', title: 'Share the function', criteria: ['it works'] },
+					{ id: '3', title: 'Use it in marks', criteria: ['it works'] }
+				],
+				named: [],
+				tests: TESTS
+			});
+			// a new Session: none that built a Ticket, and none resumed
+			const earlier = world.asked.filter((r) => r.kind === 'build').map((r) => r.sessionId);
+			expect(earlier).not.toContain(asked?.sessionId);
+			expect(asked).not.toHaveProperty('resume');
+			// it sees nothing of the build but the Tickets: no diff, no Review, no Feature body
+			expect(Object.keys(asked ?? {}).sort()).toEqual(
+				['at', 'budgetUsd', 'kind', 'minutes', 'named', 'sessionId', 'tests', 'tickets'].sort()
+			);
+			const kinds = world.asked.map((r) => r.kind);
+			expect(kinds.indexOf('verify')).toBeGreaterThan(kinds.lastIndexOf('build'));
+			expect(kinds.indexOf('verify')).toBeLessThan(kinds.indexOf('review'));
+			expect(ledger(world).filter((e) => e.step === 'verify')).toMatchObject([
+				{ ticket: null, costUsd: 0.3 }
+			]);
+		});
+
+		it('runs each spec on the base and on the branch, and marks red on the base and green on the branch met, and red on the branch not met', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			// #2's spec fails on the base and passes on the branch; #3's fails on both
+			const d = sided(world, (side, file) => side === 'base' || file.includes('three'));
+
+			const got = await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+			// the base first, in one run of both specs; then the branch, where #2's spec runs again alone as the shared run named no failing test in it
+			expect(world.proofRuns.slice(0, 3).map((r) => r.command)).toEqual([
+				"unit --run 'verify/two.spec.ts' 'verify/three.spec.ts'",
+				"unit --run 'verify/two.spec.ts' 'verify/three.spec.ts'",
+				"unit --run 'verify/two.spec.ts'"
+			]);
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain(
+				'- [x] #2 it works (src/a.ts:1) [Verifier, spec `verify/two.spec.ts`: met]'
+			);
+			expect(section).toContain(
+				'- [ ] #3 not met: it works (src/b.ts:1) [Verifier, spec `verify/three.spec.ts`: not met, '
+			);
+		});
+
+		it('marks a spec green on both sides not verified, and a criterion with no spec not verified, as no failure', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(
+				world,
+				[{ ticket: '2', file: 'verify/two.spec.ts' }],
+				[{ ticket: '3', reason: 'prose about wording' }]
+			);
+			const d = sided(world, () => false);
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain(
+				'[Verifier, spec `verify/two.spec.ts`: not verified, its spec passes on the base too, so it shows nothing of the change]'
+			);
+			expect(section).toContain('[Verifier, no spec: not verified, prose about wording]');
+			// neither is a failure: the Review approves and no round runs
+			expect(section).toContain('### Review 1: Approve');
+			expect(askedOf(world, 'reviewRound')).toEqual([]);
+		});
+
+		it("keeps the Review's verdict at changes on a not met criterion, and the draft still opens", async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			const d = sided(world, (side, file) => side === 'base' || file.includes('three'));
+
+			const got = await buildFeature(
+				d,
+				setup(world, { tests: TESTS, verifier: ON, review: { fixRounds: 0 } }),
+				'1'
+			);
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(world.host.pulls).toHaveLength(1);
+			expect(bodyOf(world)).toContain('### Review 1: Changes asked');
+			expect(bodyOf(world)).toContain('### Still open');
+		});
+
+		it('gives a Review round the not met criterion with what its spec reported, and runs the same specs again before the next Review', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			let fixed = false;
+			world.reviewRoundAgent = (req) => {
+				write(world, req.at.folder, `review-${req.sessionId}.txt`);
+				fixed = true;
+				return {
+					kind: 'fixed',
+					summary: 'Fixed it.',
+					declined: [],
+					sessionId: req.sessionId,
+					costUsd: 2
+				};
+			};
+			const d = sided(world, (side, file) => side === 'base' || (!fixed && file.includes('three')));
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			const [round] = askedOf(world, 'reviewRound');
+			expect(round?.issues).toHaveLength(1);
+			expect(round?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec', file: '#3' });
+			expect(round?.issues[0]?.problem).toContain('`verify/three.spec.ts`');
+			expect(round?.issues[0]?.problem).toContain('"it works"');
+			// the Session wrote the specs once; the second Review ran them again and finds both met
+			expect(askedOf(world, 'verify')).toHaveLength(1);
+			expect(askedOf(world, 'review')).toHaveLength(2);
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain('### Review 2: Approve');
+			expect(section).toContain('[Verifier, spec `verify/three.spec.ts`: met]');
+		});
+
+		it('never commits a spec: the branch, the Feature worktree and the base worktree hold none after the run', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			const d = sided(world, (side) => side === 'base');
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			expect(world.staged).toHaveLength(1);
+			expect([...(world.staged[0]?.files ?? [])].sort()).toEqual([
+				'verify/three.spec.ts',
+				'verify/two.spec.ts'
+			]);
+			expect(world.trees.has(tree(), 'verify/two.spec.ts')).toBe(false);
+			expect(world.trees.has(tree(), 'verify/three.spec.ts')).toBe(false);
+			expect(world.trees.left(baseTree(world))).toEqual([]);
+			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		});
+
+		it("keeps a spec off the path of a test the Feature's worktree holds, read through the worktree the build runs over", async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			// #3 built a test at the path the Verifier picks for its spec
+			world.writes = { '3': ['verify/three.spec.ts'] };
+			wrote(world, BOTH);
+			const d = sided(world, (side) => side === 'base');
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			expect([...(world.staged[0]?.files ?? [])]).toEqual(['verify/two.spec.ts']);
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain('[Verifier, spec `verify/two.spec.ts`: met]');
+			expect(section).toContain(
+				'[Verifier, no spec: not verified, the repo already holds a test at its path, which a spec would replace]'
+			);
+		});
+
+		it('leaves every criterion not verified, with why, when factory.json names no tests, and starts no Session', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+
+			await buildFeature(deps(world), setup(world, { verifier: ON }), '1');
+			expect(askedOf(world, 'verify')).toEqual([]);
+			expect(bodyOf(world)).toContain(
+				'[Verifier, no spec: not verified, factory.json names no `tests` to run a spec with]'
+			);
+		});
+
+		it('leaves every criterion not verified when the Session fails, and the build goes on', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			world.verifyAgent = (req) => ({
+				kind: 'failed',
+				why: 'it reached its budget',
+				failure: 'budget',
+				sessionId: req.sessionId,
+				costUsd: 2
+			});
+
+			const got = await buildFeature(
+				deps(world),
+				setup(world, { tests: TESTS, verifier: ON }),
+				'1'
+			);
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(world.proofRuns).toEqual([]);
+			expect(bodyOf(world)).toContain(
+				'[Verifier, no spec: not verified, the Verifier gave no answer]'
+			);
 		});
 	});
 
@@ -17080,6 +17385,8 @@ describe('a Workflow’s model and effort', () => {
 				return agent.judge(req);
 			case 'preflight':
 				return agent.preflight(req);
+			case 'verify':
+				return agent.verify(req);
 		}
 	};
 

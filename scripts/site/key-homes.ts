@@ -25,6 +25,7 @@ export const KEY_HOMES: Readonly<Record<string, string>> = {
 	review: 'configure.md#review',
 	limits: 'limits.md#every-limit-its-default-and-its-key',
 	preflight: 'preflight.md',
+	verifier: 'configure.md#verifier-test-each-acceptance-criterion',
 	survey: 'survey.md',
 	explore: 'explore.md#what-it-costs',
 	signals: 'configure.md#signals-rename-the-labels',

@@ -459,6 +459,37 @@
 			},
 			"additionalProperties": false
 		},
+		"verifier": {
+			"description": "A session that never saw the build, which writes a spec for each acceptance criterion a test can show, from the Tickets alone. Nightjar runs each spec itself, outside the sandbox, on the base commit and on the branch, and throws it away: red on the base and green on the branch is met, green on both is not verified, red on the branch is not met, and a criterion with no spec is not verified. A not met criterion keeps the Review at changes. The draft pull request's Review section names each spec and its result.",
+			"type": "object",
+			"properties": {
+				"enabled": {
+					"description": "true has the Verifier write and run a spec for each acceptance criterion before the Review; off by default. It runs the specs with the `tests` entries, so it needs `tests`",
+					"type": "boolean"
+				},
+				"usd": {
+					"description": "The most the Verifier session may cost in dollars; 2 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"minutes": {
+					"description": "The most minutes the Verifier session may run; 15 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"model": {
+					"description": "The Verifier session's own model; else the default model",
+					"type": "string",
+					"pattern": "\\S"
+				},
+				"effort": {
+					"description": "The Verifier session's own effort; else the default effort",
+					"type": "string",
+					"pattern": "\\S"
+				}
+			},
+			"additionalProperties": false
+		},
 		"survey": {
 			"description": "What nightjar survey's untested list counts as source and as tests, so no guess about the repo's language decides it",
 			"type": "object",

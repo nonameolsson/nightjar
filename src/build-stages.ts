@@ -67,6 +67,8 @@ export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, '
 		proof: resumed,
 		step: 'steps',
 		review: 'review',
+		// the Verifier writes the specs the Review reads
+		verify: 'review',
 		reviewRound: 'reviewRounds',
 		pullChecks: 'pullChecks',
 		// a Conflict fix, like a Pull-check fix, fixes the draft after the pull request opens

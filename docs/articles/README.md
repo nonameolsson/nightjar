@@ -41,6 +41,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Run unattended](unattended.md): you want [`--watch`](reference/cli.md#nightjar-build) to run overnight without the login expiring
 - [When the check is red](red-check.md): the check fails on tests the Feature did not touch
 - [Proof](proof.md): you want each Ticket's new tests shown to fail without the change
+- [Verifier](verifier.md): you want each acceptance criterion tested by a spec Nightjar runs
 
 ## Watch the builds
 

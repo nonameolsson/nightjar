@@ -591,6 +591,7 @@ type SlotKind =
 	| 'proofRound'
 	| 'stepRound'
 	| 'review'
+	| 'verify'
 	| 'reviewRound'
 	| 'pullCheckFix'
 	| 'conflictFix'

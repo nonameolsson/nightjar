@@ -37,7 +37,7 @@ const matches = (file: string, globs: readonly string[]): boolean =>
 	globs.some((glob) => posix.matchesGlob(file, glob));
 
 // The entry that runs a file: the first whose `files` match it.
-const entryOf = (file: string, tests: readonly TestsConfig[]): TestsConfig | undefined =>
+export const entryOf = (file: string, tests: readonly TestsConfig[]): TestsConfig | undefined =>
 	tests.find((entry) => matches(file, entry.files));
 
 // A Ticket's test files by entry; none when it changed only test and support files, as it makes no change to show.
@@ -114,7 +114,7 @@ export const commandFor = (run: string, files: readonly string[]): string =>
 	run.replaceAll(PROOF_FILES, () => files.map(quoted).join(' '));
 
 // A name `loadFailure` matches is a file failing to load, which proves nothing.
-const didNotLoad = (test: string, file: string, loadFailure: RegExp): boolean => {
+export const didNotLoad = (test: string, file: string, loadFailure: RegExp): boolean => {
 	const named = loadFailure.exec(test)?.[1];
 	return named !== undefined && (file.endsWith(named) || named.endsWith(file));
 };

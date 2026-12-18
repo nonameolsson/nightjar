@@ -327,7 +327,7 @@ Nightjar ships one, `nightjar-session:check-reader`. It reads a red check's save
 
 To add your own, put an `agents/` folder of Helper definitions in a plugin that `factory.json`'s [`plugins`](reference/factory-json.md#plugins) lists. A Helper's name starts with its plugin's (`<plugin>:<helper>`), so yours never replace Nightjar's.
 
-Helpers reach every building Session: a Ticket's build and its rounds, Steps, and Feedback, Review, Pull-check and Conflict fix rounds. The Preflight, the Review, the Retro, the Survey and the judge of Takes load none, so the branch under review has no say in how it is reviewed.
+Helpers reach every building Session: a Ticket's build and its rounds, Steps, and Feedback, Review, Pull-check and Conflict fix rounds. The Preflight, the Verifier, the Review, the Retro, the Survey and the judge of Takes load none, so the branch under review has no say in how it is reviewed.
 
 ## Build every Ticket more than once
 
@@ -406,7 +406,7 @@ They apply to every Session of a Feature on the Workflow: builds, Takes, Steps, 
 
 Effort is picked the same way, on its own.
 
-The Review, its rounds, the judge of Takes, the Preflight and the Retro never use the Workflow's model. They use `review` or `preflight` settings, else the repo's.
+The Review, its rounds, the judge of Takes, the Preflight, the Verifier and the Retro never use the Workflow's model. They use `review`, `preflight` or `verifier` settings, else the repo's.
 
 To check, [`nightjar create --dry-run`](reference/cli.md#nightjar-create) prints the model and effort (`on the Workflow security, on opus at high`). The [Workflows page](ui.md#the-workflows-page) shows them as **Runs on**, and the draft's `## Workflow` section names them.
 
