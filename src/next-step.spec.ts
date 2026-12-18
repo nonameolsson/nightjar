@@ -370,6 +370,8 @@ describe('a Next step as a page words it', () => {
 	const pointing = [
 		next.ticketStep(names, 'answer')[0],
 		next.ticketStep(names, 'human')[0],
+		next.ticketStep(names, 'contract')[0],
+		next.loneContractStep(names)[0],
 		next.featureStopStep(names)[0],
 		next.preflightQuestionsStep(names)[0],
 		next.preflightOutOfReachStep(names)[0],
@@ -398,6 +400,23 @@ describe('a Next step as a page words it', () => {
 		expect(next.pageStepLine(fault, { shown: true })).toMatch(/^Fix what the fault names first/);
 		expect(next.pageStepLine(fault, { shown: false })).toMatch(
 			/^Fix what the fault in Nightjar's comment on the Tracker/
+		);
+	});
+
+	it("points a Ticket's or a Lone issue's contract faults at the reason the page shows, else at the comment on the Tracker", () => {
+		const ticket = next.ticketStep(names, 'contract')[0] ?? '';
+		expect(next.pageStepLine(ticket, { shown: true })).toBe(
+			"Edit the Ticket's body to fix each fault it names."
+		);
+		expect(next.pageStepLine(ticket, { shown: false })).toBe(
+			"Edit the Ticket's body to fix each fault named in Nightjar's comment on the Tracker."
+		);
+		const lone = next.loneContractStep(names)[0] ?? '';
+		expect(next.pageStepLine(lone, { shown: true })).toBe(
+			"Edit the issue's body to fix each fault it names."
+		);
+		expect(next.pageStepLine(lone, { shown: false })).toBe(
+			"Edit the issue's body to fix each fault named in Nightjar's comment on the Tracker."
 		);
 	});
 
