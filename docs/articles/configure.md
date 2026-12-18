@@ -84,7 +84,7 @@ The defaults for every Session:
 "effort": "high"
 ```
 
-A [Workflow](workflows.md#a-workflows-model-and-effort) can set its own, and a Ticket's `**Model:**` and `**Effort:**` lines win over its Workflow's. For a one-off, [`nightjar --watch --model opus`](reference/cli.md#nightjar-build) overrides them all, the Review's included.
+A Workflow's and a Ticket's own win over these: where each Session's model comes from is in [Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from). For a one-off, [`nightjar --watch --model opus`](reference/cli.md#nightjar-build) overrides them all, the Review's included.
 
 ### `limits`: how much a Ticket may spend
 
@@ -255,7 +255,7 @@ Reserves `count` (1 to 100) ports per run, so two runs never share one. `env` na
 
 `rules` is a text file added to the agent's prompt. Conventions usually live in `CLAUDE.md` or `AGENTS.md` instead.
 
-`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](workflows.md#helpers-a-sessions-own-help). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Review, Retro and Survey load none.
+`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](learn/shape-the-build.md#helpers-help-inside-one-session). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Review, Retro and Survey load none.
 
 ### `preflight`: check before the first Ticket
 

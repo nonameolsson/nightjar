@@ -11,17 +11,20 @@ const LEARN_SO_FAR = [
 	'spending-and-waiting',
 	'talk-back',
 	'the-review',
-	'trusting-the-check'
+	'trusting-the-check',
+	'shape-the-build'
 ];
 
 describe('the Handbook’s Learn group', () => {
-	it('lists the Learn Articles in reading order, Is the check telling the truth? after The Review', () => {
+	it('lists the Learn Articles in reading order, Shape the build: Workflows after Is the check telling the truth?', () => {
 		const learn = readHandbook().groups.find((g) => g.name === 'Learn');
 		const slugs = (learn?.items ?? []).map((i) => i.slug);
 		expect(slugs.filter((s) => LEARN_SO_FAR.includes(s))).toEqual(LEARN_SO_FAR);
-		expect(learn?.items.find((i) => i.slug === 'the-review')?.title).toBe('The Review');
 		expect(learn?.items.find((i) => i.slug === 'trusting-the-check')?.title).toBe(
 			'Is the check telling the truth?'
+		);
+		expect(learn?.items.find((i) => i.slug === 'shape-the-build')?.title).toBe(
+			'Shape the build: Workflows'
 		);
 	});
 });

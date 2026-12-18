@@ -16,7 +16,7 @@ On GitHub a Feature is an issue and its Tickets are sub-issues, built in their B
    **Effort:** high
    ```
 
-   A Ticket without them uses its Workflow's `model` and `effort`, when its Feature's Workflow sets them, else the defaults from `factory.json`.
+   A Ticket without them builds on its Workflow's, else the repo's: see [Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from).
 
 5. Assign the Feature to yourself and add the Go label.
 

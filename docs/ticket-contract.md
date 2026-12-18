@@ -23,7 +23,7 @@ A Ticket is one child of a Feature, built as one commit. It holds:
   **Effort:** high
   ```
 
-  The first word after the colon is read, in any case; the bold is optional. A Ticket's lines win over its Feature's Workflow's `model` and `effort` in `factory.json` ([a Workflow's model and effort](articles/workflows.md#a-workflows-model-and-effort)), and those win over the top-level `model` and `effort`; a Ticket without its own lines runs on its Workflow's, each key on its own, else on the top-level ones. `--model` and `--effort` on the command line win over all of them.
+  The first word after the colon is read, in any case; the bold is optional. A Ticket's lines win over its Workflow's and the top-level ones, each key on its own, and lose to the command line's: the whole order is in [Model and Effort](articles/learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from).
 
 - Optionally, a **`**Takes:**`** line, for a hard Ticket where a wrong approach would be costly: Nightjar builds it more than once from the same commit, one Take after another, and keeps the best green one ([docs/adr/0027](adr/0027-a-judge-session-picks-among-a-tickets-green-takes.md)). It takes one of two forms:
 
@@ -83,13 +83,11 @@ Every comment Nightjar leaves for a person ends with a **Next step**: first the 
 
 ## A Feature's Workflow
 
-A Feature may carry a **`**Workflow:**`** line anywhere in its body, on a line of its own, to add the Steps of a Workflow from `factory.json` to its build:
+A Feature may carry a **`**Workflow:**`** line anywhere in its body, on a line of its own, naming the Workflow of `factory.json` it builds on; without one it gets [`defaultWorkflow`](articles/reference/factory-json.md#defaultworkflow), and a name no Workflow has marks it as needing info ([Shape the build: Workflows](articles/learn/shape-the-build.md)):
 
 ```markdown
 **Workflow:** design-review
 ```
-
-The rest of the line is the Workflow's name. Without the line the Feature gets the repo's [`defaultWorkflow`](articles/reference/factory-json.md#defaultworkflow), if it has one; a name no Workflow has marks the Feature as needing info. See [Workflows](articles/workflows.md).
 
 ## A Feature's base branch
 

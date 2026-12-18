@@ -62,7 +62,7 @@ What each Signal means, and one Feature's Signals from the Go to its draft, is i
 - **fix round**: a Session that goes back to the work while the check is red, with the check's report. See [One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds).
 - **quick round**: like a fix round, but for your quick command, such as a typecheck, which runs before the check. See [One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds).
 - **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own.
-- **Helper**: a named piece of work the Coding agent may hand off inside a Session, with its own instructions. It stays inside that Session's sandbox.
+- **Helper**: a named piece of work the Coding agent may hand off inside a Session, with its own instructions. It stays inside that Session's sandbox. See [Shape the build: Workflows](learn/shape-the-build.md#helpers-help-inside-one-session).
 - **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Is the check telling the truth?](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
 - **Base run**: your check, run once on the code the Feature started from, to tell the Feature's failing tests from ones that already failed. See [Is the check telling the truth?](learn/trusting-the-check.md#a-base-run-was-it-red-before).
 - **Review**: two Sessions of the Coding agent that read the Feature's whole change after the last Ticket, before the draft opens: one for Standards and one for Spec. What they find goes to a Review round, or to you. See [The Review](learn/the-review.md).
@@ -79,8 +79,8 @@ What each Signal means, and one Feature's Signals from the Go to its draft, is i
 
 ## Extras
 
-- **Workflow**: extra Steps a repo adds to a build, chosen per Feature. See [Workflows](workflows.md).
-- **Step**: one instruction in a Workflow, given to the Coding agent after each Ticket or after all of them. See [Workflows](workflows.md).
+- **Workflow**: extra Steps a repo adds to a build, chosen per Feature. See [Shape the build: Workflows](learn/shape-the-build.md).
+- **Step**: one instruction in a Workflow, given to the Coding agent after each Ticket or after all of them. See [Shape the build: Workflows](learn/shape-the-build.md#steps-work-after-each-ticket-or-after-all-of-them).
 - **Source**: something that makes Features with nobody writing them, such as an alert or a schedule. See [Make Features from Sources](sources.md).
 - **Exploration**: a Session that finds an issue's cause and posts it as one comment, building nothing. The explore Signal starts one.
 - **Retro**: a Session you start that reads the last 30 days of failures and proposes fixes to your repo's guidance. See [Learn from failures](retro.md).
@@ -91,8 +91,8 @@ What each Signal means, and one Feature's Signals from the Go to its draft, is i
 
 These are not Nightjar's own words, but these Articles and [`nightjar ui`](reference/cli.md#nightjar-ui) use them. For the rest of the field's vocabulary, see Matt Pocock's [AI Coding Dictionary](https://www.aihero.dev/ai-coding-dictionary).
 
-- **Model**: the AI that the Coding agent runs on, such as `sonnet` or `opus`. You set one for every Session, and a Ticket can pick its own.
-- **Effort**: how hard the model thinks before it answers. More effort costs more and works better on hard Tickets.
+- **Model**: the AI that the Coding agent runs on, such as `sonnet` or `opus`. You set one for every Session, and a Ticket can pick its own. See [Shape the build: Workflows](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from).
+- **Effort**: how hard the model thinks before it answers. More effort costs more and works better on hard Tickets. See [Shape the build: Workflows](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from).
 - **token**: the unit a model reads and writes, roughly a word. What a Session costs is counted in tokens.
 - **Context window**: everything the model can see at once. A Ticket's Session starts with an empty one, which is why a Ticket must say all it needs.
 - **sandbox**: the walled-off place a Session runs in, with no network. The Coding agent can change the Feature's own copy of your repo there, and nothing else. See [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).

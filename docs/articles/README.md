@@ -35,6 +35,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Talk back on the draft](learn/talk-back.md): you want Nightjar to answer your review, and keep its drafts green and mergeable
 - [The Review](learn/the-review.md): you want the draft read and fixed before you read it, and only your decisions left
 - [Is the check telling the truth?](learn/trusting-the-check.md): you want a red check to be the Feature's fault, and a green one to prove something
+- [Shape the build: Workflows](learn/shape-the-build.md): your repo needs more than build and check, such as a bug repro first or a changelog entry
 
 ## Write work
 

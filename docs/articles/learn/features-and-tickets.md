@@ -94,7 +94,7 @@ A hard Ticket can ask for more. Two lines in its body do it:
 **Effort:** high
 ```
 
-The **Model** line builds the Ticket on a stronger model. The **Effort** line has the model think harder before it answers. Both cost more. A Ticket without them builds on its Feature's [Workflow](../workflows.md#a-workflows-model-and-effort)'s `model` and `effort`, when it sets them, else on the repo's [`model`](../reference/factory-json.md#model) and [`effort`](../reference/factory-json.md#effort).
+The **Model** line builds the Ticket on a stronger model. The **Effort** line has the model think harder before it answers. Both cost more. A Ticket without them builds on the repo's [`model`](../reference/factory-json.md#model) and [`effort`](../reference/factory-json.md#effort), unless its Feature's [Workflow](shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from) sets its own.
 
 ## What it unlocks
 

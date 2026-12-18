@@ -83,14 +83,14 @@ Put the acceptance criteria in its body and give it the Go. No ready label neede
 
 ## Optional lines
 
-Put these on a line of their own in a body:
+Put these on a line of their own in a body. What each one does, and why, is in [Shape the build: Workflows](learn/shape-the-build.md).
 
 | Line                     | Where   | What it does                                        |
 | ------------------------ | ------- | --------------------------------------------------- |
-| `**Model:** opus`        | Ticket  | Build this Ticket on a stronger model               |
-| `**Effort:** high`       | Ticket  | Have the agent think harder on this Ticket          |
-| `**Takes:** 3`           | Ticket  | Build a hard Ticket 2 to 4 times and keep the best green Take; `**Takes:** opus, sonnet` builds one on each model ([the Ticket contract](../ticket-contract.md)) |
-| `**Workflow:** bug`      | Feature | Add a Workflow's Steps to this build ([Workflows](workflows.md)); without it, the Feature builds on the repo's [`defaultWorkflow`](reference/factory-json.md#defaultworkflow), if it has one |
+| `**Model:** opus`        | Ticket  | Build this Ticket on a stronger model ([Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from)) |
+| `**Effort:** high`       | Ticket  | Have the agent think harder on this Ticket ([Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from)) |
+| `**Takes:** 3`           | Ticket  | Build a hard Ticket more than once and keep the best green Take; `**Takes:** opus, sonnet` builds one on each model ([Takes](learn/shape-the-build.md#takes-build-a-hard-ticket-more-than-once)) |
+| `**Workflow:** bug`      | Feature | Build this Feature on a Workflow of `factory.json` ([A Workflow](learn/shape-the-build.md#a-workflow-your-own-work-picked-per-feature)) |
 
 ## Tips
 

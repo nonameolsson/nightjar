@@ -679,6 +679,16 @@
 		"when-nightjar-needs-you"
 	],
 	"settings": ["every-key", "your-own-settings"],
+	"shape-the-build": [
+		"a-workflow-at-work",
+		"a-workflow-your-own-work-picked-per-feature",
+		"helpers-help-inside-one-session",
+		"model-and-effort-where-a-sessions-model-comes-from",
+		"shape-the-build-workflows",
+		"steps-work-after-each-ticket-or-after-all-of-them",
+		"takes-build-a-hard-ticket-more-than-once",
+		"what-it-unlocks"
+	],
 	"signals": [
 		"agent-working",
 		"factory-explore",

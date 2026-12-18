@@ -129,3 +129,5 @@ Nightjar builds #42 in `acme/widgets`, a dark theme and its toggle, with [`tests
 A red check is the Feature's own, or Nightjar tells you why it is not. Fix rounds go only to failures the Feature caused. A red base reaches you once, as one Feature to fix.
 
 A green check means something too. Each new test is shown to fail without the change, or the draft says it does not. And if the branch changed what judges it, the Feature waits for you to look.
+
+Next: [Shape the build: Workflows](shape-the-build.md)
