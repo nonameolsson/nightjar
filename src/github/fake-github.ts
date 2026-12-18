@@ -788,6 +788,14 @@ export class FakeGitHub {
 	// where this repo's issues' own ids start, so no two repos give one id
 	private idBase = 4_000_000;
 
+	// Every call that changed GitHub, in order: a GraphQL query reads though it is a POST, and a mutation writes.
+	writes(): GhCall[] {
+		return this.calls.filter(
+			(c) =>
+				c.method !== 'GET' && !(c.path === 'graphql' && /^\s*query\b/.test(String(c.fields.query)))
+		);
+	}
+
 	// Another repo, `owner/name`, beside this one on the same GitHub, signed in as the same person: a call on it reaches its own fake, which this one's `gh` answers too, and the list of the person's issues across repos (`GET issues`), the owner's issue search and a sub-issue across repos reach its issues. Made once; asked again, the same one is given.
 	other(repo: string): FakeGitHub {
 		const key = repo.toLowerCase();
