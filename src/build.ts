@@ -4509,7 +4509,8 @@ async function rerunSetupFirst(
 	if (!got.ok) {
 		ctx.note({ kind: 'setup', command, ok: false, again: 'check', ...at });
 		throw new SetupFailure(
-			`the setup command \`${command}\` could not run again, since the check failed and no fix round can reinstall\n${got.tail}`
+			`the setup command \`${command}\` could not run again, since the check failed and no fix round can reinstall\n${got.tail}`,
+			{ command, folder: tree.at.folder }
 		);
 	}
 	await tree.markSetUp();

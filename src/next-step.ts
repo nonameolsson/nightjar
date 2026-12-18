@@ -242,15 +242,22 @@ export function retryStep(
 	];
 }
 
-// A run that stopped on a fault: when the fault is a passing one there is nothing to fix first, else the person fixes what it names. A fault in a Pull-check fix or a Conflict fix is handed back by taking needs-info off alone, as no Go starts those passes.
+// A run that stopped on a fault: when the fault is a passing one there is nothing to fix first, else the person fixes what it names; a setup rerun that failed (`repair`) names the worktree to run setup in, as no change to the branch mends it. A fault in a Pull-check fix or a Conflict fix is handed back by taking needs-info off alone, as no Go starts those passes.
 export function faultStep(
 	n: SignalNames,
-	// `place`: where the fault happened, when it is known
-	o: { readonly passing: boolean; readonly place?: FaultPlace['kind'] }
+	// `place`: where the fault happened, when it is known; `repair`: the setup command that failed when run again, and the worktree it ran in
+	o: {
+		readonly passing: boolean;
+		readonly place?: FaultPlace['kind'];
+		readonly repair?: { readonly command: string; readonly folder: string };
+	}
 ): NextStep {
-	const task = o.passing
-		? 'Nothing to fix first: this kind of fault usually goes away by itself.'
-		: FIX_THE_FAULT;
+	const task =
+		o.repair !== undefined
+			? `Repair the Feature's worktree, ${tag(o.repair.folder)}: run ${tag(o.repair.command)} there yourself, with the network up, until it ends cleanly. No change to the branch mends it.`
+			: o.passing
+				? 'Nothing to fix first: this kind of fault usually goes away by itself.'
+				: FIX_THE_FAULT;
 	const fix = revisitFix(o.place);
 	const back =
 		fix !== null

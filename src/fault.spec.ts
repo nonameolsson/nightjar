@@ -164,6 +164,16 @@ describe('faultAsk', () => {
 		for (const text of [quoted, pointed]) expect(text).not.toContain('git.js');
 	});
 
+	it('quotes the end of a failed setup rerun’s output even with a pull request, which holds none of it', () => {
+		const fault = new SetupFailure(
+			'the setup command `npm ci` could not run again\nnpm ERR! network is unreachable',
+			{ command: 'npm ci', folder: '/w/app/factory/1-a' }
+		);
+		const text = comment({ fault, pull: 'https://example.test/pull/1' });
+		expect(text).toContain('The pull request: https://example.test/pull/1');
+		expect(text).toContain('```\nnpm ERR! network is unreachable\n```');
+	});
+
 	it('cuts a long first line short in the headline', () => {
 		const text = comment({ fault: new Error('x'.repeat(300)) });
 		const headline = text.split('\n')[0] ?? '';

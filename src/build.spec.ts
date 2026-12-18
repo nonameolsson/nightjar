@@ -1073,6 +1073,47 @@ describe('setup again on the first red check', () => {
 		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
 	});
 
+	it("counts the rerun's time toward the run, and charges no Session cost for it", async () => {
+		// a run whose check stays red, and its first fix round; `setupMinutes` is how long the setup run again for the red check takes on the clock
+		const redRun = async (o: { setupCommand?: string; setupMinutes: number }) => {
+			const world = makeWorld();
+			const run = watched(world, { redRuns: Number.POSITIVE_INFINITY });
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			let setupsRun = 0;
+			const timed: Deps = {
+				...run.deps,
+				now: () => new Date(clock),
+				runSetup: async (command, cwd, env) => {
+					setupsRun += 1;
+					if (setupsRun === 2) clock += o.setupMinutes * 60_000;
+					return run.deps.runSetup(command, cwd, env);
+				}
+			};
+			await buildFeature(
+				timed,
+				setup(world, o.setupCommand === undefined ? {} : { setupCommand: o.setupCommand }),
+				'1'
+			);
+			// the run's span in its Logbook, from its first entry to its last
+			const at = (world.logbook.read('1') ?? []).map((e) => new Date(e.at).getTime());
+			const span = Math.max(...at) - Math.min(...at);
+			return { world, span, fix: askedOf(world, 'fix')[0] };
+		};
+		const plain = await redRun({ setupMinutes: 0 });
+		const reran = await redRun({ setupCommand: 'make deps', setupMinutes: 10 });
+
+		expect(reran.world.setups).toHaveLength(2);
+		// the ten minutes setup took again are the run's: its Logbook spans them, on the clock every limit reads
+		expect(plain.span).toBe(0);
+		expect(reran.span).toBe(10 * 60_000);
+		// the money left for the fix round is the same as with no rerun, and the ledger holds no entry for it
+		expect(reran.fix?.budgetUsd).toBeGreaterThan(0);
+		expect(reran.fix?.budgetUsd).toBe(plain.fix?.budgetUsd);
+		expect(ledger(reran.world).map((e) => [e.step, e.costUsd])).toEqual(
+			ledger(plain.world).map((e) => [e.step, e.costUsd])
+		);
+	});
+
 	it('stops before any fix round with the Cause Machine problem and the end of its output when the setup rerun fails', async () => {
 		const world = makeWorld();
 		const run = watched(world, { redRuns: 1, setupFails: 2 });

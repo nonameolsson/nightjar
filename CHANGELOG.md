@@ -6,7 +6,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 A check that fails on a worktree's broken dependencies no longer spends fix rounds, and a failed repair reaches you as a Machine problem.
 
-When a run's first check is red, Nightjar runs your `setup` command again outside the sandbox, then the check again, before any fix round. A green check then counts the Ticket as built, and the Logbook says setup ran again. When setup fails on the rerun, the Feature stops with the Cause Machine problem and the end of setup's output. A check that is still red goes to the fix rounds as before, and a repo with no `setup` gets no rerun.
+When a run's first check is red, Nightjar runs your `setup` command again outside the sandbox, then the check again, before any fix round. A green check then counts the Ticket as built, and the Logbook says setup ran again. When setup fails on the rerun, the Feature stops with the Cause Machine problem, the end of setup's output, and a Next step that names the worktree and the command to repair it. A check that is still red goes to the fix rounds as before, and a repo with no `setup` gets no rerun.
 
 Feature: #1320.
 

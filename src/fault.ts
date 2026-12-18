@@ -95,9 +95,12 @@ export class BuildFault extends Error {
 	}
 }
 
-// The setup command Nightjar ran again in a worktree, outside the sandbox, because the check was red, and it failed: the machine's fault, whatever the command printed. The message is the reason on its first line and the end of what the command printed after it.
+// The setup command Nightjar ran again in a worktree, outside the sandbox, because the check was red, and it failed: the machine's fault, whatever the command printed. The message is the reason on its first line and the end of what the command printed after it; `repair` names the command and the worktree it failed in, which the Next step tells the person to run it in.
 export class SetupFailure extends Error {
-	constructor(message: string) {
+	constructor(
+		message: string,
+		readonly repair?: { readonly command: string; readonly folder: string }
+	) {
 		super(message);
 		this.name = 'SetupFailure';
 	}
@@ -169,10 +172,12 @@ export function faultAsk(o: {
 				: `This fault will probably happen again, so fix what it names before ${again}.`;
 	const more = withoutStack(why(o.fault)).trim().split('\n').slice(1);
 	const rest = more.join('\n').trim();
+	// a failed setup rerun's output is the machine's, which no pull request holds
+	const own = (o.fault instanceof BuildFault ? o.fault.fault : o.fault) instanceof SetupFailure;
 	return {
 		sentence: `Nightjar stopped on a fault${where}${reason === '' ? '' : `: ${reason}`}.`,
 		cause,
-		...(rest === '' ? {} : { output: rest }),
+		...(rest === '' ? {} : { output: rest, ...(own ? { quoteOutput: true } : {}) }),
 		...(o.pull === null ? {} : { pull: { url: o.pull } }),
 		next: o.next
 	};
