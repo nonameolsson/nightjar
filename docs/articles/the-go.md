@@ -40,21 +40,7 @@ A work item counts as closed once Azure DevOps has stamped its Closed Date, whic
 
 ## A standing Go from a Source
 
-A Source with `"go": true` and an `owner` gives each Feature it makes the Go: intake assigns the Feature to the owner, then adds the Go, and the owner's [`--watch`](reference/cli.md#nightjar-build) builds it. This is the one place Nightjar gives a Feature the Go no person gave; the only other is a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later), which puts back the Go a person gave after a passing fault. Whoever commits such a Source to `factory.json` gives a standing Go, ahead of time, to every Feature it makes ([ADR 0003](../adr/0003-a-source-may-give-a-standing-go.md)). It is bounded by the Source's `maxPerDay`, the [limits](limits.md) of each Ticket, and the owner's own `dailyUsd`.
-
-```json
-"sources": {
-	"weekly-deps": {
-		"type": "schedule",
-		"cron": "0 6 * * 1",
-		"template": "weekly-deps",
-		"go": true,
-		"owner": "ann"
-	}
-}
-```
-
-The owner must be trusted: on `factory.json`'s [`trusted`](reference/factory-json.md#trusted) list, or if there is no list, by the Tracker's own default, write access on GitHub or the project's Contributors group on Azure DevOps Boards. [`nightjar intake`](reference/cli.md#nightjar-intake) refuses to start, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) fails the Source, while the owner is not trusted, or while the Tracker has no `assign` (a [Tracker module](../custom-adapters.md) written before it). If assigning a Feature fails, intake still answers 201 and leaves the Feature with no Signal, for a person to give the Go.
+A [Source](sources.md) can give each Feature it makes the Go itself, ahead of time and in its owner's name: see [A standing Go](sources.md#a-standing-go).
 
 ## While it works, and when it hands back
 

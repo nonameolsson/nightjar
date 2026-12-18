@@ -1,6 +1,8 @@
 # Learn from failures: `nightjar retro`
 
-A **Retro** reads the sessions of the last 30 days that failed or handed their work back to a person, the issues the Review raised, the questions the Preflight asked, and the **Corrections**, what a person changed on Nightjar's pull requests before merging them, and proposes changes to the repo's own guidance so later sessions fail less: `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md`, a skill, a lint rule or check, or `factory.json`.
+Sometimes you want an answer before you spend: why do Sessions keep failing the same way? A **Retro** reads the Sessions of the last 30 days that failed or [handed their work back](learn/the-cause.md) to a person, the issues [the Review](learn/the-review.md) raised, the questions the Preflight asked, and the **Corrections**, what a person changed on Nightjar's pull requests before merging them.
+
+It proposes changes to the repo's own guidance so later Sessions fail less: `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md`, a skill, a lint rule or check, or `factory.json`.
 
 ```bash
 nightjar retro            # writes .factory/plans/retro-<date>.md for you to read

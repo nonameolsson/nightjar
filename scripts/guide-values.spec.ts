@@ -75,11 +75,6 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'LIMITS.reviewUsd, LIMITS.reviewMinutes',
 		`\`usd\` (default ${String(LIMITS.reviewUsd)}) and \`minutes\` (default ${String(LIMITS.reviewMinutes)}) cap the review's Sessions`
 	],
-	[
-		'configure.md',
-		'DEFAULT_PREFLIGHT',
-		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
-	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
 	[

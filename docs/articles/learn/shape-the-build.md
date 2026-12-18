@@ -151,3 +151,28 @@ Your repo's own habits run on every Feature that needs them, with nobody to reme
 You pick the model where it matters: one hard Ticket, one Workflow, or the whole repo. A hard Ticket can be built more than once, and the best green Take kept. And none of it loosens the sandbox, or skips the check and the Review.
 
 Nightjar ships Workflows ready to copy, from `bug` to `design-review`: [Workflows](../workflows.md).
+
+## Where next
+
+Learn ends here. Four topics keep their own pages, each for a problem Learn leaves open.
+
+Work that starts outside a person's head:
+
+- [Make Features from Sources](../sources.md): an alert, a red dependency bump or Monday morning makes a Feature with nobody writing it, and a Source can give the Go too.
+
+An answer before you spend, from a Session that builds nothing:
+
+- [Check a Feature before the Go](../preflight.md): learn whether its Tickets can build in the sandbox.
+- [Find a bug's cause](../explore.md): have an issue investigated and its cause posted as a comment.
+- [Find code that is hard to change](../survey.md): get up to five refactors ranked, each as a Feature file.
+- [Learn from failures](../retro.md): get changes to your repo's guidance, so later Sessions fail less.
+
+Why a Feature keeps stopping, and how well the factory works:
+
+- [The Fleet](../fleet.md): find a stuck or failing Build, and Stop it, give the Go again or take it over.
+- [Diagnose a stuck Feature](../diagnose.md): print everything Nightjar knows of it as one Case file to paste into Claude Code.
+- [Measures](../measures.md): see what the factory spent, lost and merged over a period you pick.
+
+The same change in many places:
+
+- [One Feature, many repos](../many-repos.md): choose a Feature's repo, build in many from one run, or make one change in fifty with a Sweep.

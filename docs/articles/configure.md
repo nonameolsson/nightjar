@@ -259,9 +259,7 @@ Reserves `count` (1 to 100) ports per run, so two runs never share one. `env` na
 
 ### `preflight`: check before the first Ticket
 
-With `enabled: true`, one read-only Session reads the Feature, its Tickets, its trusted comments and the repo, and says whether the build can work in the sandbox. It runs after `setup` and before the first Ticket, only while no Ticket is built yet. It has Read, Glob and Grep only. `usd` (default 1) and `minutes` (default 10) cap it; `model` and `effort` are its own.
-
-`buildable` goes on to the Tickets. A Preflight that gives no answer lets the build go on, and the draft says why. Off by default, and a Workflow can't change it. To run one by hand: [Check a Feature before the Go](preflight.md).
+With `enabled: true`, every build runs a [Preflight](preflight.md) before its first Ticket: a read-only Session that says whether the Feature can build in the sandbox. Its caps, `model` and `effort` are the keys of [`preflight`](reference/factory-json.md#preflight).
 
 ### `pullChecks`: fix red CI on the drafts
 

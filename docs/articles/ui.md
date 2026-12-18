@@ -185,9 +185,9 @@ Each browser keeps its own place, so another browser or a cleared one starts fre
 
 ## A Feature's page: Copy Case file
 
-A Feature's page (`/features/42`) has a **Copy Case file** button. It puts the Feature's Case file on the clipboard, after reading the Tracker and Code host. If the browser refuses the copy, the page shows the Case file selected, to copy with Ctrl+C (Cmd+C on a Mac).
+A Feature's page (`/features/42`) has a **Copy Case file** button, which puts the Feature's [Case file](diagnose.md), everything Nightjar knows of a stuck Feature as one Markdown document, on the clipboard.
 
-It is the same Markdown [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints, also at `/features/42/case-file.md` ([Diagnose a stuck Feature](diagnose.md)). A Feature with nothing recorded on this machine has no button.
+The page reads the Tracker and Code host first. If the browser refuses the copy, the page shows the Case file selected, to copy with Ctrl+C (Cmd+C on a Mac). The Case file is also served at `/features/42/case-file.md`. A Feature with nothing recorded on this machine has no button.
 
 The Logbook and each Session's page are in [The Logbook](logbook.md).
 

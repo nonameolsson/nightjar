@@ -641,6 +641,7 @@
 	],
 	"preflight": [
 		"check-a-feature-before-the-go-nightjar-preflight",
+		"run-it-before-every-build",
 		"what-it-answers",
 		"what-it-does"
 	],
@@ -687,7 +688,8 @@
 		"shape-the-build-workflows",
 		"steps-work-after-each-ticket-or-after-all-of-them",
 		"takes-build-a-hard-ticket-more-than-once",
-		"what-it-unlocks"
+		"what-it-unlocks",
+		"where-next"
 	],
 	"signals": [
 		"agent-working",
@@ -713,6 +715,7 @@
 		"working-nightjar-is-on-it"
 	],
 	"sources": [
+		"a-standing-go",
 		"alertmanager-alerts",
 		"choose-the-alerts-a-repo-takes",
 		"make-features-from-sources",
