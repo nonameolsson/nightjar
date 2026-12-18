@@ -21,7 +21,7 @@
 	.wm-rnd, .wm-ax, .wm-w, .wm-tk, .wm-pill-t { fill: CanvasText; }
 	.wm-issue, .wm-slot-t, .lb-w-quiet { fill: GrayText; }
 	.wm-round, .wm-pill, .wm-svg g.lb-fold > .wm-box, .wm-stack { fill: Canvas; stroke: CanvasText; }
-	.wm-svg .wm-col[aria-expanded="true"] > .wm-round, .wm-svg .wm-fix[aria-expanded="true"] > .wm-pill { fill: Canvas; stroke: Highlight; }
+	.lb-review .wm-col[aria-expanded="true"] > .wm-round, .lb-review .wm-fix[aria-expanded="true"] > .wm-pill { fill: Canvas; stroke: Highlight; }
 	.lb-rr button[aria-expanded="true"] { background: Canvas; outline: 2px solid Highlight; outline-offset: -2px; }
 }
 .lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: var(--space-2) var(--space-3); width: fit-content; }

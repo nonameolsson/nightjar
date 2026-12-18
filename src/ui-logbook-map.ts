@@ -11,7 +11,7 @@ import {
 import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
-import { reviewOf, type ReviewModel } from './ui-logbook-review.js';
+import { fixLastOf, reviewOf, type ReviewModel } from './ui-logbook-review.js';
 import { reviewPanels, reviewStack } from './ui-logbook-review-open.js';
 import { liveMark, reviewDrawing, type ReviewIds } from './ui-logbook-review-map.js';
 import { stepOf, type StepModel } from './ui-logbook-step.js';
@@ -824,7 +824,7 @@ export function reviewSaid(part: Part): string {
 	const last = model.rounds.at(-1);
 	const round = (r: number) =>
 		of === null ? `round ${String(r)}` : `round ${String(r)} of ${String(of)}`;
-	const fixLast = model.fixes.length >= model.rounds.length ? model.fixes.at(-1) : undefined;
+	const fixLast = fixLastOf(model);
 	// the person's move only where it still is: the last Review handed back with nothing building since (`partsOf` makes it `handed`); a Review of an earlier run, handed back and then built again, says only that it was handed back
 	const yours = part.state === 'handed' ? 'Handed back: your move' : 'Handed back';
 	const { end } = model;
@@ -861,7 +861,7 @@ export function reviewSaid(part: Part): string {
 	}
 }
 
-// A Review that has run a round is drawn as one part with its rounds (C+); any other part, a Review not reached yet among them, as a box.
+// A Review that has run a round is drawn as one part with a column per round; any other part, a Review not reached yet among them, as a box.
 const drawnAsRounds = (part: Part): part is Part & { review: ReviewModel } =>
 	part.review !== undefined && part.ahead !== true && part.review.rounds.length > 0;
 

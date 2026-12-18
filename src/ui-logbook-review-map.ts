@@ -1,12 +1,14 @@
-// The Review of one run as the Logbook map draws it (C+): one part, a header line over a column per round, the fix between two rounds as a chip on the arrow, and a dashed slot for each round not yet run, up to its limit. A loop of Sessions is drawn as columns, one per round; a loop inside one Session stays an arc over its box (DESIGN.md).
+// The Review of one run as the Logbook map draws it: one part, a header line over a column per round, the fix between two rounds as a chip on the arrow, and a dashed slot for each round not yet run, up to its limit. A loop of Sessions is drawn as columns, one per round; a loop inside one Session stays an arc over its box (DESIGN.md).
 import { escape, html, joinHtml, type Html } from './html.js';
 import { AXIS_NAMES, REVIEW_AXES, type ReviewAxis } from './prompt.js';
-import type {
-	ReviewFix,
-	ReviewModel,
-	ReviewRoundOf,
-	RoundAxis,
-	RoundIssue
+import {
+	fixLastOf,
+	stepsOf,
+	type ReviewFix,
+	type ReviewModel,
+	type ReviewRoundOf,
+	type RoundAxis,
+	type RoundIssue
 } from './ui-logbook-review.js';
 import { arrowSvg, n, textWidth, wrapLines } from './ui-map.js';
 
@@ -193,6 +195,12 @@ type Column =
 	  }
 	| Slot;
 
+// What the part draws under its header, left to right, each at `x` from the part's left: a column (a round or a slot, by its index), a fix in the gap after the round it follows (`onward` where something comes after it), or a plain arrow between two columns with no fix (`ahead` where it leads to a slot)
+type Placed =
+	| { readonly kind: 'col'; readonly i: number; readonly x: number }
+	| { readonly kind: 'fix'; readonly fix: ReviewFix; readonly x: number; readonly onward: boolean }
+	| { readonly kind: 'arrow'; readonly x: number; readonly ahead: boolean };
+
 // The header of a Review part: what it says now, its cost, and its mark
 export interface ReviewHead {
 	readonly said: string;
@@ -262,12 +270,13 @@ export function slotsOf(model: ReviewModel): Slot[] {
 	if (model.end.kind !== 'inFlight' || model.limit === null) return [];
 	const of = model.limit + 1;
 	const ran = model.rounds.length;
-	const fixing = model.fixes.length >= ran && model.fixes.at(-1)?.state === 'running';
+	const fixLast = fixLastOf(model);
+	const fixing = fixLast?.state === 'running';
 	const slots: Slot[] = [];
 	for (let round = ran + 1; round <= of; round += 1) {
 		const line =
 			round === ran + 1 && fixing
-				? `runs after fix ${String(model.fixes.at(-1)?.fix ?? ran)}`
+				? `runs after fix ${String(fixLast.fix)}`
 				: round > 1
 					? `only if round ${String(round - 1)} asks`
 					: null;
@@ -276,7 +285,7 @@ export function slotsOf(model: ReviewModel): Slot[] {
 	return slots;
 }
 
-// The Review of one run as one part (C+): its header (the part's name, its mark and what it says now, its cost) over a column per round with Standards above Spec, each with its mark and word; the latest round also shows its issues. A fix sits between two rounds as a chip; a round not yet run is a dashed slot. Every line is measured, so none runs past its box.
+// The Review of one run as one part: its header (the part's name, its mark and what it says now, its cost) over a column per round with Standards above Spec, each with its mark and word; the latest round also shows its issues. A fix sits between two rounds as a chip; a round not yet run is a dashed slot. Every line is measured, so none runs past its box.
 export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewIds): ReviewDrawing {
 	const of = model.limit === null ? null : model.limit + 1;
 	const latest = model.rounds.length - 1;
@@ -369,15 +378,29 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 		col.kind === 'slot' ? Math.max(laid[i]?.height ?? 0, earlier) : (laid[i]?.height ?? 0)
 	);
 	const widths = columns.map((_, i) => (i === latest ? latestW : colW));
-	// where each column's left edge sits, from the part's own left
-	const lefts = widths.map(
-		(_, i) => PAD + widths.slice(0, i).reduce((sum, w) => sum + w, 0) + i * FIX_W
-	);
+	// the rounds and fixes in the order they were logged, then the slots still to run, each from the part's own left: a fix in a gap of its own, so one this run resumed stands before round 1 and one that ended the Review after the last round; between two columns with no fix, an arrow
+	const placed: Placed[] = [];
+	const sequence: ({ kind: 'col'; i: number } | { kind: 'fix'; fix: ReviewFix })[] = [];
+	let ranSoFar = 0;
+	for (const step of stepsOf(model))
+		sequence.push(step.kind === 'round' ? { kind: 'col', i: ranSoFar++ } : step);
+	for (let i = model.rounds.length; i < columns.length; i += 1) sequence.push({ kind: 'col', i });
+	let edge = PAD;
+	for (const [j, step] of sequence.entries()) {
+		if (step.kind === 'fix') {
+			placed.push({ kind: 'fix', fix: step.fix, x: edge, onward: j < sequence.length - 1 });
+			edge += FIX_W;
+			continue;
+		}
+		if (sequence[j - 1]?.kind === 'col') {
+			placed.push({ kind: 'arrow', x: edge, ahead: columns[step.i]?.kind === 'slot' });
+			edge += FIX_W;
+		}
+		placed.push({ kind: 'col', i: step.i, x: edge });
+		edge += widths[step.i] ?? colW;
+	}
 	const colH = Math.max(...heights);
-	// a fix after the last column, with no round after it: it ended the Review, or runs with no round left to draw
-	const trailing = model.fixes.length >= columns.length;
-	const gaps = columns.length - 1 + (trailing ? 1 : 0);
-	const width = Math.max(140, PAD * 2 + widths.reduce((sum, w) => sum + w, 0) + gaps * FIX_W);
+	const width = Math.max(140, edge + PAD);
 	const saidLines = wrapLines(head.said, SMALL, width - PAD * 2 - MARK_W, 3, true);
 	// the header: the name, then what it says, then its cost; the columns under it
 	const nameY = PAD + 12;
@@ -395,27 +418,29 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 		];
 		return joinHtml(parts);
 	};
-	// in the order Tab reaches them: round 1, fix 1, round 2, fix 2
+	// in the order Tab reaches them, the order they ran: round 1, fix 1, round 2, fix 2
 	const controls = (x: number, top: number): Html => {
-		const parts: Html[] = [];
 		const cy = top + colTop;
-		for (const [i, col] of columns.entries()) {
-			const cx = x + (lefts[i] ?? PAD);
-			const w = widths[i] ?? colW;
-			parts.push(
-				columnSvg(col, laid[i]?.rows ?? [], cx, cy, w, heights[i] ?? colH, i === latest, ids)
+		const parts = placed.map((p): Html => {
+			const at = x + p.x;
+			if (p.kind === 'fix') return fixSvg(p.fix, at, cy + ARROW_Y, p.onward, ids);
+			if (p.kind === 'arrow')
+				return p.ahead
+					? html`<g class="wm-ahead">${arrowSvg(at, at + FIX_W, cy + ARROW_Y)}</g>`
+					: arrowSvg(at, at + FIX_W, cy + ARROW_Y);
+			const col = columns[p.i];
+			if (col === undefined) return html``;
+			return columnSvg(
+				col,
+				laid[p.i]?.rows ?? [],
+				at,
+				cy,
+				widths[p.i] ?? colW,
+				heights[p.i] ?? colH,
+				p.i === latest,
+				ids
 			);
-			const fix = model.fixes[i];
-			const next = columns[i + 1];
-			const gapX = cx + w;
-			if (fix !== undefined) parts.push(fixSvg(fix, gapX, cy + ARROW_Y, next !== undefined, ids));
-			else if (next !== undefined)
-				parts.push(
-					next.kind === 'slot'
-						? html`<g class="wm-ahead">${arrowSvg(gapX, gapX + FIX_W, cy + ARROW_Y)}</g>`
-						: arrowSvg(gapX, gapX + FIX_W, cy + ARROW_Y)
-				);
-		}
+		});
 		return joinHtml(parts);
 	};
 	return { width, height, body, controls };

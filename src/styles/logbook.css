@@ -171,7 +171,7 @@
 .lb-ring { fill: none; pointer-events: none; stroke-width: 1.5; }
 .lb-ring-done { stroke: var(--built); }
 .lb-ring-ask { stroke: var(--ask); }
-/* the Review as one part (C+): a column per round on Paper inside a Hairline, Standards above Spec, each with its mark and word; a fix as a pill on the arrow between two rounds; a round not yet run a dashed slot. Handed back, the part takes the amber wash and edge, the person's move */
+/* the Review as one part: a column per round on Paper inside a Hairline, Standards above Spec, each with its mark and word; a fix as a pill on the arrow between two rounds; a round not yet run a dashed slot. Handed back, the part takes the amber wash and edge, the person's move */
 .wm-round { fill: var(--bg); stroke: var(--line); }
 .wm-latest > .wm-round { stroke: var(--line-strong); }
 .wm-slot-box { fill: none; stroke: var(--pending); stroke-dasharray: 4 3; }
@@ -260,11 +260,11 @@
 .wm-line { color: var(--muted); font-size: var(--text-sm); margin: var(--space-2) 0; }
 .wm-fault { color: var(--fault); }
 /* a round or a fix of the Review is a button: it opens its entries under the map. The open one is tinted with the Accent and keeps its Hairline, so it is never read as the part in flight, which wears the solid ring */
-.wm-svg [role="button"] { cursor: pointer; }
-.wm-svg [role="button"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.wm-svg .wm-col[role="button"]:hover > .wm-round { stroke: var(--muted); }
-.wm-svg .wm-col[aria-expanded="true"] > .wm-round, .wm-svg .wm-fix[aria-expanded="true"] > .wm-pill { fill: color-mix(in oklab, var(--accent) 22%, var(--bg)); }
-.wm-svg .wm-fix[role="button"]:hover > .wm-pill { stroke: var(--muted); }
+.lb-review g[data-open] { cursor: pointer; }
+.lb-review g[data-open]:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.lb-review .wm-col[data-open]:hover > .wm-round { stroke: var(--muted); }
+.lb-review .wm-col[aria-expanded="true"] > .wm-round, .lb-review .wm-fix[aria-expanded="true"] > .wm-pill { fill: color-mix(in oklab, var(--accent) 22%, var(--bg)); }
+.lb-review .wm-fix[data-open]:hover > .wm-pill { stroke: var(--muted); }
 /* the entries a round or a fix opens: each axis with its mark and word, its issues one to a line with the mark of who clears it, and the links to its Sessions */
 .lb-axis h4 { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-md); font-weight: 600; gap: var(--space-1) var(--space-2); margin: var(--space-3) 0 var(--space-1); }
 .lb-ax-w { align-items: center; color: var(--muted); display: inline-flex; font-size: var(--text-sm); font-weight: 400; gap: var(--space-1); }

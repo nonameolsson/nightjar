@@ -52,6 +52,8 @@ export type FixState = 'running' | 'done' | 'failed' | 'paused' | 'stopped';
 export interface ReviewFix {
 	// its Review round of the build, from 1: fix N follows round N
 	readonly fix: number;
+	// how many of this part's rounds were logged before it: where it is drawn. 0 for a fix the usage limit cut off in the run before and this run resumed, which comes before this part's round 1
+	readonly after: number;
 	readonly state: FixState;
 	// the issues of the round before it that a Session should fix, which it was given; null where the Logbook holds no round right before it, as a fix the usage limit cut off in the run before, so what it was given is not known
 	readonly given: readonly RoundIssue[] | null;
@@ -222,6 +224,7 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 				: null;
 		const fix: Mutable<ReviewFix> = {
 			fix: nextFix(),
+			after: rounds.length,
 			state: 'running',
 			given,
 			taken: given === null ? null : given.length,
@@ -371,6 +374,35 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 			...fixes.flatMap((f) => f.sessions)
 		])
 	};
+}
+
+// One round or one fix of a Review, as `stepsOf` gives them.
+export type ReviewStep =
+	| { readonly kind: 'round'; readonly round: ReviewRoundOf }
+	| { readonly kind: 'fix'; readonly fix: ReviewFix };
+
+// The rounds and fixes of a Review in the order they were logged: each fix after the rounds logged before it, so a fix this run resumed comes before its round 1. The map, its Tab order and the phone's list all walk them so.
+export function stepsOf(model: ReviewModel): ReviewStep[] {
+	const steps: ReviewStep[] = [];
+	const fixes = [...model.fixes];
+	const fixesUpTo = (ran: number) => {
+		while (fixes[0] !== undefined && fixes[0].after <= ran) {
+			const fix = fixes.shift();
+			if (fix !== undefined) steps.push({ kind: 'fix', fix });
+		}
+	};
+	for (const [i, round] of model.rounds.entries()) {
+		fixesUpTo(i);
+		steps.push({ kind: 'round', round });
+	}
+	fixesUpTo(Number.POSITIVE_INFINITY);
+	return steps;
+}
+
+// The fix the Review did last, where it came after its latest round (no round has read it yet); else undefined.
+export function fixLastOf(model: ReviewModel): ReviewFix | undefined {
+	const last = model.fixes.at(-1);
+	return last !== undefined && last.after >= model.rounds.length ? last : undefined;
 }
 
 // The build runs a fix of this Review: its Session (`reviewRound`), or the Quick, fix or re-run round of its check, which names no Ticket (src/review-round.ts hands the check to the fix rounds with `ticket: null`). The map gives this model the live build only where it works in this Review.

@@ -872,7 +872,7 @@ if (scenario === 'review-round') {
 		session: 's-272-spec'
 	});
 }
-// `review-approved`, `review-ran-out` and `review-fix-failed`: a Feature of two built Tickets whose Review the Logbook map draws as one part with a column per round (C+). #291 is approved in round 2, #292's three rounds keep asking (a person's issue among them) and it is handed back, and #293's fix 1 fails on a red check. Open /features/<id>.
+// `review-approved`, `review-ran-out` and `review-fix-failed`: a Feature of two built Tickets whose Review the Logbook map draws as one part with a column per round. #291 is approved in round 2, #292's three rounds keep asking (a person's issue among them) and it is handed back, and #293's fix 1 fails on a red check. Open /features/<id>.
 interface DevIssue {
 	readonly file: string;
 	readonly line?: number;
@@ -1135,7 +1135,7 @@ if (reviewing) {
 		...handedNow
 	});
 }
-// the C+ scenarios' Feature: its draft opened, and, where the Review handed it back, what the build recorded
+// the Feature of `review-approved`, `review-ran-out` and `review-fix-failed`: its draft opened, and, where the Review handed it back, what the build recorded
 if (reviewed !== null) {
 	const handedBack =
 		scenario === 'review-ran-out'

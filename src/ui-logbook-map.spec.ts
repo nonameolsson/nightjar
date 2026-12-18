@@ -15,9 +15,9 @@ import {
 	standingLine,
 	withMerge
 } from './ui-logbook-map.js';
-import { reviewOf } from './ui-logbook-review.js';
+import { reviewOf, stepsOf } from './ui-logbook-review.js';
 import { fixSaid, fixWord, takenLine } from './ui-logbook-review-map.js';
-import { reviewPanels } from './ui-logbook-review-open.js';
+import { reviewPanels, reviewStack } from './ui-logbook-review-open.js';
 import { fromPartial } from '@total-typescript/shoehorn';
 
 let minute = 0;
@@ -759,6 +759,22 @@ describe('the Review as one part with its rounds', () => {
 		const panels = String(reviewPanels(model, { prefix: 'review', part: 'p-review' }));
 		expect(panels).toContain('the issues it was given are not in the Logbook');
 		expect(panels).not.toContain('took 0');
+		// it is drawn where it ran, before round 1, with an arrow on into the round: on the map, in its Tab order, and on a phone
+		expect(stepsOf(model).map((s) => s.kind)).toEqual(['fix', 'round']);
+		const map = String(runCard(partsOf(resumed, null, 2), () => html``));
+		const hit = /class="wm-hit" x="([\d.]+)"/.exec(map)?.[1];
+		const round = /class="wm-round" x="([\d.]+)"/.exec(map)?.[1];
+		expect(Number(hit)).toBeLessThan(Number(round));
+		expect(map.indexOf('data-open="review-fix-1"')).toBeLessThan(
+			map.indexOf('data-open="review-round-1"')
+		);
+		expect(map).toMatch(
+			/data-open="review-fix-1"[^]*?class="wm-head"[^]*?data-open="review-round-1"/
+		);
+		const stack = String(reviewStack(model, { prefix: 'review', part: 'p-review' }));
+		expect(stack.indexOf('data-open="review-fix-1"')).toBeLessThan(
+			stack.indexOf('data-open="review-round-1"')
+		);
 	});
 
 	it('shows a fix running while its check runs a Quick or fix round on no Ticket, and draws no part of that round', () => {

@@ -168,7 +168,7 @@ const criteria = () =>
 		opened()
 	);
 
-describe('the Review drawn as one part with a column per round (C+)', () => {
+describe('the Review drawn as one part with a column per round', () => {
 	it('draws approved in round 2: two rounds, the fix between them, approved in the header, and the draft opened', () => {
 		const c = card(partsOf(approvedIn2(), null, 2));
 		expect(c).toContain(

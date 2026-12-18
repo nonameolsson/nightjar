@@ -3,13 +3,15 @@ import { escape, html, joinHtml, type Html } from './html.js';
 import type { LoggedSession } from './logbook-reader.js';
 import { isSessionId } from './logbook-reader.js';
 import { AXIS_NAMES, REVIEW_AXES } from './prompt.js';
-import type {
-	DeclinedIssue,
-	ReviewFix,
-	ReviewModel,
-	ReviewRoundOf,
-	RoundAxis,
-	RoundIssue
+import {
+	fixLastOf,
+	stepsOf,
+	type DeclinedIssue,
+	type ReviewFix,
+	type ReviewModel,
+	type ReviewRoundOf,
+	type RoundAxis,
+	type RoundIssue
 } from './ui-logbook-review.js';
 import {
 	axisSaid,
@@ -130,7 +132,7 @@ export function reviewPanels(model: ReviewModel, ids: ReviewIds, from?: View): H
 // The round or fix the Review is in now: the fix that runs, else the round that reads.
 function hereOf(model: ReviewModel): { readonly kind: 'round' | 'fix'; readonly n: number } | null {
 	if (model.end.kind !== 'inFlight') return null;
-	const fixLast = model.fixes.length >= model.rounds.length ? model.fixes.at(-1) : undefined;
+	const fixLast = fixLastOf(model);
 	if (fixLast?.state === 'running') return { kind: 'fix', n: fixLast.fix };
 	const last = model.rounds.at(-1);
 	return last === undefined ? null : { kind: 'round', n: last.round };
@@ -146,10 +148,9 @@ export function reviewStack(model: ReviewModel, ids: ReviewIds): Html {
 	const here = hereOf(model);
 	const of = model.limit === null ? null : model.limit + 1;
 	const rows: Html[] = [];
-	const count = Math.max(model.rounds.length, model.fixes.length);
-	for (let i = 0; i < count; i += 1) {
-		const r = model.rounds[i];
-		if (r !== undefined) {
+	for (const step of stepsOf(model)) {
+		if (step.kind === 'round') {
+			const r = step.round;
 			const axes = REVIEW_AXES.map((a) => {
 				const said = axisSaid(r.axes[a]);
 				return html`<span class="lb-ax2">${markIcon(said.mark)}${escape(AXIS_NAMES[a])} <b>${escape(said.word)}</b></span>`;
@@ -157,9 +158,8 @@ export function reviewStack(model: ReviewModel, ids: ReviewIds): Html {
 			rows.push(
 				html`<li class="lb-rr${here?.kind === 'round' && here.n === r.round ? ' lb-here' : ''}"${here?.kind === 'round' && here.n === r.round ? html` aria-current="step"` : html``}><button ${buttonAttrs(roundIdOf(ids, r.round), ids.part)}><span class="lb-rn">${escape(roundTitle(r.round, of))}</span>${joinHtml(axes)}${OPEN_SR}</button></li>`
 			);
-		}
-		const f = model.fixes[i];
-		if (f !== undefined) {
+		} else {
+			const f = step.fix;
 			const said = fixSaid(f);
 			const on = here?.kind === 'fix' && here.n === f.fix;
 			rows.push(
