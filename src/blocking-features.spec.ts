@@ -1,6 +1,6 @@
 // The Blocking Features reader by what it finds of a Feature's waits on other Features, over a fake Tracker and a fake Code host.
 import { describe, expect, it, vi } from 'vitest';
-import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
+import { blockerWaits, blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import type { Signal } from './signals.js';
@@ -237,6 +237,41 @@ describe('blockingFeatures', () => {
 		await read(tracker, host);
 		expect(JSON.stringify([...tracker.items.values()])).toBe(before);
 		expect(host.pulls.map((p) => p.comments.length)).toEqual(comments);
+	});
+});
+
+describe('blockerWaits', () => {
+	const ticket = (id: string, open: boolean, blockedBy: [string, boolean][]) => ({
+		id,
+		title: `T${id}`,
+		open,
+		blockedBy: blockedBy.map(([by, isOpen]) => ({ id: by, open: isOpen }))
+	});
+
+	it("gives each open Ticket's wait on an open blocker outside the Feature, in order", () => {
+		const tickets = [
+			ticket('2', true, [
+				['11', true],
+				['3', true],
+				['12', false],
+				['13', true]
+			]),
+			ticket('3', true, []),
+			ticket('4', false, [['14', true]])
+		];
+		// #3 is the Feature's own, #12 is closed, and #4 is closed, so its wait is no wait
+		expect(blockerWaits(tickets).map((w) => [w.ticket.id, w.blocker])).toEqual([
+			['2', '11'],
+			['2', '13']
+		]);
+	});
+
+	it('picks the waits blockingFeatures reads, so the page and the build agree', async () => {
+		const { tracker, host } = world();
+		const tickets = await tracker.tickets('1');
+		expect(blockerWaits(tickets).map((w) => w.blocker)).toEqual(
+			(await blockingFeatures(tickets, tracker, host)).map((b) => b.blocker)
+		);
 	});
 });
 
