@@ -1,10 +1,22 @@
-// The one limit on how many gh processes run at once in a Nightjar process, over a stand-in gh that notes when each call starts and ends.
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// The one limit on how many gh processes run at once on a machine, over a stand-in gh that notes when each call starts and ends.
+import { spawnSync } from 'node:child_process';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	unlinkSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ghRunner } from './api.js';
-import { Gate, GH_LIMIT_DEFAULT, ghLimitOf } from './gh-limit.js';
+import { Gate, GH_LIMIT_DEFAULT, ghLimitOf, ghSlotsPath } from './gh-limit.js';
 
 let dir: string;
 let env: Record<string, string>;
@@ -16,7 +28,7 @@ beforeEach(() => {
 		`#!/bin/sh\necho start >> "${dir}/log"\nsleep 0.2\necho end >> "${dir}/log"\necho '{}'\n`
 	);
 	chmodSync(join(dir, 'gh'), 0o755);
-	env = { PATH: `${dir}:/usr/bin:/bin` };
+	env = { PATH: `${dir}:/usr/bin:/bin`, HOME: join(dir, 'home') };
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -24,7 +36,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const mostAtOnce = (): number => {
 	let running = 0;
 	let most = 0;
-	for (const line of readFileSync(join(dir, 'log'), 'utf8').split('\n')) {
+	const log = join(dir, 'log');
+	if (!existsSync(log)) return 0;
+	for (const line of readFileSync(log, 'utf8').split('\n')) {
 		if (line === 'start') running += 1;
 		if (line === 'end') running -= 1;
 		most = Math.max(most, running);
@@ -43,6 +57,67 @@ describe('the limit on gh processes', () => {
 		const got = await Promise.all(calls);
 		expect(got.every((r) => r.ok)).toBe(true);
 		expect(mostAtOnce()).toBe(GH_LIMIT_DEFAULT);
+	});
+
+	it('runs no more than the limit at once across Nightjar processes, each with its own gate', async () => {
+		// `nightjar --watch` and `nightjar ui` side by side: two processes, two gates, one HOME
+		const watch = ghRunner(dir, env, new Gate(GH_LIMIT_DEFAULT));
+		const ui = ghRunner(dir, env, new Gate(GH_LIMIT_DEFAULT));
+		const calls = Array.from({ length: 12 }, (_, i) =>
+			(i % 2 === 0 ? watch : ui)(['api', `repos/o/r/issues/${String(i)}`])
+		);
+		const got = await Promise.all(calls);
+		expect(got.every((r) => r.ok)).toBe(true);
+		expect(mostAtOnce()).toBe(GH_LIMIT_DEFAULT);
+		// every slot is given back
+		expect(readdirSync(ghSlotsPath(join(dir, 'home')))).toEqual([]);
+	});
+
+	it('takes over a slot whose process is gone', async () => {
+		const slots = ghSlotsPath(join(dir, 'home'));
+		mkdirSync(slots, { recursive: true });
+		// a pid that has exited: a run killed while its gh ran
+		const gone = spawnSync('true').pid;
+		for (const n of [0, 1, 2]) writeFileSync(join(slots, String(n)), `${String(gone)} left\n`);
+		const got = await ghRunner(dir, env, new Gate(GH_LIMIT_DEFAULT))(['api', 'user']);
+		expect(got.ok).toBe(true);
+	});
+
+	it('takes over a slot held far longer than any gh call, whatever process has its pid now', async () => {
+		const slots = ghSlotsPath(join(dir, 'home'));
+		mkdirSync(slots, { recursive: true });
+		for (const n of [0, 1, 2]) {
+			const slot = join(slots, String(n));
+			writeFileSync(slot, `${String(process.pid)} reused\n`);
+			utimesSync(slot, 0, 0);
+		}
+		const got = await ghRunner(dir, env, new Gate(GH_LIMIT_DEFAULT))(['api', 'user']);
+		expect(got.ok).toBe(true);
+	});
+
+	it('waits while another live process holds every slot', async () => {
+		const slots = ghSlotsPath(join(dir, 'home'));
+		mkdirSync(slots, { recursive: true });
+		writeFileSync(join(slots, '0'), `${String(process.pid)} other\n`);
+		const call = ghRunner(dir, { ...env, NIGHTJAR_GH_LIMIT: '1' }, new Gate(1))(['api', 'user']);
+		await new Promise((r) => setTimeout(r, 1000));
+		// the other process's call ends and gives its slot back
+		writeFileSync(join(dir, 'log'), 'freed\n', { flag: 'a' });
+		unlinkSync(join(slots, '0'));
+		expect((await call).ok).toBe(true);
+		expect(readFileSync(join(dir, 'log'), 'utf8').split('\n')).toEqual([
+			'freed',
+			'start',
+			'end',
+			''
+		]);
+	});
+
+	it('runs the call when the slots folder cannot be made', async () => {
+		// HOME is a file, so ~/.nightjar cannot be a folder
+		writeFileSync(join(dir, 'home'), '');
+		const got = await ghRunner(dir, env, new Gate(GH_LIMIT_DEFAULT))(['api', 'user']);
+		expect(got.ok).toBe(true);
 	});
 
 	it('takes another limit from NIGHTJAR_GH_LIMIT', async () => {
