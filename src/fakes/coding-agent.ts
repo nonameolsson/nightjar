@@ -28,6 +28,9 @@ import { DiePoint } from './die.js';
 // What a Review round writes, as the change that answers the Review's issue.
 const REVIEW_FILE = 'review-fix.txt';
 
+// What a Session that fixes the Pull checks writes.
+const PULL_FIX_FILE = 'pull-fix.txt';
+
 // Each Session by what it works on: a Ticket's build by its Ticket, the Review by its axis, any other by its kind.
 export type SessionName =
 	| `build #${string}`
@@ -75,8 +78,16 @@ export class FakeCodingAgent implements Omit<CodingAgent, 'retro' | 'survey' | '
 		});
 	};
 
-	fix = (req: FixRequest): Promise<FixOutcome> =>
-		this.end('fix', { kind: 'fixed', summary: 'Fixed it.', sessionId: req.resume, costUsd: 1 });
+	// A fix of the Pull checks changes a file, as one that fixes something does; the check's own fix rounds change none.
+	fix = (req: FixRequest): Promise<FixOutcome> => {
+		if (req.of.kind === 'pullChecks') this.write(req.at.folder, PULL_FIX_FILE);
+		return this.end('fix', {
+			kind: 'fixed',
+			summary: 'Fixed it.',
+			sessionId: req.resume,
+			costUsd: 1
+		});
+	};
 
 	step = (req: StepRequest): Promise<StepOutcome> =>
 		this.end('step', {

@@ -1,7 +1,15 @@
 // A run that dies at any point, as a killed process does, and the next run on the same Feature, which must end where an unbroken run ends: no second draft, commit, Status note, comment or Signal.
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildFeature, LIMITS, type Deps, type FeatureOutcome, type Setup } from './build.js';
+import {
+	buildFeature,
+	fixConflicts,
+	fixPullChecks,
+	LIMITS,
+	type Deps,
+	type FeatureOutcome,
+	type Setup
+} from './build.js';
 import { baseRuns } from './base-run.js';
 import { baseTurns } from './base-turns.js';
 import { fakeCapture } from './fakes/capture.js';
@@ -12,7 +20,7 @@ import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { memoryWorktrees } from './fakes/worktree.js';
 import { publishedByNightjar } from './publish.js';
-import { publishPass, queue } from './queue.js';
+import { conflictsPass, publishPass, pullChecksPass, queue, type QueueDeps } from './queue.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { isStatusNote } from './tracker.js';
 import { TICKET_TRAILER, trailersOf } from './worktree.js';
@@ -27,6 +35,8 @@ interface World {
 	readonly tracker: FakeTracker;
 	readonly host: FakeCodeHost;
 	readonly agent: FakeCodingAgent;
+	// the worktrees the runs share, whose base branch a spec moves
+	readonly trees: ReturnType<typeof memoryWorktrees>;
 	readonly deps: Deps;
 }
 
@@ -92,7 +102,7 @@ function world(issue = false): World {
 			refreshed: () => undefined
 		}
 	};
-	return { tracker, host, agent, deps };
+	return { tracker, host, agent, trees, deps };
 }
 
 const SETUP: Setup = {
@@ -110,6 +120,12 @@ const SETUP: Setup = {
 
 const build = (w: World): Promise<FeatureOutcome> => buildFeature(w.deps, SETUP, FEATURE);
 
+// The heading each Pull-check fix round and each Conflict fix opens its block in the body with.
+const PULL_FIX_BLOCK = /^### Round \d+: /gm;
+const CONFLICT_FIX_BLOCK = /^### Conflict fix \d+: /gm;
+
+const blocksOf = (body: string, heading: RegExp): number => body.match(heading)?.length ?? 0;
+
 // Where a run ended, as a person reads it on the Tracker and the Code host.
 function ending(w: World) {
 	const pulls = w.host.pulls.filter((p) => p.open);
@@ -120,7 +136,10 @@ function ending(w: World) {
 		pulls: pulls.map((p) => ({
 			head: p.head,
 			draft: p.draft,
-			publishedMark: publishedByNightjar(p.body)
+			publishedMark: publishedByNightjar(p.body),
+			// how many blocks the body holds for a Pull-check fix round and a Conflict fix
+			pullFixBlocks: blocksOf(p.body, PULL_FIX_BLOCK),
+			conflictFixBlocks: blocksOf(p.body, CONFLICT_FIX_BLOCK)
 		})),
 		// each commit on the draft's branch, a Ticket's by its Ticket
 		commits: (pull === undefined ? [] : (w.host.branchMessages(pull.head) ?? [])).map(
@@ -145,6 +164,8 @@ interface Course {
 	readonly run: (w: World) => Promise<string>;
 	// The run that dies has built the Feature by its point, so the Go given again builds it a second time, and every build posts a Review of its own. The unbroken run is then given the Go again too, so both hold the same builds.
 	readonly buildsAgain?: true;
+	// what the person does before the next run; gives the Go again when left out
+	readonly person?: (w: World) => Promise<void>;
 }
 
 // The build loop alone: a Feature with the Go, built into a draft.
@@ -208,6 +229,88 @@ const PUBLISHING: Course = {
 	}
 };
 
+// What the Pull checks of a draft fail on, as the Code host reads them.
+const FAILURES = [
+	{
+		check: 'CI / test',
+		job: 'test',
+		step: 'Run npm test',
+		logTail: 'FAIL src/a.spec.ts\nError: TZ is not set'
+	}
+];
+
+// --watch over a built draft, until its first idle tick, with the revisit pass `passes` gives: it fixes the draft it takes, as the Queue does when no Feature waits.
+function watching(
+	passes: (w: World) => Pick<QueueDeps, 'pullChecks' | 'conflicts'>
+): Course['run'] {
+	return async (w) => {
+		const stop = new AbortController();
+		const code = await queue(
+			{
+				tracker: w.tracker,
+				person: 'ann',
+				build: ({ id }) => buildFeature(w.deps, SETUP, id),
+				status: w.deps.status,
+				now: w.deps.now,
+				say: () => undefined,
+				sleep: () => {
+					stop.abort();
+					return Promise.resolve();
+				},
+				signal: stop.signal,
+				...passes(w)
+			},
+			false
+		);
+		return String(code);
+	};
+}
+
+// The person takes the Signal the run that died left on the Feature off, as the Tracker's refusal to build it asks, and starts --watch again. No Go is given: the Feature is built, and only a Feature with no Signal has its draft fixed.
+const takeWorkingOff = (w: World): Promise<void> => w.tracker.removeSignal(FEATURE, 'working');
+
+const builtDraft = async (w: World) => {
+	await build(w);
+	const [pull] = w.host.pulls;
+	if (pull === undefined) throw new Error('no draft was opened');
+	return pull;
+};
+
+// A Feature built into a draft whose Pull checks then failed; the Pull-check pass fixes it.
+const RED: Course = {
+	person: takeWorkingOff,
+	start: async (w) => {
+		w.host.setChecks(await builtDraft(w), { pending: false, failed: FAILURES });
+	},
+	run: watching((w) => {
+		const pass = pullChecksPass({ enabled: true }, w.host, (red) =>
+			fixPullChecks(w.deps, SETUP, red)
+		);
+		if (pass === null) throw new Error('the fake Code host cannot list drafts');
+		return { pullChecks: pass };
+	})
+};
+
+// A Feature built into a draft that then conflicts with its base, both having changed the first Ticket's file; the Conflict fix pass fixes it, and the Code host then sees no conflict.
+const CONFLICTING: Course = {
+	person: takeWorkingOff,
+	start: async (w) => {
+		const pull = await builtDraft(w);
+		w.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+		w.trees.moveBase('main', 'base.txt', 'from the base\n');
+		w.host.setConflict(pull, 'yes');
+	},
+	run: watching((w) => {
+		const pass = conflictsPass({ enabled: true }, w.host, async (conflicting) => {
+			const got = await fixConflicts(w.deps, SETUP, conflicting);
+			if (got.kind === 'fixed') w.host.setConflict(conflicting.draft.pull, 'no');
+			return got;
+		});
+		if (pass === null) throw new Error('the fake Code host cannot list drafts');
+		return { conflicts: pass };
+	})
+};
+
 // One point a run dies at: `die` arms it on the fakes and settles once a run reaches it. `broken` says what came out twice or went missing, for a point found broken, which runs as a known failure.
 interface Point {
 	readonly at: string;
@@ -224,6 +327,10 @@ const REVIEW_COMMIT = 'Answer the Review';
 
 // The commit that answers feedback on the pull request: one for each Feedback round.
 const FEEDBACK_COMMIT = 'Answer feedback on the pull request';
+
+// The commit of a Pull-check fix round, and the merge commit of a Conflict fix.
+const PULL_FIX_COMMIT = 'Fix the Pull checks';
+const CONFLICT_FIX_COMMIT = 'Merge origin/main into the branch';
 
 // Adding a point is one more line here.
 const POINTS: readonly Point[] = [
@@ -279,6 +386,30 @@ const POINTS: readonly Point[] = [
 		die: (w) => w.host.dies.at('reply'),
 		broken:
 			"the feedback the round answered gets no reply: only the run that made the round replies, and the next run finds the pushed commit's Factory-Feedback trailer, starts no round and so posts none"
+	},
+	{
+		at: "during a Pull-check fix's Session",
+		course: RED,
+		die: (w) => w.agent.dies.at('fix')
+	},
+	{
+		at: "after a Pull-check fix's commit, before the push",
+		course: RED,
+		die: (w) => w.host.dies.at('push', () => w.agent.started.includes('fix')),
+		broken:
+			"the Pull-check fix is lost: its commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the fix is never pushed or redone, and the body gets no block for the round"
+	},
+	{
+		at: "during a Conflict fix's Session",
+		course: CONFLICTING,
+		die: (w) => w.agent.dies.at('conflicts')
+	},
+	{
+		at: "after a Conflict fix's merge commit, before the push",
+		course: CONFLICTING,
+		die: (w) => w.host.dies.at('push', () => w.agent.started.includes('conflicts')),
+		broken:
+			"the Conflict fix is lost: its merge commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the conflict is never resolved and the body gets no block for the fix"
 	}
 ];
 
@@ -325,6 +456,32 @@ describe('a run that dies at any point', () => {
 		expect(end.statusNotes).toBe(1);
 	});
 
+	it('compares with an unbroken Pull-check fix, which pushes one fix commit and puts one round in the body', async () => {
+		const w = world();
+		await RED.start(w);
+		await RED.run(w);
+
+		const end = ending(w);
+		expect(end.pulls).toHaveLength(1);
+		expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
+		expect(end.commits.filter((c) => c.startsWith(PULL_FIX_COMMIT))).toHaveLength(1);
+		expect(end.pulls[0]?.pullFixBlocks).toBe(1);
+		expect(end.statusNotes).toBe(1);
+	});
+
+	it("compares with an unbroken Conflict fix, which pushes one merge commit and puts one fix's block in the body", async () => {
+		const w = world();
+		await CONFLICTING.start(w);
+		await CONFLICTING.run(w);
+
+		const end = ending(w);
+		expect(end.pulls).toHaveLength(1);
+		expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
+		expect(end.commits.filter((c) => c.startsWith(CONFLICT_FIX_COMMIT))).toHaveLength(1);
+		expect(end.pulls[0]?.conflictFixBlocks).toBe(1);
+		expect(end.statusNotes).toBe(1);
+	});
+
 	for (const point of POINTS) {
 		const course = point.course ?? BUILDING;
 		// a point found broken runs as a known failure until its bug is fixed
@@ -344,8 +501,8 @@ describe('a run that dies at any point', () => {
 			// the run that dies is dropped, never awaited past its point, as a killed process is
 			const first = course.run(w).then(() => 'ended' as const);
 			expect(await Promise.race([died.then(() => 'died' as const), first])).toBe('died');
-			// the person gives the Go again
-			await w.tracker.addSignal(FEATURE, 'go');
+			// the person gives the Go again, or does what the course says
+			await (course.person?.(w) ?? w.tracker.addSignal(FEATURE, 'go'));
 			const again = await course.run(w);
 
 			expect(again).toBe(whole);
@@ -362,6 +519,15 @@ describe('a run that dies at any point', () => {
 				1
 			);
 			expect(end.replied).toEqual(asUnbroken.replied);
+			// a Pull-check fix's commit and a Conflict fix's merge commit at most once, each with its block in the body at most once
+			expect(end.commits.filter((c) => c.startsWith(PULL_FIX_COMMIT)).length).toBeLessThanOrEqual(
+				1
+			);
+			expect(
+				end.commits.filter((c) => c.startsWith(CONFLICT_FIX_COMMIT)).length
+			).toBeLessThanOrEqual(1);
+			expect(end.pulls.map((p) => p.pullFixBlocks).every((n) => n <= 1)).toBe(true);
+			expect(end.pulls.map((p) => p.conflictFixBlocks).every((n) => n <= 1)).toBe(true);
 			expect(end).toEqual(asUnbroken);
 		});
 	}
