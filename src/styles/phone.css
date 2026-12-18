@@ -40,7 +40,7 @@
 	/* the Table stacks each row as a block: the id before the title, then its Outcome with time and cost at the end, then its Progress and its links, each a line across the phone; the column heads stay as a row of sort buttons */
 	/* the filters fold behind one Filters button that says how many are on, so the first Feature is in the first screen */
 	.table .ffold { align-items: center; display: inline-flex; gap: var(--space-2); margin-bottom: var(--space-2); min-height: 44px; }
-	.table .ffold span { color: var(--muted); font-size: var(--text-xs); }
+	.table .ffold > span { color: var(--muted); font-size: var(--text-xs); }
 	.table .filters:not([data-open="true"]) { display: none; }
 	.table .scroll table { min-width: 0; }
 	.table :is(table, thead, tbody) { display: block; }
@@ -157,7 +157,7 @@
 	/* a bar under 5% of the spend would be a stray tick this narrow, so it goes; its dollars are said beside it */
 	.lostbar[data-small], .meter i[data-small] { display: none; }
 	/* where the dates would crowd, every other one goes */
-	.ticks span[data-minor] { display: none; }
+	.ticks > span[data-minor] { display: none; }
 	/* the parts' table on a phone: a part a block, its name and state on a line, its Sessions, cost, time and rounds in Muted under it, so nothing scrolls sideways */
 	.lb-body .lb-table { overflow: visible; }
 	.lb-body .lb-table thead { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
