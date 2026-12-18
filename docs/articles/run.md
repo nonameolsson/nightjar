@@ -58,7 +58,7 @@ A Ticket that waits on a Ticket of another Feature waits for that Feature to mer
 
 ## When the base has moved on
 
-A Feature keeps one branch across runs, and your base branch moves while it waits. Each run (`--watch`, `--once` or `nightjar build`) starts with a **Base merge**: after it opens the Feature's worktree, and before setup, Nightjar merges the base into the branch when the branch is behind it. Every Ticket is then built, checked and reviewed on the code the base has now, so a fix on the base reaches the branch before a fix round pays for the failure it had.
+A Feature keeps one branch across runs, and your base branch moves while it waits. Each run ([`--watch`](reference/cli.md#nightjar-build), [`--once`](reference/cli.md#nightjar-build) or [`nightjar build`](reference/cli.md#nightjar-build)) starts with a **Base merge**: after it opens the Feature's worktree, and before setup, Nightjar merges the base into the branch when the branch is behind it. Every Ticket is then built, checked and reviewed on the code the base has now, so a fix on the base reaches the branch before a fix round pays for the failure it had.
 
 A clean merge is one commit, `Merge origin/main into the branch`, with a `Factory-Base` trailer that names the base commit. It goes out with the run's next push. No check runs for the merge alone: the run's next check covers it. Setup runs again when the merge changed a file it installs from, such as a lock file, `.nvmrc` or `mise.toml`.
 
@@ -67,7 +67,7 @@ A clean merge is one commit, `Merge origin/main into the branch`, with a `Factor
 - **It runs with or without a draft**, and whether or not you engaged with it. No `factory.json` key turns it off, and it is never a rebase.
 - **It does not run** in a worktree that keeps a Session the usage limit cut off, or in a Feedback round, Pull-check fix or Conflict fix that no Go started.
 
-The Logbook records each Base merge, merged or undone, and `nightjar ui` shows it under the part where the build starts. The draft's body does not mention it.
+The Logbook records each Base merge, merged or undone, and [`nightjar ui`](reference/cli.md#nightjar-ui) shows it under the part where the build starts. The draft's body does not mention it.
 
 ## Before it builds
 
