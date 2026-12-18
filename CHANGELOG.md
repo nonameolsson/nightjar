@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-18 — Improved — Gentler on a flaky network
+
+Start Nightjar through a short network outage, and send GitHub fewer connections at once.
+
+A run that can't reach GitHub as it starts says so and tries again for about 2 minutes, without telling you to sign `gh` in. Each Nightjar process runs at most 3 `gh` calls at once; `NIGHTJAR_GH_LIMIT` sets another limit.
+
 ## 2026-12-16 — Improved — One word, one mark and one count in nightjar ui
 
 See at a glance where a Feature is, and how Nightjar's last piece of work on it ended, in every view of `nightjar ui`.
