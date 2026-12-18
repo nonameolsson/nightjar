@@ -280,7 +280,7 @@ A Session that resolves the merge conflicts between Nightjar's own draft pull re
 _Avoid_: rebase, sync, update branch, merge fix
 
 **Base merge**:
-The merge of the base into a Feature's branch that a build run makes before its first Ticket, when the branch is behind the base: a clean one is one commit with a `Factory-Base` trailer naming the base commit, pushed with the run's next push; one that would conflict is undone, and the run builds on the branch as it stood, the conflict left to a Conflict fix. It runs on the Go alone, draft or none, engaged or not; a revisit pass never makes one, and it is never a rebase (docs/adr/0034).
+The merge of the base into a Feature's branch that a build run makes before its first Ticket, when the branch is behind the base: a clean one is one commit with a `Factory-Base` trailer naming the base commit, pushed with the run's next push (a branch with no commit of its own is fast-forwarded to the base with no commit); one that would conflict is undone, and the run builds on the branch as it stood, the conflict left to a Conflict fix. It runs on the Go alone, draft or none, engaged or not; a revisit pass never makes one, and it is never a rebase (docs/adr/0034).
 _Avoid_: sync, update branch, catch-up (the merge of a merged pull request's base, docs/adr/0017), rebase
 
 **Feedback**:

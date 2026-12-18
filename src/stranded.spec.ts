@@ -264,6 +264,15 @@ describe('reasonOf', () => {
 		).toBe("the Proof run ran a Ticket's tests on the base commit while building Ticket #3");
 	});
 
+	it('names a Base merge a run ended after, merged or undone', () => {
+		expect(
+			reason(started(), took, { kind: 'baseMerge', end: 'merged', base: 'origin/main' })
+		).toContain('it merged origin/main into the branch');
+		expect(
+			reason(started(), took, { kind: 'baseMerge', end: 'undone', base: 'origin/main' })
+		).toContain('it found merging origin/main would conflict');
+	});
+
 	it("names a fault's place and reason", () => {
 		expect(
 			reason(started(), took, {

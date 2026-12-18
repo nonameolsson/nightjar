@@ -133,6 +133,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 			// a setup run again for a red check belongs to the Ticket whose check it was
 			return e.again === undefined || e.ticket === undefined ? 'start' : `ticket:${e.ticket}`;
 		case 'buildStarted':
+		case 'baseMerge':
 		case 'madeBySource':
 		case 'standingGo':
 		case 'skipped':

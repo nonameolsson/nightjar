@@ -28,6 +28,14 @@ When a run's first check is red, Nightjar runs your `setup` command again outsid
 
 Feature: #1320.
 
+## 2026-12-16 — Fixed — A run merges the base into a branch behind it
+
+A run now merges the base into a Feature's branch that is behind it, before the first Ticket.
+
+Tickets are no longer built and checked on code the base has since replaced. The merge is one commit with a `Factory-Base` trailer, and it goes out with the run's next push. A merge that would conflict is undone, and the run builds on the branch as it was. The Logbook and `nightjar ui` say whether the merge was made or undone. No setting turns it off.
+
+Feature: #408. Decision: `docs/adr/0034-a-build-run-merges-the-base-into-a-branch-behind-it.md`.
+
 ## 2026-12-16 — Improved — One word, one mark and one count in nightjar ui
 
 See at a glance where a Feature is, and how Nightjar's last piece of work on it ended, in every view of `nightjar ui`.

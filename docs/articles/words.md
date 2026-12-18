@@ -76,6 +76,7 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check.
 - **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on.
 - **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on.
+- **Base merge**: the merge of the base into a Feature's branch that a run makes before its first Ticket, when the branch is behind it. See [When the base has moved on](run.md#when-the-base-has-moved-on).
 
 ## Extras
 

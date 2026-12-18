@@ -652,7 +652,8 @@
 		"what-nightjar-does",
 		"what-things-cost",
 		"when-github-or-the-network-drops",
-		"when-nightjar-needs-you"
+		"when-nightjar-needs-you",
+		"when-the-base-has-moved-on"
 	],
 	"settings": ["every-key", "your-own-settings"],
 	"signals": [
