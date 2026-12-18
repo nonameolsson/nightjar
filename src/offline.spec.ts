@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { offlineWords } from './offline.js';
+import { isOffline, offlineWords } from './offline.js';
 
 describe('offlineWords', () => {
 	it('says a lost connection in a few words, with what failed and the host it could not reach', () => {
@@ -26,6 +26,20 @@ describe('offlineWords', () => {
 		).toBe('az could not read work items: no connection to dev.azure.com');
 	});
 
+	it('knows a refused or reset connection and a TLS handshake that timed out as a lost connection', () => {
+		for (const dialer of [
+			'connect: connection refused',
+			'read: connection reset by peer',
+			'net/http: TLS handshake timeout'
+		]) {
+			expect(
+				offlineWords(
+					`gh could not read the signed-in user: Get "https://api.github.com/user": ${dialer}`
+				)
+			).toBe('gh could not read the signed-in user: no connection to api.github.com');
+		}
+	});
+
 	it('says the same of a line cut short after its address', () => {
 		expect(
 			offlineWords(
@@ -39,5 +53,21 @@ describe('offlineWords', () => {
 		expect(offlineWords('gh could not read issue #5: HTTP 404: Not Found')).toBe(
 			'gh could not read issue #5: HTTP 404: Not Found'
 		);
+	});
+});
+
+describe('isOffline', () => {
+	it('knows a lost connection in the dialer’s words and in offlineWords’', () => {
+		const raw =
+			'gh could not read the signed-in user: Get "https://api.github.com/user": dial tcp 4.225.11.201:443: connect: network is unreachable';
+		expect(isOffline(raw)).toBe(true);
+		expect(isOffline(offlineWords(raw))).toBe(true);
+	});
+
+	it('does not take a refusal of the sign-in for one', () => {
+		expect(isOffline('gh could not read the signed-in user: HTTP 401: Bad credentials')).toBe(
+			false
+		);
+		expect(isOffline('To get started with GitHub CLI, please run:  gh auth login')).toBe(false);
 	});
 });

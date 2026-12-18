@@ -97,8 +97,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 			.array(z.object({ name: z.string(), point: z.enum(['afterEachTicket', 'afterAllTickets']) }))
 			.optional()
 	}),
-	// factory.json's setup command ran in a new worktree
-	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
+	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because the run's first check was red, and `checkAfter` says whether the check then passed (`green`) or was still red, so the fix rounds went on; `checkAfter` is left out when the setup failed and no check ran
+	z.object({
+		kind: z.literal('setup'),
+		command: z.string(),
+		ok: z.boolean(),
+		again: z.literal('check').optional(),
+		checkAfter: z.enum(['green', 'red']).optional()
+	}),
 	// the Base merge a build run makes before its first Ticket (docs/adr/0034): `base`, the ref it merged in, was taken into the branch as one commit (`merged`), or the merge would have conflicted and was undone, the branch left as it stood (`undone`). A run whose branch holds the base writes none.
 	z.object({
 		kind: z.literal('baseMerge'),

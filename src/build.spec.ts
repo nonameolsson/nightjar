@@ -43,6 +43,7 @@ import {
 	queue,
 	type QueueDeps
 } from './queue.js';
+import { BuildFault, faultCause } from './fault.js';
 import { RateLimit } from './rate-limit.js';
 import type {
 	BuildOutcome,
@@ -988,6 +989,197 @@ describe('worktree setup', () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
 		expect(world.setups).toEqual([]);
+	});
+});
+
+// A check that fails on a worktree whose dependencies are broken fails before it reaches the Feature's code, and no fix round in the sandbox can reinstall: the run's first red check runs setup again, outside the sandbox, and the check again, before any fix round.
+describe('setup again on the first red check', () => {
+	// The deps with the check red on its first `redRuns` runs and green after; `setupFails` makes each setup from the nth on fail. `order` is what ran: setup, check, fix.
+	const watched = (world: World, o: { redRuns: number; setupFails?: number }) => {
+		const inner = deps(world);
+		const order: string[] = [];
+		let checks = 0;
+		let setups = 0;
+		const watching: Deps = {
+			...inner,
+			runSetup: (command, cwd, env) => {
+				setups += 1;
+				order.push('setup');
+				world.setupOk = o.setupFails === undefined || setups < o.setupFails;
+				return inner.runSetup(command, cwd, env);
+			},
+			runCheck: (command, cwd, env) => {
+				checks += 1;
+				order.push('check');
+				world.checkOk = checks > o.redRuns;
+				return inner.runCheck(command, cwd, env);
+			},
+			codingAgent: {
+				...inner.codingAgent,
+				fix: (req) => {
+					order.push('fix');
+					return inner.codingAgent.fix(req);
+				}
+			}
+		};
+		return { order, deps: watching };
+	};
+	const setups = (world: World) =>
+		world.logbook.all().filter((e): e is Extract<LogbookEntry, { kind: 'setup' }> => {
+			return e.kind === 'setup';
+		});
+	const WITH_SETUP = (world: World) => setup(world, { setupCommand: 'make deps' });
+
+	it('runs setup and then the check again before any fix round, and a green check then spends no fix round', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: 1 });
+		const got = await buildFeature(run.deps, WITH_SETUP(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(run.order.slice(0, 4)).toEqual(['setup', 'check', 'setup', 'check']);
+		expect(run.order).not.toContain('fix');
+		expect(world.setups.map((s) => [s.command, s.cwd])).toEqual([
+			['make deps', tree()],
+			['make deps', tree()]
+		]);
+		// no Session ran for it, so the ledger holds none for a fix round
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(ledger(world).map((e) => e.step)).not.toContain('fix');
+		expect(world.logbook.all().some((e) => e.kind === 'checkRed' || e.kind === 'fixStopped')).toBe(
+			false
+		);
+		// the Logbook says setup ran again because the check was red, and that the check then passed
+		expect(setups(world)).toMatchObject([
+			{ command: 'make deps', ok: true },
+			{ command: 'make deps', ok: true, again: 'check', checkAfter: 'green', ticket: '2' }
+		]);
+		expect(handedCauses(world)).toEqual([]);
+	});
+
+	it('runs it at most once per run, and the fix rounds go on with the Cause Check failed when the check is still red', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: Number.POSITIVE_INFINITY });
+		await buildFeature(run.deps, WITH_SETUP(world), '1');
+
+		// the first setup, the one the red check made, and no third
+		expect(world.setups).toHaveLength(2);
+		expect(run.order.slice(0, 5)).toEqual(['setup', 'check', 'setup', 'check', 'fix']);
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2, 3]);
+		expect(setups(world)).toMatchObject([
+			{ ok: true },
+			{ ok: true, again: 'check', checkAfter: 'red', ticket: '2' }
+		]);
+		expect(handedCauses(world).at(-1)).toBe('check');
+		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
+	});
+
+	it("counts the rerun's time toward the run, and charges no Session cost for it", async () => {
+		// a run whose check stays red, and its first fix round; `setupMinutes` is how long the setup run again for the red check takes on the clock
+		const redRun = async (o: { setupCommand?: string; setupMinutes: number }) => {
+			const world = makeWorld();
+			const run = watched(world, { redRuns: Number.POSITIVE_INFINITY });
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			let setupsRun = 0;
+			const timed: Deps = {
+				...run.deps,
+				now: () => new Date(clock),
+				runSetup: async (command, cwd, env) => {
+					setupsRun += 1;
+					if (setupsRun === 2) clock += o.setupMinutes * 60_000;
+					return run.deps.runSetup(command, cwd, env);
+				}
+			};
+			await buildFeature(
+				timed,
+				setup(world, o.setupCommand === undefined ? {} : { setupCommand: o.setupCommand }),
+				'1'
+			);
+			// the run's span in its Logbook, from its first entry to its last
+			const at = (world.logbook.read('1') ?? []).map((e) => new Date(e.at).getTime());
+			const span = Math.max(...at) - Math.min(...at);
+			return { world, span, fix: askedOf(world, 'fix')[0] };
+		};
+		const plain = await redRun({ setupMinutes: 0 });
+		const reran = await redRun({ setupCommand: 'make deps', setupMinutes: 10 });
+
+		expect(reran.world.setups).toHaveLength(2);
+		// the ten minutes setup took again are the run's: its Logbook spans them, on the clock every limit reads
+		expect(plain.span).toBe(0);
+		expect(reran.span).toBe(10 * 60_000);
+		// the money left for the fix round is the same as with no rerun, and the ledger holds no entry for it
+		expect(reran.fix?.budgetUsd).toBeGreaterThan(0);
+		expect(reran.fix?.budgetUsd).toBe(plain.fix?.budgetUsd);
+		expect(ledger(reran.world).map((e) => [e.step, e.costUsd])).toEqual(
+			ledger(plain.world).map((e) => [e.step, e.costUsd])
+		);
+	});
+
+	it('stops before any fix round with the Cause Machine problem and the end of its output when the setup rerun fails', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: 1, setupFails: 2 });
+		const fault = await buildFeature(run.deps, WITH_SETUP(world), '1').then(
+			() => undefined,
+			(thrown: unknown) => thrown
+		);
+
+		expect(fault).toBeInstanceOf(BuildFault);
+		if (!(fault instanceof BuildFault)) return;
+		expect(faultCause(fault, fault.place)).toBe('machine');
+		expect(fault.message).toContain('the setup command `make deps` could not run again');
+		expect(fault.message).toContain('deps: registry unreachable');
+		expect(run.order).toEqual(['setup', 'check', 'setup']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(world.host.pulls).toEqual([]);
+		expect(world.logbook.all().filter((e) => e.kind === 'fault')).toMatchObject([
+			{ cause: 'machine' }
+		]);
+		expect(setups(world)).toMatchObject([{ ok: true }, { ok: false, again: 'check' }]);
+	});
+
+	it('stops with the Cause Machine problem when the failed setup output looks like a passing fault, as the setup is the machine’s', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: 1, setupFails: 2 });
+		const inner = run.deps;
+		const down: Deps = {
+			...inner,
+			runSetup: async (command, cwd, env) => {
+				const got = await inner.runSetup(command, cwd, env);
+				return got.ok ? got : { ...got, tail: 'dial tcp: connect: network is unreachable' };
+			}
+		};
+		const fault = await buildFeature(down, WITH_SETUP(world), '1').then(
+			() => undefined,
+			(thrown: unknown) => thrown
+		);
+		expect(fault).toBeInstanceOf(BuildFault);
+		if (!(fault instanceof BuildFault)) return;
+		expect(faultCause(fault, fault.place)).toBe('machine');
+	});
+
+	it('runs no setup again in a repo with no setup command: a red check goes straight to the fix rounds', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: Number.POSITIVE_INFINITY });
+		await buildFeature(run.deps, setup(world), '1');
+
+		expect(world.setups).toEqual([]);
+		expect(run.order.slice(0, 2)).toEqual(['check', 'fix']);
+		expect(world.logbook.all().filter((e) => e.kind === 'setup')).toEqual([]);
+	});
+
+	it('keeps its handling of a check that never ran: no setup again, no fix round', async () => {
+		const world = makeWorld();
+		world.checkBroken = true;
+		await buildFeature(deps(world), WITH_SETUP(world), '1');
+
+		expect(world.setups).toHaveLength(1);
+		expect(world.checks).toHaveLength(1);
+		expect(askedOf(world, 'fix')).toEqual([]);
+	});
+
+	it('runs no setup again when the first check is green', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), WITH_SETUP(world), '1');
+		expect(world.setups).toHaveLength(1);
 	});
 });
 

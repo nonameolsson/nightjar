@@ -27,6 +27,7 @@ nightjar doctor 42
 | It says Windows is not supported            | Use WSL2. Native Windows and WSL1 can't run Claude Code's sandbox.      |
 | It stops because git can't sign             | Unlock your signing key (for example, start your GPG or SSH agent).     |
 | A field in `factory.json` is wrong          | The message names it. Fix it and run `doctor` again.                    |
+| It says `no connection to api.github.com, trying again` | Nothing yet: the machine can't reach GitHub for now. Nightjar tries again for about 2 minutes, then stops. Check the connection and start it again. |
 
 ## A Feature isn't being built
 
@@ -79,11 +80,27 @@ In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your m
 
 If the third try stops on a passing fault too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run [`nightjar 42`](reference/cli.md#nightjar-build); to stop the retries, take the Go off.
 
+## The connection drops while Nightjar runs
+
+Each GitHub call is a `gh` process with a connection of its own, and some networks refuse new connections for a while after a burst of them (a provider's shared NAT, for example). Nightjar runs at most 3 `gh` processes at once on your machine, shared by every Nightjar process: a run and [`nightjar ui`](reference/cli.md#nightjar-ui) side by side hold 3 between them. To run fewer, or more, set `NIGHTJAR_GH_LIMIT` before you start each of them, to the same value:
+
+```bash
+NIGHTJAR_GH_LIMIT=1 nightjar --watch
+```
+
+A lower limit makes each poll take longer, not less fresh. Each running call holds a file in `~/.nightjar/gh-slots/`, removed when the call ends; a file left by a Nightjar process that stopped is taken over, so you never need to remove one. A start that can't reach GitHub tries again for about 2 minutes; a Feature that stops on the network is tried again later ([above](#a-feature-stopped-because-github-or-the-network-was-unreachable)).
+
 ## The check stayed red after a Ticket
 
 The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
 
 Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
+
+## The check fails on missing dependencies
+
+The check stops at its first step with an error such as `Cannot find type definition file for 'node'`, though your `package.json` and lock file name the dependency. The Feature's worktree has a missing or half installed `node_modules`, often after an install the network cut short. No change to the branch mends it, and a Session cannot reinstall: it has no network. Nightjar tries to mend it first by running [`setup`](configure.md#setup-install-what-the-build-needs) again ([When the check is red](red-check.md)).
+
+When it hands the Feature back with the Cause **Machine problem**, its **Next step** names the worktree and the command. Run your `setup` command in that worktree with the network up, until it ends cleanly. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch. A repo with no `setup` command: add one, or install the dependencies by hand in the worktree.
 
 ## The check fails on every Ticket
 

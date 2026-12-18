@@ -176,6 +176,8 @@ export interface WaitingComment {
 	readonly cause: string;
 	// the raw output behind the cause, such as a failed command's end; quoted only when no pull request holds it
 	readonly output?: string;
+	// quote `output` even when a pull request is there, as it holds none of it, such as a failed setup rerun's
+	readonly quoteOutput?: boolean;
 	// where the full output is when the Feature has a pull request: the link, and the section of its body
 	readonly pull?: { readonly url: string; readonly section?: string };
 	readonly next: NextStep;
@@ -194,7 +196,8 @@ export function waitingCommentText(c: WaitingComment): string {
 				? `The pull request: ${c.pull.url}`
 				: `More in the pull request ${c.pull.url}, in its “${c.pull.section}” section.`
 		);
-	} else {
+	}
+	if (c.pull === undefined || c.quoteOutput === true) {
 		const quoted = quotedOutput(c.output ?? '');
 		if (quoted !== '') parts.push(quoted);
 	}

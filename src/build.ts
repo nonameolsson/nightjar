@@ -27,6 +27,7 @@ import {
 	faultCause,
 	passingFault,
 	placeText,
+	SetupFailure,
 	stackOf,
 	type FaultPlace,
 	type FaultRun
@@ -1769,6 +1770,8 @@ class FeatureRun {
 		[];
 	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
 	private readonly baseRed = new Map<string, Set<string>>();
+	// whether the run reran setup for its first red check, which it does once
+	private readonly setupAgain = { used: false };
 	// each file's Proof verdict this run, for the draft's Proof section
 	private readonly proofs: ProofResult[] = [];
 	private featureComments: Comment[] = [];
@@ -2205,6 +2208,7 @@ class FeatureRun {
 				quicking: (ticket, session, rounds, attempt) =>
 					this.building(ticket, 'quick', session, rounds, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'feedback' }),
 				note: this.note
 			},
@@ -3262,6 +3266,7 @@ class FeatureRun {
 				quicking: (ticket, session, rounds, attempt) =>
 					this.building(ticket, 'quick', session, rounds, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'proof' }),
 				note: this.note
 			},
@@ -3420,6 +3425,7 @@ class FeatureRun {
 				quicking: (ticket, session, rounds, attempt) =>
 					this.building(ticket, 'quick', session, rounds, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry, work) => {
 					this.log(entry, work, o.stepRound);
 				},
@@ -4262,6 +4268,7 @@ class FeatureRun {
 				quicking: (ticket, session, quick, attempt) =>
 					this.building(ticket, 'quick', session, quick, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'reviewRound' }),
 				note: this.note
 			},
@@ -4485,6 +4492,8 @@ interface FixContext {
 	readonly log: (entry: LogEntry, work: Work) => void;
 	// shows the check run again before the first fix round, which is no Session and no round
 	readonly rerunning: (ticket: ItemId | null, session: string) => void;
+	// whether the run reran setup for its first red check yet; left out where no run counts it (a revisit pass's fix), which reruns none
+	readonly setupAgain?: { used: boolean };
 	// writes the Feature's Logbook
 	readonly note: Note;
 }
@@ -4501,6 +4510,46 @@ const checkEnvOf = (setup: Setup, o: Pick<FixWork, 'ticket' | 'of' | 'ticketChec
 		envOf(setup),
 		o.ticketCheck === true || (o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
 	);
+
+// A run's first red check, before any fix round, when the repo has a `setup` command: setup runs again in the worktree, outside the sandbox, and then the check. A check that fails on dependencies that are missing or half installed fails the same way whatever the Feature's code holds, and no fix round can mend it, as a Session has no network. Nightjar matches no error text: the rerun's result tells the worktree's fault from the code's. A green check is the worktree's fault mended and the fix rounds never run; a red one is the code's, and they go on as they always did. Once per run (`ctx.setupAgain`), none for a check that could not run, a repo with no `setup`, or a context with no run to count it in. The time counts toward the run's, as it passes on its clock, and no Session is charged. A setup that fails here is thrown as a SetupFailure, the machine's, before any fix round.
+async function rerunSetupFirst(
+	ctx: FixContext,
+	o: FixWork,
+	check: CheckResult
+): Promise<{ readonly check: CheckResult; readonly halt?: Halt }> {
+	const { deps, setup, tree, setupAgain } = ctx;
+	const command = setup.setupCommand;
+	if (setupAgain === undefined || setupAgain.used || command === undefined) return { check };
+	if (check.ok || check.broken === true) return { check };
+	setupAgain.used = true;
+	const at = { ...(o.ticket === null ? {} : { ticket: o.ticket }), session: o.sessionId };
+	deps.say(`${o.name}: the check fails, running setup again before any fix round: ${command}`);
+	// a stop by a person may come while either command runs, and ends the run: what it cut short is no fault
+	const stopped = () => setup.signal?.aborted === true;
+	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
+	if (stopped()) return { check, halt: { kind: 'aborted' } };
+	if (!got.ok) {
+		ctx.note({ kind: 'setup', command, ok: false, again: 'check', ...at });
+		throw new SetupFailure(
+			`the setup command \`${command}\` could not run again, since the check failed and no fix round can reinstall\n${got.tail}`,
+			{ command, folder: tree.at.folder }
+		);
+	}
+	await tree.markSetUp();
+	deps.say(`${o.name}: setup ran again, running the check again`);
+	ctx.rerunning(o.ticket, o.sessionId);
+	const again = await deps.runCheck(setup.check, tree.at.folder, checkEnvOf(setup, o));
+	ctx.note({
+		kind: 'setup',
+		command,
+		ok: true,
+		again: 'check',
+		checkAfter: again.ok ? 'green' : 'red',
+		...at
+	});
+	if (stopped()) return { check: again, halt: { kind: 'aborted' } };
+	return { check: again };
+}
 
 // The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, on the Feature's commit. `failing` are the tests it asks about, the check's own but for the Base failures already known. `outside` is the re-run's failing tests outside the change when it stays red, which the fix rounds tell the Session, and `all` says every one of them is; `flaky` when it is green.
 async function rerunBeforeFixing(
@@ -4722,6 +4771,21 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			};
 		}
 		check = first.check;
+	}
+	// the run's first red check may be the worktree's fault: setup runs again, and the check, before any fix round
+	const reinstalled = await rerunSetupFirst(ctx, o, check);
+	check = reinstalled.check;
+	if (reinstalled.halt !== undefined) {
+		const rounds = o.resumed?.rounds ?? 0;
+		return {
+			check,
+			spent,
+			summaries,
+			assumptions,
+			rounds,
+			quickRounds,
+			halt: reinstalled.halt
+		};
 	}
 	// the fix rounds that began, one that gave up too; a resumed piece of work goes on from those before its cut
 	let rounds = o.resumed?.rounds ?? 0;

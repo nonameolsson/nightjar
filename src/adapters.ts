@@ -225,6 +225,8 @@ interface Machine {
 	readonly pushToken: (repo: string) => (() => Promise<string>) | undefined;
 	// how a failed gh call is said with its fix: with an App, not with `gh auth login`
 	readonly ghFix: () => Fix;
+	// Seams.listShareMs
+	readonly listShareMs: number | undefined;
 	readonly env: Env;
 	readonly fromOrigin: (field: string) => Promise<string>;
 	// origin's URL, or null when the checkout has no origin
@@ -436,7 +438,8 @@ const CODE_HOSTS: {
 					mark: m.config.mark,
 					...(acting === undefined ? {} : { actingLogin: acting }),
 					...(owner === undefined ? {} : { owner }),
-					...(pushToken === undefined ? {} : { pushToken })
+					...(pushToken === undefined ? {} : { pushToken }),
+					...(m.listShareMs === undefined ? {} : { listShareMs: m.listShareMs })
 				}
 			);
 		};
@@ -586,6 +589,8 @@ export interface Seams {
 	readonly alertmanager?: AlertmanagerFetch;
 	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's own by default
 	readonly appClock?: () => number;
+	// how long a GitHub Code host shares one list of the open pull requests among its calls: `nightjar ui` shares it for one poll (LIST_SHARE_MS); left out, as a run, each call lists them
+	readonly listShareMs?: number;
 }
 
 export async function makeAdapters(
@@ -635,6 +640,7 @@ export async function makeAdapters(
 			return app === null ? undefined : tokenFor(app, repo);
 		},
 		ghFix: () => (appTokens() === null ? ghFix : appFix),
+		listShareMs: seams.listShareMs,
 		context: {
 			root,
 			signals: config.signals,
